@@ -27,7 +27,6 @@
 
 // #![blaze::host_glue]
 
-use std::alloc::Global;
 
 use blaze_build::data::{DataAlloc, DataError, DataRecord, DataReloc, DataTarget};
 use blaze_build::tls::index;
@@ -102,8 +101,8 @@ impl TlsVars {
     pub(crate) fn image_parts<P: FrontEnd>(
         &self,
         program: &P,
-        values: &[(ItemKey, DataRecord<Global>)],
-    ) -> Result<(DataRecord<Global>, Vec<(ItemKey, DataRecord<Global>)>), RunError> {
+        values: &[(ItemKey, DataRecord)],
+    ) -> Result<(DataRecord, Vec<(ItemKey, DataRecord)>), RunError> {
         let mut found = CapVec::new();
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
@@ -123,8 +122,8 @@ impl TlsVars {
     /// each key once.
     fn parts_of(
         &self,
-        found: &[(ItemKey, &DataRecord<Global>)],
-    ) -> Result<(DataRecord<Global>, Vec<(ItemKey, DataRecord<Global>)>), RunError> {
+        found: &[(ItemKey, &DataRecord)],
+    ) -> Result<(DataRecord, Vec<(ItemKey, DataRecord)>), RunError> {
         let count = u64::from(self.len());
         // index_of caps the table at 65,536 rows of 32 bytes, including the final init word.
         let row_bytes = index::ROW_BYTES;
@@ -177,7 +176,7 @@ fn template_key(key: ItemKey) -> ItemKey {
 /// Thread-local `key`'s evaluated record as its template: the same allocations, the value's
 /// immutable (only `memcpy`'d from). A relocation to the value itself (`Local(0)`) would point
 /// every thread's copy at the template: refused (`TlsError::SelfPointer`), as E1 refused it.
-fn template_of(key: ItemKey, record: &DataRecord<Global>) -> Result<DataRecord<Global>, RunError> {
+fn template_of(key: ItemKey, record: &DataRecord) -> Result<DataRecord, RunError> {
     record.check().map_err(data_error)?;
     let mut out = DataRecord { allocs: Default::default() };
     for (n, alloc) in record.allocs.iter().enumerate() {
@@ -311,9 +310,8 @@ pub(crate) fn ender_parts() -> KeyParts {
 /// declaring no instance. Keep the buffer written by `blaze_tier::record::encode`
 /// intact for the CLI emission window.
 pub fn make_ender_entry<'a>(isa: blaze_emit::Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    let alloc = std::alloc::Global;
 
-    let func = index::ender(alloc).map_err(CodeRecordError::Ender)?;
+    let func = index::ender().map_err(CodeRecordError::Ender)?;
     let funcs = index::ENDER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = CapVec::new();

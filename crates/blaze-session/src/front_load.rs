@@ -999,7 +999,7 @@ pub(crate) struct PackOutlineHit<'s> {
 /// - New: `O(1)` expected bucket lookup + strictly `O(1)` outlines per `(world_at, file, edition)`
 ///   across all `W` workers and across both `Heads` and `Bodies` within one command.
 pub(crate) struct SharedPackOutlines {
-    heap: std::alloc::Global,
+
     journal: Option<parking_lot::RwLock<PackJournal>>,
     #[cfg(test)]
     outlines: core::sync::atomic::AtomicUsize,
@@ -1015,10 +1015,8 @@ impl SharedPackOutlines {
     }
 
     pub(crate) fn new() -> Self {
-    let heap = std::alloc::Global;
 
         Self {
-            heap,
             buckets: SingleflightSlot::new(),
             journal: None,
             #[cfg(test)]
@@ -1407,7 +1405,7 @@ impl Drop for HeadsSnaps {
 pub(crate) struct ScopeRecords<'r> {
     snapshot: &'r StoreSnapshot,
     live: Option<&'r dyn crate::engine_names::LiveNames>,
-    heap: std::alloc::Global,
+
     crates: usize,
     /// Allocated lazily on first `records()` ask so unused `ScopeRecords` (e.g. `groups` setup
     /// when no dependency crate is opened) perform zero heap allocations.
@@ -1603,12 +1601,10 @@ impl<'r> ScopeRecords<'r> {
         pack_outlines: std::sync::Arc<SharedPackOutlines>,
         clock: Option<&'r Monotonic>,
     ) -> ScopeRecords<'r> {
-    let heap = std::alloc::Global;
 
         ScopeRecords {
             snapshot,
             live: None,
-            heap,
             crates,
             slots: SingleflightSlot::new(),
             pack_outlines,
@@ -2065,7 +2061,7 @@ impl Drop for ExpansionCacheNode {
 /// Bounded stage-wide cache mapping expansion record [`Key`] -> `Arc<DecompressedExpansion>`
 /// with lock-free singleflight deduplication across workers (Rule 18 bounded, Rule 70 stage-drop).
 pub(crate) struct SharedExpansionCache {
-    heap: std::alloc::Global,
+
     clock: Option<&'static Monotonic>,
     buckets: SingleflightSlot<std::vec::Vec<std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode>>>>,
     entries: CachePadded<core::sync::atomic::AtomicUsize>,
@@ -2074,10 +2070,8 @@ pub(crate) struct SharedExpansionCache {
 
 impl SharedExpansionCache {
     pub(crate) fn new() -> Self {
-    let heap = std::alloc::Global;
 
         Self {
-            heap,
             clock: None,
             buckets: SingleflightSlot::new(),
             entries: CachePadded::new(core::sync::atomic::AtomicUsize::new(0)),

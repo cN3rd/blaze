@@ -160,7 +160,7 @@ struct SharedNativeCodeCache {
     /// Serializes disk loads and snapshots per partition so a loader cannot race a concurrent
     /// save and an older snapshot can never rename over a newer one.
     save_lock: Mutex<()>,
-    shared: std::alloc::Global,
+
     /// Count of [`CodeRecord`] entry fetches served from this shared cache (Rule 23 telemetry).
     hits: core::sync::atomic::AtomicUsize,
     /// Count of verified [`CodeRecord`] entries loaded from disk shards into this partition.
@@ -171,7 +171,6 @@ struct SharedNativeCodeCache {
 
 impl SharedNativeCodeCache {
     fn new() -> Self {
-        let shared = std::alloc::Global;
         Self {
             inner: Mutex::new(SharedNativeCodeInner {
                     entries: Map::with_hasher(FixedState::default()),
@@ -182,7 +181,6 @@ impl SharedNativeCodeCache {
                 },
             ),
             save_lock: Mutex::new(()),
-            shared,
             hits: core::sync::atomic::AtomicUsize::new(0),
             disk_loaded_entries: core::sync::atomic::AtomicUsize::new(0),
             disk_saved_shards: core::sync::atomic::AtomicUsize::new(0),
@@ -357,7 +355,7 @@ impl SharedNativeCodeCache {
         let (target_gen, entries, pointers) = {
             let guard = self.inner.lock();
             let mut pointers = std::vec::Vec::new();
-            let mut needed_contents = Set::with_hasher_in(FixedState::default(), self.shared);
+            let mut needed_contents = Set::with_hasher(FixedState::default());
             for (&k, pointer) in guard.pointers.iter() {
                 if pointer.shard == shard && guard.entries.contains_key(&pointer.content) {
                     pointers.push((k, pointer.content));
@@ -683,7 +681,7 @@ struct CompileGateInner {
 
 struct CompileGate {
     state: Mutex<CompileGateInner>,
-    shared: std::alloc::Global,
+
 }
 
 struct CompileGateGuard<'a> {
@@ -740,7 +738,6 @@ pub(crate) fn steady_worker_budget(total_workers: usize) -> usize {
 
 impl CompileGate {
     fn new() -> Self {
-        let shared = std::alloc::Global;
         Self {
             state: Mutex::new(CompileGateInner {
                     active_workers: 0,
@@ -748,7 +745,6 @@ impl CompileGate {
                     waiters: OwnVec::new(),
                 },
             ),
-            shared,
         }
     }
 
@@ -781,7 +777,6 @@ impl CompileGate {
         max_budget: Option<usize>,
         wait: core::time::Duration,
     ) -> Result<CompileGateGuard<'a>, SelfCompileError> {
-        let shared = self.shared;
         let total = total_workers.clamp(1, crate::code_pool::MAX_WORKERS);
         let steady = max_budget.map_or_else(|| steady_worker_budget(total), |b| b.clamp(1, total));
         let cold = max_budget.unwrap_or(total).clamp(1, total);
@@ -806,7 +801,7 @@ impl CompileGate {
                     });
                 }
                 let p = parker
-                    .get_or_insert_with(|| OwnArc::new_in(blaze_core::wait::Parker::new(), shared));
+                    .get_or_insert_with(|| OwnArc::new(blaze_core::wait::Parker::new()));
                 inner.waiters.push(OwnArc::clone(p));
                 p
             };
@@ -1295,7 +1290,7 @@ struct WaveResolveKept<'a, 's> {
         OwnVec<Option<(SharedEntryBytes, SharedEntryBytes, SharedEntryBytes)>>,
     >,
     shareable_deps: &'a [bool],
-    shared: std::alloc::Global,
+
 }
 
 impl<'a, 's> WaveResolveKept<'a, 's> {
@@ -1310,7 +1305,6 @@ impl<'a, 's> WaveResolveKept<'a, 's> {
         shareable_deps: &'a [bool],
         cache: &WaveDepScopeCache,
     ) -> Self {
-    let shared = std::alloc::Global;
 
         let mut hits = OwnVec::with_capacity(unit_count);
         let mut made_blobs = OwnVec::with_capacity(unit_count);
@@ -1337,7 +1331,6 @@ impl<'a, 's> WaveResolveKept<'a, 's> {
             hits,
             made_blobs: Mutex::new(made_blobs),
             shareable_deps,
-            shared,
         }
     }
 
@@ -1437,7 +1430,7 @@ impl NativeWaveCache {
         Self {
             toolchain: SharedNativeCodeCache::new(),
             toolchain_positions: SharedNativePosCache::new(),
-            shared_front: core::array::from_fn(|_| Arc::new(SharedLazyFront::new_in())),
+            shared_front: core::array::from_fn(|_| Arc::new(SharedLazyFront::new())),
             shared_code: core::array::from_fn(|_| SharedNativeCodeCache::new()),
             dep_scopes: WaveDepScopeCache::new(),
             compile_gate: CompileGate::new(),
@@ -1981,7 +1974,7 @@ pub(crate) struct CompileInputs<'a> {
     /// and the internal LIR/native code builder.
     pub(crate) producers: Producers,
     /// Process heap for `Maker` tables (reclaimed when `Maker` drops).
-    pub(crate) heap: std::alloc::Global,
+
     /// Shared command-level lazy C-probe and derived-fact pin holder.
     pub(crate) probes: Option<crate::scripts::CommandProbes<'a>>,
     /// Edge-read host executable dir, offline policy, and TLS cert locations (Rule 75).
@@ -2533,7 +2526,7 @@ struct FrozenNativeSources<'a, 'p> {
     editions: &'a [Edition],
     proc_keys: &'a [(usize, CrateItemKey)],
     procs: Option<&'p blaze_proc_macro::hook::ProcMacros<'p>>,
-    heap: std::alloc::Global,
+
 }
 
 #[derive(Default)]
@@ -2877,7 +2870,7 @@ struct NativeCompileFactory<'a, 'p> {
     maker_entry: Option<ItemKey>,
     maker_start: MakerStart,
     shim_override: Option<usize>,
-    heap: std::alloc::Global,
+
 }
 
 struct NativeWorkerStorage<'a, 'p, 'e> {
@@ -3196,7 +3189,7 @@ struct NativeCompile<'a> {
     checkout: &'a blaze_proc_macro::script_sandbox::RealRoot,
     members: &'a [(LockId, &'a str, blaze_world::PathKind)],
     producers: &'a Producers,
-    heap: std::alloc::Global,
+
 }
 
 fn with_native_inputs<T>(
@@ -3216,7 +3209,6 @@ fn with_native_inputs<T>(
         checkout,
         members: inputs.members,
         producers: &inputs.producers,
-        heap: inputs.heap,
     };
     run(&native)
 }
@@ -3476,7 +3468,7 @@ fn ensure_build_script_unit(
     expected_deps: Option<&str>,
     depth: u8,
 ) -> Result<EnsuredScript, SelfCompileError> {
-    let NativeCompile { store, graph, lock, checkout, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, checkout, members, producers, .. } = *native;
     if depth > 8 {
         return Err(SelfCompileError::Failed(std::string::String::from(
             "build-script self-compilation recursion limit exceeded",
@@ -3642,7 +3634,7 @@ fn ensure_proc_macro_unit(
     ),
     SelfCompileError,
 > {
-    let NativeCompile { store, graph, lock, checkout, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, checkout, members, producers, .. } = *native;
     if depth > 8 {
         return Err(SelfCompileError::Failed(std::string::String::from(
             "proc-macro self-compilation recursion limit exceeded",
@@ -4086,7 +4078,7 @@ fn run_dep_build_script<'rows>(
     given: &[script_unit::GivenRun<'_>],
     depth: u8,
 ) -> Result<(std::vec::Vec<u8>, Tree, ScriptRoot), SelfCompileError> {
-    let NativeCompile { store, graph, lock, checkout, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, checkout, members, producers, .. } = *native;
     let host = crate::graph::TRIPLE;
     let Some(unit) = graph.units.get(bs_id.index()) else {
         return Err(SelfCompileError::Failed(std::format!(
@@ -4339,7 +4331,7 @@ fn compile_unit_to_native(
     depth: u8,
     seed: ReadSet,
 ) -> Result<CompiledNative, SelfCompileError> {
-    let NativeCompile { store, graph, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, producers, .. } = *native;
     let root = graph.units.get(root_unit.index()).ok_or_else(|| {
         SelfCompileError::Failed(std::format!("native root unit {} out of range", root_unit.0))
     })?;
@@ -4348,7 +4340,6 @@ fn compile_unit_to_native(
         .map(|(_, dir, _)| workspace.join(dir));
     let reads = NativeReads::new(package, workspace.to_path_buf(), seed)?;
     let world_storage = blaze_world::WorldStorage::default();
-    let resolve_alloc = std::alloc::Global;
 
     // Collect `root_unit` + transitive host dependency closure in deterministic sorted order (Rule 25).
     let (unit_order, unit_to_pos) = {
@@ -4746,8 +4737,7 @@ fn compile_unit_in(
     starts: &mut OwnVec<SharedLocalStarts>,
     packages: &mut Vec<CallerPackage>,
 ) -> Result<CompiledNative, SelfCompileError> {
-    let NativeCompile { store, graph, lock, members, producers, heap, .. } = *native;
-    let alloc = std::alloc::Global;
+    let NativeCompile { store, graph, lock, members, producers, .. } = *native;
     let storage = NativeUnitStorage::default();
     let host_triple = crate::graph::TRIPLE;
 
@@ -5115,7 +5105,6 @@ fn compile_unit_in(
         editions: editions.as_slice(),
         proc_keys: proc_keys.as_slice(),
         procs: pm_hook,
-        heap,
     };
 
     let exported_macros;
@@ -6152,7 +6141,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
         entries: &'a elsa::FrozenVec<SharedEntryBytes>,
     ) -> Self {
         Self {
-            local: MemoryStore::new_in(),
+            local: MemoryStore::new(),
             toolchain: &wave.toolchain,
             overlay: wave.shared_code_for(ids.mode),
             ids,
@@ -6453,16 +6442,14 @@ impl core::fmt::Display for PositionError {
 /// first and falls back here on miss before invoking `Records::source_position` (which is a pure
 /// function of immutable `FrozenKeptRecords`, keeping output 100% deterministic; Rule 25).
 struct SharedNativePosCache {
-    shared: std::alloc::Global,
+
     shards: [Mutex<Map<NativePositionKey, NativePositionSlot, FixedState>>;
         NATIVE_POS_CACHE_SHARDS],
 }
 
 impl SharedNativePosCache {
     fn new() -> Self {
-        let shared = std::alloc::Global;
         Self {
-            shared,
             shards: core::array::from_fn(|_| {
                 Mutex::new(Map::with_hasher(FixedState::default()),
                 )
@@ -6490,7 +6477,7 @@ impl SharedNativePosCache {
         let slot = {
             let mut shard = self.shards[Self::shard_index(item, site)].lock();
             OwnArc::clone(shard.entry((toolchain, item, site)).or_insert_with(|| {
-                OwnArc::new_in(std::sync::OnceLock::new(), self.shared)
+                OwnArc::new(std::sync::OnceLock::new())
             }))
         };
         // Module-local errors deduplicate within a single assembly. A failed reader must
@@ -6642,7 +6629,6 @@ fn materialize_native_record<'r, E: core::fmt::Display>(
     bytes: &'r [u8],
     mut source: impl FnMut(ItemKey, u32) -> Result<(u32, u32), E>,
 ) -> Result<NativeAssembledRecord<'r>, SelfCompileError> {
-    let scratch = std::alloc::Global;
 
     let mut encoded_tmp = {  std::vec::Vec::new() };
     let out = {
@@ -6760,7 +6746,7 @@ struct NativeAssembly<'s, 'r, 'a, P> {
     tls_getter_sym: CodeSymbol,
     tls_desc_sym: CodeSymbol,
     pos_source: &'s P,
-    shared: std::alloc::Global,
+
     position_rows: usize,
     chunk_size: usize,
     parallel: Option<(&'s [usize], &'s SharedNativePosCache)>,
@@ -6772,7 +6758,7 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
         &self,
         mut emit: impl FnMut(usize, NativeRowResult<'r>),
     ) -> Result<(), SelfCompileError> {
-        let mut local = Map::with_hasher_in(FixedState::default(), self.shared);
+        let mut local = Map::with_hasher(FixedState::default());
         loop {
             let storage = (self.position_rows != 0).then(NativePosStorage::default);
             let mut worker = None;
@@ -6814,7 +6800,7 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
             };
             let input = self.inputs.get(idx)
                 .ok_or_else(|| static_compile_err("native assembly row out of range"))?;
-            let mut assemble = |scratch: std::alloc::Global| {
+            let mut assemble = || {
                 assemble_one_native_row(
                     input,
                     self.module_name,
@@ -6845,7 +6831,7 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
                     },
                 )
             };
-            emit(idx, assemble(std::alloc::Global));
+            emit(idx, assemble());
         }
         Ok(start < end)
     }
@@ -6894,7 +6880,6 @@ fn assemble_native_rows<'r, 'a, P: NativePosSource>(
     tls_desc_sym: CodeSymbol,
     pos_source: &P,
 ) -> Result<OwnVec<NativeRowResult<'r>>, SelfCompileError> {
-    let shared = std::alloc::Global;
 
     let row_count = inputs.len();
     if row_count == 0 {
@@ -6917,7 +6902,6 @@ fn assemble_native_rows<'r, 'a, P: NativePosSource>(
         tls_getter_sym,
         tls_desc_sym,
         pos_source,
-        shared,
         position_rows,
         chunk_size,
         parallel: dispatch.as_ref().map(|(order, cache)| (order.as_slice(), cache)),
@@ -6971,8 +6955,8 @@ struct NativeSelfWalkHost<'w, 's, 'r, 'a> {
     done: usize,
     pending: OwnVec<Option<Pending>>,
     results: OwnVec<Option<WalkRowResult<'a>>>,
-    shared: std::alloc::Global,
-    heap: std::alloc::Global,
+
+
 }
 
 impl<'a> NativeSelfWalkHost<'_, '_, '_, 'a> {
@@ -7163,8 +7147,6 @@ fn emit_native_from_records<'a, 'p>(
     wave: &NativeWaveCache,
     slot: crate::engine_status::SlotHandle<'_>,
 ) -> Result<std::vec::Vec<u8>, SelfCompileError> {
-    let alloc = std::alloc::Global;
-    let heap = std::alloc::Global;
 
     let records = coord_nr.records;
     let lang_crates = coord_nr.lang_crates;
@@ -7175,8 +7157,6 @@ fn emit_native_from_records<'a, 'p>(
             std::env::consts::OS
         ))
     })?;
-    let heap_alloc = std::alloc::Global;
-    let shared_alloc = std::alloc::Global;
     let builder = native_builder(producers)?;
     let mode = artifact.mode();
     let shared_front = wave.shared_front_for(mode);
@@ -7184,7 +7164,7 @@ fn emit_native_from_records<'a, 'p>(
     if untrusted_count > keys.len() || toolchain_crates.iter().chain(lang_crates).any(|&idx| idx >= keys.len()) {
         return Err(static_compile_err("native provider outside the crate key table"));
     }
-    let mut walk = Walk::new_in();
+    let mut walk = Walk::new();
     let ids = NativeToolchainBodyIds::new_with_config(
         &NativeBodyIdsConfig {
             keys,
@@ -7199,7 +7179,7 @@ fn emit_native_from_records<'a, 'p>(
     );
     let entries = elsa::FrozenVec::new();
     let mut codes = WaveCodeStore::new(wave, &ids, &entries, );
-    let mut walk_scratch = WalkScratch::new_in();
+    let mut walk_scratch = WalkScratch::new();
 
     let native_export_items: &[blaze_id::ItemKey] =
         native_export.map_or(&[], |n| n.items.as_slice());
@@ -7295,7 +7275,6 @@ fn emit_native_from_records<'a, 'p>(
         maker_entry,
         maker_start,
         shim_override,
-        heap,
     };
 
     let mut coord_maker = crate::code_pool::CodePool::serial_maker::<SelfCompileGrant, _>(
@@ -7322,8 +7301,6 @@ fn emit_native_from_records<'a, 'p>(
         done: 0,
         pending: OwnVec::new(),
         results: OwnVec::new(),
-        shared: shared_alloc,
-        heap,
     };
 
     let cache_path = native_code_cache_path(store, &ids.producers_digest, keys, toolchain_crates);
@@ -8305,7 +8282,7 @@ use crate::own_process::TestValue;
             symbol_names: &[],
             producer: Some("blaze-test"),
         };
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         let (exported, _) = {
             blaze_export::export_records_dylib_par(
                 &prog,
@@ -9013,8 +8990,6 @@ use crate::own_process::TestValue;
             }
         }
 
-        let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
 
         let make_pos_entry = |item: ItemKey, site: u32| {
             let mut rec = Emitted::new();
@@ -9105,7 +9080,6 @@ use crate::own_process::TestValue;
                 tls_getter_sym: tls_getter,
                 tls_desc_sym: tls_desc,
                 pos_source: src,
-                shared,
                 position_rows: inputs.iter().filter(|i| i.has_positions).count(),
                 chunk_size: super::NATIVE_ASSEMBLE_CHUNK_SIZE,
                 parallel: Some((dispatch.as_slice(), &shared_pos)),
@@ -9399,7 +9373,6 @@ use crate::own_process::TestValue;
         use blaze_manifest::lock::Lock;
         use std::collections::HashMap;
 
-        let heap = std::alloc::Global;
         let edition = edition::PackageEdition::of_manifest("2021").must("2021 edition");
         let lock_text = b"version = 3\n\
 \n\

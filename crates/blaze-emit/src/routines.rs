@@ -21,7 +21,7 @@ use blaze_lir::{Func, View};
 pub(crate) fn legalized(
     func: View<'_>,
     routines: &RoutinePlaces,
-) -> Result<(Option<Func<::alloc::alloc::Global>>, Called), LegalizeError> {
+) -> Result<(Option<Func>, Called), LegalizeError> {
     if !legalize::needed(&func)? {
         return Ok((None, Called::NONE));
     }
@@ -37,8 +37,8 @@ pub(crate) fn bind_and_legalize(
     view: View<'_>,
     routines: &RoutinePlaces,
     target: Option<&dyn VectorTarget>,
-) -> Result<(Func<::alloc::alloc::Global>, Called), LegalizeError> {
-    let mut owned = view.to_func_in(::alloc::alloc::Global);
+) -> Result<(Func, Called), LegalizeError> {
+    let mut owned = view.to_func_in();
     let done = legalize::legalize_for(&mut owned, &|r| routines.place(r), target)?;
     Ok((owned, Called::of_bits(done.routines)))
 }
@@ -74,7 +74,7 @@ impl Called {
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok_msg, must_some_msg};
-    use std::alloc::Global;
+
 
     use blaze_lir::builder::{Param, Variadic};
     use blaze_lir::func::Conv;
@@ -86,8 +86,8 @@ mod tests {
     use super::{Called, RoutinePlaces, legalized};
 
     /// `fn(a: f128, b: f128) -> f128 { a + b }`, with no reference of its own.
-    fn add_f128() -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn add_f128() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let q = Param::of(Ty::F128);
         let sig = b.sig(Conv::C, Variadic::No, &[q, q], &[q]);
         b.set_signature(sig);
@@ -115,7 +115,6 @@ mod tests {
         for (place, r) in (100u32..).zip(SoftFloat::ALL) {
             places.bind(r, place);
         }
-        let alloc: ::alloc::alloc::Global = ::alloc::alloc::Global;
         let (legal, called) = legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with every routine bound legalizes: {why}"));
         assert_eq!(called.iter().collect::<alloc::vec::Vec<_>>(), [SoftFloat::AddTf3], "{called:?}");
         assert_eq!(called, Called::of_bits(SoftFloat::AddTf3.bit()));

@@ -36,7 +36,6 @@
 //!   as the first argument; a larger composite through `x8`.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_lir::func::{Conv, Ext as LirExt};
@@ -112,7 +111,7 @@ fn float_size(p: Prim) -> Option<u8> {
 }
 
 /// The class of ground type `ty`.
-pub fn class_of<A: Allocator + Copy>(ls: &mut Layouts<A>, ty: PTy, cx: &mut LayoutCx<'_, '_>, scratch: A) -> Result<Class, CAbiError> {
+pub fn class_of(ls: &mut Layouts, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<Class, CAbiError> {
     let id = ls.of(ty, cx)?;
     let l = *ls.get(id);
     let refused = |why| CAbiError::Refused { ty, why };
@@ -130,7 +129,7 @@ pub fn class_of<A: Allocator + Copy>(ls: &mut Layouts<A>, ty: PTy, cx: &mut Layo
     let mut float: Option<u8> = None;
     let mut members = 0u64;
     let mut homogeneous = true;
-    let mut visits = crate::instance::PtyMap::new_in(scratch);
+    let mut visits = crate::instance::PtyMap::new();
     while let Some(t) = stack.pop() {
         // Count multiplicity through four for HFA classification. Five copies
         // of any nonempty subtree disqualify it, and every distinct subtree
@@ -223,18 +222,17 @@ pub fn class_of<A: Allocator + Copy>(ls: &mut Layouts<A>, ty: PTy, cx: &mut Layo
 }
 
 /// The C ABI class expressed through LIR signature parameters and returns.
-pub(crate) fn pass_of<A: Allocator + Copy>(
-    layouts: &mut Layouts<A>,
+pub(crate) fn pass_of(
+    layouts: &mut Layouts,
     ty: PTy,
     cx: &mut LayoutCx<'_, '_>,
-    scratch: A,
     conv: Conv,
     item: Option<ItemKey>,
 ) -> Result<Pass, BuildError> {
     let refuse = |why| BuildError::CAbi { item, why };
     let id = layouts.of(ty, cx).map_err(crate::shims::layout_error)?;
     let layout = *layouts.get(id);
-    let class = class_of(layouts, layout.call_ty, cx, scratch).map_err(|error| match error {
+    let class = class_of(layouts, layout.call_ty, cx).map_err(|error| match error {
         CAbiError::Layout(error) => crate::shims::layout_error(error),
         CAbiError::Refused { why, .. } => refuse(why),
         CAbiError::InvalidHfa { .. } => refuse("an invalid homogeneous float aggregate"),
@@ -384,7 +382,7 @@ impl State {
 
 /// Where each argument of classes `args` goes, into `out`; the arguments from index
 /// `variadic_from` on are the `...` of a variadic call.
-pub fn assign<A: Allocator>(args: &[Class], variadic_from: Option<usize>, platform: Platform, out: &mut Vec<ArgLoc, A>) -> Result<(), CAbiError> {
+pub fn assign(args: &[Class], variadic_from: Option<usize>, platform: Platform, out: &mut Vec<ArgLoc>) -> Result<(), CAbiError> {
     let mut s = State { ngrn: 0, nsrn: 0, nsaa: 0 };
     for (i, &c) in args.iter().enumerate() {
         let variadic = variadic_from.map_or(false, |v| i >= v);

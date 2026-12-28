@@ -51,7 +51,6 @@
 
 // #![blaze::sans_io]
 
-use std::alloc::Global;
 
 /// What a write lands in or is torn by: a drive's sector, written whole or not at all when the
 /// power goes or the write fails. A crash tears every unsynced change by sectors, each on its
@@ -1077,7 +1076,7 @@ pub(crate) mod tests {
     use blaze_sim::{Broke, Config, Tape, check};
 
     use super::{
-        Crash, Disk, Global, Kept, SECTOR, Torn, a_crash_keeps_a_synced_file,
+        Crash, Disk, Kept, SECTOR, Torn, a_crash_keeps_a_synced_file,
         a_crash_keeps_what_a_barrier_ordered, a_crash_keeps_what_was_synced_of_an_appended_file,
         keeps_what_was_synced, kept, ordered_first, sectors,
     };

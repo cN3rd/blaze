@@ -1332,7 +1332,7 @@ impl CheckoutSweep {
             return Ok(());
         };
         let now = journal.now;
-        let mut placed = { Vec::new() };
+        let mut placed = Vec::new();
         for key in asked.iter() {
             if let Some((digest, StatusCell::Placed(answer))) = self.status.get(key) {
                 if answer.place == now {

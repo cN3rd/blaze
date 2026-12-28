@@ -6,7 +6,6 @@
 //! Prints nothing; passes as `test tls_index_tests::... ok`.
 
 use crate::test_support::must_ok_msg;
-use std::alloc::Global;
 
 use blaze_lir::{
     Builder, Flags, Full, Op, Ty,
@@ -18,8 +17,8 @@ use crate::{Isa, Os, RelocTo, tests::emitted_for};
 
 /// `bump() { N += 1; N }` for thread-local place 0 (tier_tests/thread_locals.rs runs it through
 /// both tiers).
-pub(crate) fn bump() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+pub(crate) fn bump() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let n = b.reference(RefKind::Tls, 0);

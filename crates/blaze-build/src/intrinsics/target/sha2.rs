@@ -51,7 +51,6 @@
 //! Every addition wraps (the pseudocode's `+` on bit strings). None has undefined behaviour:
 //! every input is a valid vector of bits.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::Conv;
@@ -127,12 +126,12 @@ impl Sha2Fn {
 }
 
 /// Scalar operations at one lane type, appended to the builder.
-struct Lanes<'b, A: Allocator + Clone, S: Sink<A>> {
-    b: &'b mut Builder<A, S>,
+struct Lanes<'b, S: Sink> {
+    b: &'b mut Builder<S>,
     ty: Ty,
 }
 
-impl<A: Allocator + Clone, S: Sink<A>> Lanes<'_, A, S> {
+impl<S: Sink> Lanes<'_, S> {
     fn op(&mut self, op: Op, x: Value, y: Value) -> Value {
         self.b.binary(op, Flags::NONE, x, y)
     }
@@ -196,7 +195,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Lanes<'_, A, S> {
 /// `f` of `ops` (its [`Sha2Fn::vectors`] LIR vectors of its shape, `Vd` first): the result, an
 /// LIR vector of its shape. See the module doc for each rule. `None` (nothing built) when `ops`
 /// is not [`Sha2Fn::vectors`] long.
-pub fn build<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, f: Sha2Fn, ops: &[Value]) -> Option<Value> {
+pub fn build<S: Sink>(b: &mut Builder<S>, f: Sha2Fn, ops: &[Value]) -> Option<Value> {
     if ops.len() != f.vectors() {
         return None;
     }

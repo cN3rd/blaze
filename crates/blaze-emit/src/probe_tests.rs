@@ -13,7 +13,6 @@
 //! (`the_guard_stops_a_320_kib_frame`).
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
-use std::alloc::Global;
 
 use blaze_lir::{
     Builder, Full,
@@ -55,8 +54,8 @@ fn the_probe_words() {
 /// `f() = ret`, with one 16-aligned stack slot of `slot` bytes and nothing else: its frame is
 /// one 16-byte cell (the `ret`) and the slot, `(16 + slot)` rounded up to 16
 /// (pass.rs, `run` and `settle`).
-fn framed(slot: u32) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn framed(slot: u32) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -350,7 +349,7 @@ mod native {
 
     /// `f() = { *slot(320 KiB) = 1; 0 }`: the store at the slot's first byte, the frame's
     /// lowest stretch above the cells.
-    fn storing() -> Func<Global> {
+    fn storing() -> Func {
         one(&[], Ty::I64, |b, _| {
             let slot = b.slot(SLOT, 4, SlotKind::Temp);
             let at = b.slot_addr(slot);

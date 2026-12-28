@@ -65,7 +65,7 @@ const OUT_DOMAIN: &str = "blaze-cli unit graph payload out 3";
 /// Appends `list` and the trailer to `payload`, which holds the graph record alone: [`join`] in
 /// place, in the record's own allocator. Returns the record's out ([`OUT_DOMAIN`]) or
 /// leaves the graph bytes unchanged on a size or allocation error.
-pub fn seal<A: core::alloc::Allocator>(payload: &mut Vec<u8, A>, list: &[u8]) -> Result<blaze_ids::ContentId, &'static str> {
+pub fn seal(payload: &mut Vec<u8>, list: &[u8]) -> Result<blaze_ids::ContentId, &'static str> {
     let graph = u64::try_from(payload.len()).map_err(|_| "UnitGraph graph length exceeds the 64-bit trailer field")?;
     let additional = list.len().checked_add(TRAILER).ok_or("UnitGraph crate list and trailer length overflow")?;
     payload.try_reserve(additional).map_err(|_| "cannot reserve space for the UnitGraph crate list and trailer")?;

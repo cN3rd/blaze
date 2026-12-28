@@ -197,11 +197,11 @@ impl Fixture {
     }
 
     fn task(&self, name: &str) -> Result<BodyReads, TaskError> {
-        let recorder = Recorder::new(RecorderOpts { alloc: alloc() });
+        let recorder = Recorder::new(RecorderOpts {  });
         let table = &*std::boxed::Box::leak(std::boxed::Box::new(self.table()));
         let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(self.records)));
         let tables = Tables::new(TablesOpts { records: self.records, impls: None, lang_crates: LANG, reads: &recorder });
-        let frame = BodyFrame { frame: self.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: self.frame, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, self.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
         check_body_reads(tables, &task, &frame)
     }
@@ -256,12 +256,12 @@ fn current_terms_name_the_alias_and_round_trip_in_a_fresh_type_table() {
         assert_eq!(&bytes[4..8], &head_record::VERSION.to_le_bytes());
         let fresh = Store::new(None, fixture.frame);
         let mut references = Vec::new();
-        head_record::decode_with_origins(&bytes, None, &fresh.tys, alloc(), &mut |key, origin| {
+        head_record::decode_with_origins(&bytes, None, &fresh.tys, &mut |key, origin| {
             references.push((key, origin));
             Ok(())
         }).must("decode and register the references");
         assert_eq!(references, [(opaque, expected)], "{at:?} must register the alias's opaque");
-        let reopened = head_record::decode_retaining(&bytes, None, &fresh.tys, alloc()).must("standalone reopened record");
+        let reopened = head_record::decode_retaining(&bytes, None, &fresh.tys).must("standalone reopened record");
         let rewritten = reopened.encode(fresh.tys.view()).must("write from the reader's type table");
         assert_eq!(&rewritten[..], &bytes[..], "{at:?}");
     }
@@ -408,7 +408,7 @@ fn old_frozen_and_inner_versions_request_a_rebuild() {
     assert!(matches!(FrozenHead::read(&bytes), Err(head::FrozenError::Version { found }) if found == head::VERSION - 1));
     record[4..8].copy_from_slice(&(head_record::VERSION - 1).to_le_bytes());
     let store = Store::new(None, fixture.frame);
-    assert!(matches!(head_record::decode(&record, None, &store.tys, alloc()), Err(HeadRecordError::Version { found, .. }) if found == head_record::VERSION - 1));
+    assert!(matches!(head_record::decode(&record, None, &store.tys), Err(HeadRecordError::Version { found, .. }) if found == head_record::VERSION - 1));
     println!("frozen and inner records of an older version require a rebuild");
 }
 
@@ -422,11 +422,11 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
     use blaze_ladder::front2::asks::AsksPlant;
     use blaze_ladder::front2::tables::task::compare_asks;
     let fixture = Fixture::new();
-    let recorder = Recorder::new(RecorderOpts { alloc: alloc() });
+    let recorder = Recorder::new(RecorderOpts {  });
     let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
     let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
     let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
-    let frame = BodyFrame { frame: fixture.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let frame = BodyFrame { frame: fixture.frame, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let mut seen = 0;
     for name in ["direct", "nested", "scalar"] {
         let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, fixture.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
@@ -457,11 +457,11 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
 fn a_repeated_question_offers_nothing_and_leaves_each_read_list_equal_and_its_plant_is_seen() {
     use blaze_ladder::front2::tables::task::{RepeatsPlant, compare_repeats};
     let fixture = Fixture::new();
-    let recorder = Recorder::new(RecorderOpts { alloc: alloc() });
+    let recorder = Recorder::new(RecorderOpts {  });
     let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
     let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
     let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
-    let frame = BodyFrame { frame: fixture.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let frame = BodyFrame { frame: fixture.frame, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let (mut memo, mut seen) = (0u64, 0u32);
     for name in ["direct", "nested", "scalar"] {
         let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, fixture.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };

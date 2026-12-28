@@ -175,10 +175,9 @@ mod tests {
 
     #[test]
     fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
-        let a = std::alloc::Global;
         let sym = Symbol::of_name("app::tick");
 
-        let mut b1 = Builder::<_, Full>::new_in(64, a);
+        let mut b1 = Builder::<Full>::new(64);
         let s1 = b1.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b1.set_signature(s1);
         let e1 = b1.create_block(BlockKind::Normal);
@@ -190,7 +189,7 @@ mod tests {
         let f1 = crate::must_ok(b1.finish(), "finish function");
 
         // Body-only edit: +1 -> *3
-        let mut b2 = Builder::<_, Full>::new_in(64, a);
+        let mut b2 = Builder::<Full>::new(64);
         let s2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b2.set_signature(s2);
         let e2 = b2.create_block(BlockKind::Normal);
@@ -202,7 +201,7 @@ mod tests {
         let f2 = crate::must_ok(b2.finish(), "finish function");
 
         // Signature edit: i32 -> i64 param
-        let mut b3 = Builder::<_, Full>::new_in(64, a);
+        let mut b3 = Builder::<Full>::new(64);
         let s3 = b3.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
         b3.set_signature(s3);
         let e3 = b3.create_block(BlockKind::Normal);
@@ -213,15 +212,15 @@ mod tests {
         let f3 = crate::must_ok(b3.finish(), "finish function");
 
         let m1 = crate::must_ok(
-            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f1.view(), a), "verify function 1"), ContentId([1; 32]), 64),
+            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f1.view()), "verify function 1"), ContentId([1; 32]), 64),
             "extract metadata for function 1",
         );
         let m2 = crate::must_ok(
-            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f2.view(), a), "verify function 2"), ContentId([2; 32]), 72),
+            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f2.view()), "verify function 2"), ContentId([2; 32]), 72),
             "extract metadata for function 2",
         );
         let m3 = crate::must_ok(
-            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f3.view(), a), "verify function 3"), ContentId([3; 32]), 48),
+            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f3.view()), "verify function 3"), ContentId([3; 32]), 48),
             "extract metadata for function 3",
         );
 

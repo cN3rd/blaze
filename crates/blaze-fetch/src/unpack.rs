@@ -385,7 +385,7 @@ pub(crate) struct TarInto<'t, S: Sink> {
     limits: TarLimits,
     bytes: alloc::vec::Vec<u8>,
     builder: Builder<S>,
-    alloc: Global,
+
     top: Option<&'t str>,
 }
 
@@ -395,9 +395,8 @@ impl<'t, S: Sink> TarInto<'t, S> {
         builder: Builder<S>,
         top: Option<&'t str>,
     ) -> Self {
-    let alloc = Global;
 
-        Self { limits, bytes: alloc::vec::Vec::new(), builder, alloc, top }
+        Self { limits, bytes: alloc::vec::Vec::new(), builder, top }
     }
 
     pub(crate) fn finish(self) -> Result<(S, Made), UnpackError> {
@@ -477,7 +476,6 @@ fn walk_tar<E>(
     strip_first: bool,
     mut emit: impl FnMut(TarGzEvent<'_>) -> Result<(), E>,
 ) -> Result<Made, TarGzError<E>> {
-    let alloc = Global;
 
     let unpack = TarGzError::Unpack;
     let malformed = |why: &'static str| unpack(UnpackError::Tar(alloc::string::String::from(why)));
@@ -712,7 +710,6 @@ pub fn stream_tar_gz_strip_first<'a, E, F>(
 where
     F: FnMut(TarGzEvent<'_>) -> Result<(), E>,
 {
-    let alloc = Global;
 
     let limits = &limits.bounded();
     let inflate = Inflate {

@@ -21,9 +21,8 @@
 //! head, and so the dominance rule above, unchanged, is what refuses in its output any value
 //! that would cross a poll outside the state.
 
-use core::{alloc::Allocator, fmt};
+use core::{fmt};
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use crate::{
@@ -139,8 +138,8 @@ impl<'v> Verified<'v> {
 
     /// An owned copy, in `alloc`, carrying the proof: the copy's columns are the proven view's
     /// bytes, so it is the same function and is not checked again.
-    pub fn to_verified_in<A: core::alloc::Allocator + Clone>(self, alloc: A) -> VerifiedFunc<A> {
-        VerifiedFunc { func: self.view.to_func_in(alloc) }
+    pub fn to_verified_in(self) -> VerifiedFunc {
+        VerifiedFunc { func: self.view.to_func_in() }
     }
 }
 
@@ -150,15 +149,15 @@ impl<'v> Verified<'v> {
 /// function needs [`VerifiedFunc::into_func`] and a new [`VerifiedFunc::new`], which verifies
 /// again; nothing mutates a verified function in place.
 #[derive(Debug)]
-pub struct VerifiedFunc<A: core::alloc::Allocator> {
-    func: crate::Func<A>,
+pub struct VerifiedFunc {
+    func: crate::Func,
 }
 
-impl<A: core::alloc::Allocator> VerifiedFunc<A> {
+impl VerifiedFunc {
     /// `func` verified all the way ([`verify_in`], using `func`'s own allocator), or the rule it
     /// breaks.
-    pub fn new(func: crate::Func<A>) -> core::result::Result<VerifiedFunc<A>, VerifyError> {
-        verify_in(func.view(), func.allocator())?;
+    pub fn new(func: crate::Func) -> core::result::Result<VerifiedFunc, VerifyError> {
+        verify_in(func.view())?;
         Ok(VerifiedFunc { func })
     }
 
@@ -173,31 +172,31 @@ impl<A: core::alloc::Allocator> VerifiedFunc<A> {
     }
 
     /// The function, read only.
-    pub fn func(&self) -> &crate::Func<A> {
+    pub fn func(&self) -> &crate::Func {
         &self.func
     }
 
     /// The function, its proof given up: changing it needs a new [`VerifiedFunc::new`].
-    pub fn into_func(self) -> crate::Func<A> {
+    pub fn into_func(self) -> crate::Func {
         self.func
     }
 }
 
 /// Checks `view` all the way: [`structure`], then what it means, using `alloc` for scratch.
 /// The answer is the proof ([`Verified`]) every emitter takes.
-pub fn verify_in<A: Allocator>(
+pub fn verify_in(
     view: View<'_>,
-    alloc: A,
 ) -> core::result::Result<Verified<'_>, VerifyError> {
+
     structure(view)?;
-    semantics(&view, &alloc)?;
+    semantics(&view)?;
     Ok(Verified { view })
 }
 
 /// Checks `view` all the way: [`structure`], then what it means. The answer is the proof
 /// ([`Verified`]) every emitter takes.
 pub fn verify(view: View<'_>) -> core::result::Result<Verified<'_>, VerifyError> {
-    verify_in(view, alloc::alloc::Global)
+    verify_in(view)
 }
 
 /// Checks what every reader of `view` relies on: lengths, tags, ranges and indices.
@@ -919,9 +918,8 @@ fn block_id(b: usize) -> Result<u32> {
 
 /// The block of each instruction, by layout.
 fn block_of<'a>(view: &View<'_>) -> Result<GuardedVec<u32>> {
-    let scratch = alloc::alloc::Global;
 
-    let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) }, scratch);
+    let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) });
     for b in 0..view.blocks() {
         let id = block_id(b)?;
         of.get_mut(view.block(Block(id))).ok_or_else(|| block(b, "invalid block range"))?.fill(id);
@@ -1025,14 +1023,15 @@ fn block_shapes(view: &View<'_>) -> Result {
 }
 
 /// Checks what `view`, whose [`structure`] holds, means.
-fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
+fn semantics(view: &View<'_>) -> Result {
+    let alloc = &::alloc::alloc::Global;
+
     let own = view.sig(SigId(view.head.sig));
-    let cfg = CfgAnalysis::build(view, alloc);
+    let cfg = CfgAnalysis::build(view);
     if !cfg.dom_settled {
         return Err(func("incomplete dominator analysis"));
     }
     let arena = alloc;
-    let scratch = alloc::alloc::Global;
     // A return edge defines a value at its destination. Include parallel edges
     // and unreachable predecessors too, unlike the deduplicated CFG.
     #[derive(Clone, Copy)]
@@ -1043,7 +1042,6 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
     }
     let mut incoming = guard_vec(
         { Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) },
-        scratch,
     );
     for b in 0..view.blocks() {
         let b_u32 = block_id(b)?;
@@ -1081,7 +1079,7 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
         let ty = Ty(raw_ty);
         check_op_result(op, flags, ty).map_err(|rule| inst(view, at, rule))?;
         let operands = view.operands(at);
-        types(view, operands, op, flags, ty, &own, alloc).map_err(|rule| inst(view, at, rule))?;
+        types(view, operands, op, flags, ty, &own).map_err(|rule| inst(view, at, rule))?;
         check_memory(view, operands, op, ty, |value| {
             let i = value.index();
             memory_fact(view.op(i), view.operands(i), view.head.ptr_bits)
@@ -1115,7 +1113,7 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
     }
     let own_conv = Conv::from_byte(own.conv);
     if own_conv.is_some_and(Conv::is_gpu) {
-        verify_gpu_function(view, own_conv, &cfg, &of, alloc, false)?;
+        verify_gpu_function(view, own_conv, &cfg, &of, false)?;
     } else {
         for at in 0..view.len() {
             if view.op(at) == Op::GpuDiscard {
@@ -1139,24 +1137,24 @@ const VARYING: u8 = 2;
 ///
 /// `skip_convergence_plant` is `false` in production; tests pass `true` only as the
 /// `SkipConvergenceCheck` planted-bug control for `blaze-sim` DST oracle verification.
-pub(crate) fn verify_gpu_function<A: Allocator>(
+pub(crate) fn verify_gpu_function(
     view: &View<'_>,
     own_conv: Option<Conv>,
-    cfg: &CfgAnalysis<&A>,
+    cfg: &CfgAnalysis,
     of: &[u32],
-    alloc: &A,
     skip_convergence_plant: bool,
 ) -> Result {
+    let alloc = &::alloc::alloc::Global;
+
     if !cfg.dom_settled || of.len() != view.len() {
         return Err(func("incomplete GPU control-flow analysis"));
     }
     let is_fragment = own_conv == Some(Conv::GpuFragment);
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
     let arena = alloc;
-    let scratch = alloc::alloc::Global;
     let mut val_level =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) }, scratch);
-    let mut required = guard_vec(Vec::new(), scratch);
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) });
+    let mut required = guard_vec(Vec::new());
     // Classify stage legality, result uniformity floors and convergence in one exhaustive pass.
     for (at, level) in val_level.iter_mut().enumerate() {
         let op = view.op(at);
@@ -1413,8 +1411,8 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
         return Ok(());
     }
     let mut blk_level =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) }, scratch);
-    verify_gpu_convergence(view, cfg, of, alloc, &mut val_level, &mut blk_level)?;
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) });
+    verify_gpu_convergence(view, cfg, of, &mut val_level, &mut blk_level)?;
     for &(at, req) in required.iter() {
         let b = *of.get(at).ok_or_else(|| func("missing instruction block"))?;
         if cfg.is_reachable(b)
@@ -1454,19 +1452,19 @@ fn unvisited_postdom(next: &mut [u32], mut b: u32) -> Result<u32> {
 /// Solve max-only dependencies strongest first. Once reached, a node already has its final
 /// level, including in loops. A terminator's level represents divergence on its outgoing
 /// edges (an asm_br result is already varying).
-fn verify_gpu_convergence<A: Allocator>(
+fn verify_gpu_convergence(
     view: &View<'_>,
-    cfg: &CfgAnalysis<&A>,
+    cfg: &CfgAnalysis,
     of: &[u32],
-    alloc: &A,
     val_level: &mut [u8],
     blk_level: &mut [u8],
 ) -> Result {
+    let alloc = &::alloc::alloc::Global;
+
     let arena = alloc;
-    let scratch = alloc::alloc::Global;
     let mut first =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) }, scratch);
-    let mut uses = guard_vec(Vec::new(), scratch);
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) });
+    let mut uses = guard_vec(Vec::new());
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
         if let Some(head) = first.get_mut(def) {
@@ -1509,21 +1507,21 @@ fn verify_gpu_convergence<A: Allocator>(
     if invalid_link {
         return Err(func("invalid GPU value dependency"));
     }
-    let postdom = CfgAnalysis::build_postdom(view, alloc);
+    let postdom = CfgAnalysis::build_postdom(view);
     if !postdom.dom_settled {
         return Err(func("incomplete postdominator analysis"));
     }
     let Ok(exit) = u32::try_from(view.blocks()) else {
         return Err(func("GPU exit block overflow"));
     };
-    let mut next = guard_vec({ Vec::with_capacity(postdom.blocks) }, scratch);
+    let mut next = guard_vec({ Vec::with_capacity(postdom.blocks) });
     for b in 0..postdom.blocks {
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));
         };
         next.push(id)
     }
-    let mut work = guard_vec(Vec::new(), scratch);
+    let mut work = guard_vec(Vec::new());
     for level in [VARYING, SUBGROUP] {
         for (at, &seed) in val_level.iter().enumerate() {
             if seed == level
@@ -1595,9 +1593,9 @@ fn verify_gpu_convergence<A: Allocator>(
 
 /// Why the use of `value` at instruction `at` is not dominated by its definition, if it is
 /// not.
-fn dominance<A: Allocator>(
+fn dominance(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     of: &[u32],
     value: u32,
     at: usize,
@@ -1812,15 +1810,16 @@ pub(super) fn check_literal(
 }
 
 /// Checks the types of an instruction's operands and result.
-fn types<A: Allocator>(
+fn types(
     view: &View<'_>,
     mut o: Operands<'_>,
     op: Op,
     flags: Flags,
     ty: Ty,
     own: &crate::func::Sig<'_>,
-    alloc: &A,
 ) -> core::result::Result<(), &'static str> {
+    let alloc = &::alloc::alloc::Global;
+
     let t = |v: Value| view.ty(v);
     let need = |ok: bool, rule: &'static str| if ok { Ok(()) } else { Err(rule) };
     let ptr_bits = view.head.ptr_bits;
@@ -2311,8 +2310,7 @@ fn types<A: Allocator>(
         Op::Br => need(t(o.value()) == Ty::I1, "a branch on a value that is not i1"),
         Op::Switch => {
             let arena = alloc;
-            let scratch = alloc::alloc::Global;
-            let mut seen = guard_vec(Vec::new(), scratch);
+            let mut seen = guard_vec(Vec::new());
             check_literal(view, o, op, ty, |value| seen.push(value))?;
             seen.sort_unstable();
             need(seen.windows(2).all(|it| it.first() != it.last()), "two cases of one value")
@@ -2537,8 +2535,8 @@ mod tests {
         func::{CompoundRec, Ext},
     };
 
-    fn begin_void(conv: Conv) -> Builder<alloc::alloc::Global, Full> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn begin_void(conv: Conv) -> Builder<Full> {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(conv, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2546,9 +2544,9 @@ mod tests {
         b
     }
 
-    fn rejected_at(b: Builder<alloc::alloc::Global, Full>, op: Op) -> VerifyError {
+    fn rejected_at(b: Builder<Full>, op: Op) -> VerifyError {
         let f = must_ok(b.finish_unverified());
-        let err = must_err(verify_in(f.view(), alloc::alloc::Global));
+        let err = must_err(verify_in(f.view()));
         assert!(matches!(err.at, At::Inst { op: name, .. } if name == op.name()), "{err}");
         err
     }
@@ -2559,7 +2557,7 @@ mod tests {
         missing.ret(&[]);
         let f = must_ok(missing.finish_unverified());
         assert!(matches!(
-            must_err(verify_in(f.view(), alloc::alloc::Global)).at,
+            must_err(verify_in(f.view())).at,
             At::Row { table: "sigs", .. }
         ));
 
@@ -2571,7 +2569,7 @@ mod tests {
             (Conv::C, Conv::BlazeResult, tag, tag),
             (Conv::BlazeResult, Conv::BlazeResult, &signed, &unsigned),
         ] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let own = b.sig(caller, Variadic::No, &[], from);
             let target = b.sig(callee, Variadic::No, &[], to);
             b.set_signature(own);
@@ -2674,7 +2672,7 @@ mod tests {
             f.compound_tys.push(Ty::I64.0);
         }
         f.tys[call.index()] = must_some(Ty::compound(32767)).0;
-        let err = must_err(verify_in(f.view(), alloc::alloc::Global));
+        let err = must_err(verify_in(f.view()));
         assert_eq!(err.rule, "a call's result that is not its signature's returns");
     }
 
@@ -2720,7 +2718,7 @@ mod tests {
         b.begin(target);
         b.ret(&[]);
         let f = must_ok(b.finish_unverified());
-        let error = must_err(verify_in(f.view(), alloc::alloc::Global));
+        let error = must_err(verify_in(f.view()));
         assert_eq!(error.at, At::Block(target.0));
         assert_eq!(error.rule, "a return edge to a block with another predecessor");
     }

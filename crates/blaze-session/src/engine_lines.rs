@@ -199,7 +199,7 @@ impl From<ReadError> for LinesError {
 /// The blocks of one request, being made: each task's entries by name.
 pub(crate) struct Lines<'a, State = Result<(), SizeError>> {
     blocks: SMap<Name, Block<'a>>,
-    alloc: std::alloc::Global,
+
     // Only the builder can append. Its first write failure invalidates every read.
     written: State,
 }
@@ -207,8 +207,7 @@ pub(crate) struct Lines<'a, State = Result<(), SizeError>> {
 impl<'a> Lines<'a, ()> {
     /// An empty answer has a fixed wire representation and no append methods.
     pub(crate) fn new() -> Self {
-        let alloc = std::alloc::Global;
-        Self { blocks: SMap::new(), alloc, written: () }
+        Self { blocks: SMap::new(), written: () }
     }
 
     pub(crate) fn record(&self) -> (Key, SVec<u8>) {
@@ -221,9 +220,8 @@ impl<'a> Lines<'a, ()> {
 
 impl<'a> Lines<'a> {
     pub(crate) fn builder_in() -> Self {
-    let alloc = std::alloc::Global;
 
-        Lines { blocks: SMap::new(), alloc, written: Ok(()) }
+        Lines { blocks: SMap::new(), written: Ok(()) }
     }
 
     fn block(&mut self, name: Name) -> &mut SVec<u8> {
@@ -309,7 +307,6 @@ impl<'a> Lines<'a> {
     /// A standing row's block, as the last record holds it (borrowed in place when `name` has no
     /// entries yet: zero allocation and zero copy).
     pub(crate) fn keep(&mut self, name: Name, entries: &'a [u8]) {
-        let alloc = self.alloc;
         match self.blocks.get_mut(&name) {
             Some(slot) => slot.owned_mut().extend_from_slice(entries),
             None => {
@@ -399,14 +396,14 @@ impl<'a> Lines<'a> {
             size.checked_add(1 + 32 + 4).and_then(|n| n.checked_add(len)).ok_or_else(oversized)
         })?;
         isize::try_from(placed_size).map_err(|_| oversized())?;
-        Ok(ValidatedLines { blocks: &self.blocks, alloc: self.alloc, count, placed_size })
+        Ok(ValidatedLines { blocks: &self.blocks, count, placed_size })
     }
 }
 
 /// The shared borrow keeps the checked count, lengths and capacity valid through encoding.
 pub(crate) struct ValidatedLines<'b, 'a> {
     blocks: &'b SMap<Name, Block<'a>>,
-    alloc: std::alloc::Global,
+
     count: u32,
     placed_size: usize,
 }
@@ -471,7 +468,7 @@ impl<'a> ValidatedLines<'_, 'a> {
         // encoder never writes a `BZR1` envelope that `decode` would refuse
         // (rules 3, 18, 25, 26).
         if let Ok(crate::store::record_codec::Encoded::Compressed(compressed)) =
-            crate::store::record_codec::encode_selective_in(out.as_slice(), LINES_MAX_DECODED_BYTES, self.alloc)
+            crate::store::record_codec::encode_selective_in(out.as_slice(), LINES_MAX_DECODED_BYTES)
         {
             return (Key(ContentId::of(LINES_DOMAIN, &compressed)), compressed);
         }
@@ -705,7 +702,6 @@ pub(crate) fn decode<'m>(bytes: &'m [u8], storage: &'m LineStorage) -> Result<La
     let raw = match crate::store::record_codec::decode_if_envelope_in(
         bytes,
         LINES_MAX_DECODED_BYTES,
-        std::alloc::Global,
     ) {
         Ok(crate::store::record_codec::Decoded::Borrowed(raw)) => raw,
         Ok(crate::store::record_codec::Decoded::Owned(decompressed)) => storage.push_get(decompressed),
@@ -1867,7 +1863,7 @@ struct Capture<'m, 's> {
     drawn: RefCell<Drawn>,
     /// While one file's section is drawn ([`Sectioned`]): its drawings' bytes, one row for all.
     section: RefCell<Option<SVec<u8>>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl Capture<'_, '_> {
@@ -2161,7 +2157,7 @@ struct Sectioned<'p, 'm> {
     /// None: no sweep rows at hand (a new view of a standing answer); every file is drawn.
     texts: Option<&'p Texts>,
     presentation: ContentId,
-    alloc: std::alloc::Global,
+
     replayed: u32,
 }
 
@@ -2206,7 +2202,6 @@ impl<'m> Sectioned<'_, 'm> {
 impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 's>> for Sectioned<'p, 'm> {
     fn print(&mut self, root: &Path, found: &Found<'_, 'f>, scratch: &mut print::Placing, shown: &mut print::Shown<'f>, out: &Capture<'m, 's>) -> Result<(), CliError> {
         let Found { prints, wanted, runs } = *found;
-        let alloc = self.alloc;
         // Each run's plan, and the paths read now: each a file a run of which is not stored.
         let mut plans: SVec<Plan<'m, 'f>> = SVec::new();
         let mut read: SSet<&'f str> = SSet::new();
@@ -2479,7 +2474,6 @@ impl<'m> ViewSlot<'m> {
         let Ok(decoded) = crate::store::record_codec::decode_if_envelope_in(
             held.bytes,
             LINES_MAX_DECODED_BYTES,
-            std::alloc::Global,
         ) else {
             return Ok(None);
         };
@@ -2524,7 +2518,6 @@ impl<'m> ViewSlot<'m> {
         sources: &Sources, shown: &mut print::Shown<'_>,
         texts: Option<&Texts>,
     ) -> Result<(Tally, PendingRender), CliError> {
-    let alloc = std::alloc::Global;
 
         let presentation = shown.presentation(&self.tools);
         let old_form = self.previous.map_or(false, |old| old.old_form);
@@ -2537,8 +2530,8 @@ impl<'m> ViewSlot<'m> {
             (Tally::default(), Drawn::new())
         } else {
             let Previous { blocks: drawings, files, ids } = previous;
-            let sink = Capture { previous: drawings, sources, drawn: RefCell::new(Drawn::new()), section: RefCell::new(None), alloc };
-            let mut sections = Sectioned { files: &files, ids: ids.as_slice(), texts, presentation, alloc, replayed: 0 };
+            let sink = Capture { previous: drawings, sources, drawn: RefCell::new(Drawn::new()), section: RefCell::new(None) };
+            let mut sections = Sectioned { files: &files, ids: ids.as_slice(), texts, presentation, replayed: 0 };
             let tally = print_with(root, blocks.clone(), shown, &sink, &mut sections, FoldViews)?;
             crate::engine_head_notes::print_grouped(blocks, shown, &sink)?;
             (tally, sink.drawn.into_inner())
@@ -2820,7 +2813,6 @@ mod section_tests {
         let root = folder.path();
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(root.to_str().expect("UTF-8 root")))).expect("home");
         let mut stdout = Bytes::new();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, std::alloc::Global).expect("store");
         let mut store = crate::store::CommandStore::new(&lent, false, 0).expect("command store");
         let answer_name = "engine.zero_rewrite.test";
@@ -3096,7 +3088,6 @@ mod section_tests {
         };
 
         let storage = super::LineStorage::new();
-        let alloc = std::alloc::Global;
 
         // Build a valid BEFC Lines record whose uncompressed size exceeds 64 MiB (~65 MiB) using
         // repetitive UTF-8 note text so Level::Fast compresses and decompresses it in milliseconds.
@@ -3114,7 +3105,7 @@ mod section_tests {
 
         // Negative control reproducing the live bug: the old 64 MiB cap rejects this exact record
         // with RecordCodecError::OutputTooLarge.
-        let old_cap_err = decode_if_envelope_in(&bytes_befc, DEFAULT_MAX_DECODED_BYTES, std::alloc::Global)
+        let old_cap_err = decode_if_envelope_in(&bytes_befc, DEFAULT_MAX_DECODED_BYTES)
             .err()
             .expect("65 MiB BZR1 BEFC record must exceed the 64 MiB default cap");
         assert!(

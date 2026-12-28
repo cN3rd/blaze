@@ -3,14 +3,13 @@
 //! as a call and a return (which keeps the caller's frame across the call).
 
 use super::{
-    BodyBuf, BuildError, Built, Expr, ExprId, Global, I32, ItemKey, MAIN, PNode,
+    BodyBuf, BuildError, Built, Expr, ExprId, I32, ItemKey, MAIN, PNode,
     PortableTys, Subst, test_adts, TestWorld, U32, UintTy, fixture_ok,
 };
 use crate::BecomeRefusal;
 
 /// Checks and builds `body` of `MAIN`, returning the build's own error (not its text).
-fn built_or_refused(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>, BuildError> {
-    let heap = alloc::alloc::Global;
+fn built_or_refused(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built, BuildError> {
     let view = b.view(MAIN, root);
     let mut checked = crate::tests::checked_fixture(&view, w);
     let unexpected: alloc::vec::Vec<_> = checked
@@ -31,9 +30,9 @@ fn built_or_refused(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Gl
     // shapes; clear RFC 3407 front-end become findings so `crate::build` reaches `walk/tail_call`.
     checked.diags.clear();
     let Some(sig) = w.sig(MAIN) else { panic!("a signature for main") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: heap };
-    crate::build(&view, &checked, &sig, &mut subst, &test_adts(w, b), Global)
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    crate::build(&view, &checked, &sig, &mut subst, &test_adts(w, b))
 }
 
 /// `fn f(x: i32) -> i32;` `fn main() -> i32 { become f(41) }`: one register argument and the
@@ -97,7 +96,7 @@ fn a_become_of_no_call_is_refused_by_shape() {
 }
 
 /// `fn main() -> i32 { become fN(1, .., N) }` with `fN(i32 x N) -> i32`, built by the walk.
-fn become_with_int_args<const N: usize>() -> Built<Global> {
+fn become_with_int_args<const N: usize>() -> Built {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], I32);
     w.func(9, "f", &[I32; N], I32);
@@ -115,17 +114,17 @@ fn become_with_int_args<const N: usize>() -> Built<Global> {
 }
 
 /// The aarch64 baseline emitter's answer for `built` (AAPCS64: eight `x` argument registers).
-fn emit_aarch64(built: &Built<Global>) -> Result<(), blaze_emit::EmitError> {
+fn emit_aarch64(built: &Built) -> Result<(), blaze_emit::EmitError> {
     let mut vias = alloc::vec::Vec::new();
     vias.resize(built.refs.len(), blaze_emit::Via::Address);
-    let mut code = blaze_emit::Code::new_in(Global);
+    let mut code = blaze_emit::Code::new();
     let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::Linux };
     blaze_emit::emit(built.func.verified(), &vias, isa, &mut code)
 }
 
 /// The x86-64 tier's answer for `built` (System V: six general argument registers). It is
 /// given no names, so a function it accepts is refused only at its callee's name.
-fn emit_x86_64(built: &Built<Global>) -> Result<(), blaze_tier::TierError> {
+fn emit_x86_64(built: &Built) -> Result<(), blaze_tier::TierError> {
     use blaze_tier::Tier;
     struct NoNames;
     impl blaze_emit::Names for NoNames {
@@ -239,7 +238,7 @@ fn reordered_ref_arg_forwarding_succeeds_with_best_fit() {
 /// (`caller(i32 x 9) -> become f(i32 x 10)`).
 #[test]
 fn stacked_tail_call_args_reuse_caller_incoming_stack_area_and_refuse_overflow() {
-    let build_n_to_m = |n_in: usize, m_out: usize| -> Built<Global> {
+    let build_n_to_m = |n_in: usize, m_out: usize| -> Built {
         let mut w = TestWorld::new();
         let in_tys: alloc::vec::Vec<PNode> = (0..n_in).map(|_| I32).collect();
         let out_tys: alloc::vec::Vec<PNode> = (0..m_out).map(|_| I32).collect();

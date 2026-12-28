@@ -6,7 +6,7 @@
 
 extern crate alloc;
 
-use self::alloc::{alloc::Global, string::String, vec::Vec};
+use self::alloc::{string::String, vec::Vec};
 
 use blaze_build::layout::{IntRepr, ReprAttrs};
 use blaze_surface::ItemDetail;
@@ -122,7 +122,7 @@ pub(crate) fn string_bytes<'a>(text: &str) -> Option<Vec<u8>> {
         unescape_c_str, unescape_str,
     };
 
-    fn push_char<A: core::alloc::Allocator>(out: &mut Vec<u8, A>, c: char) {
+    fn push_char(out: &mut Vec<u8>, c: char) {
         let mut buf = [0u8; 4];
         out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
     }

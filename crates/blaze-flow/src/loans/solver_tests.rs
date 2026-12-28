@@ -655,7 +655,7 @@ fn nested_chain_origins_scale_without_n5_blowup_and_stay_sound() {
     let l_count = 64u32;
     let d_count = 128u32;
 
-    let mut edges = { Vec::new() };
+    let mut edges = Vec::new();
     for i in 0..l_count {
         edges.push((crate::flow::Origin(i), crate::flow::Origin(l_count)));
     }

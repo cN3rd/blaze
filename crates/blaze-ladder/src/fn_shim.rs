@@ -226,11 +226,11 @@ mod tests {
     #[test]
     fn an_instance_past_its_ground_table_is_malformed_not_another_shape() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut held = PortableTys::new_in();
+        let mut held = PortableTys::new();
         let unit = crate::must_ok(held.intern(PNode::Tuple(List::EMPTY)), "unit");
         let args = crate::must_ok(held.intern_list(&[unit, unit]), "args");
         let instance = Instance { item: ItemKey(0xF001), args };
-        let empty = PortableTys::new_in();
+        let empty = PortableTys::new();
         match super::self_is_fn(instance, &empty) {
             Err(BuildError::Malformed { .. }) => {}
             Err(other) => panic!("an unreadable list is Malformed, not {other:?}"),

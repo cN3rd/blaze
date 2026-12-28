@@ -86,7 +86,7 @@ use super::types::path_texts;
 use crate::resolve::{Kind, Ns, Paths};
 
 /// The allocator the records are kept in: the store's.
-type Mem = std::alloc::Global;
+
 type List<T> = Vec<T>;
 
 /// What stands at one origin position.
@@ -290,22 +290,21 @@ pub(crate) struct Lives {
     containers: super::rows::Rows<ItemKey, Result<ContainerLife, LifeRefusal>>,
     /// How many lifetime parameters an ADT's or a trait's generics declare.
     counts: Map<LibKey, u32, foldhash::fast::FixedState>,
-    alloc: Mem,
+
 }
 
 impl Lives {
-    pub(crate) fn new_in(alloc: Mem) -> Lives {
+    pub(crate) fn new() -> Lives {
         Lives {
             fns: super::rows::Rows::new(),
             adts: super::rows::Rows::new(),
             containers: super::rows::Rows::new(),
             counts: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            alloc,
         }
     }
 
     pub(crate) fn clear(&mut self) {
-        let Lives { fns, adts, containers, counts, alloc: _ } = self;
+        let Lives { fns, adts, containers, counts } = self;
         fns.clear();
         adts.clear();
         containers.clear();
@@ -436,7 +435,7 @@ struct Reader<'c, 'n, S> {
     used: CapVec<Region>,
     /// A parameter may write a lifetime where no position is: `used` is not all of them.
     outside: bool,
-    alloc: Mem,
+
 }
 
 const MOST_DEFAULT_DEPTH: u8 = 8;
@@ -453,8 +452,8 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         counts: &'c mut Map<LibKey, u32, foldhash::fast::FixedState>,
         module: LibKey,
         marks: Option<blaze_scope::crate_roots::TextMarks<'n>>,
-        alloc: Mem,
     ) -> Reader<'c, 'n, S> {
+
         Reader {
             names,
             keys,
@@ -471,7 +470,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             hidden: 0,
             used: CapVec::new(),
             outside: false,
-            alloc,
         }
     }
 
@@ -740,7 +738,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         } else {
             super::item_site::item_marks(self.names, item_key, text).ok().flatten()
         };
-        let _alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
         let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
@@ -806,7 +803,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let saved_module = self.module;
         let saved_marks = self.marks;
         let saved_params_len = self.params.len();
-        let _alloc = self.alloc;
         let mut saved_params = { CapVec::<Name>::with_capacity(saved_params_len) };
         saved_params.extend_from_slice(&self.params);
         self.module = alias_module;
@@ -1139,7 +1135,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let Ok((text, _)) = item_text(self.names, self.locals, adt_key) else {
             return Ok(AdtParamBound::Ambiguous);
         };
-        let _alloc = self.alloc;
         let names = self.names;
         let lowered = with_lowered(names, adt_key, text, |av| -> Result<AdtParamBound, LifeRefusal> {
             let mut lt_names = CapVec::<u64>::new();
@@ -1438,7 +1433,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         mode: Elide,
         at: Range,
     ) -> Result<CapVec<Option<Region>>, LifeRefusal> {
-        let _alloc = self.alloc;
         let (_, _, segs, pat) = super::types::path_texts_of(v, path, true).map_err(|_| LifeRefusal::Form)?;
         let mut root_args = CapVec::<Option<Region>>::new();
         let parenthesized = segs.last().is_some_and(|s| s.parenthesized);
@@ -1483,7 +1477,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     /// - else (multiple distinct bounds, higher-ranked/elided bound, or unreadable/overflowed
     ///   supertrait graph) -> `TraitObjDefault::Unknown` (caller refuses `ObjectDefault`).
     fn trait_object_default(&mut self, found_key: LibKey, root_args: &[Option<Region>]) -> Result<TraitObjDefault, LifeRefusal> {
-        let _alloc = self.alloc;
         let mut arg_pool = CapVec::<Option<Region>>::new();
         let root_len = u32::try_from(root_args.len()).map_err(|_| LifeRefusal::Bound)?;
         arg_pool.extend_from_slice(root_args);
@@ -1826,7 +1819,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         } else {
             super::item_site::item_marks(self.names, item_key, text).ok().flatten()
         };
-        let _alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
         let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
@@ -1946,7 +1938,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         } else {
             super::item_site::item_marks(self.names, alias_key, text).ok().flatten()
         };
-        let _alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
         let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
@@ -2248,7 +2239,6 @@ fn read_fn<'n, S: NamesSource<'n>>(
     container: Option<&ContainerLife>,
     receiver_self: Option<ReceiverSelf>,
 ) -> Result<FnLife, LifeRefusal> {
-    let _alloc = r.alloc;
     let mut bounds: List<(Region, Region)> = Vec::new();
     let mut container_named = 0u32;
     if let Some(c) = container {
@@ -2343,7 +2333,6 @@ fn read_fn<'n, S: NamesSource<'n>>(
 /// An impl's (`self_ty` its head's self type) or a trait's (`None`) lifetime part, from its
 /// text's view. `r` is new, with the container's module set.
 fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, self_ty: Option<PTy>) -> Result<ContainerLife, LifeRefusal> {
-    let _alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
     let mut bounds: List<(Region, Region)> = Vec::new();
@@ -2364,7 +2353,6 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
 /// The variances of an ADT's `n` lifetime parameters from its fields' written types (the
 /// module's "VARIANCE": the Reference's table decides where every field is plain).
 fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, fields: &[lf::TypeId], n: u32) -> Result<List<LifeVariance>, LifeRefusal> {
-    let _alloc = r.alloc;
     // Per parameter: used in a covariant position, in a contravariant one, in an invariant one.
     let mut seen = CapVec::<(bool, bool, bool)>::new();
     seen.resize(usize::try_from(n).map_err(|_| LifeRefusal::Bound)?, (false, false, false));
@@ -2492,7 +2480,6 @@ fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'
 /// An ADT's lifetime part: `v` its text's view, `field_tys` its head's fields' erased types in
 /// the head's order, `is_enum` whether its rows are variants. `r` is new, with its module set.
 fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, field_tys: &[PTy], is_enum: bool) -> Result<AdtLife, LifeRefusal> {
-    let _alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
     let mut bounds: List<(Region, Region)> = Vec::new();
@@ -2610,13 +2597,13 @@ impl<'n> Store<'n> {
             None => return Ok(()),
         };
         let Store { tys, lives, locals, .. } = self;
-        let Lives { counts, alloc, .. } = lives;
+        let Lives { counts, .. } = lives;
         let marks = if let Some(local) = locals.head(ck) {
             local.marks
         } else {
             super::item_site::item_marks(names, lib, v.item()).ok().flatten()
         };
-        let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks, *alloc);
+        let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks);
         let made = read_container(&mut r, v, self_ty);
         self.lives.containers.insert(ck, made)?;
         Ok(())
@@ -2629,7 +2616,7 @@ impl<'n> Store<'n> {
             return Ok(());
         }
         let Store { tys, adts, lives, locals, .. } = self;
-        let Lives { counts, alloc, .. } = lives;
+        let Lives { counts, .. } = lives;
         let Some(row) = adts.get(&checker_of(lib)) else { return Ok(()) };
         let mut field_tys = {  CapVec::<PTy>::with_capacity(row.fields.len()) };
         for f in row.fields.iter() {
@@ -2640,7 +2627,7 @@ impl<'n> Store<'n> {
         } else {
             super::item_site::item_marks(names, lib, v.item()).ok().flatten()
         };
-        let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks, *alloc);
+        let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks);
         let made = read_adt(&mut r, v, &field_tys, row.kind == tc::AdtKind::Enum);
         self.lives.adts.insert(lib, made)?;
         Ok(())
@@ -2724,7 +2711,7 @@ impl<'n> Store<'n> {
             self.container_life(names, keys, lib)?;
         }
         let Store { tys, fns, impls, inferred_outputs, lives, locals, .. } = self;
-        let Lives { counts, containers, alloc, .. } = lives;
+        let Lives { counts, containers, .. } = lives;
         let h = fns.get(&key).ok_or(LifeRefusal::NoHead)?;
         let h_output = inferred_outputs.get(&key).copied().unwrap_or(h.output);
         let container = if has_container {
@@ -2761,7 +2748,7 @@ impl<'n> Store<'n> {
             Some(ReceiverSelf::Impl(_)) | None => blaze_zir::body::ItemContext::TopLevel,
         };
         super::heads::with_lowered_in_context(names, lib, h.text, context, |v| {
-            let mut r = Reader::new(names, keys, locals, tys.view(), counts, h.module, marks, *alloc);
+            let mut r = Reader::new(names, keys, locals, tys.view(), counts, h.module, marks);
             // The container's type parameters shadow items too: every name the head was read with.
             for &(name, _) in h.params.iter() {
                 {  r.params.push(name); }
@@ -2778,7 +2765,7 @@ impl<'n> Store<'n> {
             None => return Err(LifeRefusal::NoHead),
         };
         let Store { tys, lives, locals, .. } = self;
-        let Lives { counts, alloc, .. } = lives;
+        let Lives { counts, .. } = lives;
         let (text, module) = item_text(names, locals, lib)?;
         let marks = if let Some(local) = locals.head(checker_of(lib)) {
             local.marks
@@ -2786,7 +2773,7 @@ impl<'n> Store<'n> {
             super::item_site::item_marks(names, lib, text).ok().flatten()
         };
         super::heads::with_lowered(names, lib, text, |v| {
-            let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks, *alloc);
+            let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks);
             read_container(&mut r, v, self_ty)
         })
         .map_err(|_| LifeRefusal::Text)?
@@ -2794,7 +2781,7 @@ impl<'n> Store<'n> {
 
     fn make_adt_life<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, lib: LibKey) -> Result<AdtLife, LifeRefusal> {
         let Store { tys, adts, lives, locals, .. } = self;
-        let Lives { counts, alloc, .. } = lives;
+        let Lives { counts, .. } = lives;
         let row = adts.get(&checker_of(lib)).ok_or(LifeRefusal::NoHead)?;
         let mut field_tys = {  CapVec::<PTy>::with_capacity(row.fields.len()) };
         for f in row.fields.iter() {
@@ -2807,7 +2794,7 @@ impl<'n> Store<'n> {
             super::item_site::item_marks(names, lib, text).ok().flatten()
         };
         super::heads::with_lowered(names, lib, text, |v| {
-            let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks, *alloc);
+            let mut r = Reader::new(names, keys, locals, tys.view(), counts, module, marks);
             read_adt(&mut r, v, &field_tys, row.kind == tc::AdtKind::Enum)
         })
         .map_err(|_| LifeRefusal::Text)?

@@ -300,7 +300,7 @@ impl From<Grew> for EngineCheckError {
 
 impl EngineCheckError {
     /// `value` pushed onto `list` (`what`), or the refusal naming the list and its length.
-    pub(crate) fn push<T, A: core::alloc::Allocator>(list: &mut Vec<T, A>, value: T, what: &'static str) -> Result<(), Grew> {
+    pub(crate) fn push<T>(list: &mut Vec<T>, value: T, what: &'static str) -> Result<(), Grew> {
         let had = list.len();
         Ok(list.push(value))
     }
@@ -985,7 +985,7 @@ pub(crate) struct LazySdk<'f> {
     async_sdk: crate::sdk::AsyncSdk,
     sdk_storage: &'f crate::sdk::SdkStorage<'f>,
     frame: &'f RequestStorage,
-    heap: std::alloc::Global,
+
     resolved: core::cell::OnceCell<Result<blaze_apple_sdk::Sdk<'f>, blaze_apple_sdk::SdkRefused<'f>>>,
     linux_sysroot: core::cell::OnceCell<Result<Option<crate::sdk::LinuxHostSysroot<'f>>, crate::sdk::LinuxSysrootError<'f>>>,
     linux_sysroot_id: core::cell::OnceCell<Result<Option<crate::sdk::ResolvedLinuxHost<'f>>, &'f str>>,
@@ -1217,7 +1217,6 @@ fn edge_at<R>(
     frame: &RequestStorage,
     then: impl for<'f> FnOnce(Edge<'f>, &mut Phases) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
-    let heap = std::alloc::Global;
 
     let var = |name: &str| -> Result<Option<&str>, CliError> {
         Ok(crate::env_var(name)?.map(|value| frame.strings.push_get((&value).to_string())))
@@ -1349,7 +1348,6 @@ fn edge_at<R>(
         async_sdk,
         sdk_storage: &sdk_storage,
         frame,
-        heap,
         resolved: core::cell::OnceCell::new(),
         linux_sysroot: core::cell::OnceCell::new(),
         linux_sysroot_id: core::cell::OnceCell::new(),
@@ -1423,7 +1421,6 @@ fn edge_at<R>(
         producers,
         workers,
         toolchain: edge_toolchain,
-        heap,
         place,
         fresh: false,
         heads_from: crate::engine_seeds::HeadsFrom::Frozen,
@@ -1515,7 +1512,7 @@ pub(crate) struct Standing<'r, 'm> {
     pub(crate) producers: &'r blaze_ids::producer::Producers,
     pub(crate) workers: NonZeroU32,
     pub(crate) err: &'r mut (dyn std::io::Write + Send),
-    pub(crate) heap: std::alloc::Global,
+
     pub(crate) frame: &'r RequestStorage,
     /// What the program's native image needs beyond the records (engine_native.rs, R2).
     pub(crate) native: crate::engine_native::NativeAsk<'r>,
@@ -1609,7 +1606,7 @@ impl<'r, 'm> Standing<'r, 'm> {
         // An invalidated, incomplete or cancelled set of witnesses cannot
         // authorize even a single speculative code record.
         self.early_jit = None;
-        Ok(blaze_ladder::front2::program::lazy::SharedLazyFront::new_in())
+        Ok(blaze_ladder::front2::program::lazy::SharedLazyFront::new())
     }
 
     /// Maps all store segments for explicit maintenance/bulk-walk paths and returns the zero-cost
@@ -1850,7 +1847,7 @@ impl ScopedUnits {
         }
         let n = list.len();
         let mut allowed = { CapVec::from_iter(core::iter::repeat_n(false, n)) };
-        let mut stack = { Vec::new() };
+        let mut stack = Vec::new();
         match scope {
             CheckScope::Whole => return None,
             CheckScope::Bin { package, root } | CheckScope::Export { package, root } => {
@@ -2080,7 +2077,6 @@ fn filter_whole_lines_for_scope<'a, 'm, D: blaze_core::Driver, S: crate::store::
     whole_lines: &crate::engine_lines::Last<'a>,
     check_scope: CheckScope<'_>,
 ) -> Result<ScopedWholeLines<'a>, CliError> {
-    let alloc = std::alloc::Global;
 
     if !pointer.facts.printed.names {
         return Ok(ScopedWholeLines::Skipped("whole-lines cert skipped: names not printed"));
@@ -2089,7 +2085,7 @@ fn filter_whole_lines_for_scope<'a, 'm, D: blaze_core::Driver, S: crate::store::
         return Ok(ScopedWholeLines::Skipped("whole-lines cert skipped: root unreadable"));
     };
     let graph_key = {
-        let snapshot = store.lazy_snapshot_in(alloc)?;
+        let snapshot = store.lazy_snapshot_in()?;
         let stored = crate::engine_answer::Stored::new(&whole_dir, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let Some(header) = stored.header(Name::unit_graph()).map_err(crate::engine_answer::page_error)? else {
             return Ok(ScopedWholeLines::Skipped("whole-lines cert skipped: no unit_graph header"));
@@ -2178,7 +2174,7 @@ fn filter_whole_lines_for_scope<'a, 'm, D: blaze_core::Driver, S: crate::store::
     let contains_bytes = |haystack: &[u8], needle: &[u8]| -> bool {
         !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
     };
-    let snapshot = store.lazy_snapshot_in(alloc)?;
+    let snapshot = store.lazy_snapshot_in()?;
     let stored = crate::engine_answer::Stored::new(&whole_dir, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
     let allowed = |name: Name| crate_index.get(&name).map(|&at| scoped.allows(at));
     #[derive(Default)]
@@ -2538,7 +2534,6 @@ fn preserve_standing_sibling_names<'a, 'f, 's, 'r>(
     script_parts: &[(Name, blaze_ids::ContentId)],
     script_module_probe_tags: &[(blaze_ids::ContentId, crate::engine_scripts::PlannedProbe)],
 ) -> Result<Option<ScopedUnits>, CliError> {
-    let alloc = std::alloc::Global;
 
     let Some(world) = stage.names.as_ref() else { return Ok(None) };
     let list = world.list();
@@ -2688,7 +2683,7 @@ fn preserve_standing_sibling_names<'a, 'f, 's, 'r>(
         module_by_crate: SMap<usize, Name>,
         module_by_script: SMap<Name, Name>,
         edited_defines: &'c mut SMap<Name, SVec<(blaze_drive::cells::Cell, blaze_ids::ContentId)>>,
-        alloc: std::alloc::Global,
+
     }
 
     impl<'a> Checker<'_, '_, '_, '_> {
@@ -2957,7 +2952,6 @@ fn preserve_standing_sibling_names<'a, 'f, 's, 'r>(
         module_by_crate,
         module_by_script,
         edited_defines: &mut edited_defines,
-        alloc,
     };
 
     let mut accepted: SVec<usize> = SVec::new();
@@ -3352,7 +3346,6 @@ pub(crate) fn open_pinned_standing<R>(
     picked: crate::run_package::Program<'_>,
     start: impl for<'r, 'm> FnOnce(Standing<'r, 'm>, &mut Phases) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
-    let heap = std::alloc::Global;
 
     let request = RequestStorage::default();
     let frame = &request;
@@ -3402,7 +3395,6 @@ pub(crate) fn open_pinned_standing<R>(
         async_sdk,
         sdk_storage: &sdk_storage,
         frame,
-        heap,
         resolved: core::cell::OnceCell::new(),
         linux_sysroot: core::cell::OnceCell::new(),
         linux_sysroot_id: core::cell::OnceCell::new(),
@@ -3443,7 +3435,6 @@ pub(crate) fn open_pinned_standing<R>(
     )?;
     phases.mark("pinned_store_open");
     let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns)?;
-    let alloc = std::alloc::Global;
     let stood_root = match crate::engine_answer::open_root(&mut store, blaze_drive::Key(cert))? {
         Ok(stood_root) => stood_root,
         Err(why) => return Err(EngineCheckError::StartNoAnswer { why: Some(why) }.into()),
@@ -3451,7 +3442,7 @@ pub(crate) fn open_pinned_standing<R>(
     phases.mark("pinned_open_root");
     // Lazy on-demand snapshot: maps ZERO unrelated segments of a multi-GiB store on `jit-exec`
     // boot, mapping individual segments only on Ribbon sidecar hit (Rule 16, Rule 54).
-    let snapshot = store.lazy_snapshot_in(alloc)?;
+    let snapshot = store.lazy_snapshot_in()?;
     let headers = blaze_engine::pages::Headers::Absent { since: blaze_engine::Gen(0) };
     let stored = crate::engine_answer::Stored::new(&stood_root, &snapshot, &headers, blaze_engine::pages::Check::Store);
     let rows = stored.answer();
@@ -3521,7 +3512,6 @@ pub(crate) fn open_pinned_standing<R>(
         producers: &producers,
         workers,
         err,
-        heap,
         frame,
         native: crate::engine_native::NativeAsk {
             sdk_tree: std::sync::OnceLock::new(),
@@ -4448,7 +4438,6 @@ fn check_and_open<R>(
     mut before_then: impl FnMut(&mut dyn std::io::Write) -> Result<(), CliError>,
     then: impl for<'r, 'm, 'f> FnOnce(CiContext<'r, 'm, 'f>, &mut Phases) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
-    let heap = std::alloc::Global;
 
     let request = RequestStorage::default();
     edge(out, err, phases, flags, home_root_override, &request, |edge, phases| {
@@ -4673,7 +4662,6 @@ fn check_and_open<R>(
             }
             let opened = reused_store.as_ref().ok_or_else(|| CliError::Text { what: "the command lost its open store" })?;
             let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns)?;
-            let alloc = std::alloc::Global;
             let answer_root = if checked.used_whole_root {
                 crate::engine_answer::root_name_for_target(place.checkout, place.target)
             } else {
@@ -4707,7 +4695,7 @@ fn check_and_open<R>(
                 (Some(_), _) | (None, None) => None,
             };
             let snapshot = if start_err.is_none() && stood_root.is_some() {
-                Some(store.lazy_snapshot_in(alloc)?)
+                Some(store.lazy_snapshot_in()?)
             } else {
                 None
             };
@@ -4831,7 +4819,6 @@ fn check_and_open<R>(
                         producers,
                         workers,
                         err,
-                        heap,
                         frame,
                         native: crate::engine_native::NativeAsk {
                             sdk_tree: std::sync::OnceLock::new(),
@@ -4972,7 +4959,6 @@ impl<'f> Place<'f> {
     /// The fetch environment over this place (fetch.rs): the check's stages', and the start's
     /// names readers' (engine_start.rs), made the one way.
     pub(crate) fn fetch_env(&self, toolchain: blaze_toolchain::ToolchainId) -> FetchEnv<'f> {
-    let heap = std::alloc::Global;
 
         FetchEnv {
             locks: self.locks,
@@ -4997,7 +4983,6 @@ impl<'f> Place<'f> {
             // `FetchEnv::heap`, `&'static Heap`): the stages put what they make on the process
             // heap through it; each becomes the phase's handle when its stage takes one (`kept
             // past the phase` names which).
-            heap,
         }
     }
 }
@@ -5014,8 +4999,6 @@ pub(crate) struct Opts<'f> {
     pub(crate) workers: NonZeroU32,
     /// The toolchain the command opens: in the units' output.
     pub(crate) toolchain: blaze_toolchain::ToolchainId,
-    /// The process's heap: the plan, the tables and the buffers are on it.
-    pub(crate) heap: std::alloc::Global,
     /// Answer in full: the stored answer is not read (one is still written).
     pub(crate) fresh: bool,
     /// Where the bodies take their heads from (engine_seeds.rs `HeadsFrom`): the command's is
@@ -5571,7 +5554,6 @@ fn check_live_from<'f, 's: 'f>(
     // allocated lazily after certificate checks and `watch_signals` wraps only `Driving::Phases`).
     let asking = opts.status;
     let clock = phases.began();
-    let heap = opts.heap;
     let total_workers = u16::try_from(opts.workers.get()).unwrap_or(u16::MAX);
     let eager_watch = asking.every.is_some() || live.is_some();
     let mut board: Option<std::boxed::Box<crate::engine_status::Board<'_>>> =
@@ -6033,7 +6015,7 @@ fn checking<'f, 's: 'f>(
 ) -> Result<BoxedChecked, CliError> {
     #[cfg(test)]
     stack_probe::at("checking");
-    let &Opts { tools, producers, workers, toolchain, heap, place, fresh, heads_from, head_units, head_jobs, head_sources, frame, names_records, scope_reads, unreadable: planted_unreadable, body_locals, status: _, names_oracle, reflect_patches, driver, ready_plant, scope: check_scope, skip_lints } = opts;
+    let &Opts { tools, producers, workers, toolchain, place, fresh, heads_from, head_units, head_jobs, head_sources, frame, names_records, scope_reads, unreadable: planted_unreadable, body_locals, status: _, names_oracle, reflect_patches, driver, ready_plant, scope: check_scope, skip_lints } = opts;
     let request_clock = phases.began();
     let live_buckets = world::Buckets::default();
     let line_storage = crate::engine_lines::LineStorage::new();
@@ -6598,7 +6580,6 @@ fn checking<'f, 's: 'f>(
     }
     // Past both certificate fast paths: materialize the request arena, phase ledger, and status
     // board once when deferred.
-    let request = std::alloc::Global;
     let board = board_slot.get_or_init();
     let last_dir = if let Some(root_dir) = preopened_root.take() {
         Some(root_dir)
@@ -6701,7 +6682,7 @@ fn checking<'f, 's: 'f>(
     } else {
         base
     };
-    let snapshot = if last.is_some() { Some(store.snapshot_in(request)?) } else { None };
+    let snapshot = if last.is_some() { Some(store.snapshot_in()?) } else { None };
     // The ready path reads no header shard (D187): the index it reads is the one its commit
     // leaves, `Absent` since this request (blaze-engine headers.rs `Headers::after` of a ready
     // commit), so every header and planner row is read from its row's page. An index already
@@ -6769,7 +6750,6 @@ fn checking<'f, 's: 'f>(
     let stamps = FromMeta::now();
     // The request's handle: the plan, the engine, the buffers the workers fill (merged into the
     // answer), the lines printed. Nothing over it outlives this call.
-    let alloc = request;
     let script_storage = crate::scripts::ScriptStorage::default();
     let mut scripts = made_boxed(|| ScriptsStage::new(&script_storage));
     scripts.status_view = script_sweep.as_ref().map(crate::engine_script_reads::CheckoutSweep::view);
@@ -6810,7 +6790,7 @@ fn checking<'f, 's: 'f>(
                 builder: crate::program::run_builder(root, target.edition,
                     producers.get::<blaze_ids::producer::CodeBuilder>())?,
                 front: std::sync::Arc::new(
-                    blaze_ladder::front2::program::lazy::SharedLazyFront::new_in()
+                    blaze_ladder::front2::program::lazy::SharedLazyFront::new()
                 ),
                 emitted: std::sync::OnceLock::new(),
             }));
@@ -7219,7 +7199,7 @@ fn checking<'f, 's: 'f>(
                                 laid_here.graph = Some(crate::graph::Graph::of(parts, lockfile, units, target, host, include_tests));
                             }
                             phases.mark("plan (the graph's inputs: the profile's panic, the target's and the host's cfg)");
-                            let answer_units = AnswerUnits { stored: stored.as_ref(), records: &records, alloc: request };
+                            let answer_units = AnswerUnits { stored: stored.as_ref(), records: &records };
                             let back = crate::engine_units::Back::new(&answer_units);
                             crate::engine_units::discover(root, &mut store, &mut laid_here, units, tools, &back, stood, &env, board, workers, &request_clock)?
                         }
@@ -8160,8 +8140,6 @@ fn checking<'f, 's: 'f>(
         active,
         phases: &mut *phases,
         frame,
-        alloc,
-        heap,
         tools: &tools,
         workers,
         fresh,
@@ -8421,7 +8399,6 @@ fn checking<'f, 's: 'f>(
             if from_followed && !finished.answer.reader_removed(cell) {
                 return true;
             }
-            let memory = alloc;
             let result = {  blaze_engine::LastAnswer::readers(&finished.answer, cell) };
             match result {
                 Ok(readers) => readers.iter().any(|reader| *reader != name),
@@ -9546,8 +9523,8 @@ struct Drive<'d, 'f, 's, 'w, 'm> {
     phases: &'d mut Phases,
     frame: &'f RequestStorage,
     /// The request's arena (engine_phase_mem.rs `RequestMem::shared`).
-    alloc: std::alloc::Global,
-    heap: std::alloc::Global,
+
+
     /// By reference: one 32-byte tool a kind, too large to copy into each stage's frame.
     tools: &'d blaze_engine::Tools,
     workers: NonZeroU32,
@@ -10209,7 +10186,7 @@ impl ReadersByCrate {
         crates: usize,
         rows: impl Iterator<Item = &'a [u32]> + Clone,
     ) -> Result<Self, CliError> {
-        let mut offsets = { Vec::new() };
+        let mut offsets = Vec::new();
         offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize);
         for &producer in rows.clone().flatten() {
             let at = (producer as usize);
@@ -10223,7 +10200,7 @@ impl ReadersByCrate {
             total = total.checked_add(*offset).ok_or_else(scope_overflow)?;
             *offset = total;
         }
-        let mut readers = { Vec::new() };
+        let mut readers = Vec::new();
         readers.resize(total, 0usize);
         // Fill backwards from the exclusive ends, leaving the row starts in place.
         for (reader, row) in rows.enumerate() {
@@ -11206,7 +11183,7 @@ where
 {
     #[cfg(test)]
     stack_probe::at("one_phase");
-    let (board, alloc, heap) = (rq.board, rq.alloc, rq.heap);
+    let (board, alloc, heap) = (rq.board, std::alloc::Global, std::alloc::Global);
     let clock_value = rq.clock;
     let clock = &clock_value;
     // The coordinator's stretches (engine_times.rs `Coordinator`): from here to the phase's
@@ -11223,7 +11200,7 @@ where
         if let Some(stage) = rq.names.as_mut() {
             if let Some(list) = stage.names.as_ref().map(|world| world.list()) {
                 let index = ScopeIndex::build(list, rq.scoped, rq.outlined, rq.planned, rq.handles.found)?;
-                let schedule = schedule::Schedule::new(&index, list, rq.outlined, rq.planned, rq.serve.priority(), std::alloc::Global)?;
+                let schedule = schedule::Schedule::new(&index, list, rq.outlined, rq.planned, rq.serve.priority())?;
                 stage.set_dispatch_ranks(|name| schedule.name_rank(name));
                 *consumers = Some((index, schedule));
             }
@@ -11451,7 +11428,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     let board = rq.board;
     let _serve = board.enter_coordinator(CoordinatorOp::ServeFound, board.now(&rq.clock));
     rq.found_served = true;
-    let (alloc, heap, serve) = (rq.alloc, rq.heap, rq.serve);
+    let (alloc, heap, serve) = (std::alloc::Global, std::alloc::Global, rq.serve);
     let old: &[(Name, FilePlace)] = rq.handles.found;
     let Some(stage) = rq.names.as_ref() else { return Ok(()) };
     let by = stage.found();
@@ -12000,7 +11977,7 @@ where
 {
     #[cfg(test)]
     stack_probe::at("run_stage");
-    let (alloc, frame) = (rq.alloc, rq.frame);
+    let (alloc, frame) = (std::alloc::Global, rq.frame);
     let clock_value = rq.clock;
     let clock = &clock_value;
     match (mixed, phase.stage) {
@@ -12020,12 +11997,8 @@ where
                 rq.times.interval(task.planned.name, ns(one.duration_since(*clock)), ns(clock.elapsed()));
             }
         }
-        // PHASE-MEM-DEBT(Names): the stage takes the request's handle (its `Done`s merge into
-        // the answer) and no phase handle, and puts its results (`NamesStage::results`: read
-        // lists, findings, expansions) on the request frame and the process heap
-        // (`handles.env.heap`), kept to the command's end for the put and the print. To take
-        // `at_phase: SharedAlloc<'p>` for all but its `Done`s, and read its findings back from
-        // the lines record.
+        // The stage's `Done`s merge into the answer. Names results stay available until the
+        // command has published and printed them.
         (None, Stage::Names) => match rq.names.as_mut() {
             Some(stage) => stage.run_phase(&mut *store, &mut *read, engine.view(), rq.handles, &entered[..], &mut rq.buffers[0], &mut *rq.times)?,
             None => rq.buffers[0].done.extend(entered.iter().map(|task| crate::engine_tasks::failed(task))),
@@ -12087,7 +12060,7 @@ fn lint_priors(
 fn outlines_phase<'r>(rq: &mut Drive<'_, '_, '_, '_, '_>, engine: &Engine<Everything, Answer<'_>>, entered: &[Task]) -> Result<(), CliError> {
     #[cfg(test)]
     stack_probe::at("outlines_phase");
-    let (alloc, outlined) = (rq.alloc, rq.outlined);
+    let (alloc, outlined) = (std::alloc::Global, rq.outlined);
     let clock = &rq.clock;
     let runner = Tasks { outlined };
     let view = engine.view();
@@ -12222,7 +12195,7 @@ fn bodies_phase<'r, 'm, 'p>(
     #[cfg(test)]
     stack_probe::at("bodies_phase");
     share_names_trees(rq);
-    let (frame, alloc, heap, tools, planned) = (rq.frame, rq.alloc, rq.heap, rq.tools, rq.planned);
+    let (frame, alloc, heap, tools, planned) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools, rq.planned);
     let body_tool = tools.of(Name { kind: blaze_drive::Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
     let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: &rq.clock, board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable };
     // Read standing impl tables and frozen heads lazily from `stored` whenever `Units` did not
@@ -12264,11 +12237,8 @@ fn bodies_phase<'r, 'm, 'p>(
                     Some(crate::engine_seeds::RequestTable::paged(&mut *store, paged, (crates, inputs.keys()), &seed_root, seed_tool)?)
                 }
                 None => {
-                    let crates = crate::engine_seeds::crates_of(&list, crate::engine_names::NamesInputs::ran(stage), std::alloc::Global);
-                    // PHASE-MEM-DEBT(Bodies): the table lives to this phase's end alone and is
-                    // built on the process heap (engine_seeds.rs `RequestTable::build`, `heap:
-                    // &'static Heap`): to take `&mem`'s `SharedAlloc<'p>`, when its growth is freed
-                    // at the phase's end.
+                    let crates = crate::engine_seeds::crates_of(&list, crate::engine_names::NamesInputs::ran(stage));
+                    // This request table only lives through the Bodies phase.
                     Some(records.check_refusal(crate::engine_seeds::RequestTable::build(&mut *store, planned, engine.view(), records, crates, &seed_root, seed_tool))?)
                 }
             },
@@ -13374,7 +13344,6 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     lint_rules: blaze_lint::RuleSet,
     ready_plant: crate::engine_ready_edit::CommitPlant,
 ) -> Result<(SVec<crate::engine_ready_check::PreHead>, u32), CliError> {
-    let alloc = std::alloc::Global;
 
     // Put the edits before Heads snapshots the store.
     let mut put = GuardedVec::new();
@@ -13404,8 +13373,8 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
 
     if let (Some(inputs), Some(graph_in)) = (names_inputs, graph) {
         if let Some(list) = bodies.kept.list(&mut *store, &graph_in)? {
-            let snap_records = store.snapshot_in(std::alloc::Global)?;
-            let crates_vec = crate::engine_seeds::crates_of(&list, inputs, std::alloc::Global);
+            let snap_records = store.snapshot_in()?;
+            let crates_vec = crate::engine_seeds::crates_of(&list, inputs);
             upstream.globals.probe(store, &crates_vec)?;
             heads_once.with_globals(&upstream.globals);
             heads_once.find_dependencies(crate::engine_seeds::DependencyFinder::new(
@@ -13433,7 +13402,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     let schedule = if let (Some(plan), Some(list)) = (body_plan, names_stage.and_then(|stage| stage.names.as_ref()).map(|world| world.list()))
     {
         let index = ScopeIndex::build(list, scoped, outlined, planned, found_places)?;
-        Some(schedule::Schedule::new(&index, list, outlined, planned, Some(&plan.priority), std::alloc::Global)?)
+        Some(schedule::Schedule::new(&index, list, outlined, planned, Some(&plan.priority))?)
     } else {
         None
     };
@@ -13459,7 +13428,6 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
             && !deferred.is_empty()
         {
             if let (Some(followed_ref), Some(root_dir)) = (followed, last_root) {
-                let g = std::alloc::Global;
                 let wave_sig_files = {
                     let mut files = Vec::new();
                     for task in wave_tasks.iter() {
@@ -13749,7 +13717,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     last_lines: Option<&crate::engine_lines::Last<'_>>,
     plant: crate::engine_ready_edit::CommitPlant,
 ) -> Result<ReadyDrove<'r>, CliError> {
-    let (frame, alloc, heap, tools) = (rq.frame, rq.alloc, rq.heap, rq.tools);
+    let (frame, alloc, heap, tools) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools);
     let env = rq.env;
     let clock_value = rq.clock;
     let clock = &clock_value;
@@ -14008,7 +13976,7 @@ where
     #[cfg(test)]
     stack_probe::at("heads_phase");
     share_names_trees(rq);
-    let (frame, alloc, heap, tools, pack_outlines, expansion_cache) = (rq.frame, rq.alloc, rq.heap, rq.tools, &rq.upstream.pack_outlines, &rq.upstream.expansion_cache);
+    let (frame, alloc, heap, tools, pack_outlines, expansion_cache) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools, &rq.upstream.pack_outlines, &rq.upstream.expansion_cache);
     let body_tool = tools.of(Name { kind: blaze_drive::Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
     let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: &rq.clock, board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable };
     let crate::engine_bodies::BodiesStage { kept, shelf, .. } = &mut *rq.bodies;
@@ -14026,8 +13994,8 @@ where
     }
     if let (Some(stage), Some(graph)) = (rq.names.as_ref(), rq.graph) {
         if let Some(list) = kept.list(&mut *store, &graph)? {
-            let records = store.snapshot_in(std::alloc::Global)?;
-            let crates = crate::engine_seeds::crates_of(&list, crate::engine_names::NamesInputs::ran(stage), std::alloc::Global);
+            let records = store.snapshot_in()?;
+            let crates = crate::engine_seeds::crates_of(&list, crate::engine_names::NamesInputs::ran(stage));
             rq.upstream.globals.probe(store, &crates)?;
             once.with_globals(&rq.upstream.globals);
             once.find_dependencies(crate::engine_seeds::DependencyFinder::new(records, crates, crate::engine_seeds::tool_of(tools)));
@@ -14141,7 +14109,7 @@ fn put_phase<'f: 'm, 'm>(
 ) -> Result<(), CliError> {
     #[cfg(test)]
     stack_probe::at("put_phase");
-    let (heap, board) = (rq.heap, rq.board);
+    let (heap, board) = (std::alloc::Global, rq.board);
     let wave = matches!(&source, Publication::Wave { .. });
     // Finish growing the facts buffer before lending any slices to Put.
     let mut facts_bytes = Vec::new();
@@ -14236,7 +14204,7 @@ fn put_phase<'f: 'm, 'm>(
                         head: crate::engine_store::PutHead::Prepared(head),
                         extras: Some(&record.extras), sidecars: &record.sidecars,
                     };
-                    let mut children = crate::engine_store::children(store, &owner, &[head, payload], stage, rq.ledger, std::alloc::Global)?;
+                    let mut children = crate::engine_store::children(store, &owner, &[head, payload], stage, rq.ledger)?;
                     has_children |= !children.is_empty();
                     children.sort_unstable();
                     children.dedup();
@@ -14839,7 +14807,7 @@ fn publish_standing_units<'f>(
             stood: true,
             ..crate::engine_units::PlanRows::default()
         },
-        owed: {  Vec::new() },
+        owed: Vec::new(),
     })
 }
 
@@ -14927,7 +14895,6 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
         )
     });
 
-    let alloc = env.heap;
     let mut records = {  Vec::with_capacity(stored.root.units.len()) };
     let mut saw_root_units = false;
     let mut chosen_units: Option<blaze_ids::ContentId> = None;
@@ -15670,7 +15637,7 @@ struct AnswerUnits<'s, 'k, 'a> {
     /// Its own lifetime: the record keys borrow the stored answer for less than the answer's
     /// own `'a` (one lifetime for both asked the borrow to outlive the value it borrows).
     records: &'s RecordKeys<'k>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a> crate::engine_units::StoredUnits<'a> for AnswerUnits<'_, '_, 'a> {
@@ -16272,13 +16239,13 @@ fn shift_u32_signed(value: u32, delta: i64) -> Option<u32> {
     u32::try_from(shifted).ok()
 }
 
-fn outline_item_parts<A: core::alloc::Allocator + Copy>(
+fn outline_item_parts(
     job_name: Name,
     file: crate::signature::SignatureFile,
     outline: &blaze_zir::file_items::Outline,
     text: &str,
     base: u32,
-    parts: &mut Vec<blaze_drive::Part, A>,
+    parts: &mut Vec<blaze_drive::Part>,
 ) -> Option<()> {
     for (index, item) in outline.items().iter().enumerate() {
         if work::checked_body(outline, item).is_some() || work::expansion_entry(outline, item, text) {
@@ -16939,7 +16906,6 @@ mod ready_notes_tests {
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(
             dir.path().to_str().expect("utf-8 test path"),
         ))).expect("home");
-        let alloc = std::alloc::Global;
         let frame = &RequestStorage::default();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, std::alloc::Global).expect("store");
         let mut store = crate::store::CommandStore::new(&lent, false, 0).expect("command store");
@@ -17158,7 +17124,6 @@ mod r4_tests {
             producers,
             workers,
             toolchain,
-            heap: std::alloc::Global,
             place: Place {
                 locks: &locks,
                 checkout: root.to_str().expect("utf-8 checkout"),

@@ -64,7 +64,7 @@ fn constants_evaluate_through_front2() {
     let (b, c, m) = (lib("B"), lib("C"), lib("M"));
     let (b, c, m) = (front.keys.item(b).must("B's key"), front.keys.item(c).must("C's key"), front.keys.item(m).must("M's key"));
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
 
     // `const A: u32 = 3; const B: u32 = A * 2 + 1;`: B reads A, evaluated first.
     note("evaluating B");

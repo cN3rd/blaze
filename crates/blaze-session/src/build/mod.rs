@@ -645,7 +645,6 @@ fn run_walk_and_completeness<'r, 'f, 'n, 's, 'a, 'm, D: blaze_core::Driver>(
     defer_target_bodies: bool,
     demand: crate::engine_check::CheckDemand<'r>,
 ) -> Result<(completeness::Stats, u64), CliError> {
-    let heap = walk_inputs.heap;
     let completeness_error = |shown| box_err(ExportCliError::Completeness { shown });
     let drain_all_target_bodies = defer_target_bodies
         && matches!(demand, crate::engine_check::CheckDemand::AllWorkspaceBodies);
@@ -753,7 +752,6 @@ fn export_program_core<'f>(
     watch: &(dyn blaze_cli_core::status::Watch + Sync),
     output_mode: ExportOutputMode,
 ) -> Result<ExportSummary, CliError> {
-    let heap = standing.heap;
     let link_platform = crate::native_image::link_platform(target);
     let Some(platform) = link_platform.export_platform() else {
         return Err(box_err(
@@ -765,7 +763,6 @@ fn export_program_core<'f>(
     };
     let output_path = output_flag.unwrap_or(picked.bin);
     let native_inputs = crate::engine_native::NativeInputs::default();
-    let alloc = std::alloc::Global;
 
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new();
@@ -880,7 +877,6 @@ fn export_program_core<'f>(
     let typed = crate::engine_body_record::TypedFrom {
         lent,
         records: standing.records(),
-        alloc: std::alloc::Global,
     };
     let env = &facts.fetch_env;
     let sdk = standing.sdk_for_procs();
@@ -971,7 +967,7 @@ fn export_program_core<'f>(
     let (walk, rust_inits) =
         seed_export_walk_roots(&roots, native_export.inits.as_slice())?;
 
-    let scratch = Scratch::new_in();
+    let scratch = Scratch::new();
     let outcomes = {
         std::vec::Vec::new()
     };
@@ -1022,7 +1018,7 @@ fn export_program_core<'f>(
     let pending_body_ir_puts: Vec<DepBodyIrRecord> =
         Vec::new();
 
-    let top_stats = CompileTopStats::new_in();
+    let top_stats = CompileTopStats::new();
     let front_ns = phases.since(started_at);
     phases.mark("export_front");
     let mut walk_state = WalkState {
@@ -1071,7 +1067,6 @@ fn export_program_core<'f>(
             err: &mut walk_report,
             watch,
             bin_label: picked.bin,
-            heap,
         };
         let walked = run_walk_and_completeness(
             &mut walk_inputs,

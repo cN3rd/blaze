@@ -10,7 +10,6 @@
 //! both have grown.
 
 use std::{
-    alloc::Global,
     fmt,
     net::{IpAddr, SocketAddr},
 };

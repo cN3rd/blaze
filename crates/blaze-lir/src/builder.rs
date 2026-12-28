@@ -27,8 +27,7 @@
 //! [`Builder::finish`] returns it, naming the operation and block. In debug builds `finish`
 //! also runs the verifier.
 
-use alloc::{alloc::Global, vec::Vec};
-use core::alloc::Allocator;
+use alloc::{vec::Vec};
 use core::hash::BuildHasher;
 
 use arrayvec::ArrayVec;
@@ -66,7 +65,7 @@ pub enum Makes {
 ///   and metadata tables.
 /// - Custom sinks such as `DirectFastIselSink` in `blaze-emit` implement `LirSink` directly to
 ///   deforest LIR into native machine IR with **zero** LIR op-column allocations.
-pub trait LirSink<A: Allocator + Clone> {
+pub trait LirSink {
     /// Output produced by [`LirSink::finish`].
     type Out;
 
@@ -142,7 +141,7 @@ pub trait LirSink<A: Allocator + Clone> {
     /// Optional read-only [`View`] of emitted op/block columns combined with `tables`.
     /// Implemented by [`FuncSink<A>`]; deforested sinks return `None`.
     #[inline]
-    fn view_with<'a>(&'a self, _tables: &'a LirTables<A>) -> Option<View<'a>> {
+    fn view_with<'a>(&'a self, _tables: &'a LirTables) -> Option<View<'a>> {
         None
     }
 
@@ -153,21 +152,21 @@ pub trait LirSink<A: Allocator + Clone> {
 
     /// Consumes the sink once all blocks have been emitted.
     /// `places[creation_block]` holds the layout-order index of each begun block (or [`NONE`]).
-    fn finish(self, tables: LirTables<A>, places: &[u32]) -> Result<Self::Out, BuildError>;
+    fn finish(self, tables: LirTables, places: &[u32]) -> Result<Self::Out, BuildError>;
 }
 
 /// What a [`Builder`] writes: maps a sink marker ([`Full`], [`RequestsOnly`]) or a stateful
 /// [`LirSink<A>`] to the concrete state owned inside [`Builder`].
-pub trait Sink<A: Allocator + Clone> {
+pub trait Sink {
     /// Whether [`Builder`] enforces full block/terminator structure (`Makes::Code`) or only
     /// gathers reference requests (`Makes::Requests`).
     const MAKES: Makes = Makes::Code;
-    type State: LirSink<A>;
+    type State: LirSink;
 }
 
 /// A [`Sink`] whose state can be constructed from an allocator alone ([`Builder::new_in`]).
-pub trait DefaultSink<A: Allocator + Clone>: Sink<A> {
-    fn new_state(alloc: A) -> Self::State;
+pub trait DefaultSink: Sink {
+    fn new_state() -> Self::State;
 }
 
 /// The sink marker that builds the full columnar [`Func<A>`] via [`FuncSink<A>`].
@@ -181,15 +180,16 @@ pub struct RequestsOnly;
 
 /// Both block scratch columns share one owner even when the builder is abandoned
 /// before finish. Its allocator moves with the columns, so no handle escapes.
-struct BlockScratch<A: Allocator> {
+struct BlockScratch {
     tags: alloc::vec::Vec<u8>,
     indices: alloc::vec::Vec<u32>,
-    alloc: A,
+
 }
 
-impl<A: Allocator> BlockScratch<A> {
-    fn new(alloc: A) -> Self {
-        Self { tags: alloc::vec::Vec::new(), indices: alloc::vec::Vec::new(), alloc }
+impl BlockScratch {
+    fn new() -> Self {
+
+        Self { tags: alloc::vec::Vec::new(), indices: alloc::vec::Vec::new() }
     }
 
     fn push_tag(&mut self, tag: u8) {
@@ -201,7 +201,7 @@ impl<A: Allocator> BlockScratch<A> {
     }
 }
 
-impl<A: Allocator> Drop for BlockScratch<A> {
+impl Drop for BlockScratch {
     fn drop(&mut self) {
         {
             self.tags.clear();
@@ -214,36 +214,36 @@ impl<A: Allocator> Drop for BlockScratch<A> {
 
 /// Stateful [`LirSink`] storing the 9 instruction/block columns of [`Func<A>`] (used by
 /// [`Full`], `MidOpt`/`Opt`/`aegraph`/LTO/`BLZLIR02`).
-pub struct FuncSink<A: Allocator = Global> {
-    pub ops: Vec<u8, A>,
-    pub flags: Vec<u8, A>,
-    pub tys: Vec<u16, A>,
-    pub data: Vec<u32, A>,
-    pub extra: Vec<u32, A>,
-    pub attrs: Vec<u32, A>,
-    pub locs: Vec<u32, A>,
-    pub block_starts: Vec<u32, A>,
-    pub block_kinds: Vec<u8, A>,
+pub struct FuncSink {
+    pub ops: Vec<u8>,
+    pub flags: Vec<u8>,
+    pub tys: Vec<u16>,
+    pub data: Vec<u32>,
+    pub extra: Vec<u32>,
+    pub attrs: Vec<u32>,
+    pub locs: Vec<u32>,
+    pub block_starts: Vec<u32>,
+    pub block_kinds: Vec<u8>,
     /// Creation-order block kinds and offsets of block IDs in `extra` to fix up.
-    blocks: BlockScratch<A>,
+    blocks: BlockScratch,
     next_slot: u32,
     error: Option<BuildError>,
 }
 
-impl<A: Allocator + Clone> FuncSink<A> {
+impl FuncSink {
     /// Creates an empty [`FuncSink`] backed by `alloc` (zero allocations until ops are pushed).
-    pub fn new_in(alloc: A) -> Self {
+    pub fn new() -> Self {
         Self {
-            ops: Vec::new_in(alloc.clone()),
-            flags: Vec::new_in(alloc.clone()),
-            tys: Vec::new_in(alloc.clone()),
-            data: Vec::new_in(alloc.clone()),
-            extra: Vec::new_in(alloc.clone()),
-            attrs: Vec::new_in(alloc.clone()),
-            locs: Vec::new_in(alloc.clone()),
-            block_starts: Vec::new_in(alloc.clone()),
-            block_kinds: Vec::new_in(alloc.clone()),
-            blocks: BlockScratch::new(alloc),
+            ops: Vec::new(),
+            flags: Vec::new(),
+            tys: Vec::new(),
+            data: Vec::new(),
+            extra: Vec::new(),
+            attrs: Vec::new(),
+            locs: Vec::new(),
+            block_starts: Vec::new(),
+            block_kinds: Vec::new(),
+            blocks: BlockScratch::new(),
             next_slot: 0,
             error: None,
         }
@@ -270,7 +270,7 @@ impl<A: Allocator + Clone> FuncSink<A> {
     }
 
     /// Borrows a complete [`View`] combining these op/block columns with `tables`.
-    pub fn view_with<'a>(&'a self, tables: &'a LirTables<A>) -> View<'a> {
+    pub fn view_with<'a>(&'a self, tables: &'a LirTables) -> View<'a> {
         tables.view().with_ops(
             &self.ops,
             &self.flags,
@@ -285,12 +285,12 @@ impl<A: Allocator + Clone> FuncSink<A> {
     }
 }
 
-impl<A: Allocator + Clone> Sink<A> for FuncSink<A> {
+impl Sink for FuncSink {
     type State = Self;
 }
 
-impl<A: Allocator + Clone> LirSink<A> for FuncSink<A> {
-    type Out = Func<A>;
+impl LirSink for FuncSink {
+    type Out = Func;
 
     fn allocated_op_block_columns(&self) -> u32 {
         self.allocated_columns()
@@ -367,11 +367,11 @@ impl<A: Allocator + Clone> LirSink<A> for FuncSink<A> {
         u32::try_from(self.tys.len()).unwrap_or(NONE)
     }
 
-    fn view_with<'a>(&'a self, tables: &'a LirTables<A>) -> Option<View<'a>> {
+    fn view_with<'a>(&'a self, tables: &'a LirTables) -> Option<View<'a>> {
         Some(FuncSink::view_with(self, tables))
     }
 
-    fn finish(mut self, tables: LirTables<A>, places: &[u32]) -> Result<Func<A>, BuildError> {
+    fn finish(mut self, tables: LirTables, places: &[u32]) -> Result<Func, BuildError> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -401,7 +401,7 @@ impl<A: Allocator + Clone> LirSink<A> for FuncSink<A> {
     }
 }
 
-impl<A: Allocator + Clone> FuncSink<A> {
+impl FuncSink {
     #[expect(
         clippy::too_many_arguments,
         reason = "internal op push helper matching LirSink::push_op_with_tables"
@@ -452,26 +452,26 @@ impl<A: Allocator + Clone> FuncSink<A> {
 
 /// Stateful [`LirSink`] for [`RequestsOnly`]: drops all instructions, recording only value types
 /// and metadata tables.
-pub struct RequestsSink<A: Allocator = Global> {
-    tys: Vec<u16, A>,
+pub struct RequestsSink {
+    tys: Vec<u16>,
     next_block: u32,
     next_slot: u32,
     error: Option<BuildError>,
 }
 
-impl<A: Allocator + Clone> RequestsSink<A> {
-    pub fn new_in(alloc: A) -> Self {
-        Self { tys: Vec::new_in(alloc.clone()), next_block: 0, next_slot: 0, error: None }
+impl RequestsSink {
+    pub fn new() -> Self {
+        Self { tys: Vec::new(), next_block: 0, next_slot: 0, error: None }
     }
 }
 
-impl<A: Allocator + Clone> Sink<A> for RequestsSink<A> {
+impl Sink for RequestsSink {
     const MAKES: Makes = Makes::Requests;
     type State = Self;
 }
 
-impl<A: Allocator + Clone> LirSink<A> for RequestsSink<A> {
-    type Out = Requests<A>;
+impl LirSink for RequestsSink {
+    type Out = Requests;
 
     fn create_block(&mut self, _kind: BlockKind) -> Block {
         let b = Block(self.next_block);
@@ -517,7 +517,7 @@ impl<A: Allocator + Clone> LirSink<A> for RequestsSink<A> {
         u32::try_from(self.tys.len()).unwrap_or(NONE)
     }
 
-    fn finish(self, tables: LirTables<A>, _places: &[u32]) -> Result<Requests<A>, BuildError> {
+    fn finish(self, tables: LirTables, _places: &[u32]) -> Result<Requests, BuildError> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -538,25 +538,25 @@ impl<A: Allocator + Clone> LirSink<A> for RequestsSink<A> {
     }
 }
 
-impl<A: Allocator + Clone> Sink<A> for Full {
+impl Sink for Full {
     const MAKES: Makes = Makes::Code;
-    type State = FuncSink<A>;
+    type State = FuncSink;
 }
 
-impl<A: Allocator + Clone> DefaultSink<A> for Full {
-    fn new_state(alloc: A) -> FuncSink<A> {
-        FuncSink::new_in(alloc)
+impl DefaultSink for Full {
+    fn new_state() -> FuncSink {
+        FuncSink::new()
     }
 }
 
-impl<A: Allocator + Clone> Sink<A> for RequestsOnly {
+impl Sink for RequestsOnly {
     const MAKES: Makes = Makes::Requests;
-    type State = RequestsSink<A>;
+    type State = RequestsSink;
 }
 
-impl<A: Allocator + Clone> DefaultSink<A> for RequestsOnly {
-    fn new_state(alloc: A) -> RequestsSink<A> {
-        RequestsSink::new_in(alloc)
+impl DefaultSink for RequestsOnly {
+    fn new_state() -> RequestsSink {
+        RequestsSink::new()
     }
 }
 
@@ -564,7 +564,7 @@ impl<A: Allocator + Clone> DefaultSink<A> for RequestsOnly {
 /// `refs`, `datas` and `intrinsics` (with `text` for their names) are the requests, in the
 /// order the lowering first made each, which is the order a full build of the same lowering
 /// makes them in.
-pub struct Requests<A: Allocator>(pub Func<A>);
+pub struct Requests(pub Func);
 
 /// Why a [`Builder`] made no function.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -771,11 +771,11 @@ pub type To<'a> = (Block, &'a [Value]);
 /// Makes one LIR function into the sink `S`, its metadata tables in `A` (the compile's
 /// frame) and its op stream driven directly into `S::State` (zero op-column allocations for
 /// deforested sinks such as `DirectFastIselSink`).
-pub struct Builder<A: Allocator + Clone, S: Sink<A> = Full> {
-    tables: LirTables<A>,
+pub struct Builder<S: Sink = Full> {
+    tables: LirTables,
     sink: S::State,
     /// Per creation-order block, whether named by an edge and its layout position (or NONE).
-    blocks: BlockScratch<A>,
+    blocks: BlockScratch,
     /// The block being filled, as made; [`NONE`] for none.
     current: u32,
     /// How many blocks have been begun.
@@ -791,15 +791,15 @@ pub struct Builder<A: Allocator + Clone, S: Sink<A> = Full> {
     /// The integer of the pointer's width, decided once in [`Builder::new_in`]. `Ty::NONE` only
     /// when `new_in` recorded [`BuildError::PtrWidth`], so no finished function carries it.
     usize_ty: Ty,
-    compound_rows: Map<u64, u32, FixedState, A>,
-    sig_rows: Map<u64, u32, FixedState, A>,
-    fact_rows: Map<ParamFactsRec, u32, FixedState, A>,
-    attr_rows: Map<MemAttrsRec, u32, FixedState, A>,
-    range_rows: Map<RangeRec, u32, FixedState, A>,
-    ref_rows: Map<RefRec, u32, FixedState, A>,
-    data_rows: Map<u64, u32, FixedState, A>,
-    intrinsic_rows: Map<u64, u32, FixedState, A>,
-    span_rows: Map<SpanRef, u32, FixedState, A>,
+    compound_rows: Map<u64, u32, FixedState>,
+    sig_rows: Map<u64, u32, FixedState>,
+    fact_rows: Map<ParamFactsRec, u32, FixedState>,
+    attr_rows: Map<MemAttrsRec, u32, FixedState>,
+    range_rows: Map<RangeRec, u32, FixedState>,
+    ref_rows: Map<RefRec, u32, FixedState>,
+    data_rows: Map<u64, u32, FixedState>,
+    intrinsic_rows: Map<u64, u32, FixedState>,
+    span_rows: Map<SpanRef, u32, FixedState>,
     /// The most alignment (log2) a plain access made from now on may claim: `None` until
     /// [`Builder::cap_access_align`] lowers it (a `repr(packed)` aggregate's parts sit below
     /// their own alignment). Atomics are never capped: an atomic access is at its size.
@@ -808,8 +808,8 @@ pub struct Builder<A: Allocator + Clone, S: Sink<A> = Full> {
 
 /// The row of `hash` in a table of `rows` rows: `Ok` with the one `same` holds of, or `Err`
 /// with the row a new one takes. A hash shared by two rows finds the second by a scan.
-fn intern<A: Allocator + Clone>(
-    map: &mut Map<u64, u32, FixedState, A>,
+fn intern(
+    map: &mut Map<u64, u32, FixedState>,
     hash: u64,
     rows: u32,
     same: impl Fn(u32) -> bool,
@@ -851,23 +851,23 @@ fn words_of(value: u128, words: u32) -> impl Iterator<Item = u32> {
     (0..words.min(4)).map(move |i| low_u32(value >> (32 * i)))
 }
 
-impl<A: Allocator + Clone, S: DefaultSink<A>> Builder<A, S> {
+impl<S: DefaultSink> Builder<S> {
     /// A builder for a function of a target whose pointers are `ptr_bits` wide.
-    pub fn new_in(ptr_bits: u32, alloc: A) -> Builder<A, S> {
-        let sink = S::new_state(alloc.clone());
-        Builder::from_state(ptr_bits, alloc, sink)
+    pub fn new(ptr_bits: u32) -> Builder<S> {
+        let sink = S::new_state();
+        Builder::from_state(ptr_bits, sink)
     }
 }
 
-impl<A: Allocator + Clone, S: Sink<A, State = S>> Builder<A, S> {
+impl<S: Sink<State = S>> Builder<S> {
     /// A builder backed by an explicit stateful [`LirSink`] (`S` inferred directly from `sink`).
-    pub fn with_sink(ptr_bits: u32, alloc: A, sink: S) -> Builder<A, S> {
-        Builder::from_state(ptr_bits, alloc, sink)
+    pub fn with_sink(ptr_bits: u32, sink: S) -> Builder<S> {
+        Builder::from_state(ptr_bits, sink)
     }
 }
 
-impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
-    fn from_state(ptr_bits: u32, alloc: A, sink: S::State) -> Builder<A, S> {
+impl<S: Sink> Builder<S> {
+    fn from_state(ptr_bits: u32, sink: S::State) -> Builder<S> {
         let head = Head { ptr_bits, sig: 0, attrs: 0 };
         // A pointer width with no integer type is refused here, once: the first error is sticky
         // and `finish` returns it, so the `Ty::NONE` stand-in never reaches a function.
@@ -876,9 +876,9 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
             None => (Ty::NONE, Some(BuildError::PtrWidth { ptr_bits })),
         };
         Builder {
-            tables: LirTables::new_in(head, alloc.clone()),
+            tables: LirTables::new(head),
             sink,
-            blocks: BlockScratch::new(alloc.clone()),
+            blocks: BlockScratch::new(),
             current: NONE,
             begun: 0,
             params_open: false,
@@ -887,21 +887,21 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
             signature: None,
             error,
             usize_ty,
-            compound_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            sig_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            fact_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            attr_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            range_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            ref_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            data_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            intrinsic_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
-            span_rows: Map::with_hasher_in(FixedState::default(), alloc),
+            compound_rows: Map::with_hasher(FixedState::default()),
+            sig_rows: Map::with_hasher(FixedState::default()),
+            fact_rows: Map::with_hasher(FixedState::default()),
+            attr_rows: Map::with_hasher(FixedState::default()),
+            range_rows: Map::with_hasher(FixedState::default()),
+            ref_rows: Map::with_hasher(FixedState::default()),
+            data_rows: Map::with_hasher(FixedState::default()),
+            intrinsic_rows: Map::with_hasher(FixedState::default()),
+            span_rows: Map::with_hasher(FixedState::default()),
             access_cap: None,
         }
     }
 
     /// Borrows the shared metadata tables built so far.
-    pub fn tables(&self) -> &LirTables<A> {
+    pub fn tables(&self) -> &LirTables {
         &self.tables
     }
 
@@ -1105,8 +1105,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
             return SigId(0);
         };
         let owner = self.tables.sig_params.allocator().clone();
-        let alloc = alloc::alloc::Global;
-        let mut recs = crate::scratch_vec(usize::from(n_params) + usize::from(n_rets), alloc);
+        let mut recs = crate::scratch_vec(usize::from(n_params) + usize::from(n_rets));
         for param in params.iter().chain(rets) {
             let facts = self.facts(param.facts);
             recs.push(ParamRec {
@@ -1605,7 +1604,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
         }
         // A cloned handle (same allocator) keeps `self` free for `self.fail` below.
         let owner = self.tables.allocator().clone();
-        let mut words = Words::new_in();
+        let mut words = Words::new();
         write(&mut words);
         if let Some(error) = words.error {
             let Words { extra, fixups, .. } = words;
@@ -1652,8 +1651,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
             [ret] => Ty(ret.ty),
             rets => {
                 let owner = self.tables.allocator().clone();
-                let alloc = alloc::alloc::Global;
-                let mut tys = crate::scratch_vec(rets.len(), alloc);
+                let mut tys = crate::scratch_vec(rets.len());
                 for ret in rets {
                     tys.push(Ty(ret.ty));
                 }
@@ -2385,13 +2383,13 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
     }
 
     /// Finishes the builder by finalizing its stateful [`LirSink`].
-    pub fn finish_sink(mut self) -> Result<<S::State as LirSink<A>>::Out, BuildError> {
+    pub fn finish_sink(mut self) -> Result<<S::State as LirSink>::Out, BuildError> {
         self.finish_prepare()?;
         self.sink.finish(self.tables, &self.blocks.indices)
     }
 }
 
-impl<A: Allocator + Clone> Builder<A, Full> {
+impl Builder<Full> {
     /// A borrowed [`View`] of the function as made so far.
     pub fn view(&self) -> View<'_> {
         self.sink.view_with(&self.tables)
@@ -2399,18 +2397,18 @@ impl<A: Allocator + Clone> Builder<A, Full> {
 
     /// The function: every block an edge names begun, every edge in layout order, checked by
     /// the verifier in debug builds.
-    pub fn finish(self) -> Result<Func<A>, BuildError> {
+    pub fn finish(self) -> Result<Func, BuildError> {
         self.finish_as(Check::Debug)
     }
 
     /// [`Builder::finish`], verified in every build: the check mode.
-    pub fn finish_checked(self) -> Result<Func<A>, BuildError> {
+    pub fn finish_checked(self) -> Result<Func, BuildError> {
         self.finish_as(Check::Always)
     }
 
     /// [`Builder::finish`] with its proof (D163): verified once, in every build, and handed out
     /// as a [`crate::VerifiedFunc`] an emitter takes without checking again.
-    pub fn finish_verified(self) -> Result<crate::VerifiedFunc<A>, BuildError> {
+    pub fn finish_verified(self) -> Result<crate::VerifiedFunc, BuildError> {
         let func = self.finish_as(Check::ByProof)?;
         crate::VerifiedFunc::new(func).map_err(BuildError::Verify)
     }
@@ -2418,11 +2416,11 @@ impl<A: Allocator + Clone> Builder<A, Full> {
     /// Test-only helper for building intentionally invalid LIR before passing it to a verifier
     /// entry point directly (for example, planted-bug DST controls).
     #[cfg(test)]
-    pub(crate) fn finish_unverified(self) -> Result<Func<A>, BuildError> {
+    pub(crate) fn finish_unverified(self) -> Result<Func, BuildError> {
         self.finish_as(Check::ByProof)
     }
 
-    fn finish_as(mut self, check: Check) -> Result<Func<A>, BuildError> {
+    fn finish_as(mut self, check: Check) -> Result<Func, BuildError> {
         self.finish_prepare()?;
         let func = self.sink.finish(self.tables, &self.blocks.indices)?;
         let verify_now = match check {
@@ -2432,15 +2430,15 @@ impl<A: Allocator + Clone> Builder<A, Full> {
             Check::ByProof => false,
         };
         if verify_now {
-            verify::verify_in(func.view(), func.allocator()).map_err(BuildError::Verify)?;
+            verify::verify_in(func.view()).map_err(BuildError::Verify)?;
         }
         Ok(func)
     }
 }
 
-impl<A: Allocator + Clone> Builder<A, RequestsOnly> {
+impl Builder<RequestsOnly> {
     /// What the function refers to.
-    pub fn finish(mut self) -> Result<Requests<A>, BuildError> {
+    pub fn finish(mut self) -> Result<Requests, BuildError> {
         self.finish_prepare()?;
         self.sink.finish(self.tables, &self.blocks.indices)
     }
@@ -2487,12 +2485,11 @@ impl<const N: usize> WordBuf<N> {
 
     #[inline]
     fn push(&mut self, word: u32) {
-    let alloc = alloc::alloc::Global;
 
         match self {
             Self::Inline(words) => {
                 if let Err(value) = words.try_push(word) {
-                    let mut spill = crate::scratch_vec(N * 2, alloc);
+                    let mut spill = crate::scratch_vec(N * 2);
                     spill.extend_from_slice(words.as_slice());
                     spill.push(value.element());
                     core::mem::replace(self, Self::Spill(spill)).free();
@@ -2509,19 +2506,17 @@ struct Words {
     extra: WordBuf<INLINE_EXTRA_CAP>,
     fixups: WordBuf<INLINE_FIXUP_CAP>,
     error: Option<BuildError>,
-    alloc: alloc::alloc::Global,
+
 }
 
 impl<'a> Words {
     #[inline]
-    fn new_in() -> Self {
-    let alloc = alloc::alloc::Global;
+    fn new() -> Self {
 
         Self {
             extra: WordBuf::Inline(arrayvec::ArrayVec::new()),
             fixups: WordBuf::Inline(arrayvec::ArrayVec::new()),
             error: None,
-            alloc,
         }
     }
 
@@ -2590,7 +2585,7 @@ mod ptr_width_tests {
 
     #[test]
     fn spilling_operands_preserves_block_fixups() {
-        let mut words = super::Words::new_in();
+        let mut words = super::Words::new();
         for value in 0u32..24 {
             words.word(value);
         }
@@ -2607,8 +2602,7 @@ mod ptr_width_tests {
     /// `usize` as `Ty::I64`) makes the function finish and the assertion fail.
     #[test]
     fn a_pointer_width_with_no_int_type_is_refused() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(48, alloc);
+        let mut b = Builder::<Full>::new(48);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2620,7 +2614,7 @@ mod ptr_width_tests {
             format!("{:?}", Err::<(), _>(BuildError::PtrWidth { ptr_bits: 48 }))
         );
 
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         assert_eq!(b.usize_ty(), Ty::I64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
@@ -2649,11 +2643,11 @@ mod ptr_width_tests {
             tys: Vec<Ty>,
         }
 
-        impl<A: core::alloc::Allocator + Clone> Sink<A> for CountingSink {
+        impl Sink for CountingSink {
             type State = Self;
         }
 
-        impl<A: core::alloc::Allocator + Clone> LirSink<A> for CountingSink {
+        impl LirSink for CountingSink {
             type Out = (u32, u32, u32, u32, usize);
 
             fn create_block(&mut self, _kind: BlockKind) -> Block {
@@ -2695,7 +2689,7 @@ mod ptr_width_tests {
                 crate::low32(self.tys.len())
             }
 
-            fn finish(self, tables: LirTables<A>, places: &[u32]) -> Result<Self::Out, BuildError> {
+            fn finish(self, tables: LirTables, places: &[u32]) -> Result<Self::Out, BuildError> {
                 Ok((
                     self.blocks,
                     self.begun,
@@ -2706,9 +2700,8 @@ mod ptr_width_tests {
             }
         }
 
-        let alloc = alloc::alloc::Global;
         let sink = CountingSink { blocks: 0, begun: 0, slots: 0, ops: 0, tys: Vec::new() };
-        let mut b = Builder::with_sink(64, alloc, sink);
+        let mut b = Builder::with_sink(64, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let _s = b.slot(16, 3, SlotKind::Named);

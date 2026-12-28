@@ -284,7 +284,8 @@ pub fn write<P: WriterIn>(view: &View<'_>, out: &mut Writer<P>) -> u64 {
 }
 
 /// `view` encoded into an explicit caller allocator (`alloc::vec::Vec<u8, A>`).
-pub fn to_bytes_in<A: core::alloc::Allocator>(view: &View<'_>, alloc: A) -> alloc::vec::Vec<u8, A> {
+pub fn to_bytes_in(view: &View<'_>) -> alloc::vec::Vec<u8> {
+
     let mut out = Writer::new(blaze_format::WriterOpts {
         schema: SCHEMA,
         alloc: blaze_format::Own,
@@ -292,7 +293,7 @@ pub fn to_bytes_in<A: core::alloc::Allocator>(view: &View<'_>, alloc: A) -> allo
     });
     let root = write(view, &mut out);
     let bytes = out.finish(root);
-    let mut result = alloc::vec::Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = alloc::vec::Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
@@ -313,32 +314,30 @@ pub fn encode_packed(view: &View<'_>) -> Result<alloc::vec::Vec<u8>, ReadError> 
 }
 
 /// Decodes only BZLP01, with no input alignment requirement.
-pub fn decode_packed<A: core::alloc::Allocator + Copy>(
+pub fn decode_packed(
     buffer: &[u8],
-    alloc: A,
-) -> Result<Func<A>, ReadError> {
-    pack_wire::unpack_lir_in(buffer, alloc).map_err(ReadError::Packed)
+) -> Result<Func, ReadError> {
+    pack_wire::unpack_lir_in(buffer).map_err(ReadError::Packed)
 }
 
 /// Decodes BZLP01 directly into `alloc`. Uncompressed records are read in place when
 /// 16-byte aligned (`blaze_format::ALIGN`) and copied into aligned scratch otherwise.
-pub fn read_to_func_in<A: core::alloc::Allocator + Copy>(
+pub fn read_to_func_in(
     buffer: &[u8],
-    alloc: A,
-) -> Result<Func<A>, ReadError> {
+) -> Result<Func, ReadError> {
     if buffer.starts_with(pack_wire::MAGIC) {
-        return decode_packed(buffer, alloc);
+        return decode_packed(buffer);
     }
     if buffer.as_ptr().addr() % blaze_format::ALIGN == 0 {
-        return Ok(read(buffer)?.to_func_in(alloc));
+        return Ok(read(buffer)?.to_func_in());
     }
     let aligned = blaze_format::AlignedIn::copy_from(buffer);
-    Ok(read(&aligned)?.to_func_in(alloc))
+    Ok(read(&aligned)?.to_func_in())
 }
 
 /// A function in any allocator, as the store keeps one: its record is [`to_bytes`] of it (the
 /// bytes do not depend on the allocator).
-impl<A: core::alloc::Allocator + Send + Sync + 'static> Persist for Func<A> {
+impl Persist for Func {
     const SCHEMA: SchemaHash = SCHEMA;
     type Ref<'a> = View<'a>;
 
@@ -684,7 +683,7 @@ mod tests {
     };
     use crate::tests::{must_err, must_ok, must_some};
     use crate::{BlockKind, Builder, Full, builder::Variadic, func::Conv};
-    use alloc::alloc::Global;
+
 
     #[test]
     fn section_writer_requires_ordered_complete_sections() {
@@ -711,8 +710,7 @@ mod tests {
 
     #[test]
     fn failed_section_finish_leaves_descriptors_unmodified() {
-        let arena = alloc::alloc::Global;
-        let mut bytes = crate::scratch_vec(0, arena);
+        let mut bytes = crate::scratch_vec(0);
         let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, b"sections"));
         must_ok(writer.try_start_section(&mut bytes, 0));
         bytes.push(42);
@@ -751,7 +749,7 @@ mod tests {
 
     #[test]
     fn owned_reader_detects_both_encodings_even_at_unaligned_offsets() {
-        let mut builder = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut builder = Builder::<Full>::new(64);
         let sig = builder.sig(Conv::C, Variadic::No, &[], &[]);
         builder.set_signature(sig);
         let entry = builder.create_block(BlockKind::Normal);
@@ -759,12 +757,12 @@ mod tests {
         builder.ret(&[]);
         let func = must_ok(builder.finish_checked());
         let view = func.view();
-        let raw = to_bytes_in(&view, alloc::alloc::Global);
+        let raw = to_bytes_in(&view);
         let packed = must_ok(encode_packed(&view));
         assert!(packed.starts_with(b"BZLP01"));
-        assert_eq!(must_ok(decode_packed(&packed, alloc::alloc::Global)).view(), view);
+        assert_eq!(must_ok(decode_packed(&packed)).view(), view);
         for bytes in [&raw[..], &packed[..]] {
-            assert_eq!(must_ok(read_to_func_in(bytes, alloc::alloc::Global)).view(), view);
+            assert_eq!(must_ok(read_to_func_in(bytes)).view(), view);
             let mut shifted = { alloc::vec::Vec::<u8>::with_capacity(bytes.len() + 1) };
             let offset = usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);
             {
@@ -772,7 +770,7 @@ mod tests {
                 shifted.extend_from_slice(bytes);
             };
             assert_eq!(
-                must_ok(read_to_func_in(&shifted[offset..], alloc::alloc::Global)).view(),
+                must_ok(read_to_func_in(&shifted[offset..])).view(),
                 view
             );
         }
@@ -781,7 +779,7 @@ mod tests {
     #[test]
     fn malformed_packed_record_keeps_the_codec_error() {
         assert_eq!(
-            must_err(read_to_func_in(b"BZLP01", alloc::alloc::Global)),
+            must_err(read_to_func_in(b"BZLP01")),
             ReadError::Packed(PackWireError::Truncated),
         );
     }

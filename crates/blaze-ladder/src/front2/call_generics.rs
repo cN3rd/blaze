@@ -335,7 +335,7 @@ mod tests {
     /// `fn g<T: 'static>(t: T)`'s bounds, read through `make` as `gather` reads them, with the
     /// region facts `facts`.
     fn g(facts: &Facts<'_>) -> Result<CallBoundsBuf, CallBoundsRefusal> {
-        let mut tys = tc::PortableTys::new_in();
+        let mut tys = tc::PortableTys::new();
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
         { let alloc = a();
@@ -373,7 +373,7 @@ mod tests {
     /// A subject that is no parameter (`&'b U: 'static`) makes every parameter unread.
     #[test]
     fn a_non_param_subject_reads_every_parameter_unread() {
-        let mut tys = tc::PortableTys::new_in();
+        let mut tys = tc::PortableTys::new();
         let u = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];

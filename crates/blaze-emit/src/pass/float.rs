@@ -25,7 +25,6 @@
 //! operation on one that reaches here is refused by name, as are the two conditions that need
 //! two flags (`one`, `ueq`).
 
-use core::alloc::Allocator;
 
 mod math;
 
@@ -39,7 +38,7 @@ use crate::enc::{self, Cond, X9, X10};
 const V0: u32 = 0;
 const V1: u32 = 1;
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// Whether `ty` is an `f32` (`Some(false)`) or an `f64` (`Some(true)`).
     pub(super) fn float_ty(ty: Ty) -> Option<bool> {
         FloatWidth::of(ty).and_then(FloatWidth::computed)

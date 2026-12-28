@@ -107,7 +107,7 @@ struct Tys {
 
 impl Tys {
     fn new() -> Tys {
-        Tys { t: PortableTys::new_in() }
+        Tys { t: PortableTys::new() }
     }
     fn n(&mut self, node: PNode) -> PTy {
         crate::must_ok(self.t.intern(node), "a test type interns")

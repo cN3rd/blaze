@@ -7,7 +7,6 @@
 //! refuses it by name (run/lay_states.rs), a run that does not is unaffected (as
 //! coroutines.rs `CoroutineTable` keeps refused facts).
 
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_borrow::lower::state_recipe::StateRecipe;
@@ -28,11 +27,11 @@ pub(crate) type RecipeRow = (tc::ItemKey, u32, Result<StateRecipe, Refusal>);
 /// the body's types as its check read them (`body.tys` with the store's table: exact_interior.rs
 /// does the same). A body with no async block asks nothing (no facts gathered: rule 77). Refused
 /// only when the body's type table does not read, as the check would have refused it.
-pub(crate) fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
+pub(crate) fn recipes_of<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     done: &tc::Checked<'_>,
-    rows: &mut Vec<RecipeRow, A>,
+    rows: &mut Vec<RecipeRow>,
 ) -> Result<(), tc::CheckError> {
     let source = body.typeck.view(tc::PTys::EMPTY);
     let projected = { tc::project_exec(&source, done) };

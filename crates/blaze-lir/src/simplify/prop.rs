@@ -23,10 +23,8 @@
 //! instruction with a known integer, not a parameter, is that `iconst` (or `iconst_wide`) in
 //! place. Nothing is removed: what this leaves unused, [`super::dead`] removes.
 
-use core::alloc::Allocator;
 
 use crate::GuardedVec;
-use alloc::alloc::Global;
 
 use super::{
     SimplifyError,
@@ -74,41 +72,38 @@ enum Fact {
 
 /// The function `view` with its copies and constants propagated and its integer operations
 /// on constants folded, in `alloc`, verified.
-pub fn propagate<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
-    propagate_planted(view, Plant::None, alloc)
+pub fn propagate(view: View<'_>) -> Result<Func, SimplifyError> {
+    propagate_planted(view, Plant::None)
 }
 
 /// [`propagate`] with `plant` (a test's control; ignored outside tests).
-pub fn propagate_planted<A: Allocator + Copy>(
+pub fn propagate_planted(
     view: View<'_>,
     plant: Plant,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
+) -> Result<Func, SimplifyError> {
     let mut work = 0u64;
-    propagate_inner(view, plant, alloc, &mut work)
+    propagate_inner(view, plant, &mut work)
 }
 
 #[cfg(test)]
-pub(super) fn propagate_counted<A: Allocator + Copy>(
+pub(super) fn propagate_counted(
     view: View<'_>,
-    alloc: A,
-) -> Result<(Func<A>, u64), SimplifyError> {
+) -> Result<(Func, u64), SimplifyError> {
     let mut work = 0u64;
-    let func = propagate_inner(view, Plant::None, alloc, &mut work)?;
+    let func = propagate_inner(view, Plant::None, &mut work)?;
     Ok((func, work))
 }
 
-fn propagate_inner<A: Allocator + Copy>(
+fn propagate_inner(
     view: View<'_>,
     plant: Plant,
-    alloc: A,
     work: &mut u64,
-) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
+    let alloc = ::alloc::alloc::Global;
+
     // The meet reads one argument per parameter. Prove edge arities and
     // operand dominance before a fold can erase evidence of malformed IR.
-    crate::verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+    crate::verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let len = view.len();
     let invalid = || SimplifyError::Refused {
         inst: len,
@@ -117,20 +112,20 @@ fn propagate_inner<A: Allocator + Copy>(
     let Ok(_) = u32::try_from(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Alias>(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Option<u128>>(len) else { return Err(invalid()) };
-    let mut jump = scratch_filled(len, NONE, wave_alloc);
+    let mut jump = scratch_filled(len, NONE);
     let reached = reachable(&view, &jump);
     let into = incoming(&view, &reached, &jump)?;
 
     // Single pass over reached blocks: build CSR def-use edges for values that can ever gain a
     // fact, initialize each eligible block parameter's meet, and seed the worklist.
-    let mut param_index = scratch_filled(len, NONE, wave_alloc);
-    let mut meets = scratch_vec(0, wave_alloc);
+    let mut param_index = scratch_filled(len, NONE);
+    let mut meets = scratch_vec(0);
     let offsets = len.checked_add(1).ok_or_else(invalid)?;
-    let mut use_counts = scratch_filled(offsets, 0u32, wave_alloc);
-    let mut raw_edges = scratch_vec(0, wave_alloc);
-    let mut call_indirects = scratch_vec(0, wave_alloc);
+    let mut use_counts = scratch_filled(offsets, 0u32);
+    let mut raw_edges = scratch_vec(0);
+    let mut call_indirects = scratch_vec(0);
     let mut queue = Queue::new(len);
-    let mut in_work = scratch_filled(len, false, wave_alloc);
+    let mut in_work = scratch_filled(len, false);
 
     for b in (0..view.blocks()).filter(|&b| at(&reached, b, false)) {
         let block = Block(to_u32(b));
@@ -198,9 +193,9 @@ fn propagate_inner<A: Allocator + Copy>(
         *count = total;
     }
     let use_start = use_counts;
-    let mut fill = scratch_filled(len, 0u32, wave_alloc);
+    let mut fill = scratch_filled(len, 0u32);
     let Ok(_) = core::alloc::Layout::array::<u32>(to_idx(total)) else { return Err(invalid()) };
-    let mut use_list = scratch_filled(to_idx(total), 0u32, wave_alloc);
+    let mut use_list = scratch_filled(to_idx(total), 0u32);
     for &(def, user) in raw_edges.iter() {
         let d = to_idx(def);
         let cursor = fill.get_mut(d).ok_or_else(invalid)?;
@@ -210,7 +205,7 @@ fn propagate_inner<A: Allocator + Copy>(
         *cursor += 1;
     }
 
-    let mut aliases = scratch_vec(len, wave_alloc);
+    let mut aliases = scratch_vec(len);
     for value in 0..len {
         let id = to_u32(value);
         let uses = *fill.get(value).ok_or_else(invalid)?;
@@ -223,7 +218,7 @@ fn propagate_inner<A: Allocator + Copy>(
         rebound: if view.has_suspend() { view.params(Block(0)) } else { 0..0 },
         plant: cfg!(test) && plant == Plant::FoldSubAsAdd,
         aliases,
-        known: scratch_filled(len, Known::No, wave_alloc),
+        known: scratch_filled(len, Known::No),
     };
     let mut users = Users {
         param_index,
@@ -250,7 +245,6 @@ fn propagate_inner<A: Allocator + Copy>(
         &mut any_folded,
         &mut jump,
         &mut any_jump,
-        alloc,
         work,
     );
     if folded_value_info {
@@ -266,7 +260,7 @@ fn propagate_inner<A: Allocator + Copy>(
     }
     collapse_const_terminators(&view, &reached, &facts, &mut jump, &mut any_jump);
 
-    let mut devirt = scratch_filled(len, NONE, wave_alloc);
+    let mut devirt = scratch_filled(len, NONE);
     let mut any_devirt = false;
     for &ci in call_indirects.iter() {
         let inst = to_idx(ci);
@@ -278,11 +272,11 @@ fn propagate_inner<A: Allocator + Copy>(
     }
 
     if !any_stands && !any_folded && !any_devirt && !any_jump {
-        return Ok(view.to_func_in(alloc));
+        return Ok(view.to_func_in());
     }
 
-    let mut stands = scratch_vec(len, wave_alloc);
-    let mut constant = scratch_filled(len, None, wave_alloc);
+    let mut stands = scratch_vec(len);
+    let mut constant = scratch_filled(len, None);
     for value in 0..len {
         {
             stands.push(facts.resolve(to_u32(value)))
@@ -294,17 +288,17 @@ fn propagate_inner<A: Allocator + Copy>(
         }
     }
     let edit = Edit {
-        block_kept: scratch_filled(view.blocks(), true, wave_alloc),
-        inst_kept: scratch_filled(len, true, wave_alloc),
+        block_kept: scratch_filled(view.blocks(), true),
+        inst_kept: scratch_filled(len, true),
         stands,
         constant,
         jump,
         devirt,
-        merge_next: scratch_filled(view.blocks(), NONE, wave_alloc),
-        fma_fuse: scratch_filled(len, None, wave_alloc),
-        flags_and: scratch_filled(len, u8::MAX, wave_alloc),
+        merge_next: scratch_filled(view.blocks(), NONE),
+        fma_fuse: scratch_filled(len, None),
+        flags_and: scratch_filled(len, u8::MAX),
     };
-    rebuild(view, &edit, alloc)
+    rebuild(view, &edit)
 }
 
 /// Fixed-capacity FIFO ring buffer bounded by the value count (`in_work` guarantees at most
@@ -318,9 +312,8 @@ struct Queue {
 
 impl<'a> Queue {
     fn new(len: usize) -> Self {
-    let alloc = alloc::alloc::Global;
 
-        Self { buf: scratch_filled(len.max(1), 0u32, alloc), head: 0, tail: 0, count: 0 }
+        Self { buf: scratch_filled(len.max(1), 0u32), head: 0, tail: 0, count: 0 }
     }
 
     #[inline]
@@ -1277,7 +1270,7 @@ fn collapse_const_terminators(
 /// Strictly `O(V + E + N)`: reads `vi.base_fact(inst)` directly in O(1) for instructions in
 /// their own defining block, and only queries `vi.fact_at` on `Op::Icmp` operands when `facts`
 /// carries a tighter constant/copy not yet reflected in `vi`.
-fn fold_value_info_facts<A: Allocator + Copy>(
+fn fold_value_info_facts(
     view: &View<'_>,
     reached: &[bool],
     facts: &mut Facts<'_>,
@@ -1285,9 +1278,10 @@ fn fold_value_info_facts<A: Allocator + Copy>(
     any_folded: &mut bool,
     jump: &mut [u32],
     any_jump: &mut bool,
-    alloc: A,
     work: &mut u64,
 ) -> bool {
+    let alloc = ::alloc::alloc::Global;
+
     let mut has_candidate = false;
     'scan: for b in (0..view.blocks()).filter(|&b| at(reached, b, false)) {
         let block = Block(to_u32(b));
@@ -1328,7 +1322,7 @@ fn fold_value_info_facts<A: Allocator + Copy>(
     {
         let allocator = alloc;
         (|balloc| {
-            let vi = ValueInfo::analyze(*view, balloc);
+            let vi = ValueInfo::analyze(*view);
             #[cfg(test)]
             {
                 *work = work.saturating_add(vi.analyze_work());
@@ -1476,7 +1470,7 @@ mod tests {
 
     #[test]
     fn saved_identities_do_not_read_the_next_polls_arguments() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1500,7 +1494,7 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
+        let (out, _) = must_ok(propagate_counted(input.view()));
         let view = out.view();
         let results = view.operands(view.terminator(resume)).values();
         assert_eq!(results.get(0), sum);
@@ -1509,7 +1503,7 @@ mod tests {
 
     #[test]
     fn staggered_constant_arguments_advance_one_prefix() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1532,7 +1526,7 @@ mod tests {
         let doubled = b.binary(Op::Add, Flags::NONE, p, p);
         b.ret(&[doubled]);
         let input = must_ok(b.finish_checked());
-        let (out, work) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
+        let (out, work) = must_ok(propagate_counted(input.view()));
         let view = out.view();
         let result = view.operands(view.terminator(merge)).values().get(0);
         assert_eq!(view.op(result.index()), Op::Iconst);
@@ -1542,7 +1536,7 @@ mod tests {
 
     #[test]
     fn bottom_up_aliases_wake_dependent_when_constant_arrives() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1568,7 +1562,7 @@ mod tests {
         let n = b.iconst(Ty::I32, 41);
         b.jump((next, &[n]));
         let input = must_ok(b.finish_checked());
-        let (out, work) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
+        let (out, work) = must_ok(propagate_counted(input.view()));
         let view = out.view();
         let result = view.operands(view.terminator(Block(1))).values().get(0);
         assert_eq!(view.op(result.index()), Op::Iconst);
@@ -1578,7 +1572,7 @@ mod tests {
 
     #[test]
     fn merged_unknown_chains_fold_param_select_and_comparison() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1609,7 +1603,7 @@ mod tests {
         let result = b.select(Flags::NONE, equal, joined, y);
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
+        let (out, _) = must_ok(propagate_counted(input.view()));
         let view = out.view();
         assert_eq!(view.operands(view.terminator(merge)).values().get(0), x);
         assert_eq!(view.op(equal.index()), Op::Iconst);
@@ -1621,7 +1615,7 @@ mod tests {
 
     #[test]
     fn newly_self_referential_parameter_revisits_its_other_argument() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1649,14 +1643,14 @@ mod tests {
         b.begin(exit);
         b.ret(&[p]);
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
+        let (out, _) = must_ok(propagate_counted(input.view()));
         let view = out.view();
         assert_eq!(view.operands(view.terminator(exit)).values().get(0), x);
     }
 
     #[test]
     fn parameter_meets_256_distinct_definitions_of_one_constant() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1677,15 +1671,15 @@ mod tests {
         let doubled = b.binary(Op::Add, Flags::NONE, p, p);
         b.ret(&[doubled]);
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
+        let (out, _) = must_ok(propagate_counted(input.view()));
         let view = out.view();
         let result = view.operands(view.terminator(merge)).values().get(0);
         assert_eq!(view.op(result.index()), Op::Iconst);
         assert_eq!(view.operands(result.index()).imm(), 14);
     }
 
-    fn build_switch_prop_cfg(k: usize) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_switch_prop_cfg(k: usize) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1731,8 +1725,8 @@ mod tests {
         func
     }
 
-    fn build_diamond_prop_cfg(depth: usize) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_diamond_prop_cfg(depth: usize) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1811,11 +1805,11 @@ mod tests {
     fn propagate_linear_work_on_256_way_switch_and_deep_diamond_cfg() {
         // 64-way vs 256-way switch through full `propagate`.
         let sw64 = build_switch_prop_cfg(64);
-        let Ok((_, work_sw64)) = propagate_counted(sw64.view(), alloc::alloc::Global) else {
+        let Ok((_, work_sw64)) = propagate_counted(sw64.view()) else {
             panic!("propagate failed on 64-way switch");
         };
         let sw256 = build_switch_prop_cfg(256);
-        let Ok((out_sw256, work_sw256)) = propagate_counted(sw256.view(), alloc::alloc::Global)
+        let Ok((out_sw256, work_sw256)) = propagate_counted(sw256.view())
         else {
             panic!("propagate failed on 256-way switch");
         };
@@ -1840,11 +1834,11 @@ mod tests {
 
         // 64-deep vs 256-deep diamond CFG through full `propagate`.
         let d64 = build_diamond_prop_cfg(64);
-        let Ok((_, work_d64)) = propagate_counted(d64.view(), alloc::alloc::Global) else {
+        let Ok((_, work_d64)) = propagate_counted(d64.view()) else {
             panic!("propagate failed on 64-deep diamond");
         };
         let d256 = build_diamond_prop_cfg(256);
-        let Ok((out_d256, work_d256)) = propagate_counted(d256.view(), alloc::alloc::Global) else {
+        let Ok((out_d256, work_d256)) = propagate_counted(d256.view()) else {
             panic!("propagate failed on 256-deep diamond");
         };
         // At depth 256+, `x < 100` folds to constant `1`, folding the final `select` to `c1`!

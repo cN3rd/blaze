@@ -25,7 +25,7 @@ fn facts(app: &'static str) -> (FnQualifiers, FnKind, ContentId) {
     let frozen = crate::must_ok(FrozenHead::read(&made.bytes), "the frozen cell of f");
     let entry = crate::must_some(frozen.heads().find(|entry| entry.at == HeadAt::Fn(checker_of(lib))), "the function's head");
     let tys = crate::must_ok(crate::front2::rows::stable_tys(), "a fresh type table");
-    let Head::Fn { head, .. } = crate::must_ok(head_record::decode(entry.record, Some(text), &tys, a()), "decode f") else {
+    let Head::Fn { head, .. } = crate::must_ok(head_record::decode(entry.record, Some(text), &tys), "decode f") else {
         panic!("f is a function")
     };
     let index = Index::from_source_in(names, &[]).unwrap_or_else(|_| panic!("no duplicate lang item"));

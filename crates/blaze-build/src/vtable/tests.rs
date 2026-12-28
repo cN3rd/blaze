@@ -1,7 +1,6 @@
 //! The vtable's shape, bytes and key against a hand-written fixture of the facts the checker
 //! gives (codegen.md, "Trait objects: vtables and dynamic calls").
 
-use alloc::alloc::Global;
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys, UintTy};
@@ -142,17 +141,16 @@ fn the_shape_follows_the_traits_text() {
 /// `c2` to `C` adds one word at `C`'s end and changes `C`'s key (its shape), not `B`'s table.
 #[test]
 fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
-    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
     let s = match Shape::of(C, |t| f.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(alone) = g.intern_list(&[u32_]) else { panic!("failed to intern alone") };
     let build = |g: &mut PortableTys<'_>, drop: Option<Instance>| {
-        match Vtable::build(&s, u32_, &[], 4, 4, drop, None, g, &Fixture::missing(()), alloc) {
+        match Vtable::build(&s, u32_, &[], 4, 4, drop, None, g, &Fixture::missing(())) {
             Ok(table) => table,
             Err(err) => panic!("building vtable: {err:?}"),
         }
@@ -256,7 +254,6 @@ fn fn_facts(t: ItemKey) -> Option<ObjectTrait<'static>> {
 /// Prints `fn traits: words [Method(0x61 at [u32, u64]), Method(0x71 at [u32, u64])]`.
 #[test]
 fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
-    let alloc = alloc::alloc::Global;
     let s = match Shape::of(FN, fn_facts) {
         Ok(value) => value,
         Err(err) => panic!("Fn_'s shape: {err:?}"),
@@ -264,11 +261,11 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     assert_eq!(items(&s.words), [method(MUT, 0x61), method(FN, 0x71)]);
     assert_eq!(&s.prefix[..], &[ONCE, MUT, FN], "the whole tree is the first chain");
     assert_eq!((s.upcast(MUT), s.upcast(ONCE)), (Some(Upcast::Prefix), Some(Upcast::Prefix)));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
-    let table = match Vtable::build(&s, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let table = match Vtable::build(&s, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Fn_'s table at (u32, u64): {err:?}"),
     };
@@ -293,7 +290,7 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     assert_eq!(off.upcast(PLAIN), Some(Upcast::Prefix));
     assert_eq!(off.upcast(ONCE), Some(Upcast::Load(1)));
     assert_eq!(off.upcast(MUT), Some(Upcast::Load(3)));
-    let off_table = match Vtable::build(&off, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let off_table = match Vtable::build(&off, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Off's table: {err:?}"),
     };
@@ -321,7 +318,6 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
 /// - Diamond at equal compound args succeeds; diamond at distinct compound args returns `TwiceAtOtherArgs`.
 #[test]
 fn concrete_compound_and_transitive_supertrait_args() {
-    let alloc = alloc::alloc::Global;
     const AS_REF: ItemKey = ItemKey(0x100);
     const AS_MUT: ItemKey = ItemKey(0x101);
     const BUFFER: ItemKey = ItemKey(0x102);
@@ -337,18 +333,18 @@ fn concrete_compound_and_transitive_supertrait_args() {
     const DIAMOND_BAD: ItemKey = ItemKey(0x133);
     const OPT_ADT: ItemKey = ItemKey(0x900);
 
-    let mut tys_buf = PortableTys::new_in();
+    let mut tys_buf = PortableTys::new();
     let Ok(u8_) = tys_buf.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8_") };
     let Ok(slice_u8) = tys_buf.intern(PNode::Slice(u8_)) else { panic!("failed to intern slice_u8") };
     let Ok(list_slice_u8) = tys_buf.intern_list(&[slice_u8]) else { panic!("failed to intern list_slice_u8") };
 
-    let mut tys_sub = PortableTys::new_in();
+    let mut tys_sub = PortableTys::new();
     let Ok(p1_sub) = tys_sub.intern(PNode::Param(1)) else { panic!("failed to intern p1_sub") };
     let Ok(p1_list) = tys_sub.intern_list(&[p1_sub]) else { panic!("failed to intern p1_list") };
     let Ok(opt_p1) = tys_sub.intern(PNode::Adt(OPT_ADT, p1_list)) else { panic!("failed to intern opt_p1") };
     let Ok(list_opt_p1) = tys_sub.intern_list(&[opt_p1]) else { panic!("failed to intern list_opt_p1") };
 
-    let mut tys_mid = PortableTys::new_in();
+    let mut tys_mid = PortableTys::new();
     let Ok(p1_mid) = tys_mid.intern(PNode::Param(1)) else { panic!("failed to intern p1_mid") };
     let Ok(ref_p1) = tys_mid.intern(PNode::Ref(Mutbl::Not, p1_mid)) else { panic!("failed to intern ref_p1") };
     let Ok(list_ref_p1) = tys_mid.intern_list(&[ref_p1]) else { panic!("failed to intern list_ref_p1") };
@@ -356,7 +352,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let Ok(opt_p1_mid) = tys_mid.intern(PNode::Adt(OPT_ADT, p1_mid_list)) else { panic!("failed to intern opt_p1_mid") };
     let Ok(list_opt_p1_mid) = tys_mid.intern_list(&[opt_p1_mid]) else { panic!("failed to intern list_opt_p1_mid") };
 
-    let mut tys_diamond = PortableTys::new_in();
+    let mut tys_diamond = PortableTys::new();
     let Ok(du8) = tys_diamond.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern du8") };
     let Ok(du16) = tys_diamond.intern(PNode::Uint(UintTy::U16)) else { panic!("failed to intern du16") };
     let Ok(du8_l) = tys_diamond.intern_list(&[du8]) else { panic!("failed to intern du8_l") };
@@ -403,7 +399,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
         })
     };
 
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(conc) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern conc") };
     let Ok(gu8) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern gu8") };
     let Ok(g_slice_u8) = g.intern(PNode::Slice(gu8)) else { panic!("failed to intern g_slice_u8") };
@@ -418,7 +414,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
     };
     assert_eq!(buf_shape.upcast(AS_REF), Some(Upcast::Prefix));
     assert_eq!(buf_shape.upcast(AS_MUT), Some(Upcast::Load(2)));
-    let buf_vt = match Vtable::build(&buf_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let buf_vt = match Vtable::build(&buf_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Buffer vtable: {err:?}"),
     };
@@ -442,11 +438,11 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let Ok(g_opt_u32) = g.intern(PNode::Adt(OPT_ADT, g_u32_l)) else { panic!("failed to intern g_opt_u32") };
     let Ok(g_u64_l) = g.intern_list(&[gu64]) else { panic!("failed to intern g_u64_l") };
     let Ok(g_opt_u64) = g.intern(PNode::Adt(OPT_ADT, g_u64_l)) else { panic!("failed to intern g_opt_u64") };
-    let sub_vt_32 = match Vtable::build(&sub_shape, conc, &[conc], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let sub_vt_32 = match Vtable::build(&sub_shape, conc, &[conc], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Sub<u32>: {err:?}"),
     };
-    let sub_vt_64 = match Vtable::build(&sub_shape, conc, &[gu64], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let sub_vt_64 = match Vtable::build(&sub_shape, conc, &[gu64], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Sub<u64>: {err:?}"),
     };
@@ -463,7 +459,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
     assert_eq!(top_shape.upcast(LEAF_REF), Some(Upcast::Prefix));
     assert_eq!(top_shape.upcast(MID), Some(Upcast::Prefix));
     assert_eq!(top_shape.upcast(LEAF_OPT), Some(Upcast::Load(2)));
-    let top_vt = match Vtable::build(&top_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let top_vt = match Vtable::build(&top_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Top vtable: {err:?}"),
     };
@@ -497,12 +493,11 @@ fn concrete_compound_and_transitive_supertrait_args() {
 /// that supertrait's own placed table. The tables live for the test (leaked).
 #[cfg(target_arch = "aarch64")]
 fn place_table(f: &TraitGraph, t: ItemKey, concrete: blaze_typeck::PTy, size: u64, align: u64, g: &mut PortableTys<'_>) -> u64 {
-    let alloc = alloc::alloc::Global;
-    let shape = match Shape::of(t, |x| f.facts(x), alloc) {
+    let shape = match Shape::of(t, |x| f.facts(x)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let table = match Vtable::build(&shape, concrete, &[], size, align, None, None, g, &Fixture::missing(()), alloc, alloc) {
+    let table = match Vtable::build(&shape, concrete, &[], size, align, None, None, g, &Fixture::missing(()), ) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -540,9 +535,9 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
     use blaze_lir::{Builder, Full, Ty};
 
     let f = TraitGraph::new(false);
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(concrete) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern concrete") };
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let vt = b.reference(RefKind::Vtable, 0);
@@ -555,7 +550,7 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
         Err(err) => panic!("builds: {err:?}"),
     };
     assert!(blaze_lir::print(func.view()).contains("= vtable 0"), "{}", blaze_lir::print(func.view()));
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     let verified = match blaze_lir::verify(func.view()) {
         Ok(verified) => verified,
         Err(err) => panic!("the test's function is LIR: {err:?}"),
@@ -627,7 +622,6 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
             _ => return None,
         })
     };
-    let alloc = alloc::alloc::Global;
     let s_once = match Shape::of(ONCE, facts) {
         Ok(value) => value,
         Err(err) => panic!("Once shape: {err:?}"),
@@ -641,11 +635,11 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
     assert_eq!(s_fn.slot_info(ItemKey(0x61)), Some((1, false)));
     assert_eq!(s_fn.slot_info(ItemKey(0x71)), Some((2, false)));
     assert_eq!(s_fn.upcast(ONCE), Some(Upcast::Prefix));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
-    let vt = match Vtable::build(&s_fn, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let vt = match Vtable::build(&s_fn, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("Fn vtable: {err:?}"),
     };
@@ -663,21 +657,20 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
 /// 3-word vtable `[drop_in_place, size, align]` with zero methods and zero supertrait slots.
 #[test]
 fn auto_only_principal_builds_header_only_vtable() {
-    let alloc = alloc::alloc::Global;
     let shape = match Shape::of(super::AUTO_ONLY_PRINCIPAL, |_| None) {
         Ok(value) => value,
         Err(err) => panic!("auto-only shape: {err:?}"),
     };
     assert!(shape.words.is_empty());
     assert!(shape.prefix.is_empty());
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let drop_args = match g.intern_list(&[u32_]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let drop_fn = Instance { item: ItemKey(0xdd), args: drop_args };
-    let vt = match Vtable::build(&shape, u32_, &[], 16, 8, Some(drop_fn), None, &mut g, &Fixture::missing(()), alloc) {
+    let vt = match Vtable::build(&shape, u32_, &[], 16, 8, Some(drop_fn), None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("auto-only vtable: {err:?}"),
     };
@@ -694,7 +687,7 @@ fn auto_only_principal_builds_header_only_vtable() {
     assert_eq!(u64::from_le_bytes(align), 8);
     assert_eq!(&vt.relocs[..], &[(0, VtableTarget::Fn(drop_fn))]);
     for (size, align) in [(0, 0), (12, 3), (12, 8)] {
-        assert!(Vtable::build(&shape, u32_, &[], size, align, None, None, &mut g, &Fixture::missing(()), alloc).is_err());
+        assert!(Vtable::build(&shape, u32_, &[], size, align, None, None, &mut g, &Fixture::missing(())).is_err());
     }
 }
 
@@ -707,7 +700,6 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     };
     use crate::layout::{LayoutCx, Layouts};
 
-    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
     let shape = match Shape::of(C, |t| f.facts(t)) {
         Ok(value) => value,
@@ -740,7 +732,7 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     };
     assert_eq!(second, 56);
 
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let bound = PolyWitnessBound { param_index: 1, principal: C, args: List::EMPTY };
@@ -764,16 +756,16 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     };
     assert_ne!(k_witness, unmasked);
 
-    let full_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, None, &mut g, &Fixture::missing(()), alloc) {
+    let full_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, None, &mut g, &Fixture::missing(())) {
         Ok(value) => value,
         Err(err) => panic!("full C vtable: {err:?}"),
     };
-    let mut layouts = Layouts::new_in(alloc);
-    let id = match layouts.of(u64_, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()), scratch: alloc }) {
+    let mut layouts = Layouts::new();
+    let id = match layouts.of(u64_, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()) }) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let masked_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, Some((1, *layouts.get(id))), &mut g, &Fixture::missing(()), alloc) {
+    let masked_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, Some((1, *layouts.get(id))), &mut g, &Fixture::missing(())) {
         Ok(table) => table,
         Err(err) => panic!("masked C vtable: {err:?}"),
     };
@@ -792,8 +784,7 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
     use super::{SinglePayloadTagSpec::{self, Direct, Niche}, VwtEnumTag, WITNESS_LAYOUT_PRINCIPAL};
     use crate::layout::{LayoutCx, Layouts};
 
-    let alloc = alloc::alloc::Global;
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u8_) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(align16) = g.intern(PNode::Uint(UintTy::U128)) else { panic!("failed to intern align16") };
@@ -804,9 +795,9 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
     let Ok(char_) = g.intern(PNode::Char) else { panic!("failed to intern char_") };
     let Ok(slice) = g.intern(PNode::Slice(u8_)) else { panic!("failed to intern [u8]") };
     let Ok(ref_slice) = g.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("failed to intern &[u8]") };
-    let mut wasm32 = Layouts::with_ptr_bytes_in(4, alloc);
+    let mut wasm32 = Layouts::with_ptr_bytes_in(4);
     let null = SinglePayloadTagSpec::Pointer { offset: 0, start: 0 };
-    let mut layouts = Layouts::new_in(alloc);
+    let mut layouts = Layouts::new();
     let shape = match Shape::of(WITNESS_LAYOUT_PRINCIPAL, |_| None) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -824,7 +815,7 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
         (align16, Direct { tag_bytes: 16 }, 0),
     ] {
         let (layouts, ptr_bytes) = if ty == ref_slice { (&mut wasm32, 4) } else { (&mut layouts, 8) };
-        let id = match layouts.of(ty, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()), scratch: alloc }) {
+        let id = match layouts.of(ty, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()) }) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
@@ -846,9 +837,9 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
             let mut short = layout;
             short.size -= 1;
             assert!(SinglePayloadTagSpec::of(&short).is_err());
-            assert!(Vtable::build(&shape, ty, &[], 8, 4, None, Some((0, layout)), &mut g, &Fixture::missing(()), alloc).is_err());
+            assert!(Vtable::build(&shape, ty, &[], 8, 4, None, Some((0, layout)), &mut g, &Fixture::missing(())).is_err());
         }
-        let table = match Vtable::build(&shape, ty, &[], layout.size, layout.align_bytes(), None, Some((0, layout)), &mut g, &Fixture::missing(()), alloc) {
+        let table = match Vtable::build(&shape, ty, &[], layout.size, layout.align_bytes(), None, Some((0, layout)), &mut g, &Fixture::missing(())) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
@@ -863,7 +854,7 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
         for (f, is_store) in [(*get, false), (*store, true)] {
             let Some(tag) = VwtEnumTag::of(f, g.view()) else { panic!("missing enum tag") };
             assert_eq!(tag, VwtEnumTag { is_store, ptr_bytes, spec: expected });
-            let built = match tag.build(alloc) {
+            let built = match tag.build() {
                 Ok(built) => built,
                 Err(err) => panic!("verified tag LIR: {err:?}"),
             };
@@ -873,9 +864,9 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
                     assert_ne!(tag.key(), VwtEnumTag { ptr_bytes: 8, ..tag }.key());
                     let mut changed = tag;
                     changed.spec = SinglePayloadTagSpec::Pointer { offset: 0, start: 1u64 << 32 };
-                    assert!(matches!(changed.build(alloc), Err(crate::BuildError::Malformed { .. })));
+                    assert!(matches!(changed.build(), Err(crate::BuildError::Malformed { .. })));
                     changed.spec = Niche { offset: u32::MAX - 8, prim_bytes: 16, start: 0 };
-                    assert!(matches!(changed.build(alloc), Err(crate::BuildError::Malformed { .. })));
+                    assert!(matches!(changed.build(), Err(crate::BuildError::Malformed { .. })));
                     assert!(matches!(changed.instance(&mut g), Err(crate::BuildError::Malformed { .. })));
                     let Ok(fake) = g.intern(PNode::ConstValue { ty: u64_, bits: 0 }) else { panic!("fixture word") };
                     let Ok([kind, _]) = g.view().list(f.args) else { panic!("fixture tag args") };

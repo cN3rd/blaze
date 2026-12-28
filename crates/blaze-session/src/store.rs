@@ -31,7 +31,6 @@ use blaze_cas::plain::{ExtentError, ExtentSpec, Lent, Liveness, Settings, Snapsh
 use blaze_core::Driver;
 use std::sync::Arc;
 use core::alloc::Allocator;
-use std::alloc::Global;
 
 use crate::CliError;
 
@@ -1391,7 +1390,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
                 let held = self.place.get(key)?;
                 // A refusal alone joins the parts, to name the first differing byte.
                 let alloc = *self.place.lent().alloc();
-                let mut bytes = { Vec::new() };
+                let mut bytes = Vec::new();
                 for part in parts {
                     bytes.extend_from_slice(part);
                 }
@@ -1451,14 +1450,14 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     /// read records by key with it, in place, with no lock), and drops it at the stage's end.
     /// Includes command-private staged segments, which remain unpublished until after the
     /// answer. A snapshot never fetches records from an origin.
-    pub(crate) fn snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, CliError> {
-        Ok(self.place.snapshot_in(alloc)?)
+    pub(crate) fn snapshot_in(&self) -> Result<Snapshot<StoreAlloc>, CliError> {
+        Ok(self.place.snapshot_in()?)
     }
 
     /// Lazy on-demand `Send + Sync` snapshot for CLI/JIT startup paths (`open_pinned_standing`,
     /// `check_for_start`): maps 0 extra segments upfront on native OS drivers.
-    pub(crate) fn lazy_snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, CliError> {
-        Ok(self.place.lazy_snapshot_in(alloc)?)
+    pub(crate) fn lazy_snapshot_in(&self) -> Result<Snapshot<StoreAlloc>, CliError> {
+        Ok(self.place.lazy_snapshot_in()?)
     }
 
     /// Keeps `keys` under the root `name` from the commit after the answer on: the engine's
@@ -1485,7 +1484,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
         alone.as_mut_slice().sort_unstable();
         alone.dedup();
         made.extend_from_slice(alone.as_slice());
-        let mut beside = { Vec::new() };
+        let mut beside = Vec::new();
         for record in records {
             if let Some(index) = self.place.beside(*record)? {
                 beside.push(index);
@@ -1553,14 +1552,12 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
     }
 
     fn snapshot(&self) -> Result<Option<SharedSnapshot>, CliError> {
-        let alloc = std::alloc::Global;
-        let inner = self.place.snapshot_in(alloc)?;
+        let inner = self.place.snapshot_in()?;
         Ok(Some(Arc::new(StoreSnapshot::new(inner))))
     }
 
     fn lazy_snapshot(&self) -> Result<Option<SharedSnapshot>, CliError> {
-        let alloc = std::alloc::Global;
-        let inner = self.place.lazy_snapshot_in(alloc)?;
+        let inner = self.place.lazy_snapshot_in()?;
         Ok(Some(Arc::new(StoreSnapshot::new(inner))))
     }
 

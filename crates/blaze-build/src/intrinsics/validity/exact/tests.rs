@@ -89,10 +89,10 @@ fn validity_is_exact_for_every_type() {
         (Check::Inhabited, nevers_0, true),
         (Check::Inhabited, opt_nz, true),
     ];
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     let mut n = 0;
     for (check, ty, want) in cases {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let got = match permits(check, ty, &mut ls, &mut cx) {
             Ok(got) => got,
             Err(err) => panic!("{check:?} of type {} failed: {err:?}", ty.0),
@@ -149,9 +149,9 @@ fn union_validity_is_exact() {
         (Check::Inhabited, u_uninhab, false),
         (Check::Inhabited, u_empty, false),
     ];
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     for (check, ty, want) in cases {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let got = match permits(check, ty, &mut ls, &mut cx) {
             Ok(got) => got,
             Err(err) => panic!("{check:?} of union {} failed: {err:?}", ty.0),

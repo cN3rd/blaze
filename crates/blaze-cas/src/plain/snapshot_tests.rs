@@ -462,10 +462,7 @@ fn a_snapshot_is_read_from_eight_threads_at_once() {
         }
         must_ok(lent.commit(), "a phase's commit");
     }
-    // Shared by eight threads, the snapshot's list needs a `Sync` allocator, which a frame is
-    // not: blaze-mem's class pools, counted to the store's tag. The one test that names them:
-    // the tree has no owned `Sync` allocator yet (the missing piece: `Allocator` for
-    // `&blaze_mem::Arena`, or a `Headed + Sync` arena handing out `SharedAlloc`).
+    // The snapshot's allocator must be `Sync` because eight threads share the snapshot.
     let snapshot = must_ok(lent.snapshot_in(std::alloc::Global), "a snapshot after the commits");
     // After the take: put and committed, absent through the snapshot.
     for n in 40..KEYS {

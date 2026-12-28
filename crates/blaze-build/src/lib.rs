@@ -119,7 +119,6 @@ mod lowering_counts {
     }
 }
 
-use core::alloc::Allocator;
 use core::fmt;
 use alloc::alloc::Global;
 use alloc::vec::Vec;
@@ -186,8 +185,7 @@ pub struct FnSigMeta<'a> {
 pub struct Subst<'g, 't> {
     pub args: &'g [PTy],
     pub ground: &'g mut PortableTys<'t>,
-    /// The allocator of grounding's scratch columns.
-    pub scratch: alloc::alloc::Global,
+
 }
 
 /// A checked default in the declaration's generic environment. Its result type
@@ -540,7 +538,7 @@ pub trait Adts {
     /// refused with [`BuildError::NoConstValue`]. `args` are the path's recorded arguments
     /// (blaze-typeck `Checked::const_args_of`) grounded at the instance: `[Self, trait args..]`
     /// for a trait's constant, the impl's for an inherent impl's, empty for a free `const`.
-    fn const_value(&self, item: ItemKey, args: &[PTy]) -> Option<&data::DataRecord<Global>> {
+    fn const_value(&self, item: ItemKey, args: &[PTy]) -> Option<&data::DataRecord> {
         let _ = (item, args);
         None
     }
@@ -557,7 +555,7 @@ pub trait Adts {
         owner: ItemKey,
         block: ExprId,
         args: &[PTy],
-    ) -> Option<&data::DataRecord<Global>> {
+    ) -> Option<&data::DataRecord> {
         let _ = (owner, block, args);
         None
     }
@@ -572,7 +570,7 @@ pub trait Adts {
         owner: ItemKey,
         borrow: ExprId,
         args: &[PTy],
-    ) -> Option<&data::DataRecord<Global>> {
+    ) -> Option<&data::DataRecord> {
         let _ = (owner, borrow, args);
         None
     }
@@ -1191,47 +1189,47 @@ pub fn closure_of(ground: PTys<'_>, ty: PTy) -> Option<ClosureOf> {
 }
 
 /// One built function.
-pub struct Built<A: Allocator> {
+pub struct Built {
     /// The function with its proof (D163): verified once where it was built, and handed to the
     /// emitter as `func.verified()`, never checked again.
-    pub func: blaze_lir::VerifiedFunc<A>,
+    pub func: blaze_lir::VerifiedFunc,
     /// By function reference place: the callee instance, its arguments in the ground table.
     /// Two calls of one instance share one place.
-    pub refs: Vec<Instance, A>,
+    pub refs: Vec<Instance>,
     /// By `Static` reference place: the `static` item whose data the reference names.
-    pub statics: Vec<ItemKey, A>,
+    pub statics: Vec<ItemKey>,
     /// By `Tls` reference place: the `#[thread_local]` static the reference names.
-    pub thread_locals: Vec<ItemKey, A>,
+    pub thread_locals: Vec<ItemKey>,
     /// By `Vtable` reference place: the (concrete type, principal) table whose address the
     /// function takes. One place per table, however often it is named.
-    pub vtables: Vec<vtable::VtableRef, A>,
+    pub vtables: Vec<vtable::VtableRef>,
     /// Per `unreachable` the walk wrote to end a construct, which construct (blaze-code
     /// record.rs `TrapSource`: by its ordinal among the function's `unreachable`s, its kind and
     /// its item-relative site): the code record's trap table, what a fault's report says.
-    pub traps: Vec<blaze_code::record::TrapSource, A>,
+    pub traps: Vec<blaze_code::record::TrapSource>,
     /// How many of `func`'s instructions the walk's aggregate copies wrote (walk.rs `copy`:
     /// leaf by leaf, a switch per enum): the make's size report names it (rule 16). A
     /// coroutine's resume and drop carry the count of the walk they were split from.
     pub copy_insts: u64,
 }
 
-fn copy_rows_in<T: Copy, A: Allocator>(rows: &[T], alloc: A) -> Vec<T, A> {
-    let mut copy = Vec::with_capacity_in(rows.len(), alloc);
+fn copy_rows_in<T: Copy>(rows: &[T]) -> Vec<T> {
+    let mut copy = Vec::with_capacity(rows.len());
     copy.extend_from_slice(rows);
     copy
 }
 
-impl<A: Allocator> Built<A> {
+impl Built {
     /// Keep only the verified function and its directories in the program
     /// arena. Instance arguments still refer to the program's ground table.
-    pub fn copy_in<B: Allocator + Copy>(&self, alloc: B) -> Built<B> {
+    pub fn copy_in(&self) -> Built {
         Built {
-            func: self.func.verified().to_verified_in(alloc),
-            refs: copy_rows_in(&self.refs, alloc),
-            statics: copy_rows_in(&self.statics, alloc),
-            thread_locals: copy_rows_in(&self.thread_locals, alloc),
-            vtables: copy_rows_in(&self.vtables, alloc),
-            traps: copy_rows_in(&self.traps, alloc),
+            func: self.func.verified().to_verified_in(),
+            refs: copy_rows_in(&self.refs),
+            statics: copy_rows_in(&self.statics),
+            thread_locals: copy_rows_in(&self.thread_locals),
+            vtables: copy_rows_in(&self.vtables),
+            traps: copy_rows_in(&self.traps),
             copy_insts: self.copy_insts,
         }
     }
@@ -1528,14 +1526,14 @@ pub struct AsyncItems {
 }
 
 /// One built coroutine instance ([`build_coroutine`]): three functions and the state's shape.
-pub struct BuiltCoroutine<A: Allocator> {
+pub struct BuiltCoroutine {
     /// `Future::poll` at `[coroutine]` (the instance `(Adts::future_poll, [coroutine])`): the
     /// entry, which calls [`BuiltCoroutine::resume`].
-    pub poll: Built<A>,
+    pub poll: Built,
     /// The instance `(AsyncItems::resume, [coroutine])`: the body, as the pass's `poll`.
-    pub resume: Built<A>,
+    pub resume: Built,
     /// `drop_in_place` at `[coroutine]`: the pass's `drop`, the state's whole drop glue.
-    pub drop: Built<A>,
+    pub drop: Built,
     /// The state as the pass laid it out: the record `LayoutFacts::coroutine_state` answers
     /// from for this instance.
     pub state: StateShape,
@@ -1543,7 +1541,7 @@ pub struct BuiltCoroutine<A: Allocator> {
     /// `LayoutFacts::coroutine_niche` answers from, kept beside `state`.
     pub niche: StateNiche,
     #[cfg(all(test, target_arch = "aarch64"))]
-    pub(crate) slot_locals: alloc::boxed::Box<[(u32, blaze_typeck::typed_body::Local)], A>,
+    pub(crate) slot_locals: alloc::boxed::Box<[(u32, blaze_typeck::typed_body::Local)]>,
 }
 
 impl BuildError {
@@ -1839,7 +1837,6 @@ fn exec_body<'a>(
     body: &BodyView<'a>,
     checked: &'a Checked<'a>,
 ) -> Result<blaze_typeck::CheckedExecBody<'a>, BuildError> {
-    let scratch = alloc::alloc::Global;
 
     if !checked.diags.is_empty() {
         return Err(BuildError::Diagnostics {
@@ -1864,35 +1861,33 @@ fn exec_body<'a>(
 /// any body that holds it by value is built; a body that asks a state not laid is refused with
 /// [`BuildError::MissingRecord`] naming the owner (never built late). `plan` is `None` only in
 /// this crate's unit tests.
-pub fn build_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build_coroutine(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     ordinal: u32,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     plan: Option<coroutine_state::StatePlan<'_>>,
-    alloc: A,
-) -> Result<BuiltCoroutine<A>, BuildError> {
+) -> Result<BuiltCoroutine, BuildError> {
     exec_mode(adts.fn_sig_meta(body.owner).fn_mode)?;
     let exec = crate::exec_body(body, checked)?;
     let expr = coroutine::coroutine_expr(&exec, ordinal).ok_or(BuildError::Malformed {
         what: "a coroutine ordinal missing from its owner body",
     })?;
-    coroutine::build_ready(&exec, expr, ordinal, subst, adts, plan, alloc, coroutine::Stage::Direct)
+    coroutine::build_ready(&exec, expr, ordinal, subst, adts, plan, coroutine::Stage::Direct)
 }
 
 /// Builds the instance `subst` names of `body`, checked once generically as `checked`, of a fn
 /// whose signature is `sig`, in `alloc`.
-pub fn build<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let lowered = build_checked_stage_b(body, checked, sig, subst, adts, alloc)?;
-    Ok(finish_build(lowered, alloc))
+) -> Result<Built, BuildError> {
+    let lowered = build_checked_stage_b(body, checked, sig, subst, adts)?;
+    Ok(finish_build(lowered))
 }
 
 fn do_suspend_error(body: &BodyView<'_>, span: blaze_typeck::typed_body::Span) -> BuildError {
@@ -1909,23 +1904,22 @@ fn do_suspend_error(body: &BodyView<'_>, span: blaze_typeck::typed_body::Span) -
     BuildError::Unsupported { expr: ExprId(index), what: "a .do suspension outside the machine ABI" }
 }
 
-fn finish_build<A: Allocator + Copy>(lowered: AirStageB<A>, alloc: A) -> Built<A> {
+fn finish_build(lowered: AirStageB) -> Built {
     let (func, _) = lowered.lir.into_parts();
-    body_layout::build_from_stage_b(func, lowered.refs, lowered.statics, lowered.vtables, alloc)
+    body_layout::build_from_stage_b(func, lowered.refs, lowered.statics, lowered.vtables)
 }
 
 /// Builds the 1× compiled witness-parameterized generic body (`WITNESS_BODY_ITEM`) for `body`,
 /// taking `bounds.len()` hidden trailing `*const PolyWitness` parameters and dispatching trait
 /// methods on witness-erased parameters through `Op::CallIndirect` from slot `HEADER_WORDS + slot`.
-pub fn build_witness_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build_witness_body(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     bounds: &[vtable::PolyWitnessBound],
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     let exec = crate::exec_body(body, checked)?;
     let generics = sig
         .parent_count
@@ -1942,25 +1936,24 @@ pub fn build_witness_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
         });
     }
     let air = body_lower::lower_checked_direct(
-        &exec, sig, subst, adts, alloc, body_lower::LowerEntry::Owned { source_entry: true },
+        &exec, sig, subst, adts, body_lower::LowerEntry::Owned { source_entry: true },
     )?;
     let mut air = air;
-    machine_lower::add_witness_params(&mut air, bounds, subst, adts, alloc)?;
-    body_layout::build_direct(air, None, subst, adts, alloc)
+    machine_lower::add_witness_params(&mut air, bounds, subst, adts)?;
+    body_layout::build_direct(air, None, subst, adts)
 }
 
 /// Builds the cold witness trampoline for concrete generic `(owner, concrete_args)` that loads
 /// `DataAddr(RefKind::Vtable, table)` for each witness table in `tables` and tail-calls the 1×
 /// compiled [`WITNESS_BODY_ITEM`] `witness_target`.
-pub fn build_witness_trampoline<A: Allocator + Copy>(
+pub fn build_witness_trampoline(
     owner: ItemKey,
     sig: &FnSig<'_>,
     witness_target: Instance,
     tables: &[vtable::VtableRef],
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
     let generics = sig
         .parent_count
@@ -1976,7 +1969,7 @@ pub fn build_witness_trampoline<A: Allocator + Copy>(
             what: "a witness trampoline whose table count is out of range",
         });
     }
-    shims::build_witness_trampoline(owner, sig, witness_target, tables, subst, adts, alloc)
+    shims::build_witness_trampoline(owner, sig, witness_target, tables, subst, adts)
 }
 
 /// Builds the standalone monomorphic helper named by `target` from generic `body`
@@ -1984,15 +1977,14 @@ pub fn build_witness_trampoline<A: Allocator + Copy>(
 ///
 /// Built with **zero generic arguments** (`subst.args` must be empty): every monomorphization of
 /// `body.owner` shares this exact single compiled helper.
-pub fn build_mono_outline<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build_mono_outline(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     target: MonoOutlineTarget,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
     let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
@@ -2001,8 +1993,8 @@ pub fn build_mono_outline<A: Allocator + Copy + core::alloc::AllocatorClone>(
             what: "a monomorphic outlined helper built with non-empty generic arguments",
         });
     }
-    let air = mono_outline::lower_region(&exec, sig, target, subst, adts, alloc)?;
-    body_layout::build_direct(air, Some(body), subst, adts, alloc)
+    let air = mono_outline::lower_region(&exec, sig, target, subst, adts)?;
+    body_layout::build_direct(air, Some(body), subst, adts)
 }
 
 /// Builds the instance of trait method `which` at the `ordinal`-th closure written in `body`
@@ -2011,7 +2003,7 @@ pub fn build_mono_outline<A: Allocator + Copy + core::alloc::AllocatorClone>(
 /// and the Fn traits"): the closure's body when `which` is its kind, a thin entry over the body
 /// when weaker. The caller finds the owner, its arguments and the ordinal from the closure's
 /// ground type ([`closure_of`]) and `which` from the instance's item.
-pub fn build_closure<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build_closure(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     ordinal: u32,
@@ -2019,8 +2011,7 @@ pub fn build_closure<A: Allocator + Copy + core::alloc::AllocatorClone>(
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
     let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
@@ -2052,10 +2043,10 @@ pub fn build_closure<A: Allocator + Copy + core::alloc::AllocatorClone>(
             .ground
             .intern(blaze_typeck::PNode::Closure { owner: body.owner, ordinal, args })
             .map_err(BuildError::Erasure)?;
-        return shims::build_closure_shim(ty, which, subst, adts, alloc);
+        return shims::build_closure_shim(ty, which, subst, adts);
     }
-    let air = body_lower::lower_closure_direct(&exec, closure, which, Some(sig), subst, adts, alloc)?;
-    body_layout::build_direct(air, None, subst, adts, alloc)
+    let air = body_lower::lower_closure_direct(&exec, closure, which, Some(sig), subst, adts)?;
+    body_layout::build_direct(air, None, subst, adts)
 }
 
 /// Builds the instance of trait method `which` (`Fn::call`, `FnMut::call_mut` or
@@ -2069,19 +2060,18 @@ pub fn build_closure<A: Allocator + Copy + core::alloc::AllocatorClone>(
 /// `item`'s signature and `subst.args` the list `args` names; for a fn pointer `sig` is `None`
 /// and `subst.args` empty. The caller picks this for an `Fn*` method's instance whose first
 /// argument [`closure_of`] does not read as a closure.
-pub fn build_fn_shim<A: Allocator + Copy>(
+pub fn build_fn_shim(
     callee: PTy,
     tuple: PTy,
     which: FnTrait,
     sig: Option<&FnSig<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     if let Some(target_sig) = sig {
         exec_mode(target_sig.fn_mode)?;
     }
-    shims::build_fn_shim(callee, tuple, which, sig, subst, adts, alloc)
+    shims::build_fn_shim(callee, tuple, which, sig, subst, adts)
 }
 
 /// Builds the `ReifyShim` of `#[track_caller]` fn `callee` (whose signature is `sig`, at the
@@ -2089,15 +2079,14 @@ pub fn build_fn_shim<A: Allocator + Copy>(
 /// parameter) that materializes a `Location` row for `callee`'s own definition site
 /// ([`Adts::def_site`]) and calls `callee` directly with that location passed last
 /// (walk/track_caller.rs).
-pub fn build_reify_shim<A: Allocator + Copy>(
+pub fn build_reify_shim(
     callee: ItemKey,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
-    shims::build_reify_shim(callee, sig, subst, adts, alloc)
+    shims::build_reify_shim(callee, sig, subst, adts)
 }
 
 /// Builds the by-value `self` `VTableShim` for `target` (named by [`VTABLE_SHIM_ITEM`]): takes
@@ -2108,17 +2097,16 @@ pub fn build_reify_shim<A: Allocator + Copy>(
 /// `sig` is `Some` for a concrete impl method (`subst.args == target.args`) or a fn item's
 /// `FnOnce::call_once` (`subst.args == fn_item_args`); `None` for a closure's `FnOnce::call_once`
 /// or a fn pointer's `FnOnce::call_once`.
-pub fn build_vtable_shim<A: Allocator + Copy>(
+pub fn build_vtable_shim(
     target: Instance,
     sig: Option<&FnSig<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     if let Some(target_sig) = sig {
         exec_mode(target_sig.fn_mode)?;
     }
-    shims::build_vtable_shim(target, sig, subst, adts, alloc)
+    shims::build_vtable_shim(target, sig, subst, adts)
 }
 
 /// Builds the test report shim for a monomorphic `#[test]` fn returning a `T: Termination` other
@@ -2126,18 +2114,17 @@ pub fn build_vtable_shim<A: Allocator + Copy>(
 /// `main`'s `(argc, argv)` arguments (ignored), calls `test()`, passes its return value to
 /// `<R as Termination>::report` (`report_fn`), and returns the resulting `ExitCode` byte
 /// zero-extended to `i32` (`0` = pass, non-zero = failure).
-pub fn build_test_report_shim<A: Allocator + Copy>(
+pub fn build_test_report_shim(
     test: ItemKey,
     test_sig: &FnSig<'_>,
     report_fn: ItemKey,
     report_sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(test_sig.fn_mode)?;
     exec_mode(report_sig.fn_mode)?;
-    shims::build_test_report_shim(test, test_sig, report_fn, report_sig, subst, adts, alloc)
+    shims::build_test_report_shim(test, test_sig, report_fn, report_sig, subst, adts)
 }
 
 /// Builds the CTOR FN `ctor` of variant `variant` (a struct's is 0) of a tuple struct or tuple
@@ -2147,16 +2134,15 @@ pub fn build_test_report_shim<A: Allocator + Copy>(
 /// result the value. `sig` is the ctor's signature. A call written with the ctor's path as its
 /// callee is built in place and never calls this; a call through a parenthesized path, a fn
 /// item value, a fn pointer or a `Fn*` shim does (ctor_fn.rs).
-pub fn build_ctor_fn<A: Allocator + Copy>(
+pub fn build_ctor_fn(
     ctor: ItemKey,
     variant: u32,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
-    shims::build_ctor_fn(ctor, variant, sig, subst, adts, alloc)
+    shims::build_ctor_fn(ctor, variant, sig, subst, adts)
 }
 
 /// Builds the `Clone::clone` the LANGUAGE gives `Self` (`subst.args`, one type: a tuple, a
@@ -2165,39 +2151,36 @@ pub fn build_ctor_fn<A: Allocator + Copy>(
 /// checker's answer to `Self: Copy` (the seam's `holds`): when it holds, the bytes are copied
 /// and no field's `clone` runs; else each field (a closure's captures in order) is cloned by
 /// its own `clone`, in order, the clones made dropped if a later one unwinds.
-pub fn build_builtin_clone<A: Allocator + Copy>(
+pub fn build_builtin_clone(
     clone: ItemKey,
     copy: bool,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(adts.fn_sig_meta(clone).fn_mode)?;
-    shims::build_builtin_clone(clone, copy, subst, adts, alloc)
+    shims::build_builtin_clone(clone, copy, subst, adts)
 }
 
 /// Builds the builtin `From::from` shim for structural error unions (`subst.args = [Dst, Src]`),
 /// injecting a member or remapping a strict sub-union into `Dst`.
-pub fn build_builtin_from<A: Allocator + Copy>(
+pub fn build_builtin_from(
     from: ItemKey,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(adts.fn_sig_meta(from).fn_mode)?;
-    shims::build_builtin_from(from, subst, adts, alloc)
+    shims::build_builtin_from(from, subst, adts)
 }
 
 /// Builds a builtin `FnPtr` trait method shim (`addr`, `as_ptr`, `from_ptr`) for a fn pointer `Self`.
-pub fn build_builtin_fn_ptr<A: Allocator + Copy>(
+pub fn build_builtin_fn_ptr(
     method: ItemKey,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
-    shims::build_builtin_fn_ptr(method, sig, subst, adts, alloc)
+    shims::build_builtin_fn_ptr(method, sig, subst, adts)
 }
 
 /// What the instance `subst` names of `body` reads of trait shapes, before it is built: its
@@ -2219,14 +2202,13 @@ pub fn object_reads(
 /// one type argument (module doc, "Drops"): `body`, `checked` and `sig` are that fn's, whose
 /// written body is not built. The caller picks this for every instance of
 /// `Adts::lang_fn("drop_in_place")`.
-pub fn build_drop_glue<A: Allocator + Copy>(
+pub fn build_drop_glue(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     exec_mode(sig.fn_mode)?;
     if subst.args.len() != 1 || sig.inputs.len() != 1 {
         return Err(BuildError::Malformed {
@@ -2234,5 +2216,5 @@ pub fn build_drop_glue<A: Allocator + Copy>(
         });
     }
     let _exec = exec_body(body, checked)?;
-    shims::build_drop_glue(subst, adts, alloc)
+    shims::build_drop_glue(subst, adts)
 }

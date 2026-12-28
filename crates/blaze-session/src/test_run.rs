@@ -523,7 +523,7 @@ pub(crate) struct Runner<Z: Zygotes> {
     width: u32,
     budget: Nanos,
     host: Host,
-    alloc: std::alloc::Global,
+
     suite: Option<SuiteId>,
     phase: Phase,
     closed: bool,
@@ -542,24 +542,22 @@ pub(crate) struct Runner<Z: Zygotes> {
 
 impl<'b, Z: Zygotes> Runner<Z> {
     pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host) -> Runner<Z> {
-    let alloc = std::alloc::Global;
 
         Runner {
             zygotes,
             width: plan.width,
             budget: plan.deadline,
             host,
-            alloc,
             suite: None,
             phase: Phase::Idle,
             closed: false,
             exited: None,
-            flights: { Vec::new() },
-            timeouts: { Vec::new() },
-            owed: { Vec::new() },
-            asks: { Vec::new() },
-            digests: { Vec::new() },
-            order: { Vec::new() },
+            flights: Vec::new(),
+            timeouts: Vec::new(),
+            owed: Vec::new(),
+            asks: Vec::new(),
+            digests: Vec::new(),
+            order: Vec::new(),
             answered: 0,
             plant: RunPlant::None,
         }
@@ -718,7 +716,7 @@ impl<'b, Z: Zygotes> Runner<Z> {
     pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>) -> Result<(), RunError> {
         if !self.owed.is_empty() {
             let now = self.zygotes.now();
-            let empty = { let alloc = self.alloc; Vec::new() };
+            let empty = Vec::new();
             let mut owed = core::mem::replace(&mut self.owed, empty);
             for &(test, why) in owed.iter() {
                 machine.step(Event::CannotRun { test, why }, now, out)?;
@@ -814,7 +812,6 @@ impl<'b, Z: Zygotes> Runner<Z> {
                         return Err(RunError::WrongTest { suite, row: end.row });
                     }
                     flight.expired = true;
-                    let _alloc = self.alloc;
                     self.timeouts.push(Timeout {
                         row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
                         micros: end.micros, digest: end.output.digest, total: end.output.total,
@@ -980,7 +977,6 @@ fn ended<'a, 'r>(
     out: &mut Vec<Effect>,
     now: Nanos,
 ) -> Result<(), RunError> {
-    let alloc = std::alloc::Global;
 
     let flight = take_flight(flights, suite, end.row, end.test)?;
     let mut killed = flight.killed;

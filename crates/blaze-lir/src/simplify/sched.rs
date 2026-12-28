@@ -17,7 +17,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
@@ -45,8 +44,8 @@ pub struct SchedStats {
 
 /// Output of [`schedule_dag`].
 #[derive(Debug)]
-pub struct SchedOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct SchedOutput {
+    pub func: Func,
     pub stats: SchedStats,
 }
 
@@ -250,7 +249,6 @@ struct CfgLiveness {
 fn compute_cfg_liveness<'a>(
     view: &View<'_>,
 ) -> Option<CfgLiveness> {
-    let wave_alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
     let len = view.len();
@@ -269,7 +267,7 @@ fn compute_cfg_liveness<'a>(
         let mut upward_use_col = alloc::vec![0u64; total_words];
         let mut live_in_col = alloc::vec![0u64; total_words];
         let (upward_use, live_in) = (&mut upward_use_col[..], &mut live_in_col[..]);
-        let mut live_out = crate::simplify::scratch_filled(total_words, 0u64, wave_alloc);
+        let mut live_out = crate::simplify::scratch_filled(total_words, 0u64);
         let mut succ_starts = { alloc::vec::Vec::with_capacity(blocks + 1) };
         let mut succ_blocks = { alloc::vec::Vec::with_capacity(blocks * 2) };
 
@@ -487,7 +485,7 @@ impl<'id> FuncInstSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn from_elem_in<A: core::alloc::Allocator>(_alloc: &A, row: FuncInstRow, len: usize) -> Self {
+    fn from_elem_in(row: FuncInstRow, len: usize) -> Self {
         Self {
             use_block: alloc::vec![row.use_block; len],
             last_use_inst: alloc::vec![row.last_use_inst; len],
@@ -694,7 +692,7 @@ impl<'id> SegInstSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn from_elem_in<A: core::alloc::Allocator>(_alloc: &A, row: SegInstRow, len: usize) -> Self {
+    fn from_elem_in(row: SegInstRow, len: usize) -> Self {
         Self {
             pred_rem: alloc::vec![row.pred_rem; len],
             lat: alloc::vec![row.lat; len],
@@ -1017,18 +1015,18 @@ impl KillCtx<'_, '_> {
 
 /// Index exact pairs while collecting edges. The lists retain deterministic
 /// traversal order without scanning a node's previous replacements on insert.
-struct Replacements<A: Allocator> {
-    seen: Set<(usize, usize), FixedState, A>,
+struct Replacements {
+    seen: Set<(usize, usize), FixedState>,
     edges: crate::GuardedVec<RepEdge>,
 }
 
-impl<'a, A: Allocator + Copy> Replacements<A> {
-    fn new(alloc: A) -> Self {
-    let wave_alloc = alloc::alloc::Global;
+impl<'a> Replacements {
+    fn new() -> Self {
+
 
         Self {
-            seen: Set::with_hasher_in(FixedState::default(), alloc),
-            edges: super::scratch_vec(0, wave_alloc),
+            seen: Set::with_hasher(FixedState::default()),
+            edges: super::scratch_vec(0),
         }
     }
 
@@ -1050,12 +1048,12 @@ impl<'a, A: Allocator + Copy> Replacements<A> {
     }
 }
 
-fn record_rep_with_converts<A: Allocator + Copy>(
+fn record_rep_with_converts(
     view: &View<'_>,
     arg_vi: usize,
     param_vi: usize,
     head: &mut [usize],
-    reps: &mut Replacements<A>,
+    reps: &mut Replacements,
 ) -> usize {
     let len = view.len();
     let mut cur_vi = arg_vi;
@@ -1080,19 +1078,16 @@ fn record_rep_with_converts<A: Allocator + Copy>(
 const BLK_VISITED: u8 = 1 << 0;
 const BLK_ACTIVE_DST: u8 = 1 << 1;
 
-fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
+fn collect_global_loop_reps<'a, 'id>(
     view: &View<'_>,
     func_inst: &mut FuncInstSoa<'id>,
-    balloc: &A,
 ) -> crate::GuardedVec<RepEdge> {
-    let wave_alloc = alloc::alloc::Global;
 
-    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 {
-        return super::scratch_vec(0, wave_alloc);
+        return super::scratch_vec(0);
     }
 
     // Iterative DFS from entry block 0 to compute reverse-postorder indices (`rpo_pos`).
@@ -1146,7 +1141,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
 
     // Scan all reachable terminators once for CFG back-edges replacing loop-header parameters.
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
-    let mut reps = Replacements::new(alloc);
+    let mut reps = Replacements::new();
     let mut pending = { alloc::vec::Vec::new() };
     let mut seen_pairs = Set::with_hasher(FixedState::default());
 
@@ -1287,27 +1282,26 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
 
 /// Schedules pure instruction segments inside every basic block using register-pressure-aware
 /// critical-path list scheduling.
-pub fn schedule_dag<A: Allocator + Copy>(
+pub fn schedule_dag(
     view: View<'_>,
-    alloc: A,
-) -> Result<SchedOutput<A>, SimplifyError> {
+) -> Result<SchedOutput, SimplifyError> {
+    let alloc = ::alloc::alloc::Global;
+
     // Both Opt and Opt-LTO enter here. Opt takes the result only if the order
     // changed, including operand reordering that needs no further list moves.
-    let chains = super::reassoc::try_reassociate(view, alloc)?;
+    let chains = super::reassoc::try_reassociate(view)?;
     let (view, reordered) = match &chains {
         Some((func, count)) => (func.view(), *count),
         None => (view, 0),
     };
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     let mut stats = SchedStats { insts_reordered: reordered, ..SchedStats::default() };
     if len < 4 {
-        return Ok(SchedOutput { func: view.to_func_in(alloc), stats });
+        return Ok(SchedOutput { func: view.to_func_in(), stats });
     }
     let Some(liv) = compute_cfg_liveness(&view) else {
-        return Ok(SchedOutput { func: view.to_func_in(alloc), stats });
+        return Ok(SchedOutput { func: view.to_func_in(), stats });
     };
 
     {
@@ -1320,7 +1314,6 @@ pub fn schedule_dag<A: Allocator + Copy>(
             // uses only (it defines "feeds only the exit edges" below), and the Edge arm needs the target
             // block for `has_loop`. Heuristic only: no instruction moves past the terminator.
             let mut func_inst = FuncInstSoa::from_elem_in(
-                balloc,
                 FuncInstRow {
                     use_block: NONE,
                     last_use_inst: 0,
@@ -1380,7 +1373,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
             // O(V + E)) so multi-block loop bodies defer exit-only replacements even when the back-edge
             // lives in a later latch block and an earlier exit block also reads the replaced parameter.
             let global_rep_edges =
-                collect_global_loop_reps(&view, &mut func_inst, balloc);
+                collect_global_loop_reps(&view, &mut func_inst);
             if !global_rep_edges.is_empty() {
                 has_loop = true;
             }
@@ -1389,7 +1382,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
             let mut cur_blk_stamp = 0u32;
             let mut cur_stamp = 0u32;
 
-            let mut func = view.to_func_in(alloc);
+            let mut func = view.to_func_in();
             func.ops.clear();
             func.flags.clear();
             func.tys.clear();
@@ -1400,7 +1393,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
             func.block_starts.clear();
             func.block_kinds.clear();
 
-            let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+            let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
             for b in 0..blocks {
                 let b32 = to_u32(b);
@@ -1469,7 +1462,6 @@ pub fn schedule_dag<A: Allocator + Copy>(
                     // and register-pressure state (`region_live`, `seg_rem_uses`, `seg_live_out`).
                     cur_stamp += 1;
                     let mut seg = SegInstSoa::from_elem_in(
-                        balloc,
                         SegInstRow {
                             pred_rem: 0,
                             lat: 0,
@@ -1482,9 +1474,9 @@ pub fn schedule_dag<A: Allocator + Copy>(
                         },
                         seg_len,
                     );
-                    let mut succs = super::scratch_vec(seg_len, wave_alloc);
-                    let mut op_starts = super::scratch_vec(seg_len + 1, wave_alloc);
-                    let mut inst_ops = super::scratch_vec(seg_len * 2, wave_alloc);
+                    let mut succs = super::scratch_vec(seg_len);
+                    let mut op_starts = super::scratch_vec(seg_len + 1);
+                    let mut inst_ops = super::scratch_vec(seg_len * 2);
                     let mut region_live = 0usize;
 
                     {
@@ -1508,7 +1500,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
                         for i in 0..seg_len {
                             let orig = seg_start + i;
                             let op = view.op(orig);
-                            let row = super::scratch_vec::<usize>(0, wave_alloc);
+                            let row = super::scratch_vec::<usize>(0);
                             {
                                 succs.push(row)
                             };
@@ -1848,7 +1840,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
                     // `Load -> Zext`) so replacements wait until the replaced parameter has no other
                     // remaining segment readers, then schedule immediately at full priority.
                     let is_iv_update_op = |op: Op| matches!(op, Op::Add | Op::Sub | Op::PtrAdd);
-                    let mut reps = Replacements::new(alloc);
+                    let mut reps = Replacements::new();
                     {
                         let (_, _, _, _, _, rep_head, _, seg_flags) = seg.columns_mut();
                         let (
@@ -2344,7 +2336,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
                 &fixups,
                 "unmapped operand in schedule_dag",
             )?;
-            verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+            verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
             Ok(SchedOutput { func, stats })
         })(&allocator)
     }
@@ -2365,11 +2357,11 @@ mod tests {
         func::{BlockKind, Conv, SlotKind},
         verify,
     };
-    use alloc::alloc::Global;
+
 
     #[test]
     fn schedule_dag_interleaves_independent_mul_chains_and_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2394,7 +2386,7 @@ mod tests {
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         assert!(sched.stats.blocks_scheduled >= 1);
         assert!(sched.stats.insts_reordered >= 1);
         // Verify first two ops in scheduled block are BOTH independent `Op::Mul`s (interleaved)!
@@ -2406,12 +2398,12 @@ mod tests {
 
         let args = [Val::Int(7), Val::Int(13), Val::Int(19), Val::Int(23)];
         let Outcome::Returned(r0) =
-            must_ok(eval::run_in(func.view(), &args, 1000, alloc::alloc::Global))
+            must_ok(eval::run_in(func.view(), &args, 1000))
         else {
             panic!()
         };
         let Outcome::Returned(r1) =
-            must_ok(eval::run_in(sched.func.view(), &args, 1000, alloc::alloc::Global))
+            must_ok(eval::run_in(sched.func.view(), &args, 1000))
         else {
             panic!()
         };
@@ -2421,13 +2413,12 @@ mod tests {
     fn operand_uses<'a>(
         view: &View<'_>,
     ) -> (crate::GuardedVec<u32>, crate::GuardedVec<crate::GuardedVec<usize>>) {
-    let wave_alloc = alloc::alloc::Global;
 
         let len = view.len();
-        let mut rem_uses = crate::simplify::scratch_filled(len, 0u32, wave_alloc);
-        let mut inst_ops = crate::simplify::scratch_vec(len, wave_alloc);
+        let mut rem_uses = crate::simplify::scratch_filled(len, 0u32);
+        let mut inst_ops = crate::simplify::scratch_vec(len);
         for inst in 0..len {
-            let mut ops = crate::simplify::scratch_vec::<usize>(0, wave_alloc);
+            let mut ops = crate::simplify::scratch_vec::<usize>(0);
             for_each_use(view, inst, |v| {
                 let vi = to_idx(v);
                 if !ops.contains(&vi) {
@@ -2480,7 +2471,7 @@ mod tests {
 
     #[test]
     fn schedule_dag_bounds_register_pressure_on_wide_chains() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2542,7 +2533,7 @@ mod tests {
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         assert!(sched.stats.blocks_scheduled >= 1);
 
         let peak = peak_live_in_block(sched.func.view(), Block(0));
@@ -2555,12 +2546,12 @@ mod tests {
         let args =
             [Val::Int(3), Val::Int(5), Val::Int(7), Val::Int(11), Val::Int(13), Val::Int(17)];
         let Outcome::Returned(r0) =
-            must_ok(eval::run_in(func.view(), &args, 1000, alloc::alloc::Global))
+            must_ok(eval::run_in(func.view(), &args, 1000))
         else {
             panic!()
         };
         let Outcome::Returned(r1) =
-            must_ok(eval::run_in(sched.func.view(), &args, 1000, alloc::alloc::Global))
+            must_ok(eval::run_in(sched.func.view(), &args, 1000))
         else {
             panic!()
         };
@@ -2569,7 +2560,7 @@ mod tests {
 
     #[test]
     fn schedule_dag_drains_dying_temps_under_high_pressure() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2622,7 +2613,7 @@ mod tests {
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let peak = peak_live_in_block(sched.func.view(), Block(0));
         assert!(
             peak <= REG_PRESSURE_HIGH + 1,
@@ -2641,12 +2632,12 @@ mod tests {
             Val::Int(23),
         ];
         let Outcome::Returned(r0) =
-            must_ok(eval::run_in(func.view(), &args, 1000, alloc::alloc::Global))
+            must_ok(eval::run_in(func.view(), &args, 1000))
         else {
             panic!()
         };
         let Outcome::Returned(r1) =
-            must_ok(eval::run_in(sched.func.view(), &args, 1000, alloc::alloc::Global))
+            must_ok(eval::run_in(sched.func.view(), &args, 1000))
         else {
             panic!()
         };
@@ -2659,7 +2650,7 @@ mod tests {
         //    feeds ONLY the loop back-edge param, while `of_st_bits = and(of_state, mask)` is
         //    the dying use of `of_state`. Even when `load` appears BEFORE `of_st_bits` in input
         //    IR, `schedule_dag` must emit `of_st_bits` BEFORE `load` so `of_state` dies first.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2713,7 +2704,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -2739,12 +2730,12 @@ mod tests {
             let args =
                 [Val::Int(u128::from(nv)), Val::Int(u128::from(st)), Val::Int(u128::from(mk))];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -2753,7 +2744,7 @@ mod tests {
 
         // 2. Soundness / negative check: a `Load` feeding `Br` condition MUST STILL be hoisted
         //    ahead of independent lower-height ALU ops!
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -2782,7 +2773,7 @@ mod tests {
         b2.ret(&[r_out]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sched2 = must_ok(schedule_dag(func2.view(), alloc::alloc::Global));
+        let sched2 = must_ok(schedule_dag(func2.view()));
         let sv2 = sched2.func.view();
         must_ok(verify(sv2));
         let mut add_pos2 = None;
@@ -2808,7 +2799,7 @@ mod tests {
         // `r2` and feeds non-edge work (`Add` -> `Store`). Even though `next_r2` appears first
         // in input IR and becomes ready-now before `rep_hi` (delayed behind a 2-mul chain),
         // `schedule_dag` must schedule `rep_hi` BEFORE `next_r2` so `r2` dies first.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2870,12 +2861,11 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
-        let wave_alloc = alloc::alloc::Global;
-        let mut val_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
+        let mut val_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
         for inst in 0..sv.len() {
             // Operand-only: separates the non-edge select from the edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -2907,12 +2897,12 @@ mod tests {
             let args =
                 [Val::Int(4), Val::Int(u128::from(rc_v)), Val::Int(11), Val::Int(29), Val::Int(47)];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -2927,7 +2917,7 @@ mod tests {
         //    (so `total_val_uses[next_r2] > 0`, i.e. NOT globally edge-only!). Inside the loop
         //    block it is strictly live-out (`only_feeds_exit == true`), so `schedule_dag` must
         //    still defer `next_r2` until `rep_hi` kills `r2`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2992,13 +2982,12 @@ mod tests {
         b.ret(&[final_res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let loop_range = sv.block(Block(1));
-        let wave_alloc = alloc::alloc::Global;
-        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
+        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
         for inst in loop_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -3029,12 +3018,12 @@ mod tests {
             let args =
                 [Val::Int(4), Val::Int(u128::from(rc_v)), Val::Int(11), Val::Int(29), Val::Int(47)];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -3044,7 +3033,7 @@ mod tests {
         // 2. Mirrors `fse_pack_sequences_leaf`: a back-edge `Load` (`next_st`) replacing `st`
         //    must wait until `and(st, mask)` kills `st`, and the instant `st` is dead it must
         //    schedule at full load priority BEFORE unrelated low-height ALU (`u1 = xor(x, 7)`).
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -3097,7 +3086,7 @@ mod tests {
         b2.ret(&[res2]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sched2 = must_ok(schedule_dag(func2.view(), alloc::alloc::Global));
+        let sched2 = must_ok(schedule_dag(func2.view()));
         let sv2 = sched2.func.view();
         must_ok(verify(sv2));
 
@@ -3134,12 +3123,12 @@ mod tests {
                 Val::Int(u128::from(xv)),
             ];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func2.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func2.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv2, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv2, &args, 10_000))
             else {
                 panic!()
             };
@@ -3159,7 +3148,7 @@ mod tests {
         //    - `loop_latch` (Block 3) holds the back-edge `jump loop_hdr(..., next_r2, ...)`.
         //    Whole-function loop-param replacement tracking must still defer `next_r2` until
         //    `rep_hi` executes inside `loop_body`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3229,13 +3218,12 @@ mod tests {
         b.ret(&[bail_res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let body_range = sv.block(Block(2));
-        let wave_alloc = alloc::alloc::Global;
-        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
+        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
         for inst in body_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -3273,12 +3261,12 @@ mod tests {
                 Val::Int(u128::from(r2_v)),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -3291,7 +3279,7 @@ mod tests {
         // 2. Multi-block convert chain (`Load -> Zext`) replacing a loop-header param `st` on a
         //    later latch block's back-edge where `raw_next` does not itself read `st`:
         //    `global_rep_head` must still defer `raw_next` until `st_bits = and(st, mask)` runs.
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -3345,7 +3333,7 @@ mod tests {
         b2.ret(&[bail_res2]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sched2 = must_ok(schedule_dag(func2.view(), alloc::alloc::Global));
+        let sched2 = must_ok(schedule_dag(func2.view()));
         let sv2 = sched2.func.view();
         must_ok(verify(sv2));
 
@@ -3370,12 +3358,12 @@ mod tests {
             let args =
                 [Val::Int(u128::from(nv)), Val::Int(u128::from(stv)), Val::Int(u128::from(mk))];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func2.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func2.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv2, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv2, &args, 10_000))
             else {
                 panic!()
             };
@@ -3401,7 +3389,7 @@ mod tests {
         //   `hdr(l_r1, l_r2, l_r3, next_rem)` or exits.
         // Transitive `Op::Param` tracing in `collect_global_loop_reps` must link `next_r2 -> r2`
         // through `l_r2` and defer `next_r2` strictly after `r2_or_hi`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3492,15 +3480,14 @@ mod tests {
         b.ret(&[done_res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let hdr_params = sv.params(Block(1));
         let r2_vi = hdr_params.start + 1;
         let body_range = sv.block(Block(2));
-        let wave_alloc = alloc::alloc::Global;
-        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
+        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
         for inst in body_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -3545,12 +3532,12 @@ mod tests {
                 Val::Int(47),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -3570,7 +3557,7 @@ mod tests {
         // live-through liveness factored into `seg_pressure_high`, `schedule_dag` still overlaps
         // chains for ILP (`peak_intra >= 4`) while draining early chains before opening all 4
         // simultaneously (`peak_intra <= 8`, total GPRs <= 24).
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3664,7 +3651,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -3714,12 +3701,12 @@ mod tests {
         for &(nv, sv_in) in &[(1u64, 7u64), (3, 19), (5, 41)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(sv_in))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -3738,7 +3725,7 @@ mod tests {
         // The `Load` must still hoist to the top of the loop segment, while the exit-only
         // intermediate ALU extractions must wait until `of_val` runs so `e_of` and its extracted
         // children are not kept live simultaneously (peak intra-segment live <= 5 vs 6 if hoisted).
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3807,7 +3794,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -3918,12 +3905,12 @@ mod tests {
                 Val::Int(u128::from(bits_v)),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -3943,7 +3930,7 @@ mod tests {
         // `blocks_operand_kill` clears for `e_of`, exit-only ALU ops (`e_of >> 56 -> Not` and
         // `e_of >> 32 -> And(0xffff) -> Add`) must defer behind the non-exit `Add` so peak live
         // stays bounded without pinning extra exit-only registers across the block body.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4060,7 +4047,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -4178,12 +4165,12 @@ mod tests {
                 Val::Int(u128::from(bits_v)),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -4201,7 +4188,7 @@ mod tests {
         // (`ptr + 0/8/16/24`) must schedule back-to-back at the top of the loop segment for
         // `ldp` pairing / 4-way ILP, and `ptr_next` must schedule strictly AFTER all 4 loads so
         // `ptr` dies at `ptr_next` and coalesces into a single register with no edge trampoline.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4287,7 +4274,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -4321,12 +4308,12 @@ mod tests {
         for &(sv_in, ex_in) in &[(0u64, 0u64), (7, 13), (0xdead_beef, 0xcafe_babe)] {
             let args = [Val::Int(u128::from(sv_in)), Val::Int(u128::from(ex_in))];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -4343,8 +4330,8 @@ mod tests {
         // hoists ahead of `delta == 0` bitwise `And`/`Or` ALU ops (including at `total == 26`,
         // `seg_live_through = 18`). At `seg_live_through = 19` (total `27 >=
         // LOAD_HOIST_PRESSURE_LIMIT`), load hoisting backs off until pressure drains.
-        let build_loop = |live_through: usize| -> Func<alloc::alloc::Global> {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let build_loop = |live_through: usize| -> Func {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4368,8 +4355,7 @@ mod tests {
             let or_k2 = b.iconst(Ty::I64, 0x2468_ace1);
             let tbl_init = b.binary(Op::Xor, Flags::NONE, seed, or_k1);
             b.store(Flags::NONE, tbl_init, tbl_p, 0, MemAttrs::aligned(3));
-            let wave_alloc = alloc::alloc::Global;
-            let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
+            let mut init_args = crate::simplify::scratch_vec(live_through + 9);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
                 {
@@ -4392,7 +4378,7 @@ mod tests {
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
-            let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
+            let mut live_params = crate::simplify::scratch_vec(live_through);
             for _ in 0..live_through {
                 {
                     live_params.push(b.param(Ty::I64))
@@ -4425,7 +4411,7 @@ mod tests {
             let cont = b.icmp(IntCond::Ne, next_rem, c0);
             b.store(Flags::NONE, final_sum, out_p, 0, MemAttrs::aligned(3));
 
-            let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
+            let mut back_args = crate::simplify::scratch_vec(live_through + 9);
             for &p in live_params.iter() {
                 {
                     back_args.push(p)
@@ -4476,7 +4462,7 @@ mod tests {
         //    >= `TOTAL_GPR_BUDGET`, `< LOAD_HOIST_PRESSURE_LIMIT`): `drain` (`delta = -1`) runs
         //    first, then `Op::Load` (`delta = +1`) hoists ahead of all `delta == 0` `And`/`Or`.
         let func = build_loop(14);
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -4509,12 +4495,12 @@ mod tests {
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -4528,7 +4514,7 @@ mod tests {
         //    < `LOAD_HOIST_PRESSURE_LIMIT`): `Op::Load` still hoists at `total_live == 26` so
         //    dual hash-table probes can both launch before bitwise ALU ops.
         let func_26 = build_loop(18);
-        let sched_26 = must_ok(schedule_dag(func_26.view(), alloc::alloc::Global));
+        let sched_26 = must_ok(schedule_dag(func_26.view()));
         let sv_26 = sched_26.func.view();
         must_ok(verify(sv_26));
         let seg_start_26 = sv_26.params(Block(1)).end;
@@ -4543,7 +4529,7 @@ mod tests {
         //    >= `LOAD_HOIST_PRESSURE_LIMIT`): `Op::Load` must NOT hoist ahead of `delta == 0`
         //    ALU until pressure drops below `LOAD_HOIST_PRESSURE_LIMIT`.
         let func_hi = build_loop(19);
-        let sched_hi = must_ok(schedule_dag(func_hi.view(), alloc::alloc::Global));
+        let sched_hi = must_ok(schedule_dag(func_hi.view()));
         let sv_hi = sched_hi.func.view();
         must_ok(verify(sv_hi));
 
@@ -4577,8 +4563,8 @@ mod tests {
         // `total_live >= LOAD_HOIST_PRESSURE_LIMIT`. (Single-use folded `Shl -> PtrAdd -> Load`
         // chains are tested in
         // `schedule_dag_folded_shl_ptradd_does_not_inflate_pressure_and_hoists_second_table_load`.)
-        let build_loop = |live_through: usize| -> Func<alloc::alloc::Global> {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let build_loop = |live_through: usize| -> Func {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4607,8 +4593,7 @@ mod tests {
                 b.store(Flags::NONE, init_v, tbl_p, off, MemAttrs::aligned(3));
             }
             let init_idx = b.binary(Op::And, Flags::NONE, seed, c7);
-            let wave_alloc = alloc::alloc::Global;
-            let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
+            let mut init_args = crate::simplify::scratch_vec(live_through + 9);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
                 {
@@ -4634,7 +4619,7 @@ mod tests {
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
-            let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
+            let mut live_params = crate::simplify::scratch_vec(live_through);
             for _ in 0..live_through {
                 {
                     live_params.push(b.param(Ty::I64))
@@ -4669,7 +4654,7 @@ mod tests {
             let cont = b.icmp(IntCond::Ne, next_rem, c0);
             b.store(Flags::NONE, final_sum, elem_ptr, 0, MemAttrs::aligned(3));
 
-            let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
+            let mut back_args = crate::simplify::scratch_vec(live_through + 9);
             for &p in live_params.iter() {
                 {
                     back_args.push(p)
@@ -4720,7 +4705,7 @@ mod tests {
         //    -> 23 -> 24 -> 25, all `< LOAD_HOIST_PRESSURE_LIMIT`): `drain` (`delta = -1`) runs
         //    first, then `Shl`, `PtrAdd`, and `Op::Load` all hoist ahead of `delta == 0` `And`/`Or`.
         let func = build_loop(14);
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -4748,12 +4733,12 @@ mod tests {
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };
@@ -4767,7 +4752,7 @@ mod tests {
         //    -> 25 -> 26, all `< LOAD_HOIST_PRESSURE_LIMIT`): `Shl` (at 24), `PtrAdd` (at 25),
         //    and `Op::Load` (at `total_live == 26`) still hoist ahead of `delta == 0` `And`/`Or`.
         let func_26 = build_loop(16);
-        let sched_26 = must_ok(schedule_dag(func_26.view(), alloc::alloc::Global));
+        let sched_26 = must_ok(schedule_dag(func_26.view()));
         let sv_26 = sched_26.func.view();
         must_ok(verify(sv_26));
         let seg_start_26 = sv_26.params(Block(1)).end;
@@ -4786,7 +4771,7 @@ mod tests {
         //    >= `LOAD_HOIST_PRESSURE_LIMIT`): `Shl`, `PtrAdd`, and `Op::Load` must NOT hoist ahead
         //    of `delta == 0` ALU until pressure drops below `LOAD_HOIST_PRESSURE_LIMIT`.
         let func_hi = build_loop(19);
-        let sched_hi = must_ok(schedule_dag(func_hi.view(), alloc::alloc::Global));
+        let sched_hi = must_ok(schedule_dag(func_hi.view()));
         let sv_hi = sched_hi.func.view();
         must_ok(verify(sv_hi));
 
@@ -4831,7 +4816,7 @@ mod tests {
         //      `(rep_code, 2)` selects (even though `next_r1` replaces `r1` which `next_r2` reads).
         //   2. `rep_hi`, `rep_off`, and `next_r2` (family `(rep_code, 2)`) schedule contiguously
         //      with zero intervening `rep_code == 0` select.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4888,7 +4873,7 @@ mod tests {
 
         let func = must_ok(b.finish());
         must_ok(verify(func.view()));
-        let out = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let out = must_ok(schedule_dag(func.view()));
         let sv = out.func.view();
         must_ok(verify(sv));
 
@@ -4909,12 +4894,12 @@ mod tests {
 
         let args = [Val::Int(12), Val::Int(10), Val::Int(20), Val::Int(30)];
         let Outcome::Returned(r_before) =
-            must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+            must_ok(eval::run_in(func.view(), &args, 10_000))
         else {
             panic!()
         };
         let Outcome::Returned(r_after) =
-            must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+            must_ok(eval::run_in(sv, &args, 10_000))
         else {
             panic!()
         };
@@ -4930,8 +4915,8 @@ mod tests {
         // `LOAD_HOIST_PRESSURE_LIMIT` (27) before either `PtrAdd`/`Load` runs. With
         // `is_folded_addr`, `Shl` and `PtrAdd` keep `total_live` flat (`25 -> 25 -> 25 -> 26 ->
         // 26 -> 27`), so BOTH L1 and L2 table loads hoist ahead of `delta == 0` `And`/`Or` ALU.
-        let build_dual_table_loop = |live_through: usize| -> Func<alloc::alloc::Global> {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let build_dual_table_loop = |live_through: usize| -> Func {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4971,8 +4956,7 @@ mod tests {
             let init_idx1 = b.binary(Op::And, Flags::NONE, seed, c7);
             let shifted_seed = b.binary(Op::Lshr, Flags::NONE, seed, c3);
             let init_idx2 = b.binary(Op::And, Flags::NONE, shifted_seed, c7);
-            let wave_alloc = alloc::alloc::Global;
-            let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
+            let mut init_args = crate::simplify::scratch_vec(live_through + 9);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
                 {
@@ -5004,7 +4988,7 @@ mod tests {
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
-            let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
+            let mut live_params = crate::simplify::scratch_vec(live_through);
             for _ in 0..live_through {
                 {
                     live_params.push(b.param(Ty::I64))
@@ -5042,7 +5026,7 @@ mod tests {
             let cont = b.icmp(IntCond::Ne, next_rem, c0);
             b.store(Flags::NONE, final_sum, out_p, 0, MemAttrs::aligned(3));
 
-            let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
+            let mut back_args = crate::simplify::scratch_vec(live_through + 9);
             for &p in live_params.iter() {
                 {
                     back_args.push(p)
@@ -5093,7 +5077,7 @@ mod tests {
         //    `shl1` (25), `shl2` (25), `ptr1` (25), `load1` (25 -> 26), `ptr2` (26),
         //    `load2` (26 -> 27) ALL hoist strictly ahead of every `delta == 0` `And`/`Or` ALU op!
         let func_25 = build_dual_table_loop(16);
-        let sched_25 = must_ok(schedule_dag(func_25.view(), alloc::alloc::Global));
+        let sched_25 = must_ok(schedule_dag(func_25.view()));
         let sv_25 = sched_25.func.view();
         must_ok(verify(sv_25));
 
@@ -5127,12 +5111,12 @@ mod tests {
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func_25.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func_25.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv_25, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv_25, &args, 10_000))
             else {
                 panic!()
             };
@@ -5147,7 +5131,7 @@ mod tests {
         //    while `load2` (`delta == +1` at `total_live == 27`) waits behind `And`/`Or` until
         //    pressure drains back below `LOAD_HOIST_PRESSURE_LIMIT`.
         let func_26 = build_dual_table_loop(17);
-        let sched_26 = must_ok(schedule_dag(func_26.view(), alloc::alloc::Global));
+        let sched_26 = must_ok(schedule_dag(func_26.view()));
         let sv_26 = sched_26.func.view();
         must_ok(verify(sv_26));
         let mut first_load_26 = None;
@@ -5174,7 +5158,7 @@ mod tests {
         // 3. `seg_live_through = 18`, `region_live = 9` -> `total_live = 27 >=
         //    LOAD_HOIST_PRESSURE_LIMIT`: neither `Load` hoists ahead of the first `And`/`Or`.
         let func_27 = build_dual_table_loop(18);
-        let sched_27 = must_ok(schedule_dag(func_27.view(), alloc::alloc::Global));
+        let sched_27 = must_ok(schedule_dag(func_27.view()));
         let sv_27 = sched_27.func.view();
         must_ok(verify(sv_27));
         let mut first_load_27 = None;
@@ -5206,7 +5190,7 @@ mod tests {
         // - pressure-increasing (`delta == +1`: `ext_hi0 = Mul(shared_in, c5)` reading live-out
         //   `shared_in`) `only_feeds_exit` ops MUST still defer strictly after the non-exit chain
         //   (`w0 -> w1 -> w2`), even when placed first in input order with higher latency height.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5339,7 +5323,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
+        let sched = must_ok(schedule_dag(func.view()));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -5392,12 +5376,12 @@ mod tests {
         for &(nv, seed_v) in &[(1u64, 7u64), (4, 0x1234_5678), (7, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(sv, &args, 10_000))
             else {
                 panic!()
             };

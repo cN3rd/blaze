@@ -9,7 +9,6 @@
 //! Capped ([`GoalTableOpts::most`], rule 18): a full table refuses a put by type and the goal
 //! stays the body's.
 
-use core::alloc::Allocator;
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 use blaze_solve::{Certainty, Def};
@@ -91,23 +90,21 @@ struct Row {
 }
 
 /// The request's table (module docs), backed directly by one [`papaya::HashMap`]
-/// (internally 256 cache-line-isolated shards) in the allocator its maker hands it
-/// (`SharedAlloc<'static>` in `engine_bodies.rs`; a test's `blaze_own::testing::heap().shared()`)
-/// and dropped when `Bodies` ends (rule 70).
-pub struct GoalTable<A: Allocator + Copy> {
+/// (internally 256 cache-line-isolated shards) and dropped when `Bodies` ends (rule 70).
+pub struct GoalTable {
     opts: GoalTableOpts,
     rows: papaya::HashMap<u128, Row, foldhash::fast::FixedState>,
     slots: AtomicUsize,
-    alloc: A,
+
 }
 
-impl<A: Allocator + Copy + Send + Sync + 'static> GoalTable<A> {
-    pub fn new_in(opts: GoalTableOpts, alloc: A) -> GoalTable<A> {
+impl GoalTable {
+    pub fn new(opts: GoalTableOpts) -> GoalTable {
+
         GoalTable {
             opts,
             rows: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             slots: AtomicUsize::new(0),
-            alloc,
         }
     }
 
@@ -122,7 +119,7 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalTable<A> {
     }
 }
 
-impl<A: Allocator + Copy + Send + Sync + 'static> GoalShare for GoalTable<A> {
+impl GoalShare for GoalTable {
     fn opts(&self) -> ShareOpts {
         self.opts.share
     }
@@ -206,8 +203,7 @@ mod tests {
 
     #[test]
     fn goal_table_contains_same_scope_and_skips_inner() {
-        let alloc = std::alloc::Global;
-        let table = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS }, alloc);
+        let table = GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS });
         assert_eq!(table.opts(), share_opts_same_scope());
         assert_eq!(table.opts().replay, ReplayMode::SameScope);
         assert!(table.is_empty());
@@ -247,7 +243,6 @@ mod tests {
 
     #[test]
     fn goal_table_shards_distribute_and_enforce_cap() {
-        let alloc = std::alloc::Global;
         let goal = SharedGoal {
             ans: None,
             required_depth: 1,
@@ -257,7 +252,7 @@ mod tests {
         };
 
         // Zero cap refuses every new entry immediately.
-        let empty = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: 0 }, alloc);
+        let empty = GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: 0 });
         assert_eq!(
             empty.put(GoalKey { digest: 1, words: &[1u32] }, goal),
             Err(ShareRefused::Full { most: 0 }),
@@ -265,7 +260,7 @@ mod tests {
         assert!(empty.is_empty());
 
         // Small cap (< 256 internal shards): exact total cap enforcement + duplicate/collision handling.
-        let small = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: 128 }, alloc);
+        let small = GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: 128 });
         for i in 0u128..128 {
             let words = [u32::try_from(i).unwrap_or(0)];
             let key = GoalKey { digest: i, words: &words };
@@ -286,7 +281,7 @@ mod tests {
         assert_eq!(small.len(), 128);
 
         // Sharded cap (>= 256 internal shards, 2 per shard): distributes across shards and bounds total <= 512.
-        let sharded = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: 512 }, alloc);
+        let sharded = GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: 512 });
         let mut inserted = 0usize;
         let mut refused = 0usize;
         for i in 0u128..2048 {
@@ -308,8 +303,7 @@ mod tests {
 
     #[test]
     fn concurrent_goal_inserts_never_exceed_cap() {
-        let alloc = std::alloc::Global;
-        let table = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: 31 }, alloc);
+        let table = GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: 31 });
         std::thread::scope(|threads| {
             for worker in 0u32..8 {
                 let table = &table;

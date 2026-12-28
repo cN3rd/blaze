@@ -635,12 +635,11 @@ mod tests {
         use blaze_lir::{BlockKind, Builder, Flags, Full, Op, Ty};
 
         let telemetry = BuildTelemetry::new();
-        let alloc = std::alloc::Global;
         let machine = Machine { arch: Arch::Arm64, os: blaze_tier::Os::MacOs, features: 0 };
         let names =
             InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let emit = |ty, op| -> Result<(), Box<dyn core::error::Error>> {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig =
                 b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(ty)]);
             b.set_signature(sig);

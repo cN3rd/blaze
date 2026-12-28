@@ -9,7 +9,6 @@
 //!    functions): concrete diverging subtrees touching only concrete `Copy` locals are outlined
 //!    1× across all `T`.
 
-use core::alloc::Allocator;
 
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::{
@@ -60,11 +59,11 @@ const MAX_TYPE_NODES: usize = 1 << 16;
 const MAX_REGION_PROBES: usize = 16;
 
 /// Proves that the type has no reference to the instance's generic arguments.
-fn is_concrete<A: Allocator + Copy>(tys: PTys<'_>, mut ty: PTy, owner: ItemKey, alloc: A) -> bool {
+fn is_concrete(tys: PTys<'_>, mut ty: PTy, owner: ItemKey) -> bool {
     let mut pending = CapVec::new();
     // A signature can borrow the entire workspace type table. Track only the
     // distinct nodes reached from this root, and allocate nothing for a leaf.
-    let mut visited: PtyMap<(), alloc::alloc::Global> = PtyMap::new_in(alloc::alloc::Global);
+    let mut visited: PtyMap<()> = PtyMap::new();
     loop {
         if visited.len() == MAX_TYPE_NODES {
             return false;
@@ -203,14 +202,13 @@ impl<'a> MonoOutlinePlan {
 }
 
 /// Lowers the independently callable body of a planned outline through Stage A.
-pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn lower_region(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     target: MonoOutlineTarget,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<crate::body_lower::DirectAirLowering<A>, BuildError> {
+) -> Result<crate::body_lower::DirectAirLowering, BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
     let malformed = |what| BuildError::Malformed { what };
@@ -242,8 +240,7 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
         )
     };
     let checked_types = checked.types.view();
-    let scratch = subst.scratch;
-    let mut signature_types = PortableTys::new_in();
+    let mut signature_types = PortableTys::new();
     for live in region.live_ins() {
         let input = copy_written(
             checked_types,
@@ -318,7 +315,6 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
         &outline_sig,
         subst,
         adts,
-        alloc,
         crate::body_lower::LowerEntry::Owned { source_entry: false },
     )?;
     air.entry = Some(entry);
@@ -350,7 +346,6 @@ pub fn plan_mono_outlines<'a>(
     sig: &FnSig<'_>,
     opts: &OutlineOpts<'_>,
 ) -> Result<MonoOutlinePlan, BuildError> {
-    let alloc = alloc::alloc::Global;
 
     let body = &exec.body();
     let checked = exec.checked();
@@ -380,14 +375,14 @@ pub fn plan_mono_outlines<'a>(
     let mut pat_simple_bind = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
 
     for (i, &pat) in body.pats.iter().enumerate() {
-        if checked.pat_ty.get(i).map_or(false, |&ty| is_concrete(tys, ty, owner, alloc)) {
+        if checked.pat_ty.get(i).map_or(false, |&ty| is_concrete(tys, ty, owner)) {
             let Some(flag) = pat_concrete.get_mut(i) else { return Ok(MonoOutlinePlan::empty_in()) };
             *flag = 1;
         }
         let Pat::Bind { ann, sub: None, .. } = pat else { continue };
         let Some(&lty) = checked.local_ty.get(i) else { continue };
-        if ann.by_ref.is_none() && is_concrete(tys, lty, owner, alloc) {
-            let copy = crate::body_lower::place::is_copy_pty(tys, lty, None, alloc)?;
+        if ann.by_ref.is_none() && is_concrete(tys, lty, owner) {
+            let copy = crate::body_lower::place::is_copy_pty(tys, lty, None)?;
             let (Some(simple), Some(is_copy)) = (pat_simple_bind.get_mut(i), pat_copy.get_mut(i)) else {
                 return Ok(MonoOutlinePlan::empty_in());
             };
@@ -484,7 +479,6 @@ pub fn plan_mono_outlines<'a>(
                 expr,
                 &pat_concrete,
                 &reflection_items,
-                alloc,
             )
         {
             *concrete = 1;
@@ -495,7 +489,7 @@ pub fn plan_mono_outlines<'a>(
     let mut covered = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
 
     // 4. Candidate 1: Root block concrete suffix (`fn f<P: ...>(p: P, ...) { let x = p.as_ref(); <suffix> }`).
-    let sig_output_concrete = is_concrete(sig.types, sig.output, owner, alloc);
+    let sig_output_concrete = is_concrete(sig.types, sig.output, owner);
     let root_has_adjusts = !adjustments(checked, body.root).is_empty();
     let root_suffix = body.exprs.get(body.root.ix()).and_then(|&root| {
         if !sig_output_concrete || root_has_adjusts {
@@ -527,7 +521,7 @@ pub fn plan_mono_outlines<'a>(
             // Walk backward from the end of `stmt_ids` to find the earliest concrete statement.
             let mut split = stmt_ids.len();
             for &s in stmt_ids.iter().rev() {
-                if !stmt_is_concrete(body, checked, s, &expr_concrete, &pat_concrete, alloc) {
+                if !stmt_is_concrete(body, checked, s, &expr_concrete, &pat_concrete) {
                     break;
                 }
                 split -= 1;
@@ -559,7 +553,6 @@ pub fn plan_mono_outlines<'a>(
                     &mut suffix_set,
                     &mut suffix_declared,
                     &mut suffix_used,
-                    alloc,
                 );
 
                 if !targets_contained(body, &suffix_set) {
@@ -589,7 +582,6 @@ pub fn plan_mono_outlines<'a>(
                         &live_ins,
                         sig.output,
                         true,
-                        alloc,
                     )? else {
                         continue;
                     };
@@ -646,7 +638,7 @@ pub fn plan_mono_outlines<'a>(
         let mut sub_set = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
         let mut sub_declared = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
         let mut sub_used = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-        mark_expr_sets(body, e, &mut sub_set, &mut sub_declared, &mut sub_used, alloc);
+        mark_expr_sets(body, e, &mut sub_set, &mut sub_declared, &mut sub_used);
 
         if !targets_contained(body, &sub_set) {
             continue;
@@ -691,7 +683,6 @@ pub fn plan_mono_outlines<'a>(
             &live_ins,
             ety,
             false,
-            alloc,
         )? else {
             continue;
         };
@@ -1062,14 +1053,13 @@ fn record_pat_effects(
     Some(())
 }
 
-fn is_expr_own_concrete<A: Allocator + Copy>(
+fn is_expr_own_concrete(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     e: ExprId,
     expr: Expr,
     pat_concrete: &[u8],
     reflection_items: &[ItemKey],
-    alloc: A,
 ) -> bool {
     let tys = checked.types.view();
     let owner = body.owner;
@@ -1092,17 +1082,17 @@ fn is_expr_own_concrete<A: Allocator + Copy>(
             }
         }
         Expr::Cast { ty, .. } | Expr::OffsetOf { ty, .. } => {
-            if !is_concrete(body.types, ty, owner, alloc) {
+            if !is_concrete(body.types, ty, owner) {
                 return false;
             }
         }
         Expr::Repeat { len, .. } => {
-            if !is_concrete(body.types, len, owner, alloc) {
+            if !is_concrete(body.types, len, owner) {
                 return false;
             }
         }
         Expr::Let { pat, .. } => {
-            if !pat_tree_concrete(body, checked, pat, pat_concrete, alloc) {
+            if !pat_tree_concrete(body, checked, pat, pat_concrete) {
                 return false;
             }
         }
@@ -1111,7 +1101,7 @@ fn is_expr_own_concrete<A: Allocator + Copy>(
                 return false;
             };
             for arm in list {
-                if !pat_tree_concrete(body, checked, arm.pat, pat_concrete, alloc) {
+                if !pat_tree_concrete(body, checked, arm.pat, pat_concrete) {
                     return false;
                 }
             }
@@ -1123,7 +1113,7 @@ fn is_expr_own_concrete<A: Allocator + Copy>(
             for &sid in list {
                 match body.stmts.get(sid.ix()) {
                     Some(&Stmt::Let { pat, .. }) => {
-                        if !pat_tree_concrete(body, checked, pat, pat_concrete, alloc) {
+                        if !pat_tree_concrete(body, checked, pat, pat_concrete) {
                             return false;
                         }
                     }
@@ -1150,11 +1140,11 @@ fn is_expr_own_concrete<A: Allocator + Copy>(
     let Some(&ety) = checked.expr_ty.get(e.ix()) else {
         return false;
     };
-    if !is_concrete(tys, ety, owner, alloc) {
+    if !is_concrete(tys, ety, owner) {
         return false;
     }
     for (_, aty) in adjustments(checked, e).iter() {
-        if !is_concrete(tys, aty, owner, alloc) {
+        if !is_concrete(tys, aty, owner) {
             return false;
         }
     }
@@ -1168,7 +1158,7 @@ fn is_expr_own_concrete<A: Allocator + Copy>(
             return false;
         }
         let Some(&args) = checked.callees.column::<2>().get(at) else { return false };
-        if !list_concrete(tys, args, owner, alloc) {
+        if !list_concrete(tys, args, owner) {
             return false;
         }
     }
@@ -1189,11 +1179,10 @@ fn is_expr_own_concrete<A: Allocator + Copy>(
     true
 }
 
-fn list_concrete<A: Allocator + Copy>(
+fn list_concrete(
     tys: PTys<'_>,
     list: blaze_typeck::List,
     owner: ItemKey,
-    alloc: A,
 ) -> bool {
     if list.len == 0 {
         return true;
@@ -1202,19 +1191,18 @@ fn list_concrete<A: Allocator + Copy>(
         return false;
     };
     for &t in slice {
-        if !is_concrete(tys, t, owner, alloc) {
+        if !is_concrete(tys, t, owner) {
             return false;
         }
     }
     true
 }
 
-fn pat_tree_concrete<A: Allocator + Copy>(
+fn pat_tree_concrete(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     root: PatId,
     pat_concrete: &[u8],
-    alloc: A,
 ) -> bool {
     let mut stack = CapVec::<PatId>::new();
     {  stack.push(root); }
@@ -1266,13 +1254,12 @@ fn pat_tree_concrete<A: Allocator + Copy>(
     true
 }
 
-fn stmt_is_concrete<A: Allocator + Copy>(
+fn stmt_is_concrete(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sid: blaze_typeck::StmtId,
     expr_concrete: &[u8],
     pat_concrete: &[u8],
-    alloc: A,
 ) -> bool {
     let Some(&st) = body.stmts.get(sid.ix()) else {
         return false;
@@ -1281,7 +1268,7 @@ fn stmt_is_concrete<A: Allocator + Copy>(
         Stmt::Item => false,
         Stmt::Expr { expr, .. } => expr_concrete.get(expr.ix()) == Some(&1),
         Stmt::Let { pat, init, else_, .. } => {
-            if !pat_tree_concrete(body, checked, pat, pat_concrete, alloc) {
+            if !pat_tree_concrete(body, checked, pat, pat_concrete) {
                 return false;
             }
             let concrete = |e: ExprId| expr_concrete.get(e.ix()) == Some(&1);
@@ -1302,11 +1289,10 @@ fn stmt_expr_size(body: &BodyView<'_>, sid: blaze_typeck::StmtId, expr_size: &[u
     }
 }
 
-fn mark_pat_declared<A: Allocator + Copy>(
+fn mark_pat_declared(
     body: &BodyView<'_>,
     root: PatId,
     declared: &mut [u8],
-    alloc: A,
 ) {
     let mut stack = CapVec::<PatId>::new();
     {  stack.push(root); }
@@ -1351,13 +1337,12 @@ fn mark_pat_declared<A: Allocator + Copy>(
     }
 }
 
-fn mark_expr_sets<A: Allocator + Copy>(
+fn mark_expr_sets(
     body: &BodyView<'_>,
     root: ExprId,
     expr_set: &mut [u8],
     declared: &mut [u8],
     used: &mut [u8],
-    alloc: A,
 ) {
     let mut stack = CapVec::<ExprId>::new();
     let mut kids = CapVec::<ExprId>::new();
@@ -1375,11 +1360,11 @@ fn mark_expr_sets<A: Allocator + Copy>(
                     *flag = 1;
                 }
             }
-            Expr::Let { pat, .. } => mark_pat_declared(body, pat, declared, alloc),
+            Expr::Let { pat, .. } => mark_pat_declared(body, pat, declared),
             Expr::Match { arms, .. } => {
                 if let Some(list) = crate::checked_lookup::list(body.arms, arms) {
                     for arm in list {
-                        mark_pat_declared(body, arm.pat, declared, alloc);
+                        mark_pat_declared(body, arm.pat, declared);
                     }
                 }
             }
@@ -1387,7 +1372,7 @@ fn mark_expr_sets<A: Allocator + Copy>(
                 if let Some(list) = crate::checked_lookup::list(body.stmt_lists, stmts) {
                     for &sid in list {
                         if let Some(&Stmt::Let { pat, .. }) = body.stmts.get(sid.ix()) {
-                            mark_pat_declared(body, pat, declared, alloc);
+                            mark_pat_declared(body, pat, declared);
                         }
                     }
                 }
@@ -1411,36 +1396,35 @@ fn mark_expr_sets<A: Allocator + Copy>(
     }
 }
 
-fn mark_suffix_sets<A: Allocator + Copy>(
+fn mark_suffix_sets(
     body: &BodyView<'_>,
     stmts: &[blaze_typeck::StmtId],
     tail: Option<ExprId>,
     expr_set: &mut [u8],
     declared: &mut [u8],
     used: &mut [u8],
-    alloc: A,
 ) {
     for &sid in stmts {
         if let Some(&st) = body.stmts.get(sid.ix()) {
             match st {
                 Stmt::Let { pat, init, else_, .. } => {
-                    mark_pat_declared(body, pat, declared, alloc);
+                    mark_pat_declared(body, pat, declared);
                     if let Some(i) = init {
-                        mark_expr_sets(body, i, expr_set, declared, used, alloc);
+                        mark_expr_sets(body, i, expr_set, declared, used);
                     }
                     if let Some(el) = else_ {
-                        mark_expr_sets(body, el, expr_set, declared, used, alloc);
+                        mark_expr_sets(body, el, expr_set, declared, used);
                     }
                 }
                 Stmt::Expr { expr, .. } => {
-                    mark_expr_sets(body, expr, expr_set, declared, used, alloc)
+                    mark_expr_sets(body, expr, expr_set, declared, used)
                 }
                 Stmt::Item => {}
             }
         }
     }
     if let Some(t) = tail {
-        mark_expr_sets(body, t, expr_set, declared, used, alloc);
+        mark_expr_sets(body, t, expr_set, declared, used);
     }
 }
 
@@ -1502,7 +1486,6 @@ fn collect_root_suffix_live_ins<'a>(
     pat_mutated: &[u8],
     max_live_ins: u32,
 ) -> Option<CapVec<LiveIn>> {
-    let alloc = alloc::alloc::Global;
 
     // Track declaration order of all outer bindings (params first, then prefix `let` statements).
     let mut decl_order = CapVec::<PatId>::new();
@@ -1613,7 +1596,7 @@ fn collect_root_suffix_live_ins<'a>(
     clippy::too_many_arguments,
     reason = "computes deterministic structural ItemKey for an outlined AST region"
 )]
-fn hash_ast_region_key<A: Allocator + Copy>(
+fn hash_ast_region_key(
     owner: ItemKey,
     region_index: u32,
     kind: MonoRegionKind,
@@ -1623,7 +1606,6 @@ fn hash_ast_region_key<A: Allocator + Copy>(
     live_ins: &[LiveIn],
     ret_ty: PTy,
     ret_from_sig: bool,
-    alloc: A,
 ) -> Result<Option<ItemKey>, BuildError> {
     let mut lo = StableHasher::new(MONO_OUTLINE_DOMAIN_LO);
     let mut hi = StableHasher::new(MONO_OUTLINE_DOMAIN_HI);
@@ -1702,7 +1684,7 @@ mod tests {
     /// A shared DAG with 41 nodes has more paths than MAX_TYPE_NODES. Only
     /// distinct reachable nodes should consume the walk budget.
     fn check_concreteness(unrelated: u64) {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         for n in 0..unrelated {
             if let Err(err) = tys.usize_value(n) {
                 panic!("unrelated constant: {err:?}");
@@ -1713,7 +1695,7 @@ mod tests {
             Ok(ty) => ty,
             Err(err) => panic!("bool: {err:?}"),
         };
-        assert!(is_concrete(tys.view(), ty, owner, alloc::alloc::Global));
+        assert!(is_concrete(tys.view(), ty, owner));
         for _ in 0..40 {
             let pair = match tys.intern_list(&[ty, ty]) {
                 Ok(pair) => pair,
@@ -1724,7 +1706,7 @@ mod tests {
                 Err(err) => panic!("tuple: {err:?}"),
             };
         }
-        assert!(is_concrete(tys.view(), ty, owner, alloc::alloc::Global));
+        assert!(is_concrete(tys.view(), ty, owner));
         let param = match tys.intern(PNode::Param(0)) {
             Ok(param) => param,
             Err(err) => panic!("T: {err:?}"),
@@ -1737,8 +1719,8 @@ mod tests {
             Ok(generic) => generic,
             Err(err) => panic!("(T, tuple): {err:?}"),
         };
-        assert!(!is_concrete(tys.view(), generic, owner, alloc::alloc::Global));
-        assert!(!is_concrete(tys.view(), PTy(u32::MAX), owner, alloc::alloc::Global));
+        assert!(!is_concrete(tys.view(), generic, owner));
+        assert!(!is_concrete(tys.view(), PTy(u32::MAX), owner));
     }
 
     #[test]
@@ -1749,7 +1731,7 @@ mod tests {
 
     #[test]
     fn unresolved_or_owner_dependent_fields_prevent_outlining() -> Result<(), blaze_typeck::CheckError> {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let owner = ItemKey(1);
         let unrelated = ItemKey(2);
         let concrete = tys.intern(PNode::Bool)?;
@@ -1764,7 +1746,7 @@ mod tests {
             let field = tys.intern(node)?;
             let fields = tys.intern_list(&[concrete, field])?;
             let aggregate = tys.intern(PNode::Tuple(fields))?;
-            assert!(!is_concrete(tys.view(), aggregate, owner, alloc::alloc::Global));
+            assert!(!is_concrete(tys.view(), aggregate, owner));
         }
         Ok(())
     }

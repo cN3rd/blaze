@@ -10,7 +10,7 @@ use blaze_lir::{FloatCond, Flags, IntCond, Op, Ty};
 
 use crate::tests::{emitted, one, run};
 
-fn place(func: &blaze_lir::Func<std::alloc::Global>) -> blaze_launch_rt::exec::Executable {
+fn place(func: &blaze_lir::Func) -> blaze_launch_rt::exec::Executable {
     let code = emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     run::place(&code, |_| unreachable!("no literal words"))
 }
@@ -314,7 +314,7 @@ fn i128_overflow_pairs_cross_block_edges() {
 
     for k in [0u32, 1] {
         let ret = if k == 0 { Ty::I128 } else { Ty::I8 };
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::I128), Param::of(Ty::I128), Param::of(Ty::I8)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(ret)]);
         b.set_signature(sig);
@@ -426,7 +426,7 @@ fn i128_switch_compares_both_words() {
     let full_case: u128 = 0xfedc_ba98_7654_3210_0123_4567_89ab_cdef;
     let lo_only: u128 = 0x0000_0000_0000_0000_0000_0000_0000_002a;
 
-    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, b_zero, b_lo, b_hi, b_full, b_join, b_def] = [(); 7].map(|_| b.create_block(BlockKind::Normal));

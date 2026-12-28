@@ -173,7 +173,7 @@ const fn owed_of(to: Label) -> u64 {
     }
 }
 
-impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     fn pending_patch(&self, index: u32) -> Result<Patch, EmitError> {
         self.patches.get(index as usize).copied().ok_or(EmitError::Record { why: "missing pending branch patch" })
     }

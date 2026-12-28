@@ -14829,7 +14829,7 @@ mod tests {
         let alloc = test_alloc();
         for with_ok in [false, true] {
             for is_err in [false, true] {
-                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let flag = Param::of(Ty::I1);
                 let returns = [Param::of(Ty::I32), flag];
                 let sig = b.sig(Conv::BlazeResult, Variadic::No, &[Param::of(Ty::PTR)],
@@ -14868,7 +14868,7 @@ mod tests {
 
         let alloc = test_alloc();
         for branch in [false, true] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I1)]);
             let callee = b.sig(Conv::BlazeResult, Variadic::No, &[Param::of(Ty::PTR)],
                 &[Param::of(Ty::I32), Param::of(Ty::I1)]);
@@ -14953,7 +14953,7 @@ mod tests {
                 (Op::SitoFp, wide, fp), (Op::UitoFp, wide, fp),
                 (Op::FptoSi, fp, wide), (Op::FptoUi, fp, wide),
             ] {
-                let mut full = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut full = Builder::<Full>::new(64);
                 conversion_leaf(&mut full, Conv::C, op, src, dst, Flags::NONE);
                 let function = must_ok(full.finish_verified());
                 let view = function.verified().view();
@@ -14968,7 +14968,7 @@ mod tests {
                 let mut direct = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
                 direct.preserve_all_cold = true;
                 let sink = DirectFastIselSink::new(&NoNames, direct);
-                let mut stream = Builder::with_sink(64, ::alloc::alloc::Global, sink);
+                let mut stream = Builder::with_sink(64, sink);
                 conversion_leaf(&mut stream, Conv::C, op, src, dst, Flags::NONE);
                 assert!(matches!(
                     must_ok(stream.finish_sink()),
@@ -14991,7 +14991,7 @@ mod tests {
                 (Op::FmaxNum, FpAluOp::FmaxNm, VecAluOp::FmaxNm),
             ] {
                 for ty in [scalar, vector] {
-                    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                    let mut b = Builder::<Full>::new(64);
                     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(scalar)]);
                     b.set_signature(sig);
                     let entry = b.create_block(BlockKind::Normal);
@@ -15061,7 +15061,7 @@ mod tests {
         for &a in args {
             vals.push(Val::Int(u128::from(a)));
         }
-        match must_ok_msg(eval::run_in(view, &vals, 200_000, ::alloc::alloc::Global), "LIR evaluator must succeed") {
+        match must_ok_msg(eval::run_in(view, &vals, 200_000), "LIR evaluator must succeed") {
             Outcome::Returned(out) => match out[0] {
                 Val::Int(n) => {
                     let lo = n.to_le_bytes();
@@ -15101,7 +15101,7 @@ mod tests {
     #[test]
     fn misel_pipeline_runs_loop_branch_select_and_slot_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -15195,7 +15195,7 @@ mod tests {
     #[test]
     fn misel_pipeline_handles_high_pressure_spills_and_remat_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -15289,7 +15289,7 @@ mod tests {
         ];
 
         for prog_idx in 0u64..64u64 {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -15341,7 +15341,7 @@ mod tests {
 
             // Helper: emit a random straight-line mix of scalar, fused, narrow, bitwise, min/max,
             // select, and slot ops into `pool64`.
-            let emit_random_ops = |b: &mut Builder<::alloc::alloc::Global, Full>,
+            let emit_random_ops = |b: &mut Builder<Full>,
                                    rng: &mut Rng,
                                    pool: &mut Vec<blaze_lir::Value>,
                                    sp_opt: Option<blaze_lir::Value>,
@@ -15659,7 +15659,7 @@ mod tests {
 
         // Both selectors use the same bit-preserving copysign emitter.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -15676,7 +15676,7 @@ mod tests {
             assert!(!emitted.code.is_empty());
         }
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -15691,7 +15691,7 @@ mod tests {
 
         // 2. Scalar FP (`F64` arithmetic, `Fma`, `Fcmp`, `Select`, `FptoSi`, `SitoFp`) executes cleanly.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -15742,7 +15742,7 @@ mod tests {
         for ty in [Ty::I1, Ty::I8, Ty::I16, Ty::I32] {
             for ext in [Ext::Sext, Ext::Zext] {
                 let lane = Param { ext, ..Param::of(ty) };
-                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), lane], &[lane]);
                 let callee = b.sig(Conv::C, Variadic::No, &[lane; 9], &[lane]);
                 b.set_signature(sig);
@@ -15778,7 +15778,7 @@ mod tests {
         // 1. Incoming `ParamKind::Sret` in `X8` + two `I64` args in `X0`, `X1`:
         // writes `{ a + b, a ^ b, a.saturating_sub(b) }` into the 24-byte struct at `X8`.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sret_param = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
             let sig = b.sig(
                 Conv::C,
@@ -15846,7 +15846,7 @@ mod tests {
                     RoutinePlaces::NONE
                 }
             }
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sret_param = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
             let callee_sig = b.sig(
                 Conv::C,
@@ -15896,7 +15896,7 @@ mod tests {
 
         for &op in &ops {
             for &ty in &widths {
-                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(
                     Conv::C,
                     Variadic::No,
@@ -15997,7 +15997,7 @@ mod tests {
 
         for &op in &ops {
             for &ty in &widths {
-                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(
                     Conv::C,
                     Variadic::No,
@@ -16079,7 +16079,7 @@ mod tests {
         let alloc = test_alloc();
 
         // 10-case switch (> 4 -> exercises iterative binary search AND linear leaves AND edge ParallelCopy!).
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -16192,7 +16192,7 @@ mod tests {
             }
         }
 
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let data_ref = b.data(&[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88], 3, &[]);
@@ -16242,7 +16242,7 @@ mod tests {
 
         // 1. `blaze.prefetch.r1` emits `prfm pldl1keep` and runs cleanly on a real pointer.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let intr_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -16289,7 +16289,7 @@ mod tests {
 
         // 2. `Op::Trunc(I64 -> I32)` after `Op::Lshr(..., 32)` aliases zero-cost (NO redundant `mov w, w`!).
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16330,7 +16330,7 @@ mod tests {
     #[test]
     fn misel_out_of_order_dominator_layout_avoids_undefined_vreg_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -16488,7 +16488,7 @@ mod tests {
     fn misel_i128_block_param_and_q128_mixed_select() {
         let alloc = test_alloc();
         let vec_ty = must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64>");
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -16539,7 +16539,7 @@ mod tests {
     #[test]
     fn volatile_i128_pair_store_and_unused_load_keep_their_full_width() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I128)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -16584,7 +16584,7 @@ mod tests {
         // 1. Pair adjacent unaligned I128 loads into `ldp q, q`. Keep separate `str q`
         //    stores to avoid partial forwarding and cache-line splits on Apple Silicon.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16642,7 +16642,7 @@ mod tests {
 
         // 2. `Select` on `Ty::I128` + `Bitcast(I128 -> <16 x i8>)` + `Store(<16 x i8>)`.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16690,7 +16690,7 @@ mod tests {
 
         // 3. `Op::Splat` for `<16 x i8>`, `<4 x i32>`, `<2 x i64>`, `<4 x f32>`, and constant-zero `<16 x i8>`.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -16764,7 +16764,7 @@ mod tests {
 
         // 4. A Q-register load can feed scalar-pair arithmetic, and the ABI carries i128 in x0:x1.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16780,7 +16780,7 @@ mod tests {
             assert!(!emitted.code.is_empty());
         }
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I128)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16804,7 +16804,7 @@ mod tests {
             (Op::Splat, must_some_msg(Ty::vector(Scalar::I128, 1), "<1 x i128>")),
         ];
         for (op, ty) in cases {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -16847,7 +16847,7 @@ mod tests {
             (Some(vector), 0, 1),
         ];
         for (ty, gprs, fps) in cases {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = match ty {
                 None => b.sig(Conv::C, Variadic::No, &[], &[]),
                 Some(t) => b.sig(Conv::C, Variadic::No, &[Param::of(t)], &[Param::of(t)]),
@@ -16877,7 +16877,7 @@ mod tests {
     #[test]
     fn misel_i128_freeze_chain_in_reverse_block_order() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I128)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -16932,7 +16932,7 @@ mod tests {
     #[test]
     fn misel_vector_bitcast_to_i128_add_returns_both_halves() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I128)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -16970,7 +16970,7 @@ mod tests {
 
         // 1. `Shl(x: i64, And(y: i64, 63))` emits ZERO `and #0x3f` and matches LIR eval.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17032,7 +17032,7 @@ mod tests {
 
         // 2. `Lshr(x: i64, Zext(And(w: i32, 63)))` emits ZERO `and #0x3f` and matches LIR eval.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17094,7 +17094,7 @@ mod tests {
 
         // 3. Narrower mask `Shl(x: i64, And(y: i64, 31))` MUST keep `and #31` (soundness guard!).
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17151,7 +17151,7 @@ mod tests {
 
         // 1. Two `Select`s sharing the same `Icmp` separated by non-flag-clobbering ALU emit ONE `Cmp`.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17207,7 +17207,7 @@ mod tests {
         // 2. Sibling `Icmp(Eq, tag, 2)` and `Icmp(Ne, tag, 2)` separated by non-flag-clobbering
         //    ops reuse the SAME live NZCV flags (ZERO duplicate `cmp w, #2`!).
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17271,7 +17271,7 @@ mod tests {
         // Test BOTH direct `Br(Icmp(Ult, a, b))` AND inverted-wrapper `Br(Icmp(Eq, Icmp(Ult, a, b), 0))`
         // separated from the branch by an intervening `Load` (the `lz77_scan_fast_leaf` pattern).
         for wrap_invert in [false, true] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17367,7 +17367,7 @@ mod tests {
         let alloc = test_alloc();
 
         // 1. Build 12-GPR-arg `InternalFast` callee returning `sum_{k=0..12} p_k * (k + 1)`.
-        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut cb = Builder::<Full>::new(64);
         let callee_params = [Param::of(Ty::I64); 12];
         let callee_sig = cb.sig(Conv::C, Variadic::No, &callee_params, &[Param::of(Ty::I64)]);
         cb.set_signature(callee_sig);
@@ -17441,7 +17441,7 @@ mod tests {
             }
         }
 
-        let mut caller_b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut caller_b = Builder::<Full>::new(64);
         let caller_sig = caller_b.sig(
             Conv::C,
             Variadic::No,
@@ -17592,7 +17592,7 @@ mod tests {
         //    `p = ptr_add(base, idx << 2); old = load(p); store(p, new); return old`
         //    must emit ZERO `AddReg`/`AddExt`/`Ubfm` and both `Ldr(ScaledIdx)` + `Str(ScaledIdx)`!
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17692,7 +17692,7 @@ mod tests {
         //    `p = ptr_add(base, 12); old = load(p); store(p, new); return old`
         //    must emit ZERO `AddImm`/`AddReg`/`AddExt` and fold both into `BaseOff { off: 12 }`!
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17783,7 +17783,7 @@ mod tests {
         // 3. Guard: if `p` is ALSO stored as a value operand (`Store(val=p, ptr=out_ptr)`),
         //    `p` MUST NOT be skipped!
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17832,7 +17832,7 @@ mod tests {
         const MASK: u64 = 0x00ff_ffff_ffff_ffff;
 
         for cond in [IntCond::Ne, IntCond::Eq] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -17929,7 +17929,7 @@ mod tests {
     #[test]
     fn misel_call_indirect_executes_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18006,7 +18006,7 @@ mod tests {
         let alloc = test_alloc();
 
         // 1. Callee returning 4 `Ty::I64` values in `X0..X3`: `(a + b, a - b, a ^ b, a * b)`.
-        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut cb = Builder::<Full>::new(64);
         let ret4 = [
             Param::of(Ty::I64),
             Param::of(Ty::I64),
@@ -18051,7 +18051,7 @@ mod tests {
             }
         }
 
-        let mut caller_b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut caller_b = Builder::<Full>::new(64);
         let caller_sig = caller_b.sig(
             Conv::C,
             Variadic::No,
@@ -18129,7 +18129,7 @@ mod tests {
                 eval_args.push(Val::Int(u128::from(av)));
                 eval_args.push(Val::Int(u128::from(bval)));
                 let Outcome::Returned(rets) =
-                    must_ok_msg(eval::run_in(callee_func.view(), &eval_args, 200_000, ::alloc::alloc::Global), "4-return callee eval must succeed")
+                    must_ok_msg(eval::run_in(callee_func.view(), &eval_args, 200_000), "4-return callee eval must succeed")
                 else {
                     panic!("expected Outcome::Returned from 4-return callee");
                 };
@@ -18159,7 +18159,7 @@ mod tests {
         let ret4_f32 = [Param::of(Ty::F32); 4];
 
         // 1. Callee taking 4 `f64`s (`d0..d3`) and returning transformed 4-`f64` HFA (`d0..d3`).
-        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut cb = Builder::<Full>::new(64);
         let callee_sig = cb.sig(Conv::C, Variadic::No, &ret4_f64, &ret4_f64);
         cb.set_signature(callee_sig);
         let ce = cb.create_block(BlockKind::Normal);
@@ -18183,7 +18183,7 @@ mod tests {
             must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA callee cleanly");
 
         // 2. Caller calling callee via `Op::CallIndirect`, projecting all 4 `f64`s, storing to `out`.
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let caller_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         let call_sig = b.sig(Conv::C, Variadic::No, &ret4_f64, &ret4_f64);
         b.set_signature(caller_sig);
@@ -18208,7 +18208,7 @@ mod tests {
             must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA call_indirect caller cleanly");
 
         // 3. 4-`f32` HFA callee + indirect caller.
-        let mut cb32 = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut cb32 = Builder::<Full>::new(64);
         let c32_sig = cb32.sig(Conv::C, Variadic::No, &ret4_f32, &ret4_f32);
         cb32.set_signature(c32_sig);
         let ce32 = cb32.create_block(BlockKind::Normal);
@@ -18228,7 +18228,7 @@ mod tests {
         let (c32_emitted, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(c32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA callee cleanly");
 
-        let mut b32 = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b32 = Builder::<Full>::new(64);
         let caller32_sig = b32.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         let call32_sig = b32.sig(Conv::C, Variadic::No, &ret4_f32, &ret4_f32);
         b32.set_signature(caller32_sig);
@@ -18293,7 +18293,7 @@ mod tests {
             }
         }
 
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let fn_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18401,7 +18401,7 @@ mod tests {
     #[test]
     fn misel_v128_neon_alu_add_sub_mul_xor_executes_on_apple_silicon() {
         let alloc = test_alloc();
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let v4i32 = must_some_msg(Ty::vector(Scalar::I32, 4), "<4 x i32> valid");
         let sig = b.sig(
             Conv::C,
@@ -18459,7 +18459,7 @@ mod tests {
 
         // 1. Callee: sums 5 x u64 from `byval` ptr and clobbers `[ptr + 0]` to verify caller's
         //    private copy isolates the caller's original buffer.
-        let mut cb = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut cb = Builder::<Full>::new(64);
         let callee_sig = cb.sig(Conv::C, Variadic::No, &[byval_param], &[Param::of(Ty::I64)]);
         cb.set_signature(callee_sig);
         let ce = cb.create_block(BlockKind::Normal);
@@ -18480,7 +18480,7 @@ mod tests {
 
         // 2. Caller: takes `(callee_fn_ptr, src_ptr)` and calls `callee_fn_ptr(byval(40) src_ptr)`
         //    via `Op::CallIndirect`, returning the callee's sum.
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let caller_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18526,7 +18526,7 @@ mod tests {
         // `shl_v = a << shift`, `shr_v = a >>_u shift`, `ashr_v = a >>_s shift`,
         // writes `(sum, diff, prod, shl_v, shr_v, ashr_v)` to `out_ptr`, and returns a bitmask
         // of all 10 `Icmp(a, b)` results (`Eq, Ne, Ult, Ule, Ugt, Uge, Slt, Sle, Sgt, Sge`).
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -18638,7 +18638,7 @@ mod tests {
 
         for align_exp in [5u8, 6, 7, 8, 12] {
             let align_bytes = 1u64 << u32::from(align_exp);
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             // 10 i64 params: x0..x7 in regs + p8, p9 on caller's stack!
             let params = [Param::of(Ty::I64); 10];
             let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I64)]);
@@ -18725,7 +18725,7 @@ mod tests {
 
         // Test both unrolled probing (20 KiB) and multi-block probe loop (80 KiB).
         for slot_bytes in [20 * 1024u32, 80 * 1024u32] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s_big = b.slot(slot_bytes, 6, SlotKind::Temp); // 64-byte aligned large slot
@@ -18770,7 +18770,7 @@ mod tests {
 
     #[test]
     fn overaligned_stack_slot_past_4kib_refuses_cleanly() {
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let s = b.slot(64, 13, SlotKind::Temp); // 8 KiB > 4 KiB limit
@@ -18789,7 +18789,7 @@ mod tests {
     #[test]
     fn pre_opt_legalize_compiles_wide_512bit_vector_with_overaligned_slot_through_opt_misel() {
         let v64 = must_some_msg(Ty::vector(blaze_lir::Scalar::I8, 64), "64x i8 vector ty");
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(64, 6, SlotKind::Temp); // 64-byte aligned slot matching simd_contains closure 3
@@ -18848,7 +18848,7 @@ mod tests {
         //    splats, `sext` to `<16 x i8>`, `and`, `icmp ne 0`, `bitmask -> u16`.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -18916,7 +18916,7 @@ mod tests {
             (Scalar::I64, 2u32, 0b10u64),
         ] {
             let vt = must_some_msg(Ty::vector(scalar, lanes), "vec ty");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19005,7 +19005,7 @@ mod tests {
         //    `ReduceUmin`, `ReduceUmax`, `ReduceSmin`, `ReduceSmax`) + `Extract` on `<16 x i8>`.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19062,7 +19062,7 @@ mod tests {
         //    mixed interleave on `<16 x i8>` and `<4 x i32>`.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19115,7 +19115,7 @@ mod tests {
         //    compact pure-NEON code with `Called::NONE` (zero scalar legalization fallback).
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19193,7 +19193,6 @@ mod tests {
 
     #[test]
     fn vec128_neg_shifts_and_128b_inline_memmove_execute_exact() {
-        let alloc = ::alloc::alloc::Global;
         let machine = Machine {
             arch: Arch::Arm64,
             os: Os::MacOs,
@@ -19204,7 +19203,7 @@ mod tests {
         //    vector `Shl`/`Lshr`/`Ashr` on `<4 x i32>` (including BLAKE3's `rotr(x, 12)` pattern).
         {
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19284,7 +19283,7 @@ mod tests {
         // 2. Overlap-safe inline `Op::Memmove` up to 128 bytes: zero C runtime calls (`relocs.is_empty()`),
         //    verified on both forward-overlapping (`dst = src + 8`) and backward-overlapping (`dst = src - 8`).
         for len in [64u64, 128u64] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19346,7 +19345,7 @@ mod tests {
         {
             let v2 = must_some_msg(Ty::vector(Scalar::I32, 2), "v2i32");
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let [entry, dead_v2, live_v4] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -19401,7 +19400,7 @@ mod tests {
         //    `misel` must accept it directly (no fallback to `isel` / scalarization!).
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19489,7 +19488,7 @@ mod tests {
             }
 
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -19555,7 +19554,7 @@ mod tests {
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
             let v2i64 = must_some_msg(Ty::vector(Scalar::I64, 2), "v2i64");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19601,7 +19600,7 @@ mod tests {
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19705,7 +19704,7 @@ mod tests {
         // `func.block_order`, swapping the two calls' order in `block_order`!
         // With `MNoteKind::CallClobbers` attached per-instruction, `callee_clobbers_all` keeps
         // its full `C_ABI_ARM64` clobbers so `saved` is allocated to a callee-saved register.
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let caller_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -19914,7 +19913,7 @@ mod tests {
 
         // 1. Floating-point `Op::Extract` (`<4 x f32>` lanes 0..4) + `Op::ReduceFadd` + vector `Op::Fma`.
         let fp_func = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::F32)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -19953,7 +19952,7 @@ mod tests {
         // 2. Mixed-width NEON vector `Zext` (`<4 x i8> -> <4 x i32>`), `Sext` (`<4 x i8> -> <4 x i32>`),
         //    `Trunc` (`<4 x i32> -> <4 x i8>`), and `<4 x i1>` mask combinators (`And`/`Or`/`Xor`/`Not`).
         let cast_func = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20006,7 +20005,7 @@ mod tests {
 
         // 3. `Op::TailCallIndirect` (frameless indirect tail call passing register args).
         let tc_func = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let own_sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20107,13 +20106,13 @@ mod tests {
 
         let accepted = core::cell::Cell::new([0u32; 2]);
         blaze_sim::check(Config::cases(300), |tape: &Tape| {
-            let func = blaze_lir::random::flat(tape, &blaze_lir::random::FULL, test_alloc())
+            let func = blaze_lir::random::flat(tape, &blaze_lir::random::FULL)
                 .map_err(|why| Broke::Harness(std::format!("flat: {why:?}")))?
                 .into_func();
             one(func.view(), &NoNames, &accepted, 0)
         });
         blaze_sim::check(Config::cases(300), |tape: &Tape| {
-            let input = blaze_lir::random::pass_input(tape, test_alloc())
+            let input = blaze_lir::random::pass_input(tape)
                 .map_err(|why| Broke::Harness(std::format!("pass_input: {why:?}")))?;
             one(input.func.view(), &PassCallees, &accepted, 1)
         });
@@ -20153,7 +20152,7 @@ mod tests {
     fn i128_store_to_far_stack_slot_selects_verifies_and_runs() {
         let alloc = test_alloc();
         for pad in [40_000u32, 65_504, (1 << 20) + 48, (17 << 20) + 48] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s_pad = b.slot(pad, 4, SlotKind::Temp);
@@ -20306,7 +20305,7 @@ mod tests {
     #[test]
     fn spills_past_a_17_mib_local_reach_their_slots() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let s_big = b.slot((17 << 20) + 16, 4, SlotKind::Temp);
@@ -20362,7 +20361,7 @@ mod tests {
     fn frames_past_4k_32k_1m_and_16m_store_and_load_at_both_ends() {
         let alloc = test_alloc();
         for big in [4096u32 + 16, (32 << 10) + 16, (1 << 20) + 16, (17 << 20) + 16] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s_big = b.slot(big, 4, SlotKind::Temp);
@@ -20416,7 +20415,7 @@ mod tests {
     #[test]
     fn unreachable_block_with_params_does_not_fail_mra() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -20453,7 +20452,7 @@ mod tests {
             (Op::AtomicLoad, "SFI unguarded atomic accesses are not supported"),
             (Op::Store, "SFI SLH requires 64-bit tenant accesses"),
         ] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let callee = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
@@ -20487,7 +20486,7 @@ mod tests {
         //    through `llvm.aarch64.crc32c*` intrinsics (available even without `Machine::CRC32`
         //    for runtime-dispatched `#[target_feature(enable = "crc")]` functions!).
         {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20555,7 +20554,7 @@ mod tests {
         // 2. SHA-256: full 64-round FIPS 180-4 compression via `llvm.aarch64.crypto.sha256{h,h2,su0,su1}`.
         {
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20673,7 +20672,7 @@ mod tests {
         // 3. `blaze.a64.sha256h` requires `Machine::SHA2` (refused without, accepted with).
         {
             let v4 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -20724,7 +20723,7 @@ mod tests {
 
         // Case A: Pass 0a (`cse_global_multi_inst_mov_imm`) hoists a multi-instruction 64-bit
         // constant used as `Op::Cmpxchg` `new_val` and `Op::AtomicRmw(Xchg)` `val` -> `MOp::Stxr.src`.
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -20820,7 +20819,7 @@ mod tests {
             ("blaze.sme2.gemm_bf16_f32", 0xffe0_001cu32, 0x8180_0000u32),
             ("blaze.sme2.gemm_f16_f32", 0xffe0_001cu32, 0x81a0_0000u32),
         ] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20873,7 +20872,7 @@ mod tests {
         // 2. Multi-vector 4V SME2 affine + optional ReLU epilogue (`blaze.sme2.epilogue_f32`
         //    with both 5-arg non-ReLU and 6-arg ReLU=1 forms).
         for with_relu in [false, true] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let fn_sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -20938,7 +20937,7 @@ mod tests {
     #[test]
     fn dynamic_stack_loop_has_no_fixed_sp_osr_cells() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -20968,7 +20967,7 @@ mod tests {
     #[test]
     fn misel_fast_jit_emits_osr_backedge_poll_and_loop_live_map_and_seals() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -21062,7 +21061,7 @@ mod tests {
     #[test]
     fn osr_cell_overflow_leaves_space_for_a_smaller_header() {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -21194,7 +21193,7 @@ mod tests {
             let desc = *must_some(actual.next());
             assert_eq!(desc.header, Block(h));
             assert_eq!(must_ok(plan.live_keys(desc)), keys.as_slice());
-            let _variant = must_ok_msg(plan.entry_variant(view, desc, ::alloc::alloc::Global), "planned OSR variant verifies");
+            let _variant = must_ok_msg(plan.entry_variant(view, desc), "planned OSR variant verifies");
         }
         assert!(actual.next().is_none());
         plan
@@ -21203,7 +21202,7 @@ mod tests {
     #[test]
     fn osr_nested_early_exit_and_unpassable_inner_live_in() {
         for ty in [Ty::I64, Ty::I128] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, test_alloc());
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(8, 3, SlotKind::Temp);
@@ -21246,7 +21245,7 @@ mod tests {
     fn osr_capacity_applies_after_local_definitions_kill_uses() {
         for external in [false, true] {
             let alloc = test_alloc();
-            let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -21287,7 +21286,7 @@ mod tests {
 
     fn sequential_osr_work(count: usize, dynamic: bool) -> u64 {
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(8, 3, SlotKind::Temp);
@@ -21382,7 +21381,7 @@ mod tests {
         }
 
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let fn_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -21482,7 +21481,7 @@ mod tests {
         use blaze_lir::{BlockKind, Flags, IntCond, Op, Ty, verify};
 
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let fn_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -21554,7 +21553,7 @@ mod tests {
     }
 
     fn widening_shuffle(
-        b: &mut Builder<::alloc::alloc::Global, Full>,
+        b: &mut Builder<Full>,
         input: blaze_lir::Value,
         wide: Ty,
         ext: Op,
@@ -21573,7 +21572,7 @@ mod tests {
 
     fn check_neon_long(op: LongOp, size: u32, signed: bool, accumulate: bool) {
         let alloc = test_alloc();
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -21594,7 +21593,7 @@ mod tests {
         };
         // Gaps keep each input in a distinct LDR even with load pairing enabled.
         let a = b.load(input_ty, Flags::NONE, src, 0, MemAttrs::aligned(4));
-        let pair = |b: &mut Builder<::alloc::alloc::Global, Full>, v, ty| {
+        let pair = |b: &mut Builder<Full>, v, ty| {
             let even = widening_shuffle(b, v, ty, ext, 0, 2);
             let odd = widening_shuffle(b, v, ty, ext, 1, 2);
             b.binary(Op::Add, Flags::NONE, even, odd)

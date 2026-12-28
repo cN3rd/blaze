@@ -34,7 +34,6 @@
 //! the baseline tier optimises nothing away). `assume` is LIR `assume`. `cold_path` builds
 //! nothing: the walk may mark the branch that reaches it.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_lir::builder::MemAttrs;
@@ -1524,8 +1523,8 @@ pub fn va_list_abi(l: crate::layout::Layout) -> Option<VaListAbi> {
 }
 
 /// Read one promoted scalar and advance exactly the selected ABI cursor.
-pub fn va_arg<LA: Allocator + Clone, S: Sink<LA>>(
-    b: &mut Builder<LA, S>,
+pub fn va_arg<S: Sink>(
+    b: &mut Builder<S>,
     ap: Value,
     l: crate::layout::Layout,
     abi: VaListAbi,
@@ -1623,8 +1622,8 @@ pub fn va_arg<LA: Allocator + Clone, S: Sink<LA>>(
 
 /// Advance the overflow cursor only when no register slot is available. A 16-byte
 /// argument starts at the next 16-byte boundary, even after a single spilled word.
-fn va_stack_arg<LA: Allocator + Clone, S: Sink<LA>>(
-    b: &mut Builder<LA, S>,
+fn va_stack_arg<S: Sink>(
+    b: &mut Builder<S>,
     ap: Value,
     offset: i32,
     size: u64,
@@ -1655,8 +1654,8 @@ fn va_stack_arg<LA: Allocator + Clone, S: Sink<LA>>(
 }
 
 /// What [`build`] reads besides the call.
-pub struct IntrinsicCx<'c, 'g, 't, A: Allocator + Clone> {
-    pub layouts: &'c mut Layouts<A>,
+pub struct IntrinsicCx<'c, 'g, 't> {
+    pub layouts: &'c mut Layouts,
     pub cx: &'c mut LayoutCx<'g, 't>,
     /// Whether a ground type needs drop glue (the drop elaboration's answer).
     pub needs_drop: &'c dyn Fn(PTy) -> bool,
@@ -1729,13 +1728,13 @@ fn ordering(v: u128) -> Option<Ordering> {
     })
 }
 
-struct B<'b, 'c, 'g, 't, LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone> {
-    b: &'b mut Builder<LA, S>,
-    cx: &'b mut IntrinsicCx<'c, 'g, 't, A>,
+struct B<'b, 'c, 'g, 't, S: Sink> {
+    b: &'b mut Builder<S>,
+    cx: &'b mut IntrinsicCx<'c, 'g, 't>,
     which: Which,
 }
 
-impl<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone> B<'_, '_, '_, '_, LA, S, A> {
+impl<S: Sink> B<'_, '_, '_, '_, S> {
     fn shape(&self, why: &'static str) -> IntrinsicError {
         IntrinsicError::Shape { which: self.which, why }
     }
@@ -1788,10 +1787,10 @@ fn const_arg(c: &Call<'_>, i: usize) -> Option<u128> {
 }
 
 /// Builds intrinsic call `c` into `b`, its arguments already built.
-pub fn build<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    b: &mut Builder<LA, S>,
+pub fn build<S: Sink>(
+    b: &mut Builder<S>,
     c: &Call<'_>,
-    cx: &mut IntrinsicCx<'_, '_, '_, A>,
+    cx: &mut IntrinsicCx<'_, '_, '_>,
 ) -> Result<Out, IntrinsicError> {
     build_with_runtime_layout(b, c, cx, None)
 }
@@ -1804,13 +1803,11 @@ pub(crate) struct RuntimeLayout {
 }
 
 pub(crate) fn build_with_runtime_layout<
-    LA: Allocator + Clone,
-    S: Sink<LA>,
-    A: Allocator + Clone,
+    S: Sink,
 >(
-    b: &mut Builder<LA, S>,
+    b: &mut Builder<S>,
     c: &Call<'_>,
-    cx: &mut IntrinsicCx<'_, '_, '_, A>,
+    cx: &mut IntrinsicCx<'_, '_, '_>,
     runtime: Option<RuntimeLayout>,
 ) -> Result<Out, IntrinsicError> {
     let mut s = B { b, cx, which: c.which };
@@ -1823,7 +1820,7 @@ pub(crate) fn build_with_runtime_layout<
         crate::layout::PtrBytes::B4 => 2,
         crate::layout::PtrBytes::B8 => 3,
     });
-    let metadata = |b: &mut Builder<LA, S>, at, ty| {
+    let metadata = |b: &mut Builder<S>, at, ty| {
         b.load(ty, Flags::NONE, at, i32::from(target.ptr_bytes.bytes()), pointer_attrs)
     };
     if let Some(layout) = &runtime {
@@ -2550,10 +2547,9 @@ pub(crate) fn build_with_runtime_layout<
         }
         W::BlazeRecordsDisjoint => {
             let (a, b) = (t0.ok_or_else(need_t)?, ty_arg(c, 1).ok_or_else(need_t)?);
-            let scratch = s.cx.cx.scratch;
             let disjoint = records_disjoint_by(a, b, s.cx.cx.ground.view(), |small, large| {
                 // Canonical order is by spelling, not by Name's hash.
-                let mut index = crate::instance::IndexSlots::new_in(scratch);
+                let mut index = crate::instance::IndexSlots::new();
                 // The first promotion indexes the entire supplied slice in one pass.
                 if let Some((last, prefix)) = small.split_last() {
                     index.record_push(small, prefix.len(), last.0, |n| n.0);
@@ -2864,8 +2860,8 @@ pub fn fn_code_id(
 }
 
 /// `discriminant_value::<T>(v)`: the tag at `v` decoded by `T`'s encoding, as the call's type.
-fn discriminant<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &mut B<'_, '_, '_, '_, LA, S, A>,
+fn discriminant<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
     c: &Call<'_>,
     t: PTy,
 ) -> Result<Out, IntrinsicError> {
@@ -2884,8 +2880,8 @@ fn discriminant<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
 }
 
 /// `v` converted to `to`'s width, zero- or sign-extended.
-pub fn resize_in<LA: Allocator + Clone, S: Sink<LA>>(
-    b: &mut Builder<LA, S>,
+pub fn resize_in<S: Sink>(
+    b: &mut Builder<S>,
     v: Value,
     to: Ty,
     signed: bool,
@@ -2900,7 +2896,7 @@ pub fn resize_in<LA: Allocator + Clone, S: Sink<LA>>(
     }
 }
 
-fn tbi_addr<LA: Allocator + Clone, S: Sink<LA>>(b: &mut Builder<LA, S>, bits: Value) -> Value {
+fn tbi_addr<S: Sink>(b: &mut Builder<S>, bits: Value) -> Value {
     let bits = if b.ty(bits) == Ty::PTR {
         b.convert(Op::PtrAddr, Flags::NONE, Ty::I64, bits)
     } else {
@@ -2911,8 +2907,8 @@ fn tbi_addr<LA: Allocator + Clone, S: Sink<LA>>(b: &mut Builder<LA, S>, bits: Va
 }
 
 /// Recover a canonical pointer from an I64 or pointer-width tagged word.
-pub fn strip_tbi_ptr<LA: Allocator + Clone, S: Sink<LA>>(
-    b: &mut Builder<LA, S>,
+pub fn strip_tbi_ptr<S: Sink>(
+    b: &mut Builder<S>,
     bits: Value,
 ) -> Value {
     let address = tbi_addr(b, bits);
@@ -2920,8 +2916,8 @@ pub fn strip_tbi_ptr<LA: Allocator + Clone, S: Sink<LA>>(
 }
 
 /// Encode a pointer payload and variant in one I64 word.
-pub fn pack_tbi_ptr<LA: Allocator + Clone, S: Sink<LA>>(
-    b: &mut Builder<LA, S>,
+pub fn pack_tbi_ptr<S: Sink>(
+    b: &mut Builder<S>,
     ptr: Value,
     variant: u32,
 ) -> Value {
@@ -2938,15 +2934,15 @@ pub fn pack_tbi_ptr<LA: Allocator + Clone, S: Sink<LA>>(
 /// for a layout without a tag (`at` is then not read and may be `None`). The one decoder of a
 /// tag: `discriminant_value` and the walk's `match` and enum copy all read it here (rule 30).
 /// `None` when the layout has a tag and `at` is `None`, or the tag's offset overflows `i32`.
-pub fn read_discriminant<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    b: &mut Builder<LA, S>,
-    layouts: &Layouts<A>,
+pub fn read_discriminant<S: Sink>(
+    b: &mut Builder<S>,
+    layouts: &Layouts,
     id: LayoutId,
     at: Option<(Value, i32)>,
     rty: Ty,
 ) -> Option<Value> {
     let l = *layouts.get(id);
-    let constant = |b: &mut Builder<LA, S>, d: i128| {
+    let constant = |b: &mut Builder<S>, d: i128| {
         b.iconst(rty, u128::from_ne_bytes(d.to_ne_bytes()) & crate::layout::mask(rty.bits(64)))
     };
     let Variants::Multiple { tag, tag_offset, encoding, count, .. } = l.variants else {
@@ -3020,9 +3016,9 @@ pub fn read_discriminant<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clon
 /// fields, a source position each of `at` (its item and item-relative byte: rule 71), which
 /// placement fills from the item's present place (blaze-lir `DataPositionRec`). The bytes there
 /// stay zero, so a line inserted above the item moves no record.
-pub(crate) fn caller_location_at<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    b: &mut Builder<LA, S>,
-    layouts: &Layouts<A>,
+pub(crate) fn caller_location_at<S: Sink>(
+    b: &mut Builder<S>,
+    layouts: &Layouts,
     id: LayoutId,
     at: crate::CallerSite<'_>,
 ) -> Result<Value, IntrinsicError> {

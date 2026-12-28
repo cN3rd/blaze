@@ -10,7 +10,7 @@ use crate::data::{DataAlloc, DataRecord, DataReloc, DataTarget};
 use crate::layout::tests::{F, G, World, lay};
 use crate::layout::{IntRepr, LayoutCx, Layouts, ReprAttrs};
 
-fn record(allocs: Vec<(Vec<u8>, u8, Vec<DataReloc>)>) -> DataRecord<Global> {
+fn record(allocs: Vec<(Vec<u8>, u8, Vec<DataReloc>)>) -> DataRecord {
     let mut v = Vec::new();
     for (bytes, align, relocs) in allocs {
         v.push(DataAlloc { bytes: bytes.to_vec(), align, mutable: false, relocs: relocs.to_vec() });
@@ -36,7 +36,7 @@ fn a_reordered_struct_reads_back_by_declaration() {
         ReprAttrs::RUST,
     );
     let t = g.adt(mixed, &[]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let id = match lay(&w, &mut g, &mut ls, t) {
         Ok(id) => id,
         Err(err) => panic!("layout failed: {err:?}"),
@@ -50,7 +50,7 @@ fn a_reordered_struct_reads_back_by_declaration() {
     }
     assert_ne!(ls.field_offset(id, 1), Some(8), "the u64 is moved ahead of the u8 by repr(Rust)");
     let rec = record(vec![(bytes, ls.get(id).align, vec![])]);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let got = match read_back(t, &rec, &mut ls, &mut cx) {
         Ok(values) => values,
         Err(err) => panic!("read-back failed: {err:?}"),
@@ -69,7 +69,7 @@ fn an_array_of_a_tagged_enum_reads_tags_and_payloads() {
     w.def_mut(e).discrs = vec![Some(3), Some(9), None];
     let et = g.adt(e, &[]);
     let at = g.array(et, 3);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let eid = match lay(&w, &mut g, &mut ls, et) {
         Ok(id) => id,
         Err(err) => panic!("layout failed: {err:?}"),
@@ -91,7 +91,7 @@ fn an_array_of_a_tagged_enum_reads_tags_and_payloads() {
     let Some(payload) = ls.field_offset(variant, 0) else { panic!("missing payload") };
     put(&mut bytes, stride + payload, 7, 4);
     let rec = record(vec![(bytes, ls.get(aid).align, vec![])]);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let got = match read_back(at, &rec, &mut ls, &mut cx) {
         Ok(values) => values,
         Err(err) => panic!("read-back failed: {err:?}"),
@@ -107,7 +107,7 @@ fn high_tag_word_selects_the_payload() {
     let e = w.def(AdtKind::Enum, 0, &[&[], &[F::Leaf(PNode::Uint(UintTy::U8))]], repr);
     w.def_mut(e).discrs = vec![Some(0), Some(i128::MIN)];
     let ty = g.adt(e, &[]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let id = match lay(&w, &mut g, &mut ls, ty) {
         Ok(id) => id,
         Err(err) => panic!("layout failed: {err:?}"),
@@ -119,7 +119,7 @@ fn high_tag_word_selects_the_payload() {
     let Some(payload) = ls.field_offset(variant, 0) else { panic!("missing payload") };
     put(&mut bytes, payload, 7, 1);
     let rec = record(vec![(bytes, ls.get(id).align, vec![])]);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let got = match read_back(ty, &rec, &mut ls, &mut cx) {
         Ok(values) => values,
         Err(err) => panic!("read-back failed: {err:?}"),
@@ -138,7 +138,7 @@ fn references_and_a_slice_are_followed() {
     let sref = g.r(slice);
     let tup = g.tuple(&[u16t, sref]);
     let t = g.r(tup);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let tid = match lay(&w, &mut g, &mut ls, tup) {
         Ok(id) => id,
         Err(err) => panic!("layout failed: {err:?}"),
@@ -155,7 +155,7 @@ fn references_and_a_slice_are_followed() {
         (tb, ls.get(tid).align, vec![DataReloc { offset, target: DataTarget::Local(2) }]),
         (vec![1, 2, 3], 0, vec![]),
     ]);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let got = match read_back(t, &rec, &mut ls, &mut cx) {
         Ok(values) => values,
         Err(err) => panic!("read-back failed: {err:?}"),
@@ -170,8 +170,8 @@ fn a_relocation_free_wasm32_empty_slice_is_refused() {
     let byte = g.n(PNode::Uint(UintTy::U8));
     let slice = g.n(PNode::Slice(byte));
     let wide = g.r(slice);
-    let mut ls = Layouts::with_ptr_bytes_in(4, Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut ls = Layouts::with_ptr_bytes_in(4);
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     // A non-null dangling address followed by a zero length, both u32.
     let rec = record(vec![(vec![1, 0, 0, 0, 0, 0, 0, 0], 2, vec![])]);
     assert!(matches!(read_back(wide, &rec, &mut ls, &mut cx),
@@ -186,10 +186,10 @@ fn reads_must_fit_one_allocation_including_after_relocation() {
     let reference = g.r(word);
     let slice = g.n(PNode::Slice(word));
     let wide = g.r(slice);
-    let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut ls = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let local = DataReloc { offset: 0, target: DataTarget::Local(1) };
-    let mut narrow = Layouts::with_ptr_bytes_in(4, Global);
+    let mut narrow = Layouts::with_ptr_bytes_in(4);
     for len in [4, 8] {
         let rec = record(vec![(vec![0; len], 2, vec![local]), (vec![0; 2], 1, vec![])]);
         assert!(matches!(
@@ -229,8 +229,8 @@ fn a_trait_object_is_not_a_zero_sized_referent() {
     let Ok(predicates) = g.t.intern_list(&[principal]) else { panic!("cannot intern trait predicates") };
     let object = g.n(PNode::Dynamic(predicates));
     let reference = g.r(object);
-    let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut ls = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let rec = record(vec![(vec![0; 16], 3, vec![])]);
     assert!(matches!(read_back(reference, &rec, &mut ls, &mut cx),
         Err(super::ReadBackError::Refused { ty, .. }) if ty == reference));
@@ -243,8 +243,8 @@ fn a_slice_of_zero_sized_elements_only_reads_the_length() {
     let unit = g.tuple(&[]);
     let slice = g.n(PNode::Slice(unit));
     let wide = g.r(slice);
-    let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut ls = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let mut bytes = vec![0; 16];
     put(&mut bytes, 0, 1, 8);
     put(&mut bytes, 8, u64::MAX, 8);
@@ -263,8 +263,8 @@ fn a_wide_array_must_leave_budget_for_its_pending_sibling() {
     let byte = g.n(PNode::Uint(UintTy::U8));
     let array = g.array(byte, super::MAX_READ_PARTS - 2);
     let pair = g.tuple(&[array, byte]);
-    let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut ls = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let Ok(len) = usize::try_from(super::MAX_READ_PARTS) else { panic!("part limit too large") };
     let rec = record(vec![(vec![0; len], 0, vec![])]);
     assert!(matches!(read_back(pair, &rec, &mut ls, &mut cx),
@@ -281,7 +281,7 @@ fn packed_word_reads_at_a_byte_offset() {
         ReprAttrs { c: true, packed: Some(0), ..ReprAttrs::RUST },
     );
     let t = g.adt(packed, &[]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let id = match lay(&w, &mut g, &mut ls, t) {
         Ok(id) => id,
         Err(err) => panic!("layout failed: {err:?}"),
@@ -292,7 +292,7 @@ fn packed_word_reads_at_a_byte_offset() {
     let word = 0x0102_0304_0506_0708;
     put(&mut bytes, 1, word, 8);
     let rec = record(vec![(bytes, 0, vec![])]);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let got = match read_back(t, &rec, &mut ls, &mut cx) {
         Ok(values) => values,
         Err(err) => panic!("read-back failed: {err:?}"),

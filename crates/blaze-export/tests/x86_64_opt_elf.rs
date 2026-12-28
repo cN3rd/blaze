@@ -22,7 +22,6 @@ use blaze_lir::func::{BlockKind, Conv, RefKind};
 use blaze_lir::op::Op;
 use blaze_lir::ty::Ty;
 use blaze_lir::verify::verify;
-use std::alloc::Global;
 use std::vec::Vec;
 use blaze_tier::record::{BasicDeclares, RelocKind, declare, encoded, read, seal};
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces, Tier as TierTrait};
@@ -57,7 +56,7 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
 
     // 1. Build `extern "C" fn add_one(x: i32) -> i32 { x + 1 }` in LIR.
     let add_fn = {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -71,7 +70,7 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
 
     // 2. Build `extern "C" fn main() -> i32 { let v = add_one(41); exit(v); v }` in LIR.
     let main_fn = {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         let add_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         let exit_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[]);

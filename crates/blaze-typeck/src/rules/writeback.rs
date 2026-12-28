@@ -1300,7 +1300,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         mut self, log: &mut Option<crate::AskLog>,
     ) -> Result<crate::Outcome<'a>, CheckError> {
         let mut ex = Export {
-            out: PortableTys::new_in(),
+            out: PortableTys::new(),
             cache: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             steps: 0,
             reported: false,
@@ -1512,7 +1512,7 @@ mod tests {
         m.callees[first] = (outer, ItemKey(7), empty);
         assert_eq!(m.last_callee(outer), Some((ItemKey(6), args)));
 
-        let mut ex = Export { out: PortableTys::new_in(), cache: HashMap::with_hasher(foldhash::fast::FixedState::default()), steps: 0, reported: false };
+        let mut ex = Export { out: PortableTys::new(), cache: HashMap::with_hasher(foldhash::fast::FixedState::default()), steps: 0, reported: false };
         let rows = success(m.wb_callees(&mut ex));
         assert_eq!(rows.column::<0>(), &[inner, outer, outer]);
         assert_eq!(rows.column::<1>(), &[ItemKey(5), ItemKey(7), ItemKey(6)]);
@@ -1531,7 +1531,7 @@ mod tests {
         let child = machine.common.bool_;
         let children = success(machine.ty.mk_list(&[child]));
         let parent = success(machine.ty.mk(TyView::Tuple(children)));
-        let mut ex = Export { out: PortableTys::new_in(), cache: HashMap::with_hasher(foldhash::fast::FixedState::default()), steps: 0, reported: false };
+        let mut ex = Export { out: PortableTys::new(), cache: HashMap::with_hasher(foldhash::fast::FixedState::default()), steps: 0, reported: false };
 
         // Plant the traversal bug: assemble the list before its child was visited.
         assert_eq!(machine.export_list(&mut ex, parent, children), Err(CheckError::Malformed(Malformed::WritebackChild { owner, parent, child })));
@@ -1596,7 +1596,7 @@ mod tests {
         let root = b.block(&stmts, None);
 
         let mut cx = InferCtx::new();
-        let needs = crate::world::Needs::new_in();
+        let needs = crate::world::Needs::new();
         let c = match success(crate::check_with(&b.view(main, root), &fx, &mut cx, &needs, Plant::None)) {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),

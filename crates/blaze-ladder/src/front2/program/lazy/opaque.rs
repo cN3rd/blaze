@@ -2,7 +2,6 @@
 //! function for *each* opaque is quadratic. Keep one reverse index per crate.
 //! Free items take precedence and need no member enumeration on a hit.
 
-use core::alloc::Allocator;
 use std::sync::{Arc, OnceLock};
 
 use hashbrown::HashMap;
@@ -21,11 +20,11 @@ pub(super) enum Owner {
     Twin(ItemKey),
 }
 
-struct Reverse<A: Allocator + Copy> {
+struct Reverse {
     rows: Vec<Owner>,
     // The high 64 bits selected this crate. Both opaque_key and default_key
     // preserve that prefix, so all remaining identity bits fit in one word.
-    by_key: HashMap<u64, usize, foldhash::fast::FixedState, A>,
+    by_key: HashMap<u64, usize, foldhash::fast::FixedState>,
 }
 
 fn low_word(key: ItemKey) -> u64 {
@@ -33,13 +32,13 @@ fn low_word(key: ItemKey) -> u64 {
     u64::from_le_bytes([a, b, c, d, e, f, g, h])
 }
 
-impl<A: Allocator + Copy> Reverse<A> {
-    fn new_in(rows: Vec<Owner>, alloc: A) -> Self {
+impl Reverse {
+    fn new(rows: Vec<Owner>) -> Self {
         // Four ordinals per owner, including a separate row for each twin. The
         // allocated rows already occupy at least four bytes per Owner (ItemKey
         // alone is 128 bits), so this count fits in the slice's byte length.
         let capacity = rows.len() * 4;
-        let mut index = Self { by_key: HashMap::with_capacity_and_hasher_in(capacity, foldhash::fast::FixedState::default(), alloc), rows };
+        let mut index = Self { by_key: HashMap::with_capacity_and_hasher(capacity, foldhash::fast::FixedState::default()), rows };
         for (at, &owner) in index.rows.iter().enumerate() {
             let key = match owner {
                 Owner::Free(lib) | Owner::Alias(lib) => checker_of(lib),
@@ -57,7 +56,7 @@ impl<A: Allocator + Copy> Reverse<A> {
         index
     }
 
-    fn members(alloc: A, list: impl FnOnce(&mut dyn FnMut(ItemKey))) -> Self {
+    fn members(list: impl FnOnce(&mut dyn FnMut(ItemKey))) -> Self {
         let mut keys = Vec::new();
         list(&mut |key| keys.push(key));
         // Collisions use the first owner, independently of the member map's order.
@@ -67,7 +66,7 @@ impl<A: Allocator + Copy> Reverse<A> {
             rows.push(Owner::Member(key));
             rows.push(Owner::Twin(key));
         }
-        Self::new_in(rows, alloc)
+        Self::new(rows)
     }
 
     fn get(&self, opaque: ItemKey) -> Option<Owner> {
@@ -76,18 +75,18 @@ impl<A: Allocator + Copy> Reverse<A> {
     }
 }
 
-pub(super) struct Catalog<A: Allocator + Copy> {
-    free: OnceLock<Reverse<A>>,
-    members: OnceLock<Reverse<A>>,
+pub(super) struct Catalog {
+    free: OnceLock<Reverse>,
+    members: OnceLock<Reverse>,
 }
 
-impl<A: Allocator + Copy> Catalog<A> {
+impl Catalog {
     pub(super) fn new() -> Self {
         Self { free: OnceLock::new(), members: OnceLock::new() }
     }
 
     fn lookup<'n, S: PositionSource<'n>>(
-        &self, program: &LazyProgram<'n, S>, krate: usize, opaque: ItemKey, alloc: A,
+        &self, program: &LazyProgram<'n, S>, krate: usize, opaque: ItemKey
     ) -> Result<Option<Owner>, LazyRefusal> {
         // Enumeration can fail or call into a source. Hold no initialization
         // lock across those calls and publish only complete, successful reads.
@@ -109,7 +108,7 @@ impl<A: Allocator + Copy> Catalog<A> {
                 });
             }
             // Only the winner hashes the four ordinals of every item.
-            self.free.get_or_init(|| Reverse::new_in(rows, alloc))
+            self.free.get_or_init(|| Reverse::new(rows))
         };
         if let Some(hit) = free.get(opaque) {
             return Ok(Some(hit));
@@ -120,7 +119,7 @@ impl<A: Allocator + Copy> Catalog<A> {
         // Resolve the fallible source outside the cell. A refusal never
         // publishes an incomplete member table for a sibling worker.
         let members = if let Some(ix) = program.shared_crate_member_index(krate)? {
-            self.members.get_or_init(|| Reverse::members(alloc, |add| ix.each_member_fn(add)))
+            self.members.get_or_init(|| Reverse::members(|add| ix.each_member_fn(add)))
         } else {
             program.member_index(krate)?;
             let rows = program.member_rows.borrow();
@@ -128,7 +127,7 @@ impl<A: Allocator + Copy> Catalog<A> {
                 question: "member_index",
                 item: format!("crate {krate} (opaque owner of {:032x})", opaque.0).into_boxed_str(),
             })?;
-            self.members.get_or_init(|| Reverse::members(alloc, |add| {
+            self.members.get_or_init(|| Reverse::members(|add| {
                 for (&key, row) in ix.rows.iter() {
                     if row.as_ref().is_some_and(|r| r.kind == MemberKind::Fn) {
                         add(key);
@@ -140,10 +139,10 @@ impl<A: Allocator + Copy> Catalog<A> {
     }
 }
 
-pub(super) type SharedCatalog = Arc<Catalog<std::alloc::Global>>;
+pub(super) type SharedCatalog = Arc<Catalog>;
 
 enum Index {
-    Local(Catalog<std::alloc::Global>),
+    Local(Catalog),
     Shared(SharedCatalog),
 }
 
@@ -154,7 +153,7 @@ pub(super) struct Owners {
 }
 
 impl<'n> Owners {
-    pub(super) fn new_in() -> Self {
+    pub(super) fn new() -> Self {
         Self { crates: HashMap::with_hasher(foldhash::fast::FixedState::default()), seen: HashMap::with_hasher(foldhash::fast::FixedState::default()), twins: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
@@ -190,8 +189,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             item: format!("crate {krate} (opaque catalog for {:032x})", opaque.0).into_boxed_str(),
         })?;
         match catalog {
-            Index::Local(index) => index.lookup(self, krate, opaque, self.alloc),
-            Index::Shared(index) => index.lookup(self, krate, opaque, *Arc::allocator(index)),
+            Index::Local(index) => index.lookup(self, krate, opaque),
+            Index::Shared(index) => index.lookup(self, krate, opaque),
         }
     }
 }
@@ -201,8 +200,7 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
 
-    let alloc = std::alloc::Global;
-    let shared = super::SharedLazyFront::new_in();
+    let shared = super::SharedLazyFront::new();
     let krate = CrateItemKey(ContentId([0x42; 32]));
     let first = shared.opaque_catalog(krate);
     let second = shared.opaque_catalog(krate);
@@ -214,7 +212,7 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
     let mut rows = Vec::new();
     rows.push(Owner::Free(function));
     rows.push(Owner::Alias(alias));
-    let free = first.free.get_or_init(|| Reverse::new_in(rows, alloc));
+    let free = first.free.get_or_init(|| Reverse::new(rows));
     let reused = second.free.get_or_init(|| panic!("rebuilt the free item index"));
     assert!(core::ptr::eq(free, reused));
     for ordinal in 0..4 {
@@ -222,7 +220,7 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
         assert_eq!(free.get(opaque_key(checker_of(alias), ordinal)), Some(Owner::Alias(alias)));
     }
     assert!(first.members.get().is_none());
-    let build = || Reverse::members(alloc, |add| {
+    let build = || Reverse::members(|add| {
         for member in members {
             add(member);
         }

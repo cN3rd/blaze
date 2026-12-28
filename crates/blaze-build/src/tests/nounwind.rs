@@ -11,7 +11,7 @@
 //! ("Panics because we cannot unwind out of a function").
 
 use super::{
-    BodyBuf, Global, MAIN, PortableTys, Stmt, String,
+    BodyBuf, MAIN, PortableTys, Stmt, String,
     Subst, test_adts, TestWorld, UNIT, g_lit, g_world,
 };
 
@@ -42,9 +42,9 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> String {
     let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     blaze_lir::print(built.func.view())

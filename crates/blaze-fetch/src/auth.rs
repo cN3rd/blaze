@@ -22,7 +22,6 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use alloc::alloc::Global;
 use alloc::string::{String, ToString};
 use alloc::{string::String as CapString, vec::Vec as CapVec};
 use arrayvec::ArrayString;

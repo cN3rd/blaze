@@ -28,10 +28,8 @@
 //!   (`ANT` intersection guarantees down-safety).
 //! - Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, zero stored-allocator ADTs.
 
-use core::alloc::Allocator;
 
 use crate::{GuardedVec, guard_filled, scratch_vec};
-use alloc::alloc::Global;
 
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, View,
@@ -461,35 +459,33 @@ fn value_def_block(view: &View<'_>, inst_block: &[u32], opnd: u32) -> u32 {
 }
 
 /// Runs GVN-PRE / Knoop-Rüthing-Steffen Lazy Code Motion with default options (`PreOpts::default()`).
-pub fn eliminate_partial_redundancies<A: Allocator + Copy>(
+pub fn eliminate_partial_redundancies(
     view: View<'_>,
-    alloc: A,
-) -> Result<(Func<A>, PreStats), SimplifyError> {
-    eliminate_partial_redundancies_with_opts(view, PreOpts::default(), alloc)
+) -> Result<(Func, PreStats), SimplifyError> {
+    eliminate_partial_redundancies_with_opts(view, PreOpts::default())
 }
 
 /// Runs GVN-PRE / Knoop-Rüthing-Steffen Lazy Code Motion with explicit [`PreOpts`].
-pub fn eliminate_partial_redundancies_with_opts<A: Allocator + Copy>(
+pub fn eliminate_partial_redundancies_with_opts(
     view: View<'_>,
     opts: PreOpts,
-    alloc: A,
-) -> Result<(Func<A>, PreStats), SimplifyError> {
+) -> Result<(Func, PreStats), SimplifyError> {
     // An omitted edge changes the intersection over predecessors. Validate all
     // targets, lists and SSA uses before building the CFG, even on no-op paths
     // where no transformed output will be checked.
-    verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+    verify::verify_in(view).map_err(SimplifyError::Verify)?;
     if view.blocks() < 3 || (opts.max_blocks > 0 && view.blocks() > to_idx(opts.max_blocks)) {
-        return Ok((view.to_func_in(alloc), PreStats::default()));
+        return Ok((view.to_func_in(), PreStats::default()));
     }
     let max_rounds = opts.max_rounds.max(1);
     let max_exprs = to_idx(opts.max_exprs.max(1));
     let verify_output = opts.verify_output || cfg!(debug_assertions);
 
-    let mut cur = view.to_func_in(alloc);
+    let mut cur = view.to_func_in();
     let mut total = PreStats::default();
 
     for _ in 0..max_rounds {
-        let (next, round_stats, changed) = pre_round(cur.view(), max_exprs, verify_output, alloc)?;
+        let (next, round_stats, changed) = pre_round(cur.view(), max_exprs, verify_output)?;
         total.rounds_run = total.rounds_run.saturating_add(1);
         total.candidates_analyzed =
             total.candidates_analyzed.saturating_add(round_stats.candidates_analyzed);
@@ -785,26 +781,24 @@ fn collapse_phis<'a>(
 }
 
 /// Executes one round of Knoop-Rüthing-Steffen Lazy Code Motion over `view`.
-fn pre_round<A: Allocator + Copy>(
+fn pre_round(
     view: View<'_>,
     max_exprs: usize,
     verify_output: bool,
-    alloc: A,
-) -> Result<(Func<A>, PreStats, bool), SimplifyError> {
+) -> Result<(Func, PreStats, bool), SimplifyError> {
+
     let blocks = view.blocks();
     if blocks == 0 || view.len() == 0 {
-        return Ok((view.to_func_in(alloc), PreStats::default(), false));
+        return Ok((view.to_func_in(), PreStats::default(), false));
     }
 
-    let cfg = CfgAnalysis::build(&view, alloc);
+    let cfg = CfgAnalysis::build(&view);
     if !cfg.dom_settled {
         return Err(SimplifyError::Refused { inst: 0, what: "incomplete PRE dominator analysis" });
     }
 
     // 1. Map every instruction index to its defining block.
-    let scratch = alloc;
-    let grant = alloc::alloc::Global;
-    let mut inst_block = guard_filled(view.len(), NONE, grant);
+    let mut inst_block = guard_filled(view.len(), NONE);
     for b in 0..blocks {
         let range = view.block(Block(u32_of(b)));
         for inst in range {
@@ -813,17 +807,17 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 2. Collect raw terminator edges from all reachable blocks and determine `targets_only[b]`.
-    let mut raw_edges: GuardedVec<RawEdge> = scratch_vec(0, grant);
-    let mut targets_only = guard_filled(blocks, true, grant);
+    let mut raw_edges: GuardedVec<RawEdge> = scratch_vec(0);
+    let mut targets_only = guard_filled(blocks, true);
     set_at(&mut targets_only, 0, false);
-    let mut out_edge_count = guard_filled(blocks, 0u32, grant);
-    let mut in_edge_count = guard_filled(blocks, 0u32, grant);
+    let mut out_edge_count = guard_filled(blocks, 0u32);
+    let mut in_edge_count = guard_filled(blocks, 0u32);
 
     for b in 0..blocks {
         let b_u32 = u32_of(b);
         if !cfg.is_reachable(b_u32) {
             set_at(&mut targets_only, b, false);
-            let mut unreach_edges: GuardedVec<RawEdge> = scratch_vec(0, grant);
+            let mut unreach_edges: GuardedVec<RawEdge> = scratch_vec(0);
             collect_block_edges(&view, b_u32, &mut unreach_edges);
             for edge in unreach_edges.iter() {
                 set_at(&mut targets_only, to_idx(edge.dst), false);
@@ -854,8 +848,8 @@ fn pre_round<A: Allocator + Copy>(
     // 3. Build virtual CFG `G'` by inserting a virtual edge block for every splittable critical
     //    edge `(src, ord) -> dst` where `src` has >= 2 outgoing edges, `dst` has >= 2 incoming
     //    edges, `targets_only[dst]`, and `src`'s terminator is `Br` or `Switch`.
-    let mut virt_edges: GuardedVec<RawEdge> = scratch_vec(0, grant);
-    let mut raw_edge_virt = guard_filled(raw_edges.len(), NONE, grant);
+    let mut virt_edges: GuardedVec<RawEdge> = scratch_vec(0);
+    let mut raw_edge_virt = guard_filled(raw_edges.len(), NONE);
 
     for (ei, edge) in raw_edges.iter().enumerate() {
         let src_i = to_idx(edge.src);
@@ -882,8 +876,8 @@ fn pre_round<A: Allocator + Copy>(
     let Ok(_) = core::alloc::Layout::array::<usize>(offsets) else { return Err(too_large()) };
 
     // Build flat CSR adjacency (`g_succ`, `g_pred`) of `G'` (deduplicated per pair).
-    let mut g_succ_deg = guard_filled(num_nodes, 0u32, grant);
-    let mut g_pred_deg = guard_filled(num_nodes, 0u32, grant);
+    let mut g_succ_deg = guard_filled(num_nodes, 0u32);
+    let mut g_pred_deg = guard_filled(num_nodes, 0u32);
     for (ei, edge) in raw_edges.iter().enumerate() {
         let v = at(&raw_edge_virt, ei, NONE);
         if v != NONE {
@@ -914,8 +908,8 @@ fn pre_round<A: Allocator + Copy>(
         }
     }
 
-    let mut g_succ_off = scratch_vec(offsets, grant);
-    let mut g_pred_off = scratch_vec(offsets, grant);
+    let mut g_succ_off = scratch_vec(offsets);
+    let mut g_pred_off = scratch_vec(offsets);
     let mut s_acc = 0u32;
     let mut p_acc = 0u32;
     g_succ_off.push(0);
@@ -927,10 +921,10 @@ fn pre_round<A: Allocator + Copy>(
         g_pred_off.push(p_acc);
     }
 
-    let mut g_succ_data = guard_filled(to_idx(s_acc), NONE, grant);
-    let mut g_pred_data = guard_filled(to_idx(p_acc), NONE, grant);
-    let mut g_succ_cur = guard_filled(num_nodes, 0u32, grant);
-    let mut g_pred_cur = guard_filled(num_nodes, 0u32, grant);
+    let mut g_succ_data = guard_filled(to_idx(s_acc), NONE);
+    let mut g_pred_data = guard_filled(to_idx(p_acc), NONE);
+    let mut g_succ_cur = guard_filled(num_nodes, 0u32);
+    let mut g_pred_cur = guard_filled(num_nodes, 0u32);
     for n in 0..num_nodes {
         set_at(&mut g_succ_cur, n, at(&g_succ_off, n, 0));
         set_at(&mut g_pred_cur, n, at(&g_pred_off, n, 0));
@@ -997,8 +991,8 @@ fn pre_round<A: Allocator + Copy>(
     // 4. Discover candidate pure expressions in reachable blocks.
     //    Only track expressions that appear >= 2 times OR appear inside a loop (depth > 0),
     //    since a single non-loop occurrence can never be redundant!
-    let loops = cfg.loops(alloc);
-    let mut all_keys: GuardedVec<(ExprKey, u32)> = scratch_vec(0, grant);
+    let loops = cfg.loops();
+    let mut all_keys: GuardedVec<(ExprKey, u32)> = scratch_vec(0);
     for &b_u32 in &cfg.rpo {
         let range = view.block(Block(b_u32));
         for inst in range {
@@ -1008,14 +1002,14 @@ fn pre_round<A: Allocator + Copy>(
         }
     }
     if all_keys.is_empty() {
-        return Ok((view.to_func_in(alloc), PreStats::default(), false));
+        return Ok((view.to_func_in(), PreStats::default(), false));
     }
 
     // Group occurrences deterministically by `ExprKey` (sorted).
     all_keys.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
-    let mut expr_keys: GuardedVec<ExprKey> = scratch_vec(0, grant);
-    let mut expr_dom_root: GuardedVec<u32> = scratch_vec(0, grant);
+    let mut expr_keys: GuardedVec<ExprKey> = scratch_vec(0);
+    let mut expr_dom_root: GuardedVec<u32> = scratch_vec(0);
 
     let mut cursor = 0usize;
     // Each poll supplies fresh entry arguments. An expression reading one
@@ -1075,17 +1069,17 @@ fn pre_round<A: Allocator + Copy>(
 
     let num_exprs = expr_keys.len();
     if num_exprs == 0 {
-        return Ok((view.to_func_in(alloc), PreStats::default(), false));
+        return Ok((view.to_func_in(), PreStats::default(), false));
     }
 
     // Map each instruction index to its candidate `expr_id` (or `NONE`), and record the first
     // occurrence of each `(block, expr_id)` for local CSE and definition lookup.
-    let mut inst_expr = guard_filled(view.len(), NONE, grant);
+    let mut inst_expr = guard_filled(view.len(), NONE);
     // The largest dense table stores one ExprVal per active expression and node.
     let cells = num_nodes.checked_mul(num_exprs).ok_or_else(too_large)?;
     let Ok(_) = core::alloc::Layout::array::<ExprVal>(cells) else { return Err(too_large()) };
     let mut first_in_block =
-        guard_filled(blocks.checked_mul(num_exprs).ok_or_else(too_large)?, NONE, grant);
+        guard_filled(blocks.checked_mul(num_exprs).ok_or_else(too_large)?, NONE);
     for &b_u32 in &cfg.rpo {
         let b_i = to_idx(b_u32);
         let range = view.block(Block(b_u32));
@@ -1111,13 +1105,13 @@ fn pre_round<A: Allocator + Copy>(
     let last_word_mask: u64 =
         if (num_exprs & 63) == 0 { u64::MAX } else { (1u64 << (num_exprs & 63)).saturating_sub(1) };
 
-    let mut in_ok = guard_filled(total_words, 0u64, grant);
-    let mut out_ok = guard_filled(total_words, 0u64, grant);
-    let mut comp = guard_filled(total_words, 0u64, grant);
-    let mut antloc = guard_filled(total_words, 0u64, grant);
-    let mut transp = guard_filled(total_words, 0u64, grant);
-    let mut through_body = guard_filled(num_nodes, true, grant);
-    let mut through_term = guard_filled(num_nodes, true, grant);
+    let mut in_ok = guard_filled(total_words, 0u64);
+    let mut out_ok = guard_filled(total_words, 0u64);
+    let mut comp = guard_filled(total_words, 0u64);
+    let mut antloc = guard_filled(total_words, 0u64);
+    let mut transp = guard_filled(total_words, 0u64);
+    let mut through_body = guard_filled(num_nodes, true);
+    let mut through_term = guard_filled(num_nodes, true);
 
     // Real blocks `0..blocks`.
     for b in 0..blocks {
@@ -1170,8 +1164,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // Build deterministic traversal order of reachable nodes in `G'` (RPO + virtual edges after src).
-    let mut node_reachable = guard_filled(num_nodes, false, grant);
-    let mut fwd_order: GuardedVec<usize> = scratch_vec(num_nodes, grant);
+    let mut node_reachable = guard_filled(num_nodes, false);
+    let mut fwd_order: GuardedVec<usize> = scratch_vec(num_nodes);
     for &b_u32 in &cfg.rpo {
         let bi = to_idx(b_u32);
         set_at(&mut node_reachable, bi, true);
@@ -1189,8 +1183,8 @@ fn pre_round<A: Allocator + Copy>(
     let max_fixpoint_iters = num_nodes.saturating_mul(4).max(32);
 
     // 6a. ANTICIPATED (`ant_in`, `ant_out`) — backward intersection.
-    let mut ant_in = guard_filled(total_words, 0u64, grant);
-    let mut ant_out = guard_filled(total_words, 0u64, grant);
+    let mut ant_in = guard_filled(total_words, 0u64);
+    let mut ant_out = guard_filled(total_words, 0u64);
     // Least fixed point: a cycle that can run forever without computing
     // the expression is not proof that executing it on entry is safe.
 
@@ -1226,8 +1220,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 6b. WILL-BE-AVAILABLE (`avail_in`, `avail_out`) — forward intersection.
-    let mut avail_in = guard_filled(total_words, 0u64, grant);
-    let mut avail_out = guard_filled(total_words, 0u64, grant);
+    let mut avail_in = guard_filled(total_words, 0u64);
+    let mut avail_out = guard_filled(total_words, 0u64);
     for &n in fwd_order.iter() {
         let base = n.saturating_mul(wpn);
         for w in 0..wpn {
@@ -1273,8 +1267,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 6c. EARLIEST (`earliest_in`, `earliest_out`) — pointwise.
-    let mut earliest_in = guard_filled(total_words, 0u64, grant);
-    let mut earliest_out = guard_filled(total_words, 0u64, grant);
+    let mut earliest_in = guard_filled(total_words, 0u64);
+    let mut earliest_out = guard_filled(total_words, 0u64);
     for &n in fwd_order.iter() {
         let base = n.saturating_mul(wpn);
         for w in 0..wpn {
@@ -1289,8 +1283,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 6d. POSTPONABLE (`post_in`, `post_out`) — forward intersection.
-    let mut post_in = guard_filled(total_words, 0u64, grant);
-    let mut post_out = guard_filled(total_words, 0u64, grant);
+    let mut post_in = guard_filled(total_words, 0u64);
+    let mut post_out = guard_filled(total_words, 0u64);
     for &n in fwd_order.iter() {
         let base = n.saturating_mul(wpn);
         for w in 0..wpn {
@@ -1336,8 +1330,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 6e. LATEST (`latest_in`, `latest_out`) — pointwise.
-    let mut latest_in = guard_filled(total_words, 0u64, grant);
-    let mut latest_out = guard_filled(total_words, 0u64, grant);
+    let mut latest_in = guard_filled(total_words, 0u64);
+    let mut latest_out = guard_filled(total_words, 0u64);
     for &n in fwd_order.iter() {
         let succs = node_succs(n);
         let base = n.saturating_mul(wpn);
@@ -1364,8 +1358,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 6f. USED (`used_in`, `used_out`) — backward union (starts at 0; kills loop phantoms).
-    let mut used_in = guard_filled(total_words, 0u64, grant);
-    let mut used_out = guard_filled(total_words, 0u64, grant);
+    let mut used_in = guard_filled(total_words, 0u64);
+    let mut used_out = guard_filled(total_words, 0u64);
     for _ in 0..max_fixpoint_iters {
         let mut changed = false;
         for &n in fwd_order.iter().rev() {
@@ -1393,8 +1387,8 @@ fn pre_round<A: Allocator + Copy>(
     }
 
     // 6g. INSERT_OUT and REPLACE sets!
-    let mut insert_out = guard_filled(total_words, 0u64, grant);
-    let mut replace_blk = guard_filled(total_words, 0u64, grant);
+    let mut insert_out = guard_filled(total_words, 0u64);
+    let mut replace_blk = guard_filled(total_words, 0u64);
     for &n in fwd_order.iter() {
         let base = n.saturating_mul(wpn);
         for w in 0..wpn {
@@ -1410,25 +1404,25 @@ fn pre_round<A: Allocator + Copy>(
     //    in this round, and compute minimal SSA phis (`Op::Param`) for each!
     //    To keep operands valid in one round, we only activate expressions whose operands are NOT
     //    themselves replaced in this round (nested chains collapse in the next round!).
-    let mut active_exprs: GuardedVec<usize> = scratch_vec(0, grant);
-    let mut replaced_inst_flag = guard_filled(view.len(), false, grant);
+    let mut active_exprs: GuardedVec<usize> = scratch_vec(0);
+    let mut replaced_inst_flag = guard_filled(view.len(), false);
 
     // Per active expression (parallel flat tables indexed by `active_idx * num_nodes + node`):
-    let mut act_val_in: GuardedVec<ExprVal> = scratch_vec(0, grant);
-    let mut act_val_out: GuardedVec<ExprVal> = scratch_vec(0, grant);
-    let mut act_phi_live: GuardedVec<bool> = scratch_vec(0, grant);
-    let mut act_insert_out: GuardedVec<bool> = scratch_vec(0, grant);
-    let mut act_replace: GuardedVec<bool> = scratch_vec(0, grant);
+    let mut act_val_in: GuardedVec<ExprVal> = scratch_vec(0);
+    let mut act_val_out: GuardedVec<ExprVal> = scratch_vec(0);
+    let mut act_phi_live: GuardedVec<bool> = scratch_vec(0);
+    let mut act_insert_out: GuardedVec<bool> = scratch_vec(0);
+    let mut act_replace: GuardedVec<bool> = scratch_vec(0);
 
     // Reusable per-expression scratch buffers.
-    let mut need_in = guard_filled(num_nodes, false, grant);
-    let mut defines_e = guard_filled(num_nodes, false, grant);
-    let mut work: GuardedVec<usize> = scratch_vec(num_nodes, grant);
-    let mut val_in = guard_filled(num_nodes, ExprVal::Unresolved, grant);
-    let mut val_out = guard_filled(num_nodes, ExprVal::Unresolved, grant);
-    let mut phi_live = guard_filled(num_nodes, false, grant);
+    let mut need_in = guard_filled(num_nodes, false);
+    let mut defines_e = guard_filled(num_nodes, false);
+    let mut work: GuardedVec<usize> = scratch_vec(num_nodes);
+    let mut val_in = guard_filled(num_nodes, ExprVal::Unresolved);
+    let mut val_out = guard_filled(num_nodes, ExprVal::Unresolved);
+    let mut phi_live = guard_filled(num_nodes, false);
     // A virtual edge has exactly one predecessor and can never own a phi.
-    let mut phi_alias: GuardedVec<PhiAlias> = guard_filled(blocks, PhiAlias::EMPTY, grant);
+    let mut phi_alias: GuardedVec<PhiAlias> = guard_filled(blocks, PhiAlias::EMPTY);
 
     for (e, &key) in expr_keys.iter().enumerate() {
         // Skip if any operand of `key` is already scheduled for replacement in this round.
@@ -1693,11 +1687,11 @@ fn pre_round<A: Allocator + Copy>(
     let num_active = active_exprs.len();
     if num_active == 0 {
         let stats = PreStats { candidates_analyzed: u32_of(num_exprs), ..PreStats::default() };
-        return Ok((view.to_func_in(alloc), stats, false));
+        return Ok((view.to_func_in(), stats, false));
     }
 
     // 8. Identify which virtual edge blocks actually need materialization!
-    let mut mat_virt_list = scratch_vec(0, grant);
+    let mut mat_virt_list = scratch_vec(0);
     for (vi, edge) in virt_edges.iter().enumerate() {
         let node = blocks.saturating_add(vi);
         let mut needed = false;
@@ -1725,8 +1719,8 @@ fn pre_round<A: Allocator + Copy>(
     };
 
     // Map each instruction `inst` to its replacement `(active_idx, ExprVal)` if eliminated!
-    let mut inst_replacement_ai = guard_filled(view.len(), NONE, grant);
-    let mut inst_replacement_src = guard_filled(view.len(), ExprVal::Unresolved, grant);
+    let mut inst_replacement_ai = guard_filled(view.len(), NONE);
+    let mut inst_replacement_src = guard_filled(view.len(), ExprVal::Unresolved);
     let mut redundancies_eliminated = 0u32;
 
     for (ai, &e) in active_exprs.iter().enumerate() {
@@ -1759,7 +1753,7 @@ fn pre_round<A: Allocator + Copy>(
     //    - Eliminated redundant instructions dropped and remapped via `PreFixup`,
     //    - Terminator target argument lists extended for every target block with new phis,
     //      and split critical edges retargeted to their materialized trampoline blocks!
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -1770,18 +1764,18 @@ fn pre_round<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = guard_filled(view.len(), NONE, grant);
-    let mut val_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, grant);
-    let mut pre_fixups: GuardedVec<PreFixup> = scratch_vec(0, grant);
+    let mut val_map = guard_filled(view.len(), NONE);
+    let mut val_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut pre_fixups: GuardedVec<PreFixup> = scratch_vec(0);
 
     // Concrete new SSA value IDs for each `(active_idx, node)`'s `Def` and `Phi`.
-    let mut concrete_def = guard_filled(num_active.saturating_mul(num_nodes), NONE, grant);
-    let mut concrete_phi = guard_filled(num_active.saturating_mul(num_nodes), NONE, grant);
+    let mut concrete_def = guard_filled(num_active.saturating_mul(num_nodes), NONE);
+    let mut concrete_phi = guard_filled(num_active.saturating_mul(num_nodes), NONE);
 
     let mut expressions_inserted = 0u32;
     let mut phis_inserted = 0u32;
 
-    let emit_expr = |f: &mut Func<A>,
+    let emit_expr = |f: &mut Func,
                      key: ExprKey,
                      loc: u32,
                      vmap: &[u32],
@@ -2056,7 +2050,7 @@ fn pre_round<A: Allocator + Copy>(
     // 11. Verify the transformed LIR function before returning (always in debug; opt-out in
     //     release when caller defers verification to `Staged::finalize`).
     if verify_output {
-        verify::verify_in(func.view(), alloc).map_err(SimplifyError::Verify)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     }
 
     let stats = PreStats {
@@ -2078,7 +2072,7 @@ fn pre_round<A: Allocator + Copy>(
     clippy::too_many_arguments,
     reason = "terminator emission threads PRE tables, remapping state, and fixup buffers"
 )]
-fn emit_terminator_with_pre<A: Allocator>(
+fn emit_terminator_with_pre(
     view: &View<'_>,
     src_blk: u32,
     term: usize,
@@ -2088,7 +2082,7 @@ fn emit_terminator_with_pre<A: Allocator>(
     act_val_out: &[ExprVal],
     find_mat_virt: &impl Fn(u32, u32) -> Option<(usize, u32)>,
     val_map: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     val_fixups: &mut crate::GuardedVec<ValFixup>,
     pre_fixups: &mut GuardedVec<PreFixup>,
 ) -> u32 {
@@ -2112,7 +2106,7 @@ fn emit_terminator_with_pre<A: Allocator>(
 
     let emit_target = |cursor: &mut usize,
                        ordinal: &mut u32,
-                       func: &mut Func<A>,
+                       func: &mut Func,
                        val_fixups: &mut crate::GuardedVec<ValFixup>,
                        pre_fixups: &mut GuardedVec<PreFixup>| {
         let dst = at(words, *cursor, 0);
@@ -2231,7 +2225,7 @@ mod tests {
 
     #[test]
     fn pre_rejects_invalid_edges_and_uses_before_no_op_returns() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2257,7 +2251,7 @@ mod tests {
             for max_blocks in [2, 3] {
                 let opts = PreOpts { max_blocks, verify_output: false, ..PreOpts::default() };
                 assert!(matches!(
-                    eliminate_partial_redundancies_with_opts(bad, opts, alloc::alloc::Global),
+                    eliminate_partial_redundancies_with_opts(bad, opts),
                     Err(SimplifyError::Verify(_))
                 ));
             }
@@ -2270,11 +2264,10 @@ mod tests {
         // its predecessor, turning that predecessor's other input into self.
         const LAST: usize = 2048;
         const PASS: usize = LAST + 1;
-        let grant = alloc::alloc::Global;
-        let mut order: GuardedVec<usize> = scratch_vec(0, grant);
-        let mut edges: GuardedVec<[u32; 2]> = guard_filled(PASS + 1, [0, 0], grant);
-        let mut live: GuardedVec<bool> = guard_filled(PASS + 1, false, grant);
-        let mut input: GuardedVec<ExprVal> = guard_filled(PASS + 1, ExprVal::Unresolved, grant);
+        let mut order: GuardedVec<usize> = scratch_vec(0);
+        let mut edges: GuardedVec<[u32; 2]> = guard_filled(PASS + 1, [0, 0]);
+        let mut live: GuardedVec<bool> = guard_filled(PASS + 1, false);
+        let mut input: GuardedVec<ExprVal> = guard_filled(PASS + 1, ExprVal::Unresolved);
         order.push(0);
         for i in 1..=LAST {
             order.push(i);
@@ -2286,11 +2279,11 @@ mod tests {
         edges[1] = [0, u32_of(PASS)];
         edges[LAST] = [u32_of(LAST - 1); 2];
         input[PASS] = ExprVal::Phi(2);
-        let mut output: GuardedVec<ExprVal> = guard_filled(input.len(), ExprVal::Unresolved, grant);
+        let mut output: GuardedVec<ExprVal> = guard_filled(input.len(), ExprVal::Unresolved);
         output.copy_from_slice(&input);
         output[0] = ExprVal::Def(0);
-        let mut aliases: GuardedVec<PhiAlias> = guard_filled(PASS + 1, PhiAlias::EMPTY, grant);
-        let mut work: GuardedVec<usize> = scratch_vec(0, grant);
+        let mut aliases: GuardedVec<PhiAlias> = guard_filled(PASS + 1, PhiAlias::EMPTY);
+        let mut work: GuardedVec<usize> = scratch_vec(0);
         assert!(collapse_phis(
             &order,
             &|n: usize| &edges[n][..],
@@ -2312,8 +2305,7 @@ mod tests {
         let mut output: [ExprVal; 4] = [Def(0), Def(1), Phi(2), Phi(3)];
         let mut live: [bool; 4] = [false, false, true, true];
         let mut aliases: [PhiAlias; 4] = [PhiAlias::EMPTY; 4];
-        let grant = alloc::alloc::Global;
-        let mut work: GuardedVec<usize> = scratch_vec(0, grant);
+        let mut work: GuardedVec<usize> = scratch_vec(0);
         let edges: [[u32; 2]; 4] = [[0, 0], [0, 0], [0, 3], [1, 2]];
         for resolved in [true, false] {
             if !resolved {
@@ -2335,7 +2327,7 @@ mod tests {
 
     #[test]
     fn switch_materializes_each_critical_edge_with_its_own_arguments() {
-        let mut b: Builder<alloc::alloc::Global, Full> = Builder::new_in(64, alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig: crate::func::SigId = b.sig(
             Conv::C,
             Variadic::No,
@@ -2357,12 +2349,11 @@ mod tests {
         let first: crate::Value = b.binary(Op::Mul, Flags::NONE, x, y);
         b.jump((merge, &[first]));
         b.begin(dispatch);
-        let grant = alloc::alloc::Global;
-        let mut args: GuardedVec<[crate::Value; 1]> = scratch_vec(0, grant);
+        let mut args: GuardedVec<[crate::Value; 1]> = scratch_vec(0);
         for i in 0u128..256 {
             args.push([b.iconst(Ty::I64, i)]);
         }
-        let mut cases: GuardedVec<(u128, (Block, &[crate::Value]))> = scratch_vec(0, grant);
+        let mut cases: GuardedVec<(u128, (Block, &[crate::Value]))> = scratch_vec(0);
         for i in 0u32..256 {
             cases.push((u128::from(i), (merge, &args[to_idx(i)])));
         }
@@ -2375,19 +2366,18 @@ mod tests {
         let result: crate::Value = b.binary(Op::Add, Flags::NONE, acc, second);
         b.ret(&[result]);
 
-        let orig: Func<alloc::alloc::Global> = must_ok(b.finish_checked());
-        let (opt, stats): (Func<alloc::alloc::Global>, PreStats) =
+        let orig: Func = must_ok(b.finish_checked());
+        let (opt, stats): (Func, PreStats) =
             must_ok(eliminate_partial_redundancies_with_opts(
                 orig.view(),
                 PreOpts { max_rounds: 1, ..PreOpts::default() },
-                alloc::alloc::Global,
             ));
         assert_eq!(stats.critical_edges_split, 256);
         for i in 0u128..=256 {
             let values: [Val; 3] = [Val::Int(0), Val::Int(i), Val::Int(17)];
             assert_eq!(
-                must_ok(eval::run_in(orig.view(), &values, FUEL, alloc::alloc::Global)),
-                must_ok(eval::run_in(opt.view(), &values, FUEL, alloc::alloc::Global)),
+                must_ok(eval::run_in(orig.view(), &values, FUEL)),
+                must_ok(eval::run_in(opt.view(), &values, FUEL)),
             );
         }
     }
@@ -2416,8 +2406,7 @@ mod tests {
     /// - Match `blaze_lir::eval` identically on 100% of inputs!
     #[test]
     fn pre_eliminates_partial_redundancy_on_critical_edge_without_speculation() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2457,7 +2446,7 @@ mod tests {
         b.ret(&[res]);
 
         let orig = must_ok(b.finish_checked());
-        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view(), alloc));
+        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view()));
 
         assert!(stats.redundancies_eliminated >= 1);
         assert!(stats.expressions_inserted >= 1);
@@ -2481,8 +2470,8 @@ mod tests {
                 for xv in [0u128, 7, 42, u128::from(u64::MAX)] {
                     for yv in [0u128, 3, 19, 1_000_003] {
                         let args = [Val::Int(c1), Val::Int(c2), Val::Int(xv), Val::Int(yv)];
-                        let before = must_ok(eval::run_in(orig.view(), &args, FUEL, alloc));
-                        let after = must_ok(eval::run_in(opt_v, &args, FUEL, alloc));
+                        let before = must_ok(eval::run_in(orig.view(), &args, FUEL));
+                        let after = must_ok(eval::run_in(opt_v, &args, FUEL));
                         assert_eq!(before, after);
                     }
                 }
@@ -2495,8 +2484,7 @@ mod tests {
     /// `entry` before the loop, with zero phis needed and exact `eval` equivalence!
     #[test]
     fn pre_hoists_loop_invariant_expression_from_rotated_loop() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2530,7 +2518,7 @@ mod tests {
         b.ret(&[ans]);
 
         let orig = must_ok(b.finish_checked());
-        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view(), alloc));
+        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view()));
 
         assert!(stats.expressions_inserted >= 1);
         assert!(stats.redundancies_eliminated >= 1);
@@ -2545,8 +2533,8 @@ mod tests {
             for xv in [0u128, 13, 99] {
                 for yv in [1u128, 7, 1001] {
                     let args = [Val::Int(nv), Val::Int(xv), Val::Int(yv)];
-                    let before = must_ok(eval::run_in(orig.view(), &args, FUEL, alloc));
-                    let after = must_ok(eval::run_in(opt_v, &args, FUEL, alloc));
+                    let before = must_ok(eval::run_in(orig.view(), &args, FUEL));
+                    let after = must_ok(eval::run_in(opt_v, &args, FUEL));
                     assert_eq!(before, after);
                 }
             }
@@ -2558,8 +2546,7 @@ mod tests {
     /// Round 1 eliminates `y + x`, Round 2 eliminates `z ^ (x + y)`!
     #[test]
     fn pre_eliminates_commutative_and_nested_redundancies() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2591,7 +2578,7 @@ mod tests {
         b.ret(&[ret_val]);
 
         let orig = must_ok(b.finish_checked());
-        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view(), alloc));
+        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view()));
 
         assert!(stats.redundancies_eliminated >= 2);
         assert_eq!(count_op(opt.view(), Op::Xor), 1);
@@ -2600,8 +2587,8 @@ mod tests {
             for yv in [0u128, 29, 98765] {
                 for zv in [0u128, 7, 0xdead_beef] {
                     let args = [Val::Int(xv), Val::Int(yv), Val::Int(zv)];
-                    let before = must_ok(eval::run_in(orig.view(), &args, FUEL, alloc));
-                    let after = must_ok(eval::run_in(opt.view(), &args, FUEL, alloc));
+                    let before = must_ok(eval::run_in(orig.view(), &args, FUEL));
+                    let after = must_ok(eval::run_in(opt.view(), &args, FUEL));
                     assert_eq!(before, after);
                 }
             }
@@ -2610,7 +2597,7 @@ mod tests {
 
     #[test]
     fn pre_does_not_observe_uninit_before_a_trap() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2633,16 +2620,16 @@ mod tests {
         let sum = b.binary(Op::Add, Flags::NONE, q, second);
         b.ret(&[sum]);
         let orig = must_ok(b.finish_checked());
-        let (opt, _) = must_ok(eliminate_partial_redundancies(orig.view(), alloc::alloc::Global));
+        let (opt, _) = must_ok(eliminate_partial_redundancies(orig.view()));
         for view in [orig.view(), opt.view()] {
             assert_eq!(
-                must_ok(eval::run_in(view, &[Val::Int(0)], FUEL, alloc::alloc::Global)),
-                Outcome::<alloc::alloc::Global>::Trapped(Trap::DivByZero)
+                must_ok(eval::run_in(view, &[Val::Int(0)], FUEL)),
+                Outcome::Trapped(Trap::DivByZero)
             );
             assert_eq!(
-                must_ok(eval::run_in(view, &[Val::Int(1)], FUEL, alloc::alloc::Global)),
-                Outcome::<alloc::alloc::Global>::Returned(
-                    [Val::Int(2)].to_vec_in(alloc::alloc::Global)
+                must_ok(eval::run_in(view, &[Val::Int(1)], FUEL)),
+                Outcome::Returned(
+                    [Val::Int(2)].to_vec()
                 )
             );
         }
@@ -2650,7 +2637,7 @@ mod tests {
 
     #[test]
     fn pre_does_not_observe_uninit_before_a_nonterminating_loop() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2674,16 +2661,16 @@ mod tests {
         let sum = b.binary(Op::Add, Flags::NONE, carried, second);
         b.ret(&[sum]);
         let orig = must_ok(b.finish_checked());
-        let (opt, _) = must_ok(eliminate_partial_redundancies(orig.view(), alloc::alloc::Global));
+        let (opt, _) = must_ok(eliminate_partial_redundancies(orig.view()));
         for view in [orig.view(), opt.view()] {
             assert_eq!(
-                must_ok(eval::run_in(view, &[Val::Int(0)], 64, alloc::alloc::Global)),
-                Outcome::<alloc::alloc::Global>::OutOfFuel
+                must_ok(eval::run_in(view, &[Val::Int(0)], 64)),
+                Outcome::OutOfFuel
             );
             assert_eq!(
-                must_ok(eval::run_in(view, &[Val::Int(1)], 64, alloc::alloc::Global)),
-                Outcome::<alloc::alloc::Global>::Returned(
-                    [Val::Int(2)].to_vec_in(alloc::alloc::Global)
+                must_ok(eval::run_in(view, &[Val::Int(1)], 64)),
+                Outcome::Returned(
+                    [Val::Int(2)].to_vec()
                 )
             );
         }
@@ -2692,8 +2679,7 @@ mod tests {
     /// Soundness guard: trapping `Udiv`/`Sdiv` MUST NEVER be hoisted or speculatively inserted!
     #[test]
     fn pre_never_hoists_trapping_div_or_rem() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2727,7 +2713,7 @@ mod tests {
         b.ret(&[res]);
 
         let orig = must_ok(b.finish_checked());
-        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view(), alloc));
+        let (opt, stats) = must_ok(eliminate_partial_redundancies(orig.view()));
 
         assert_eq!(stats.expressions_inserted, 0);
         assert_eq!(stats.redundancies_eliminated, 0);
@@ -2736,16 +2722,16 @@ mod tests {
         // `cond = 0, y = 0` MUST return 0 (never trap on div-by-zero!).
         let safe_args = [Val::Int(0), Val::Int(10), Val::Int(0)];
         assert_eq!(
-            must_ok(eval::run_in(opt.view(), &safe_args, FUEL, alloc)),
-            Outcome::<alloc::alloc::Global>::Returned(
-                [Val::Int(0)].to_vec_in(alloc::alloc::Global)
+            must_ok(eval::run_in(opt.view(), &safe_args, FUEL)),
+            Outcome::Returned(
+                [Val::Int(0)].to_vec()
             )
         );
         // `cond = 1, y = 0` MUST still trap with `DivByZero`.
         let trap_args = [Val::Int(1), Val::Int(10), Val::Int(0)];
         assert_eq!(
-            must_ok(eval::run_in(opt.view(), &trap_args, FUEL, alloc)),
-            Outcome::<alloc::alloc::Global>::Trapped(Trap::DivByZero)
+            must_ok(eval::run_in(opt.view(), &trap_args, FUEL)),
+            Outcome::Trapped(Trap::DivByZero)
         );
     }
 
@@ -2759,7 +2745,6 @@ mod tests {
         let pure_ops = [Op::Add, Op::Sub, Op::Mul, Op::And, Op::Or, Op::Xor, Op::Umin, Op::Umax];
 
         blaze_sim::check(Config::cases(128), |tape| -> Result<(), Broke> {
-            let alloc = alloc::alloc::Global;
             let op_idx =
                 usize::try_from(tape.below(u64::try_from(pure_ops.len()).unwrap_or(1), "op"))
                     .unwrap_or(0);
@@ -2770,7 +2755,7 @@ mod tests {
             let b_has_early_exit = tape.coin("b_early_exit");
             let include_udiv_in_a = tape.coin("udiv_in_a");
 
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2829,7 +2814,7 @@ mod tests {
             let Ok(orig) = b.finish_checked() else {
                 return Err(broke!(oracle: "builder failed"));
             };
-            let Ok((opt, _stats)) = eliminate_partial_redundancies(orig.view(), alloc) else {
+            let Ok((opt, _stats)) = eliminate_partial_redundancies(orig.view()) else {
                 return Err(broke!(oracle: "PRE pass returned error"));
             };
 
@@ -2839,10 +2824,10 @@ mod tests {
             for b1 in [0u128, 1] {
                 for b2 in [0u128, 1] {
                     let args = [Val::Int(b1), Val::Int(b2), Val::Int(xv), Val::Int(yv)];
-                    let Ok(before) = eval::run_in(orig.view(), &args, FUEL, alloc) else {
+                    let Ok(before) = eval::run_in(orig.view(), &args, FUEL) else {
                         return Err(broke!(oracle: "eval orig failed"));
                     };
-                    let Ok(after) = eval::run_in(opt.view(), &args, FUEL, alloc) else {
+                    let Ok(after) = eval::run_in(opt.view(), &args, FUEL) else {
                         return Err(broke!(oracle: "eval opt failed"));
                     };
                     if before != after {
@@ -2860,8 +2845,7 @@ mod tests {
     /// and fails with `"an unresolved PRE value fixup"`.
     #[test]
     fn pre_preserves_invoke_and_invoke_indirect_result_mappings() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2916,7 +2900,7 @@ mod tests {
 
         let orig = must_ok(b.finish_checked());
         let (opt, stats) = must_ok_msg(
-            eliminate_partial_redundancies(orig.view(), alloc),
+            eliminate_partial_redundancies(orig.view()),
             "PRE must resolve Invoke and InvokeIndirect result mappings",
         );
         assert!(stats.redundancies_eliminated >= 1);
@@ -2930,8 +2914,7 @@ mod tests {
     /// the invoke!).
     #[test]
     fn pre_never_hoists_expr_using_invoke_result_before_invoke() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2978,7 +2961,7 @@ mod tests {
 
         let orig = must_ok(b.finish_checked());
         let (opt, stats) = must_ok_msg(
-            eliminate_partial_redundancies(orig.view(), alloc),
+            eliminate_partial_redundancies(orig.view()),
             "PRE must respect Invoke normal-target dominance and verify cleanly",
         );
         assert!(stats.redundancies_eliminated >= 1);

@@ -1544,7 +1544,7 @@ mod tests {
 
     #[test]
     fn local_list_survives_mono_key_remapping() -> Result<(), PoolSnapshotError> {
-        let mut tys = Tys::new_in();
+        let mut tys = Tys::new();
         let list = tys.intern_ty_slice(&[Ty::BOOL]);
         let mut pool = InternPool::new();
         let local = pool.intern_ty_list_id(list);
@@ -1581,7 +1581,7 @@ mod tests {
 
     #[test]
     fn local_handles_and_portable_nodes_have_distinct_identities() {
-        let mut tys = Tys::new_in();
+        let mut tys = Tys::new();
         let mut pool = InternPool::new();
         let pair = tys.tuple_of(&[Ty::BOOL, Ty::CHAR]);
         let list = tys.intern_ty_slice(&[pair, Ty::BOOL]);

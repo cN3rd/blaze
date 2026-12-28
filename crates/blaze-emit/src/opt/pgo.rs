@@ -246,7 +246,7 @@ mod tests {
     }
 
     fn check_cfg<const N: usize>(ends: [End; N], cyclic: bool) {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let blocks = [(); N].map(|_| b.create_block(BlockKind::Normal));

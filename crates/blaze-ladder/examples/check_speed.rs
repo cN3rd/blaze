@@ -95,7 +95,7 @@ struct St<'n> {
 }
 
 impl<'n> St<'n> {
-    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources) -> St<'n> { St { store: Store::new(sized, frame), buckets: None, consts: Consts::new_in(), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
+    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources) -> St<'n> { St { store: Store::new(sized, frame), buckets: None, consts: Consts::new(), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -437,7 +437,6 @@ fn main() -> Result<(), String> {
     // The store's and the key map's tables are `'static` (front2 heads.rs `Store::new`, mod.rs
     // `Front2::new`), which a frame made here is not: until a tool's main is handed its heap,
     // the global allocator is the one it can name.
-    let tables = std::alloc::Global;
     let start = Instant::now();
     let mut args = std::env::args().skip(1);
     let cname = args.next().unwrap_or_else(|| "bstd".to_string());

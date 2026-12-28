@@ -18,7 +18,6 @@
 //! the copy and no use waits on a fixup. The output is verified ([`verify`]) before it is
 //! returned.
 
-use core::alloc::Allocator;
 
 use super::{SimplifyError, at, to_idx, to_u32, trunc_u32, trunc_u64};
 use crate::{
@@ -205,10 +204,9 @@ pub(super) fn reachable<'a>(
     view: &View<'_>,
     jump: &[u32],
 ) -> crate::GuardedVec<bool> {
-    let wave_alloc = alloc::alloc::Global;
 
-    let mut seen = super::scratch_filled(view.blocks(), false, wave_alloc);
-    let mut work = super::scratch_vec(view.blocks(), wave_alloc);
+    let mut seen = super::scratch_filled(view.blocks(), false);
+    let mut work = super::scratch_vec(view.blocks());
     let Some(entry) = seen.first_mut() else { return seen };
     *entry = true;
     work.push(0);
@@ -256,7 +254,6 @@ pub(crate) fn incoming<'a>(
     reached: &[bool],
     jump: &[u32],
 ) -> Result<Incoming, SimplifyError> {
-    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
     if reached.len() != blocks || jump.len() != view.len() {
@@ -285,9 +282,8 @@ pub(crate) fn incoming<'a>(
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
-        alloc,
     );
-    let mut args = super::scratch_vec(0, alloc);
+    let mut args = super::scratch_vec(0);
     let mut targets_only = crate::guard_vec(
         ({
             {
@@ -301,7 +297,6 @@ pub(crate) fn incoming<'a>(
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
-        alloc,
     );
     super::set_at(&mut targets_only, 0, false);
     let mut allocation = Ok(());
@@ -359,9 +354,8 @@ pub(crate) fn incoming<'a>(
 pub(super) fn scratch_owners<'a>(
     view: &View<'_>,
 ) -> crate::GuardedVec<u32> {
-    let alloc = alloc::alloc::Global;
 
-    let mut owner = super::scratch_filled(view.len(), NONE, alloc);
+    let mut owner = super::scratch_filled(view.len(), NONE);
     for b in 0..view.blocks() {
         if let Some(slots) = owner.get_mut(view.block(Block(to_u32(b)))) {
             slots.fill(to_u32(b));
@@ -408,13 +402,11 @@ pub(super) struct Edit {
 }
 
 /// The function `view` with `edit` made, in `alloc`, verified.
-pub(super) fn rebuild<A: Allocator + Copy>(
+pub(super) fn rebuild(
     view: View<'_>,
     edit: &Edit,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
+
     if edit.block_kept.first() != Some(&true) {
         return Err(SimplifyError::Refused { inst: 0, what: "a rewrite without the entry block" });
     }
@@ -425,7 +417,7 @@ pub(super) fn rebuild<A: Allocator + Copy>(
     if edit.block_kept.len() != blocks || edit.inst_kept.len() != len || edit.stands.len() != len {
         return Err(invalid());
     }
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -439,7 +431,7 @@ pub(super) fn rebuild<A: Allocator + Copy>(
     let has_merges = edit.merge_next.iter().any(|&m| m != NONE);
     if !has_merges {
         // Fast path: kept instructions and blocks keep their order: their new numbers are their ranks.
-        let mut new_inst = super::scratch_filled(len, NONE, wave_alloc);
+        let mut new_inst = super::scratch_filled(len, NONE);
         let mut next = 0u32;
         for (slot, &keep) in new_inst.iter_mut().zip(edit.inst_kept.iter()) {
             if keep {
@@ -447,7 +439,7 @@ pub(super) fn rebuild<A: Allocator + Copy>(
                 next += 1;
             }
         }
-        let mut new_block = super::scratch_filled(blocks, NONE, wave_alloc);
+        let mut new_block = super::scratch_filled(blocks, NONE);
         let mut next = 0u32;
         for (slot, &keep) in new_block.iter_mut().zip(edit.block_kept.iter()) {
             if keep {
@@ -466,12 +458,12 @@ pub(super) fn rebuild<A: Allocator + Copy>(
             }
         }
         let func = out.func;
-        verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
         return Ok(func);
     }
 
     // Coalescing path: merge `A -> Jump(B, args)` chains into single blocks.
-    let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
+    let mut merged_into_pred = super::scratch_filled(blocks, false);
     let mut resolved_stands = { alloc::vec::Vec::with_capacity(len) };
     {
         resolved_stands.extend_from_slice(&edit.stands)
@@ -527,8 +519,8 @@ pub(super) fn rebuild<A: Allocator + Copy>(
         }
     }
 
-    let mut new_block = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut new_inst = super::scratch_filled(len, NONE, wave_alloc);
+    let mut new_block = super::scratch_filled(blocks, NONE);
+    let mut new_inst = super::scratch_filled(len, NONE);
     let mut next_block = 0u32;
     let mut next_inst = 0u32;
     for head in 0..blocks {
@@ -585,21 +577,21 @@ pub(super) fn rebuild<A: Allocator + Copy>(
         }
     }
     let func = out.func;
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(func)
 }
 
 /// The output being made by [`rebuild`].
-struct Out<'v, 'e, A: Allocator + Copy> {
+struct Out<'v, 'e> {
     view: View<'v>,
     edit: &'e Edit,
     stands: &'e [u32],
     new_inst: crate::GuardedVec<u32>,
     new_block: crate::GuardedVec<u32>,
-    func: Func<A>,
+    func: Func,
 }
 
-impl<A: Allocator + Copy> Out<'_, '_, A> {
+impl Out<'_, '_> {
     fn raw(&mut self, op: Op, flags: u8, ty: u16, data: u32, attrs: u32, loc: u32) {
         self.func.ops.push(op.to_byte());
         self.func.flags.push(flags);
@@ -1216,29 +1208,27 @@ pub(super) fn trivial(view: &View<'_>, inst: usize) -> u32 {
 
 /// The function `view` without its dead code and trivial branches, in `alloc`, verified:
 /// the module's [`dead`] pass.
-pub fn dead<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
-    dead_inner(view, false, |_| None, alloc)
+pub fn dead(view: View<'_>) -> Result<Func, SimplifyError> {
+    dead_inner(view, false, |_| None)
 }
 
 /// Fold proven branch conditions during the normal reachability walk.
 /// The input retains its original operand spans until the verified rebuild.
-pub(super) fn dead_with_branches<A: Allocator + Copy>(
+pub(super) fn dead_with_branches(
     view: View<'_>,
     choose: impl Fn(usize) -> Option<bool>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    dead_inner(view, false, choose, alloc)
+) -> Result<Func, SimplifyError> {
+    dead_inner(view, false, choose)
 }
 
 /// Like [`dead`], but also treats `Op::Assume` as removable so pure proof computations that
 /// exist solely to feed `Op::Assume` (e.g. `core::simd::Mask::from_simd` / `assert_unchecked`
 /// precondition checks) are eliminated right before machine code generation after all LIR
 /// analyses have already consumed them.
-pub fn dead_strip_assumes<A: Allocator + Copy>(
+pub fn dead_strip_assumes(
     view: View<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    dead_inner(view, true, |_| None, alloc)
+) -> Result<Func, SimplifyError> {
+    dead_inner(view, true, |_| None)
 }
 
 // A jump takes a snapshot. Substituting Uninit at each use could pick
@@ -1254,17 +1244,15 @@ fn merge_target(view: &View<'_>, term: usize, poll_params: usize) -> Option<u32>
     Some(target.block.0)
 }
 
-fn dead_inner<A: Allocator + Copy>(
+fn dead_inner(
     view: View<'_>,
     strip_assumes: bool,
     choose: impl Fn(usize) -> Option<bool>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
+
+    verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let len = view.len();
-    let mut jump = super::scratch_filled(len, NONE, wave_alloc);
+    let mut jump = super::scratch_filled(len, NONE);
     let mut any_jump = false;
     for b in 0..view.blocks() {
         let end = view.terminator(Block(to_u32(b)));
@@ -1284,9 +1272,9 @@ fn dead_inner<A: Allocator + Copy>(
     let reached = reachable(&view, &jump);
     let into = incoming(&view, &reached, &jump)?;
     let owner = scratch_owners(&view);
-    let mut live = super::scratch_filled(len, false, wave_alloc);
+    let mut live = super::scratch_filled(len, false);
     let mut live_count = 0usize;
-    let mut work = super::scratch_vec(len, wave_alloc);
+    let mut work = super::scratch_vec(len);
     let mark = |live: &mut [bool],
                 work: &mut crate::GuardedVec<u32>,
                 live_count: &mut usize,
@@ -1347,7 +1335,7 @@ fn dead_inner<A: Allocator + Copy>(
         for_each_operand_use(&view, at, |used| mark(&mut live, &mut work, &mut live_count, used));
     }
     let blocks = view.blocks();
-    let mut merge_next = super::scratch_filled(blocks, NONE, wave_alloc);
+    let mut merge_next = super::scratch_filled(blocks, NONE);
     let mut any_merge = false;
     let poll_params = if view.has_suspend() { view.params(Block(0)).len() } else { 0 };
     for (a, slot) in merge_next.iter_mut().enumerate() {
@@ -1369,9 +1357,9 @@ fn dead_inner<A: Allocator + Copy>(
         }
     }
     if !any_jump && !any_merge && live_count == len && reached.iter().all(|&r| r) {
-        return Ok(view.to_func_in(alloc));
+        return Ok(view.to_func_in());
     }
-    let mut stands = super::scratch_vec(len, wave_alloc);
+    let mut stands = super::scratch_vec(len);
     for value in 0..to_u32(len) {
         stands.push(value);
     }
@@ -1379,31 +1367,29 @@ fn dead_inner<A: Allocator + Copy>(
         block_kept: reached,
         inst_kept: live,
         stands,
-        constant: super::scratch_filled(len, None, wave_alloc),
+        constant: super::scratch_filled(len, None),
         jump,
-        devirt: super::scratch_filled(len, NONE, wave_alloc),
+        devirt: super::scratch_filled(len, NONE),
         merge_next,
-        fma_fuse: super::scratch_filled(len, None, wave_alloc),
-        flags_and: super::scratch_filled(len, u8::MAX, wave_alloc),
+        fma_fuse: super::scratch_filled(len, None),
+        flags_and: super::scratch_filled(len, u8::MAX),
     };
-    rebuild(view, &edit, alloc)
+    rebuild(view, &edit)
 }
 
 /// Coalesces single-predecessor `jump` chains (`A -> Jump(B, args)` when `B` has `A` as its
 /// sole reached predecessor) without altering any live computation, in `alloc`, verified.
-pub fn coalesce_cfg<A: Allocator + Copy>(
+pub fn coalesce_cfg(
     view: View<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
+
+    verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let blocks = view.blocks();
     let len = view.len();
-    let no_jumps = super::scratch_filled(len, NONE, wave_alloc);
+    let no_jumps = super::scratch_filled(len, NONE);
     let reached = reachable(&view, &no_jumps);
     let into = incoming(&view, &reached, &no_jumps)?;
-    let mut merge_next = super::scratch_filled(blocks, NONE, wave_alloc);
+    let mut merge_next = super::scratch_filled(blocks, NONE);
     let mut any_merge = false;
     let poll_params = if view.has_suspend() { view.params(Block(0)).len() } else { 0 };
     for (a, slot) in merge_next.iter_mut().enumerate() {
@@ -1425,13 +1411,13 @@ pub fn coalesce_cfg<A: Allocator + Copy>(
         }
     }
     if !any_merge && reached.iter().all(|&r| r) {
-        return Ok(view.to_func_in(alloc));
+        return Ok(view.to_func_in());
     }
-    let mut stands = super::scratch_vec(len, wave_alloc);
+    let mut stands = super::scratch_vec(len);
     for value in 0..to_u32(len) {
         stands.push(value);
     }
-    let mut inst_kept = super::scratch_filled(len, false, wave_alloc);
+    let mut inst_kept = super::scratch_filled(len, false);
     for b in 0..blocks {
         if reached.get(b) == Some(&true) {
             let range = view.block(Block(to_u32(b)));
@@ -1446,14 +1432,14 @@ pub fn coalesce_cfg<A: Allocator + Copy>(
         block_kept: reached,
         inst_kept,
         stands,
-        constant: super::scratch_filled(len, None, wave_alloc),
+        constant: super::scratch_filled(len, None),
         jump: no_jumps,
-        devirt: super::scratch_filled(len, NONE, wave_alloc),
+        devirt: super::scratch_filled(len, NONE),
         merge_next,
-        fma_fuse: super::scratch_filled(len, None, wave_alloc),
-        flags_and: super::scratch_filled(len, u8::MAX, wave_alloc),
+        fma_fuse: super::scratch_filled(len, None),
+        flags_and: super::scratch_filled(len, u8::MAX),
     };
-    rebuild(view, &edit, alloc)
+    rebuild(view, &edit)
 }
 
 /// Masks `value` to `ty`'s scalar integer bit width at `ptr_bits`, ensuring narrow `Op::Iconst`
@@ -1492,8 +1478,8 @@ impl EmitVal {
 
 /// Appends `val` to `func.extra`, recording a [`ValFixup::Extra`] if it is still [`EmitVal::Pending`].
 #[inline]
-pub(crate) fn push_emit_val<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_emit_val(
+    func: &mut Func,
     val: EmitVal,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
@@ -1510,8 +1496,8 @@ pub(crate) fn push_emit_val<A: Allocator>(
 /// Looks up `old_val` in `val_map` and appends it to `func.extra`, recording a [`ValFixup::Extra`]
 /// when `val_map[old_val] == NONE`.
 #[inline]
-pub(crate) fn push_mapped_extra<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_mapped_extra(
+    func: &mut Func,
     val_map: &[u32],
     old_val: u32,
     fixups: &mut crate::GuardedVec<ValFixup>,
@@ -1555,7 +1541,7 @@ pub(crate) fn emit_data_val(
 }
 
 /// Start a fresh body while retaining the function's side tables.
-pub(super) fn clear_code_columns<A: Allocator>(func: &mut Func<A>) {
+pub(super) fn clear_code_columns(func: &mut Func) {
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -1567,8 +1553,8 @@ pub(super) fn clear_code_columns<A: Allocator>(func: &mut Func<A>) {
     func.block_kinds.clear();
 }
 
-pub(super) fn push_inst_at<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_inst_at(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1586,8 +1572,8 @@ pub(super) fn push_inst_at<A: Allocator>(
     idx
 }
 
-pub(super) fn push_inst<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_inst(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1597,8 +1583,8 @@ pub(super) fn push_inst<A: Allocator>(
     push_inst_at(func, op, flags, ty, data, attrs, 0)
 }
 
-pub(super) fn push_raw_inst<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_raw_inst(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1609,9 +1595,9 @@ pub(super) fn push_raw_inst<A: Allocator>(
 
 /// Encode the unsigned input at the destination width. In particular, a u64 with
 /// bit 63 set is positive at i128, even if its low word fits a signed i32.
-pub(super) fn push_iconst_at<A: Allocator>(
+pub(super) fn push_iconst_at(
     ptr_bits: u32,
-    func: &mut Func<A>,
+    func: &mut Func,
     ty: Ty,
     val: u64,
     loc: u32,
@@ -1636,12 +1622,12 @@ pub(super) fn push_iconst_at<A: Allocator>(
 
 pub(super) use self::push_iconst as push_iconst_full;
 
-pub(super) fn push_iconst<A: Allocator>(func: &mut Func<A>, ty: Ty, val: u64) -> u32 {
+pub(super) fn push_iconst(func: &mut Func, ty: Ty, val: u64) -> u32 {
     push_iconst_at(64, func, ty, val, 0)
 }
 
-pub(super) fn push_bin_at<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_bin_at(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1655,8 +1641,8 @@ pub(super) fn push_bin_at<A: Allocator>(
     push_inst_at(func, op, flags, ty, idx, 0, loc)
 }
 
-pub(super) fn push_bin<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_bin(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1666,8 +1652,8 @@ pub(super) fn push_bin<A: Allocator>(
     push_bin_at(func, op, flags, ty, a, b, 0)
 }
 
-pub(super) fn push_icmp_at<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_icmp_at(
+    func: &mut Func,
     cond: crate::IntCond,
     ty: Ty,
     a: u32,
@@ -1681,8 +1667,8 @@ pub(super) fn push_icmp_at<A: Allocator>(
     push_inst_at(func, Op::Icmp, Flags::NONE, ty, idx, 0, loc)
 }
 
-pub(super) fn push_icmp<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_icmp(
+    func: &mut Func,
     cond: crate::IntCond,
     a: u32,
     b: u32,
@@ -1690,8 +1676,8 @@ pub(super) fn push_icmp<A: Allocator>(
     push_icmp_at(func, cond, Ty::I1, a, b, 0)
 }
 
-pub(super) fn push_br_at<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_br_at(
+    func: &mut Func,
     cond: u32,
     t_blk: u32,
     t_args: &[u32],
@@ -1714,8 +1700,8 @@ pub(super) fn push_br_at<A: Allocator>(
     push_inst_at(func, Op::Br, Flags::NONE, Ty::NONE, idx, 0, loc)
 }
 
-pub(super) fn push_br<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn push_br(
+    func: &mut Func,
     cond: u32,
     t_blk: u32,
     t_args: &[u32],
@@ -1727,8 +1713,8 @@ pub(super) fn push_br<A: Allocator>(
 
 /// Emits a 1-value (`Layout::Data(Field::Value)`) instruction whose operand may be
 /// [`EmitVal::Pending`].
-pub(crate) fn push_unary_emit<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_unary_emit(
+    func: &mut Func,
     op: Op,
     ty: Ty,
     a: EmitVal,
@@ -1739,8 +1725,8 @@ pub(crate) fn push_unary_emit<A: Allocator>(
 }
 
 /// Emits a binary instruction whose operands may be [`EmitVal::Pending`].
-pub(crate) fn push_bin_emit<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_bin_emit(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1755,8 +1741,8 @@ pub(crate) fn push_bin_emit<A: Allocator>(
 }
 
 /// Emits an `Op::Icmp` whose operands may be [`EmitVal::Pending`].
-pub(crate) fn push_icmp_emit<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_icmp_emit(
+    func: &mut Func,
     cond: crate::IntCond,
     a: EmitVal,
     b: EmitVal,
@@ -1770,8 +1756,8 @@ pub(crate) fn push_icmp_emit<A: Allocator>(
 }
 
 /// Emits an `Op::Jump` whose edge arguments may be [`EmitVal::Pending`].
-pub(crate) fn push_jump_emit<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_jump_emit(
+    func: &mut Func,
     target: u32,
     args: &[EmitVal],
     fixups: &mut crate::GuardedVec<ValFixup>,
@@ -1786,8 +1772,8 @@ pub(crate) fn push_jump_emit<A: Allocator>(
 }
 
 /// Emits an `Op::Br` whose condition and edge arguments may be [`EmitVal::Pending`].
-pub(crate) fn push_br_emit<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn push_br_emit(
+    func: &mut Func,
     cond: EmitVal,
     t_blk: u32,
     t_args: &[EmitVal],
@@ -1841,7 +1827,7 @@ impl ValFixup {
         }
     }
 
-    pub(super) fn write<A: Allocator>(self, func: &mut Func<A>, mapped: u32) {
+    pub(super) fn write(self, func: &mut Func, mapped: u32) {
         let slot = match self {
             Self::Data { inst, .. } => func.data.get_mut(inst),
             Self::Extra { pos, .. } => func.extra.get_mut(pos),
@@ -1852,7 +1838,7 @@ impl ValFixup {
     }
 
     /// Final fixup batches must validate both ends before the first write.
-    fn ready<A: Allocator>(self, func: &Func<A>, val_map: &[u32]) -> bool {
+    fn ready(self, func: &Func, val_map: &[u32]) -> bool {
         let value = match EmitVal::resolve(val_map, self.old_val()) {
             EmitVal::New(value) => value,
             EmitVal::Pending(_) => return false,
@@ -1865,7 +1851,7 @@ impl ValFixup {
     }
 
     /// Returns false only when the definition still needs to be emitted.
-    fn try_apply<A: Allocator>(self, func: &mut Func<A>, val_map: &[u32]) -> bool {
+    fn try_apply(self, func: &mut Func, val_map: &[u32]) -> bool {
         let EmitVal::New(mapped) = EmitVal::resolve(val_map, self.old_val()) else {
             return false;
         };
@@ -1874,8 +1860,8 @@ impl ValFixup {
     }
 }
 
-pub(super) fn apply_fixups_with<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn apply_fixups_with(
+    func: &mut Func,
     val_map: &[u32],
     fixups: &[ValFixup],
     mut unmapped: impl FnMut(ValFixup) -> SimplifyError,
@@ -1893,8 +1879,8 @@ pub(super) fn apply_fixups_with<A: Allocator>(
 
 /// Resolves every deferred [`ValFixup`] against the final `val_map`, returning
 /// [`SimplifyError::Refused`] if any operand remains unmapped (`NONE`).
-pub(crate) fn apply_val_fixups<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn apply_val_fixups(
+    func: &mut Func,
     val_map: &[u32],
     fixups: &[ValFixup],
     what: &'static str,
@@ -1911,11 +1897,11 @@ pub(crate) fn apply_val_fixups<A: Allocator>(
 /// E-graph extraction reorders instructions, so retain the input instruction for diagnostics
 /// even when the operand belongs to a variable-length extra field.
 #[must_use]
-pub(super) fn copy_with_source_fixups<A: Allocator>(
+pub(super) fn copy_with_source_fixups(
     view: &View<'_>,
     inst: usize,
     val_map: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<(ValFixup, usize)>,
 ) -> u32 {
     copy_recording_fixups(
@@ -1929,8 +1915,8 @@ pub(super) fn copy_with_source_fixups<A: Allocator>(
     )
 }
 
-pub(super) fn apply_source_fixups<A: Allocator>(
-    func: &mut Func<A>,
+pub(super) fn apply_source_fixups(
+    func: &mut Func,
     val_map: &[u32],
     fixups: &[(ValFixup, usize)],
     what: &'static str,
@@ -1948,8 +1934,8 @@ pub(super) fn apply_source_fixups<A: Allocator>(
 
 /// Resolves fixups recorded for a cloned region against `local_map`; any fixup still unmapped
 /// (`NONE`, i.e. referencing an outer block not yet emitted) is forwarded to `outer_fixups`.
-pub(crate) fn resolve_or_forward_fixups<A: Allocator>(
-    func: &mut Func<A>,
+pub(crate) fn resolve_or_forward_fixups(
+    func: &mut Func,
     local_map: &[u32],
     local_fixups: &[ValFixup],
     outer_fixups: &mut crate::GuardedVec<ValFixup>,
@@ -1981,8 +1967,8 @@ pub(super) enum EdgeEdit<'a> {
     AppendByOrdinal(&'a [(u32, u32)]),
 }
 
-struct RemapSink<'a, A: Allocator, V, B, E> {
-    extra: &'a mut alloc::vec::Vec<u32, A>,
+struct RemapSink<'a, V, B, E> {
+    extra: &'a mut alloc::vec::Vec<u32>,
     map_val: V,
     map_blk: B,
     edges: EdgeEdit<'a>,
@@ -1991,9 +1977,8 @@ struct RemapSink<'a, A: Allocator, V, B, E> {
     error: core::marker::PhantomData<E>,
 }
 
-impl<A, V, B, E> RewriteSink for RemapSink<'_, A, V, B, E>
+impl<V, B, E> RewriteSink for RemapSink<'_, V, B, E>
 where
-    A: Allocator,
     V: FnMut(u32, bool, usize) -> Result<u32, E>,
     B: FnMut(u32, bool, usize) -> Result<u32, E>,
 {
@@ -2068,10 +2053,10 @@ where
 
 /// Append a verified instruction. Both callbacks receive `(old_id, is_extra, pos)`
 /// so forward references can be patched in `func.extra[pos]` or `func.data[pos]`.
-pub(super) fn copy_remapped_impl<A: Allocator, E>(
+pub(super) fn copy_remapped_impl<E>(
     view: &View<'_>,
     inst: usize,
-    func: &mut Func<A>,
+    func: &mut Func,
     mut map_val: impl FnMut(u32, bool, usize) -> Result<u32, E>,
     mut map_blk: impl FnMut(u32, bool, usize) -> Result<u32, E>,
     edges: EdgeEdit<'_>,
@@ -2130,12 +2115,12 @@ pub(super) fn copy_remapped_impl<A: Allocator, E>(
 /// Copies instruction `inst` of `view` into `func`, recording a [`ValFixup`] whenever a value
 /// operand maps to [`NONE`] in `val_map`.
 #[must_use = "record the remapped instruction index in val_map so value-producing terminators (Invoke, InvokeIndirect, AsmBr) never leave unresolved ValFixups"]
-pub(crate) fn copy_remapped_with_fixups<A: Allocator>(
+pub(crate) fn copy_remapped_with_fixups(
     view: &View<'_>,
     inst: usize,
     val_map: &[u32],
     blk_map: Option<&[u32]>,
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     copy_remapped_with_edges(view, inst, val_map, blk_map, func, fixups, EdgeEdit::Keep)
@@ -2143,12 +2128,12 @@ pub(crate) fn copy_remapped_with_fixups<A: Allocator>(
 
 /// Copy with deferred operands and a target edit.
 #[must_use]
-pub(super) fn copy_remapped_with_edges<A: Allocator>(
+pub(super) fn copy_remapped_with_edges(
     view: &View<'_>,
     inst: usize,
     val_map: &[u32],
     blk_map: Option<&[u32]>,
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
     edges: EdgeEdit<'_>,
 ) -> u32 {
@@ -2181,7 +2166,7 @@ pub(super) fn br_arm_target(
     if take_then { (t_blk, idx + 3, t_argc) } else { (e_blk, e_at + 2, e_argc) }
 }
 
-pub(super) fn emit_folded_br<A: Allocator>(
+pub(super) fn emit_folded_br(
     view: &View<'_>,
     br_inst: usize,
     take_then: bool,
@@ -2190,7 +2175,7 @@ pub(super) fn emit_folded_br<A: Allocator>(
     blk_map: &[u32],
     direct_exit: Option<u32>,
     escaped_vals: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     let (tgt_old, args_start, argc) = br_arm_target(view, br_inst, take_then, to_idx);
@@ -2209,14 +2194,14 @@ pub(super) fn emit_folded_br<A: Allocator>(
 
 /// Copy a loop version, forwarding escaped values to its direct exit.
 #[must_use]
-pub(super) fn copy_with_exit_args<A: Allocator>(
+pub(super) fn copy_with_exit_args(
     view: &View<'_>,
     inst: usize,
     val_map: &[u32],
     blk_map: &[u32],
     direct_exit: Option<u32>,
     escaped_vals: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let edges = match direct_exit {
@@ -2226,16 +2211,16 @@ pub(super) fn copy_with_exit_args<A: Allocator>(
     copy_remapped_with_edges(view, inst, val_map, Some(blk_map), func, fixups, edges)
 }
 
-pub(super) fn copy_recording_fixups<A: Allocator>(
+pub(super) fn copy_recording_fixups(
     view: &View<'_>,
     inst: usize,
     mut resolve: impl FnMut(u32) -> EmitVal,
     blk_map: Option<&[u32]>,
-    func: &mut Func<A>,
+    func: &mut Func,
     mut record: impl FnMut(ValFixup),
     edges: EdgeEdit<'_>,
 ) -> u32 {
-    match copy_remapped_impl::<A, core::convert::Infallible>(
+    match copy_remapped_impl::<core::convert::Infallible>(
         view,
         inst,
         func,
@@ -2265,12 +2250,12 @@ pub(super) fn copy_recording_fixups<A: Allocator>(
 
 /// Copies instruction `inst` of `view` into `func`, returning [`SimplifyError::Refused`] if any
 /// referenced value or block maps to [`NONE`].
-pub(crate) fn copy_remapped_checked<A: Allocator>(
+pub(crate) fn copy_remapped_checked(
     view: &View<'_>,
     inst: usize,
     val_map: &[u32],
     blk_map: Option<&[u32]>,
-    func: &mut Func<A>,
+    func: &mut Func,
 ) -> Result<u32, SimplifyError> {
     let mapped = copy_remapped_impl(
         view,
@@ -2304,7 +2289,7 @@ pub(crate) fn copy_remapped_checked<A: Allocator>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{
         EdgeEdit, NONE, ValFixup, apply_source_fixups, apply_val_fixups, copy_remapped_checked,
@@ -2320,7 +2305,7 @@ mod tests {
 
     #[test]
     fn dead_keeps_the_freeze_of_a_retained_load() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2330,13 +2315,13 @@ mod tests {
         let _discarded = b.unary(Op::Freeze, Flags::NONE, byte);
         b.ret(&[]);
         let input = must_ok(b.finish_checked());
-        let out = must_ok(dead(input.view(), alloc::alloc::Global));
+        let out = must_ok(dead(input.view()));
         assert_eq!(out.view(), input.view());
     }
 
     #[test]
     fn incoming_refuses_each_failed_column_and_bad_targets() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2355,7 +2340,7 @@ mod tests {
 
     #[test]
     fn failed_operand_remap_leaves_output_intact() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2365,7 +2350,7 @@ mod tests {
         b.ret(&[x]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let mut out = view.to_func_in(alloc::alloc::Global);
+        let mut out = view.to_func_in();
         assert!(copy_remapped_checked(&view, view.terminator(entry), &[], None, &mut out).is_err());
         assert_eq!(out.view(), view);
         let first = ValFixup::Extra { pos: 1, old_val: 0 };
@@ -2390,7 +2375,7 @@ mod tests {
 
     #[test]
     fn block_fixups_point_to_output_words_after_edge_arguments() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I1)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2406,10 +2391,10 @@ mod tests {
         b.ret(&[flag]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let mut out = view.to_func_in(alloc::alloc::Global);
+        let mut out = view.to_func_in();
         let start = out.extra.len();
-        let mut sites = super::super::scratch_vec(0, alloc::alloc::Global);
-        must_ok(copy_remapped_impl::<_, core::convert::Infallible>(
+        let mut sites = super::super::scratch_vec(0);
+        must_ok(copy_remapped_impl::<core::convert::Infallible>(
             &view,
             view.terminator(entry),
             &mut out,
@@ -2426,12 +2411,11 @@ mod tests {
 
     #[test]
     fn dead_eliminates_trap_free_const_div_rem_and_preserves_trapping_div_rem() {
-        let alloc = alloc::alloc::Global;
 
         // 1. Dead trap-free constant divisors (`Udiv(x, 1)`, wide `Udiv(x, 1<<32)`, `Urem(x, 8)`,
         //    `Sdiv(x, 1)`, `Sdiv(x, -2)`, `Srem(x, 4)`, including `Flags::EXACT | Flags::NONZERO`)
         //    must all be eliminated by `dead()`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2457,7 +2441,7 @@ mod tests {
         b.ret(&[x]);
         let func = must_ok(b.finish_checked());
 
-        let cleaned = must_ok(dead(func.view(), alloc));
+        let cleaned = must_ok(dead(func.view()));
         let v = cleaned.view();
         for i in 0..v.len() {
             assert!(
@@ -2466,7 +2450,7 @@ mod tests {
                 v.op(i)
             );
         }
-        match must_ok(eval::run_in(v, &[Val::Int(42), Val::Int(0)], 10_000, alloc)) {
+        match must_ok(eval::run_in(v, &[Val::Int(42), Val::Int(0)], 10_000)) {
             Outcome::Returned(vals) => assert_eq!(vals.as_slice(), &[Val::Int(42)]),
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("expected Returned([42]), got {other:?}")
@@ -2482,7 +2466,7 @@ mod tests {
                                test_x: u64,
                                test_y: u64,
                                expect_trap: Option<Trap>| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2502,7 +2486,7 @@ mod tests {
             b.ret(&[x]);
             let f = must_ok(b.finish_checked());
 
-            let out = must_ok(dead(f.view(), alloc));
+            let out = must_ok(dead(f.view()));
             let count = (0..out.view().len()).filter(|&i| out.view().op(i) == op).count();
             assert_eq!(
                 count, 1,
@@ -2510,11 +2494,11 @@ mod tests {
             );
 
             let args = [Val::Int(u128::from(test_x)), Val::Int(u128::from(test_y))];
-            let before = must_ok(eval::run_in(f.view(), &args, 10_000, alloc));
-            let after = must_ok(eval::run_in(out.view(), &args, 10_000, alloc));
+            let before = must_ok(eval::run_in(f.view(), &args, 10_000));
+            let after = must_ok(eval::run_in(out.view(), &args, 10_000));
             assert_eq!(before, after);
             if let Some(trap) = expect_trap {
-                assert_eq!(after, Outcome::<alloc::alloc::Global>::Trapped(trap));
+                assert_eq!(after, Outcome::Trapped(trap));
             }
         };
 
@@ -2530,7 +2514,7 @@ mod tests {
 
         // 3. `i1` edge case: in `i1`, `1` is signed `-1` (`MIN / -1` overflows for `sdiv`),
         //    so dead `sdiv i1 x, 1` is preserved while dead `udiv i1 x, 1` is removed.
-        let mut bi1 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut bi1 = Builder::<Full>::new(64);
         let sig_i1 = bi1.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I1)]);
         bi1.set_signature(sig_i1);
         let e = bi1.create_block(BlockKind::Normal);
@@ -2541,7 +2525,7 @@ mod tests {
         let _s1 = bi1.binary(Op::Sdiv, Flags::NONE, x1, one1);
         bi1.ret(&[x1]);
         let fi1 = must_ok(bi1.finish_checked());
-        let out_i1 = must_ok(dead(fi1.view(), alloc));
+        let out_i1 = must_ok(dead(fi1.view()));
         let udiv_cnt =
             (0..out_i1.view().len()).filter(|&i| out_i1.view().op(i) == Op::Udiv).count();
         let sdiv_cnt =

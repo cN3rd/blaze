@@ -484,7 +484,6 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     fn full_index(&self, shared: &SharedLazyFront, krate: usize, crate_key: blaze_id::CrateItemKey) -> Result<SharedIndex, LazyRefusal> {
         let names = self.front.names;
-        let alloc = self.alloc;
         if let Some(ix) = self.shared_members.borrow().get(&krate) {
             return Ok(ix.clone());
         }
@@ -593,7 +592,6 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Ok(());
         }
         let names = self.front.names;
-        let alloc = self.alloc;
         let (Some(crate_key), Some(edition), Some(atoms)) = (names.crate_key(krate), names.edition_of(krate), names.cfg_atoms(krate)) else {
             return Err(LazyRefusal::Unanswered { question: "crate_key, edition_of, cfg_atoms", item: self.crate_shown(krate) });
         };
@@ -671,15 +669,15 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Err(LazyRefusal::Unanswered { question: "text_of", item: format!("{unread} fns of {} whose bodies hold items", self.crate_shown(krate)).into_boxed_str() });
         }
         let verification = names.verification_enabled(krate);
-        let reading = Reading { edition, atoms, cfg_version: names.has_feature(krate, "cfg_version").unwrap_or(false), alloc };
+        let reading = Reading { edition, atoms, cfg_version: names.has_feature(krate, "cfg_version").unwrap_or(false) };
         // A member iterator can finish after logging a row or text read failure.
         // Do not cache a partial walk as a definitive miss.
         if self.names_failed() {
             return Err(LazyRefusal::Unanswered { question: "local item records", item: self.crate_shown(krate) });
         }
-        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState> = Map::with_hasher(foldhash::fast::FixedState::default());
         let mut after_call: Vec<LocalEntry<'n>> = Vec::new();
-        let mut seen_chains = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut seen_chains = Map::with_hasher(foldhash::fast::FixedState::default());
         let mut read = 0usize;
         for &Searched { lib, member, text, name } in tops.iter() {
             read += 1;
@@ -752,7 +750,6 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// (built once per crate), by text, else by lowering any unlowered `AfterCall` bodies.
     fn locate_local(&mut self, key: ItemKey, krate: usize, rows: &str) -> Result<(), LazyRefusal> {
         let names = self.front.names;
-        let alloc = self.alloc;
         // The process's start, declared in a body: its chain by the start rule.
         if let Some(Entry2::Hosted(lib) | Entry2::CMain(lib)) = self.start {
             if checker_of(lib) == key {

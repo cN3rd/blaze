@@ -96,7 +96,7 @@ fn a_needed_head_names_its_item_and_the_header_that_needed_it() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["local"] })
         .unwrap_or_else(|e| panic!("`local`: {e}"));
     let k = found.whole(1).unwrap_or_else(|| panic!("`local` not named")).key;

@@ -465,7 +465,7 @@ fn item_hash(k: &ItemKey) -> u64 {
 impl Tys {
     /// An arena with the preset rows (`Ty::BOOL` .. the floats, `Region::STATIC`, `ERASED`,
     /// `ERROR`, `Const::ERROR`, `List::EMPTY`), sized for a typical body.
-    pub fn new_in() -> Tys {
+    pub fn new() -> Tys {
         Tys::with_capacity_in(256)
     }
 
@@ -1394,7 +1394,7 @@ impl Tys {
 #[test]
 #[should_panic(expected = "invalid integer payload")]
 fn raw_integer_rows_must_have_a_nonstandard_width() {
-    let mut tys = Tys::new_in();
+    let mut tys = Tys::new();
     tys.intern_ty(ty::SUB_BYTE_INT, 8, 0);
 }
 
@@ -1413,7 +1413,7 @@ fn item_hash_uses_the_crate_prefix_and_suffix() {
 #[test]
 #[should_panic(expected = "invalid type slice member")]
 fn homogeneous_slices_reject_missing_rows() {
-    let mut tys = Tys::new_in();
+    let mut tys = Tys::new();
     tys.intern_ty_slice(&[Ty(Ty::PRESET)]);
 }
 
@@ -1421,7 +1421,7 @@ fn homogeneous_slices_reject_missing_rows() {
 #[test]
 #[should_panic(expected = "blaze-ty: invalid list mark")]
 fn stale_mark_cannot_truncate_an_interned_list() {
-    let mut tys = Tys::new_in();
+    let mut tys = Tys::new();
     let mark = tys.list_mark();
     tys.list_push(Ty::BOOL.arg());
     tys.list_finish(mark);

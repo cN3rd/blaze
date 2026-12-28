@@ -5,7 +5,6 @@
 //! rules. Integer traps and broken float conversion promises stop the entire instruction.
 //! Scalable vectors, pointer vectors and vectors wider than 128 bits are unsupported.
 
-use core::alloc::Allocator;
 
 use super::{EvalError, Outcome, Resume, Run, Val, promises};
 use crate::{
@@ -219,7 +218,7 @@ const fn kind(op: Op) -> Option<Kind> {
     })
 }
 
-impl<A: Allocator + Clone> Run<'_, A> {
+impl Run<'_> {
     /// Whether vector type `ty` is one the evaluator holds, or what refuses it.
     fn held(&self, inst: usize, op: Op, ty: Ty) -> Result<(), EvalError> {
         let refuse = |what| Err(EvalError::Unsupported { inst, op, what });
@@ -277,7 +276,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
     /// Run vector instruction `inst`, returning `None` when it is not one this module claims
     /// (an operation not on its list, or a lane-wise one whose result is not a vector), which
     /// the scalar paths then take.
-    pub(super) fn vector(&mut self, inst: usize, op: Op) -> Result<Option<Resume<A>>, EvalError> {
+    pub(super) fn vector(&mut self, inst: usize, op: Op) -> Result<Option<Resume>, EvalError> {
         let Some(kind) = kind(op) else { return Ok(None) };
         let ty = self.result_ty(inst)?;
         let ptr_bits = self.view.head.ptr_bits;
@@ -548,7 +547,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{Flags, FloatCond, IntCond, Op, Outcome, Scalar, Ty, Val, Value};
     use crate::tests::{must_ok_msg, must_some};
@@ -560,9 +559,9 @@ mod tests {
 
     fn run(
         ret: Ty,
-        body: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>) -> Value,
-    ) -> Outcome<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        body: impl FnOnce(&mut Builder<Full>) -> Value,
+    ) -> Outcome {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(ret)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -570,7 +569,7 @@ mod tests {
         let value = body(&mut b);
         b.ret(&[value]);
         let f = must_ok_msg(b.finish_checked(), "verified vector function");
-        must_ok_msg(run_in(f.view(), &[], 100, alloc::alloc::Global), "supported vector operation")
+        must_ok_msg(run_in(f.view(), &[], 100), "supported vector operation")
     }
 
     #[test]
@@ -584,15 +583,15 @@ mod tests {
             })
         };
         for op in [Op::Sdiv, Op::Udiv, Op::Srem, Op::Urem] {
-            assert_eq!(divide(op, 2), Outcome::<alloc::alloc::Global>::Trapped(Trap::DivByZero));
+            assert_eq!(divide(op, 2), Outcome::Trapped(Trap::DivByZero));
         }
         assert_eq!(
             divide(Op::Sdiv, 0xff02),
-            Outcome::<alloc::alloc::Global>::Trapped(Trap::DivOverflow)
+            Outcome::Trapped(Trap::DivOverflow)
         );
         assert_eq!(
             divide(Op::Srem, 0xff02),
-            Outcome::Returned([Val::Int(1)].to_vec_in(alloc::alloc::Global))
+            Outcome::Returned([Val::Int(1)].to_vec())
         );
     }
 
@@ -608,7 +607,7 @@ mod tests {
         };
         assert_eq!(
             shift(Flags::NONE),
-            Outcome::Returned([Val::Int(0x0402)].to_vec_in(alloc::alloc::Global))
+            Outcome::Returned([Val::Int(0x0402)].to_vec())
         );
         assert!(matches!(shift(Flags::IN_RANGE), Outcome::Undefined { .. }));
         let count = run(ty, |b| {
@@ -638,7 +637,7 @@ mod tests {
         });
         assert_eq!(
             result,
-            Outcome::Returned([Val::Int(0xff80_0002)].to_vec_in(alloc::alloc::Global))
+            Outcome::Returned([Val::Int(0xff80_0002)].to_vec())
         );
     }
 
@@ -655,7 +654,7 @@ mod tests {
         };
         assert_eq!(
             convert(Flags::NONE),
-            Outcome::Returned([Val::Int(0x7fff)].to_vec_in(alloc::alloc::Global))
+            Outcome::Returned([Val::Int(0x7fff)].to_vec())
         );
         assert!(matches!(convert(Flags::IN_RANGE), Outcome::Undefined { .. }));
     }
@@ -673,7 +672,7 @@ mod tests {
         });
         assert_eq!(
             result,
-            Outcome::Returned([Val::Int(0x4000_0000)].to_vec_in(alloc::alloc::Global))
+            Outcome::Returned([Val::Int(0x4000_0000)].to_vec())
         );
     }
 }

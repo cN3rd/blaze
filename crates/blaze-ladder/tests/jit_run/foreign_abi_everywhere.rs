@@ -237,7 +237,7 @@ fn try_walk(f: &Fixture) -> Result<String, String> {
     let main = fn_named(f, "main");
     let names = reader(f);
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(names, Some(main), &b);
     match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts.to_string()),

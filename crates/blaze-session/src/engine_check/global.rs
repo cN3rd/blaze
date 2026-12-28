@@ -20,13 +20,12 @@ use std::sync::Arc;
 use std::collections::BTreeMap;
 use blaze_run::guarded::GuardedVec;
 use blaze_scope::public_api::PublicApiSlice;
-use std::alloc::Global;
 
 use crate::CliError;
 use crate::engine_seeds::{CrateAt, dependency_key};
 use crate::store::{CommandLent, CommandStore, PlaceError, Sharing, Store as _, StoreAlloc};
 
-type Shared = std::alloc::Global;
+
 
 pub(crate) const GLOBAL_SHARDS_DIR_ROOT: &str = "global-shards.dir.v1";
 // CAS roots sort and deduplicate keys. Keep the directory pointer a singleton and
@@ -250,7 +249,7 @@ fn public_exports(bytes: &[u8]) -> Result<PublicApiSlice<'_>, &'static str> {
 /// Only the private row depends on the generation key covering the full Names head and payload.
 pub(crate) fn split_names_api(
     exports: &[u8], generation: Key,
-) -> Result<CrateShardSplit<Global>, &'static str> {
+) -> Result<CrateShardSplit, &'static str> {
     let storage = blaze_scope::resolve::ScopeStorage::default();
     let api = public_exports(blaze_scope::resolve::aligned_ref(exports, &storage))?;
     let rows = [
@@ -271,7 +270,7 @@ pub(crate) fn split_names_api(
             },
         },
     ];
-    let split = CrateShardSplit::build_in(&rows, &[], Global)
+    let split = CrateShardSplit::build_in(&rows, &[])
         .map_err(|_| "could not seal the Names API and implementation shards")?;
     if split.summary.api_digest == split.summary.priv_digest {
         return Err("the Names API and implementation shards have the same digest");
@@ -290,7 +289,7 @@ pub(crate) fn mount_upstream_api<'a, 's>(
     if summary.api_item_count != 1 || summary.priv_item_count != 1 {
         return Err(CliError::Text { what: "expected one public and one private row in the Names shard summary" });
     }
-    let mut mounts = ShardMountSet::new_in(Global);
+    let mut mounts = ShardMountSet::new();
     let mount = mounts.mount_upstream_api(&summary, fetch).map_err(|error| CliError::Text {
         what: match error {
             ShardError::MissingShard(_) => "the Names summary references a missing API shard",
@@ -320,10 +319,10 @@ pub(crate) fn mount_upstream_api<'a, 's>(
 pub(crate) struct Globals {
     target: ContentId,
     tool: Tool,
-    heap: std::alloc::Global,
+
     triple: std::sync::Arc<str>,
     std_cache: Option<std::sync::Arc<StdCache>>,
-    units: Arc<BTreeMap<Key, Unit, Shared>, Shared>,
+    units: Arc<BTreeMap<Key, Unit>>,
 }
 
 struct StdCache {
@@ -335,14 +334,14 @@ struct StdCache {
 struct Unit {
     identity: GlobalShardKey,
     toolchain: bool,
-    mounted: Option<Arc<Mounted, Shared>>,
+    mounted: Option<Arc<Mounted>>,
 }
 
 // Snapshot::get probes the snapshot's segments. Keep the successful projection
 // with its owner so looking up a row never needs to probe those segments again.
 #[expect(unsafe_code, reason = "the snapshot pins its immutable mapped bytes for the lifetime of Stored")]
 mod pinned {
-    use super::{Arc, CliError, Entry, ExtentFamily, Key, PlaceError, ShardSlot, Shared, Snapshot, invalid, verify_extent};
+    use super::{Arc, CliError, Entry, ExtentFamily, Key, PlaceError, ShardSlot, Snapshot, invalid, verify_extent};
 
     enum Projection {
         Extent(*const [u8]),
@@ -350,13 +349,14 @@ mod pinned {
     }
 
     pub(super) struct Stored {
-        _owner: Arc<Snapshot<Shared>, Shared>,
+        _owner: Arc<Snapshot<std::alloc::Global>>,
         bytes: *const [u8],
     }
 
     pub(super) fn open(
-        mut snap: Snapshot<Shared>, hits: &[Entry], alloc: Shared,
+        mut snap: Snapshot<std::alloc::Global>, hits: &[Entry]
     ) -> Result<std::vec::Vec<Stored>, CliError> {
+
         let mut projections = std::vec::Vec::with_capacity(hits.len());
         for entry in hits {
             let projection = match entry.slot {
@@ -371,7 +371,7 @@ mod pinned {
             };
             projections.push(projection);
         }
-        let owner = Arc::new_in(snap, alloc);
+        let owner = Arc::new(snap);
         projections.into_iter().map(|projection| {
             let bytes: *const [u8] = match projection {
                 Projection::Extent(bytes) => bytes,
@@ -401,15 +401,15 @@ mod pinned {
 
     // SAFETY: Snapshot<Shared> is Send + Sync and the projection only lends
     // shared byte slices. Neither the owner nor the pointer can be replaced.
-    unsafe impl Send for Stored where Arc<Snapshot<Shared>, Shared>: Send + Sync {}
+    unsafe impl Send for Stored where Arc<Snapshot<std::alloc::Global>>: Send + Sync {}
     // SAFETY: concurrent readers borrow the same immutable snapshot bytes.
-    unsafe impl Sync for Stored where Arc<Snapshot<Shared>, Shared>: Send + Sync {}
+    unsafe impl Sync for Stored where Arc<Snapshot<std::alloc::Global>>: Send + Sync {}
 }
 
 enum Backing {
     Stored(pinned::Stored),
     Mapped(blaze_core::Mapping, core::ops::Range<usize>, ExtentSpec),
-    Fresh(SealedShardBuf<Shared>, ExtentSpec),
+    Fresh(SealedShardBuf, ExtentSpec),
 }
 
 impl Backing {
@@ -437,7 +437,7 @@ struct Mounted {
     backing: Backing,
     // Offsets, not references into our own fields. Cloning a worker view only shares the
     // immutable mapping and the already validated dense ranges.
-    rows: std::vec::Vec<(Key, core::ops::Range<usize>), Shared>,
+    rows: std::vec::Vec<(Key, core::ops::Range<usize>)>,
 }
 
 impl Mounted {
@@ -458,15 +458,15 @@ impl Mounted {
     }
 
     fn open(
-        key: Key, physical: Key, backing: Backing, names: Key, tool: Tool, unit: &Unit, alloc: Shared,
-    ) -> Result<Arc<Self, Shared>, CliError> {
+        key: Key, physical: Key, backing: Backing, names: Key, tool: Tool, unit: &Unit
+    ) -> Result<Arc<Self>, CliError> {
         let bytes = backing.bytes().ok_or_else(|| invalid("invalid dependency shard range"))?;
         if !matches!(&backing, Backing::Fresh(..)) && generation(unit.identity.store_id(), bytes) != key {
             return Err(invalid("the global shard does not match its closed dependency generation"));
         }
         let mut rows = std::vec::Vec::new();
         check_heads(bytes, Some((names, tool)), Some(&mut rows)).map_err(invalid)?;
-        Ok(Arc::new_in(Self { key: physical, generation: key, backing, rows }, alloc))
+        Ok(Arc::new(Self { key: physical, generation: key, backing, rows }))
     }
 }
 
@@ -475,7 +475,7 @@ impl Mounted {
 // before publication. With a request, also bind each row to its record key.
 fn check_heads<'a>(
     bytes: &'a [u8], expected: Option<(Key, Tool)>,
-    mut index: Option<&mut std::vec::Vec<(Key, core::ops::Range<usize>), Shared>>,
+    mut index: Option<&mut std::vec::Vec<(Key, core::ops::Range<usize>)>>,
 ) -> Result<SealedShardView<'a, DependencyHeads>, &'static str> {
     SealedShardView::from_bytes_with(bytes, |row| {
         let raw = row.head();
@@ -516,10 +516,9 @@ fn payload_hash(bytes: &[u8]) -> u128 {
 
 impl Globals {
     pub(crate) fn new(target: &str, tool: Tool) -> Self {
-    let heap = std::alloc::Global;
 
         Self {
-            target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool, heap,
+            target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool,
             triple: target.into(), std_cache: None,
             units: Arc::new(BTreeMap::new()),
         }
@@ -528,28 +527,27 @@ impl Globals {
     pub(crate) fn probe<D: Driver, S: Sharing>(
         &mut self, store: &mut CommandStore<'_, '_, D, S>, crates: &[CrateAt],
     ) -> Result<(), CliError> {
-        self.probe_with(crates, |name| store.named(name), |alloc| store.lazy_snapshot_in(alloc))
+        self.probe_with(crates, |name| store.named(name), || store.lazy_snapshot_in())
     }
 
     pub(crate) fn probe_lent(&mut self, lent: &CommandLent, crates: &[CrateAt]) -> Result<(), CliError> {
         self.probe_with(
             crates,
             |name| directory_root(lent, name).map_err(invalid),
-            |alloc| Ok(lent.open_lazy_snapshot_in(alloc).map_err(PlaceError::Snapshot)?),
+            || { let alloc = ::std::alloc::Global; Ok(lent.open_lazy_snapshot_in(alloc).map_err(PlaceError::Snapshot)?) },
         )
     }
 
     #[cfg(test)]
     pub(crate) fn probe_empty(&mut self, crates: &[CrateAt]) {
-        self.probe_with(crates, |_| Ok(None), |_| unreachable!("no named roots")).expect("empty roots");
+        self.probe_with(crates, |_| Ok(None), || unreachable!("no named roots")).expect("empty roots");
     }
 
     fn probe_with<'m>(
         &mut self, crates: &[CrateAt],
         named: impl Fn(&str) -> Result<Option<&'m [u8]>, CliError>,
-        open: impl FnOnce(Shared) -> Result<Snapshot<Shared>, CliError>,
+        open: impl FnOnce() -> Result<Snapshot<std::alloc::Global>, CliError>,
     ) -> Result<(), CliError> {
-        let alloc = std::alloc::Global;
         let mut pending = BTreeMap::new();
         for krate in crates.iter().filter(|one| one.closed) {
             if krate.member {
@@ -570,7 +568,7 @@ impl Globals {
         }
         if let Some(root) = named(GLOBAL_SHARDS_DIR_ROOT)? {
             let key = pointer(root).map_err(invalid)?;
-            let snap = open(alloc)?;
+            let snap = open()?;
             let bytes = snap.get(&blaze_cas::Key(key.0)).map_err(PlaceError::Snapshot)?
                 .ok_or_else(|| invalid("missing global shard directory"))?;
             let directory = checked_directory(key, bytes).map_err(invalid)?;
@@ -587,10 +585,10 @@ impl Globals {
                     hits.push(entry);
                 }
             }
-            let stored = pinned::open(snap, &hits, alloc)?;
+            let stored = pinned::open(snap, &hits)?;
             for ((names, entry), stored) in matched.into_iter().zip(hits).zip(stored) {
                 let unit = pending.get_mut(&names).ok_or_else(|| invalid("missing matched pending unit"))?;
-                let mounted = Mounted::open(entry.generation, entry.slot.key(), Backing::Stored(stored), names, self.tool, unit, alloc)?;
+                let mounted = Mounted::open(entry.generation, entry.slot.key(), Backing::Stored(stored), names, self.tool, unit)?;
                 unit.mounted = Some(mounted);
             }
         }
@@ -640,7 +638,7 @@ impl Globals {
         }
         let physical = Key(spec.key().map_err(|error| invalid(shard_refusal(error, "invalid external shard extent spec")))?.0);
         let mounted = Mounted::open(
-            Key(generation), physical, backing, names, self.tool, unit, std::alloc::Global,
+            Key(generation), physical, backing, names, self.tool, unit
         )?;
         unit.mounted = Some(mounted);
         Ok(())
@@ -653,7 +651,6 @@ impl Globals {
     /// Merge new demands with the previous generation. Identical repeated publications
     /// (e.g. successive waves using one HeadsOnce) do not reseal a crate.
     pub(crate) fn seal(&mut self, pending: &[(Key, Key, &[u8])]) -> Result<(), CliError> {
-        let alloc = std::alloc::Global;
         let mut batches = BTreeMap::new();
         for &(key, names, raw) in pending {
             if let Some(old) = self.get(names, key) {
@@ -685,14 +682,14 @@ impl Globals {
                 items.push(ShardItem { key: item_key_from_content_id(key.0), content_hash: payload_hash(payload), payload });
             }
             items.sort_unstable_by_key(|item| item.key);
-            let buf = SealedShardBuf::new_in(&items, &[], alloc)
+            let buf = SealedShardBuf::new(&items, &[])
                 .map_err(|error| super::EngineCheckError::Shard { what: "could not seal the closed dependency's head shard", error })?;
             drop(items);
             let identity = unit.identity.store_id();
             let key = generation(identity, buf.as_bytes());
             let spec = sealed_shard_extent_spec(identity, buf.as_bytes());
             let physical = Key(spec.key().map_err(|error| invalid(shard_refusal(error, "invalid sealed shard extent spec")))?.0);
-            let mounted = Mounted::open(key, physical, Backing::Fresh(buf, spec), names, self.tool, unit, alloc)?;
+            let mounted = Mounted::open(key, physical, Backing::Fresh(buf, spec), names, self.tool, unit)?;
             // The wire directory holds only fingerprints. Check each newly supplied
             // full key against the identity reconstructed from the frozen payload.
             if batch.iter().any(|(record, _)| mounted.get(*record).is_none()) {
@@ -1024,7 +1021,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     assert_eq!(entries.len(), 2);
     let keys: std::collections::BTreeSet<_> = fresh.keys().collect();
     let mut probe = fixture_globals();
-    let mut snap = lent.open_lazy_snapshot_in(Global).expect("snapshot");
+    let mut snap = lent.open_lazy_snapshot_in(std::alloc::Global).expect("snapshot");
     let mut pointers = std::collections::BTreeMap::new();
     for entry in &entries {
         assert!(matches!(entry.slot, ShardSlot::Extent(key) if keys.contains(&key)));
@@ -1039,7 +1036,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
         lookups.set(lookups.get() + 1);
         assert_eq!(root, GLOBAL_SHARDS_DIR_ROOT);
         Ok(Some(lent.get_root(root).expect("root").expect("present").bytes))
-    }, |_| Ok(snap)).expect("one snapshot");
+    }, || Ok(snap)).expect("one snapshot");
     assert_eq!(lookups.get(), 1);
     assert_eq!(probe.listed(), 2);
     for unit in probe.units.values() {

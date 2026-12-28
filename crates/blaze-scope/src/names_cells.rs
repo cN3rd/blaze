@@ -1298,8 +1298,8 @@ impl<'a> VerifiedWhole<'a> {
 mod stable {
     pub trait Bytes: AsRef<[u8]> {}
 
-    impl<A: core::alloc::Allocator> Bytes for alloc::vec::Vec<u8, A> {}
-    impl<A: core::alloc::Allocator> Bytes for alloc::boxed::Box<[u8], A> {}
+    impl Bytes for alloc::vec::Vec<u8> {}
+    impl Bytes for alloc::boxed::Box<[u8]> {}
     impl<const N: usize> Bytes for [u8; N] {}
     impl<const N: usize> Bytes for &[u8; N] {}
     impl Bytes for &[u8] {}
@@ -1375,13 +1375,13 @@ struct Appended {
 }
 
 /// Keep offsets across reallocations. Only finishing can lend the copied bytes.
-pub struct VerifiedAppend<'p, A: core::alloc::Allocator> {
-    dst: &'p mut alloc::vec::Vec<u8, A>,
+pub struct VerifiedAppend<'p> {
+    dst: &'p mut alloc::vec::Vec<u8>,
     slots: [Option<Appended>; 3],
 }
 
-impl<'p, A: core::alloc::Allocator> VerifiedAppend<'p, A> {
-    pub fn new(dst: &'p mut alloc::vec::Vec<u8, A>) -> Self {
+impl<'p> VerifiedAppend<'p> {
+    pub fn new(dst: &'p mut alloc::vec::Vec<u8>) -> Self {
         Self { dst, slots: [None; 3] }
     }
 

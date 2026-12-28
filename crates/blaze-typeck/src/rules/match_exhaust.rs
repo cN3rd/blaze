@@ -2487,7 +2487,7 @@ use crate::tests::{present, success};
         }
         body.pats = &pats;
         let mut ty = InferCtx::new();
-        match crate::check(&body, &world, &mut ty, &Needs::new_in())? {
+        match crate::check(&body, &world, &mut ty, &Needs::new())? {
             Outcome::Done(c) => Ok(c),
             Outcome::Need(n) => panic!("missing match facts: {:?}", n.questions),
         }

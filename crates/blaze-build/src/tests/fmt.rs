@@ -20,7 +20,7 @@
 
 use super::{
     Adt, Adts, AssocItem, BinOp, BodyBuf, Built, Def, Expr, ExprId, Fetch, FieldInit,
-    FnSig, Global, Hidden, ImplHeader, InferCtx, IntSuffix, Intrinsic, ItemKey, LangItem, List, MAIN,
+    FnSig, Hidden, ImplHeader, InferCtx, IntSuffix, Intrinsic, ItemKey, LangItem, List, MAIN,
     Mutbl, Name, Needs, Outcome, PNode, PTy, PTys, PatId, PathIdx, PortableTys, Predicates, ScopeId, Seal, Shape,
     Stmt, String, Subst, TestAdts, TestWorld, TypeAttrs, U32, U8, USIZE, UintTy, World, build_instance, emits,
     format, test_adts,
@@ -324,7 +324,7 @@ fn format_args_builds_the_pinned_arguments_from_one_display_argument() {
     );
 
     let template = [crate::FmtPiece::Text("a"), crate::FmtPiece::Arg { spec: "" }, crate::FmtPiece::Text("b")];
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_fmt(&world, &b, &uses, &template, root, &mut ground).unwrap_or_else(|e| panic!("{e}"));
     assert!(main.refs.iter().any(|r| r.item == NEW_DISPLAY), "the constructor is called: {:?}", main.refs);
 
@@ -447,7 +447,7 @@ fn format_args_reads_a_width_from_an_argument() {
     );
 
     let template = [crate::FmtPiece::Arg { spec: "1$" }];
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_fmt(&world, &b, &uses, &template, root, &mut ground).unwrap_or_else(|e| panic!("{e}"));
     assert!(main.refs.iter().any(|r| r.item == FROM_USIZE), "the count's constructor is called: {:?}", main.refs);
 
@@ -571,7 +571,7 @@ fn format_args_reads_a_width_from_a_borrowed_usize() {
     );
 
     let template = [crate::FmtPiece::Arg { spec: "1$" }];
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_fmt(&world, &b, &uses, &template, root, &mut ground).unwrap_or_else(|e| panic!("{e}"));
     assert!(main.refs.iter().any(|r| r.item == FROM_USIZE), "the count's constructor is called: {:?}", main.refs);
 
@@ -601,11 +601,11 @@ fn build_fmt(
     template: &[crate::FmtPiece<'_>],
     root: ExprId,
     ground: &mut PortableTys<'static>,
-) -> Result<Built<Global>, String> {
+) -> Result<Built, String> {
     let mut view = body.view(MAIN, root);
     view.fmt_uses = uses;
     let mut ty = InferCtx::new();
-    let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new_in()) {
+    let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check needed {:?}", n.questions)),
         Err(error) => return Err(format!("the check failed: {error:?}")),
@@ -614,9 +614,9 @@ fn build_fmt(
         return Err(format!("diagnostics: {:?}", checked.diags));
     }
     let sig = world.w.sig(MAIN).ok_or_else(|| String::from("no signature for main"))?;
-    let mut subst = Subst { args: &[], ground, scratch: alloc::alloc::Global };
+    let mut subst = Subst { args: &[], ground };
     let adts = fmt_adts(test_adts(&world.w, body), template);
-    let built = crate::build(&view, &checked, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build failed: {error}"))?;
+    let built = crate::build(&view, &checked, &sig, &mut subst, &adts).map_err(|error| format!("the build failed: {error}"))?;
     blaze_lir::verify(built.func.view()).map_err(|error| format!("does not verify: {error}"))?;
     emits(&built, &[]);
     Ok(built)

@@ -13,7 +13,6 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use blaze_sim::{Broken, Config, Tape, check};
 
@@ -72,8 +71,8 @@ impl Bodies for FuzzCallees<'_> {
 }
 
 /// Pure callee `pure_div(a: i64, b: i64) -> i64 = udiv(a, b)` (traps if `b == 0`).
-fn build_pure_div_callee() -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn build_pure_div_callee() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -91,8 +90,8 @@ fn build_pure_div_callee() -> Func<alloc::alloc::Global> {
 }
 
 /// Pure callee `pure_load(p: ptr) -> i64 = load i64 [p + 0]` (reads memory, writes nothing).
-fn build_pure_load_callee() -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn build_pure_load_callee() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -163,8 +162,8 @@ impl fmt::Display for DiffBug {
 fn outcomes_match(
     ret_tys: &[Ty],
     ptr_bits: u32,
-    want: &Outcome<alloc::alloc::Global>,
-    got: &Outcome<alloc::alloc::Global>,
+    want: &Outcome,
+    got: &Outcome,
 ) -> bool {
     match (want, got) {
         (Outcome::Returned(a), Outcome::Returned(b)) => {
@@ -206,7 +205,7 @@ fn run_and_check_pipeline(
     let arg_sets = inputs.map(|(a, b, c)| {
         [Val::Int(u128::from(a)), Val::Int(u128::from(b)), Val::Int(u128::from(c))]
     });
-    let mut baseline: [Option<Outcome<alloc::alloc::Global>>; 6] = core::array::from_fn(|_| None);
+    let mut baseline: [Option<Outcome>; 6] = core::array::from_fn(|_| None);
     for (args, result) in arg_sets.iter().zip(baseline.iter_mut()) {
         *result = match eval::run_calls_in(
             before,
@@ -214,7 +213,6 @@ fn run_and_check_pipeline(
             args.as_slice(),
             BEFORE_FUEL,
             callees,
-            alloc::alloc::Global,
         ) {
             Ok(Outcome::Undefined { .. } | Outcome::OutOfFuel) => None,
             Ok(out) => Some(out),
@@ -245,7 +243,6 @@ fn run_and_check_pipeline(
                     args.as_slice(),
                     AFTER_FUEL,
                     callees,
-                    alloc::alloc::Global,
                 ) {
                     Ok(out) => out,
                     Err(EvalError::Unsupported { .. }) => continue,
@@ -273,11 +270,11 @@ fn run_and_check_pipeline(
             Ok(())
         };
 
-    let mut cur = before.to_func_in(alloc::alloc::Global);
+    let mut cur = before.to_func_in();
 
     let mut stage =
         |name: &'static str,
-         pass: fn(View<'_>) -> Result<Func<alloc::alloc::Global>, SimplifyError>| {
+         pass: fn(View<'_>) -> Result<Func, SimplifyError>| {
             let prev = cur.view();
             let next = pass(prev).map_err(|error| {
                 Broken::Oracle(DiffBug::PassErr { stage: name, error, before: print(prev) })
@@ -287,45 +284,44 @@ fn run_and_check_pipeline(
             Ok::<(), Broken<DiffBug>>(())
         };
 
-    stage("scalar_replace", |v| scalar_replace(v, alloc::alloc::Global))?;
-    stage("propagate", |v| propagate(v, alloc::alloc::Global))?;
-    stage("dead", |v| dead(v, alloc::alloc::Global))?;
-    stage("optimize_memssa", |v| optimize_memssa(v, alloc::alloc::Global).map(|o| o.func))?;
-    stage("thread_jumps", |v| thread_jumps(v, alloc::alloc::Global))?;
+    stage("scalar_replace", |v| scalar_replace(v))?;
+    stage("propagate", |v| propagate(v))?;
+    stage("dead", |v| dead(v))?;
+    stage("optimize_memssa", |v| optimize_memssa(v).map(|o| o.func))?;
+    stage("thread_jumps", |v| thread_jumps(v))?;
     stage("aegraph_optimize", |v| {
         aegraph_optimize(v, AegraphOpts::new(true))
-            .map(|o| o.func.view().to_func_in(alloc::alloc::Global))
+            .map(|o| o.func.view().to_func_in())
     })?;
     stage("hoist_loop_invariants", |v| {
-        hoist_loop_invariants(v, alloc::alloc::Global).map(|(f, _)| f)
+        hoist_loop_invariants(v).map(|(f, _)| f)
     })?;
     stage("eliminate_redundant_checks", |v| {
-        eliminate_redundant_checks(v, alloc::alloc::Global).map(|o| o.func)
+        eliminate_redundant_checks(v).map(|o| o.func)
     })?;
     stage("hoist_loop_bounds_checks", |v| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt(), alloc::alloc::Global)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt())
             .map(|o| o.func)
     })?;
-    stage("rotate_loops", |v| rotate_loops(v, alloc::alloc::Global).map(|o| o.func))?;
-    stage("unroll_scalar_loops", |v| unroll_scalar_loops(v, alloc::alloc::Global).map(|o| o.func))?;
-    stage("if_convert", |v| if_convert(v, 4, alloc::alloc::Global).map(|o| o.func))?;
+    stage("rotate_loops", |v| rotate_loops(v).map(|o| o.func))?;
+    stage("unroll_scalar_loops", |v| unroll_scalar_loops(v).map(|o| o.func))?;
+    stage("if_convert", |v| if_convert(v, 4).map(|o| o.func))?;
     if enable_semproof {
         stage("apply_semantic_proofs", |v| {
             apply_semantic_proofs(
                 v,
                 &[],
                 |r| r == PURE_DIV_REF.0 || r == PURE_LOAD_REF.0,
-                alloc::alloc::Global,
             )
             .map(|o| o.func)
         })?;
     }
     stage("optimize_mach_egraph", |v| {
-        optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None, alloc::alloc::Global)
+        optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None)
             .map(|o| o.func)
     })?;
     stage("superopt_a64", |v| {
-        superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true, alloc::alloc::Global)
+        superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true)
             .map(|o| o.func)
     })
 }
@@ -339,7 +335,7 @@ fn run_and_check_pipeline(
 /// equals `x` for `2^64 - 1` inputs, but returns `x ^ 1` when `x == !0x1337`!
 #[test]
 fn mach_egraph_must_not_miscompile_point_exception_dag() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -355,7 +351,7 @@ fn mach_egraph_must_not_miscompile_point_exception_dag() {
 
     let opts = MachEGraphOpts { enable_synth: true, ..MachEGraphOpts::apple_m5() };
     let opt = must_ok_msg(
-        optimize_mach_egraph(func.view(), opts, None, alloc::alloc::Global),
+        optimize_mach_egraph(func.view(), opts, None),
         "optimize_mach_egraph",
     );
     must_ok_msg(verify(opt.func.view()), "verified");
@@ -366,13 +362,11 @@ fn mach_egraph_must_not_miscompile_point_exception_dag() {
             func.view(),
             &[Val::Int(u128::from(x_val))],
             BEFORE_FUEL,
-            alloc::alloc::Global,
         ));
         let got = must_ok(eval::run_in(
             opt.func.view(),
             &[Val::Int(u128::from(x_val))],
             AFTER_FUEL,
-            alloc::alloc::Global,
         ));
         assert_eq!(
             got,
@@ -395,7 +389,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
 
     // Case A: pure_load(p); *p = 99; pure_load(p) must see 99 on the second call!
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let _div_ref = b.reference(RefKind::Func, 0);
         let load_ref = b.reference(RefKind::Func, 1);
         assert_eq!(load_ref, PURE_LOAD_REF);
@@ -417,7 +411,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
         let func = must_ok_msg(b.finish_checked(), "pure_load across store");
 
         let opt = must_ok_msg(
-            apply_semantic_proofs(func.view(), &[], |r| r == PURE_LOAD_REF.0, alloc::alloc::Global),
+            apply_semantic_proofs(func.view(), &[], |r| r == PURE_LOAD_REF.0),
             "apply_semantic_proofs",
         );
         must_ok_msg(verify(opt.func.view()), "verified");
@@ -428,7 +422,6 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
             &[Val::Int(10)],
             BEFORE_FUEL,
             &callees,
-            alloc::alloc::Global,
         ));
         let got = must_ok(eval::run_calls_in(
             opt.func.view(),
@@ -436,7 +429,6 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
             &[Val::Int(10)],
             AFTER_FUEL,
             &callees,
-            alloc::alloc::Global,
         ));
         assert_eq!(
             got,
@@ -449,7 +441,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
 
     // Case B: 0-trip loop calling pure_div(100, n) inside body: when n == 0, body never executes!
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let div_ref = b.reference(RefKind::Func, PURE_DIV_REF.0);
         let div_sig = b.sig(
             Conv::C,
@@ -485,7 +477,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
         let func = must_ok_msg(b.finish_checked(), "0-trip loop pure_div");
 
         let opt = must_ok_msg(
-            apply_semantic_proofs(func.view(), &[], |r| r == PURE_DIV_REF.0, alloc::alloc::Global),
+            apply_semantic_proofs(func.view(), &[], |r| r == PURE_DIV_REF.0),
             "apply_semantic_proofs",
         );
         must_ok_msg(verify(opt.func.view()), "verified");
@@ -497,7 +489,6 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
                 &[Val::Int(n_val)],
                 BEFORE_FUEL,
                 &callees,
-                alloc::alloc::Global,
             ));
             let got = must_ok(eval::run_calls_in(
                 opt.func.view(),
@@ -505,7 +496,6 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
                 &[Val::Int(n_val)],
                 AFTER_FUEL,
                 &callees,
-                alloc::alloc::Global,
             ));
             assert_eq!(
                 got,
@@ -522,7 +512,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
 /// uninitialized (or under-aligned) stack slot out of a conditional block / 0-trip loop body!
 #[test]
 fn memssa_must_not_speculatively_hoist_uninit_slot_load() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -552,14 +542,14 @@ fn memssa_must_not_speculatively_hoist_uninit_slot_load() {
     b.ret(&[res]);
     let func = must_ok_msg(b.finish_checked(), "uninit slot in 0-trip loop");
 
-    let opt = must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa");
+    let opt = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa");
     must_ok_msg(verify(opt.func.view()), "verified");
 
     // At n = 0, original returns Ok(0); hoisted load causes UB!
     let want =
-        must_ok(eval::run_in(func.view(), &[Val::Int(0)], BEFORE_FUEL, alloc::alloc::Global));
+        must_ok(eval::run_in(func.view(), &[Val::Int(0)], BEFORE_FUEL));
     let got =
-        must_ok(eval::run_in(opt.func.view(), &[Val::Int(0)], AFTER_FUEL, alloc::alloc::Global));
+        must_ok(eval::run_in(opt.func.view(), &[Val::Int(0)], AFTER_FUEL));
     assert_eq!(
         got,
         want,
@@ -653,7 +643,7 @@ const ALL_FLOAT_CONDS: &[FloatCond] = &[
     FloatCond::Une,
 ];
 
-fn draw_edge_const(tape: &Tape, b: &mut Builder<alloc::alloc::Global, Full>, ty: Ty) -> Value {
+fn draw_edge_const(tape: &Tape, b: &mut Builder<Full>, ty: Ty) -> Value {
     let raw = if tape.coin("edge const") {
         *tape.one_of(EDGE_I64, "edge val")
     } else {
@@ -665,8 +655,8 @@ fn draw_edge_const(tape: &Tape, b: &mut Builder<alloc::alloc::Global, Full>, ty:
 }
 
 /// Generates a rich randomized integer + loop + `Op::Assume` + memory LIR function from `tape`.
-fn gen_int_mem_loop_func(tape: &Tape) -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn gen_int_mem_loop_func(tape: &Tape) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -706,10 +696,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<alloc::alloc::Global> {
         b.store(Flags::NONE, zero64, pb, 8, MemAttrs::aligned(3));
     }
 
-    let scratch = alloc::alloc::Global;
-    let mut pool64 = scratch_vec(0, scratch);
-    let mut pool32 = scratch_vec(0, scratch);
-    let mut pool1 = scratch_vec(0, scratch);
+    let mut pool64 = scratch_vec(0);
+    let mut pool32 = scratch_vec(0);
+    let mut pool1 = scratch_vec(0);
     {
         pool64.push(n)
     };
@@ -739,7 +728,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<alloc::alloc::Global> {
     };
 
     let emit_ops = |tape: &Tape,
-                    b: &mut Builder<alloc::alloc::Global, Full>,
+                    b: &mut Builder<Full>,
                     p64: &mut Vec<Value>,
                     p32: &mut Vec<Value>,
                     p1: &mut Vec<Value>,
@@ -1031,8 +1020,8 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<alloc::alloc::Global> {
 /// Generates a randomized IEEE-754 `f32`/`f64` function testing `-0.0`, `+0.0`, `NaN`, `±Inf`,
 /// all 16 `FloatCond` predicates, `Fneg`/`Fabs`/`Fcopysign`/`FminNum`/`FmaxNum`/`Fminimum`/`Fmaximum`,
 /// and `Select` on float comparisons.
-fn gen_float_func(tape: &Tape) -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn gen_float_func(tape: &Tape) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -1047,9 +1036,8 @@ fn gen_float_func(tape: &Tape) -> Func<alloc::alloc::Global> {
     let fb = b.param(Ty::F64);
     let fc32 = b.param(Ty::F32);
 
-    let scratch = alloc::alloc::Global;
-    let mut pf64 = scratch_vec(0, scratch);
-    let mut pf32 = scratch_vec(0, scratch);
+    let mut pf64 = scratch_vec(0);
+    let mut pf32 = scratch_vec(0);
     let mut acc_bits = b.iconst(Ty::I64, 0);
     {
         pf64.push(fa)
@@ -1208,7 +1196,7 @@ fn diff_fuzz_floats_full_opt_512_seeds() {
 #[test]
 fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     // 1. `add nuw a, b` + `add a, b` -> merged leader MUST NOT retain `Flags::NUW`.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -1243,7 +1231,6 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
             v,
             &[Val::Int(u128::from(u64::MAX)), Val::Int(1)],
             BEFORE_FUEL,
-            alloc::alloc::Global,
         ),
         "eval",
     );
@@ -1253,7 +1240,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     }
 
     // 2. `add nuw|nsw a, b` + `add nuw a, b` -> merged leader retains `NUW` only, drops `NSW`.
-    let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b2 = Builder::<Full>::new(64);
     let sig2 = b2.sig(
         Conv::C,
         Variadic::No,
@@ -1284,7 +1271,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     }
 
     // 3. `fadd nnan a, b` + `fadd a, b` -> merged leader drops `NNAN`.
-    let mut b3 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b3 = Builder::<Full>::new(64);
     let sig3 = b3.sig(
         Conv::C,
         Variadic::No,
@@ -1315,7 +1302,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     }
 
     // 4. `ptr_add inbounds p, off` + `ptr_add p, off` -> merged leader drops `INBOUNDS`.
-    let mut b4 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b4 = Builder::<Full>::new(64);
     let sig4 = b4.sig(
         Conv::C,
         Variadic::No,

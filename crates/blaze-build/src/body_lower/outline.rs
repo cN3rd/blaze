@@ -4,7 +4,7 @@ use blaze_typeck::typed_body::Range;
 use blaze_typeck::{ExprId, PNode, PTy, PTys};
 
 use super::{
-    Allocator, BuildError, FnSig, Instance, Lower, MonoOutlineTarget, MonoRegionKind, Operand,
+    BuildError, FnSig, Instance, Lower, MonoOutlineTarget, MonoRegionKind, Operand,
     OutlineOpts, PlaceId, UsingCapList, UsingCapQuery, malformed, mono_outline_instance,
     outline_available, plan_mono_outlines,
 };
@@ -17,7 +17,7 @@ fn subst_has_symbolic_param(tys: PTys<'_>, args: &[PTy]) -> bool {
     args.iter().any(|&ty| matches!(tys.get(ty), Some(PNode::Param(_) | PNode::ConstParam(_))))
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn plan_outlines(
         &mut self,
         exec: &blaze_typeck::CheckedExecBody<'_>,

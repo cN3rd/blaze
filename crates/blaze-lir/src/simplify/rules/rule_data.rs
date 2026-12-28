@@ -2180,7 +2180,6 @@ mod tests {
             }
         }
 
-        let alloc = alloc::alloc::Global;
         let nsw_table = must_ok_msg(
             parse_rules(
                 "version 1\nrule nsw_guard | (add ?0 ?1) => (or ?0 ?1) | cond=nsw | delta=1000 | hits=1\n",
@@ -2188,7 +2187,7 @@ mod tests {
             "parse nsw rule",
         );
 
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2218,8 +2217,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_data_rule_add_and_xor_to_or_and_preserves_semantics() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2253,9 +2251,9 @@ mod tests {
         ];
         for &(vx, vy) in cases {
             let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
-            let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000, alloc), "eval before");
+            let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000), "eval before");
             let after =
-                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
+                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
             assert_eq!(before, after, "mismatch on ({vx:#x}, {vy:#x})");
             match after {
                 LirOutcome::Returned(vals) => {
@@ -2272,8 +2270,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_data_rule_sub_add_cancel_and_demorgan() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2299,15 +2296,14 @@ mod tests {
         assert!(out.stats.egraph_rewrites_applied >= 2);
 
         let args = [LirVal::Int(0x1357_9BDF_2468_ACE0), LirVal::Int(0xF0F0_0F0F_AA55_55AA)];
-        let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000, alloc), "eval before");
-        let after = must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
+        let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000), "eval before");
+        let after = must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
         assert_eq!(before, after);
     }
 
     #[test]
     fn egraph_fires_data_rule_with_colored_branch_equality() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2342,18 +2338,17 @@ mod tests {
         );
         let args_eq = [LirVal::Int(0xCAFE), LirVal::Int(0xCAFE), LirVal::Int(0x1234)];
         assert_eq!(
-            must_ok(lir_run_in(func.view(), &args_eq, 10_000, alloc)),
-            must_ok(lir_run_in(out.func.view(), &args_eq, 10_000, alloc))
+            must_ok(lir_run_in(func.view(), &args_eq, 10_000)),
+            must_ok(lir_run_in(out.func.view(), &args_eq, 10_000))
         );
     }
 
     #[test]
     fn dst_data_rules_preserve_exact_semantics_across_seeds() {
-        let alloc = alloc::alloc::Global;
         blaze_sim::check(
             Config::cases(32),
             |tape: &Tape| -> Result<(), Broken<DataRuleMismatch>> {
-                let mut b = Builder::new_in(64, alloc);
+                let mut b = Builder::new(64);
                 let sig = b.sig(
                     Conv::C,
                     Variadic::No,
@@ -2409,10 +2404,10 @@ mod tests {
                 let vx = tape.int_in(0u64..=u64::MAX, "x");
                 let vy = tape.int_in(0u64..=u64::MAX, "y");
                 let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
-                let Ok(before) = lir_run_in(func.view(), &args, 10_000, alloc) else {
+                let Ok(before) = lir_run_in(func.view(), &args, 10_000) else {
                     return Err(Broken::Oracle(DataRuleMismatch("eval before failed")));
                 };
-                let Ok(after) = lir_run_in(out.func.view(), &args, 10_000, alloc) else {
+                let Ok(after) = lir_run_in(out.func.view(), &args, 10_000) else {
                     return Err(Broken::Oracle(DataRuleMismatch("eval after failed")));
                 };
                 if before != after {

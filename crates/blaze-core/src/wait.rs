@@ -450,7 +450,6 @@ pub(crate) fn block_on<F: core::future::Future>(
     future: F,
 ) -> Result<F::Output, Unfinished> {
     use std::{
-        alloc::Global,
         sync::Arc,
         task::{Context, Poll},
     };

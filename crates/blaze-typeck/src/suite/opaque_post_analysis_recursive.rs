@@ -146,7 +146,7 @@ fn flat_of(w: &World, ground: &mut PortableTys<'_>, u: PTy) -> List {
 #[test]
 fn a_recursive_boxed_future_reveals_one_layer_at_an_instance() {
     let w = world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
     let args = flat_of(&w, &mut ground, future);
     let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground)
@@ -168,7 +168,7 @@ fn import_ground(cx: &mut crate::InferCtx<'static>, reads: &mut crate::world::Re
 #[test]
 fn each_where_clause_of_the_recursive_instance_holds_alone() {
     let w = world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
     let f_g = ground.intern(PNode::FnDef(w.f, List::EMPTY)).expect("intern");
     let unit = ground.intern(PNode::Tuple(List::EMPTY)).expect("intern");
@@ -210,7 +210,7 @@ fn each_where_clause_of_the_recursive_instance_holds_alone() {
 #[test]
 fn the_recursive_instance_output_is_no_other_type() {
     let w = world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
     let f_g = ground.intern(PNode::FnDef(w.f, List::EMPTY)).expect("intern");
     let unit = ground.intern(PNode::Tuple(List::EMPTY)).expect("intern");
@@ -243,7 +243,7 @@ fn the_recursive_instance_output_is_no_other_type() {
 #[test]
 fn a_recursive_future_is_no_other_type_at_an_instance() {
     let w = world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let wrap = ground.intern(PNode::Adt(w.wrap_k, List::EMPTY)).expect("intern");
     let args = flat_of(&w, &mut ground, wrap);
     match crate::resolve_instance(&w.fx, w.next, args, &mut ground) {

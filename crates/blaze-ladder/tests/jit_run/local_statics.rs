@@ -202,7 +202,7 @@ fn try_walk(f: &Fixture) -> Result<String, String> {
     let main = fn_named(f, "main");
     let names = reader(f);
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(names, Some(main), &b);
     match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts.to_string()),
@@ -1092,7 +1092,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
     let reading = Maker::typed(names, Some(main_key), typing, &b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record foreign statics walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
@@ -1252,7 +1252,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let environ_key = fn_named(&f, "environ");
     let register_key = fn_named(&f, "register");
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
 
     // 1. Cold walk: compiles all functions and the control Rust static `LOCAL_VAL`.
     let cold_names = reader(&f);
@@ -1435,7 +1435,7 @@ pub extern \"C-unwind\" fn second_caller() -> i32 {
     let environ_key = fn_named(&f, "environ");
     let register_key = fn_named(&f, "register");
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
 
     // 1. Cold walk from `main`: builds all reachable items including decl_macro-expanded `statx`.
     let cold_names = reader(&f);
@@ -1612,7 +1612,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
     let reading = Maker::typed(names, Some(main_key), typing, &b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record deref/index walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
@@ -1740,7 +1740,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
     let reading = Maker::typed(names, Some(main_key), typing, &b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record trait impl track_caller walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
@@ -1759,7 +1759,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     // `call_tracked` directly from cached `Typed` records.
     let main_row = (0..walk.len()).find(|&r| walk.tabled(r) == main_key).must("main row");
     let main_code_key = walk.key(main_row).must("main code key");
-    let mut main_only_store = OnlyEntry { seed: &store, keep: main_code_key, extra: MemoryStore::new_in() };
+    let mut main_only_store = OnlyEntry { seed: &store, keep: main_code_key, extra: MemoryStore::new() };
     let names2 = reader(&f);
     let checking2 = Maker::new(names2, Some(main_key), &b);
     let typing2 = FromRecord::rechecked(names2, Some(main_key)).must("rechecked double 2");
@@ -1848,7 +1848,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
     let reading = Maker::typed(names, Some(main_key), typing, &b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record trait assoc const walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
@@ -1929,7 +1929,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
     let reading = Maker::typed(names, Some(main_key), typing, &b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record trait fn reified in const walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));

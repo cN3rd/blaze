@@ -514,7 +514,6 @@ impl Trap {
     /// The trap `code` at `offset` in the body of `slot`, called from `callers`; `paths` is each
     /// slot's function path, by slot (run.rs `Built::paths`).
     pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>]) -> Trap {
-    let alloc = std::alloc::Global;
 
         let mut function = trap_text();
         let mut line = trap_text();

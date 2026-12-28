@@ -194,21 +194,21 @@ const BUFFERS: usize = 21;
 /// old buffers, under the live one's room in all (a geometric sum), and one copy of each entry
 /// per doubling; a column that interns nothing allocates nothing. Past [`MOST_ENTRIES`], or
 /// memory that cannot be had, is `Full`.
-pub(crate) struct StableColumn<T: Copy, A: Allocator> {
+pub(crate) struct StableColumn<T: Copy> {
     /// Each buffer ever grown to, oldest first, with its original layout: the last holds every entry,
     /// each older one a prefix of them. `count` of them are set.
     bufs: RefCell<[(NonNull<T>, Layout); BUFFERS]>,
     count: Cell<usize>,
     /// Entries written: the first `len` of the last buffer.
     len: Cell<usize>,
-    alloc: A,
+
 }
 
-impl<T: Copy, A: Allocator> StableColumn<T, A> {
+impl<T: Copy> StableColumn<T> {
     /// An empty column in `alloc`: nothing is allocated until an entry is.
-    pub(crate) fn new_in(alloc: A) -> StableColumn<T, A> {
+    pub(crate) fn new() -> StableColumn<T> {
         let empty = (NonNull::<T>::dangling(), Layout::new::<[T; 0]>());
-        StableColumn { bufs: RefCell::new([empty; BUFFERS]), count: Cell::new(0), len: Cell::new(0), alloc }
+        StableColumn { bufs: RefCell::new([empty; BUFFERS]), count: Cell::new(0), len: Cell::new(0) }
     }
 
     /// The live buffer and its room; `(null, 0)` before the first entry.
@@ -228,7 +228,7 @@ impl<T: Copy, A: Allocator> StableColumn<T, A> {
     }
 }
 
-impl<T: Copy, A: Allocator> blaze_typeck::Stable<T> for StableColumn<T, A> {
+impl<T: Copy> blaze_typeck::Stable<T> for StableColumn<T> {
     fn extend(&self, values: &[T]) -> Result<u32, blaze_typeck::Full> {
         let len = self.len.get();
         let first = u32::try_from(len).map_err(|_| blaze_typeck::Full)?;
@@ -244,11 +244,11 @@ impl<T: Copy, A: Allocator> blaze_typeck::Stable<T> for StableColumn<T, A> {
             }
             let grown = room.saturating_mul(2).max(end).max(FIRST_ROOM).min(MOST_ENTRIES);
             let layout = Layout::array::<T>(grown).map_err(|_| blaze_typeck::Full)?;
-            let made = self.alloc.allocate(layout).map_err(|_| blaze_typeck::Full)?.cast::<T>();
+            let made = ::std::alloc::Global.allocate(layout).map_err(|_| blaze_typeck::Full)?.cast::<T>();
             if self.len.get() != len {
                 // SAFETY: a reentrant extend published a newer prefix. This
                 // allocation has never been published and still belongs to us.
-                unsafe { self.alloc.deallocate(made.cast::<u8>(), layout) };
+                unsafe { ::std::alloc::Global.deallocate(made.cast::<u8>(), layout) };
                 return Err(blaze_typeck::Full);
             }
             if len > 0 {
@@ -261,7 +261,7 @@ impl<T: Copy, A: Allocator> blaze_typeck::Stable<T> for StableColumn<T, A> {
             let Some(slot) = bufs.get_mut(count) else {
                 drop(bufs);
                 // SAFETY: this fresh buffer was never published.
-                unsafe { self.alloc.deallocate(made.cast::<u8>(), layout) };
+                unsafe { ::std::alloc::Global.deallocate(made.cast::<u8>(), layout) };
                 return Err(blaze_typeck::Full);
             };
             *slot = (made, layout);
@@ -299,7 +299,7 @@ impl<T: Copy, A: Allocator> blaze_typeck::Stable<T> for StableColumn<T, A> {
     }
 }
 
-impl<T: Copy, A: Allocator> StableColumn<T, A> {
+impl<T: Copy> StableColumn<T> {
     fn release_suffix(&mut self, keep: usize) {
         // Retire the suffix before invoking the allocator. Even on unwind a
         // subsequent clear or drop must never free a block a second time.
@@ -309,12 +309,12 @@ impl<T: Copy, A: Allocator> StableColumn<T, A> {
             // SAFETY: each retired slot is an allocation from extend with its
             // original layout and allocator. The exclusive borrow rules out
             // outstanding views, and T: Copy needs no destructor.
-            unsafe { self.alloc.deallocate(at.cast::<u8>(), layout) };
+            unsafe { ::std::alloc::Global.deallocate(at.cast::<u8>(), layout) };
         }
     }
 }
 
-impl<T: Copy, A: Allocator> Drop for StableColumn<T, A> {
+impl<T: Copy> Drop for StableColumn<T> {
     fn drop(&mut self) {
         self.release_suffix(0);
     }
@@ -323,23 +323,22 @@ impl<T: Copy, A: Allocator> Drop for StableColumn<T, A> {
 /// A type table over [`StableColumn`]s in `alloc` (blaze-typeck `PortableTys::new_stable`):
 /// interned through `&self` too, its columns in `alloc` (the module docs say whose).
 pub fn stable_tys() -> Result<blaze_typeck::PortableTys<'static>, blaze_typeck::CheckError> {
-    let alloc = std::alloc::Global;
 
-    let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> = std::boxed::Box::new(StableColumn::new_in(alloc));
-    let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> = std::boxed::Box::new(StableColumn::new_in(alloc));
+    let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> = std::boxed::Box::new(StableColumn::new());
+    let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> = std::boxed::Box::new(StableColumn::new());
     let record_schemas: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>> =
-        std::boxed::Box::new(StableColumn::new_in(alloc));
+        std::boxed::Box::new(StableColumn::new());
     let record_names: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::Name>> =
-        std::boxed::Box::new(StableColumn::new_in(alloc));
+        std::boxed::Box::new(StableColumn::new());
     let record_defaults: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::PTy, u64)>> =
-        std::boxed::Box::new(StableColumn::new_in(alloc));
+        std::boxed::Box::new(StableColumn::new());
     blaze_typeck::PortableTys::new_stable(nodes, lists, record_schemas, record_names, record_defaults)
 }
 
 #[cfg(test)]
 mod tests {
 
-    use std::alloc::Global;
+
     use std::vec::Vec;
     use blaze_typeck::{CheckError, List, Malformed, OwnTys, PNode, PTy, PTys, PortableTys};
 
@@ -350,7 +349,7 @@ mod tests {
     fn clear_reuses_only_the_small_live_column_buffer() {
         use blaze_typeck::Stable;
 
-        let mut column = StableColumn::new_in(Global);
+        let mut column = StableColumn::new();
         assert_eq!(column.extend(&[1u8; 64]), Ok(0));
         assert_eq!(column.extend(&[2; 64]), Ok(64));
         let live = column.as_slice().as_ptr();
@@ -374,7 +373,7 @@ mod tests {
     #[test]
     fn a_stable_type_table_interns_alike_through_a_shared_borrow() {
         let stable = crate::must_ok(stable_tys(), "the stable table");
-        let mut owned = PortableTys::new_in();
+        let mut owned = PortableTys::new();
         let unit = PNode::Tuple(blaze_typeck::List::EMPTY);
         let first = crate::must_ok(stable.intern_shared(unit), "interned");
         assert_eq!(crate::must_ok(owned.intern(unit), "interned"), first);
@@ -408,7 +407,7 @@ mod tests {
     #[test]
     fn a_view_taken_before_an_import_reads_it() {
         let stable = crate::must_ok(stable_tys(), "the stable table");
-        let mut owned = PortableTys::new_in();
+        let mut owned = PortableTys::new();
         let unit = PNode::Tuple(List::EMPTY);
         let first = crate::must_ok(stable.intern_shared(unit), "interned");
         assert_eq!(crate::must_ok(owned.intern(unit), "interned"), first);
@@ -478,7 +477,6 @@ mod tests {
     /// or may not move its allocation.
     #[test]
     fn a_row_never_moves() {
-        let g = std::alloc::Global;
         let rows = Rows::new();
         {
             crate::must_ok(rows.insert(1u64, <[_]>::to_vec(&[7u64, 8, 9])), "file row");

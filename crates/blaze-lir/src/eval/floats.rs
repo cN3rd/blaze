@@ -3,7 +3,6 @@
 //! the preferred quiet NaN except for bit operations. Compare NaNs by class
 //! with [`agree`] since target instructions may choose different payloads.
 
-use core::alloc::Allocator;
 
 use super::{
     EvalError, Run, Val,
@@ -41,7 +40,7 @@ pub fn agree(ty: Ty, ptr_bits: u32, reference: Val, other: Val) -> bool {
     })
 }
 
-impl<A: Allocator + Clone> Run<'_, A> {
+impl Run<'_> {
     /// A scalar float operand: its bits and its type.
     fn floats(&self, inst: usize, op: Op, value: Value) -> Result<(u128, Ty), EvalError> {
         let ty = self.view.ty(value);

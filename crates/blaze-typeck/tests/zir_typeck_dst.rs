@@ -336,7 +336,7 @@ fn compare(expected: BodyView<'_>, actual: BodyView<'_>, domain: Domain, source:
 
 fn checked<'a>(view: BodyView<'_>, world: &Fx) -> Result<Checked<'a>, Failure> {
     let mut cx = InferCtx::new();
-    match blaze_typeck::check(&view, world, &mut cx, &Needs::new_in()) {
+    match blaze_typeck::check(&view, world, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(result)) if result.expr_ty.len() == view.exprs.len()
             && result.pat_ty.len() == view.pats.len() && result.local_ty.len() == view.pats.len() => Ok(result),
         Ok(Outcome::Done(_)) => Err(Failure::Check("column lengths")),
@@ -385,10 +385,10 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
     }
 
     let (world, owner) = world(domain);
-    let mut direct_types = PortableTys::new_in();
+    let mut direct_types = PortableTys::new();
     let direct_body = direct(source, domain, owner, &mut direct_types)?;
     let expected = direct_body.view(direct_types.view());
-    let mut eager_types = PortableTys::new_in();
+    let mut eager_types = PortableTys::new();
     let converted = cursor(eager.view(), eager_index, domain, owner, plant == Plant::BreakMacro, &mut eager_types)?;
     // Plant faults in the borrowed view, copying only the columns we overwrite.
     let mut observed = converted.view(eager_types.view());
@@ -420,7 +420,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.expr_ranges = &ranges;
     }
 
-    let mut lazy_types = PortableTys::new_in();
+    let mut lazy_types = PortableTys::new();
     let lazy_body = cursor(lazy.view(), lazy_index, domain, owner, false, &mut lazy_types)?;
     // The independently materialized slab is a block. Restore its signature so the
     // checker sees the same parameter scope and item-relative coordinates.
@@ -443,7 +443,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
     let mut materialized_text = ArrayString::<4096>::new();
     let signature = source.strip_suffix(block).ok_or(Failure::Parse("materialized block range"))?;
     write!(materialized_text, "{signature}{block}").unwrap();
-    let mut materialized_types = PortableTys::new_in();
+    let mut materialized_types = PortableTys::new();
     let materialized = direct(&materialized_text, domain, owner, &mut materialized_types)?;
 
     if domain == Domain::Using && (expected.params.len() != 1 || expected.with_blocks.is_empty()) {
@@ -534,7 +534,7 @@ fn only_written_matches_survive_the_synthetic_match_filter() {
         ("fn probe() { macro_rules! matches { () => { match x { A => true, _ => false } }; } let _ = matches!(); }", 1, 1),
         ("fn probe() { match x { A => true, _ => false } }", 1, 0),
     ] {
-        let mut types = PortableTys::new_in();
+        let mut types = PortableTys::new();
         let body = direct(source, Domain::Macro, owner, &mut types).unwrap();
         let view = body.view(types.view());
         let ids = (0..=u32::MAX).zip(view.exprs.iter()).filter_map(|(i, expr)| {
@@ -566,7 +566,7 @@ fn macro_written_match_inside_an_item_keeps_its_mark() {
     let zir = lower_body_expanding_marked(
         item, Edition::E2024, &mut TestCfg, &mut NoModule, &mut Expander::new(false),
     ).unwrap();
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let body = { to_typeck(&zir.view(), owner, &mut types, &mut WrittenTypes) }.unwrap();
     let first = body.exprs.iter().position(|e| matches!(e, Expr::Match { .. })).unwrap();
     let first = blaze_typeck::ExprId(u32::try_from(first).expect("test expression id fits u32"));
@@ -618,7 +618,7 @@ fn both_bridges_refuse_recovered_syntax_at_the_item_offset() {
     let body = view.lower_item_body(index, &mut TestCfg, &mut NoModule).unwrap();
     assert!(body.view().body().is_some(), "recovery produced a body to type-check");
     let (_, owner) = world(Domain::Arithmetic);
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let plain = { lower_zir_item_to_typeck(view, index, owner, &mut TestCfg, &mut NoModule, &mut types, &mut WrittenTypes) };
     let expanded = {
         lower_zir_item_to_typeck_expanding(
@@ -643,7 +643,7 @@ fn expanding_bridge_preserves_macro_refusals() {
     let view = file.view();
     let index = item(view).unwrap();
     let (_, owner) = world(Domain::Arithmetic);
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let result = {
         lower_zir_item_to_typeck_expanding(
             view, index, owner, &mut TestCfg, &mut NoModule, &mut Expander::new(false),

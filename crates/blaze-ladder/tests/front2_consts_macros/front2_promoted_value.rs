@@ -104,7 +104,7 @@ fn a_promoted_borrow_evaluates_to_its_operand() {
         checked.promoted.iter().copied().collect()
     };
     assert_eq!(promoted.len(), 2, "`&(4, 5)` and `&7` are promoted borrows");
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut lines = Vec::new();
     for &borrow in &promoted {
         let key = promoted_key(owner, borrow, PROGRAM);
@@ -214,7 +214,7 @@ fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
         assert_eq!(checked.promoted.len(), 1, "expected 1 promoted autoref, got {:?}", checked.promoted);
         checked.promoted[0]
     };
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let key = promoted_key(owner, borrow, AUTOREF_PROGRAM);
     let rec = consts
         .body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None)
@@ -403,7 +403,7 @@ pub extern "C" fn main() -> i32 {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let prepared = &Prepares::new();
     let mut buckets = None;
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
 
     for (fn_name, want_align, want_bytes) in [
         ("static_empty", 3u8, &[0xFFu8; 8][..]),

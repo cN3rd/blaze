@@ -29,7 +29,6 @@
 //! not a meaning (writing an immutable static is UB already).
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
 use alloc::collections::TryReserveError;
@@ -63,18 +62,18 @@ pub struct DataReloc {
 }
 
 /// One allocation of a record.
-pub struct DataAlloc<A: Allocator> {
-    pub bytes: Vec<u8, A>,
+pub struct DataAlloc {
+    pub bytes: Vec<u8>,
     /// log2 of the alignment.
     pub align: u8,
     pub mutable: bool,
     /// Sorted by offset, none overlapping.
-    pub relocs: Vec<DataReloc, A>,
+    pub relocs: Vec<DataReloc>,
 }
 
 /// A value's initial bytes and what they point to: `allocs[0]` is the value.
-pub struct DataRecord<A: Allocator> {
-    pub allocs: Vec<DataAlloc<A>, A>,
+pub struct DataRecord {
+    pub allocs: Vec<DataAlloc>,
 }
 
 /// A record or an image that breaks the form, named.
@@ -145,18 +144,18 @@ impl DataError {
     }
 }
 
-impl<A: Allocator + Copy> DataRecord<A> {
+impl DataRecord {
     /// A literal's bytes: one allocation, alignment 1, immutable, no relocation.
-    pub fn literal(bytes: &[u8], alloc: A) -> DataRecord<A> {
-        let mut b = Vec::with_capacity_in(bytes.len(), alloc);
+    pub fn literal(bytes: &[u8]) -> DataRecord {
+        let mut b = Vec::with_capacity(bytes.len());
         b.extend_from_slice(bytes);
-        let mut allocs = Vec::with_capacity_in(1, alloc);
-        allocs.push(DataAlloc { bytes: b, align: 0, mutable: false, relocs: Vec::new_in(alloc) });
+        let mut allocs = Vec::with_capacity(1);
+        allocs.push(DataAlloc { bytes: b, align: 0, mutable: false, relocs: Vec::new() });
         DataRecord { allocs }
     }
 }
 
-impl<A: Allocator> DataRecord<A> {
+impl DataRecord {
     /// Checks the form for 64-bit placement. See [`DataRead::check_for_ptr_size`] for other targets.
     pub fn check(&self) -> Result<(), DataError> {
         DataRead::check(self)
@@ -227,7 +226,7 @@ pub trait DataRead {
     }
 }
 
-impl<A: Allocator> DataRead for DataRecord<A> {
+impl DataRead for DataRecord {
     fn allocs(&self) -> usize {
         self.allocs.len()
     }
@@ -256,19 +255,20 @@ pub struct ImageReloc {
 }
 
 /// A program's statics laid out in one block.
-pub struct StaticImage<A: Allocator> {
+pub struct StaticImage {
     /// The initial bytes, each relocation word 0 until [`StaticImage::fill`].
-    pub bytes: Vec<u8, A>,
+    pub bytes: Vec<u8>,
     /// log2 of the block's alignment.
     pub align: u8,
-    pub relocs: Vec<ImageReloc, A>,
+    pub relocs: Vec<ImageReloc>,
     /// Each static's first byte, sorted by key.
-    pub statics: Vec<(ItemKey, u32), A>,
+    pub statics: Vec<(ItemKey, u32)>,
 }
 
-impl<A: Allocator + Copy> StaticImage<A> {
+impl StaticImage {
     /// Lays out `statics` (each a static item and its checked record).
-    pub fn new<B: Allocator>(statics: &[(ItemKey, &DataRecord<B>)], alloc: A) -> Result<StaticImage<A>, DataError> {
+    pub fn new(statics: &[(ItemKey, &DataRecord)]) -> Result<StaticImage, DataError> {
+
         let mut order = CapVec::new();
         { 
             order.try_reserve_exact(statics.len()).map_err(DataError::Memory)?;
@@ -285,7 +285,7 @@ impl<A: Allocator + Copy> StaticImage<A> {
         // Pass 1: every allocation's offset; the statics' roots.
         // Keep offsets contiguous in record order. Pass 2 consumes one slice per record.
         let mut at_of = CapVec::new();
-        let mut roots: Vec<(ItemKey, u32), A> = Vec::with_capacity_in(statics.len(), alloc);
+        let mut roots: Vec<(ItemKey, u32)> = Vec::with_capacity(statics.len());
         let mut end = 0u64;
         let mut align = 0u8;
         for row in order.iter() {
@@ -316,11 +316,11 @@ impl<A: Allocator + Copy> StaticImage<A> {
         };
         // Pass 2: the bytes and the relocations.
         let len = usize::try_from(end).map_err(|_| DataError::TooLarge)?;
-        let mut bytes = Vec::new_in(alloc);
+        let mut bytes = Vec::new();
         core::alloc::Layout::array::<u8>(len).map_err(|_| DataError::TooLarge)?;
         bytes.try_reserve_exact(len).map_err(DataError::Memory)?;
         bytes.resize(len, 0);
-        let mut relocs = Vec::new_in(alloc);
+        let mut relocs = Vec::new();
         let mut remaining = at_of.as_slice();
         for row in order.iter() {
             let count = row.1.allocs.len();
@@ -416,11 +416,11 @@ mod tests {
     use super::{DataAlloc, DataError, DataRead, DataRecord, DataReloc, DataTarget, StaticImage};
     use crate::InstanceKey;
 
-    fn alloc(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataAlloc<alloc::alloc::Global> {
+    fn alloc(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataAlloc {
         DataAlloc { bytes: bytes.to_vec(), align, mutable: false, relocs: relocs.to_vec() }
     }
 
-    fn record(allocs: Vec<DataAlloc<alloc::alloc::Global>>) -> DataRecord<alloc::alloc::Global> {
+    fn record(allocs: Vec<DataAlloc>) -> DataRecord {
         let mut v = Vec::new();
         v.extend(allocs);
         DataRecord { allocs: v }
@@ -442,7 +442,7 @@ mod tests {
         let rf = record(vec![alloc(&[0; 8], 3, &[DataReloc { offset: 0, target: DataTarget::Fn(key) }])]);
         let vkey = crate::vtable::VtableKey(ContentId::of("test vtable", b"v"));
         let rd = record(vec![alloc(&[0; 16], 3, &[DataReloc { offset: 0, target: DataTarget::Static(a) }, DataReloc { offset: 8, target: DataTarget::Vtable(vkey) }])]);
-        let image = match StaticImage::new(&[(a, &ra), (b, &rb), (f, &rf), (d, &rd)], alloc::alloc::Global) {
+        let image = match StaticImage::new(&[(a, &ra), (b, &rb), (f, &rf), (d, &rd)]) {
             Ok(image) => image,
             Err(err) => panic!("lays out: {err:?}"),
         };
@@ -474,7 +474,7 @@ mod tests {
             alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Local(1) }]),
             alloc(&[], 0, &[]),
         ]);
-        let mut image = match StaticImage::new(&[(ItemKey(1), &r)], alloc::alloc::Global) {
+        let mut image = match StaticImage::new(&[(ItemKey(1), &r)]) {
             Ok(image) => image,
             Err(err) => panic!("static image layout failed: {err:?}"),
         };
@@ -482,7 +482,7 @@ mod tests {
         let base = u64::MAX - 8;
         assert_eq!(image.fill(base, &mut out, |_| None, |_| None), Ok(()));
         assert_eq!(out, u64::MAX.to_le_bytes());
-        let refused = |image: &StaticImage<alloc::alloc::Global>, base| {
+        let refused = |image: &StaticImage, base| {
             let mut out = [42; 8];
             assert_eq!(image.fill(base, &mut out, |_| None, |_| None), Err(DataError::Placement));
             assert_eq!(out, [42; 8]);
@@ -511,9 +511,9 @@ mod tests {
         let r = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Local(5) }])]);
         assert_eq!(r.check(), Err(DataError::Local { alloc: 0, target: 5 }));
         let r = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Static(ItemKey(9)) }])]);
-        assert!(matches!(StaticImage::new(&[(ItemKey(1), &r)], alloc::alloc::Global), Err(DataError::NoStatic { .. })));
-        let lit = DataRecord::literal(b"x", alloc::alloc::Global);
-        assert!(matches!(StaticImage::new(&[(ItemKey(1), &lit), (ItemKey(1), &lit)], alloc::alloc::Global), Err(DataError::Twice { .. })));
+        assert!(matches!(StaticImage::new(&[(ItemKey(1), &r)]), Err(DataError::NoStatic { .. })));
+        let lit = DataRecord::literal(b"x");
+        assert!(matches!(StaticImage::new(&[(ItemKey(1), &lit), (ItemKey(1), &lit)]), Err(DataError::Twice { .. })));
     }
 
     #[test]

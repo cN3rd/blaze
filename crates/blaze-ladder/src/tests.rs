@@ -2,7 +2,6 @@
 //! not take is a typed refusal naming the construct and its place, and a body that breaks a
 //! bound is refused. The rungs themselves run in tests/ladder_front2.rs.
 
-use std::alloc::Global;
 use std::vec::Vec;
 
 use crate::refusal::{Refusal, RefusalRule, SourceFile, syntax_name};

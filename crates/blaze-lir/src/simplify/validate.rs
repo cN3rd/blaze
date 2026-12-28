@@ -21,7 +21,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only. Scratch storage is scoped to a validation run.
 
-use core::alloc::Allocator;
 
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
@@ -158,7 +157,7 @@ pub struct ValidationReport {
 
 impl ValidationReport {
     /// Release the witness with the allocator supplied to validation.
-    pub fn free_with<A: Allocator>(self, alloc: A) {
+    pub fn free_with(self) {
         if let Some(ce) = self.counterexample {
             { drop(ce.args) }
         }
@@ -237,7 +236,6 @@ fn check_compatible_abi<'a>(
     before: View<'_>,
     after: View<'_>,
 ) -> Result<Option<ScalarAbi>, alloc::collections::TryReserveError> {
-    let alloc = alloc::alloc::Global;
 
     if before.blocks() == 0 || after.blocks() == 0 {
         return Ok(None);
@@ -263,7 +261,6 @@ fn check_compatible_abi<'a>(
                 out.try_reserve(b_params.len()).map(|()| out)
             }?
         },
-        alloc,
     );
     for idx in 0..b_params.len() {
         let (Some(&tb_raw), Some(&ta_raw)) =
@@ -302,8 +299,8 @@ fn check_compatible_abi<'a>(
     Ok(Some(ScalarAbi { param_bits, ret_bits }))
 }
 
-fn summarize_outcome<A: Allocator>(
-    res: &Result<Outcome<A>, EvalError>,
+fn summarize_outcome(
+    res: &Result<Outcome, EvalError>,
     ret_bits: Option<u32>,
 ) -> OutcomeSummary {
     match res {
@@ -331,9 +328,9 @@ enum OutcomeVerdict {
     Mismatch,
 }
 
-fn compare_outcomes<A: Allocator>(
-    before: &Result<Outcome<A>, EvalError>,
-    after: &Result<Outcome<A>, EvalError>,
+fn compare_outcomes(
+    before: &Result<Outcome, EvalError>,
+    after: &Result<Outcome, EvalError>,
     ret_bits: Option<u32>,
     allow_trap_refinement: bool,
 ) -> OutcomeVerdict {
@@ -387,17 +384,16 @@ enum EvalOutcome {
 }
 
 /// Evaluates one concrete input vector, recording a witness only for a refinement violation.
-fn eval_pair<A: Allocator + Copy>(
+fn eval_pair(
     before: View<'_>,
     after: View<'_>,
     args_u64: &mut Vec<u64>,
     args_vals: &[Val],
     ret_bits: Option<u32>,
     opts: ValidationOpts,
-    alloc: A,
 ) -> EvalOutcome {
-    let res_b = eval::run_in(before, args_vals, opts.max_steps, alloc);
-    let res_a = eval::run_in(after, args_vals, opts.max_steps, alloc);
+    let res_b = eval::run_in(before, args_vals, opts.max_steps);
+    let res_a = eval::run_in(after, args_vals, opts.max_steps);
     match compare_outcomes(&res_b, &res_a, ret_bits, opts.allow_trap_refinement) {
         OutcomeVerdict::Equivalent => EvalOutcome::Equivalent,
         OutcomeVerdict::Inconclusive => EvalOutcome::Inconclusive,
@@ -413,7 +409,6 @@ fn eval_pair<A: Allocator + Copy>(
 fn boundary_values_for_width(
     bits: u32,
 ) -> Result<crate::GuardedVec<u64>, alloc::collections::TryReserveError> {
-    let alloc = alloc::alloc::Global;
 
     let m = mask_u64(bits);
     let mut out = crate::guard_vec(
@@ -423,7 +418,6 @@ fn boundary_values_for_width(
                 out.try_reserve(BOUNDARY_SEEDS.len() + 4).map(|()| out)
             }?
         },
-        alloc,
     );
     let mut push_unique = |v: u64| {
         let masked = v & m;
@@ -448,14 +442,12 @@ fn boundary_values_for_width(
 /// Validates semantic equivalence between `before` and `after` using exhaustive bit-vector
 /// enumeration when the input domain fits within `opts.max_exhaustive_inputs`, or a structured
 /// SMT boundary cartesian suite plus deterministic SplitMix64 samples for wider domains.
-pub fn validate_equivalence<A: Allocator + Copy>(
+pub fn validate_equivalence(
     before: View<'_>,
     after: View<'_>,
     opts: ValidationOpts,
-    alloc: A,
 ) -> Result<ValidationReport, alloc::collections::TryReserveError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+
     let Some(abi) = check_compatible_abi(before, after)? else {
         return Ok(ValidationReport {
             cases_checked: 0,
@@ -482,7 +474,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                 })
             }?
         },
-        wave_alloc,
     );
     let mut args_vals = crate::guard_vec(
         {
@@ -496,7 +487,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                 })
             }?
         },
-        wave_alloc,
     );
 
     // Compute exact total bit-vector domain cardinality `product(2^bits(param_i))`.
@@ -534,7 +524,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     args_vals.as_slice(),
                     abi.ret_bits,
                     opts,
-                    alloc,
                 )) {
                     return Ok(report);
                 }
@@ -554,7 +543,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     out.try_reserve(n_params.min(63)).map(|()| out)
                 }?
             },
-            wave_alloc,
         );
         let mut cart_total = 1u64;
         for &bits in abi.param_bits.as_slice() {
@@ -596,7 +584,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     args_vals.as_slice(),
                     abi.ret_bits,
                     opts,
-                    alloc,
                 )) {
                     return Ok(report);
                 }
@@ -636,7 +623,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     args_vals.as_slice(),
                     abi.ret_bits,
                     opts,
-                    alloc,
                 )) {
                     return Ok(report);
                 }
@@ -674,7 +660,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                             args_vals.as_slice(),
                             abi.ret_bits,
                             opts,
-                            alloc,
                         )) {
                             return Ok(report);
                         }
@@ -708,7 +693,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     args_vals.as_slice(),
                     abi.ret_bits,
                     opts,
-                    alloc,
                 )) {
                     return Ok(report);
                 }
@@ -753,7 +737,6 @@ pub fn validate_equivalence<A: Allocator + Copy>(
             args_vals.as_slice(),
             abi.ret_bits,
             opts,
-            alloc,
         )) {
             return Ok(report);
         }
@@ -767,11 +750,10 @@ pub fn validate_equivalence<A: Allocator + Copy>(
 ///
 /// Refuses (returning `exhaustive: false` with an `Other` counterexample) if either function
 /// does not take 1 or 2 `Ty::I8` entry parameters.
-pub fn prove_i8_rewrite_exact<A: Allocator + Copy>(
+pub fn prove_i8_rewrite_exact(
     before: View<'_>,
     after: View<'_>,
     max_steps: u64,
-    alloc: A,
 ) -> Result<ValidationReport, alloc::collections::TryReserveError> {
     let valid_i8_params = |v: View<'_>| -> Option<usize> {
         if v.blocks() == 0 {
@@ -810,7 +792,7 @@ pub fn prove_i8_rewrite_exact<A: Allocator + Copy>(
         max_steps,
         allow_trap_refinement: false,
     };
-    validate_equivalence(before, after, opts, alloc)
+    validate_equivalence(before, after, opts)
 }
 
 #[cfg(test)]
@@ -822,7 +804,7 @@ pub(super) fn test_report(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{
         OutcomeSummary, ValidationOpts, prove_i8_rewrite_exact, test_report, validate_equivalence,
@@ -842,9 +824,9 @@ mod tests {
     };
 
     fn build_i8_unary(
-        f: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>, crate::Value) -> crate::Value,
-    ) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        f: impl FnOnce(&mut Builder<Full>, crate::Value) -> crate::Value,
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -857,12 +839,12 @@ mod tests {
 
     fn build_i8_binary(
         f: impl FnOnce(
-            &mut Builder<alloc::alloc::Global, Full>,
+            &mut Builder<Full>,
             crate::Value,
             crate::Value,
         ) -> crate::Value,
-    ) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -882,7 +864,7 @@ mod tests {
     #[test]
     fn identical_values_do_not_hide_changed_return_extension_or_trap_code() {
         let build = |ext: crate::func::Ext, trap: Option<u32>| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let mut ret = Param::of(Ty::I8);
             ret.ext = ext;
             let sig = b.sig(Conv::C, Variadic::No, &[], &[ret]);
@@ -904,7 +886,6 @@ mod tests {
             signed.view(),
             unsigned.view(),
             opts,
-            alloc::alloc::Global,
         ));
         assert!(!report.is_valid());
         assert_eq!(report.cases_checked, 0);
@@ -915,7 +896,6 @@ mod tests {
             first.view(),
             second.view(),
             opts,
-            alloc::alloc::Global,
         ));
         assert!(report.counterexample.is_some());
         assert_eq!(report.cases_checked, 1);
@@ -923,7 +903,7 @@ mod tests {
 
     #[test]
     fn overflowing_boundary_product_cannot_validate_zero_cases() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::I64); 16];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
         b.set_signature(sig);
@@ -936,7 +916,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         let opts = ValidationOpts { random_samples: 0, ..ValidationOpts::default_fast() };
         let report =
-            test_report(validate_equivalence(func.view(), func.view(), opts, alloc::alloc::Global));
+            test_report(validate_equivalence(func.view(), func.view(), opts));
         assert_eq!(report.cases_checked, 0);
         assert!(report.counterexample.is_none());
         assert!(!report.is_valid());
@@ -966,7 +946,6 @@ mod tests {
             before.view(),
             after.view(),
             10,
-            alloc::alloc::Global,
         ));
         assert_eq!(limited.cases_checked, 256);
         assert!(!limited.exhaustive);
@@ -978,7 +957,6 @@ mod tests {
             after.view(),
             before.view(),
             10,
-            alloc::alloc::Global,
         ));
         assert_eq!(target_limited.inconclusive_cases, 256);
         assert!(target_limited.counterexample.is_none());
@@ -988,7 +966,6 @@ mod tests {
             before.view(),
             after.view(),
             10_000,
-            alloc::alloc::Global,
         ));
         let ce = must_some_msg(full.counterexample.as_ref(), "x + 1 differs from 42 at x = 0");
         assert_eq!(ce.args.as_slice(), &[0]);
@@ -998,7 +975,6 @@ mod tests {
 
     #[test]
     fn exhaustive_i8_validator_proves_egraph_and_superopt_sound() {
-        let alloc = alloc::alloc::Global;
 
         // 1. `(x * 3) - (x * 2)` across all 256 i8 inputs (including wrapping overflow!).
         let mul_sub = build_i8_unary(|b, x| {
@@ -1013,13 +989,11 @@ mod tests {
             e_mul_sub.func.view(),
             SuperoptOpts::apple_silicon(),
             |_| true,
-            alloc,
         ));
         let rep = test_report(prove_i8_rewrite_exact(
             mul_sub.view(),
             s_mul_sub.func.view(),
             10_000,
-            alloc,
         ));
         assert!(rep.exhaustive, "expected exhaustive i8 proof: {:?}", &rep);
         assert_eq!(rep.cases_checked, 256);
@@ -1035,10 +1009,9 @@ mod tests {
             e_udiv10.func.view(),
             SuperoptOpts::apple_silicon(),
             |_| true,
-            alloc,
         ));
         let rep =
-            test_report(prove_i8_rewrite_exact(udiv10.view(), s_udiv10.func.view(), 10_000, alloc));
+            test_report(prove_i8_rewrite_exact(udiv10.view(), s_udiv10.func.view(), 10_000));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 256);
         assert!(rep.counterexample.is_none(), "udiv10 diverged: {:?}", &rep);
@@ -1053,13 +1026,11 @@ mod tests {
             e_xor.func.view(),
             SuperoptOpts::apple_silicon(),
             |_| true,
-            alloc,
         ));
         let rep = test_report(prove_i8_rewrite_exact(
             xor_cancel.view(),
             s_xor.func.view(),
             10_000,
-            alloc,
         ));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 65_536);
@@ -1074,9 +1045,9 @@ mod tests {
         });
         let e_bs = must_ok(aegraph_optimize(bit_select.view(), AegraphOpts::new(true)));
         let s_bs =
-            must_ok(superopt_a64(e_bs.func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
+            must_ok(superopt_a64(e_bs.func.view(), SuperoptOpts::apple_silicon(), |_| true));
         let rep =
-            test_report(prove_i8_rewrite_exact(bit_select.view(), s_bs.func.view(), 10_000, alloc));
+            test_report(prove_i8_rewrite_exact(bit_select.view(), s_bs.func.view(), 10_000));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 65_536);
         assert!(rep.counterexample.is_none(), "(x&y)|(x&!y) diverged: {:?}", &rep);
@@ -1084,13 +1055,12 @@ mod tests {
 
     #[test]
     fn validator_proves_ifconv_bce_and_taildup_sound() {
-        let alloc = alloc::alloc::Global;
         let opts = ValidationOpts::default_fast();
 
         // 1. Validate `if_convert` on conditional reduction triangle loop:
         //    `fn cond_sum(n: u64, thresh: u64) -> u64 { for i in 0..n { if i > thresh { acc += i; } } }`
         let if_func = {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -1125,10 +1095,10 @@ mod tests {
             b.ret(&[acc]);
             must_ok(b.finish_checked())
         };
-        let if_out = must_ok(if_convert(if_func.view(), 4, alloc));
+        let if_out = must_ok(if_convert(if_func.view(), 4));
         assert!(if_out.stats.branches_converted >= 1);
         let rep =
-            test_report(validate_equivalence(if_func.view(), if_out.func.view(), opts, alloc));
+            test_report(validate_equivalence(if_func.view(), if_out.func.view(), opts));
         assert!(!rep.exhaustive);
         assert!(rep.cases_checked >= 676 + u64::from(opts.random_samples));
         assert!(rep.counterexample.is_none(), "if_convert diverged: {:?}", &rep);
@@ -1136,7 +1106,7 @@ mod tests {
         // 2. Validate `eliminate_redundant_checks` (BCE) on affine window bounds-check loop:
         //    `if n >= 1 { for i in 0..(n-1) { if i >= n { trap(); } if i+1 >= n { trap(); } acc += i+1; } }`
         let bce_func = {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, pre, hdr, chk1, chk2, body, oob1, oob2, exit] =
@@ -1174,15 +1144,15 @@ mod tests {
             b.ret(&[res]);
             must_ok(b.finish_checked())
         };
-        let bce_out = must_ok(eliminate_redundant_checks(bce_func.view(), alloc));
+        let bce_out = must_ok(eliminate_redundant_checks(bce_func.view()));
         assert!(bce_out.stats.checks_eliminated >= 2);
         let rep =
-            test_report(validate_equivalence(bce_func.view(), bce_out.func.view(), opts, alloc));
+            test_report(validate_equivalence(bce_func.view(), bce_out.func.view(), opts));
         assert!(rep.counterexample.is_none(), "BCE diverged: {:?}", &rep);
 
         // 3. Validate `tail_duplicate_dispatch` on 4-opcode threaded VM dispatch loop.
         let vm_func = {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, disp, op0, op1, op2, op3, halt] =
@@ -1234,16 +1204,15 @@ mod tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let dup_out = must_ok(tail_duplicate_dispatch(vm_func.view(), alloc));
+        let dup_out = must_ok(tail_duplicate_dispatch(vm_func.view()));
         assert_eq!(dup_out.stats.arms_duplicated, 4);
         let rep =
-            test_report(validate_equivalence(vm_func.view(), dup_out.func.view(), opts, alloc));
+            test_report(validate_equivalence(vm_func.view(), dup_out.func.view(), opts));
         assert!(rep.counterexample.is_none(), "tail_duplicate_dispatch diverged: {:?}", &rep);
     }
 
     #[test]
     fn validator_catches_planted_unsound_rewrite_with_minimal_counterexample() {
-        let alloc = alloc::alloc::Global;
 
         // Planted bug 1: replacing `udiv(x, 10)` with `lshr(x, 3)` (sound for 0..=7, unsound at x = 8!).
         let div10 = build_i8_unary(|b, x| {
@@ -1255,7 +1224,7 @@ mod tests {
             b.binary(Op::Lshr, Flags::NONE, x, k3)
         });
         let rep =
-            test_report(prove_i8_rewrite_exact(div10.view(), buggy_shift.view(), 10_000, alloc));
+            test_report(prove_i8_rewrite_exact(div10.view(), buggy_shift.view(), 10_000));
         assert!(!rep.exhaustive);
         let ce = must_some_msg(
             rep.counterexample.as_ref(),
@@ -1278,7 +1247,6 @@ mod tests {
             wrap_mul_shr.view(),
             buggy_id.view(),
             10_000,
-            alloc,
         ));
         let ce = must_some_msg(rep.counterexample.as_ref(), "must catch i8 wrap-around bug");
         assert_eq!(ce.args.as_slice(), &[128], "expected minimal counterexample x = 128");
@@ -1287,7 +1255,7 @@ mod tests {
 
         // Planted bug 3: replacing `(x & 1) == 0` with constant `true` on `i64 -> i1`.
         let is_even = {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I1)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1301,7 +1269,7 @@ mod tests {
             must_ok(b.finish_checked())
         };
         let always_true = {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I1)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1315,7 +1283,6 @@ mod tests {
             is_even.view(),
             always_true.view(),
             ValidationOpts::default_fast(),
-            alloc,
         ));
         let ce = must_some_msg(rep.counterexample.as_ref(), "must catch (x & 1) == 0 -> true");
         assert_eq!(ce.args.as_slice(), &[1], "expected minimal counterexample x = 1");
@@ -1324,7 +1291,7 @@ mod tests {
 
         // Planted bug 4: trap preservation in strict mode vs opt-in Alive2 trap refinement.
         let trap_on_zero = {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I8)]);
             b.set_signature(sig);
             let [entry, bad, ok] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1343,7 +1310,6 @@ mod tests {
             trap_on_zero.view(),
             buggy_id.view(),
             ValidationOpts::default_fast(),
-            alloc,
         ));
         let ce = must_some_msg(
             strict_rep.counterexample.as_ref(),
@@ -1359,7 +1325,6 @@ mod tests {
             trap_on_zero.view(),
             buggy_id.view(),
             refine_opts,
-            alloc,
         ));
         assert!(refine_rep.is_proven_exhaustive());
         assert_eq!(refine_rep.cases_checked, 256);

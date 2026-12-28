@@ -27,7 +27,6 @@
 //! "test blaze-build: exit 0; 1 passed, 0 failed".
 
 
-use std::alloc::Global;
 
 use blaze_build::cabi::{ArgLoc, Class, Ext, Place, Platform, assign};
 

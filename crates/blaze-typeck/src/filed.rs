@@ -46,7 +46,7 @@ impl<'a> Checked<'a> {
     /// check finished: a second call returns empty ones.
     pub fn file_out(&mut self) -> Filed {
         let reads = core::mem::replace(&mut self.reads, ReadList { rows: crate::columns::ReadRows::new() });
-        let needs = core::mem::replace(&mut self.needs, Needs::new_in());
+        let needs = core::mem::replace(&mut self.needs, Needs::new());
         Filed { reads, needs }
     }
 

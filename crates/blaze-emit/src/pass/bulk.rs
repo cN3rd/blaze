@@ -1,7 +1,6 @@
 //! `memcpy`, `memmove` and `memset` (lib.rs, "Bulk memory"): inline for a constant length up
 //! to the bound, else a call of the system routine; and the copies of `byval` arguments.
 
-use core::alloc::Allocator;
 
 use blaze_lir::{Op, Value};
 
@@ -31,7 +30,7 @@ fn pieces(len: i32) -> impl Iterator<Item = (i32, Size)> {
     )
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     pub(super) fn bulk(&mut self, inst: usize, kind: BulkOp) -> Result<(), EmitError> {
         let op = self.view.op(inst);
         let mut o = self.view.operands(inst);

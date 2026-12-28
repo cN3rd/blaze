@@ -441,7 +441,7 @@ fn supertrait_overflow_returns_limit_supertraits() {
         &b.view(caller, root),
         &world,
         &mut ty,
-        &Needs::new_in(),
+        &Needs::new(),
         Plant::None,
     );
     match res {
@@ -502,7 +502,7 @@ fn supertrait_alias_walk_overflow_returns_limit_supertraits() {
         &b.view(caller, root),
         &world,
         &mut ty,
-        &Needs::new_in(),
+        &Needs::new(),
         Plant::None,
     );
     match res {

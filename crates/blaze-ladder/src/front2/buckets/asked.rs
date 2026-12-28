@@ -31,7 +31,7 @@
 use blaze_id::ContentId;
 use blaze_scope::items_record::buckets::{BucketKey, Head, NOT_FILED, NotFiled};
 
-use super::{AdmitError, BucketIndex, CapVec, Filed, Global, HashMap, Home, Homes, ImplQuestionError, ImplRow, IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, PathSelf, PrimShape, Shape, ShapeHead, TableOnlyShape, TablesReadError, UintTy, Vec, arbitrary_widths, classify_shape_head, prim_shape};
+use super::{AdmitError, BucketIndex, CapVec, Filed, HashMap, Home, Homes, ImplQuestionError, ImplRow, IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, PathSelf, PrimShape, Shape, ShapeHead, TableOnlyShape, TablesReadError, UintTy, Vec, arbitrary_widths, classify_shape_head, prim_shape};
 
 /// The domain of a bucket key's 64-bit name in a [`BucketRead`].
 const KEY_DOMAIN: &str = "blaze-ladder front2 bucket key 1";
@@ -111,7 +111,7 @@ pub(super) struct InherentReads {
 
 /// What [`Buckets::admit_asked`] keeps: which buckets are filed, and what each question read.
 pub(super) struct Indexed {
-    pub(super) alloc: std::alloc::Global,
+
     /// Each (crate, bucket) filed, with its digest.
     filed: Map<(usize, BucketKey), u64, foldhash::fast::FixedState>,
     /// Each crate whose unfiled list is filed, with the list's digest.
@@ -132,10 +132,8 @@ pub(super) struct Indexed {
 
 impl Indexed {
     pub(super) fn new() -> Indexed {
-    let alloc = std::alloc::Global;
 
         Indexed {
-            alloc,
             filed: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             unfiled: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             incoherent: None,
@@ -255,7 +253,6 @@ impl BucketIndex {
         // Every field: a new kind of home is a compile error here, not a crate left unasked.
         // `local` judges filed impls, never which crates are asked.
         let Homes { all, bare, blanket, local: _ } = home;
-        let alloc = self.indexed.alloc;
         let mut reads = CapVec::new();
         if [all, bare, blanket].contains(&Home::Incoherent) {
             if let Some(digest) = self.indexed.incoherent {
@@ -389,7 +386,7 @@ impl BucketIndex {
     /// [`Buckets::admit`] files a crate's rows: by the row (`file_row`: the reader's names
     /// resolve what the writer's did not), else by the header's text.
     fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
-        let mut plain = { let _alloc = self.indexed.alloc;
+        let mut plain = {
             CapVec::with_capacity(rows.len())
         };
         for (row, why) in rows.iter() {
@@ -413,7 +410,6 @@ impl BucketIndex {
             {  plain.push(*row); }
         }
         let mut aliases = self.alias_shapes.take();
-        let alloc = self.indexed.alloc;
         let counts = super::file_rows_with_aliases(names, krate, &plain, aliases.as_mut(), &mut |f| self.take(names, krate, f));
         self.alias_shapes = aliases;
         self.count(counts);

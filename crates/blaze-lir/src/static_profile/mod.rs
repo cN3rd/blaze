@@ -51,7 +51,6 @@ use core::cmp::Ordering;
 use core::iter::FusedIterator;
 use core::marker::PhantomData;
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use blaze_ids::ContentId;
 
@@ -560,7 +559,6 @@ impl FusedIterator for VerifiedBranchIter<'_> {}
 pub fn encode_blzpgo(
     pgo: &PortablePgo<'_>,
 ) -> Result<Vec<u8>, PortablePgoError> {
-    let alloc = alloc::alloc::Global;
 
     let body_count = pgo.bodies.len();
     let call_count = pgo.calls.len();
@@ -2202,7 +2200,6 @@ mod tests {
                     .to_pgo_site_table(
                         |k| Some(BodyId(k.item_body_digest)),
                         1,
-                        alloc::alloc::Global,
                     )
                     .expect("project local profile");
                 assert!(site_table.body_weight(BodyId(k_hot.item_body_digest)) == 700);
@@ -2358,7 +2355,7 @@ mod tests {
                 ];
                 let resolve = |key| targets.iter().find(|row| row.1.key == key).map(|row| row.0);
                 let direct = proj
-                    .to_pgo_site_table(resolve, 1, alloc::alloc::Global)
+                    .to_pgo_site_table(resolve, 1)
                     .expect("direct projection");
                 let (stale, stats) = proj
                     .to_pgo_site_table_with_stale(
@@ -2366,7 +2363,6 @@ mod tests {
                         |_| None,
                         StaleMatchPolicy::DEFAULT,
                         1,
-                        alloc::alloc::Global,
                     )
                     .expect("stale projection");
                 assert_eq!(stats.exact_hits, 1);
@@ -2563,7 +2559,6 @@ mod tests {
                         symbol_of_key,
                         StaleMatchPolicy::DEFAULT,
                         1,
-                        alloc::alloc::Global,
                     )
                     .expect("remap stale profile");
                 assert_eq!(tbl_stats.exact_hits, 1);

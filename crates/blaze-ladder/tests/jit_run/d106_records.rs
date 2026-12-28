@@ -337,7 +337,7 @@ impl BodyIds for EveryItem {
 #[test]
 fn a_second_run_over_names_records_finds_every_record_and_checks_no_body() {
     let f = fixture(PROGRAM);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let ids = ids_of(&f, true);
     let (first, first_checks) = walk(&f, &ids, &mut store);
     assert_eq!((first.reached, first.found, first.made), (REACHED, 0, REACHED), "first run {first}");
@@ -366,14 +366,14 @@ fn an_edited_body_is_made_alone_over_names_records() {
     let edited = PROGRAM.replace("fn alpha() -> i32 {\n    1\n}", "fn alpha() -> i32 {\n    5\n}");
     assert_ne!(edited, PROGRAM, "the edit applies");
     let before = fixture(PROGRAM);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     walk(&before, &ids_of(&before, true), &mut store);
     let after_fixture = fixture(&edited);
     let ids = ids_of(&after_fixture, true);
     let (after, checks) = walk(&after_fixture, &ids, &mut store);
     assert_eq!((after.reached, after.found, after.made), (REACHED, REACHED - 1, 1), "after the edit {after}");
     assert_eq!((checks.check_one, checks.constructed, checks.by_construction), (1, 1, 0), "the edit's checks {checks:?}");
-    let (control, _) = walk(&after_fixture, &ids, &mut MemoryStore::new_in());
+    let (control, _) = walk(&after_fixture, &ids, &mut MemoryStore::new());
     assert_eq!((control.found, control.made), (0, REACHED), "control {control}");
     println!("d106 maker over names records edit: {after}, check_one {}, by construction {}; control {control}", checks.check_one, checks.by_construction);
 }
@@ -528,7 +528,7 @@ fn async_rung() -> Vec<(String, String)> {
 fn an_async_program_is_walked_over_names_records() {
     let f = fixture_of(&async_rung(), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (counts, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &builder_with(blaze_build::Panic::Abort));
     assert!(counts.reached > 0 && counts.made == counts.reached && counts.found == 0, "every instance reached is made: {counts}");
     let program = maker.program().must("a first run constructs the program");
@@ -670,7 +670,7 @@ fn walk_async(items: &str, async_owners: &[&str]) -> (Counts, Counts) {
     let f = fixture_of(&async_program(items), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
     let b = builder_with(blaze_build::Panic::Abort);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let program = maker.program().must("a first run constructs the program");
@@ -778,7 +778,7 @@ fn trait_object_tables_are_made_over_names_records() {
 fn a_dyn_walks_vtable_words_are_tabled() {
     let f = fixture_of(&dyn_rung(), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let b = builder_with(blaze_build::Panic::Abort);
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
@@ -1114,7 +1114,7 @@ fn a_struct_met_through_a_projection_while_listing_coroutines_is_made_over_names
     let f = fixture_of(&async_program(HELD_THROUGH_PROJECTION), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
     let b = builder_with(blaze_build::Panic::Abort);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let program = maker.program().must("a first run constructs the program");
@@ -1145,7 +1145,7 @@ fn a_local_fn_passed_as_a_value_is_made_over_names_records() {
         }
     };
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert_eq!((first.reached, first.found, first.made), (4, 0, 4), "`main`, `apply`, the local `hosted` and `from_file` are made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -1206,7 +1206,7 @@ fn a_macro_written_entry_and_every_kind_of_fn_are_found_over_names_records() {
     let f = fixture(MACRO_ENTRY);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     println!("d106 macro entry: first {first}");
     assert_eq!((first.reached, first.found, first.made), (5, 0, 5), "every instance of the macro-written entry is made: {first}");
@@ -1320,7 +1320,7 @@ fn a_local_fn_of_a_written_block_is_found_cold_over_names_records() {
         let f = fixture(&text);
         let entry = fn_named(&f, "main");
         let b = builder();
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
         assert_eq!((first.reached, first.found, first.made), (3, 0, 3), "{shape}: `main`, `Field::mul` and the local `m` are made: {first}");
         let mul = {
@@ -1367,7 +1367,7 @@ fn an_entry_exported_from_a_macro_written_body_is_found_over_names_records() {
         }
     };
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert_eq!((first.reached, first.found, first.made), (3, 0, 3), "the nested entry, its local fn and the file's fn are made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -1421,7 +1421,7 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
 
     let f = fixture(STATICS);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
     let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
@@ -1566,7 +1566,7 @@ fn format_args_constructors_are_found_over_names_records() {
     let f = fixture(FMT);
     let main = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, maker) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
     assert_eq!((first.reached, first.found, first.made), (4, 0, 4), "`main` and `new_display`, `new_debug`, `new_lower_hex` at `u32` are made: {first}");
     let program = maker.program().must("a first run constructs the program");
@@ -1665,7 +1665,7 @@ fn a_vtable_is_a_datum_its_namer_carries() {
 
     let f = fixture(DYN);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
     let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
@@ -1826,7 +1826,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
         }));
         found.must("META item key")
     };
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
     let (walk, summary) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
@@ -1999,7 +1999,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
         }));
         found.must("META item key")
     };
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = FreshStaticMaker { names, fns: Maker::new(names, Some(main), &builder()), b: builder() };
     let (walk, _) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
@@ -2151,7 +2151,7 @@ fn local_types_of_a_body_are_found_over_names_records() {
     for (name, text) in variants.iter() {
         let f = fixture(text);
         let main = fn_named(&f, "main");
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let names = reader(&f);
         let mut maker = Maker::new(names, Some(main), &builder());
         let got = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker);
@@ -2232,7 +2232,7 @@ trait Fn<Args: Tuple>: FnMut<Args> {
 fn walk_and_run(text: &str) -> (String, u8) {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => counts.to_string(),
@@ -2395,7 +2395,7 @@ pub extern \"C-unwind\" fn main() -> i32 {{
     let line = text[..text.find("m::B").must("the path")].lines().count();
     let f = fixture(&text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => panic!("`m::B` names nothing, and the walk made {counts}"),
@@ -2428,7 +2428,7 @@ fn a_block_use_not_resolved_is_refused_at_its_file_and_line() {
     let line = text[..text.find("#[allow(unused_imports)]").must("the use")].lines().count();
     let f = fixture(&text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => panic!("a block's `use` of no item is refused, and the walk made {counts}"),
@@ -2453,7 +2453,7 @@ fn a_block_use_whose_cfg_is_false_is_not_read() {
     let text = block_use("#[cfg(any())] use nowhere::Missing;");
     let f = fixture(&text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => counts,
@@ -2476,7 +2476,7 @@ fn a_block_use_whose_cfg_is_false_is_not_read() {
 fn a_local_generic_union_is_made_over_names_records() {
     let f = fixture(CATCH);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let b = builder();
     let (first, _) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
     assert_eq!(first.made, first.reached, "every instance is made: {first}");
@@ -2521,7 +2521,7 @@ fn foreign_abi_of(f: &Fixture, kind: ItemKind, name: &str) -> Option<Option<&'st
 fn walk_clean_and_run(text: &str) -> (String, u8, Fixture) {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (counts, _) = walk_keeping(&f, &EveryItem, main, &mut store, &builder());
     (counts.to_string(), run_whole(text), f)
 }
@@ -2687,7 +2687,7 @@ fn the_coroutine_table_walks_each_checked_body_once() {
     for (case, files) in cases.iter() {
         let f = fixture_of(files, blaze_build::Panic::Abort);
         let entry = fn_named(&f, "main");
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let (_, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &abort);
         let checks = maker.checks();
         assert!(checks.coroutine_walks > 0, "{case}: control: an async program tables its blocks: {checks:?}");
@@ -2778,7 +2778,7 @@ fn twin_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder) -> (Counts, u
     let typing = FromRecord::rechecked(names, Some(entry)).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
     let reading = Maker::typed(names, Some(entry), typing, b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin).unwrap_or_else(|e| {
         println!("{case}: the twin walk: {e}; the records filed {:?}", logged(names.records));
         panic!("{case}: the twin walk: {e}")
@@ -2824,7 +2824,7 @@ fn kind_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder, run: fn(ItemK
     let FromRecord(kept) = FromRecord::rechecked(names, Some(entry)).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
     let reading = Maker::typed(names, Some(entry), ByKind::new(Kinds { kept, run, absent }), b);
     let mut twin = Twin::new(checking, reading);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin).map_err(|e| format!("{e}"))?;
     assert!(logged(names.records).is_empty(), "{case}: the records filed {:?}", logged(names.records));
     let read_checked = twin.reading.program().map_or(0, |p| p.counts().checked);
@@ -2986,7 +2986,7 @@ fn an_instance_at_another_fns_closure_checks_the_closures_owner() {
     let b = builder_with(blaze_build::Panic::Abort);
     let before = fixture_of(&async_program(APPLY_CLOSURE), blaze_build::Panic::Abort);
     let ids = ids_of(&before, true);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&before, &ids, ids.entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "(a) every instance reached is made: {first}");
     let edited = APPLY_CLOSURE.replace("    f() + 1\n", "    1 + f()\n");
@@ -2997,7 +2997,7 @@ fn an_instance_at_another_fns_closure_checks_the_closures_owner() {
     assert!(again.found > 0 && again.made > 0, "(b) `main` found, `apply`'s instance made: {again}");
     let checks = maker.checks();
     assert_eq!(checks.check_one, 2, "(b) `apply` and the closure's owner `main` checked: {checks:?}");
-    let (control, _) = walk_keeping(&after, &ids, ids.entry, &mut MemoryStore::new_in(), &b);
+    let (control, _) = walk_keeping(&after, &ids, ids.entry, &mut MemoryStore::new(), &b);
     assert_eq!((control.found, control.made), (0, control.reached), "(c) control {control}");
     println!("d106 closure owner held by arguments: first {first}; edited {again}, check_one {}; control {control}", checks.check_one);
 }
@@ -3017,7 +3017,7 @@ fn foreign_static_run(text: &str) -> (usize, usize, u8) {
     use blaze_ladder::code_records::EntryView;
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
     let (walk, counts) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
@@ -3182,7 +3182,7 @@ fn an_opaque_at_a_projected_argument_is_named_and_verified_over_names_records() 
     let f = fixture(&text);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -3420,7 +3420,7 @@ fn a_closure_behind_nested_opaques_checks_its_owner_on_demand_over_names_records
     let f = fixture(&text);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -3523,7 +3523,7 @@ fn or_pattern_if_let_guard_drop_temp_and_two_segment_qpath_work_over_names_recor
     let f = fixture(&text);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);

@@ -24,10 +24,8 @@ use blaze_engine::CellId;
 use blaze_ladder::front2::heads::Want;
 use blaze_sim::{Broke, Config, Tape, check as sim_check};
 
-/// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> std::alloc::Global {
-    let io = TestWorld::new();
-    opts(&io, 2, false).heap
+    std::alloc::Global
 }
 
 fn scope(name: &str) -> blaze_drive::Name {

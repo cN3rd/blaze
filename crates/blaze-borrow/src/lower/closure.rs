@@ -4695,7 +4695,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
                 (PNode::Alias { .. } | PNode::Opaque(..), _) => {
                     // Collect the callee type parameters inside the projection/opaque's args
                     // (e.g. `Self` in `Self::Item`), plus any non-late regions in `dslots`.
-                    let mut qparams = super::one_call::Params::new_in();
+                    let mut qparams = super::one_call::Params::new();
                     let mut pstack: Vec<PTy> = Vec::new();
                     pstack.push(decl);
                     let mut psteps = 0u32;

@@ -433,7 +433,7 @@ pub(crate) struct BodyHost<'h, F = fn() -> Option<FilePaths<'h>>, G = fn() -> Op
     shown_file: OnceCell<Option<String>>,
     module_path: Option<&'h str>,
     cfg: CrateCfg<'h>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'h> BodyHost<'h> {
@@ -476,7 +476,6 @@ impl<'h> BodyHost<'h> {
     fn from_file_lookup<'n: 'h, S: NamesSource<'n>, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>>(
         names: S, sources: Option<&'h dyn BodySources>, krate: usize, module: LibKey, file: F, placed: G,
     ) -> BodyHost<'h, F, G> {
-    let alloc = std::alloc::Global;
 
         BodyHost {
             includes: None,
@@ -487,7 +486,6 @@ impl<'h> BodyHost<'h> {
             shown_file: OnceCell::new(),
             module_path: names.module_path(module),
             cfg: CrateCfg::of(names, krate, names.cfg_atoms(krate).unwrap_or(&[])),
-            alloc,
         }
     }
 
@@ -728,7 +726,6 @@ mod tests {
             shown_file: OnceCell::new(),
             module_path: Some("tempo_node::rpc"),
             cfg: super::CrateCfg::atoms_only(&[("unix", None)]),
-            alloc: std::alloc::Global,
         }
     }
 

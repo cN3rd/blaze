@@ -22,7 +22,6 @@
 //! [`ProjectionRefused`] naming the trait, the associated type, `Self` and the solver's error.
 
 use core::cell::{Cell, RefCell};
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_build::BuildError;
@@ -137,7 +136,6 @@ impl<'w> ProjectAsk<'w> {
         };
         let Some(module) = keys.library_in(names, trait_) else { return refuse(ProjectionWhy::NoLibraryTrait) };
         let spell = Spelling::fixed();
-        let alloc = store.work_alloc();
         let blocks = BlockTraits::module();
         let self_ = SelfTy::None;
         let world = BodyWorld {

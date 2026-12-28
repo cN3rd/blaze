@@ -834,10 +834,8 @@ fn entry(bytes: &'static [u8]) -> Entry<'static> {
     Entry { want: cell(), member: false, bytes, out: blaze_ids::ContentId::of("blaze-cli heads once race", bytes), reads: &[], blooms: &[], semantic_deps: &[], heads: &[], consts: &[], record: None }
 }
 
-/// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> std::alloc::Global {
-    let io = TestWorld::new();
-    opts(&io, 2, false).heap
+    std::alloc::Global
 }
 
 /// Two workers, each a look then (on a miss) a put of its freeze, interleaved as the tape draws;

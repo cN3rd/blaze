@@ -9,7 +9,6 @@
 //! typed float intrinsic lowering run before inlining ([`prepare_built_lir_in_place`]), static
 //! loop-heat scoring for hot-body ranking, and the non-seed keep/expand filters.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_code::record::{Subject, Symbol, Target as CodeTarget, TrapKind, TrapSource};
@@ -156,7 +155,7 @@ pub(crate) const PGO_HOT_COVERAGE_DEN: u64 = 100;
 /// Finds the lightest body needed to cover 95% of persisted execution weight,
 /// capped by the configured threshold. Bodies tied at the cutoff qualify together.
 pub(crate) fn pgo_cumulative_hot_cutoff(
-    pgo: &PgoSiteTable<std::alloc::Global>,
+    pgo: &PgoSiteTable,
     min_pgo_weight: u64,
 ) -> u64 {
     if min_pgo_weight == 0 {
@@ -455,14 +454,14 @@ pub trait LtoProgressSink: Sync {
 /// Pre-lowered in-memory [`BuiltLir`] + walk declarations handed directly into export LTO without
 /// serializing to or decoding from `BLZLIR03` bytes.
 pub(crate) struct InMemoryBuiltLir {
-    pub(crate) built: BuiltLir<std::alloc::Global>,
+    pub(crate) built: BuiltLir,
     pub(crate) declared: Vec<DeclaredRow>,
 }
 
 /// Deterministic approximate byte-weight estimate for one [`BuiltLir`] body used to rank
 /// heaviest straggler SCCs first in upfront LPT critical-path scheduling.
 #[inline]
-pub(crate) fn built_lir_size_hint(built: &BuiltLir<std::alloc::Global>) -> usize {
+pub(crate) fn built_lir_size_hint(built: &BuiltLir) -> usize {
     let v = built.func.view();
     v.len()
         .saturating_mul(16)
@@ -515,7 +514,7 @@ impl InMemoryLirSlab {
     pub(crate) fn insert(
         &mut self,
         row: usize,
-        built: BuiltLir<std::alloc::Global>,
+        built: BuiltLir,
         declared: Vec<DeclaredRow>,
     ) {
         let Some(count) = row.checked_add(1) else { return };
@@ -874,16 +873,15 @@ fn scalar_float_op(verified: blaze_lir::Verified<'_>, at: usize, machine: Machin
 
 /// Canonicalize verified scalar math intrinsics before inlining. No instruction
 /// changes position, so SSA values, block starts and both invoke edges stay valid.
-pub fn prepare_built_lir_in_place<A: Allocator>(
-    built: &mut BuiltLir<A>,
+pub fn prepare_built_lir_in_place(
+    built: &mut BuiltLir,
     machine: Machine,
 ) -> Result<bool, VerifyError> {
-    let scratch = std::alloc::Global;
 
     if built.func.intrinsics.is_empty() {
         return Ok(false);
     }
-    let verified = verify_in(built.func.view(), scratch)?;
+    let verified = verify_in(built.func.view())?;
     let view = verified.view();
     let Some(first) = (0..view.len()).find(|&i| scalar_float_op(verified, i, machine).is_some()) else {
         return Ok(false);
@@ -920,7 +918,7 @@ pub fn prepare_built_lir_in_place<A: Allocator>(
         }
     }
     extra.extend_from_slice(view.extra.get(copied..).ok_or(invalid_extra)?);
-    verify_in(blaze_lir::View { ops: &ops, data: &data, extra: &extra, ..view }, scratch)?;
+    verify_in(blaze_lir::View { ops: &ops, data: &data, extra: &extra, ..view })?;
     built.func.ops.as_mut_slice().copy_from_slice(&ops);
     built.func.data.as_mut_slice().copy_from_slice(&data);
     built.func.extra.clear();
@@ -1063,11 +1061,11 @@ fn write_traps(traps: &[TrapSource], mut put: impl FnMut(&[u8])) -> Option<()> {
 pub use self::encode_built_lir_in as encode_built_lir_with_declared_into;
 
 /// Compatibility adapter for `blaze-cli`. Use [`try_encode_built_lir_in`] to retain write errors.
-pub fn encode_built_lir_in<'d, A: Allocator, B: Allocator>(
-    built: &BuiltLir<A>,
+pub fn encode_built_lir_in<'d, >(
+    built: &BuiltLir,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
-    out: &mut Vec<u8, B>,
+    out: &mut Vec<u8>,
 ) -> Option<()> {
     match try_encode_built_lir_in(built, declared_len, declared_row, out) {
         Ok(()) => Some(()),
@@ -1076,22 +1074,22 @@ pub fn encode_built_lir_in<'d, A: Allocator, B: Allocator>(
 }
 
 /// Write all ten 16-byte-aligned `BLZLIR03` sections into `out`, reading declared rows on demand.
-pub(crate) fn try_encode_built_lir_in<'d, A: Allocator, B: Allocator>(
-    built: &BuiltLir<A>,
+pub(crate) fn try_encode_built_lir_in<'d, >(
+    built: &BuiltLir,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
-    out: &mut Vec<u8, B>,
+    out: &mut Vec<u8>,
 ) -> Result<(), SectionWriteError> {
     encode_built_lir_sections(built, declared_len, out, |bytes| {
         codec::put_declared(bytes, declared_len, declared_row)
     })
 }
 
-pub(super) fn encode_built_lir_checked_into<'d, A: Allocator, B: Allocator>(
-    built: &BuiltLir<A>,
+pub(super) fn encode_built_lir_checked_into<'d, >(
+    built: &BuiltLir,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> Option<(ItemKey, &'d [u8])>,
-    out: &mut Vec<u8, B>,
+    out: &mut Vec<u8>,
 ) -> Result<(), SectionWriteError> {
     encode_built_lir_sections(built, declared_len, out, |bytes| {
         codec::put_declared_checked(bytes, declared_len, declared_row)
@@ -1100,12 +1098,12 @@ pub(super) fn encode_built_lir_checked_into<'d, A: Allocator, B: Allocator>(
 
 // ByteSink callbacks cannot return errors. Keep the first failed growth and
 // check it before closing the section, even if the codec also refused a row.
-struct SectionPayload<'a, B: Allocator> {
-    out: &'a mut Vec<u8, B>,
+struct SectionPayload<'a> {
+    out: &'a mut Vec<u8>,
     status: Result<(), std::collections::TryReserveError>,
 }
 
-impl<B: Allocator> codec::ByteSink for SectionPayload<'_, B> {
+impl codec::ByteSink for SectionPayload<'_> {
     fn push(&mut self, byte: u8) {
         self.extend_from_slice(&[byte]);
     }
@@ -1120,11 +1118,11 @@ impl<B: Allocator> codec::ByteSink for SectionPayload<'_, B> {
     }
 }
 
-fn write_section<B: Allocator>(
+fn write_section(
     writer: &mut SectionTableWriter<BUILT_LIR_SECTIONS>,
-    out: &mut Vec<u8, B>,
+    out: &mut Vec<u8>,
     index: usize,
-    write: impl FnOnce(&mut SectionPayload<'_, B>) -> Option<()>,
+    write: impl FnOnce(&mut SectionPayload<'_>) -> Option<()>,
 ) -> Result<(), SectionWriteError> {
     writer.start_with(out.len(), index, |start| {
         out.try_reserve_exact(start - out.len())?;
@@ -1138,11 +1136,11 @@ fn write_section<B: Allocator>(
     writer.try_end_section(out, index)
 }
 
-fn encode_built_lir_sections<A: Allocator, B: Allocator>(
-    built: &BuiltLir<A>,
+fn encode_built_lir_sections(
+    built: &BuiltLir,
     declared_len: usize,
-    out: &mut Vec<u8, B>,
-    write_declared: impl FnOnce(&mut SectionPayload<'_, B>) -> Option<()>,
+    out: &mut Vec<u8>,
+    write_declared: impl FnOnce(&mut SectionPayload<'_>) -> Option<()>,
 ) -> Result<(), SectionWriteError> {
     out.clear();
     let result = try_encode_built_lir_sections(built, declared_len, out, write_declared);
@@ -1152,19 +1150,18 @@ fn encode_built_lir_sections<A: Allocator, B: Allocator>(
     result
 }
 
-fn try_encode_built_lir_sections<A: Allocator, B: Allocator>(
-    built: &BuiltLir<A>,
+fn try_encode_built_lir_sections(
+    built: &BuiltLir,
     declared_len: usize,
-    out: &mut Vec<u8, B>,
-    write_declared: impl FnOnce(&mut SectionPayload<'_, B>) -> Option<()>,
+    out: &mut Vec<u8>,
+    write_declared: impl FnOnce(&mut SectionPayload<'_>) -> Option<()>,
 ) -> Result<(), SectionWriteError> {
-    let scratch = std::alloc::Global;
 
     use codec::ByteSink;
 
     // blaze_lir::persist::to_bytes_in panics on scratch OOM until blaze-lir exposes
     // a fallible serializer for this format.
-    let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view(), scratch);
+    let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view());
     let est = blaze_lir::persist::section_header_len(BUILT_LIR_SECTIONS)
         .saturating_add(160)
         .saturating_add(func_bytes.len())
@@ -1216,7 +1213,7 @@ fn try_encode_built_lir_sections<A: Allocator, B: Allocator>(
 
 /// Compatibility adapter for `blaze-cli`. Use [`try_encode_built_lir`] to retain write errors.
 pub fn encode_built_lir(
-    built: &BuiltLir<std::alloc::Global>,
+    built: &BuiltLir,
     declared: &[DeclaredRow],
 ) -> Option<Vec<u8>> {
     match try_encode_built_lir(built, declared) {
@@ -1226,7 +1223,7 @@ pub fn encode_built_lir(
 }
 
 pub(crate) fn try_encode_built_lir(
-    built: &BuiltLir<std::alloc::Global>,
+    built: &BuiltLir,
     declared: &[DeclaredRow],
 ) -> Result<Vec<u8>, SectionWriteError> {
     let mut out: Vec<u8> = Vec::new();
@@ -1258,20 +1255,19 @@ impl fmt::Display for BuiltLirDecodeError {
     }
 }
 
-fn decode_built_lir_sections_in<A: Allocator + Copy>(
+fn decode_built_lir_sections_in(
     view: BuiltLirView<'_>,
-    func: blaze_lir::Func<A>,
-    alloc: A,
+    func: blaze_lir::Func,
     decode_declared: bool,
-) -> Option<(BuiltLir<A>, Vec<(ItemKey, Vec<u8, A>), A>)> {
-    let funcs = ByteReader::section(view.funcs_bytes(), |r| r.table(alloc, ByteReader::callee))?;
-    let statics = ByteReader::section(view.statics_bytes(), |r| r.items(alloc))?;
-    let c_statics = ByteReader::section(view.c_statics_bytes(), |r| r.c_statics(alloc))?;
-    let vtables = ByteReader::section(view.vtables_bytes(), |r| r.table(alloc, ByteReader::sym))?;
-    let vtable_data = ByteReader::section(view.vtable_data_bytes(), |r| r.vtable_data(alloc))?;
-    let tls = ByteReader::section(view.tls_bytes(), |r| r.items(alloc))?;
+) -> Option<(BuiltLir, Vec<(ItemKey, Vec<u8>)>)> {
+    let funcs = ByteReader::section(view.funcs_bytes(), |r| r.table(ByteReader::callee))?;
+    let statics = ByteReader::section(view.statics_bytes(), |r| r.items())?;
+    let c_statics = ByteReader::section(view.c_statics_bytes(), |r| r.c_statics())?;
+    let vtables = ByteReader::section(view.vtables_bytes(), |r| r.table(ByteReader::sym))?;
+    let vtable_data = ByteReader::section(view.vtable_data_bytes(), |r| r.vtable_data())?;
+    let tls = ByteReader::section(view.tls_bytes(), |r| r.items())?;
 
-    let traps = ByteReader::section(view.traps_bytes(), |r| r.table(alloc, |r| {
+    let traps = ByteReader::section(view.traps_bytes(), |r| r.table(|r| {
         let ordinal = r.u32()?;
         let kind = TrapKind::from_wire_byte(r.u8()?)?;
         let site = match r.u8()? {
@@ -1295,31 +1291,29 @@ fn decode_built_lir_sections_in<A: Allocator + Copy>(
         Some(TrapSource { ordinal, kind, site, subject })
     }))?;
 
-    let c_text = view.c_text_bytes().to_vec_in(alloc);
-    let declared = ByteReader::section(view.declared_bytes(), |r| r.declared(alloc, decode_declared))?;
+    let c_text = view.c_text_bytes().to_vec();
+    let declared = ByteReader::section(view.declared_bytes(), |r| r.declared(decode_declared))?;
 
     Some((BuiltLir { func, funcs, statics, c_statics, vtables, vtable_data, tls, traps, c_text }, declared))
 }
 
 /// Decodes a `BLZLIR03` cached LIR payload (skipping `declared` allocations) into any allocator `A`.
-pub fn decode_built_lir_body_in<A: Allocator + Copy>(
+pub fn decode_built_lir_body_in(
     bytes: &[u8],
-    alloc: A,
-) -> Option<BuiltLir<A>> {
+) -> Option<BuiltLir> {
     let view = BuiltLirView::open(bytes).ok()?;
-    let func = blaze_lir::persist::read_to_func_in(view.func_bytes(), alloc).ok()?;
-    decode_built_lir_sections_in(view, func, alloc, false).map(|(built, _)| built)
+    let func = blaze_lir::persist::read_to_func_in(view.func_bytes()).ok()?;
+    decode_built_lir_sections_in(view, func, false).map(|(built, _)| built)
 }
 
 pub fn decode_built_lir(
     bytes: &[u8],
-) -> Result<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), BuiltLirDecodeError> {
-    let alloc = std::alloc::Global;
+) -> Result<(BuiltLir, Vec<DeclaredRow>), BuiltLirDecodeError> {
 
     let view = BuiltLirView::open(bytes)?;
     // Verify `func` first so malformed LIR reports `BuiltLirDecodeError::Func` explicitly.
-    let func = blaze_lir::persist::read_to_func_in(view.func_bytes(), alloc).map_err(BuiltLirDecodeError::Func)?;
-    decode_built_lir_sections_in(view, func, alloc, true)
+    let func = blaze_lir::persist::read_to_func_in(view.func_bytes()).map_err(BuiltLirDecodeError::Func)?;
+    decode_built_lir_sections_in(view, func, true)
         .ok_or(BuiltLirDecodeError::Framing { at: bytes.len(), len: bytes.len() })
 }
 
@@ -1433,7 +1427,6 @@ impl<'a> DedupHasher<'a> {
     }
 
     fn finish(mut self, adj_callee_syms: &[Symbol]) -> PreEmitLirHash {
-    let scratch = std::alloc::Global;
 
         let adj_used_alias = {
             hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map)
@@ -1453,16 +1446,15 @@ impl<'a> DedupHasher<'a> {
 /// funcs [self-recursion -> sentinel tag 2, optional alias_map rewrite], statics, c_statics,
 /// vtables, vtable_data, tls, traps, and sorted non-self adj callee symbols)`.
 pub(super) fn hash_built_lir_for_dedup(
-    built: &BuiltLir<std::alloc::Global>,
+    built: &BuiltLir,
     self_sym: Symbol,
     is_workspace: bool,
     is_lir_only: bool,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
 ) -> Option<PreEmitLirHash> {
-    let scratch = std::alloc::Global;
 
-    let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view(), scratch);
+    let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view());
     let mut hash = DedupHasher::new(
         func_bytes.as_slice(), built.c_text.as_slice(), self_sym, is_workspace, is_lir_only, alias_map,
     )?;
@@ -2011,9 +2003,9 @@ mod tests {
     }
 
     fn make_built_with_c_callees(
-        func: blaze_lir::Func<std::alloc::Global>,
+        func: blaze_lir::Func,
         c_names: &[&str],
-    ) -> BuiltLir<std::alloc::Global> {
+    ) -> BuiltLir {
         // BuiltLir<A> shares A across the LIR function and all its movable reference tables.
         let mut funcs = Vec::with_capacity(c_names.len());
         let mut c_text = Vec::new();
@@ -2041,10 +2033,9 @@ mod tests {
         param_tys: &[Ty],
         ret_ty: Ty,
         variadic: Variadic,
-    ) -> BuiltLir<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    ) -> BuiltLir {
 
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig_params: std::vec::Vec<Param> = param_tys.iter().copied().map(Param::of).collect();
         let ret_params = [Param::of(ret_ty)];
         let own_sig = b.sig(Conv::C, Variadic::No, &sig_params, &ret_params);
@@ -2085,12 +2076,11 @@ mod tests {
         }
     }
 
-    fn math_intrinsics(ty: Ty, first_name: &str) -> BuiltLir<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn math_intrinsics(ty: Ty, first_name: &str) -> BuiltLir {
 
         use blaze_build::intrinsics::target::float;
 
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let p = Param::of(ty);
         let ternary = b.sig(Conv::C, Variadic::No, &[p, p, p], &[p]);
         let unary = b.sig(Conv::C, Variadic::No, &[p], &[p]);
@@ -2143,8 +2133,7 @@ mod tests {
 
     #[test]
     fn preserves_chained_foreign_invokes_and_cleanup() {
-        let alloc = std::alloc::Global;
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let own_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2256,10 +2245,9 @@ mod tests {
         }
     }
 
-    fn build_straight_line_fn(is_cold: bool) -> blaze_lir::Func<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn build_straight_line_fn(is_cold: bool) -> blaze_lir::Func {
 
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         if is_cold {
@@ -2274,10 +2262,9 @@ mod tests {
         crate::must_ok(b.finish_checked(), "valid straight-line LIR")
     }
 
-    fn build_single_loop_leaf() -> blaze_lir::Func<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn build_single_loop_leaf() -> blaze_lir::Func {
 
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -2310,10 +2297,9 @@ mod tests {
         crate::must_ok(b.finish_checked(), "valid single-loop leaf LIR")
     }
 
-    fn build_nested_loop_leaf() -> blaze_lir::Func<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn build_nested_loop_leaf() -> blaze_lir::Func {
 
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -2491,8 +2477,7 @@ mod tests {
 
     #[test]
     fn built_lir_cache_codec_round_trip_and_corrupt_rejection() {
-        let shared = std::alloc::Global;
-        let func = build_single_loop_leaf().view().to_func_in(shared);
+        let func = build_single_loop_leaf().view().to_func_in();
 
         let mut c_text: Vec<u8> = Vec::new();
         c_text.extend_from_slice(b"malloc_fnextern_stat");
@@ -2556,8 +2541,8 @@ mod tests {
         assert_eq!(memory, wire);
         let (decoded, dec_declared) = crate::must_ok(decode_built_lir(encoded.as_slice()), "decode_built_lir succeeds");
         assert_eq!(
-            blaze_lir::persist::to_bytes_in(&built.func.view(), shared).as_slice(),
-            blaze_lir::persist::to_bytes_in(&decoded.func.view(), shared).as_slice(),
+            blaze_lir::persist::to_bytes_in(&built.func.view()).as_slice(),
+            blaze_lir::persist::to_bytes_in(&decoded.func.view()).as_slice(),
         );
         assert_eq!(built.funcs.as_slice(), decoded.funcs.as_slice());
         assert_eq!(built.statics.as_slice(), decoded.statics.as_slice());

@@ -633,7 +633,7 @@ pub(crate) struct Run {
 /// `view` checked by the real type checker, which must find it clean.
 pub(crate) fn checked(fx: &Fx, view: &BodyView<'_>) -> Checked<'static> {
     let mut cx = InferCtx::new();
-    match blaze_typeck::check(view, fx, &mut cx, &Needs::new_in()) {
+    match blaze_typeck::check(view, fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "the fixture type-checks clean: {:?}", c.diags);
             c
@@ -711,7 +711,7 @@ mod checks {
         decls.field(child, 0, 1, value, &[]);
         decls.field(parent, 0, 0, nested, &[]);
         decls.field(parent, 0, 1, value, &[]);
-        let mut types = PortableTys::new_in();
+        let mut types = PortableTys::new();
         let regions = decls.lay(fx.t.view(), &mut types);
         let mut base = AdvFacts::default();
         base.s_adt = Some(child);
@@ -724,14 +724,14 @@ mod checks {
 
     #[test]
     fn importing_a_record_preserves_field_names_and_defaults() {
-        let mut src = PortableTys::new_in();
+        let mut src = PortableTys::new();
         let field = Name::of("enabled");
         let schema = RecordSchema::of_sorted_names(&[field]);
         crate::must_ok(src.register_record_schema(schema, &[field]), "register record");
         let ty = crate::must_ok(src.intern(PNode::Bool), "field type");
         let fields = crate::must_ok(src.intern_list(&[ty]), "record fields");
         let record = crate::must_ok(src.intern_record_with_defaults(schema, fields, 7), "record defaults");
-        let mut dst = PortableTys::new_in();
+        let mut dst = PortableTys::new();
         let copied = super::import(src.view(), record, &mut dst);
         assert_eq!(dst.view().record_field_index(schema, field), Some(0));
         assert_eq!(dst.view().record_defaults_tag(copied), 7);
@@ -751,7 +751,7 @@ mod checks {
         fx.finish();
         let mut decls = Decls::new();
         decls.func(pick, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: rs, slots: &[P0, P1, P0] });
-        let mut into = PortableTys::new_in();
+        let mut into = PortableTys::new();
         // A node of the record's own before the import: the two tables' numberings differ.
         let _ = into.intern(PNode::Bool);
         let regions = decls.lay(fx.t.view(), &mut into);
@@ -768,7 +768,7 @@ mod checks {
         std::println!("a_declared_head_is_laid_in_the_record_table: {:?}", sig.col);
         let mut short = Decls::new();
         short.func(pick, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: rs, slots: &[P0, P1] });
-        let mut into = PortableTys::new_in();
+        let mut into = PortableTys::new();
         let control = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| short.lay(fx.t.view(), &mut into).heads.len()));
         assert!(control.is_err(), "CONTROL: a column one slot short was laid");
     }
@@ -787,12 +787,12 @@ mod checks {
         fx.finish();
         let mut decls = Decls::new();
         decls.refuse(mk_ref);
-        let regions = decls.lay(fx.t.view(), &mut PortableTys::new_in());
+        let regions = decls.lay(fx.t.view(), &mut PortableTys::new());
         assert_eq!(regions.sig(mk_ref).map(|s| s.col.len()), Err(RegionsUnread { item: mk_ref, why: UnreadWhy::HeadRefused }));
         assert_eq!(regions.sig(other).map(|s| s.col.len()), Err(RegionsUnread { item: other, why: UnreadWhy::NoHead }));
         let mut control = Decls::new();
         control.func(mk_ref, FnHead { lifetimes: 1, late: &[], outlives: &[], inputs: &[u8_], output: rs, slots: &[P0] });
-        let regions = control.lay(fx.t.view(), &mut PortableTys::new_in());
+        let regions = control.lay(fx.t.view(), &mut PortableTys::new());
         assert_eq!(regions.sig(mk_ref).map(|s| s.col.len()), Ok(1), "CONTROL: a declared head is laid");
         std::println!("a_refused_head_is_refused_by_name: ok");
     }

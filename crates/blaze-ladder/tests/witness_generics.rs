@@ -18,7 +18,6 @@
 //!    `T: Measurable + Bonus` share 1× witness bodies natively; editing `score` to introduce
 //!    reflection invalidates cached trampolines via `ReadKind::PolyBodyText`.
 
-#![feature(allocator_ext)]
 
 use std::collections::HashMap;
 
@@ -504,7 +503,7 @@ mod native_harness {
     /// production optimizing Tier-1 emitter (`emit_code_record_for_machine` -> `EmitProfile::Opt`)
     /// into a sealed `CodeRecord` ready for `TierUpDown::Ready` + `promote()`.
     pub(crate) fn compile_specialized_opt_record(
-        built: &blaze_ladder::run::make_one::BuiltLir<std::alloc::Global>,
+        built: &blaze_ladder::run::make_one::BuiltLir,
     ) -> Vec<u8> {
         let a = alloc();
         let verified = must_ok(blaze_lir::verify::verify_in(built.func.view(), a),
@@ -597,7 +596,7 @@ pub fn main() -> u64 {
     let ids = ids_of(&f);
     let score_key = fn_named(&f, "score");
     let b = builder_fast();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
@@ -889,9 +888,9 @@ impl Measure for A { fn measure(&self) -> u64 { self.0 + 1 } }
 
     let walk_calls = |selected: &[CallContextKey], profile: bool| {
         let b = builder_fast();
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
-        let shared = SharedLazyFront::new_in().with_witness_specializations(selected);
+        let shared = SharedLazyFront::new().with_witness_specializations(selected);
         let shared = if profile { shared.with_witness_profiling() } else { shared };
         maker.share_front(std::sync::Arc::new(shared));
         let (walk, _) = must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
@@ -1038,7 +1037,7 @@ pub fn main() -> u64 {
     let compound_key = fn_named(&f_neg, "compound_embed_measure");
     let by_val_key = fn_named(&f_neg, "by_val_measure");
     let b = builder_fast();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f_neg), Some(ids_neg.entry), &b);
     let (walk_neg, _) = must_ok(walk_records(ids_neg.entry, &ids_neg, &mut store, &b, &producer(), &mut maker),
         "negative controls must compile cleanly");
@@ -1120,7 +1119,7 @@ pub fn main() -> u64 {
     let ids_pos = ids_of(&f_pos);
     let combo_key = fn_named(&f_pos, "combo");
     let bump_key = fn_named(&f_pos, "bump_and_read");
-    let mut store_pos = MemoryStore::new_in();
+    let mut store_pos = MemoryStore::new();
     let mut maker_pos = Maker::new(reader(&f_pos), Some(ids_pos.entry), &b);
     let (walk_pos, _) = must_ok(walk_records(ids_pos.entry, &ids_pos, &mut store_pos, &b, &producer(), &mut maker_pos),
         "multi-trait & &mut T witness walk");
@@ -1141,7 +1140,7 @@ pub fn main() -> u64 {
     }
 
     // Rule 21 key domain check: `witness_fn_symbol` (`WITNESS_FN_DOMAIN`) never collides with monomorphic symbols.
-    let mut g = blaze_typeck::PortableTys::new_in();
+    let mut g = blaze_typeck::PortableTys::new();
     let opaque = must_ok(g.intern(blaze_typeck::PNode::Foreign(blaze_build::synthetic_item::OPAQUE_THIN_FOREIGN_KEY)), "intern opaque type");
     let erased = must_ok(g.intern_list(&[opaque]), "intern erased arguments");
     let bound = blaze_build::vtable::PolyWitnessBound {
@@ -1222,7 +1221,7 @@ pub fn main() -> u64 {
 }
 "#;
 
-    let mut inc_store = MemoryStore::new_in();
+    let mut inc_store = MemoryStore::new();
     let f_v1 = fixture(INC_V1);
     let ids_v1 = ids_of(&f_v1);
     let score_v1 = fn_named(&f_v1, "score");
@@ -1355,7 +1354,7 @@ pub fn main() -> u64 {
     let ids = ids_of(&f);
     let swap_key = fn_named(&f, "swap_and_score");
     let b = builder_fast();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
@@ -1733,7 +1732,7 @@ fn assert_collection_witness_program(
     let f = fixture(&src);
     let ids = ids_of(&f);
     let b = builder_fast();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
@@ -2268,7 +2267,7 @@ pub fn main() -> u64 {
     let f = fixture(&src);
     let ids = ids_of(&f);
     let b = builder_fast();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),

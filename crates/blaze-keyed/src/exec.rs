@@ -13,7 +13,7 @@
 
 // #![blaze::sans_io]
 
-use core::{alloc::Allocator, fmt, ops::Deref};
+use core::{fmt, ops::Deref};
 
 use blaze_ids::ContentId;
 
@@ -99,7 +99,9 @@ impl<'a, 's, S: Store> ActionReader<'a, 's, S> {
         self.snap
     }
 
-    pub fn read<K: Kind, A: Allocator>(&self, input: &Holds<'s, K>, frame: A) -> Result<S::Held<A>, ReadError> {
+    pub fn read<K: Kind>(&self, input: &Holds<'s, K>) -> Result<S::Held<::alloc::alloc::Global>, ReadError> {
+    let frame = ::alloc::alloc::Global;
+
         let key = input.key();
         let asked = RecordRef::of(&key);
         if self.action.inputs.binary_search(&asked).is_err() {
@@ -135,12 +137,12 @@ fn input_bytes<K: Kind, V: SegmentProof, H: Deref<Target = [u8]>>(input: &Holds<
 fn a_verified_segment_cannot_substitute_another_action_input() {
     use crate::{kind::Body, proof, store::InProcess};
     use blaze_format::Aligned;
-    use alloc::alloc::Global;
+
 
     let key = Key::<Body>::from_id(ContentId([1; 32]));
     let other = Key::<Body>::from_id(ContentId([2; 32]));
-    let bytes = Aligned::copy_from(&record::write_traced(&key, &[], &[], b"input", Global));
-    let wrong = Aligned::copy_from(&record::write_traced(&other, &[], &[], b"other", Global));
+    let bytes = Aligned::copy_from(&record::write_traced(&key, &[], &[], b"input"));
+    let wrong = Aligned::copy_from(&record::write_traced(&other, &[], &[], b"other"));
     proof::scope(|snap| {
         let input = proof::hit(snap, key, &bytes).unwrap().holds();
         let read = Read { bytes: &wrong[..], from: InProcess };

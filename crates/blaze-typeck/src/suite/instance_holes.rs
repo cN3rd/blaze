@@ -36,7 +36,7 @@ fn world(held: Option<Question>) -> ToyWorld {
 }
 
 fn select(w: &ToyWorld) -> Result<Option<ItemKey>, ResolveError> {
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let s0 = ground.intern(PNode::Adt(struct_key(0), List::EMPTY)).expect("the ground table has room");
     crate::instance::select_impl(w, TRAIT, &[s0], &mut ground).map(|o| o.map(|(imp, _)| imp))
 }

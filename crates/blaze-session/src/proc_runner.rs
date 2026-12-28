@@ -123,7 +123,7 @@ mod with_sandbox {
         MakeError, ProcCall, Produced,
     };
 
-    use std::alloc::Global;
+
     use std::sync::Arc;
 
     use blaze_proc_macro::hook::{ProcMacros, RunRefused, crate_key};

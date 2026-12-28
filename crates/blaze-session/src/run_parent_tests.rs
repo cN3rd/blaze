@@ -651,7 +651,7 @@ fn symbols(declares: &[Symbol]) -> std::vec::Vec<Symbol> {
 /// Prints "lazy parent: first run made 1 of 4 reached-or-declared, second run found 1 made 0".
 #[test]
 fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
@@ -691,7 +691,7 @@ fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
 /// Prints "lazy parent: an unchecked body refused by name, an unknown symbol Unknown".
 #[test]
 fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder());
@@ -722,7 +722,7 @@ fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
 /// Prints "lazy parent: a body with no typed record is refused by the gate before the reader".
 #[test]
 fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder());
@@ -751,7 +751,7 @@ fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
 /// Prints "lazy parent: the personality named before the first publish; none for abort".
 #[test]
 fn the_personality_is_named_before_the_first_publish() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
@@ -782,7 +782,7 @@ fn the_personality_is_named_before_the_first_publish() {
 /// Prints "lazy parent: today's list placed cold; a row without its file resolved; a placed row's callee made alone".
 #[test]
 fn a_list_under_todays_certificate_starts_cold() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     // A first run: main resolved, its row the list's.
@@ -840,7 +840,7 @@ fn a_list_under_todays_certificate_starts_cold() {
 /// Prints "lazy parent: an unreached callee walked to from the roots; rows stepped ahead served once".
 #[test]
 fn an_unreached_callee_is_walked_to_from_the_roots() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
@@ -884,7 +884,7 @@ fn an_unreached_callee_is_walked_to_from_the_roots() {
 /// Prints "lazy parent: statics told once with the first record, Declare Data Publish; second run found 3".
 #[test]
 fn a_records_statics_are_told_once_before_its_publish() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
@@ -1105,7 +1105,7 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
 /// Prints "wire: every Publish stands on its statics; 5 + 7 + 1 publishes checked; the descriptor told once, before its first namer".
 #[test]
 fn every_publish_stands_on_its_statics_on_the_wire() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
@@ -1181,7 +1181,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
 /// Prints "wire: a vtable's datum is sent before its first namer, once; a cut `Data` is caught".
 #[test]
 fn a_record_naming_a_vtable_stands_on_its_datum() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut out = wire_out();
@@ -1336,7 +1336,7 @@ fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN };
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let mut lazy = Lazy::new(Landing { toy: toy(), routine: false }, &mut folder, &mut store, builder());
     match lazy.resolve(&symbol_of(MAIN)) {
@@ -1357,7 +1357,7 @@ fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
     drop(lazy);
     assert_eq!(folder.held.len(), 1, "a record past `main`'s was filed: `a`'s, which was refused");
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let mut named = Lazy::new(Landing { toy: toy(), routine: true }, &mut folder, &mut store, builder());
     named.resolve(&symbol_of(MAIN)).expect("`main` resolves with a routine");
@@ -1457,7 +1457,7 @@ impl<'t> Front for Watched<'t> {
 /// Prints "run events: first run [..]; second run [..]".
 #[test]
 fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts, named) = (Cell::new(0), Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN };
@@ -1696,7 +1696,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
 /// `closed_crates_digest` moved), places ZERO groups.
 #[test]
 fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
@@ -1758,7 +1758,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
 #[test]
 fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_drains() {
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
@@ -2044,7 +2044,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             }
         }
 
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut folder = ToyFolder::default();
         {
             let mut lazy = Lazy::new(ChainFront, &mut folder, &mut store, builder());
@@ -2292,7 +2292,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
     //    boundary callee 2 (4096 bytes) is included, fanout stops at COLD_PREFETCH_FANOUT = 4,
     //    and a second Demand cannot exceed total `cold_spec_limit`.
     {
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut folder = ToyFolder::default();
         let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder());
         lazy.make_by(Codes::Pooled);
@@ -2343,7 +2343,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
     // 1b. On an 18-core Mac (`spec_limit = 136`, `cold_spec_limit = 17`), a cold Demand fans out
     //     past 4 up to `cold_spec_limit` (all 8 non-giant callees in this fixture) to feed idle workers!
     {
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut folder = ToyFolder::default();
         let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder());
         lazy.make_by(Codes::Pooled);
@@ -2443,7 +2443,7 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     use crate::run_bytes::RunBytes;
     use blaze_ladder::code_records::CodeClass;
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let mut entry = CapVec::new();
@@ -2481,7 +2481,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let producer = crate::producers::lto_producer_id(&builder()).expect("LTO producer");
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = |id| TierUpFront::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: A }, &lent, isa, machine, id);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let declare_call = |code: &mut Emitted, target| {
         code.relro.resize(8, 0);
         let symbol = CodeSymbol(symbol_of(target).0);
@@ -2653,7 +2653,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
 #[test]
 fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
@@ -2720,7 +2720,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
 
 #[test]
 fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_start_list() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
 
     // 1. Seed `-O0` entries for `MAIN`, `A`, and `B` into `store` and capture their canonical `Row`s.
     let (main_row, a_row, b_row) = {

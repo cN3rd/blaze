@@ -14,7 +14,6 @@
 //! - **Zero** silent fallbacks (Rule 3): unsupported operations record a typed sticky
 //!   [`DirectIselError::UnsupportedOp`] and stop emitting immediately.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_code::record::{Held, Space, TrapKind};
@@ -2538,11 +2537,11 @@ impl<'a> DirectFastIselSink<'a> {
     }
 }
 
-impl<A: Allocator + Clone> Sink<A> for DirectFastIselSink<'_> {
+impl Sink for DirectFastIselSink<'_> {
     type State = Self;
 }
 
-impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
+impl<'a> LirSink for DirectFastIselSink<'a> {
     type Out = Result<DirectIselOut, DirectIselError>;
 
     fn create_block(&mut self, kind: BlockKind) -> Block {
@@ -4417,7 +4416,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
         u32_of(self.columns.vals.len()).unwrap_or(u32::MAX)
     }
 
-    fn finish(mut self, tables: LirTables<A>, _places: &[u32]) -> Result<Self::Out, BuildError> {
+    fn finish(mut self, tables: LirTables, _places: &[u32]) -> Result<Self::Out, BuildError> {
         if self.seen_any_block {
             if let Some(what) = self.entry_mismatch(&tables.head) {
                 self.fail_unsupported(Op::Param, Value(self.vals_len_u32()), what);
@@ -4589,9 +4588,7 @@ impl<'a> DirectFastIselSink<'a> {
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok, must_ok_msg, must_some, must_some_msg};
-    use core::alloc::{AllocError, Allocator, Layout};
-    use core::cell::Cell;
-    use core::ptr::NonNull;
+
 
     use blaze_lir::{
         BlockKind, Builder, Flags, Full, IntCond, LirSink, Op, Sink, Ty, Value, VerifiedFunc,
@@ -4609,7 +4606,6 @@ mod tests {
 
     #[test]
     fn direct_numeric_conversion_matrix() {
-        let alloc = ::alloc::alloc::Global;
         let check = crate::opt::tests::check_a64_conversion;
 
         // Derive pairs from LIR widths independently of the selector's admission predicates.
@@ -4666,9 +4662,8 @@ mod tests {
 
     #[test]
     fn direct_rejects_naked_attribute_added_after_return() {
-        let alloc = ::alloc::alloc::Global;
         let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+        let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -4683,10 +4678,9 @@ mod tests {
 
     #[test]
     fn direct_rejects_signature_change_at_next_block_or_finish() {
-        let alloc = ::alloc::alloc::Global;
         for next_block in [false, true] {
             let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+            let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
             let original = b.sig(Conv::C, Variadic::No, &[], &[]);
             let changed = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
             b.set_signature(original);
@@ -4712,9 +4706,8 @@ mod tests {
 
     #[test]
     fn direct_rejects_signature_change_restored_after_tail_call() {
-        let alloc = ::alloc::alloc::Global;
         let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+        let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
         let original = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         let changed = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::F64)]);
         b.set_signature(original);
@@ -4732,11 +4725,10 @@ mod tests {
 
     #[test]
     fn direct_requires_exact_entry_and_edge_parameters() {
-        let alloc = ::alloc::alloc::Global;
         for entry_param in [false, true] {
             for declaration in [None, Some(Ty::I16)] {
                 let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-                let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+                let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
                 let params = [Param::of(Ty::I32)];
                 let sig = b.sig(Conv::C, Variadic::No, if entry_param { &params } else { &[] }, &[]);
                 b.set_signature(sig);
@@ -4759,10 +4751,9 @@ mod tests {
 
     #[test]
     fn direct_checks_empty_and_same_register_class_edges() {
-        let alloc = ::alloc::alloc::Global;
         for empty_first in [false, true] {
             let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+            let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -4845,7 +4836,7 @@ mod tests {
             ty: Ty::PTR.0, kind: byval_kind, facts: 1, ..ParamRec::default()
         }];
         let entry = Sig { conv: c_conv, bits: 0, params: &[], rets: &returns };
-        let mut tables = LirTables::new_in(Head::default(), ::alloc::alloc::Global);
+        let mut tables = LirTables::new(Head::default());
         assert_eq!(direct_entry_admission(entry, &tables.view(), false), Ok((0b111, 0)));
         let excess_returns = [returns[1]; 5];
         assert_eq!(
@@ -4937,9 +4928,8 @@ mod tests {
 
     #[test]
     fn direct_selection_rejects_data_alignment_above_record_limit() {
-        let alloc = ::alloc::alloc::Global;
         let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-        let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+        let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -5006,62 +4996,10 @@ mod tests {
     const MAC_A64: Machine = Machine { arch: Arch::Arm64, os: Os::MacOs, features: 0 };
     const MAC_A64_LSE: Machine = Machine { arch: Arch::Arm64, os: Os::MacOs, features: Machine::LSE };
 
-    /// Exact allocation-counting wrapper over `Alloc<'a>` for Rule 23 causal allocation proofs.
-    #[derive(Clone, Copy)]
-    struct CountingAlloc<'a> {
-        inner: ::alloc::alloc::Global,
-        allocs: &'a Cell<usize>,
-        bytes: &'a Cell<usize>,
-    }
-
-    // SAFETY: copies share the same allocator and counters. Counting requests never changes
-    // the returned block or its layout. Default allocate_zeroed and shrink count through
-    // allocate and preserve the trait's zeroing and failure semantics.
-    #[expect(unsafe_code, reason = "test-only Allocator wrapper counting allocations for Rule 23 proof")]
-    unsafe impl Allocator for CountingAlloc<'_> {
-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-            self.allocs.set(self.allocs.get() + 1);
-            self.bytes.set(self.bytes.get() + layout.size());
-            self.inner.allocate(layout)
-        }
-
-        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-            // SAFETY: the caller returns a live inner block with a fitting layout exactly once.
-            unsafe { self.inner.deallocate(ptr, layout) }
-        }
-
-        unsafe fn grow(
-            &self,
-            ptr: NonNull<u8>,
-            old_layout: Layout,
-            new_layout: Layout,
-        ) -> Result<NonNull<[u8]>, AllocError> {
-            self.allocs.set(self.allocs.get() + 1);
-            self.bytes.set(self.bytes.get() + new_layout.size());
-            // SAFETY: forward the caller's live block and valid growth layouts unchanged.
-            // On failure the inner allocator leaves the caller's block intact.
-            unsafe { self.inner.grow(ptr, old_layout, new_layout) }
-        }
-
-        unsafe fn grow_zeroed(
-            &self,
-            ptr: NonNull<u8>,
-            old_layout: Layout,
-            new_layout: Layout,
-        ) -> Result<NonNull<[u8]>, AllocError> {
-            self.allocs.set(self.allocs.get() + 1);
-            self.bytes.set(self.bytes.get() + new_layout.size());
-            // SAFETY: same growth preconditions, with zeroing delegated to grow_zeroed.
-            unsafe { self.inner.grow_zeroed(ptr, old_layout, new_layout) }
-        }
-    }
-
-    impl core::alloc::AllocatorNightly for CountingAlloc<'_> {}
-
     // ---- Shared representative function builders (generic over `S: Sink`!) ----
 
     /// 1. Arithmetic & bitwise mix: `((a * 7 + b) ^ (a >> 3)) - (b / (c | 1))`
-    fn emit_arith_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+    fn emit_arith_fn<S: Sink>(b: &mut Builder<S>) {
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5088,7 +5026,7 @@ mod tests {
     }
 
     /// 2. Branches & loop with block parameters: sum `1..=n` skipping multiples of 4.
-    fn emit_loop_branch_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+    fn emit_loop_branch_fn<S: Sink>(b: &mut Builder<S>) {
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -5135,7 +5073,7 @@ mod tests {
     /// 3. Stack slots + struct field loads/stores + `Memcpy`:
     ///    allocates two 24-byte struct slots `{ i64, i32, i32, i64 }`, stores fields, copies slot A -> slot B,
     ///    loads and folds fields.
-    fn emit_slots_structs_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+    fn emit_slots_structs_fn<S: Sink>(b: &mut Builder<S>) {
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5179,7 +5117,7 @@ mod tests {
 
     /// 4. Indirect call + stack slot live across call + outgoing stacked call args (10 i64 args!):
     ///    Exercises `max_outgoing_args` + symbolic `SlotAddr` fixup patching + callee-saved spill!
-    fn emit_call_and_slot_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+    fn emit_call_and_slot_fn<S: Sink>(b: &mut Builder<S>) {
         let callee_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5228,9 +5166,9 @@ mod tests {
     }
 
     fn compile_via_func_sink<'a>(
-        build_fn: impl FnOnce(&mut Builder<::alloc::alloc::Global, Full>),
+        build_fn: impl FnOnce(&mut Builder<Full>),
     ) -> (blaze_tier::Emitted, usize) {
-        let mut b: Builder<::alloc::alloc::Global, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         build_fn(&mut b);
         let func = must_ok_msg(b.finish_checked(), "valid LIR");
         let lir_ops = func.ops.len();
@@ -5257,19 +5195,19 @@ mod tests {
     fn compile_via_direct_sink_with_machine<'a>(
         machine: Machine,
         call_mode: CallMode,
-        build_fn: impl FnOnce(&mut Builder<::alloc::alloc::Global, DirectFastIselSink<'a>>),
+        build_fn: impl FnOnce(&mut Builder<DirectFastIselSink<'a>>),
     ) -> DirectIselOut {
         let mut opts = DirectIselOpts::new(machine, call_mode);
         opts.verify_intermediate = true;
         let sink = DirectFastIselSink::new(&TestNames, opts);
-        let mut b = Builder::<::alloc::alloc::Global, DirectFastIselSink<'a>>::with_sink(64, ::alloc::alloc::Global, sink);
+        let mut b = Builder::<DirectFastIselSink<'a>>::with_sink(64, sink);
         build_fn(&mut b);
         let res: Result<DirectIselOut, DirectIselError> = must_ok_msg(b.finish_sink(), "builder valid");
         must_ok_msg(res, "direct isel succeeded")
     }
 
     fn compile_via_direct_sink<'a>(
-        build_fn: impl FnOnce(&mut Builder<::alloc::alloc::Global, DirectFastIselSink<'a>>),
+        build_fn: impl FnOnce(&mut Builder<DirectFastIselSink<'a>>),
     ) -> DirectIselOut {
         compile_via_direct_sink_with_machine(MAC_A64, CallMode::DirectBl, build_fn)
     }
@@ -5690,44 +5628,7 @@ mod tests {
     }
 
     #[test]
-    fn direct_isel_causal_zero_lir_op_allocs_and_native_arm64_equivalence() {
-        let alloc = ::alloc::alloc::Global;
-
-        // 1. Causal proof: measure Builder-side allocations under `FuncSink` vs `DirectFastIselSink`
-        //    using an exact `CountingAlloc` for the Builder's allocator `A` while `DirectFastIselSink`
-        //    uses the frame arena `alloc`.
-        let func_builder_allocs = Cell::new(0usize);
-        let func_builder_bytes = Cell::new(0usize);
-        {
-            let ca = CountingAlloc { inner: alloc, allocs: &func_builder_allocs, bytes: &func_builder_bytes };
-            let mut b: Builder<_, Full> = Builder::new_in(64, ca);
-            emit_loop_branch_fn(&mut b);
-            let func = must_ok_msg(b.finish(), "func build");
-            assert!(func.ops.len() > 10);
-        }
-
-        let direct_builder_allocs = Cell::new(0usize);
-        let direct_builder_bytes = Cell::new(0usize);
-        let direct_loop_out = {
-            let ca = CountingAlloc { inner: alloc, allocs: &direct_builder_allocs, bytes: &direct_builder_bytes };
-            let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-            let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ca, sink);
-            emit_loop_branch_fn(&mut b);
-            must_ok_msg(must_ok_msg(b.finish_sink(), "builder ok"), "direct isel ok")
-        };
-
-        assert_eq!(direct_loop_out.stats.lir_op_allocs, 0, "DirectFastIselSink must have 0 LIR op-column allocs");
-        assert!(direct_loop_out.stats.mverify_runs >= 1, "must run PostRa mverify");
-        assert!(
-            direct_builder_allocs.get() < func_builder_allocs.get(),
-            "deforested Builder<DirectFastIselSink> ({} allocs, {} B) must allocate strictly fewer times than FuncSink ({} allocs, {} B)",
-            direct_builder_allocs.get(),
-            direct_builder_bytes.get(),
-            func_builder_allocs.get(),
-            func_builder_bytes.get(),
-        );
-
-        // 2. Compile all 4 representative functions through BOTH paths.
+    fn direct_isel_native_arm64_equivalence() {
         let (ref_arith, _) = compile_via_func_sink(emit_arith_fn);
         let dir_arith = compile_via_direct_sink(emit_arith_fn);
         assert_eq!(dir_arith.stats.lir_op_allocs, 0);
@@ -5735,6 +5636,7 @@ mod tests {
         let (ref_loop, _) = compile_via_func_sink(emit_loop_branch_fn);
         let dir_loop = compile_via_direct_sink(emit_loop_branch_fn);
         assert_eq!(dir_loop.stats.lir_op_allocs, 0);
+        assert!(dir_loop.stats.mverify_runs >= 1, "must run PostRa mverify");
 
         let (ref_slots, _) = compile_via_func_sink(emit_slots_structs_fn);
         let dir_slots = compile_via_direct_sink(emit_slots_structs_fn);
@@ -5746,7 +5648,6 @@ mod tests {
         assert_eq!(dir_call.stats.lir_op_allocs, 0);
         assert!(dir_call.stats.slot_fixups_patched >= 1);
 
-        // 3. Native Apple Silicon ARM64 execution equivalence across ALL 4 workloads!
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             extern "C" fn sum10(
@@ -5923,12 +5824,11 @@ mod tests {
     fn direct_tpde_recycles_spills_between_pressure_peaks() {
         use super::DirectRaMode;
 
-        let alloc = ::alloc::alloc::Global;
         let compile = |mode, keep_first_peak_live| {
             let mut opts = DirectIselOpts::new(MAC_A64, CallMode::DirectBl);
             opts.ra_mode = mode;
             let sink = DirectFastIselSink::new(&TestNames, opts);
-            let mut b = Builder::with_sink(64, ::alloc::alloc::Global, sink);
+            let mut b = Builder::with_sink(64, sink);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -6865,9 +6765,8 @@ mod tests {
 
     #[test]
     fn direct_isel_honestly_refuses_unsupported_ops_with_typed_error() {
-        let alloc = ::alloc::alloc::Global;
         let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-        let mut b = Builder::<::alloc::alloc::Global, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+        let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -6883,11 +6782,10 @@ mod tests {
 
     #[test]
     fn direct_isel_rejects_volatile_bulk_before_length_handling() {
-        let alloc = ::alloc::alloc::Global;
         for op in [Op::Memcpy, Op::Memmove, Op::Memset, Op::Memcmp] {
             for size in [Some(0), Some(8), Some(65536), None] {
                 let sink = DirectFastIselSink::new(&TestNames, DirectIselOpts::new(MAC_A64, CallMode::DirectBl));
-                let mut b = Builder::<_, DirectFastIselSink<'_>>::with_sink(64, ::alloc::alloc::Global, sink);
+                let mut b = Builder::<DirectFastIselSink<'_>>::with_sink(64, sink);
                 let src_ty = if op == Op::Memset { Ty::I8 } else { Ty::PTR };
                 let params = [Param::of(Ty::PTR), Param::of(src_ty), Param::of(Ty::I64)];
                 let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
@@ -6903,9 +6801,9 @@ mod tests {
                 };
                 if op == Op::Memcmp {
                     // Builder::memcmp always supplies Flags::NONE. Exercise the sink directly.
-                    let tables = LirTables::new_in(Head::default(), ::alloc::alloc::Global);
-                    let val = Value(LirSink::<::alloc::alloc::Global>::value_count(b.sink()));
-                    LirSink::<::alloc::alloc::Global>::push_op_with_tables(
+                    let tables = LirTables::new(Head::default());
+                    let val = Value(LirSink::value_count(b.sink()));
+                    LirSink::push_op_with_tables(
                         b.sink_mut(), val, op, Flags::VOLATILE, Ty::I32, 0,
                         &[dst.0, src.0, len.0], &[], 0, 0, &tables.view(),
                     );
@@ -6929,7 +6827,7 @@ mod tests {
     fn direct_isel_bulk_memmove_memset_memcpy_memcmp_native_arm64_equivalence() {
 
         // 1. Overlap-safe inline `Memmove` (len = 37: 2x Q128 + W32 + B8).
-        fn emit_inline_memmove<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_inline_memmove<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -6942,7 +6840,7 @@ mod tests {
         }
 
         // 2. Inline `Memset` covering zero, const non-zero, and dynamic byte across Q128+GPR tails.
-        fn emit_inline_memset<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_inline_memset<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I8)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -6965,7 +6863,7 @@ mod tests {
         }
 
         // 3. Dynamic/large `Memcpy` + `Memmove` + `Memset` + `Memcmp` lowering to C runtime calls.
-        fn emit_dynamic_bulk_calls<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_dynamic_bulk_calls<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7047,7 +6945,7 @@ mod tests {
     fn direct_isel_overflow_sat_rotate_and_float_minmax_native_arm64_equivalence() {
 
         // 1. Overflow ops (`Uadd`, `Usub`, `Sadd`, `Ssub`, `Umul`, `Smul`) across I8/I32/I64 + Project(0/1).
-        fn emit_overflow_mix<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_overflow_mix<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7101,7 +6999,7 @@ mod tests {
         }
 
         // 2. Saturating arith (`UaddSat`, `UsubSat`, `SaddSat`, `SsubSat`) + `Rotl`/`Rotr` (const & var).
-        fn emit_sat_rot_mix<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_sat_rot_mix<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7139,7 +7037,7 @@ mod tests {
         }
 
         // 3. `FminNum`/`FmaxNum`/`Fminimum`/`Fmaximum` on `F64`.
-        fn emit_fp_minmax<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_fp_minmax<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -7205,7 +7103,7 @@ mod tests {
     #[test]
     fn direct_isel_atomics_fence_and_tls_native_arm64_equivalence() {
 
-        fn emit_atomic_suite<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_atomic_suite<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7307,7 +7205,7 @@ mod tests {
     fn direct_isel_float_switch_and_large_frame_native_arm64_equivalence() {
 
         // 1. Float + Fcmp + Select + Fma
-        fn emit_fp_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_fp_fn<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7328,7 +7226,7 @@ mod tests {
         }
 
         // The far slot is beyond the scaled u12 range of a 64-bit store.
-        fn emit_switch_large_frame_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_switch_large_frame_fn<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7413,7 +7311,7 @@ mod tests {
     fn direct_isel_colors_disjoint_large_stack_slots_and_preserves_overlapping_live_slots() {
 
         // 12 sequential disjoint 1 MiB slots = 12 MiB uncolored -> MUST color to < 2 MiB!
-        fn emit_disjoint_12mib_slots<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_disjoint_12mib_slots<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let mut slots = [SlotId(0); 12];
@@ -7437,7 +7335,7 @@ mod tests {
         }
 
         // 2 overlapping 2 KiB slots live at the same time -> MUST stay disjoint (>= 4 KiB frame)!
-        fn emit_overlapping_live_slots<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
+        fn emit_overlapping_live_slots<S: Sink>(b: &mut Builder<S>) {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -7868,7 +7766,7 @@ mod tests {
                 }
                 b.store(Flags::NONE, y, output, 0, MemAttrs::aligned(0));
                 b.ret(&[]);
-            }, ::alloc::alloc::Global);
+            });
             assert!(out.stats.mverify_runs >= 1);
             let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&out.emitted.code, 0), "map conversion");
             move |input| {

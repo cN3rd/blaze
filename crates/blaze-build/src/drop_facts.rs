@@ -97,11 +97,10 @@ pub fn needs_drop<'g, E>(
     manually_drop: Option<ItemKey>,
     drop_impl: &mut dyn FnMut(PTy, &mut PortableTys<'g>) -> Result<Option<ItemKey>, E>,
 ) -> Result<bool, NeedsDropError<E>> {
-    let scratch = alloc::alloc::Global;
 
     let malformed = |what: &'static str| move |_: CheckError| NeedsDropError::Malformed { what };
     let mut todo = CapVec::<PTy>::new();
-    let mut seen: crate::instance::PtyMap<(), alloc::alloc::Global> = crate::instance::PtyMap::new_in(scratch);
+    let mut seen: crate::instance::PtyMap<()> = crate::instance::PtyMap::new();
     let mut args = CapVec::<PTy>::new();
     {  todo.push(ty); }
     while let Some(t) = todo.pop() {

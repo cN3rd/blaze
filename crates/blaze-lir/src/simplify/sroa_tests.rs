@@ -7,7 +7,6 @@
 //! The rule checked is the Reference's (Behavior considered undefined; Place expressions): a
 //! place holds the value last written to it, wherever that value now lives.
 
-use alloc::alloc::Global;
 
 use blaze_sim::{Broke, Config, Tape, check};
 
@@ -38,7 +37,7 @@ enum Open {
 
 struct Gen<'t> {
     t: &'t Tape,
-    b: Builder<alloc::alloc::Global, Full>,
+    b: Builder<Full>,
     /// The slots the pass must replace.
     slots: Vec<SlotId>,
     /// The slot whose cells are reached through a `ptr_add` by a value: it must stay.
@@ -206,7 +205,7 @@ impl Gen<'_> {
 }
 
 /// `(i64, i64) -> i64`, as every function here is.
-fn signature(b: &mut Builder<alloc::alloc::Global, Full>) {
+fn signature(b: &mut Builder<Full>) {
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -216,8 +215,8 @@ fn signature(b: &mut Builder<alloc::alloc::Global, Full>) {
     b.set_signature(sig);
 }
 
-fn random_body(t: &Tape) -> Result<Func<alloc::alloc::Global>, BuildError> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn random_body(t: &Tape) -> Result<Func, BuildError> {
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -267,7 +266,7 @@ fn random_body(t: &Tape) -> Result<Func<alloc::alloc::Global>, BuildError> {
 fn case(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let func = random_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = func.view();
-    let out = scalar_replace_planted(view, plant, alloc::alloc::Global).map_err(|e| {
+    let out = scalar_replace_planted(view, plant).map_err(|e| {
         Broke::Oracle(format!("the pass refused a verified function: {e}\n{}", print(view)))
     })?;
     verify(out.view()).map_err(|e| {
@@ -281,7 +280,7 @@ fn case(t: &Tape, plant: Plant) -> Result<(), Broke> {
         )));
     }
     let args = [Val::Int(u128::from(t.below(100, "x"))), Val::Int(u128::from(t.below(100, "y")))];
-    let before = match run_in(view, &args, FUEL, alloc::alloc::Global) {
+    let before = match run_in(view, &args, FUEL) {
         Ok(Outcome::Undefined { .. } | Outcome::OutOfFuel) => return Ok(()),
         Ok(outcome) => outcome,
         Err(e) => {
@@ -291,7 +290,7 @@ fn case(t: &Tape, plant: Plant) -> Result<(), Broke> {
             )));
         }
     };
-    let after = run_in(out.view(), &args, FUEL, alloc::alloc::Global).map_err(|e| {
+    let after = run_in(out.view(), &args, FUEL).map_err(|e| {
         Broke::Oracle(format!("the evaluator refused the output: {e}\n{}", print(out.view())))
     })?;
     if before != after {
@@ -316,14 +315,14 @@ fn a_replaced_program_runs_as_its_input() {
 /// simplify::sroa_tests::control_a_stale_store_kept ... ok".
 
 /// How many instructions of `func` are `op`.
-fn count(func: &Func<alloc::alloc::Global>, op: Op) -> usize {
+fn count(func: &Func, op: Op) -> usize {
     let view = func.view();
     (0..view.len()).filter(|&at| view.op(at) == op).count()
 }
 
 #[test]
 fn a_saved_poll_argument_survives_suspend() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -346,7 +345,7 @@ fn a_saved_poll_argument_survives_suspend() {
     b.cancelled();
     let func = must_ok_msg(b.finish_checked(), "valid coroutine");
     let out = must_ok_msg(
-        scalar_replace(func.view(), alloc::alloc::Global),
+        scalar_replace(func.view()),
         "preserve the saved context",
     );
     assert_eq!(out.view(), func.view());
@@ -355,7 +354,7 @@ fn a_saved_poll_argument_survives_suspend() {
 #[test]
 fn split_accesses_preserve_unspecified_bytes_until_freeze_or_overwrite() {
     for freeze in [false, true] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -374,7 +373,7 @@ fn split_accesses_preserve_unspecified_bytes_until_freeze_or_overwrite() {
         b.ret(&[result]);
         let func = must_ok_msg(b.finish_checked(), "valid mixed-width slot");
         let out = must_ok_msg(
-            scalar_replace(func.view(), alloc::alloc::Global),
+            scalar_replace(func.view()),
             "preserve unspecified bytes",
         );
         assert_eq!(out.view(), func.view());
@@ -383,7 +382,7 @@ fn split_accesses_preserve_unspecified_bytes_until_freeze_or_overwrite() {
 
 #[test]
 fn split_stores_reject_unspecified_arguments_selects_and_block_parameters() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig =
         b.sig(Conv::C, Variadic::No, &[super::defined_param(Ty::I1), Param::of(Ty::I64)], &[]);
     b.set_signature(sig);
@@ -409,7 +408,7 @@ fn split_stores_reject_unspecified_arguments_selects_and_block_parameters() {
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "valid forwarded stores");
     let out = must_ok_msg(
-        scalar_replace(func.view(), alloc::alloc::Global),
+        scalar_replace(func.view()),
         "avoid observing unspecified bytes",
     );
     assert_eq!(out.view(), func.view());
@@ -417,7 +416,7 @@ fn split_stores_reject_unspecified_arguments_selects_and_block_parameters() {
 
 #[test]
 fn scalar_replace_rejects_bad_value_even_without_slots() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -428,7 +427,7 @@ fn scalar_replace_rejects_bad_value_even_without_slots() {
     let mut bad = func.view();
     bad.extra = &[1, u32::MAX];
     assert!(matches!(
-        scalar_replace(bad, alloc::alloc::Global),
+        scalar_replace(bad),
         Err(super::SimplifyError::Verify(_))
     ));
 }
@@ -438,7 +437,7 @@ fn scalar_replace_rejects_bad_value_even_without_slots() {
 /// simplify::sroa_tests::a_slot_only_loaded_and_stored_becomes_values ... ok".
 #[test]
 fn a_slot_only_loaded_and_stored_becomes_values() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -455,7 +454,7 @@ fn a_slot_only_loaded_and_stored_becomes_values() {
     b.ret(&[difference]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
     let out = must_ok_msg(
-        scalar_replace(func.view(), alloc::alloc::Global),
+        scalar_replace(func.view()),
         "the pass takes a verified function",
     );
     must_ok_msg(verify(out.view()), "the output verifies");
@@ -464,7 +463,7 @@ fn a_slot_only_loaded_and_stored_becomes_values() {
         assert_eq!(count(&out, op), 0, "no `{}` is left:\n{}", op.name(), print(out.view()));
     }
     let outcome = must_ok_msg(
-        run_in(out.view(), &[Val::Int(7), Val::Int(3)], FUEL, alloc::alloc::Global),
+        run_in(out.view(), &[Val::Int(7), Val::Int(3)], FUEL),
         "the output runs",
     );
     assert!(
@@ -478,7 +477,7 @@ fn a_slot_only_loaded_and_stored_becomes_values() {
 /// simplify::sroa_tests::a_cell_written_on_two_arms_meets_in_a_parameter ... ok".
 #[test]
 fn a_cell_written_on_two_arms_meets_in_a_parameter() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let [entry, then, otherwise, join] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
@@ -500,7 +499,7 @@ fn a_cell_written_on_two_arms_meets_in_a_parameter() {
     b.ret(&[value]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
     let out = must_ok_msg(
-        scalar_replace(func.view(), alloc::alloc::Global),
+        scalar_replace(func.view()),
         "the pass takes a verified function",
     );
     must_ok_msg(verify(out.view()), "the output verifies");
@@ -513,7 +512,7 @@ fn a_cell_written_on_two_arms_meets_in_a_parameter() {
     for (args, want) in [([2, 5], 2), ([9, 4], 4)] {
         let args = args.map(Val::Int);
         let outcome =
-            must_ok_msg(run_in(out.view(), &args, FUEL, alloc::alloc::Global), "the output runs");
+            must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs");
         assert!(
             matches!(outcome, Outcome::Returned(ref values) if values[..] == [Val::Int(want)]),
             "{outcome:?}"
@@ -523,11 +522,11 @@ fn a_cell_written_on_two_arms_meets_in_a_parameter() {
 
 /// Check the actual byte layout against the evaluator before and after promotion.
 fn check_split(
-    b: Builder<alloc::alloc::Global, Full>,
+    b: Builder<Full>,
     cases: &[[u128; 2]],
-) -> Func<alloc::alloc::Global> {
+) -> Func {
     let input = must_ok_msg(b.finish_checked(), "slot accesses verify");
-    let out = must_ok_msg(scalar_replace(input.view(), alloc::alloc::Global), "split and promote");
+    let out = must_ok_msg(scalar_replace(input.view()), "split and promote");
     must_ok_msg(verify(out.view()), "split fields verify");
     assert!(out.slots.is_empty(), "{}", print(out.view()));
     for op in [Op::Load, Op::Store] {
@@ -536,10 +535,10 @@ fn check_split(
     for &case in cases {
         let args = case.map(Val::Int);
         let before =
-            must_ok_msg(run_in(input.view(), &args, FUEL, alloc::alloc::Global), "input runs");
+            must_ok_msg(run_in(input.view(), &args, FUEL), "input runs");
         assert!(matches!(&before, Outcome::Returned(..)), "{before:?}");
         let after =
-            must_ok_msg(run_in(out.view(), &args, FUEL, alloc::alloc::Global), "output runs");
+            must_ok_msg(run_in(out.view(), &args, FUEL), "output runs");
         assert_eq!(before, after, "{}", print(out.view()));
     }
     out
@@ -548,7 +547,7 @@ fn check_split(
 #[test]
 fn both_halves_kill_the_incoming_word_unless_read_between_stores() {
     for early in [false, true] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -584,7 +583,7 @@ fn both_halves_kill_the_incoming_word_unless_read_between_stores() {
 
 #[test]
 fn mixed_width_stores_cover_every_byte_before_the_wide_read() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -602,7 +601,7 @@ fn mixed_width_stores_cover_every_byte_before_the_wide_read() {
 
 #[test]
 fn point_copy_keeps_float_fields_and_snapshots_both_at_load() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let pair = [Param::of(Ty::F32); 2];
     let sig = b.sig(Conv::C, Variadic::No, &pair, &pair);
     b.set_signature(sig);
@@ -635,7 +634,7 @@ fn external_point_copy_splits_only_for_a_plain_single_use_outside_loops() {
         (Flags::NONE, true, false),
         (Flags::NONE, false, true),
     ] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::PTR), Param::of(Ty::I1)];
         let results = [Param::of(Ty::F32), Param::of(Ty::F32), Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &results);
@@ -660,7 +659,7 @@ fn external_point_copy_splits_only_for_a_plain_single_use_outside_loops() {
         b.ret(&[x, y, extra]);
         let input = must_ok_msg(b.finish_checked(), "point import builds");
         let out = must_ok_msg(
-            scalar_replace(input.view(), alloc::alloc::Global),
+            scalar_replace(input.view()),
             "point import promotes",
         );
         let v = out.view();
@@ -683,7 +682,7 @@ fn external_point_copy_splits_only_for_a_plain_single_use_outside_loops() {
 #[test]
 fn overlapping_equal_width_constants_and_offset_four_enum_payload_promote() {
     for constants in [true, false] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -721,7 +720,7 @@ fn overlapping_equal_width_constants_and_offset_four_enum_payload_promote() {
 /// simplify::sroa_tests::a_slot_offset_by_a_value_or_read_across_types_stays ... ok".
 #[test]
 fn a_slot_offset_by_a_value_or_read_across_types_stays() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -745,7 +744,7 @@ fn a_slot_offset_by_a_value_or_read_across_types_stays() {
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
     let out = must_ok_msg(
-        scalar_replace(func.view(), alloc::alloc::Global),
+        scalar_replace(func.view()),
         "the pass takes a verified function",
     );
     must_ok_msg(verify(out.view()), "the output verifies");
@@ -753,16 +752,16 @@ fn a_slot_offset_by_a_value_or_read_across_types_stays() {
     assert_eq!(count(&out, Op::Load), 2, "both loads stay:\n{}", print(out.view()));
     let args = [Val::Int(5), Val::Int(1)];
     let before =
-        must_ok_msg(run_in(func.view(), &args, FUEL, alloc::alloc::Global), "the input runs");
+        must_ok_msg(run_in(func.view(), &args, FUEL), "the input runs");
     let after =
-        must_ok_msg(run_in(out.view(), &args, FUEL, alloc::alloc::Global), "the output runs");
+        must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs");
     assert_eq!(before, after, "the same run");
 }
 
 /// A function with no slots takes the early-return fast path and keeps its exact semantics.
 #[test]
 fn a_function_with_no_slots_takes_the_fast_path() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -771,15 +770,15 @@ fn a_function_with_no_slots_takes_the_fast_path() {
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
     let out = must_ok_msg(
-        scalar_replace(func.view(), alloc::alloc::Global),
+        scalar_replace(func.view()),
         "the pass takes a verified function",
     );
     must_ok_msg(verify(out.view()), "the output verifies");
     assert_eq!(out.slots.len(), 0);
     let args = [Val::Int(19), Val::Int(23)];
     assert_eq!(
-        must_ok_msg(run_in(out.view(), &args, FUEL, alloc::alloc::Global), "the output runs"),
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(42)].to_vec_in(alloc::alloc::Global))
+        must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs"),
+        Outcome::Returned([Val::Int(42)].to_vec())
     );
 }
 
@@ -793,13 +792,13 @@ enum Escape {
 
 /// The validator uses run_in, which cannot follow calls. Inline the observer on both
 /// sides only *after* SROA has seen the real escaping call.
-fn observe_sum(func: &Func<alloc::alloc::Global>) -> Func<alloc::alloc::Global> {
+fn observe_sum(func: &Func) -> Func {
     use crate::{
         body::{Bodies, BodyId},
         inline::{TRIVIAL, inline_trivial},
     };
 
-    struct Reader(Func<alloc::alloc::Global>);
+    struct Reader(Func);
     impl Bodies for Reader {
         fn callee(
             &self,
@@ -810,7 +809,7 @@ fn observe_sum(func: &Func<alloc::alloc::Global>) -> Func<alloc::alloc::Global> 
         }
     }
 
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -820,15 +819,15 @@ fn observe_sum(func: &Func<alloc::alloc::Global>) -> Func<alloc::alloc::Global> 
     b.ret(&[sum]);
     let reader = Reader(must_ok_msg(b.finish_checked(), "reader builds"));
     let out = must_ok_msg(
-        inline_trivial(func.view(), BodyId([0; 32]), &reader, TRIVIAL, alloc::alloc::Global),
+        inline_trivial(func.view(), BodyId([0; 32]), &reader, TRIVIAL),
         "reader inlines",
     );
     assert_eq!(count(out.func(), Op::Call), 0);
     out.into_func()
 }
 
-fn accumulator(escape: Escape) -> (Func<alloc::alloc::Global>, Block) {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn accumulator(escape: Escape) -> (Func, Block) {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let read = b.reference(crate::func::RefKind::Func, 0);
@@ -876,7 +875,7 @@ fn accumulator(escape: Escape) -> (Func<alloc::alloc::Global>, Block) {
 
     let input = must_ok_msg(b.finish_checked(), "accumulator builds");
     let out =
-        must_ok_msg(scalar_replace(input.view(), alloc::alloc::Global), "accumulator promotes");
+        must_ok_msg(scalar_replace(input.view()), "accumulator promotes");
     let v = out.view();
     must_ok_msg(verify(v), "partial promotion verifies");
     let before = observe_sum(&input);
@@ -885,7 +884,6 @@ fn accumulator(escape: Escape) -> (Func<alloc::alloc::Global>, Block) {
         before.view(),
         after.view(),
         super::ValidationOpts::default_fast(),
-        alloc::alloc::Global,
     ));
     assert!(report.is_valid(), "{:?}\n{}", &report, print(v));
     assert!(v.block(exit).any(|at| v.op(at) == Op::Call));
@@ -943,7 +941,7 @@ fn zero_trip_exit_does_not_store_an_unwritten_field() {
 
 #[test]
 fn dynamic_offset_observes_both_fields_after_escape() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     signature(&mut b);
     let entry = b.create_block(BlockKind::Normal);
     let exit = b.create_block(BlockKind::Normal);
@@ -963,7 +961,7 @@ fn dynamic_offset_observes_both_fields_after_escape() {
     let observed = b.load(Ty::I64, Flags::NONE, ptr, 0, MemAttrs::default());
     b.ret(&[observed]);
     let input = must_ok(b.finish_checked());
-    let out = must_ok(scalar_replace(input.view(), alloc::alloc::Global));
+    let out = must_ok(scalar_replace(input.view()));
     let v = out.view();
     must_ok(verify(v));
     assert_eq!(v.blocks(), 3);
@@ -973,7 +971,6 @@ fn dynamic_offset_observes_both_fields_after_escape() {
         input.view(),
         v,
         super::ValidationOpts::default_fast(),
-        alloc::alloc::Global,
     ));
     assert!(report.is_valid(), "{:?}", &report);
 }
@@ -982,7 +979,7 @@ fn dynamic_offset_observes_both_fields_after_escape() {
 fn write_only_loop_before_escape_stays_live_out_without_loads() {
     // Zero SSA loads of `slot` in the promoted region: synthetic escape-edge
     // liveness must still place the loop header parameter and spill on exit.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let read = b.reference(crate::func::RefKind::Func, 0);
@@ -1011,7 +1008,7 @@ fn write_only_loop_before_escape_stays_live_out_without_loads() {
     b.ret(&[observed]);
 
     let input = must_ok(b.finish_checked());
-    let out = must_ok(scalar_replace(input.view(), alloc::alloc::Global));
+    let out = must_ok(scalar_replace(input.view()));
     let v = out.view();
     must_ok(verify(v));
     assert_eq!(v.params(header).len(), 2, "counter and write-only slot param\n{}", print(v));
@@ -1025,7 +1022,6 @@ fn write_only_loop_before_escape_stays_live_out_without_loads() {
         before.view(),
         after.view(),
         super::ValidationOpts::default_fast(),
-        alloc::alloc::Global,
     ));
     assert!(report.is_valid(), "{:?}\n{}", &report, print(v));
 }
@@ -1034,7 +1030,7 @@ fn write_only_loop_before_escape_stays_live_out_without_loads() {
 fn overlapping_subfields_before_escape_refuse_partial_promotion() {
     // Overlapping `[0..2)` + `[1..3)` (3-byte span) adjacent to an `i8` at offset 3
     // must NOT be rounded up into a 4-byte `i32` store-back that would clobber byte 3.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -1062,7 +1058,7 @@ fn overlapping_subfields_before_escape_refuse_partial_promotion() {
     b.ret(&[byte3]);
 
     let input = must_ok(b.finish_checked());
-    let out = must_ok(scalar_replace(input.view(), alloc::alloc::Global));
+    let out = must_ok(scalar_replace(input.view()));
     let v = out.view();
     must_ok(verify(v));
     assert_eq!(v.blocks(), 2, "must not promote overlapping 3-byte span:\n{}", print(v));
@@ -1071,7 +1067,6 @@ fn overlapping_subfields_before_escape_refuse_partial_promotion() {
         input.view(),
         v,
         super::ValidationOpts::default_fast(),
-        alloc::alloc::Global,
     ));
     assert!(report.is_valid(), "{:?}\n{}", &report, print(v));
 }
@@ -1081,7 +1076,7 @@ fn store_back_budget_caps_high_fanout_slots() {
     // 64 switch arms entering an escaped exit across 10 slots with 8 fields each:
     // 10 * 65 * 8 = 5200 > MAX_STORE_BACKS (4096) and each slot needs 520 > MAX_SLOT_STORE_BACKS (32),
     // so the store-back budget keeps the exploding slots in memory instead of blowing up regalloc.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let read = b.reference(crate::func::RefKind::Func, 0);
@@ -1119,7 +1114,7 @@ fn store_back_budget_caps_high_fanout_slots() {
     b.ret(&[acc]);
 
     let input = must_ok(b.finish_checked());
-    let out = must_ok(scalar_replace(input.view(), alloc::alloc::Global));
+    let out = must_ok(scalar_replace(input.view()));
     let v = out.view();
     must_ok(verify(v));
     assert_eq!(v.blocks(), 2, "over-budget high-fanout slots must stay in memory:\n{}", print(v));

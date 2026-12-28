@@ -32,7 +32,6 @@
 
 // #![blaze::sans_io]
 
-use alloc::alloc::Global;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
@@ -368,7 +367,7 @@ pub struct Index {
     fetched_bytes: u64,
     parsed: u32,
     rebuilt: u32,
-    alloc: Global,
+
 }
 
 impl Index {
@@ -395,7 +394,6 @@ impl Index {
         file_limits: IndexLimits,
         auth: IndexAuth,
     ) -> Result<Index, Refused> {
-    let alloc = Global;
 
         let Some(base) = index_url
             .strip_prefix("sparse+")
@@ -430,7 +428,6 @@ impl Index {
             fetched_bytes: 0,
             parsed: 0,
             rebuilt: 0,
-            alloc,
         };
         index
             .asks
@@ -507,7 +504,6 @@ impl Index {
             return Err(Refused::Url);
         }
         {
-            let alloc = self.alloc;
             self.files.push(File {
                 spelling: String::from(spelling),
                 path,
@@ -535,7 +531,6 @@ impl Index {
         }
         let write = { self.writes.pop_front() };
         if let Some((file, record)) = write {
-            let alloc = self.alloc;
             let record = record;
             self.files.get_mut((file as usize))?.phase = Phase::Writing;
             return Some(IndexEffect::Write { file, record });
@@ -581,7 +576,6 @@ impl Index {
                     return;
                 }
                 Ok(view) => {
-                    let alloc = self.alloc;
                     let held = match view.validator() {
                         Validator::None => Ok(Held::None),
                         Validator::Etag(tag) => Ok(Held::Etag(String::from(tag))),
@@ -613,7 +607,6 @@ impl Index {
     }
 
     fn ask(&mut self, file: u32, now: u64) -> Result<Option<IndexEffect>, TryReserveError> {
-        let alloc = self.alloc;
         let Some(state) = self.files.get_mut((file as usize)) else { return Ok(None) };
         let mut url = String::new();
         url.try_reserve_exact(self.base.len() + state.path.len())?;

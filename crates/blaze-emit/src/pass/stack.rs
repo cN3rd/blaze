@@ -37,7 +37,6 @@
 //! first puts `sp` back where the prologue left it ([`Pass::restore_sp`]), from `x29` and the
 //! frame's size, patched once the frame is known.
 
-use core::alloc::Allocator;
 
 use blaze_lir::{Ty, Value};
 
@@ -107,7 +106,7 @@ fn size_of_bytes(bytes: u32) -> Size {
 /// shifted), and every cell's offset stays below the frame's bound while it is open.
 pub(crate) const MOST_AREA: u32 = 1 << 20;
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// The bits of the cell value a scalar of `ty` holds: its integer width or its float's.
     fn cell_bits(&self, ty: Ty) -> Option<u32> {
         match FloatWidth::of(ty) {

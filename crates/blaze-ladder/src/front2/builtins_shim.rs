@@ -423,10 +423,9 @@ mod tests {
     use crate::code_records::{EntryView, InstanceNames, make_entry};
 
     /// `fn(a: f128, b: f128) -> f128 { a + b }`, calling nothing of its own.
-    fn add_f128() -> Func<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn add_f128() -> Func {
 
-        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let q = Param::of(Ty::F128);
         let sig = b.sig(Conv::C, Variadic::No, &[q, q], &[q]);
         b.set_signature(sig);
@@ -449,7 +448,7 @@ mod tests {
     #[test]
     fn one_f128_add_declares_addtf3_only() {
         let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + ((k) as u128)));
-        let ground = PortableTys::new_in();
+        let ground = PortableTys::new();
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground), "24 plain fns name their instances");
         let mut funcs = super::CapVec::new();
         let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");

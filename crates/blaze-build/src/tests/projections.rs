@@ -8,7 +8,7 @@
 //! projection is that impl's definition.
 
 use super::{
-    BodyBuf, DEREF, Expr, FieldInit, Global, Instance, IntSuffix, ItemKey, List, MAIN, Mutbl, Name, PClause,
+    BodyBuf, DEREF, Expr, FieldInit, Instance, IntSuffix, ItemKey, List, MAIN, Mutbl, Name, PClause,
     PNode, PTys, PortableTys, Stmt, T, TestWorld, U32, U8, UintTy, Val, build_instance, one,
 };
 #[cfg(target_arch = "aarch64")]
@@ -94,7 +94,7 @@ fn a_projection_in_a_signature_a_local_and_a_field_is_normalized() {
     let hv = b.e(Expr::Field { base: h_e, name: Name::of("v") });
     let root = b.block(&[Stmt::Let { pat: h, ty: None, init: Some(lit), else_: None }], Some(hv));
 
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(wrap_g) = g.intern(PNode::Adt(WRAP, List::EMPTY)) else { panic!("a type interns") };
     let first = build_instance(&w, &b, FIRST, root, &[wrap_g], &mut g).unwrap_or_else(|e| panic!("{e}"));
     let largest = first.func.view().slots.iter().map(|s| s.size).max();
@@ -142,7 +142,7 @@ fn a_nested_projection_is_normalized_inside_out() {
     }
     let x_e = b.local(x);
     let root = b.block(&[], Some(x_e));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(wrap_g) = g.intern(PNode::Adt(WRAP, List::EMPTY)) else { panic!("a type interns") };
     let built = build_instance(&w, &b, FIRST, root, &[wrap_g], &mut g).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(one(&built, &[Val::Int(201)]), 201);
@@ -168,7 +168,7 @@ fn a_projection_the_solver_does_not_answer_is_refused_by_name() {
     }
     let x_e = b.local(x);
     let root = b.block(&[], Some(x_e));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u32_g) = g.intern(U32) else { panic!("a type interns") };
     let Err(error) = build_instance(&w, &b, FIRST, root, &[u32_g], &mut g) else { panic!("refused") };
     assert!(error.contains("of trait 0x5a at this instance was not normalized"), "{error}");
@@ -185,7 +185,7 @@ fn an_instance_key_covers_what_its_projections_normalize_to() {
         let mut w = wrap_world(target);
         let proj = target_of(&mut w, T);
         let _ = w.ty(proj);
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let Ok(wrap_g) = g.intern(PNode::Adt(WRAP, List::EMPTY)) else { panic!("a type interns") };
         let Ok(args) = g.intern_list(&[wrap_g]) else { panic!("a list interns") };
         let Ok(plain) = crate::instance_key(code, args, g.view()) else { panic!("a key") };

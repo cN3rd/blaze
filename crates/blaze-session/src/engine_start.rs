@@ -1561,7 +1561,6 @@ fn suite_item_delta<'m>(
     snapshot: Option<&crate::store::StoreSnapshot>,
     prior: ContentId,
 ) -> Result<Option<std::vec::Vec<blaze_typeck::ItemKey>>, CliError> {
-    let alloc = std::alloc::Global;
     let previous_storage = crate::run_ids::RunIdsStorage::default();
     let refused = |error: RunIdsError<'_>| {
         let shown = std::fmt::format(core::format_args!("{error}")).as_str().into();
@@ -2075,7 +2074,6 @@ pub(crate) fn native_image_for_cached<'r>(
         if !crate::native_image::linked(list, root) {
             return Ok(None);
         }
-        let scratch = std::alloc::Global;
         let mut handed = {
             let mut handed = std::vec::Vec::with_capacity(closure.len());
             handed.extend(closure.iter().map(|c| c.key.0.0));
@@ -2209,7 +2207,6 @@ pub(crate) fn start_facts<'f>(
     standing: &Standing<'f, '_>,
     lints: crate::lints::Lints,
 ) -> crate::work::Facts<'f, crate::sweep::FromMeta> {
-    let heap = standing.heap;
     crate::work::Facts {
         stamps: crate::sweep::FromMeta::now(),
         rows: crate::sweep::Rows::new(),
@@ -2351,8 +2348,6 @@ fn run_program_with(
         workspace_root: overrides_in.workspace_root,
         stream_cap_manifest_digest: overrides_in.stream_cap_manifest_digest,
     };
-    let heap = standing.heap;
-    let alloc = std::alloc::Global;
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new();
     let seen = TreesSeen::default();
@@ -2471,7 +2466,7 @@ fn run_program_with(
     // What the run reads each body's checked columns from (engine_body_record.rs `TypedFrom`):
     // the check's typed records, found through the answer's records in the command's store,
     // decoded into the process's heap, where the lazy program's tables live.
-    let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records(), alloc: std::alloc::Global };
+    let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records() };
     let env = &facts.fetch_env;
     // The runner, made at a body's first proc-macro call ([`RunProcs`]; C9).
     let sdk = standing.sdk_for_procs();
@@ -2573,7 +2568,7 @@ fn run_program_with(
                 let machine = crate::own_process::portable_opt_machine(isa);
                 let mut bytes = std::vec::Vec::new();
                 crate::fast_run::StageBProgram::collect(
-                    roots.root(0), &mut fast_facts, std::alloc::Global, |item, name| {
+                    roots.root(0), &mut fast_facts, |item, name| {
                         let Ok(grant) = Gate::runnable(&checked, item) else {
                             // The native demand walk reports a refusal only if execution reaches it.
                             return Ok(None);
@@ -2926,8 +2921,6 @@ pub(crate) fn run_tests_status(
     verbose: bool,
     failure_policy: crate::code_pool::FailurePolicy,
 ) -> Result<crate::test_loop::Status, CliError> {
-    let heap = standing.heap;
-    let alloc = std::alloc::Global;
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new();
     let seen = TreesSeen::default();
@@ -3190,7 +3183,6 @@ pub(crate) fn run_tests_status(
             checkout: Some(root),
             env_secret: &env_secret,
             bins: bin_digests.as_slice(),
-            alloc,
         };
         let prep_storage = crate::test_drive::SuitePrepStorage::default();
         let open_opts = crate::test_cache::OpenOpts {
@@ -3369,7 +3361,7 @@ pub(crate) fn run_tests_status(
                 }
                 phases.mark("test_open_suites");
                 let backing_heads = standing.frozen_heads_for(list)?;
-                let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records(), alloc: std::alloc::Global };
+                let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records() };
                 let ran = dirty
                     .with_backing_heads(backing_heads)
                     .with_nocapture(args.nocapture)

@@ -162,7 +162,7 @@ fn exclusive_char_end_skips_surrogates() {
     let r = Range::new(0, 1);
     let mut text = crate::must_ok(parse_pattern_type(r"char is 'a'..'\u{e000}'", r), "char range");
     crate::must_ok(normalize_char_ranges(&mut text, r, |p| Err(refused(p.into(), r))), "literal bounds");
-    let mut tys = PortableTys::new_in();
+    let mut tys = PortableTys::new();
     let base = crate::must_ok(tys.intern(blaze_typeck::PNode::Char), "char");
     let actual = crate::must_ok(pattern_type(&mut tys, base, &text, 64, r, &mut |_| {
         Err(Refused::Form { what: "unexpected path", range: r })

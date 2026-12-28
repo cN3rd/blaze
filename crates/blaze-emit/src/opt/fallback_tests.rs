@@ -35,8 +35,8 @@ impl Names for NoNames {
 }
 
 /// `fn(a: i64, b: i64) -> i64 { a + b }`: inside both selectors' subsets and every pass's form.
-fn add() -> VerifiedFunc<::alloc::alloc::Global> {
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+fn add() -> VerifiedFunc {
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -49,8 +49,8 @@ fn add() -> VerifiedFunc<::alloc::alloc::Global> {
 }
 
 /// Two independent parameters keep the sign transfer live through the mid-end.
-fn copysign() -> VerifiedFunc<::alloc::alloc::Global> {
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+fn copysign() -> VerifiedFunc {
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -64,8 +64,8 @@ fn copysign() -> VerifiedFunc<::alloc::alloc::Global> {
 
 /// `fn(a0..a11: i64) -> i64 { a0 }`: twelve integer arguments, past the C ABI's eight
 /// registers, so the ABI planner gives an internal one `InternalFast`.
-fn wide() -> VerifiedFunc<::alloc::alloc::Global> {
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+fn wide() -> VerifiedFunc {
+    let mut b: Builder<Full> = Builder::new(64);
     let params: [Param; 12] = core::array::from_fn(|_| Param::of(Ty::I64));
     let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -80,8 +80,8 @@ fn wide() -> VerifiedFunc<::alloc::alloc::Global> {
 }
 
 /// `fn() { asm!("nop") }`: inline `asm`, which neither `misel` nor `isel` selects.
-fn with_asm() -> VerifiedFunc<::alloc::alloc::Global> {
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+fn with_asm() -> VerifiedFunc {
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let asm_id = b.asm_block(&[AsmPiece::Text("nop")], &[], 0, "");
@@ -93,7 +93,7 @@ fn with_asm() -> VerifiedFunc<::alloc::alloc::Global> {
 }
 
 fn emit(
-    func: &VerifiedFunc<::alloc::alloc::Global>,
+    func: &VerifiedFunc,
     opts: OptRecordAbiOpts<'_>,
     plant: Plant,
 ) -> Result<(), RecordEmitError> {
@@ -102,7 +102,7 @@ fn emit(
 
 /// Which tier made `func`'s record and why ([`RecordTier`]), with `names` naming its references.
 fn made(
-    func: &VerifiedFunc<::alloc::alloc::Global>,
+    func: &VerifiedFunc,
     names: &dyn Names,
     opts: OptRecordAbiOpts<'_>,
     plant: Plant,
@@ -237,7 +237,7 @@ fn uncovered_barrier_routes_to_reference_naming_the_reason() {
         "control: the add emits",
     );
     assert_eq!(control, RecordTier::Opt(SelectorChoice::Misel), "control: misel covers the add");
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -265,9 +265,9 @@ fn uncovered_barrier_routes_to_reference_naming_the_reason() {
 
 /// `fn(buf: ptr, fmt: ptr) -> i32 { snprintf(buf, 16, fmt, 7i32, buf) }`: a direct call of a
 /// C-variadic callee with an integer and a pointer past the declared parameters.
-fn calls_variadic() -> VerifiedFunc<::alloc::alloc::Global> {
+fn calls_variadic() -> VerifiedFunc {
     use blaze_lir::func::RefKind;
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+    let mut b: Builder<Full> = Builder::new(64);
     let own = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
     b.set_signature(own);
     let entry = b.create_block(BlockKind::Normal);
@@ -329,7 +329,7 @@ fn variadic_call_is_covered_by_misel_and_its_refusal_after_yes_is_an_error() {
 fn variadic_definition_is_not_covered_and_says_why() {
     use super::{Covers, a64_covers, misel::MIseOpts};
     let body = |variadic: Variadic| {
-        let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, variadic, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -423,9 +423,8 @@ fn pre_eliminates_partial_redundancy_in_opt_midend() {
         eval::{self, Val},
     };
 
-    let alloc = ::alloc::alloc::Global;
 
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -508,8 +507,8 @@ fn pre_eliminates_partial_redundancy_in_opt_midend() {
     for c1 in [0u128, 1] {
         for c2 in [0u128, 1] {
             let args = [Val::Int(c1), Val::Int(c2), Val::Int(17), Val::Int(23)];
-            let before = must_ok_msg(eval::run_in(func.view(), &args, 10_000, ::alloc::alloc::Global), "orig eval");
-            let after = must_ok_msg(eval::run_in(opt_v, &args, 10_000, ::alloc::alloc::Global), "opt eval");
+            let before = must_ok_msg(eval::run_in(func.view(), &args, 10_000), "orig eval");
+            let after = must_ok_msg(eval::run_in(opt_v, &args, 10_000), "opt eval");
             assert_eq!(after, before, "PRE changed semantics for c1={c1}, c2={c2}");
         }
     }
@@ -527,10 +526,9 @@ fn pre_skips_functions_over_256_blocks() {
     };
     use alloc::vec::Vec as OwnVec;
 
-    let alloc = ::alloc::alloc::Global;
 
     const NUM_ARMS: usize = 260;
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -570,7 +568,7 @@ fn pre_skips_functions_over_256_blocks() {
     // 1. Direct PRE call returns unchanged with default (zero) stats immediately.
     let (_unchanged, stats) =
         must_ok_msg(
-            eliminate_partial_redundancies_with_opts(func.view(), PreOpts::default(), ::alloc::alloc::Global),
+            eliminate_partial_redundancies_with_opts(func.view(), PreOpts::default()),
             "direct PRE over >256 blocks returns Ok",
         );
     assert_eq!(stats, PreStats::default(), "PRE must immediately skip >256-block functions");
@@ -592,8 +590,8 @@ fn pre_skips_functions_over_256_blocks() {
 
     for &(xv, yv) in &[(0u128, 10u128), (127, 42), (999, 55)] {
         let args = [Val::Int(xv), Val::Int(yv)];
-        let before = must_ok_msg(eval::run_in(func.view(), &args, 10_000, ::alloc::alloc::Global), "orig eval");
-        let after = must_ok_msg(eval::run_in(staged.view(), &args, 10_000, ::alloc::alloc::Global), "opt eval");
+        let before = must_ok_msg(eval::run_in(func.view(), &args, 10_000), "orig eval");
+        let after = must_ok_msg(eval::run_in(staged.view(), &args, 10_000), "opt eval");
         assert_eq!(after, before);
     }
 }
@@ -608,10 +606,9 @@ fn hot_superopt_exercises_co_optimize_regions() {
         superopt::SuperoptOpts,
     };
 
-    let alloc = ::alloc::alloc::Global;
 
     // Filtered reduction loop: `for i in 0..n { if i > thresh { acc += i; } }` (6 blocks).
-    let mut b: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+    let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -735,8 +732,8 @@ fn hot_superopt_exercises_co_optimize_regions() {
 
     for &(nv, tv) in &[(0u128, 0u128), (1, 0), (5, 2), (17, 7), (35, 10)] {
         let args = [Val::Int(nv), Val::Int(tv)];
-        let before = must_ok_msg(eval::run_in(loop_fn.view(), &args, 50_000, ::alloc::alloc::Global), "orig eval");
-        let after = must_ok_msg(eval::run_in(staged.view(), &args, 50_000, ::alloc::alloc::Global), "opt eval");
+        let before = must_ok_msg(eval::run_in(loop_fn.view(), &args, 50_000), "orig eval");
+        let after = must_ok_msg(eval::run_in(staged.view(), &args, 50_000), "opt eval");
         assert_eq!(after, before, "CoOptimizeRegions changed semantics at n={nv}, thresh={tv}");
     }
 }

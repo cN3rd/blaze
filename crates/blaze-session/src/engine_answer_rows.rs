@@ -87,7 +87,7 @@ impl fmt::Display for PublishError {
 /// `engine_store.rs` `put_all` filed beside `record` from `made.extras.records` (`names.rs`
 /// `encode_expansions_section` + `engine_names.rs` `d189_extras`), read strictly from the record's
 /// own content-addressed bytes so they are a pure function of it (rule 21).
-fn scope_owned_keys_into<A: core::alloc::Allocator>(name: Name, record: Key, bytes: &[u8], out: &mut Vec<blaze_cas::Key, A>) -> Result<usize, PublishError> {
+fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<blaze_cas::Key>) -> Result<usize, PublishError> {
     let start = out.len();
     let refused = |why| PublishError::ScopeRecord { record, why };
     let view = match blaze_drive::record::open(bytes) {
@@ -135,11 +135,11 @@ fn scope_owned_keys_into<A: core::alloc::Allocator>(name: Name, record: Key, byt
 /// Enforces strict bottom-up Merkle visibility: no answer page, `beside` index, or reach root may
 /// ever reference a `CrateScope` record unless both the record itself and 100% of its owned child
 /// records are already present in `lent`.
-fn verify_scope_record_owned<D: Driver, A: core::alloc::Allocator>(
+fn verify_scope_record_owned<D: Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: Name,
     record: Key,
-    out: &mut Vec<blaze_cas::Key, A>,
+    out: &mut Vec<blaze_cas::Key>,
 ) -> Result<usize, PublishError> {
     let owned_from = out.len();
     let read = lent
@@ -163,11 +163,11 @@ fn verify_scope_record_owned<D: Driver, A: core::alloc::Allocator>(
 /// Append every indirect record the row needs and verify it in this store generation.
 /// Return the scope side-index prefix length and whether this is a shared signature.
 /// The page publisher flattens this list because GC follows only one index.
-pub(crate) fn verify_page_record<D: Driver, A: core::alloc::Allocator>(
+pub(crate) fn verify_page_record<D: Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: Name,
     record: Key,
-    out: &mut Vec<blaze_cas::Key, A>,
+    out: &mut Vec<blaze_cas::Key>,
 ) -> Result<(usize, bool), PublishError> {
     use blaze_drive::{Kind, Locate, record::Stored};
     use crate::engine_body_facts::{self, BodyFacts};

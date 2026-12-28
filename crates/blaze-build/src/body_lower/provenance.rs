@@ -1,6 +1,5 @@
 //! Ownership of projected storage follows the referent, not the pointer local.
 
-use core::alloc::Allocator;
 
 use super::{
     BuildError, CallCheckKind, CapVec, DropAction, DropRefusal, Lower, Mutbl, Operand, OriginRegion, PNode, PTy, PlaceId,
@@ -27,7 +26,7 @@ fn is_deref(proj: Proj) -> bool {
     }
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn is_reference(&self, place: PlaceId) -> Result<bool, BuildError> {
         Ok(matches!(self.node(self.place_row(place)?.ty)?, PNode::Ref(..) | PNode::Ptr(..)))
     }
@@ -118,7 +117,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         mut check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
     ) -> Result<bool, BuildError> {
         let mut pending = CapVec::new();
-        let mut seen = PtyMap::new_in(self.backing);
+        let mut seen = PtyMap::new();
         let mut current = Some((ty, query, 0u32));
         let mut remaining = crate::drop_facts::SEEN_CAP;
         { 

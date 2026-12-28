@@ -211,7 +211,7 @@ fn world() -> World {
 
 fn checked_of(w: &World, view: &BodyView<'_>, what: &str) -> Result<Checked<'static>, String> {
     let mut ty = InferCtx::new();
-    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
+    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check of {what} needed {:?}", n.questions)),
         Err(error) => return Err(format!("the check of {what} failed: {error:?}")),
@@ -239,8 +239,8 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
         planted: |f| f.data.2,
         ..Fixture::new((w, lits, planted))
     };
-    let mut ground = PortableTys::new_in();
-    let finish = |built: &Built<Global>, what: &str| -> Result<(), String> {
+    let mut ground = PortableTys::new();
+    let finish = |built: &Built, what: &str| -> Result<(), String> {
         blaze_lir::verify(built.func.view()).map_err(|error| format!("{what} does not verify: {error}"))?;
         super::emits(built, &[]);
         Ok(())
@@ -249,20 +249,20 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
     let mchecked = checked_of(w, &mview, "main")?;
     let sig = w.fx.sig_of(w.main).ok_or_else(|| String::from("no signature for main"))?;
     let main = {
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-        crate::build(&mview, &mchecked, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build of main failed: {error}"))?
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        crate::build(&mview, &mchecked, &sig, &mut subst, &adts).map_err(|error| format!("the build of main failed: {error}"))?
     };
     finish(&main, "main")?;
     let views: StdVec<BodyView<'_>> = w.impls.iter().map(|p| p.b.view(p.item, p.root)).collect();
     let mut checked: StdVec<Option<Checked<'static>>> = views.iter().map(|_| None).collect();
-    let mut bodies: StdVec<(ItemKey, List, Built<Global>)> = StdVec::new();
+    let mut bodies: StdVec<(ItemKey, List, Built)> = StdVec::new();
     let mut todo: StdVec<(ItemKey, List)> = main.refs.iter().map(|r| (r.item, r.args)).collect();
     while let Some((item, args)) = todo.pop() {
         if bodies.iter().any(|(i, a, _)| *i == item && *a == args) {
             continue;
         }
         let name = w.fx.name_of(item);
-        let r = blaze_typeck::resolve_instance(&w.fx, item, args, &mut ground, alloc::alloc::Global)
+        let r = blaze_typeck::resolve_instance(&w.fx, item, args, &mut ground)
             .map_err(|error| format!("`{name}` has no impl at its arguments: {error:?}"))?;
         let at = w.impls.iter().position(|p| p.item == r.item).ok_or_else(|| format!("`{name}` resolved to a fn with no body here"))?;
         if checked[at].is_none() {
@@ -272,15 +272,15 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
         let gargs = ground.view().list(r.args).map_err(|error| format!("read arguments of `{name}`: {error:?}"))?.to_vec();
         let sig = w.fx.sig_of(r.item).ok_or_else(|| format!("no signature for `{name}`'s impl fn"))?;
         let built = {
-            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: alloc::alloc::Global };
-            crate::build(&views[at], c, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build of `{name}`'s impl fn failed: {error}"))?
+            let mut subst = Subst { args: &gargs, ground: &mut ground };
+            crate::build(&views[at], c, &sig, &mut subst, &adts).map_err(|error| format!("the build of `{name}`'s impl fn failed: {error}"))?
         };
         finish(&built, name)?;
         todo.extend(built.refs.iter().map(|r| (r.item, r.args)));
         bodies.push((item, args, built));
     }
     // Callees before callers, as tests/closures.rs `run_progs` places them.
-    let mut fns: StdVec<(ItemKey, Option<List>, &Built<Global>)> = StdVec::new();
+    let mut fns: StdVec<(ItemKey, Option<List>, &Built)> = StdVec::new();
     let mut placed = alloc::vec![false; bodies.len()];
     for _ in 0..=bodies.len() {
         for (j, (i, a, b)) in bodies.iter().enumerate() {

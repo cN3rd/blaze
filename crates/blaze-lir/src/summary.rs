@@ -2,10 +2,8 @@
 //! computed over a LIR [`View`] to drive cost-model inlining, specialization scoring, and
 //! incremental ThinLTO early cutoff.
 
-use core::alloc::Allocator;
 use core::convert::Infallible;
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use crate::{
@@ -98,8 +96,8 @@ impl FnSummary {
     ///
     /// Expects a verified LIR [`View`]. If an unverified view has malformed operands or block
     /// edges, conservatively treats those edges as cyclic/open rather than panicking.
-    pub fn compute<A: Allocator>(view: View<'_>, alloc: &A) -> FnSummary {
-        Self::try_compute(view, alloc).unwrap_or_else(|_| {
+    pub fn compute(view: View<'_>) -> FnSummary {
+        Self::try_compute(view).unwrap_or_else(|_| {
             // No inlining, specialization or escape proofs survive a malformed body.
             let mut summary = FnSummary {
                 insts: u32::try_from(view.len()).unwrap_or(u32::MAX),
@@ -123,14 +121,13 @@ impl FnSummary {
     }
 
     /// Checked variant for callers that refuse malformed unverified callees by error.
-    pub(crate) fn try_compute<A: Allocator>(
+    pub(crate) fn try_compute(
         view: View<'_>,
-        alloc: &A,
     ) -> Result<FnSummary, SimplifyError> {
         // Structure checks the indexed tables, but edge arity is semantic. Escape
         // propagation requires every argument to have a destination parameter.
-        let verified = crate::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-        compute_impl(verified.view(), alloc)
+        let verified = crate::verify_in(view).map_err(SimplifyError::Verify)?;
+        compute_impl(verified.view())
     }
 
     /// Returns `true` iff entry parameter `param_idx` is proven not to escape this function.
@@ -240,7 +237,9 @@ fn propagates_const_dep(op: Op) -> bool {
     )
 }
 
-fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, SimplifyError> {
+fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
+    let alloc = &::alloc::alloc::Global;
+
     let len = view.len();
     let blocks = view.blocks();
     let Ok(insts) = u32::try_from(len) else {
@@ -260,7 +259,6 @@ fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, Si
 
     // Per-instruction dependency bitmasks (only allocated when entry has tracked params).
     let scratch = alloc;
-    let grant = alloc::alloc::Global;
     let mut const_dep = if tracked_params > 0 {
         let buffer = ({
             {
@@ -269,11 +267,11 @@ fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, Si
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause.into()))?;
-        let mut dep = guard_vec(buffer, grant);
+        let mut dep = guard_vec(buffer);
         dep.resize(len, 0u64);
         dep
     } else {
-        guard_vec(Vec::new(), grant)
+        guard_vec(Vec::new())
     };
 
     let mut ptr_candidate = 0u64;
@@ -294,7 +292,7 @@ fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, Si
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause.into()))?;
-        let mut v = guard_vec(buffer, grant);
+        let mut v = guard_vec(buffer);
         v.resize(len, 0u64);
         for i in 0..tracked_params {
             let p = entry_params.start + i;
@@ -307,7 +305,7 @@ fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, Si
         }
         v
     } else {
-        guard_vec(Vec::new(), grant)
+        guard_vec(Vec::new())
     };
 
     let mut const_param_mask = 0u64;
@@ -581,7 +579,7 @@ fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, Si
 
     // Exact cycle check: fast-path zero allocations when all edges go forward (`to > from`).
     let has_loops =
-        if !saw_back_or_self_edge { false } else { !is_acyclic_kahn(view, block_count, alloc)? };
+        if !saw_back_or_self_edge { false } else { !is_acyclic_kahn(view, block_count)? };
 
     let sroa_ptr_param_mask = (ptr_candidate & ptr_used) & !ptr_escaped;
     let escape_mask = if entry_params.len() > 64 {
@@ -589,7 +587,7 @@ fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, Si
     } else if tracked_params == 0 {
         0
     } else {
-        crate::simplify::escape::summarize_escape(view, alloc).param_escapes
+        crate::simplify::escape::summarize_escape(view).param_escapes
     };
 
     let mut summary = FnSummary {
@@ -631,14 +629,14 @@ fn mark_escaped_values(
 
 /// Kahn's topological order over the verified block graph. Revisit terminators
 /// instead of allocating a second copy of every edge.
-fn is_acyclic_kahn<A: Allocator>(
+fn is_acyclic_kahn(
     view: View<'_>,
     block_count: u32,
-    alloc: &A,
 ) -> Result<bool, SimplifyError> {
+    let alloc = &::alloc::alloc::Global;
+
     let blocks = view.blocks();
     let scratch = alloc;
-    let grant = alloc::alloc::Global;
     let buffer = ({
         {
             let mut out = alloc::vec::Vec::new();
@@ -646,7 +644,7 @@ fn is_acyclic_kahn<A: Allocator>(
         }
     })
     .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause.into()))?;
-    let mut incoming = guard_vec(buffer, grant);
+    let mut incoming = guard_vec(buffer);
     incoming.resize(blocks, 0usize);
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid successor or edge count" };
     for b in 0..block_count {
@@ -667,7 +665,7 @@ fn is_acyclic_kahn<A: Allocator>(
         }
     })
     .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause.into()))?;
-    let mut ready = guard_vec(buffer, grant);
+    let mut ready = guard_vec(buffer);
     for (b, &count) in (0..block_count).zip(incoming.iter()) {
         if count == 0 {
             ready.push(b);
@@ -705,7 +703,7 @@ mod tests {
 
     #[test]
     fn stack_pointer_requires_its_own_frame() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -713,13 +711,13 @@ mod tests {
         let sp = b.machine(Op::StackPointer);
         b.ret(&[sp]);
         let func = must_ok_msg(b.finish_checked(), "stack pointer body builds");
-        assert!(FnSummary::compute(func.view(), &alloc::alloc::Global).has_forbidden_ops);
+        assert!(FnSummary::compute(func.view()).has_forbidden_ops);
     }
 
     #[test]
     fn summary_tracks_non_escaping_vs_escaping_params_and_updates_hash() {
         // Non-escaping pointer consumer: fn(p: ptr) -> i64 { return load p; }
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(32);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -729,7 +727,7 @@ mod tests {
         b.ret(&[v]);
         let func = must_ok(b.finish_checked());
 
-        let sum = FnSummary::compute(func.view(), &alloc::alloc::Global);
+        let sum = FnSummary::compute(func.view());
         assert_eq!(sum.escape_mask, 0);
         assert!(sum.param_non_escaping(0));
         assert!(sum.all_params_non_escaping());
@@ -744,7 +742,7 @@ mod tests {
         );
 
         // Escaping pointer consumer: fn(p: ptr, out: ptr) { store p into out; }
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(32);
         let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b2.set_signature(sig2);
         let e2 = b2.create_block(BlockKind::Normal);
@@ -755,7 +753,7 @@ mod tests {
         b2.ret(&[]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sum2 = FnSummary::compute(func2.view(), &alloc::alloc::Global);
+        let sum2 = FnSummary::compute(func2.view());
         assert_eq!(sum2.escape_mask & 1, 1, "stored pointer param 0 must be marked escaping");
         assert_eq!(sum2.escape_mask & 2, 0, "destination address param 1 must stay non-escaping");
         assert!(!sum2.param_non_escaping(0));

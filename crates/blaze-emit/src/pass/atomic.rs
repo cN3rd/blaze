@@ -2,7 +2,6 @@
 //! and stores, the LSE atomics when the core has them ([`crate::Isa::lse`]), else (and for
 //! `nand`) an exclusive load and store retried until the store keeps its reservation.
 
-use core::alloc::Allocator;
 
 use blaze_lir::{AtomicRmw, Op, Ordering, Value, func::NONE};
 
@@ -34,7 +33,7 @@ pub(crate) const fn sides(ordering: Ordering) -> (bool, bool) {
     }
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     pub(super) fn atomic(&mut self, inst: usize, kind: AtomicOp) -> Result<(), EmitError> {
         let op = self.view.op(inst);
         let flags = self.view.flags(inst);

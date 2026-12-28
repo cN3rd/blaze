@@ -1302,7 +1302,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
         }
         Call::EnvAll => {
             let package = ctx.sandbox.track_env_names();
-            let mut words = { Vec::new() };
+            let mut words = Vec::new();
             for name in package.env_names() {
                 match ctx.sandbox.var(name) {
                     Ok(Some(val)) => {
@@ -1389,7 +1389,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             if len > WireLimits::SHIPPED.most_random {
                 write_comptime_answer(ctx, &Answer::Error(SysError::TooLarge))
             } else {
-                let mut zeros = { Vec::new() };
+                let mut zeros = Vec::new();
                 if let Err(error) = { { let len = crate::wide(len); zeros.try_reserve(len.saturating_sub(zeros.len())).map(|()| zeros.resize(len, 0u8)) } } {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;

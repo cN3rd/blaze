@@ -26,7 +26,7 @@ pub(crate) const ISA: Isa = Isa { arch: crate::Arch::Arm64, lse: true, os: HOST_
 
 mod tpde_production {
     use super::{
-        BlockKind, Builder, Conv, Flags, Full, Func, Global, IntCond, MemAttrs, Op, Param,
+        BlockKind, Builder, Conv, Flags, Full, IntCond, MemAttrs, Op, Param,
         RefKind, Size, SlotKind, Ty, Variadic, View, enc, one, sum_func,
     };
     #[cfg(target_arch = "aarch64")]
@@ -57,7 +57,6 @@ mod tpde_production {
     }
 
     fn streamed(func: View<'_>, target: Machine, mode: CallMode) -> Sealed {
-        let alloc = ::alloc::alloc::Global;
         assert!(crate::tpde_a64::supports_tpde_stream(func));
         let verified = must_ok(blaze_lir::verify(func));
         let before = tpde_stream_stats();
@@ -201,7 +200,7 @@ mod tpde_production {
 
     #[test]
     fn switch_edges_stack_and_indirect_call() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -264,7 +263,7 @@ mod tpde_production {
             let apply: extern "C" fn(extern "C" fn(u64) -> u64, u64) -> u64 = unsafe { call.as_fn() };
             for x in [0u64, 5, 17, 0x1234_5678_9abc_def0, u64::MAX] {
                 let args = [x, 0, 0, 0];
-                let reference = must_ok(eval::run_in(switch.view(), &[Val::Int(u128::from(x))], FUEL, Global));
+                let reference = must_ok(eval::run_in(switch.view(), &[Val::Int(u128::from(x))], FUEL));
                 let Outcome::Returned(values) = reference else { panic!("switch must return") };
                 let Val::Int(expected) = values[0] else { panic!("switch must return i64") };
                 assert_eq!(u128::from(run::call(&dispatch, args)), expected);
@@ -311,7 +310,7 @@ mod tpde_production {
                 let exec = must_ok(blaze_launch_rt::exec::Executable::new(&sealed.record().code, 0));
                 for x in [0u64, 1, (1 << 63) - 1, 1 << 63, u64::MAX] {
                     let args = [Val::Int(u128::from(x)), Val::Int(1)];
-                    let result = must_ok(eval::run_in(func.view(), &args, FUEL, Global));
+                    let result = must_ok(eval::run_in(func.view(), &args, FUEL));
                     let Outcome::Returned(values) = result else { panic!("overflow must return") };
                     let Val::Int(expected) = values[0] else { panic!("expected integer") };
                     assert_eq!(u128::from(run::call(&exec, [x, 1, 0, 0])), expected);
@@ -350,7 +349,7 @@ mod tpde_production {
     #[test]
     fn trap_codes_and_unreachable_site() {
         for unreachable in [false, true] {
-            let mut b = Builder::<Global, Full>::new_in(64, Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -381,7 +380,7 @@ mod tpde_production {
 
     #[test]
     fn sole_switch_default_holds_the_scrutinee_at_unreachable() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -424,7 +423,7 @@ mod tpde_production {
     #[test]
     fn indirect_result_uses_x8_without_shifting_integer_arguments() {
         use blaze_lir::func::ParamKind;
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sret = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
         let sig = b.sig(Conv::C, Variadic::No, &[sret, Param::of(Ty::PTR), Param::of(Ty::I64)], &[]);
         let mut params = [Param::of(Ty::I64); 9];
@@ -544,8 +543,7 @@ fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
     }
 
     const MASK: u64 = 0x00ff_ffff_ffff_ffff;
-    let alloc = ::alloc::alloc::Global;
-    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -563,7 +561,7 @@ fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
     b.ret(&[value]);
     let deref = must_ok(b.finish_checked());
 
-    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -651,7 +649,7 @@ fn tbi_aarch64_zero_mask_deref_lsr56_and_canonical_cmp() {
 fn refuses_what_it_does_not_emit() {
     // `i128` division and `frem` are not refused: each is a call of the runtime's routine
     // (pass/runtime.rs), named by the one literal word placement fills.
-    let calls = |code: &Code<Global>, r: crate::Routine| code.relocs.iter().any(|it| it.to == crate::RelocTo::Routine(r));
+    let calls = |code: &Code, r: crate::Routine| code.relocs.iter().any(|it| it.to == crate::RelocTo::Routine(r));
     let wide = one(&[Ty::I128, Ty::I128], Ty::I128, |b, v| b.binary(Op::Udiv, Flags::NONE, v[0], v[1]));
     let code = emitted(wide.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
     assert!(calls(&code, crate::Routine::Udivti3), "`udiv` at `i128` calls `__udivti3`");
@@ -671,7 +669,7 @@ fn refuses_what_it_does_not_emit() {
 }
 
 fn func_addr(via: Via) -> Option<EmitError> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let callee = b.reference(RefKind::Func, 0);
@@ -688,12 +686,12 @@ fn func_addr(via: Via) -> Option<EmitError> {
 /// Instructions an evaluated run may take.
 pub(crate) const FUEL: u64 = 1_000_000;
 
-pub(crate) fn emitted(view: View<'_>, via: &[Via]) -> Result<Code<Global>, EmitError> {
+pub(crate) fn emitted(view: View<'_>, via: &[Via]) -> Result<Code, EmitError> {
     emitted_for(view, via, ISA)
 }
 
-pub(crate) fn emitted_for(view: View<'_>, via: &[Via], isa: Isa) -> Result<Code<Global>, EmitError> {
-    let mut code = Code::new_in(Global);
+pub(crate) fn emitted_for(view: View<'_>, via: &[Via], isa: Isa) -> Result<Code, EmitError> {
+    let mut code = Code::new();
     emit(must_ok_msg(blaze_lir::verify(view), "the test's function is LIR"), via, isa, &mut code)?;
     // Every function the tests emit is also built as a code record and checked: no literal
     // word left, a round trip, equal bytes twice (record_tests.rs).
@@ -722,9 +720,9 @@ impl IntoRet for Param {
 pub(crate) fn one(
     params: &[Ty],
     ret: impl IntoRet,
-    body: impl FnOnce(&mut Builder<Global, Full>, &[Value]) -> Value,
-) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Value,
+) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig_params: Vec<Param> = params.iter().map(|&ty| Param::of(ty)).collect();
     let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[ret.into_ret()]);
     b.set_signature(sig);
@@ -763,14 +761,14 @@ pub(crate) mod run {
     use crate::test_support::{must_ok, must_ok_msg};
 
     /// `code` placed, each literal word filled by `fill`.
-    pub(crate) fn place(code: &Code<Global>, fill: impl Fn(Fixup) -> u64) -> Executable {
+    pub(crate) fn place(code: &Code, fill: impl Fn(Fixup) -> u64) -> Executable {
         place_all(code, fill, |to| panic!("an unexpected relocation {to:?}"))
     }
 
     /// `code` placed, each fixup's word filled by `fill`, each relocation's by `reloc` (but
     /// `Code`, its own bytes) plus its addend.
     pub(crate) fn place_all(
-        code: &Code<Global>,
+        code: &Code,
         fill: impl Fn(Fixup) -> u64,
         reloc: impl Fn(RelocTo) -> u64,
     ) -> Executable {
@@ -833,10 +831,10 @@ pub(crate) mod run {
 /// machine's return (of width `ret_bits`) and the evaluator's, or `None` where the evaluator
 /// traps or calls the run undefined. `garbage` goes in the arguments' bits above their widths.
 #[cfg(target_arch = "aarch64")]
-pub(crate) fn both(func: &Func<Global>, args: &[u128], garbage: u64) -> Option<(u64, u64)> {
+pub(crate) fn both(func: &Func, args: &[u128], garbage: u64) -> Option<(u64, u64)> {
     let view = func.view();
     let vals: Vec<Val> = args.iter().map(|&it| Val::Int(it)).collect();
-    let reference = must_ok_msg(eval::run_in(view, &vals, FUEL, Global), "the evaluator runs it");
+    let reference = must_ok_msg(eval::run_in(view, &vals, FUEL), "the evaluator runs it");
     let want = match reference {
         Outcome::Returned(values) => match values.first() {
             Some(Val::Int(it)) => low_u64(*it),
@@ -860,7 +858,7 @@ pub(crate) fn both(func: &Func<Global>, args: &[u128], garbage: u64) -> Option<(
 }
 
 #[cfg(target_arch = "aarch64")]
-pub(crate) fn agrees(func: &Func<Global>, args: &[u128]) {
+pub(crate) fn agrees(func: &Func, args: &[u128]) {
     for garbage in [0, u64::MAX, 0x5a5a_a5a5_0f0f_f0f0] {
         if let Some((got, want)) = both(func, args, garbage) {
             assert_eq!(got, want, "args {args:x?} (garbage {garbage:#x})\n{}", blaze_lir::print(func.view()));
@@ -1034,8 +1032,8 @@ fn the_cell_baseline_against_registers() {
 
 /// `sum(n) = 1 + 2 + .. + n` through block parameters: entry, a head testing `i > n`, a body
 /// adding, the exit returning.
-pub(crate) fn sum_func() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+pub(crate) fn sum_func() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let (entry, head, body, exit) = (
@@ -1068,7 +1066,7 @@ pub(crate) fn sum_func() -> Func<Global> {
 #[cfg(target_arch = "aarch64")]
 #[test]
 fn a_back_edge_swaps_its_parameters() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::I8)];
     let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -1100,7 +1098,7 @@ fn a_back_edge_swaps_its_parameters() {
 #[test]
 fn a_switch_picks_its_case() {
     for ty in [Ty::I8, Ty::I32, Ty::I64] {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let blocks: Vec<Block> = (0..5).map(|_| b.create_block(BlockKind::Normal)).collect();
@@ -1182,7 +1180,7 @@ fn a_stack_slot_round_trips() {
 #[cfg(target_arch = "aarch64")]
 #[test]
 fn data_addr_reads_its_data() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I8)]);
     b.set_signature(sig);
     let small = b.data(&[1, 2, 3, 0xfe, 9], 0, &[]);
@@ -1244,8 +1242,8 @@ fn a_slot_aligned_past_the_stack() {
 // Calls.
 
 /// `callee(a: i32, b: i8 signext) -> i32 = a * 3 + sext(b)`.
-pub(crate) fn callee() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+pub(crate) fn callee() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::I32), Param { ext: Ext::Sext, ..Param::of(Ty::I8) }];
     let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -1261,8 +1259,8 @@ pub(crate) fn callee() -> Func<Global> {
 }
 
 /// `caller(x: i32, y: i8) -> i32 = callee(x, y) + 1`, the callee at place 0; returns `ret`.
-pub(crate) fn caller_of(ret: Ty) -> (Func<Global>, ()) {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+pub(crate) fn caller_of(ret: Ty) -> (Func, ()) {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I8)], &[Param::of(ret)]);
     b.set_signature(sig);
     let params = [Param::of(Ty::I32), Param { ext: Ext::Sext, ..Param::of(Ty::I8) }];
@@ -1309,7 +1307,7 @@ fn calls_through_an_address_and_a_slot() {
     drop(slot_word);
 
     // `func_addr` of a directly called function is its literal's value.
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let reference = b.reference(RefKind::Func, 0);
@@ -1328,7 +1326,7 @@ fn calls_through_an_address_and_a_slot() {
 const TRAP_CHILD: &str = "BLAZE_EMIT_TRAP_CHILD";
 
 /// The function that traps for `which`, and its arguments.
-fn trapping(which: &str) -> (Func<Global>, [u64; 4]) {
+fn trapping(which: &str) -> (Func, [u64; 4]) {
     let divide = |op: Op, ty: Ty| one(&[ty, ty], ty, |b, v| b.binary(op, Flags::NONE, v[0], v[1]));
     match which {
         "udiv by zero" => (divide(Op::Udiv, Ty::I32), [7, 0, 0, 0]),
@@ -1336,7 +1334,7 @@ fn trapping(which: &str) -> (Func<Global>, [u64; 4]) {
         "sdiv i64 MIN by -1" => (divide(Op::Sdiv, Ty::I64), [1 << 63, u64::MAX, 0, 0]),
         "sdiv i16 MIN by -1" => (divide(Op::Sdiv, Ty::I16), [0x8000, 0xffff, 0, 0]),
         "trap" => {
-            let mut b = Builder::<Global, Full>::new_in(64, Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1373,7 +1371,7 @@ fn traps_stop_with_sigtrap() {
             .zip(args)
             .map(|(inst, it)| Val::Int(u128::from(it & mask(view.ty(Value(must_ok(u32::try_from(inst)))).bits(64)))))
             .collect();
-        let reference = must_ok_msg(eval::run_in(func.view(), &vals, FUEL, Global), "the evaluator runs it");
+        let reference = must_ok_msg(eval::run_in(func.view(), &vals, FUEL), "the evaluator runs it");
         assert!(matches!(reference, Outcome::Trapped(_)), "{which}: the evaluator says {reference:?}");
         let mut child = must_ok_msg(Command::new(&exe)
             .args(["--exact", "tests::traps_stop_with_sigtrap", "--test-threads=1"])
@@ -1405,12 +1403,12 @@ fn traps_stop_with_sigtrap() {
 fn machine_agrees(tape: &blaze_sim::Tape) -> Result<(), blaze_sim::Broke> {
     use blaze_sim::Broke;
 
-    let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE, Global)
+    let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE)
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = program.func().view();
     let args = program.args();
     blaze_lir::verify(view).map_err(|why| Broke::Harness(format!("a generated program does not verify: {why}")))?;
-    let reference = eval::run_in(view, args, FUEL, Global)
+    let reference = eval::run_in(view, args, FUEL)
         .map_err(|why| Broke::Harness(format!("the evaluator refused a generated program: {why}")))?;
     let code = emitted(view, &[])
         .map_err(|why| Broke::Oracle(format!("the emitter refused a program of its subset: {why}\n{}", blaze_lir::print(view))))?;

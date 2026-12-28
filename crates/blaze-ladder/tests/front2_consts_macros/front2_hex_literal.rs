@@ -471,7 +471,7 @@ fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provi
         }
     }
     if case != Case::Valid { return; }
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let prepared = &Prepares::new();
     let mut store = Store::new(world.front.index.lang("sized"), world.front.frame);
     store.pointers = blaze_ladder::front2::receiver::Pointers::find(&world.front.index, world.front.resolver);
@@ -529,7 +529,6 @@ fn caller_request<'engine>(
     caller_text: &str,
     mut check_caller: impl FnMut() -> (CellId, usize),
 ) -> Answer<'engine> {
-    let heap = std::alloc::Global;
     let app = Name::new(Kind::BodyCheck, caller.0);
     let app_file = Name::file(b"app/src/lib.rs");
     let len = definition.cell;
@@ -555,8 +554,8 @@ fn caller_request<'engine>(
         }
         for task in engine.tasks() {
             let name = task.planned.name;
-            let mut defines = SVec::new_in(heap);
-            let mut reads = SVec::new_in(heap);
+            let mut defines = SVec::new();
+            let mut reads = SVec::new();
             let (out, findings) = if name == len.of {
                 defines.push((len.cell, definition.item_digest));
                 (definition.file_digest, 0)
@@ -585,7 +584,6 @@ fn caller_request<'engine>(
 }
 
 fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<Answer<'engine>>) -> Option<Answer<'engine>> {
-    let alloc = std::alloc::Global;
     let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let edition = edition::PackageEdition { syntax: edition::Edition::Edition2024 };
@@ -638,7 +636,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let records = &Records::new(&keys, &saved, &log, &reader_storage);
     let base = Front2::from_records(records, &frame, &lang).must("records front end");
     let len = item(records, dep_index, len_path);
-    let recorder = Recorder::new(RecorderOpts { alloc });
+    let recorder = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &lang, reads: &recorder });
     let front = Front2 { names: tables, resolver: Paths { names: tables }, index: base.index, keys: base.keys, texts: base.texts, frame: &frame };
     let mut world = ProjectWorld::over(front);

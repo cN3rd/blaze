@@ -63,7 +63,7 @@ impl Names for Quad {
 }
 
 /// `fn(a: f128, b: f128) -> f128 { a + b }`.
-fn add() -> blaze_lir::Func<impl core::alloc::Allocator + Clone> {
+fn add() -> blaze_lir::Func {
     one(&[Ty::F128, Ty::F128], Ty::F128, |b, v| b.binary(Op::Fadd, Flags::NONE, v[0], v[1]))
 }
 

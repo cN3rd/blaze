@@ -1,6 +1,5 @@
 //! Scalar and target-aware vector legalization, and soft-float routine binding.
 
-use alloc::alloc::Global;
 
 use super::{LegalizeError, QuadRoutines, SoftFloat, VectorTarget, legalize, legalize_for};
 use crate::{
@@ -73,7 +72,7 @@ fn mask_stores_pack_lane_zero_lowest_and_preserve_byte_boundaries() {
         let int = must_some(Ty::int(lanes.max(8)));
         let bits = 0xb8e3_016b_8742_f5aa_0321_f0dc_3578_49b5u128 >> (128 - lanes);
         let words: [u32; 4] = core::array::from_fn(|i| crate::arith::low_u32(bits >> (32 * i)));
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(int)]);
         b.set_signature(sig);
         let slot = b.slot(1 + crate::arith::ceil_div_u32(lanes, 8), 0, SlotKind::Temp);
@@ -87,7 +86,7 @@ fn mask_stores_pack_lane_zero_lowest_and_preserve_byte_boundaries() {
         let mut func = must_ok_msg(b.finish_checked(), "valid mask store");
         must_ok_msg(legalize(&mut func, &NoRoutines), "pack the mask");
         let outcome = must_ok_msg(
-            run_in(func.view(), &[], 10_000, alloc::alloc::Global),
+            run_in(func.view(), &[], 10_000),
             "evaluate packed store",
         );
         let Outcome::Returned(values) = outcome else {
@@ -102,7 +101,7 @@ fn only_wide_arguments_split_and_only_reductions_read_lanes() {
     for lanes in [4, 8] {
         let native = must_some_msg(Ty::vector(Scalar::I32, lanes), "native width");
         let wide = must_some_msg(Ty::vector(Scalar::I32, lanes * 2), "double width");
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[I32], &[I32; 2]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -156,7 +155,7 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
 
     let native = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
     for vector in [native, must_some_msg(Ty::vector(Scalar::I32, 8), "v8i32")] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[I32; 2], &[I32]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -198,7 +197,7 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
             "expand retained vectors",
         );
         let outcome = must_ok_msg(
-            run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000, alloc::alloc::Global),
+            run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000),
             "evaluate",
         );
         let Outcome::Returned(values) = outcome else {
@@ -211,7 +210,7 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
 #[test]
 fn scalarized_producer_feeds_native_add() {
     let native = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[I32; 2], &[I32]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -240,7 +239,7 @@ fn scalarized_producer_feeds_native_add() {
     // The evaluator takes scalar LIR, so expand the retained vectors before checking the result.
     must_ok_msg(legalize(&mut func, &NoRoutines), "expand retained vectors");
     let outcome = must_ok_msg(
-        run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000, alloc::alloc::Global),
+        run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000),
         "evaluate",
     );
     let Outcome::Returned(values) = outcome else {
@@ -251,8 +250,8 @@ fn scalarized_producer_feeds_native_add() {
 
 /// `fn(a0..a3, b0..b3: i32) -> (i32, i32, i32, i32)`: the lanes of `<a> + <b>` as
 /// `<4 x i32>`, built with `insert`, `add` and `extract`.
-fn add_v4i32() -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn add_v4i32() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[I32; 8], &[I32; 4]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -272,8 +271,8 @@ fn add_v4i32() -> Func<alloc::alloc::Global> {
 }
 
 /// `fn(x: f128, y: f128) -> f128 { x + y }`, with a reference for `__addtf3` (place 0).
-fn add_f128() -> (Func<alloc::alloc::Global>, RefId) {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn add_f128() -> (Func, RefId) {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[F128, F128], &[F128]);
     b.set_signature(sig);
     let addtf3 = b.reference(RefKind::Func, 0);
@@ -325,7 +324,7 @@ fn scalarize_add_v4i32() {
         });
         let args: [Val; 8] = core::array::from_fn(|k| Val::Int(u128::from(inputs[k])));
         let outcome = must_ok_msg(
-            run_in(func.view(), &args, 10_000, alloc::alloc::Global),
+            run_in(func.view(), &args, 10_000),
             "the scalar function runs in the evaluator",
         );
         let Outcome::Returned(values) = outcome else {

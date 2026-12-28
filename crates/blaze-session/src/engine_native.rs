@@ -105,8 +105,8 @@ const NATIVE_IMAGE_MAX_BYTES: usize = 256 << 20;
 fn decode_image_payload<'a, 'w>(
     key: Key,
     payload: &'a [u8],
-) -> Result<crate::store::record_codec::Decoded<'a, std::alloc::Global>, NativeError<'w>> {
-    crate::store::record_codec::decode_if_envelope_in(payload, NATIVE_IMAGE_MAX_BYTES, std::alloc::Global)
+) -> Result<crate::store::record_codec::Decoded<'a>, NativeError<'w>> {
+    crate::store::record_codec::decode_if_envelope_in(payload, NATIVE_IMAGE_MAX_BYTES)
         .map_err(|_| NativeError::Damaged { key, why: "its BZR1 native image envelope did not decode" })
 }
 
@@ -1457,7 +1457,6 @@ fn image_in_with_payload<'m, 'w>(
         Lookup::Pending((sdk, _)) => Some(*sdk),
     };
     // Darwin needs the link line even for a hit. Reuse these same inputs on a miss.
-    let alloc = std::alloc::Global;
     let (mut tables, mut outputs) = {
         (std::vec::Vec::with_capacity(crates.len()), std::vec::Vec::with_capacity(crates.len()))
     };
@@ -1524,7 +1523,7 @@ fn image_in_with_payload<'m, 'w>(
         }
         reads
     };
-    let encoded = crate::store::record_codec::encode_selective_in(image.as_slice(), NATIVE_IMAGE_MAX_BYTES, alloc)
+    let encoded = crate::store::record_codec::encode_selective_in(image.as_slice(), NATIVE_IMAGE_MAX_BYTES)
         .map_err(|why| NativeError::Link { what: "compressing the program's native image", words: held(std::fmt::format(core::format_args!("{why}")).as_str(), ask) })?;
     let stored_payload = encoded.as_slice();
     let head = blaze_drive::record::write_plain_head(record_name, key.0, out, &reads, stored_payload.len());
@@ -1684,8 +1683,7 @@ mod tests {
         /// The decoded image bytes (transparently unwrapping `BZR1` when compressed).
         fn image(&self, key: Key) -> &'static [u8] {
             let raw = self.raw_payload(key);
-            let alloc = std::alloc::Global;
-            match crate::store::record_codec::decode_if_envelope_in(raw, NATIVE_IMAGE_MAX_BYTES, alloc)
+            match crate::store::record_codec::decode_if_envelope_in(raw, NATIVE_IMAGE_MAX_BYTES)
                 .unwrap_or_else(|why| panic!("the record at {key:?} failed BZR1 decode: {why}"))
             {
                 crate::store::record_codec::Decoded::Borrowed(bytes) => bytes,
@@ -2258,7 +2256,7 @@ mod tests {
         // 2. Small (< 4 KiB) raw payload stays zero-copy (Decoded::Borrowed, not compressed).
         let mut small_raw = std::vec![0xcf, 0xfa, 0xed, 0xfe];
         small_raw.resize(1024, 0xab);
-        let enc_small = crate::store::record_codec::encode_selective_in(&small_raw, NATIVE_IMAGE_MAX_BYTES, std::alloc::Global).expect("encode small");
+        let enc_small = crate::store::record_codec::encode_selective_in(&small_raw, NATIVE_IMAGE_MAX_BYTES).expect("encode small");
         assert!(!enc_small.is_compressed(), "small payloads stay raw");
         let dec_small = decode_image_payload(made.key, enc_small.as_slice()).expect("decode small");
         assert!(!dec_small.was_compressed(), "raw payloads borrow zero-copy");

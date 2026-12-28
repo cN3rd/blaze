@@ -70,7 +70,7 @@ fn z_lit(b: &mut BodyBuf, name: &str) -> ExprId {
 }
 
 /// `drop_in_place::<t>`, built.
-fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Built<Global>) {
+fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Built) {
     let mut gb = BodyBuf::new();
     let p = gb.bind("to_drop");
     {
@@ -78,12 +78,12 @@ fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Buil
     }
     let groot = gb.block(&[], None);
     let view = gb.view(DROP_IN_PLACE, groot);
-    let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, w);
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
     let Ok(ty) = ground.intern(t) else { panic!("intern") };
     let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-    let mut subst = Subst { args: &[ty], ground: &mut *ground, scratch: alloc::alloc::Global };
-    let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
+    let mut subst = Subst { args: &[ty], ground: &mut *ground };
+    let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
         .unwrap_or_else(|e| panic!("{e}"));
     (args, built)
 }
@@ -133,7 +133,7 @@ fn zero_sized_temporaries_drop_at_their_statements_end() {
         ],
         None,
     );
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let (a1, g1) = glue_of(&w, &mut ground, z1);
     let (a2, g2) = glue_of(&w, &mut ground, z2);
@@ -188,7 +188,7 @@ fn zero_sized_locals_fields_and_elements_drop_in_reverse_order() {
         ],
         None,
     );
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let (a1, g1) = glue_of(&w, &mut ground, z1);
     let (a2, g2) = glue_of(&w, &mut ground, z2);

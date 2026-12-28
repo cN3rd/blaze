@@ -49,7 +49,6 @@ use blaze_lint::{Cost, Rule, RuleSet};
 use std::time::Instant as Clock;
 use std::path::Path;
 use crossbeam_utils::CachePadded;
-use std::alloc::Global;
 
 use crate::engine_check::EngineCheckError;
 use crate::engine_lines::Lines;
@@ -1026,7 +1025,7 @@ fn part_place(parts: &[Part], name: Name) -> Option<u32> {
 #[cfg(test)]
 mod chunk_tests {
     use super::{
-        ContentId, Cost, EngineCheckError, Global, Kind, Lines,
+        ContentId, Cost, EngineCheckError, Kind, Lines,
         LintsStage, Made, Name, Outlined, Record, SVec, UnitKept,
     };
     use crate::engine_pool::{Claims, Guided, Schedule};

@@ -289,10 +289,10 @@ fn edit(before: &str, after: &str, plant: ReadPlant) -> Edited {
     assert_ne!(before, after, "the edit applies");
     let before = fixture(before);
     let after = fixture(after);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     walk(&before, &mut store, plant);
     let kept = walk(&after, &mut store, plant);
-    let fresh = walk(&after, &mut MemoryStore::new_in(), ReadPlant::None);
+    let fresh = walk(&after, &mut MemoryStore::new(), ReadPlant::None);
     Edited { kept, fresh, before, after }
 }
 
@@ -397,10 +397,10 @@ fn a_rebuilt_make_keeps_one_repr_row_the_right_one() {
     let after = format!("fn pick<T>(c: bool, a: T, b: T) -> T {{\n    match c {{\n        true => a,\n        false => b,\n    }}\n}}\n\n{tail}");
     let before = fixture(&before);
     let after = fixture(&after);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     walk(&before, &mut store, ReadPlant::None);
     let kept = walk(&after, &mut store, ReadPlant::None);
-    let mut fresh_store = MemoryStore::new_in();
+    let mut fresh_store = MemoryStore::new();
     let fresh = walk(&after, &mut fresh_store, ReadPlant::None);
     let pick = fn_named(&after, "pick");
     assert!(!kept.of(pick).found, "`pick`'s text moved: its instance is made again");
@@ -507,7 +507,7 @@ fn cached_layout_queries_over_wide_adt_graph_verify_on_fresh_maker() {
     );
 
     let f = fixture_with_head(INTRINSIC_HEAD, &src);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let cold = walk(&f, &mut store, ReadPlant::None);
     assert!(cold.counts.made >= 4, "cold walk made main + layout helpers: {}", cold.counts);
 
@@ -546,10 +546,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
         INTRINSIC_HEAD,
         &format!("type Target = u32;\n\n{reader_body}"),
     );
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     walk(&before, &mut store, ReadPlant::None);
     let kept = walk(&after, &mut store, ReadPlant::None);
-    let fresh = walk(&after, &mut MemoryStore::new_in(), ReadPlant::None);
+    let fresh = walk(&after, &mut MemoryStore::new(), ReadPlant::None);
     let reader = fn_named(&after, "read_layout");
     let stale = stale_served(&kept, &fresh);
     assert!(!kept.of(reader).found, "`read_layout` must be rebuilt when its cached Const read names a gone ADT: {}", kept.counts);

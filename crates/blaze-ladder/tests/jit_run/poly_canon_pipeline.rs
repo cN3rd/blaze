@@ -359,7 +359,7 @@ pub extern "C-unwind" fn main() -> u64 {
 
     let f = fixture(SRC);
     let ids = ids_of(&f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let summary = run_walk(&f, &ids, &mut store);
 
     let id_key = fn_named(&f, "id");
@@ -516,7 +516,7 @@ pub extern "C-unwind" fn main() -> u32 {
 
     let f = fixture(SRC);
     let ids = ids_of(&f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let summary = run_walk(&f, &ids, &mut store);
 
     let name_insts = instances_of(&summary, fn_named(&f, "name_is_nonempty"));
@@ -582,7 +582,7 @@ pub extern "C-unwind" fn main() -> u64 {
 }
 "#;
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
 
     // Run 1: cold compile — `wrapper` and `leaf` each compile ONCE at `&()`.
     let f1 = fixture(V1);
@@ -703,7 +703,7 @@ pub extern "C-unwind" fn main() -> u64 {
 
     let f = fixture(SRC);
     let ids = ids_of(&f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let summary = run_walk(&f, &ids, &mut store);
 
     // Pre-polymorphization distinct instances:
@@ -806,7 +806,7 @@ pub extern "C-unwind" fn main() -> u64 {
 
     let f = fixture(SRC);
     let ids = ids_of(&f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let summary = run_walk(&f, &ids, &mut store);
     let drop_slow = fn_named(&f, "drop_slow");
     assert_eq!(
@@ -848,7 +848,7 @@ pub extern "C-unwind" fn main() -> i32 {
 
     let f = fixture(SRC);
     let ids = ids_of(&f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let names = reader(&f);
     let b = builder();
     let mut maker = Maker::new(names, Some(ids.entry), &b);
@@ -907,7 +907,7 @@ pub extern "C-unwind" fn main() -> i32 {
 
     let f = fixture(SRC);
     let ids = ids_of(&f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let summary = run_walk(&f, &ids, &mut store);
     let wrapper = fn_named(&f, "wrapper");
     // Because `bad_callee` errored during `compute_poly_summary`, `wrapper` stayed concrete
@@ -1117,7 +1117,7 @@ pub extern "C-unwind" fn main() -> u64 {
     let id_key = fn_named(&f, "id");
 
     // 1. JIT (`variant == 0`, single-worker): Full interprocedural canonicalization.
-    let mut jit_store = MemoryStore::new_in();
+    let mut jit_store = MemoryStore::new();
     let jit = run_walk(&f, &ids, &mut jit_store);
     assert_eq!(instances_of(&jit, tag_key), vec![Some("[()]".to_string())]);
     assert_eq!(instances_of(&jit, ptr_addr_key), vec![Some("[poly::OpaqueThin]".to_string())]);
@@ -1136,7 +1136,7 @@ pub extern "C-unwind" fn main() -> u64 {
         let b = builder();
         let mut maker = Maker::new(names, Some(ids.entry), &b);
         let shared = if with_shared_front {
-            let sf = std::sync::Arc::new(SharedLazyFront::new_in());
+            let sf = std::sync::Arc::new(SharedLazyFront::new());
             maker.share_front(std::sync::Arc::clone(&sf));
             Some(sf)
         } else {
@@ -1148,14 +1148,14 @@ pub extern "C-unwind" fn main() -> u64 {
             maker.enable_lto_lir_capture(machine);
         }
         let mut cap = CapturingMaker { inner: maker, captured: HashMap::new() };
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let (walk, _counts) = walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut cap)
             .unwrap_or_else(|e| panic!("AOT walk_records (lir_only={lir_only}, shared={with_shared_front}) failed: {e}"));
 
         let mut tag_insts = Vec::new();
         let mut ptr_insts = Vec::new();
         let mut id_insts = Vec::new();
-        let mut by_sym: HashMap<Symbol, blaze_ladder::run::make_one::BuiltLir<std::alloc::Global>> =
+        let mut by_sym: HashMap<Symbol, blaze_ladder::run::make_one::BuiltLir> =
             HashMap::new();
         for row in 0..walk.len() {
             let tabled = walk.tabled(row);
@@ -1289,7 +1289,7 @@ pub extern "C-unwind" fn main() -> u64 {
             let f_ref = fixture(&v_reflect);
             let ids_ref = ids_of(&f_ref);
             let names_ref = reader(&f_ref);
-            let sf_ref = std::sync::Arc::new(SharedLazyFront::new_in());
+            let sf_ref = std::sync::Arc::new(SharedLazyFront::new());
             let mut maker_ref = Maker::new(names_ref, Some(ids_ref.entry), &b);
             maker_ref.share_front(sf_ref);
             maker_ref.enable_lto_lir_only(machine);
@@ -1359,10 +1359,9 @@ pub fn main() -> usize {
     let f = fixture(SRC);
     let ids = ids_of(&f);
     let outer_key = fn_named(&f, "outer");
-    let shared_alloc = std::alloc::Global;
-    let sf = std::sync::Arc::new(SharedLazyFront::new_in());
+    let sf = std::sync::Arc::new(SharedLazyFront::new());
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
 
     // 1. Tier-0 `-O0` walk with `SharedLazyFront` and `lir_capture: None` (`PolySink::Entry(0)`).
     let mut maker_t0 = Maker::new(reader(&f), Some(ids.entry), &b);
@@ -1393,9 +1392,9 @@ pub fn main() -> usize {
     maker_t1.share_front(sf);
     let mut checked = 0usize;
     for row in outer_rows {
-        let mut lir_decl = DeclaredList::new_in();
+        let mut lir_decl = DeclaredList::new();
         let built = maker_t1
-            .build_lir_with_reach_in(&LocalGrant, outer_key, walk.name(row), Some(&mut lir_decl), shared_alloc)
+            .build_lir_with_reach_in(&LocalGrant, outer_key, walk.name(row), Some(&mut lir_decl))
             .must("build_lir_with_reach_in for outer<T>");
         for callee in built.funcs.iter() {
             if let BuiltCallee::Symbol(sym) = *callee {

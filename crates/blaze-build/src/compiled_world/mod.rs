@@ -39,7 +39,7 @@ pub use shards::{
     CrateShardSplit, DependencyHeadRow, DependencyHeads, DependencyHeadsCandidate,
     DependencyHeadsError, GlobalShardKey, ItemShardBuf, ItemShardHeader, ItemShardView,
     LocalShardId, MountId, MountedItemRef, PrivShardBuf, PrivShardView, RawShard, RelocMountError,
-    SHARD_TARGET_ITEMS, SealedShardBuf, SealedShardView, ShardDelta, ShardDeltaPlan, ShardError,
+    SHARD_TARGET_ITEMS, SealedShardBuf, SealedShardView, ShardDelta, ShardError,
     ShardImportEntry, ShardImportTable, ShardItem, ShardManifest, ShardMountSet, ShardSet,
     ShardSetBuilder, ShardVisibility, ToolchainShard, VisibleShardItem, shard_count_for_items,
     shard_index_for_key, target_triple_hash,
@@ -137,12 +137,12 @@ pub enum EnqueueError<E> {
     Sink(E),
 }
 
-impl<A: core::alloc::Allocator + Copy> ShardSet<A> {
+impl ShardSet {
     /// Lend BZEX01 frames to a scoped asynchronous writer after applying the plan.
     /// Validate the entire list before submission. A sink error may leave a prefix queued.
     pub fn enqueue_dirty<'a, E>(
         &'a self,
-        plan: &ShardDeltaPlan<A>,
+        plan: &ShardDelta,
         mut enqueue: impl FnMut(ShardId, &'a [u8]) -> Result<(), E>,
     ) -> Result<(), EnqueueError<E>> {
         let shards = self.shards();

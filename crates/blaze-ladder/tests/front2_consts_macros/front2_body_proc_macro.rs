@@ -18,7 +18,6 @@
 //! It needs no toolchain: the program is `#![no_core]`.
 
 use crate::test_assert::Must;
-use std::alloc::Global;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};

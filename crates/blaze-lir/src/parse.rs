@@ -2,9 +2,8 @@
 //! parsed is the same bytes; text written by hand is any function the grammar spells, which
 //! the verifier then judges (`parse` checks the text, not what it means).
 
-use alloc::alloc::Global;
 use alloc::{borrow::ToOwned, string::String, string::ToString};
-use core::{alloc::Allocator, fmt};
+use core::{fmt};
 
 use alloc::vec::Vec;
 use blaze_format::SpanRef;
@@ -126,10 +125,9 @@ fn lex<'a, 's>(
     line: &'a str,
     number: usize,
 ) -> Result<GuardedVec<Tok<'a>>> {
-    let scratch = alloc::alloc::Global;
 
     // alloc: one line's tokens, parse being a test and tool path
-    let mut toks = guard_vec(Vec::new(), scratch);
+    let mut toks = guard_vec(Vec::new());
     let mut chars = line.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         if c.is_whitespace() {
@@ -425,7 +423,6 @@ impl<'t, 'a> Line<'t, 'a> {
         &mut self,
         words: u32,
     ) -> Result<GuardedVec<u32>> {
-    let scratch = alloc::alloc::Global;
 
         let at = self.at;
         let word = self.word("a constant in hex")?;
@@ -446,7 +443,7 @@ impl<'t, 'a> Line<'t, 'a> {
             self.at = at;
             self.err("space for constant words").because(ParseCause::Allocation(cause.into()))
         })?;
-        let mut out = guard_vec(buffer, scratch);
+        let mut out = guard_vec(buffer);
         for chunk in chunks {
             let word = const_hex::decode_to_array::<_, 4>(chunk).map_err(|cause| {
                 self.at = at;
@@ -502,14 +499,14 @@ impl<'t, 'a> Line<'t, 'a> {
 }
 
 /// Reads a function from its text form, on the global heap: [`parse_in`] with `Global`.
-pub fn parse(text: &str) -> Result<Func<Global>> {
-    parse_in(text, Global)
+pub fn parse(text: &str) -> Result<Func> {
+    parse_in(text)
 }
 
 /// Reads a function from its text form, its columns in `alloc`.
-pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
-    let arena = alloc.clone();
-    let mut func = Func::new_in(Head::default(), alloc);
+pub fn parse_in(text: &str) -> Result<Func> {
+
+    let mut func = Func::new(Head::default());
     let mut header = false;
     let mut in_block = false;
     for (index, raw) in text.lines().enumerate() {
@@ -564,7 +561,7 @@ pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
     Ok(func)
 }
 
-fn parse_header<A: Allocator>(line: &mut Line<'_, '_>, func: &mut Func<A>) -> Result<()> {
+fn parse_header(line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
     line.keyword("func")?;
     func.head.ptr_bits = line.id("ptr", "the pointer width, `ptr64`")?;
     line.keyword("sig")?;
@@ -630,10 +627,10 @@ fn span_ref(line: &mut Line<'_, '_>) -> Result<SpanRef> {
     Ok(SpanRef { anchor, index })
 }
 
-fn table<A: Allocator>(
+fn table(
     keyword: &str,
     line: &mut Line<'_, '_>,
-    func: &mut Func<A>,
+    func: &mut Func,
 ) -> Result<()> {
     match keyword {
         "type" => {
@@ -874,7 +871,7 @@ fn table<A: Allocator>(
 
 /// An `asm` row: its text goes in as the builder writes it, its template's text pieces,
 /// then its operands' registers, then its clobbers.
-fn asm<A: Allocator>(line: &mut Line<'_, '_>, func: &mut Func<A>) -> Result<()> {
+fn asm(line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
     next_row(line, "a", func.asms.len())?;
     line.keyword("options")?;
     line.punct('[', "`[`")?;
@@ -979,11 +976,10 @@ fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<u32>) -> Result<()> {
     line.finish_list(words.as_mut_slice(), count)
 }
 
-fn instruction<A: Allocator>(
+fn instruction(
     line: &mut Line<'_, '_>,
-    func: &mut Func<A>,
+    func: &mut Func,
 ) -> Result<()> {
-    let scratch = alloc::alloc::Global;
 
     // All six instruction columns grow together, including for valueless operations.
     let at = line.column_start(func.ops.len(), 1)?;
@@ -1004,7 +1000,7 @@ fn instruction<A: Allocator>(
         return Err(line.err("an operation"));
     };
     // alloc: a flag name list, parse being a test and tool path
-    let mut names = guard_vec(Vec::new(), scratch);
+    let mut names = guard_vec(Vec::new());
     for part in parts {
         names.push(part);
     }
@@ -1018,7 +1014,7 @@ fn instruction<A: Allocator>(
         false => Ty::NONE,
     };
     // alloc: one instruction's operand words, parse being a test and tool path
-    let mut words = guard_vec(Vec::new(), scratch);
+    let mut words = guard_vec(Vec::new());
     let mut scrutinee = None;
     for (i, &field) in info.layout.fields().iter().enumerate() {
         if i > 0 {

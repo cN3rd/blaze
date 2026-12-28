@@ -21,7 +21,6 @@
 
 use core::fmt;
 use core::marker::PhantomData;
-use core::alloc::Allocator;
 
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{Committed, Driven, Lent, LentCounts, LentError, Liveness, Par, PlainConfig, Probes, ROOT_LIFE_NS, Serial, Settings, Snapshot, SnapshotError, Visibility};
@@ -247,7 +246,7 @@ impl<'s> Checked<'s> {
 /// engine's `Sealed::by_store`) instead of hashing the bytes again (rule 74). A snapshot lists
 /// committed segments alone, so `place` is never the arena's copy: only a misaligned payload
 /// (which the store's layout never writes) is not in place. `None`: absent.
-pub(crate) fn snapshot_get<'s, A: Allocator>(snapshot: &'s Snapshot<A>, key: Key) -> Result<Option<Held<'s>>, SnapshotError> {
+pub(crate) fn snapshot_get<'s>(snapshot: &'s Snapshot<::std::alloc::Global>, key: Key) -> Result<Option<Held<'s>>, SnapshotError> {
     Ok(snapshot.get_proved(&CasKey(key.0))?.map(|proved| {
         let (bytes, proof) = Checked::of_snapshot(proved);
         Held { bytes, proof, place: blaze_cas::plain::Aligned16::new(bytes).map_err(blaze_cas::plain::NotInPlace::Misaligned) }
@@ -796,13 +795,17 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
 
     /// A `Send + Sync` snapshot of committed and staged segments with its list in `alloc`.
     /// Under `Visibility::InArena` it also sees the arena puts at the time of the snapshot.
-    pub(crate) fn snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, PlaceError> {
+    pub(crate) fn snapshot_in(&self) -> Result<Snapshot<::std::alloc::Global>, PlaceError> {
+    let alloc = ::std::alloc::Global;
+
         self.lent.snapshot_in(alloc).map_err(PlaceError::Snapshot)
     }
 
     /// Lazy on-demand `Send + Sync` snapshot for CLI/JIT startup paths (maps 0 extra segments
     /// upfront on native OS drivers; maps individual segments on Ribbon sidecar hit).
-    pub(crate) fn lazy_snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, PlaceError> {
+    pub(crate) fn lazy_snapshot_in(&self) -> Result<Snapshot<::std::alloc::Global>, PlaceError> {
+    let alloc = ::std::alloc::Global;
+
         self.lent.open_lazy_snapshot_in(alloc).map_err(PlaceError::Snapshot)
     }
 

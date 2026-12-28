@@ -25,7 +25,6 @@
 //! `pass/tls_index.rs`; the [`getter`] runs only on its miss, and the [`ender`] is the key's
 //! destructor.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, RefKind};
@@ -70,8 +69,8 @@ const LEAST_SLOTS: u64 = 16;
 
 // The reservation is immutable. Reading the live count here would race the
 // publisher of unrelated new rows. CAP bounds both table growth and row offsets.
-fn check_index<A: Allocator + Clone>(
-    b: &mut Builder<A, Full>, index: Value, cap: Value, bad: Block,
+fn check_index(
+    b: &mut Builder<Full>, index: Value, cap: Value, bad: Block,
 ) {
     let limit = b.iconst(Ty::I64, u128::from(CAP));
     let limit = b.binary(Op::Umin, Flags::NONE, cap, limit);
@@ -82,8 +81,8 @@ fn check_index<A: Allocator + Clone>(
 }
 
 // A rounded allocation must cover every byte the copy and zero-fill will touch.
-fn copy_layout<A: Allocator + Clone>(
-    b: &mut Builder<A, Full>, size: Value, align: Value, bad: Block,
+fn copy_layout(
+    b: &mut Builder<Full>, size: Value, align: Value, bad: Block,
 ) -> (Value, Value) {
     let zero = b.iconst(Ty::I64, 0);
     let one = b.iconst(Ty::I64, 1);
@@ -116,8 +115,8 @@ fn copy_layout<A: Allocator + Clone>(
 /// in `desc.root`, `*root_at = t`. Then `p = t.slot[index]`; if null: `row = desc.vars[index]`,
 /// `p = aligned_alloc(a, round_up(max(row.size, 1), a))` with `a = max(row.align, 16)` (null:
 /// trap), `memcpy(p, row.init, row.init_len)`, the rest of `size` zeroed, `t.slot[index] = p`.
-pub fn getter<A: Allocator + Clone>(alloc: A) -> Result<VerifiedFunc<A>, BuildError> {
-    let mut b = Builder::<A, Full>::new_in(64, alloc);
+pub fn getter() -> Result<VerifiedFunc, BuildError> {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -306,8 +305,8 @@ pub fn getter<A: Allocator + Clone>(alloc: A) -> Result<VerifiedFunc<A>, BuildEr
 /// Gap, stated: a destructor that first runs in the LAST round beside this one may find the
 /// table gone (macOS orders the keys of one round by no promise). On Linux glibc runs
 /// `__call_tls_dtors` (std's cxa path) before any key destructor, so there is no gap there.
-pub fn ender<A: Allocator + Clone>(alloc: A) -> Result<VerifiedFunc<A>, BuildError> {
-    let mut b = Builder::<A, Full>::new_in(64, alloc);
+pub fn ender() -> Result<VerifiedFunc, BuildError> {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let set_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
@@ -409,7 +408,7 @@ mod tests {
     #[test]
     fn getter_bounds_index_and_rounded_allocation_before_use() {
         // Interpret the same guard blocks without the getter's external calls.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let arg = Param::of(Ty::I64);
         let sig = b.sig(Conv::C, Variadic::No, &[arg; 4], &[arg]);
         b.set_signature(sig);
@@ -431,7 +430,7 @@ mod tests {
         };
         let run = |args: [u64; 4]| {
             let args = args.map(|x| Val::Int(u128::from(x)));
-            match run_in(func.view(), &args, 64, alloc::alloc::Global) {
+            match run_in(func.view(), &args, 64) {
                 Ok(outcome) => outcome,
                 Err(err) => panic!("interpret TLS guards: {err:?}"),
             }

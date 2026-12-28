@@ -388,7 +388,7 @@ mod tests {
 
         let nodes = [PNode::Bool, PNode::Char, PNode::Adt(owner, List::EMPTY)];
         let matrix = TraitBitMatrix::compile(&fx, &traits, &nodes)?;
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         for node in nodes {
             let arg = ground.intern(node)?;
             let row = matrix.row(node);
@@ -473,7 +473,7 @@ mod tests {
             keys.push((slice, imp));
         }
         fx.finish();
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         for i in [0, 47, 95] {
             let (ty, imp) = keys[i];
             let arg = ground.copy_from(fx.t.view(), ty, None)?;
@@ -569,7 +569,7 @@ mod tests {
         fx.withhold(question);
         assert!(matches!(TraitBitMatrix::compile(&fx, &[tr], &[PNode::Bool]),
             Err(ResolveError::Missing(q)) if q == question));
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let arg = crate::tests::success(ground.intern(PNode::Bool));
         assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), Err(ResolveError::Missing(question)));
     }

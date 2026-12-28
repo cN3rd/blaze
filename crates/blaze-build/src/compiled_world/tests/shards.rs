@@ -1,4 +1,3 @@
-use alloc::alloc::Global;
 
 use blaze_ids::ContentId;
 use blaze_ids::extent::MANIFEST_MAGIC;
@@ -57,7 +56,7 @@ fn unaligned_shards_resolve_imports_without_relocating_tables_or_payloads() {
     let dep_id = global_key(b"dep").store_id();
     let target = ShardItem { key: ItemKey(u128::MAX), content_hash: 2, payload: b"core fn" };
     let other = ShardItem { key: ItemKey(1), content_hash: 1, payload: b"other" };
-    let core_buf = match SealedShardBuf::new_in(&[other, target], &[], Global) {
+    let core_buf = match SealedShardBuf::new(&[other, target], &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -68,7 +67,7 @@ fn unaligned_shards_resolve_imports_without_relocating_tables_or_payloads() {
         kind: 0x1234,
         flags: 0xabcd,
     };
-    let dep_buf = match SealedShardBuf::new_in(&[other], &[import], Global) {
+    let dep_buf = match SealedShardBuf::new(&[other], &[import]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -101,11 +100,11 @@ fn unaligned_shards_resolve_imports_without_relocating_tables_or_payloads() {
     assert_eq!(entry, import);
 
     let export = visible(target.key.0, b"workspace fn", PublicApi);
-    let workspace = match CrateShardSplit::build_in(&[export], &[], Global) {
+    let workspace = match CrateShardSplit::build_in(&[export], &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut mounts = ShardMountSet::new_in(Global);
+    let mut mounts = ShardMountSet::new();
     let dep = match mounts.mount(dep_id, dep_view) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -172,7 +171,7 @@ fn head_item(key: u128, payload: &[u8]) -> ShardItem<'_> {
 #[test]
 fn dependency_heads_borrow_rows_and_preserve_the_full_payload_range() {
     let items = [head_item(7, FIRST_HEAD), head_item(9, SECOND_HEAD)];
-    let sealed = match SealedShardBuf::new_in(&items, &[], Global) {
+    let sealed = match SealedShardBuf::new(&items, &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -223,7 +222,7 @@ fn dependency_heads_borrow_rows_and_preserve_the_full_payload_range() {
     assert!(rows.next().is_none());
 
     // Identical bytes and offsets in a different allocation cannot grant access.
-    let copy = match SealedShardBuf::new_in(&items, &[], Global) {
+    let copy = match SealedShardBuf::new(&items, &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -257,24 +256,24 @@ fn dependency_heads_borrow_rows_and_preserve_the_full_payload_range() {
 #[test]
 fn dependency_probe_distinguishes_other_contracts_and_mixed_shards() -> Result<(), ShardError> {
     let names = ShardItem { key: ItemKey(2), content_hash: 42, payload: b"global Names" };
-    let other = SealedShardBuf::new_in(&[names], &[], Global)?;
-    let api = CrateShardSplit::build_in(&[], &[], Global)?;
+    let other = SealedShardBuf::new(&[names], &[])?;
+    let api = CrateShardSplit::build_in(&[], &[])?;
     for bytes in [&b"unframed"[..], api.api.as_bytes(), other.as_bytes()] {
         assert!(matches!(SealedShardView::classify_dependency_heads(bytes), Ok(None)));
         assert!(SealedShardView::<DependencyHeads>::from_bytes_with(bytes, |_| Ok::<(), ()>(()))
             .is_err());
     }
     for items in [[head_item(1, FIRST_HEAD), names], [names, head_item(3, SECOND_HEAD)]] {
-        let mixed = SealedShardBuf::new_in(&items, &[], Global)?;
+        let mixed = SealedShardBuf::new(&items, &[])?;
         assert!(SealedShardView::classify_dependency_heads(mixed.as_bytes()).is_err());
     }
-    let empty = SealedShardBuf::new_in(&[], &[], Global)?;
+    let empty = SealedShardBuf::new(&[], &[])?;
     assert!(matches!(
         SealedShardView::classify_dependency_heads(empty.as_bytes()),
         Err(DependencyHeadsError::Empty)
     ));
     let imports = [dependency(ContentId([1; 32]), 2)];
-    let open = SealedShardBuf::new_in(&[head_item(1, FIRST_HEAD)], &imports, Global)?;
+    let open = SealedShardBuf::new(&[head_item(1, FIRST_HEAD)], &imports)?;
     assert!(matches!(
         SealedShardView::classify_dependency_heads(open.as_bytes()),
         Err(DependencyHeadsError::Imports)
@@ -297,7 +296,7 @@ fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> R
     let wrong_magic = head_item(2, b"0123456789abcdef0123456789abcdefBZFQb");
     // Either signal alone must fail classification even without a valid sibling.
     for (row, expected) in [(wrong_magic, Magic(0)), (bad_digest, Digest(0))] {
-        let sealed = SealedShardBuf::new_in(&[row], &[], Global)?;
+        let sealed = SealedShardBuf::new(&[row], &[])?;
         assert!(SealedShardView::classify_dependency_heads(sealed.as_bytes()).err() == Some(expected));
     }
     for (row, expected) in [
@@ -307,7 +306,7 @@ fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> R
         (wrong_names, Names(1)),
         (bad_digest, Digest(1)),
     ] {
-        let sealed = SealedShardBuf::new_in(&[head_item(1, FIRST_HEAD), row], &[], Global)?;
+        let sealed = SealedShardBuf::new(&[head_item(1, FIRST_HEAD), row], &[])?;
         let bytes = sealed.as_bytes();
         assert!(SealedShardView::classify_dependency_heads(bytes).err().as_ref() == Some(&expected));
         let mut calls = 0;
@@ -332,7 +331,7 @@ fn sealed_import_resolves_a_relocatable_world_without_copying_its_head() {
     let other = global_key(b"registry").store_id();
     // The same key has different contents in the importing shard.
     let local = ShardItem { key: ItemKey(42), content_hash: 17, payload: b"local" };
-    let sealed = match SealedShardBuf::new_in(&[local], &[dependency(id, 42)], Global) {
+    let sealed = match SealedShardBuf::new(&[local], &[dependency(id, 42)]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -343,7 +342,7 @@ fn sealed_import_resolves_a_relocatable_world_without_copying_its_head() {
     let Some(entry) = view.imports().get(0) else {
         panic!("missing entry");
     };
-    let mut mounts = ShardMountSet::with_capacity_in(2, Global);
+    let mut mounts = ShardMountSet::with_capacity(2);
     assert_eq!(
         mounts.mount_reloc(other, world),
         Err(ShardError::DigestMismatch { expected: other, actual: id })
@@ -404,7 +403,7 @@ fn bad_reloc_bytes_never_publish_a_mount() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let signed = encoded;
-    let mut mounts = ShardMountSet::new_in(Global);
+    let mut mounts = ShardMountSet::new();
     assert_eq!(
         mounts.mount_reloc_bytes(actual, &damaged),
         Err(RelocMountError::Image(RelocError::ContentDigest))
@@ -472,12 +471,11 @@ fn mixed_mounts_keep_world_ordinals_and_api_visibility_separate() {
     let api = match CrateShardSplit::build_in(
         &[visible(42, b"api", PublicApi)],
         &[dependency(second.content_id(), 42)],
-        Global,
     ) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut mounts = ShardMountSet::new_in(Global);
+    let mut mounts = ShardMountSet::new();
     let missing = MountedItemRef { mount: MountId(0), local: LocalShardId(0) };
     assert_eq!(mounts.item(missing), None);
     assert!(mounts.reloc(missing.mount).is_none());
@@ -533,8 +531,8 @@ fn mixed_mounts_keep_world_ordinals_and_api_visibility_separate() {
 #[test]
 fn reverse_mounts_preserve_handles_across_directory_growth() -> Result<(), ShardError> {
     let item = ShardItem { key: ItemKey(7), content_hash: 1, payload: b"fn" };
-    let sealed = SealedShardBuf::new_in(&[item], &[], Global)?;
-    let mut mounts = ShardMountSet::new_in(Global);
+    let sealed = SealedShardBuf::new(&[item], &[])?;
+    let mut mounts = ShardMountSet::new();
     let key = |i: u16| {
         let mut id = ContentId([0; 32]);
         id.0[30..].copy_from_slice(&i.to_be_bytes());
@@ -555,7 +553,7 @@ fn reverse_mounts_preserve_handles_across_directory_growth() -> Result<(), Shard
 
 #[test]
 fn mount_ids_never_wrap_or_replace_an_earlier_export() {
-    let sealed = match SealedShardBuf::new_in(&[], &[], Global) {
+    let sealed = match SealedShardBuf::new(&[], &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -564,7 +562,7 @@ fn mount_ids_never_wrap_or_replace_an_earlier_export() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut mounts = ShardMountSet::with_capacity_in(usize::MAX, Global);
+    let mut mounts = ShardMountSet::with_capacity(usize::MAX);
     for index in 0..=u16::MAX {
         let mut id = ContentId([0; 32]);
         id.0[..2].copy_from_slice(&index.to_be_bytes());
@@ -586,14 +584,14 @@ fn private_edits_and_partition_boundaries_leave_the_api_byte_identical() {
         items.push(visible(i, b"body", PrivateImpl));
     }
     let imports = [dependency(ContentId([1; 32]), 2)];
-    let mut before = match CrateShardSplit::build_in(&items[..2], &imports, Global) {
+    let mut before = match CrateShardSplit::build_in(&items[..2], &imports) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     // Keep the supplied content hash fixed so the digest must cover the payload.
     items[1].item.payload = b"edit";
     for count in [1, 2, 1, 0, 255, 256, 257, 511, 512, 513, 512, 256] {
-        let after = match CrateShardSplit::build_in(&items[..=count], &imports, Global) {
+        let after = match CrateShardSplit::build_in(&items[..=count], &imports) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
@@ -619,9 +617,9 @@ fn split_is_canonical_and_public_inputs_only_change_the_api() -> Result<(), Shar
     ];
     let first = dependency(ContentId([1; 32]), 1);
     let second = ShardImportEntry { local_slot: 8, ..first };
-    let split = CrateShardSplit::build_in(&items, &[second, first], Global)?;
+    let split = CrateShardSplit::build_in(&items, &[second, first])?;
     items.reverse();
-    let reordered = CrateShardSplit::build_in(&items, &[first, second], Global)?;
+    let reordered = CrateShardSplit::build_in(&items, &[first, second])?;
     assert_eq!(split.summary, reordered.summary);
     assert_eq!(split.api.as_bytes(), reordered.api.as_bytes());
     assert_eq!(split.priv_impl.as_bytes(), reordered.priv_impl.as_bytes());
@@ -644,9 +642,9 @@ fn split_is_canonical_and_public_inputs_only_change_the_api() -> Result<(), Shar
     assert_eq!(api.lookup_item(ItemKey(4)), None);
 
     let changed = ShardImportEntry { flags: 1, ..first };
-    let import_edit = CrateShardSplit::build_in(&items, &[changed, second], Global)?;
+    let import_edit = CrateShardSplit::build_in(&items, &[changed, second])?;
     items[1].item.payload = b"x";
-    let public_edit = CrateShardSplit::build_in(&items, &[first, second], Global)?;
+    let public_edit = CrateShardSplit::build_in(&items, &[first, second])?;
     for other in [&import_edit, &public_edit] {
         assert_ne!(split.api.as_bytes(), other.api.as_bytes());
         assert_ne!(split.summary.api_digest, other.summary.api_digest);
@@ -660,12 +658,12 @@ fn split_is_canonical_and_public_inputs_only_change_the_api() -> Result<(), Shar
 #[test]
 fn upstream_fetch_and_resolution_are_api_only() {
     let items = [visible(1, b"private", PrivateImpl), visible(2, b"public", PublicApi)];
-    let split = match CrateShardSplit::build_in(&items, &[], Global) {
+    let split = match CrateShardSplit::build_in(&items, &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let summary = &split.summary;
-    let mut mounts = ShardMountSet::new_in(Global);
+    let mut mounts = ShardMountSet::new();
     let mut requests = Vec::new();
     let mount = match mounts
         .mount_upstream_api(summary, |id| {
@@ -701,10 +699,10 @@ fn upstream_fetch_and_resolution_are_api_only() {
 
 #[test]
 fn api_mount_rejects_other_contracts_and_wrong_digests_before_insertion() -> Result<(), ShardError> {
-    let split = CrateShardSplit::build_in(&[], &[], Global)?;
-    let sealed = SealedShardBuf::new_in(&[], &[], Global)?;
-    let raw = ShardSetBuilder::new_in(Global).finish()?;
-    let mut mounts = ShardMountSet::new_in(Global);
+    let split = CrateShardSplit::build_in(&[], &[])?;
+    let sealed = SealedShardBuf::new(&[], &[])?;
+    let raw = ShardSetBuilder::new().finish()?;
+    let mut mounts = ShardMountSet::new();
     let actual = split.summary.api_digest;
     let expected = split.summary.priv_digest;
     assert_ne!(expected, actual);
@@ -745,7 +743,7 @@ fn split_rejects_duplicate_inputs_and_resealed_corrupt_tables() {
     for (a, b) in [(PublicApi, PublicApi), (PrivateImpl, PrivateImpl), (PublicApi, PrivateImpl)] {
         let duplicate = [visible(1, b"x", a), visible(1, b"y", b)];
         assert_eq!(
-            CrateShardSplit::build_in(&duplicate, &[], Global).err(),
+            CrateShardSplit::build_in(&duplicate, &[]).err(),
             Some(ShardError::DuplicateItem(ItemKey(1)))
         );
     }
@@ -756,10 +754,10 @@ fn split_rejects_duplicate_inputs_and_resealed_corrupt_tables() {
     ];
     let repeated = [imports[0], imports[1], imports[0]];
     assert_eq!(
-        CrateShardSplit::build_in(&items, &repeated, Global).err(),
+        CrateShardSplit::build_in(&items, &repeated).err(),
         Some(ShardError::DuplicateImport)
     );
-    let split = match CrateShardSplit::build_in(&items, &imports, Global) {
+    let split = match CrateShardSplit::build_in(&items, &imports) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -802,7 +800,7 @@ fn split_rejects_duplicate_inputs_and_resealed_corrupt_tables() {
 
 #[test]
 fn sealed_shard_rejects_a_resealed_partial_import_row() {
-    let empty = match SealedShardBuf::new_in(&[], &[], Global) {
+    let empty = match SealedShardBuf::new(&[], &[]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -821,8 +819,8 @@ fn sealed_shard_rejects_a_resealed_partial_import_row() {
     assert_eq!(SealedShardView::from_bytes(&bytes).err(), Some(ShardError::HeaderBounds));
 }
 
-fn fixture(groups: u128, edited: bool) -> ShardSet<Global> {
-    let mut builder = ShardSetBuilder::new_in(Global);
+fn fixture(groups: u128, edited: bool) -> ShardSet {
+    let mut builder = ShardSetBuilder::new();
     // Assign round-robin to crates, then submit one crate at a time.
     for group in 0..groups {
         let mut n = group;
@@ -906,7 +904,7 @@ fn shard_images_ignore_crate_partition_and_rewrite_only_the_edited_shard() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let before = mega.shards()[index].view();
-    let replacement = match before.rewrite_item_in(EDIT, NEW_HASH, REPLACEMENT, Global) {
+    let replacement = match before.rewrite_item_in(EDIT, NEW_HASH, REPLACEMENT) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -936,7 +934,7 @@ fn shard_images_ignore_crate_partition_and_rewrite_only_the_edited_shard() {
 
 #[test]
 fn reopen_preserves_a_sparse_partition_and_rejects_invalid_frames() {
-    let mut builder = ShardSetBuilder::new_in(Global);
+    let mut builder = ShardSetBuilder::new();
     for n in 0..257 {
         builder.push_item(ItemKey(n), n, b"old");
     }
@@ -953,7 +951,7 @@ fn reopen_preserves_a_sparse_partition_and_rejects_invalid_frames() {
     // A cold build would collapse the empty partition.
     assert_eq!(shard_count_for_items(remaining.len()), 1);
     let frames = [set.shards()[0].as_bytes(), set.shards()[1].as_bytes()];
-    let reopened = match ShardSet::from_existing_shards_in(&[frames[1], frames[0]], Global) {
+    let reopened = match ShardSet::from_existing_shards_in(&[frames[1], frames[0]]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -970,21 +968,21 @@ fn reopen_preserves_a_sparse_partition_and_rejects_invalid_frames() {
     let occupied = frames[index];
     for invalid in [&[][..], &[occupied][..], &[occupied, occupied][..]] {
         assert!(matches!(
-            ShardSet::from_existing_shards_in(invalid, Global),
+            ShardSet::from_existing_shards_in(invalid),
             Err(ShardError::InvalidPartition { .. })
         ));
     }
     let torn = &frames[1][..frames[1].len() - 1];
     assert!(matches!(
-        ShardSet::from_existing_shards_in(&[frames[0], torn], Global),
+        ShardSet::from_existing_shards_in(&[frames[0], torn]),
         Err(ShardError::Frame(_))
     ));
 }
 
 #[test]
 fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
-    let mut before = ShardSetBuilder::new_in(Global);
-    let mut after = ShardSetBuilder::new_in(Global);
+    let mut before = ShardSetBuilder::new();
+    let mut after = ShardSetBuilder::new();
     let mut digests = Vec::new();
     let key_in = |start: u128, id| {
         match (start..start + 513).map(ItemKey).find(|&key| shard_index_for_key(key, 4) == id) {
@@ -1020,7 +1018,7 @@ fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
     for shard in before.shards() {
         frames.push(shard.as_bytes());
     }
-    let mut set = match ShardSet::from_existing_shards_in(&frames, Global) {
+    let mut set = match ShardSet::from_existing_shards_in(&frames) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -1081,15 +1079,15 @@ fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
 
 #[test]
 fn manifest_diff_classifies_changes_and_refuses_ambiguous_keys() -> Result<(), ShardError> {
-    let empty = ShardSetBuilder::new_in(Global).finish()?;
+    let empty = ShardSetBuilder::new().finish()?;
     assert_eq!(empty.shards().len(), 1);
     let view = ItemShardView::from_bytes(empty.shards()[0].as_bytes())?;
     assert_eq!(view.lookup_item(ItemKey(0)), None);
     assert!(matches!(
-        view.rewrite_item_in(ItemKey(0), 0, b"", Global),
+        view.rewrite_item_in(ItemKey(0), 0, b""),
         Err(ShardError::MissingItem(ItemKey(0)))
     ));
-    let mut builder = ShardSetBuilder::new_in(Global);
+    let mut builder = ShardSetBuilder::new();
     for n in 0..3 {
         builder.push_item(ItemKey(n), n, b"");
     }
@@ -1109,7 +1107,7 @@ fn manifest_diff_classifies_changes_and_refuses_ambiguous_keys() -> Result<(), S
         manifest.diff(&[(ItemKey(0), 0), (ItemKey(0), 1)]),
         Err(ShardError::DuplicateItem(ItemKey(0)))
     ));
-    let mut duplicate = ShardSetBuilder::new_in(Global);
+    let mut duplicate = ShardSetBuilder::new();
     duplicate.push_item(ItemKey(1), 0, b"a");
     duplicate.push_item(ItemKey(1), 1, b"b");
     assert!(matches!(duplicate.finish(), Err(ShardError::DuplicateItem(ItemKey(1)))));
@@ -1118,7 +1116,7 @@ fn manifest_diff_classifies_changes_and_refuses_ambiguous_keys() -> Result<(), S
 
 #[test]
 fn shard_rejects_torn_bytes_bad_digests_and_authenticated_out_of_order_keys() {
-    let mut builder = ShardSetBuilder::new_in(Global);
+    let mut builder = ShardSetBuilder::new();
     builder.push_item(ItemKey(1), 1, b"a");
     builder.push_item(ItemKey(2), 2, b"bc");
     let set = match builder.finish() {
@@ -1173,7 +1171,7 @@ fn sealed_length_overflow_is_rejected_before_copying_payloads() {
     for i in 0..65_536 {
         items.push(ShardItem { key: ItemKey(i), content_hash: i, payload: PAYLOAD });
     }
-    assert_eq!(SealedShardBuf::new_in(&items, &[], Global).err(), Some(ShardError::Overflow));
+    assert_eq!(SealedShardBuf::new(&items, &[]).err(), Some(ShardError::Overflow));
 }
 
 #[test]
@@ -1181,10 +1179,9 @@ fn portable_std_directory_binds_scope_and_rejects_torn_or_ambiguous_rows() {
     let scope = ContentId([1; 32]);
     let id = ContentId([2; 32]);
     let generation = ContentId([3; 32]);
-    let image = match SealedShardBuf::new_in(
+    let image = match SealedShardBuf::new(
         &[ShardItem { key: ItemKey(1), content_hash: 42, payload: b"std" }],
         &[],
-        Global,
     ) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -1215,7 +1212,7 @@ fn portable_std_directory_binds_scope_and_rejects_torn_or_ambiguous_rows() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut mounts = ShardMountSet::new_in(Global);
+    let mut mounts = ShardMountSet::new();
     let mount = match mounts.mount(id, view) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),

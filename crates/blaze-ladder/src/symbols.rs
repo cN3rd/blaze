@@ -612,7 +612,6 @@ struct Open {
 /// its children already interned (each reference is to a node before it), so no stack and no
 /// recursion.
 pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), SymbolError> {
-    let scratch = std::alloc::Global;
 
     let name = instance_without_context(name);
     let mut r = Reader { bytes: name, at: 0 };
@@ -761,7 +760,6 @@ pub fn fn_symbol_of_name(name: &[u8]) -> Symbol {
 
 /// The symbol of the function instance `item` at `args` (a list of `ground`).
 pub fn fn_symbol(item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, SymbolError> {
-    let scratch = std::alloc::Global;
 
     let mut name = CapVec::new();
     {
@@ -783,7 +781,6 @@ pub fn tls_symbol(item: ItemKey) -> Symbol {
 /// The symbol of the vtable `table`: its principal's key, then the trees of its concrete type
 /// and of the trait's arguments after `Self`.
 pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>) -> Result<Symbol, SymbolError> {
-    let scratch = std::alloc::Global;
 
     let mut trees = CapVec::new();
     {
@@ -885,8 +882,8 @@ mod tests {
     #[test]
     fn a_doubling_chain_is_linear_and_its_tree_is_past_the_cap() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut a = PortableTys::new_in();
-        let mut b = PortableTys::new_in();
+        let mut a = PortableTys::new();
+        let mut b = PortableTys::new();
         let mut lens = [0; 3];
         let mut name_a = CapVec::new();
         for (len, depth) in lens.iter_mut().zip([10, 20, 40]) {
@@ -921,7 +918,7 @@ mod tests {
     #[test]
     fn a_closure_at_three_types_names_each_once() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let u16_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U16)), "u16");
         let pair_l = crate::must_ok(g.intern_list(&[u8_, u16_]), "list");
@@ -959,7 +956,7 @@ mod tests {
     #[test]
     fn a_name_round_trips_and_a_bad_reference_is_refused() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let t = doubling(&mut g, 30, 0);
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let owner_args = crate::must_ok(g.intern_list(&[t, u8_]), "owner args");
@@ -970,7 +967,7 @@ mod tests {
         let args = crate::must_ok(g.intern_list(&[r, t, u8_, i56, u17]), "args");
         let mut name = CapVec::new();
         crate::must_ok(encode_instance_into(F, args, g.view(), &mut name), "a name");
-        let mut fresh = PortableTys::new_in();
+        let mut fresh = PortableTys::new();
         let _ = crate::must_ok(fresh.intern(PNode::Bool), "noise first, so ids differ");
         let (item, back) = crate::must_ok(decode_instance(&name, &mut fresh), "it decodes");
         assert_eq!(item, F);

@@ -1,7 +1,6 @@
 //! Layout's rules, each test naming the rule it checks (the module doc), the layouts Rust
 //! guarantees by name, and one property test over random types.
 
-use alloc::alloc::Global;
 use crate::test_fixtures::Fixture;
 
 use blaze_sim::{Broke, Config, Tape};
@@ -90,7 +89,7 @@ impl World {
     pub(crate) fn def(&mut self, kind: AdtKind, generics: u32, variants: &[&[F]], repr: ReprAttrs) -> ItemKey {
         let Ok(index) = u128::try_from(self.data.defs.len()) else { panic!("definition index out of range") };
         let key = ItemKey(0x1000 + index);
-        let mut types = PortableTys::new_in();
+        let mut types = PortableTys::new();
         let mut vs = Vec::new();
         let mut fields = Vec::new();
         for (vi, fs) in variants.iter().enumerate() {
@@ -151,7 +150,7 @@ pub(crate) struct G {
 
 impl G {
     pub(crate) fn new() -> G {
-        G { t: PortableTys::new_in() }
+        G { t: PortableTys::new() }
     }
     pub(crate) fn n(&mut self, n: PNode) -> PTy {
         match self.t.intern(n) {
@@ -199,7 +198,7 @@ fn sign_extension_handles_empty_and_full_widths() {
 fn layout_reports_the_missing_type_on_each_attempt() {
     let mut g = G::new();
     let w = World::default();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     for _ in 0..2 {
         let Err(error) = lay(&w, &mut g, &mut ls, PTy(9000)) else { panic!("expected layout refusal") };
         assert!(matches!(error.why, Refusal::Ground(crate::BuildError::Erasure(
@@ -215,7 +214,7 @@ fn layout_resumes_at_each_unseen_field_without_regrounding_siblings() {
     let key = w.strukt(0, &fields, ReprAttrs { c: true, ..ReprAttrs::RUST });
     let mut g = G::new();
     let t = g.adt(key, &[]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let Ok(id) = lay(&w, &mut g, &mut ls, t) else { panic!("expected valid layout") };
     assert_eq!(w.data.adt_reads.get(), 2, "one parts lookup and one layout lookup");
     assert_eq!(size_align(&ls, id), (24, 8));
@@ -247,24 +246,24 @@ fn shared_tail_walks_reach_the_last_distinct_type() {
         tail = g.tuple(&[byte, tail]);
     }
     let ptr = g.r(tail);
-    let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut ls = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     assert!(matches!(ls.interior_mut(ty, &mut cx), Ok(true)));
     let Ok(id) = ls.of(ptr, &mut cx) else { panic!("expected valid layout") };
     assert!(ls.get(id).pair.is_some());
 }
 
-pub(crate) fn lay<A: core::alloc::Allocator + Clone>(
+pub(crate) fn lay(
     w: &World,
     g: &mut G,
-    ls: &mut Layouts<A>,
+    ls: &mut Layouts,
     t: PTy,
 ) -> Result<LayoutId, super::LayoutError> {
-    let mut cx = LayoutCx { ground: &mut g.t, facts: w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: w };
     ls.of(t, &mut cx)
 }
 
-fn size_align<A: core::alloc::Allocator + Clone>(ls: &Layouts<A>, id: LayoutId) -> (u64, u64) {
+fn size_align(ls: &Layouts, id: LayoutId) -> (u64, u64) {
     let l = ls.get(id);
     (l.size, l.align_bytes())
 }
@@ -280,7 +279,7 @@ fn tbi_result_refs_shrinks_16_to_8_on_aarch64_stays_16_on_x86_64() {
     let b = g.r(u32_);
     let ty = g.adt(result, &[a, b]);
 
-    let mut arm = Layouts::with_target_in(8, LayoutArch::Aarch64, Global);
+    let mut arm = Layouts::with_target_in(8, LayoutArch::Aarch64);
     let Ok(id) = lay(&w, &mut g, &mut arm, ty) else { panic!("expected valid layout") };
     assert_eq!(size_align(&arm, id), (8, 8));
     assert!(arm.is_tbi_top_byte(id));
@@ -298,7 +297,7 @@ fn tbi_result_refs_shrinks_16_to_8_on_aarch64_stays_16_on_x86_64() {
     assert_eq!(arm.variant_of_tag(id, 2u128 << TBI_TAG_SHIFT), None);
     assert_eq!(arm.tag_write(id, 2), None);
 
-    let mut x86 = Layouts::with_target_in(8, LayoutArch::X86_64, Global);
+    let mut x86 = Layouts::with_target_in(8, LayoutArch::X86_64);
     let Ok(id) = lay(&w, &mut g, &mut x86, ty) else { panic!("expected valid layout") };
     assert_eq!(size_align(&x86, id), (16, 8));
     assert!(matches!(x86.get(id).variants, Variants::Multiple { encoding: TagEncoding::Direct, .. }));
@@ -319,7 +318,7 @@ fn tbi_node_enum_thin_ptrs_and_unit_vs_wide_str() {
     let ty = g.adt(node, &[a, b]);
     let wide_ty = g.adt(node, &[a, wide]);
 
-    let mut arm = Layouts::with_target_in(8, LayoutArch::Aarch64, Global);
+    let mut arm = Layouts::with_target_in(8, LayoutArch::Aarch64);
     let Ok(id) = lay(&w, &mut g, &mut arm, ty) else { panic!("expected valid layout") };
     assert_eq!(size_align(&arm, id), (8, 8));
     assert!(arm.is_tbi_top_byte(id));
@@ -331,7 +330,7 @@ fn tbi_node_enum_thin_ptrs_and_unit_vs_wide_str() {
     assert!(!arm.is_tbi_top_byte(wide_id));
     assert_eq!(size_align(&arm, wide_id), (24, 8));
 
-    let mut x86 = Layouts::with_target_in(8, LayoutArch::X86_64, Global);
+    let mut x86 = Layouts::with_target_in(8, LayoutArch::X86_64);
     let Ok(id) = lay(&w, &mut g, &mut x86, ty) else { panic!("expected valid layout") };
     assert_eq!(size_align(&x86, id), (16, 8));
 }
@@ -382,7 +381,7 @@ fn tbi_nonnull_box_option_niche_and_exclusions() {
     let node = g.adt(node, &[a, b]);
     let wrappers = g.adt(result, &[nn, wrapped]);
     let max_tbi = g.adt(limit, &[a, b]);
-    let mut arm = Layouts::with_target_in(8, LayoutArch::Aarch64, Global);
+    let mut arm = Layouts::with_target_in(8, LayoutArch::Aarch64);
     for t in [refs, ptrs, node, ptr_pattern, wrappers, max_tbi] {
         let Ok(id) = lay(&w, &mut g, &mut arm, t) else { panic!("expected valid layout") };
         assert!(arm.is_tbi_top_byte(id));
@@ -418,7 +417,7 @@ fn tbi_nonnull_box_option_niche_and_exclusions() {
 
 /// `None`'s write: what Rust guarantees is all-zero bytes at the pointer, for `Option<T>` of
 /// the guaranteed types (std's `option` module doc, "Representation").
-fn none_is_zero_at(ls: &Layouts<Global>, opt: LayoutId, offset: u64) {
+fn none_is_zero_at(ls: &Layouts, opt: LayoutId, offset: u64) {
     let Some(w) = ls.tag_write(opt, 0) else { panic!("None writes its tag") };
     assert_eq!((w.offset, w.value), (offset, 0), "None is zero at the pointer");
     assert_eq!(ls.variant_of_tag(opt, 0), Some(0));
@@ -430,7 +429,7 @@ fn none_is_zero_at(ls: &Layouts<Global>, opt: LayoutId, offset: u64) {
 fn primitives_have_their_sizes_and_valid_ranges() {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     for (n, size) in [
         (U8, 1),
         (U16, 2),
@@ -473,7 +472,7 @@ fn null_pointer_optimisation_holds_for_every_guaranteed_type() {
     let nonzero = w.strukt(0, &[F::Adt0(inner)], ReprAttrs { transparent: true, ..ReprAttrs::RUST });
 
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let u8_ = g.n(U8);
     let u32_ = g.n(U32);
     let slice = g.n(PNode::Slice(u8_));
@@ -528,7 +527,7 @@ fn trait_object_pointers_are_two_words_with_the_niche_in_the_data_word() {
     let boxed = w.strukt(1, &[F::AdtP(unique, 0), F::Adt0(global)], ReprAttrs::RUST);
     let tail = w.strukt(1, &[F::Leaf(U8), F::P(0)], ReprAttrs::RUST);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let principal = g.n(PNode::ExTrait(ItemKey(0x77), List::EMPTY));
     let send = g.n(PNode::ExAuto(ItemKey(0x78)));
     let Ok(l) = g.t.intern_list(&[principal]) else { panic!("failed to intern type list") };
@@ -576,7 +575,7 @@ fn trait_object_pointers_are_two_words_with_the_niche_in_the_data_word() {
 /// (`dyn_chain`; its run-time size is crate::dyn_tail's, run in
 /// tests/objects/nested_dyn_tail.rs); a packed one is refused by name. A wrong version that rounded the prefix's end to its own alignment would
 /// give 16 for the second; one that kept the old refusal fails the first `unwrap`.
-fn dyn_tails_keep_the_prefix_end_unrounded(w: &mut World, g: &mut G, ls: &mut Layouts<Global>, tail: ItemKey, dyn_tr: PTy) {
+fn dyn_tails_keep_the_prefix_end_unrounded(w: &mut World, g: &mut G, ls: &mut Layouts, tail: ItemKey, dyn_tr: PTy) {
     let ends_in_dyn = g.adt(tail, &[dyn_tr]);
     let Ok(id) = lay(w, g, ls, ends_in_dyn) else { panic!("expected valid layout") };
     assert_eq!(ls.get(id).tail, Tail::Dyn, "S<dyn Tr> ends in a trait object");
@@ -626,7 +625,7 @@ fn slice_tails_round_once_from_the_tails_offset() {
     let outer = w.strukt(1, &[F::Leaf(U8), F::AdtP(s3, 0)], ReprAttrs::RUST);
     let wrap = w.strukt(1, &[F::AdtP(s3, 0)], ReprAttrs { transparent: true, ..ReprAttrs::RUST });
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let (u8_, u16_, u32_) = (g.n(U8), g.n(U16), g.n(U32));
     let (bytes, halves, words) = (g.n(PNode::Slice(u8_)), g.n(PNode::Slice(u16_)), g.n(PNode::Slice(u32_)));
     let p = g.adt(s3, &[bytes]);
@@ -660,7 +659,7 @@ fn pattern_types_give_their_range_as_a_niche() {
     let mut w = World::default();
     let option = w.option();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let range = |g: &mut G, base: PNode, start: u128, end: u128| {
         let b = g.n(base);
         let s = g.n(PNode::ConstValue { ty: b, bits: start });
@@ -694,7 +693,7 @@ fn pattern_types_give_their_range_as_a_niche() {
 fn disjoint_patterns_and_structural_digests_keep_the_base_abi() -> Result<(), super::LayoutError> {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let byte = g.n(U8);
     let tuple = g.tuple(&[byte, byte]);
     let error = |ty, e| super::LayoutError { ty, why: Refusal::checked_type(e) };
@@ -718,7 +717,7 @@ fn pointer_patterns_require_usize_bounds() -> Result<(), super::LayoutError> {
     let addr = g.n(PNode::Uint(UintTy::Usize));
     let pointers = [g.n(PNode::Ptr(Mutbl::Not, byte)), g.r(byte), g.n(PNode::OutRef(byte))];
     for (width, integer) in [(PtrBytes::B4, g.n(U32)), (PtrBytes::B8, g.n(U64))] {
-        let mut ls = Layouts::with_target_layout_in(TargetLayout::new(width), Global);
+        let mut ls = Layouts::with_target_layout_in(TargetLayout::new(width));
         let max = super::mask(width.bits());
         let [lo, hi] = [1, max].map(|bits| g.n(PNode::ConstValue { ty: addr, bits }));
         for base in pointers {
@@ -740,7 +739,7 @@ fn niches_of_bool_and_char_and_nesting() {
     let mut w = World::default();
     let option = w.option();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let b = g.n(PNode::Bool);
     let ob = g.adt(option, &[b]);
     let Ok(id) = lay(&w, &mut g, &mut ls, ob) else { panic!("expected valid layout") };
@@ -766,7 +765,7 @@ fn unsafe_cell_hides_its_niche() {
     let option = w.option();
     let cell = w.strukt(1, &[F::P(0)], ReprAttrs { transparent: true, hide_niche: true, ..ReprAttrs::RUST });
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let u8_ = g.n(U8);
     let r = g.r(u8_);
     let c = g.adt(cell, &[r]);
@@ -774,7 +773,7 @@ fn unsafe_cell_hides_its_niche() {
     let Ok(id) = lay(&w, &mut g, &mut ls, oc) else { panic!("expected valid layout") };
     assert_eq!(ls.get(id).size, 16, "Option<UnsafeCell<&u8>> uses no niche of its field");
 
-    let mut wasm = Layouts::with_ptr_bytes_in(4, Global);
+    let mut wasm = Layouts::with_ptr_bytes_in(4);
     let Ok(id) = lay(&w, &mut g, &mut wasm, c) else { panic!("expected a cell layout") };
     assert_eq!(wasm.get(id).scalar, Some(Scalar { prim: Prim::Ptr, valid: super::WrappingRange::full(32) }));
     assert!(wasm.get(id).niche.is_none());
@@ -788,7 +787,7 @@ fn pointer_placement_accounts_for_array_stride_and_enclosing_offsets() -> Result
     let last = w.strukt(1, &[F::Leaf(U8), F::RawP(0)], packed);
     let outer = w.strukt(2, &[F::P(0), F::P(1)], ReprAttrs { c: true, align: Some(3), ..ReprAttrs::RUST });
     let mut g = G::new();
-    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B8), Global);
+    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B8));
     let byte = g.n(U8);
     let elem = g.adt(first, &[byte]);
     let array = g.array(elem, 2);
@@ -815,8 +814,8 @@ fn repr_rust_orders_by_decreasing_alignment_and_repr_c_by_declaration() {
     let packed2 = w.strukt(0, &fs, ReprAttrs { packed: Some(1), ..ReprAttrs::RUST });
     let aligned = w.strukt(0, &fs, ReprAttrs { align: Some(4), ..ReprAttrs::RUST });
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
-    let offs = |ls: &Layouts<Global>, id| [0, 1, 2].map(|f| match ls.field_offset(id, f) {
+    let mut ls = Layouts::new();
+    let offs = |ls: &Layouts, id| [0, 1, 2].map(|f| match ls.field_offset(id, f) {
         Some(offset) => offset,
         None => panic!("missing offset for field {f}"),
     });
@@ -844,7 +843,7 @@ fn unions_arrays_tuples_and_zero_sized_types() {
     let un = w.def(AdtKind::Union, 0, &[&[F::Leaf(U8), F::Leaf(U64)]], ReprAttrs::RUST);
     let unit = w.strukt(0, &[], ReprAttrs::RUST);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let t = g.adt(un, &[]);
     let Ok(id) = lay(&w, &mut g, &mut ls, t) else { panic!("expected valid layout") };
     assert_eq!((size_align(&ls, id), ls.field_offset(id, 1)), ((8, 8), Some(0)), "a union: fields at 0, the largest size");
@@ -882,7 +881,7 @@ fn transparent_fields_and_direct_tags_preserve_uninhabited_variants() {
     let key = w.def(AdtKind::Enum, 0, &[&[F::Adt0(empty)], &[], &[]], ReprAttrs::RUST);
     w.def_mut(key).discrs = vec![Some(256), Some(0), Some(1)];
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     for k in [empty, wrapped] {
         let t = g.adt(k, &[]);
         let Ok(id) = lay(&w, &mut g, &mut ls, t) else { panic!("expected valid layout") };
@@ -907,7 +906,7 @@ fn enum_tags_follow_their_rules() {
     let rust_fields = w.def(AdtKind::Enum, 0, &[&[F::Leaf(U8), F::Leaf(U64)], &[F::Leaf(U16)]], ReprAttrs::RUST);
     let result_never = w.def(AdtKind::Enum, 0, &[&[F::Leaf(U64)], &[F::Leaf(PNode::Never)]], ReprAttrs::RUST);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
 
     let t = g.adt(three, &[]);
     let Ok(id) = lay(&w, &mut g, &mut ls, t) else { panic!("expected valid layout") };
@@ -953,7 +952,7 @@ fn a_type_that_holds_itself_by_value_is_refused() {
     assert_eq!(s, key);
     let by_ref = w.def(AdtKind::Struct, 0, &[&[F::Leaf(U8)]], ReprAttrs::RUST);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let t = g.adt(s, &[]);
     let Err(error) = lay(&w, &mut g, &mut ls, t) else { panic!("expected layout refusal") };
     assert!(matches!(error.why, Refusal::Recursive), "{error}");
@@ -965,7 +964,7 @@ fn a_type_that_holds_itself_by_value_is_refused() {
 fn string_const_set_keeps_the_wide_reference_layout() -> Result<(), super::LayoutError> {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let text = g.n(PNode::Str);
     let ty = g.r(text);
     let Ok(refined) = g.t.pattern_const_set(ty, &[17, u128::MAX]) else { panic!("failed to intern string value set") };
@@ -983,7 +982,7 @@ fn disjoint_isize_accepts_sign_extended_negative_bounds_at_both_pointer_widths()
     let [neg, pos] = [u128::from_le_bytes((-2_i128).to_le_bytes()), 3].map(|bits| g.n(PNode::ConstValue { ty, bits }));
     let refined = g.pattern(ty, &[neg, neg, pos, pos]);
     for width in [PtrBytes::B4, PtrBytes::B8] {
-        let mut ls = Layouts::with_target_layout_in(TargetLayout::new(width), Global);
+        let mut ls = Layouts::with_target_layout_in(TargetLayout::new(width));
         let base = lay(&w, &mut g, &mut ls, ty)?;
         let id = lay(&w, &mut g, &mut ls, refined)?;
         assert_eq!(*ls.get(id), super::Layout { ty: refined, ..*ls.get(base) });
@@ -1000,7 +999,7 @@ fn disjoint_isize_accepts_sign_extended_negative_bounds_at_both_pointer_widths()
 fn single_u8_range_rejects_oversized_and_mistyped_bounds() {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let byte = g.n(U8);
     let word = g.n(U32);
     let zero = g.n(PNode::ConstValue { ty: byte, bits: 0 });
@@ -1016,7 +1015,7 @@ fn single_u8_range_rejects_oversized_and_mistyped_bounds() {
 fn disjoint_ranges_validate_every_bound_and_keep_the_base_layout() -> Result<(), super::LayoutError> {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let byte = g.n(U8);
     let [lo, hi, next, end] = [1, 3, 7, 9].map(|bits| g.n(PNode::ConstValue { ty: byte, bits }));
     let refined = g.pattern(byte, &[lo, hi, next, end]);
@@ -1036,7 +1035,7 @@ fn disjoint_ranges_validate_every_bound_and_keep_the_base_layout() -> Result<(),
 fn i7_pattern_bounds_sign_extend_only_after_logical_width_validation() -> Result<(), super::LayoutError> {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let Some(i7) = IntTy::bits(7) else { panic!("expected a seven-bit integer") };
     let ty = g.n(PNode::Int(i7));
     let [neg, pos, oversized] = [0x7e, 2, 0xfe].map(|bits| g.n(PNode::ConstValue { ty, bits }));
@@ -1057,7 +1056,7 @@ fn i7_pattern_bounds_sign_extend_only_after_logical_width_validation() -> Result
 fn canonical_seven_bit_patterns_crossing_the_storage_gap_keep_the_base_niche() -> Result<(), super::LayoutError> {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let Some(i7) = IntTy::bits(7) else { panic!("expected a seven-bit integer") };
     let Some(u7) = UintTy::bits(7) else { panic!("expected a seven-bit integer") };
     // Canonicalization turns -64..=63 into (0, 127) and 0 | 127 into (127, 0).
@@ -1080,7 +1079,7 @@ fn canonical_seven_bit_patterns_crossing_the_storage_gap_keep_the_base_niche() -
 fn single_char_range_requires_ordered_unicode_scalar_endpoints() {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let ty = g.n(PNode::Char);
     for pair in [[0xd800, 0xe000], [0x41, 0xdfff], [0x5a, 0x41], [0x41, 0x1_0000_005a]] {
         let bounds = pair.map(|bits| g.n(PNode::ConstValue { ty, bits }));
@@ -1093,7 +1092,7 @@ fn single_char_range_requires_ordered_unicode_scalar_endpoints() {
 fn disjoint_char_ranges_require_ordered_unicode_scalar_endpoints() -> Result<(), super::LayoutError> {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let ty = g.n(PNode::Char);
     let [lo, hi, next, end, surrogate, beyond] =
         [0, 0xd7ff, 0xe000, 0x10ffff, 0xd800, 0x110000].map(|bits| g.n(PNode::ConstValue { ty, bits }));
@@ -1118,12 +1117,12 @@ fn symbolic_index_preserves_the_target_integer_layout() -> Result<(), super::Lay
     let Ok(list) = g.t.intern_list(&[symbol]) else { panic!("failed to intern length ID") };
     let refined = g.n(PNode::Pat(word, list));
     for width in [PtrBytes::B4, PtrBytes::B8] {
-        let mut ls = Layouts::with_target_layout_in(TargetLayout::new(width), Global);
+        let mut ls = Layouts::with_target_layout_in(TargetLayout::new(width));
         let base = lay(&w, &mut g, &mut ls, word)?;
         let index = lay(&w, &mut g, &mut ls, refined)?;
         assert_eq!(*ls.get(index), super::Layout { ty: refined, ..*ls.get(base) });
     }
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let boolean = g.n(PNode::Bool);
     let oversized = g.n(PNode::ConstValue { ty: id_ty, bits: 1_u128 << 32 });
     let wrong_ty = g.n(PNode::ConstValue { ty: word, bits: 7 });
@@ -1146,9 +1145,9 @@ fn caller_location_b4_keeps_line_and_column_after_two_words() -> Result<(), supe
     let loc = w.strukt(1, &[F::RawP(0), F::Leaf(U32), F::Leaf(U32)], ReprAttrs::RUST);
     let path = g.n(PNode::Str);
     let ty = g.adt(loc, &[path]);
-    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4), Global);
+    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4));
     let id = lay(&w, &mut g, &mut ls, ty)?;
-    let mut b = Builder::<Global, Full>::new_in(32, Global);
+    let mut b = Builder::<Full>::new(32);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1183,8 +1182,8 @@ fn array_size_and_element_count_obey_distinct_target_limits() -> Result<(), supe
     let unit = g.tuple(&[]);
     let words = g.array(word, 536_870_912);
     let units = g.array(unit, u64::from(u32::MAX) + 1);
-    let mut narrow = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4), Global);
-    let mut wide = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B8), Global);
+    let mut narrow = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4));
+    let mut wide = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B8));
     assert!(matches!(lay(&w, &mut g, &mut narrow, words), Err(super::LayoutError { why: Refusal::TooLarge, .. })));
     assert!(matches!(lay(&w, &mut g, &mut narrow, units), Err(super::LayoutError { why: Refusal::Malformed(_), .. })));
     for (ty, size) in [(words, 1u64 << 31), (units, 0)] {
@@ -1202,7 +1201,7 @@ fn b4_niche_fits_when_an_explicit_tag_would_overflow() -> Result<(), super::Layo
     let mut w = World::default();
     let key = w.def(AdtKind::Enum, 2, &[&[], &[F::P(0), F::P(1)]], ReprAttrs::RUST);
     let mut g = G::new();
-    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4), Global);
+    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4));
     let byte = g.n(U8);
     let boolean = g.n(PNode::Bool);
     let bytes = g.array(byte, 2_147_483_646);
@@ -1220,7 +1219,7 @@ fn b4_checks_aggregate_size_after_static_and_dynamic_padding() -> Result<(), sup
     let mut w = World::default();
     let key = w.strukt(1, &[F::Leaf(U32), F::P(0)], ReprAttrs { c: true, ..ReprAttrs::RUST });
     let mut g = G::new();
-    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4), Global);
+    let mut ls = Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B4));
     let byte = g.n(U8);
     let len = (1u64 << 31) - 1 - 4;
     let bytes = g.array(byte, len);
@@ -1245,7 +1244,7 @@ fn typed_and_raw_targets_agree_on_pointer_layout() -> Result<(), super::LayoutEr
     let word = g.n(PNode::Uint(UintTy::Usize));
     for (bytes, width) in [(4, PtrBytes::B4), (8, PtrBytes::B8)] {
         let target = TargetLayout::new(width);
-        for mut ls in [Layouts::with_target_layout_in(target, Global), Layouts::with_ptr_bytes_in(bytes, Global)] {
+        for mut ls in [Layouts::with_target_layout_in(target), Layouts::with_ptr_bytes_in(bytes)] {
             assert_eq!(ls.layout_target(), Some(target));
             assert_eq!(ls.ptr_bytes_typed(), Some(width));
             assert_eq!(ls.ptr_bytes(), bytes);
@@ -1265,7 +1264,7 @@ fn raw_layout_rejects_unsupported_pointer_widths() {
     let mut g = G::new();
     let ty = g.n(PNode::Uint(UintTy::Usize));
     for bytes in (0..=u8::MAX).filter(|&bytes| bytes != 4 && bytes != 8) {
-        let mut ls = Layouts::with_ptr_bytes_in(bytes, Global);
+        let mut ls = Layouts::with_ptr_bytes_in(bytes);
         assert_eq!(ls.layout_target(), None);
         assert_eq!(ls.ptr_bytes_typed(), None);
         assert_eq!(ls.ptr_bytes(), bytes);
@@ -1289,7 +1288,7 @@ fn fixed_width_option_niches_ignore_pointer_width() -> Result<(), super::LayoutE
     ] {
         let ty = g.adt(option, &[payload]);
         for bytes in [4, 8] {
-            let mut ls = Layouts::with_ptr_bytes_in(bytes, Global);
+            let mut ls = Layouts::with_ptr_bytes_in(bytes);
             let id = lay(&w, &mut g, &mut ls, ty)?;
             assert_eq!(ls.get(id).size, size);
             assert_eq!(ls.tag_write(id, 0).map(|tag| tag.value), Some(none));
@@ -1309,8 +1308,8 @@ fn target_object_limit_applies_after_padding_and_before_caching() -> Result<(), 
     let too_long = g.array(byte, max + 1);
     let pair = g.tuple(&[full, byte]);
     let too_many = g.array(unit, u64::from(u32::MAX) + 1);
-    let mut ls = Layouts::with_ptr_bytes_in(4, Global);
-    let mut wide = Layouts::with_ptr_bytes_in(8, Global);
+    let mut ls = Layouts::with_ptr_bytes_in(4);
+    let mut wide = Layouts::with_ptr_bytes_in(8);
     lay(&w, &mut g, &mut ls, full)?;
     lay(&w, &mut g, &mut ls, unit)?;
     let before = ls.mark();
@@ -1387,9 +1386,8 @@ fn pointer_width_32_lays_out_usize_isize_and_pointers_at_4_bytes() {
     let slice = g.n(PNode::Slice(u8_));
     let wide = g.r(slice);
 
-    let alloc = alloc::alloc::Global;
-    let mut ls32 = Layouts::with_ptr_bytes_in(4, alloc);
-    let mut ls64 = Layouts::new_in(alloc);
+    let mut ls32 = Layouts::with_ptr_bytes_in(4);
+    let mut ls64 = Layouts::new();
     for (ty, want32, want64) in [
         (usize_, (4u64, 2u8), (8u64, 3u8)),
         (isize_, (4, 2), (8, 3)),
@@ -1496,7 +1494,7 @@ fn random_types(tape: &Tape) -> Result<(), Broke> {
         };
         pool.push(t);
     }
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let oracle = |s: String| Broke::Oracle(s);
     for &t in pool.iter() {
         let id = lay(&w, &mut g, &mut ls, t).map_err(|e| oracle(format!("{e}")))?;
@@ -1634,7 +1632,7 @@ fn unsigned_discriminants_cross_the_sign_bit_and_round_trip() {
     w.def_mut(e).discrs = vec![Some(i128::MAX), None, Some(-1)];
     let mut g = G::new();
     let ty = g.adt(e, &[]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let Ok(id) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected valid layout") };
     let Some((_, tag)) = ls.read_tag(id) else { panic!("expected a readable tag") };
     let low = i128::MAX.cast_unsigned();
@@ -1669,7 +1667,7 @@ fn discriminants_use_declared_bits_even_in_sixteen_byte_storage() {
         w.def_mut(e).discrs = vec![Some(0), Some(value)];
         let mut g = G::new();
         let ty = g.adt(e, &[]);
-        let mut ls = Layouts::new_in(Global);
+        let mut ls = Layouts::new();
         let result = lay(&w, &mut g, &mut ls, ty);
         if accepted {
             let Ok(id) = result else { panic!("expected valid discriminant {value}") };
@@ -1691,7 +1689,7 @@ fn only_repr_u128_treats_negative_unsigned_discriminants_as_raw_bits() {
         w.def_mut(e).discrs = vec![Some(-1), Some(0)];
         let mut g = G::new();
         let ty = g.adt(e, &[]);
-        let mut ls = Layouts::new_in(Global);
+        let mut ls = Layouts::new();
         let Err(err) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected layout refusal") };
         assert!(matches!(err.why, Refusal::Malformed("a discriminant past its `repr` integer")), "u{width}: {err}");
     }
@@ -1711,7 +1709,7 @@ fn implicit_discriminants_cannot_overflow_their_representation() {
         w.def_mut(e).discrs = vec![Some(first), None];
         let mut g = G::new();
         let ty = g.adt(e, &[]);
-        let mut ls = Layouts::new_in(Global);
+        let mut ls = Layouts::new();
         let Err(err) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected layout refusal") };
         assert!(ls.discrs.is_empty(), "failed layout retained discriminants for {repr:?}");
         if repr.c {
@@ -1730,7 +1728,7 @@ fn a_refused_transparent_enum_preserves_only_prior_discriminants() {
     let mut g = G::new();
     let good_ty = g.adt(good, &[]);
     let bad_ty = g.adt(bad, &[]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let Ok(id) = lay(&w, &mut g, &mut ls, good_ty) else { panic!("expected valid layout") };
     let Err(err) = lay(&w, &mut g, &mut ls, bad_ty) else { panic!("expected layout refusal") };
     assert!(matches!(err.why, Refusal::Malformed("a transparent enum without exactly one variant")));
@@ -1749,7 +1747,7 @@ fn a_missing_discriminant_caches_nothing() {
     let et = g.adt(e, &[]);
     let holder = w.def(AdtKind::Struct, 1, &[&[F::P(0)]], ReprAttrs::RUST);
     let ht = g.adt(holder, &[et]);
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     w.data.missing.set(Some(e));
     let Err(err) = lay(&w, &mut g, &mut ls, ht) else { panic!("expected layout refusal") };
     assert!(matches!(err.why, super::Refusal::Missing(super::Missing { item }) if item == e), "{err}");
@@ -1775,20 +1773,20 @@ fn a_repr_asked_before_its_head_caches_nothing() {
     let ht = g.adt(holder, &[pt]);
 
     // Asked first, before the head: refused by name, nothing kept.
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     w.data.unmade.set(Some(packed));
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let Err(err) = ls.of(ht, &mut cx) else { panic!("expected layout refusal") };
     assert!(matches!(err.why, Refusal::NoAdt(item) if item == packed), "{err}");
     w.data.unmade.set(None);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let Ok(id) = ls.of(ht, &mut cx) else { panic!("laid out once the head exists") };
     let asked_first = size_align(&ls, id);
     assert_eq!(asked_first, (5, 1), "repr(packed) u8, u32: no padding, held unpadded");
 
     // Asked after the head: the same answer.
-    let mut fresh = Layouts::new_in(alloc::alloc::Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+    let mut fresh = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
     let Ok(id) = fresh.of(ht, &mut cx) else { panic!("expected valid layout") };
     assert_eq!(size_align(&fresh, id), asked_first, "the order of asking changes nothing");
 
@@ -1811,8 +1809,8 @@ fn a_repr_asked_before_its_head_caches_nothing() {
         },
         ..Fixture::new(&w)
     };
-    let mut wrong = Layouts::new_in(alloc::alloc::Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &planted, scratch: alloc::alloc::Global };
+    let mut wrong = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &planted };
     let Ok(id) = wrong.of(ht, &mut cx) else { panic!("the planted reading answers") };
     assert_eq!(size_align(&wrong, id), (8, 4), "the planted default is caught: a padded layout");
 }
@@ -1823,7 +1821,7 @@ fn niche_encoding_decodes_every_value() {
     let mut w = World::default();
     let five = w.def(AdtKind::Enum, 0, &[&[], &[F::Leaf(PNode::Bool)], &[], &[]], ReprAttrs::RUST);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let t = g.adt(five, &[]);
     let Ok(id) = lay(&w, &mut g, &mut ls, t) else { panic!("expected valid layout") };
     let Variants::Multiple { encoding: TagEncoding::Niche { untagged, .. }, .. } = ls.get(id).variants else {
@@ -1846,7 +1844,7 @@ fn record_and_union_layouts() {
 
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     let u64_t = g.n(PNode::Uint(UintTy::U64));
     let u8_t = g.n(U8);
     let bool_t = g.n(PNode::Bool);
@@ -1974,7 +1972,7 @@ fn record_and_union_layouts() {
         (Check::Inhabited, u_nevers_ty, false),
         (Check::Inhabited, u_empty_ty, false),
     ] {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let Ok(allowed) = permits(check, ty, &mut ls, &mut cx) else { panic!("failed validity query for {ty:?}") };
         assert_eq!(allowed, want, "{check:?} of union type {}", ty.0);
     }
@@ -1988,7 +1986,7 @@ fn record_and_union_layouts() {
 fn unsizable_generic_tail_preserves_prefix_offsets_when_instantiated_with_high_align_sized_type() {
     let mut w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
 
     // `struct Poly<DATA: ?Sized> { start: u64, end: u64, data: DATA }`
     let poly = w.strukt(1, &[F::Leaf(U64), F::Leaf(U64), F::P(0)], ReprAttrs::RUST);
@@ -2042,7 +2040,7 @@ fn a_struct_tail_nest_past_the_bound_is_refused_by_the_bound() {
     let deep = nest(&mut w, 20);
     let shallow = nest(&mut w, 4);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let u64_ty = g.n(U64);
     let t = g.adt(deep, &[u64_ty]);
     let Err(error) = lay(&w, &mut g, &mut ls, t) else { panic!("expected layout refusal") };
@@ -2098,7 +2096,7 @@ fn bit_packed_header_and_arbitrary_bit_width_layouts() {
     let option = w.def(AdtKind::Enum, 1, &[&[], &[F::P(0)]], ReprAttrs::RUST);
 
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
 
     // 1. Exact Header layout: size == 2, align == 1 (log2 == 0), exact bit offsets 0, 4, 8, 14.
     let header_ty = g.adt(header, &[]);
@@ -2171,7 +2169,7 @@ fn bit_packed_header_and_arbitrary_bit_width_layouts() {
 fn union_layout_is_canonical_and_order_independent() {
     let w = World::default();
     let mut g = G::new();
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
 
     let unit_t = g.tuple(&[]);
     let bool_t = g.n(PNode::Bool);

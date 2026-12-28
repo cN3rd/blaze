@@ -1,6 +1,5 @@
 //! Each test names the AAPCS64 rule (section 6.8, stage C; 6.9) or Apple arm64 rule it checks.
 
-use alloc::alloc::Global;
 
 use blaze_lir::{Ty, func::Conv};
 use blaze_typeck::{AdtKind, FloatTy, IntTy, PNode, PTy, UintTy};
@@ -17,9 +16,9 @@ const F32: PNode = PNode::Float(FloatTy::F32);
 const F64: PNode = PNode::Float(FloatTy::F64);
 
 fn class(w: &World, g: &mut G, ty: PTy) -> Result<Class, CAbiError> {
-    let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: w, scratch: alloc::alloc::Global };
-    class_of(&mut ls, ty, &mut cx, Global)
+    let mut ls = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut g.t, facts: w };
+    class_of(&mut ls, ty, &mut cx)
 }
 
 fn locs(args: &[Class], variadic_from: Option<usize>, platform: Platform) -> Vec<ArgLoc> {
@@ -68,12 +67,12 @@ fn repeated_subtrees_count_through_four_and_still_check_late_fields() -> Result<
 fn explicit_aapcs_leaves_narrow_register_bits_unspecified() -> Result<(), crate::BuildError> {
     let world = World::default();
     let mut g = G::new();
-    let mut layouts = Layouts::new_in(Global);
+    let mut layouts = Layouts::new();
     for (node, ty) in [(U8, Ty::I8), (PNode::Int(IntTy::I16), Ty::I16)] {
         let scalar = g.n(node);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &world };
         assert_eq!(
-            pass_of(&mut layouts, scalar, &mut cx, Global, Conv::Aapcs, None)?,
+            pass_of(&mut layouts, scalar, &mut cx, Conv::Aapcs, None)?,
             Pass::Scalar { ty, ext: blaze_lir::func::Ext::None, agg: false },
         );
     }
@@ -84,15 +83,15 @@ fn explicit_aapcs_leaves_narrow_register_bits_unspecified() -> Result<(), crate:
 fn all_hfa_widths_reach_the_lir_signature() -> Result<(), crate::BuildError> {
     let world = World::default();
     let mut g = G::new();
-    let mut layouts = Layouts::new_in(Global);
+    let mut layouts = Layouts::new();
     for (float, ty) in [
         (FloatTy::F16, Ty::F16), (FloatTy::F32, Ty::F32),
         (FloatTy::F64, Ty::F64), (FloatTy::F128, Ty::F128),
     ] {
         let elem = g.n(PNode::Float(float));
         let array = g.array(elem, 4);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc::alloc::Global };
-        let pass = pass_of(&mut layouts, array, &mut cx, Global, Conv::Aapcs, None)?;
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &world };
+        let pass = pass_of(&mut layouts, array, &mut cx, Conv::Aapcs, None)?;
         assert_eq!(pass, Pass::Hfa { ty, count: 4 });
         let (params, returns) = crate::abi::sig_scratch(&[pass], &[], pass);
         let expected = [blaze_lir::builder::Param::of(ty); 4];

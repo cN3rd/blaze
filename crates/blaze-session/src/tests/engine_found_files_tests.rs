@@ -39,11 +39,10 @@ pub(super) fn stored_file(io: &TestWorld, path: &str) -> FileSaid {
     use blaze_engine::last::LastAnswer as _;
     let file = Name::file(path.as_bytes());
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let alloc = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
         let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
-        let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
+        let snapshot = store.snapshot_in().expect("a snapshot of the store");
         let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let rows = stored.answer();
         let row = rows.task(&file).and_then(|task| rows.row(task).expect("a row reads")).map(|row| blaze_engine::last::LastRow { serial: blaze_answer::Serial(0), ..row });

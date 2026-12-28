@@ -242,11 +242,10 @@ fn a_features_skipped_bin_is_not_walked_over_the_stored_answer() {
     let (extra, lib) = (Name::file(b"src/bin/extra.rs"), Name::file(b"src/lib.rs"));
     let (unchecked, good) = (body_of(b"src/bin/extra.rs", EXTRA_BIN, "main"), body_of(b"src/lib.rs", GOOD, "good"));
     super::engine_answer_rows_tests::with_store(&io, |store, opts, _| {
-        let alloc = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
         let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
-        let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
+        let snapshot = store.snapshot_in().expect("a snapshot of the store");
         let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let rows = stored.answer();
         let mut answer = EngineAnswer::new(&rows, &stored, store);
@@ -287,11 +286,10 @@ fn a_second_command_reads_the_stored_answers_reads_in_place_by_need() {
     let _ = super::engine_check_tests::engine_from(&io, 2, true);
     let (good, bad) = (body_of(b"src/lib.rs", GOOD_AND_BAD, "good"), body_of(b"src/lib.rs", GOOD_AND_BAD, "bad"));
     super::engine_answer_rows_tests::with_store(&io, |store, opts, _| {
-        let alloc = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
         let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
-        let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
+        let snapshot = store.snapshot_in().expect("a snapshot of the store");
         let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let rows = stored.answer();
         let at = stored.record(Name::unit_graph()).expect("the page reads").expect("the unit graph has a record");
@@ -418,7 +416,6 @@ fn a_body_held_by_a_library_and_its_test_build_has_a_row_under_each() {
     asked_with_units(&io, |answer, units| {
         let (lib, test) = (unit_at(units, b"src/lib.rs", false), unit_at(units, b"src/lib.rs", true));
         let at_test = at_view(g, UnitView::At(test.view));
-        let alloc = std::alloc::Global;
         let mut scratch = BodyScratch::new();
         let base = answer.body(g, TOOL, None, &mut scratch).unwrap_or_else(|e| panic!("{e}")).expect("the library's row of `g`, plain");
         assert_eq!(base.checked, Checked::Clean, "the library's `g` (not test) is clean");

@@ -11,7 +11,7 @@ use blaze_world::crate_list::{CrateGraph, CrateList};
 use super::{CliError, EngineCheckError, Kind, Name, Outlined, Planned, ScopeIndex, Stage};
 use crate::engine_body_plan::UnitViews;
 
-type Heap = std::alloc::Global;
+
 
 /// Classify the actual active files after D161 and Ready read-back. A signature
 /// has a physical name even when several logical module slots reach it. Use the
@@ -58,12 +58,12 @@ struct Row {
 }
 
 struct Tasks<'f> {
-    alloc: Heap,
-    ids: HashMap<Name, NodeId, foldhash::fast::FixedState, Heap>,
+
+    ids: HashMap<Name, NodeId, foldhash::fast::FixedState>,
     rows: CapVec<Row>,
     // Each file's scope and impl producers, including shared files. A newly discovered
     // module inherits its unit root's producers without walking the workspace again.
-    owners: HashMap<Name, core::ops::Range<usize>, foldhash::fast::FixedState, Heap>,
+    owners: HashMap<Name, core::ops::Range<usize>, foldhash::fast::FixedState>,
     producers: CapVec<(NodeId, NodeId, usize)>,
     list: CrateList<'f>,
     view_index: Option<UnitViews<'f>>,
@@ -89,9 +89,9 @@ impl FileScratch {
 }
 
 pub(super) struct Schedule<'f> {
-    scheduler: KahnLptScheduler<Heap>,
+    scheduler: KahnLptScheduler,
     tasks: Tasks<'f>,
-    added_body_owners: HashMap<Name, Name, foldhash::fast::FixedState, Heap>,
+    added_body_owners: HashMap<Name, Name, foldhash::fast::FixedState>,
     claimed: CapVec<NodeId>,
     next: u32,
     selective: bool,
@@ -212,15 +212,14 @@ impl<'f> Schedule<'f> {
         outlined: &[Outlined],
         planned: &[Planned],
         reachable: Option<&[Name]>,
-        alloc: Heap,
     ) -> Result<Self, CliError> {
-        let mut builder = DagBuilder::new_in(alloc);
+
+        let mut builder = DagBuilder::new();
         let mut roots = Vec::new();
         let mut tasks = Tasks {
-            ids: HashMap::with_capacity_and_hasher_in(planned.len(), foldhash::fast::FixedState::default(), alloc),
-            alloc,
+            ids: HashMap::with_capacity_and_hasher(planned.len(), foldhash::fast::FixedState::default()),
             rows: { CapVec::with_capacity(planned.len()) },
-            owners: HashMap::with_capacity_and_hasher_in(index.file_members_index.len(), foldhash::fast::FixedState::default(), alloc),
+            owners: HashMap::with_capacity_and_hasher(index.file_members_index.len(), foldhash::fast::FixedState::default()),
             producers: { CapVec::with_capacity(index.file_members_flat.len()) },
             list: *list,
             view_index: None,
@@ -311,7 +310,7 @@ impl<'f> Schedule<'f> {
         let mut schedule = Self {
             scheduler,
             tasks,
-            added_body_owners: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            added_body_owners: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             claimed: CapVec::new(),
             next: 0,
             selective: reachable.is_some(),
@@ -473,7 +472,7 @@ pub(crate) struct BodyReadyStream {
 impl BodyReadyStream {
     pub(super) fn new() -> ReadyBodies {
         std::boxed::Box::new(Self {
-            front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(),
+            front: blaze_ladder::front2::program::lazy::SharedLazyFront::new(),
             witnesses: parking_lot::Mutex::new(Vec::new()),
             cancelled: core::sync::atomic::AtomicBool::new(false),
         })
@@ -534,7 +533,7 @@ pub(crate) struct BodyEmitScheduler<T> {
 }
 
 impl<T> BodyEmitScheduler<T> {
-    pub(crate) fn new(first: usize, workers: usize, _alloc: Heap) -> Self {
+    pub(crate) fn new(first: usize, workers: usize) -> Self {
         Self { through: first, width: workers.clamp(1, 16), dirty: false, jobs: CapVec::new() }
     }
 

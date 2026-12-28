@@ -1496,7 +1496,7 @@ mod union_tests {
         let tail = builder.call(ok, &[second_site]);
         let root = builder.block(&[stmt], Some(tail));
         let body = builder.view(owner, root);
-        let hints = Needs::new_in();
+        let hints = Needs::new();
         for (source, legacy) in signatures {
             let signature = lower_signature_with_extensions(
                 source, blaze_surface::Edition::E2024, edition::Extensions::NONE,
@@ -1548,7 +1548,7 @@ mod union_tests {
         let mut machine = crate::machine_boxed(
             builder.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, Plant::None,
         )?;
-        let mut types = crate::PortableTys::new_in();
+        let mut types = crate::PortableTys::new();
         let e = types.intern(PNode::Param(0))?;
         let c = types.intern(PNode::Char)?;
         let list = types.intern_list(&[e, c])?;
@@ -1597,7 +1597,7 @@ mod union_tests {
         let holder = builder.struct_lit(&["Holder"], &[("value", value)], None);
         let field = builder.field_expr(holder, "value");
         let root = builder.block(&[stmt], Some(field));
-        let checked = crate::check_body(&builder.view(owner, root), &fx, &Needs::new_in())?;
+        let checked = crate::check_body(&builder.view(owner, root), &fx, &Needs::new())?;
         let Outcome::Done(checked) = checked else { panic!("missing fixture facts") };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
         assert!(checked.inferred_output.is_none());

@@ -524,7 +524,6 @@ fn cost_of_one_body() {
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = must_some(crate_names.iter().position(|n| *n == "core"), "a crate named core");
     let lang: &'static [usize] = Vec::leak(vec![0, core]);
-    let g = std::alloc::Global;
 
     let start = Instant::now();
     let kept = {
@@ -606,7 +605,7 @@ fn cost_of_one_body() {
 
     // 2. THE TASK: a fresh world per body over the view with the impl tables.
     let task_records = reader();
-    let unused = Recorder::new(RecorderOpts { alloc: g });
+    let unused = Recorder::new(RecorderOpts {  });
     let view = Tables::new(TablesOpts { records: task_records, impls: Some(tables), lang_crates: lang, reads: &unused });
     let (mut clean, mut with_whole, mut sum, mut answers) = (0usize, 0usize, Spent::default(), ContentId::of("cost answers", b""));
     let mut whole_sections: HashMap<String, usize> = HashMap::new();
@@ -618,7 +617,7 @@ fn cost_of_one_body() {
     let mut all_reads: HashMap<ItemKey, Vec<String>> = HashMap::new();
     let start = Instant::now();
     for (key, _) in bodies.iter() {
-        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame: frame(), plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let (before, b0, t0) = (cost.spent(), BYTES.load(Ordering::Relaxed), Instant::now());
         let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
         let us = must_ok(u64::try_from(t0.elapsed().as_micros()), "elapsed micros fit u64");
@@ -682,7 +681,7 @@ fn cost_of_one_body() {
     let mut differ: Vec<String> = Vec::new();
     let mut reads_differ: Vec<String> = Vec::new();
     for (key, bytes, reads) in kept_outs.iter() {
-        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame: frame(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
         let label = NamesSource::name_of(task_records, *key).unwrap_or("?");
         if out.bytes.as_slice() != bytes.as_slice() {
@@ -709,7 +708,7 @@ fn cost_of_one_body() {
     //     body; then THE PLANTED BUG (a hit without its read) must be caught by the audit.
     let shared_pass = |opts: blaze_solve::share::ShareOpts, reversed: bool| -> (Vec<String>, usize, Vec<(String, usize)>) {
         use blaze_ladder::front2::tables::goals::{GoalTable, GoalTableOpts, MOST_GOALS};
-        let table: &'static GoalTable<std::alloc::Global> = Box::leak(Box::new(GoalTable::new_in(GoalTableOpts { share: opts, most: MOST_GOALS }, std::alloc::Global)));
+        let table: &'static GoalTable = Box::leak(Box::new(GoalTable::new(GoalTableOpts { share: opts, most: MOST_GOALS })));
         let mut order: Vec<&(ItemKey, Vec<u8>, String)> = kept_outs.iter().collect();
         if reversed {
             order.reverse();
@@ -717,7 +716,7 @@ fn cost_of_one_body() {
         let mut differ: Vec<String> = Vec::new();
         let mut per_body: Vec<(String, usize)> = Vec::new();
         for (key, bytes, _) in order {
-            let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: Some(table), prepared: None, front: None, body_scopes: None };
+            let body_frame = BodyFrame { frame: frame(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: Some(table), prepared: None, front: None, body_scopes: None };
             let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
             let label = NamesSource::name_of(task_records, *key).unwrap_or("?").to_string();
             if out.bytes.as_slice() != bytes.as_slice() {
@@ -760,13 +759,13 @@ fn cost_of_one_body() {
     let start = Instant::now();
     let freezing: &'static Freezing<'static, 'static, &'static Records<'static>> = Box::leak(Box::new(Freezing::new(
         freeze_records,
-        SeededHeads::new(SeededHeadsOpts { names: freeze_records, sized, pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: frame(), scratch: g, alloc: g, consts: Some(evaluator), known: None, owners: None }),
+        SeededHeads::new(SeededHeadsOpts { names: freeze_records, sized, pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: frame(), consts: Some(evaluator), known: None, owners: None }),
     )));
     // A body whose heads the record form cannot carry yet (FJ's known limits) is REFUSED by
     // type: counted with its reason, and left out of the seeded run.
     let mut refused: HashMap<ItemKey, String> = HashMap::new();
     for (key, _, _) in kept_outs.iter() {
-        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(freezing)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame: frame(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(freezing)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         if let Err(e) = check_body(view, &task_of(*key), &body_frame, &NameMake) {
             let label = NamesSource::name_of(task_records, *key).unwrap_or("?");
             note(&mut said, &format!("SEED REFUSED `{label}`: {e}"));
@@ -797,7 +796,7 @@ fn cost_of_one_body() {
     // `Part::Heads` entries) and its impl questions filed (`Part::Impls` entries), its name.
     let mut per_body: Vec<(u64, u64, u64, String)> = Vec::new();
     for (key, bytes, _) in kept_outs.iter().filter(|(k, _, _)| !refused.contains_key(k)) {
-        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(table)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame: frame(), plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(table)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let (before, t0) = (cost.spent(), Instant::now());
         let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("seeded, the body task of {key:x}: {e}"));
         let spent = cost.spent().since(&before);

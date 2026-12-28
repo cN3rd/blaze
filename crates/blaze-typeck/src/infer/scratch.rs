@@ -282,7 +282,7 @@ mod tests {
         let boolean = fx.ty(PNode::Bool);
         let owner = fx.func("f", 0, &[], boolean, Default::default());
         fx.finish();
-        let hints = Needs::new_in();
+        let hints = Needs::new();
         let mut scratch = InferScratch::new();
         let mut bad = Bb::new();
         let root = bad.int(None);

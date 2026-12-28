@@ -10,7 +10,6 @@
 //! them in ascending index order: a portable table's children have smaller indices than their
 //! parents, so no recursion and no `O(table_len)` allocation.
 
-use core::alloc::Allocator;
 
 use blaze_ids::{ContentId, Hasher};
 use alloc::collections::TryReserveError;
@@ -113,7 +112,7 @@ struct OpenNode {
 /// type's id (0 empty, else row + 1; a power of two long, at most half full), and the walk's
 /// stacks. All in the caller's scratch allocator; none outlives the call.
 struct Digests {
-    memo: PtyMap<[u8; 32], alloc::alloc::Global>,
+    memo: PtyMap<[u8; 32]>,
     open: CapVec<OpenNode>,
     kids: CapVec<PTy>,
     done: CapVec<[u8; 32]>,
@@ -125,9 +124,8 @@ struct Digests {
 
 impl Digests {
     fn new() -> Digests {
-        let scratch = alloc::alloc::Global;
         Digests {
-            memo: PtyMap::new_in(scratch),
+            memo: PtyMap::new(),
             open: CapVec::new(),
             kids: CapVec::new(),
             done: CapVec::new(),
@@ -721,12 +719,11 @@ fn walk_rpitit(
     root: PTy,
     mut visit: impl FnMut(ItemKey, PTy, List),
 ) -> Result<(), &'static str> {
-    let scratch = alloc::alloc::Global;
 
     { 
         let mut work = CapVec::new();
         let mut arguments = CapVec::new();
-        let mut seen = PtyMap::new_in(scratch);
+        let mut seen = PtyMap::new();
         work.push(root);
         loop {
             let positions = !work.is_empty();
@@ -777,9 +774,8 @@ pub fn rpitit_opaques(
     output: PTy,
     out: &mut Vec<(ItemKey, PTy, List)>,
 ) -> Result<(), &'static str> {
-    let scratch = alloc::alloc::Global;
 
-    let mut keys = IndexSlots::new_in(scratch);
+    let mut keys = IndexSlots::new();
     let hash = |row: &(ItemKey, PTy, List)| hash_item_key(row.0);
     // The first insertion indexes the entire existing slice when above the linear limit.
     if let Some(row) = out.last() {
@@ -800,7 +796,6 @@ pub fn rpitit_opaques(
 /// The result belongs to `iv` and still uses the impl method's generic parameters.
 /// Both synthetic associated types and instance layout use this correspondence.
 pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey) -> Result<PTy, &'static str> {
-    let alloc = alloc::alloc::Global;
 
     const PAST: &str = "its return type or its trait fn's names a type past the heads' type table";
     {
@@ -810,7 +805,7 @@ pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey) -
         work.push((tr, imp));
         // The same trait node may be paired with different implementation nodes.
         let mut seen = CapVec::new();
-        let mut index = IndexSlots::new_in(alloc);
+        let mut index = IndexSlots::new();
         let hash = |&(t, i): &(PTy, PTy)| (u64::from(t.0) << 32) | u64::from(i.0);
         while let Some((t, i)) = work.pop() {
             let pair = (t, i);
@@ -953,15 +948,15 @@ enum Settle<'f, 'b> {
 /// Memory and lookup time scale with the number of inserted types (`O(|entries|)`) rather than
 /// `O(max_ty_index)`, avoiding megabyte dense arrays over a shared `PortableTys` table. Small
 /// maps (`<= LINEAR_LIMIT` entries) scan `entries` inline with zero hash-table allocation.
-pub(crate) struct PtyMap<V, A: Allocator> {
+pub(crate) struct PtyMap<V> {
     entries: CapVec<(PTy, V)>,
     /// Power-of-two hash table holding `entry_index + 1` (`0` = empty); empty while small.
-    slots: IndexSlots<A>,
+    slots: IndexSlots,
 }
 
 const MAP_LINEAR_LIMIT: usize = 8;
 
-impl<V, A: Allocator> Drop for PtyMap<V, A> {
+impl<V> Drop for PtyMap<V> {
     fn drop(&mut self) {
         { 
             self.entries.clear(); self.entries.shrink_to_fit();
@@ -969,9 +964,9 @@ impl<V, A: Allocator> Drop for PtyMap<V, A> {
     }
 }
 
-impl<V, A: Allocator> PtyMap<V, A> {
-    pub(crate) fn new_in(alloc: A) -> Self {
-        Self { entries: CapVec::new(), slots: IndexSlots::new_in(alloc) }
+impl<V> PtyMap<V> {
+    pub(crate) fn new() -> Self {
+        Self { entries: CapVec::new(), slots: IndexSlots::new() }
     }
 
     #[inline]
@@ -1044,29 +1039,30 @@ pub(crate) fn hash_vtable_ref(table: crate::vtable::VtableRef) -> u64 {
 ///
 /// Stays zero-allocation while `items.len() <= MAP_LINEAR_LIMIT` and promotes to a power-of-two
 /// hash table (`<= 50%` load) for amortized `O(1)` lookup and interning once a table grows.
-pub(crate) struct IndexSlots<A: Allocator> {
+pub(crate) struct IndexSlots {
     slots: CapVec<u32>,
-    alloc: A,
+
 }
 
-impl<A: Allocator> Drop for IndexSlots<A> {
+impl Drop for IndexSlots {
     fn drop(&mut self) {
         {  self.slots.clear(); self.slots.shrink_to_fit(); }
     }
 }
 
-impl<A: Allocator> IndexSlots<A> {
-    pub(crate) fn new_in(alloc: A) -> Self {
-        Self { slots: CapVec::new(), alloc }
+impl IndexSlots {
+    pub(crate) fn new() -> Self {
+
+        Self { slots: CapVec::new() }
     }
 
     /// Index a complete slice in one allocation, preserving the first row for equal keys.
     pub(crate) fn try_for_slice<T>(
         items: &[T],
-        alloc: A,
         hash_of: impl FnMut(&T) -> u64,
     ) -> Result<Self, TryReserveError> {
-        let mut index = Self::new_in(alloc);
+
+        let mut index = Self::new();
         let len = items.len();
         if len <= MAP_LINEAR_LIMIT {
             return Ok(index);
@@ -1182,14 +1178,13 @@ pub(crate) struct SparseReach {
     stack: CapVec<u32>,
     children: CapVec<PTy>,
     /// Open-addressing set over `out` (`0` = empty, else `out_index + 1`); empty while small.
-    slots: IndexSlots<alloc::alloc::Global>,
+    slots: IndexSlots,
 }
 
 
 impl SparseReach {
     pub(crate) fn new() -> Self {
-        let scratch = alloc::alloc::Global;
-        Self { stack: CapVec::new(), children: CapVec::new(), slots: IndexSlots::new_in(scratch) }
+        Self { stack: CapVec::new(), children: CapVec::new(), slots: IndexSlots::new() }
     }
 
     /// Collects every node index in `from` reachable from `root` (including `root`) into `out`,
@@ -1511,7 +1506,7 @@ mod digest_tests {
 
     #[test]
     fn projection_identity_preserves_both_the_trait_and_the_name() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let Ok(term) = g.intern(PNode::Bool) else { panic!("expected bool") };
         let mut projection = |key, name| {
             let Ok(p) = g.intern(PNode::ExProj { trait_: ItemKey(key), name: Name(name), args: List::EMPTY, term })
@@ -1585,7 +1580,7 @@ mod digest_tests {
 
     #[test]
     fn opaque_walks_charge_shared_nodes_once_and_follow_out_refs() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let dag = doubling(&mut g, 40, 0);
         let key = ItemKey(91);
         let Ok(opaque) = g.intern(PNode::Opaque(key, List::EMPTY)) else { panic!("expected opaque type") };
@@ -1634,13 +1629,13 @@ mod digest_tests {
     /// 40 it would visit 2^41 - 1, which is why it is not run).
     #[test]
     fn a_doubling_chain_hashes_each_distinct_type_once() {
-        let mut a = PortableTys::new_in();
+        let mut a = PortableTys::new();
         let t = doubling(&mut a, 40, 0);
         let mut digests = Digests::new();
         let Ok(d) = digests.of(t, a.view()) else { panic!("a digest") };
         assert_eq!(digests.hashed, 41, "one hash a distinct type");
         assert_eq!(digests.memo.len(), 41);
-        let mut b = PortableTys::new_in();
+        let mut b = PortableTys::new();
         let u = doubling(&mut b, 40, 5);
         assert_ne!(t, u, "the two tables give the type other ids");
         let mut again = Digests::new();
@@ -1699,8 +1694,7 @@ mod digest_tests {
     /// bump arena must succeed without OOM (previously 100 * 500 KB = 50 MB).
     #[test]
     fn ground_high_index_in_bounded_bump_arena_is_sparse() {
-        let alloc = alloc::alloc::Global;
-        let mut from = PortableTys::new_in();
+        let mut from = PortableTys::new();
         fill_dummy_types(&mut from, 100_000);
         let Ok(p0) = from.intern(PNode::Param(0)) else { panic!("Param(0)") };
         let Ok(p1) = from.intern(PNode::Param(1)) else { panic!("Param(1)") };
@@ -1712,7 +1706,7 @@ mod digest_tests {
         let Ok(compound) = from.intern(PNode::Tuple(parts)) else { panic!("compound") };
         assert!(compound.0 >= 100_000, "compound type sits past 100,000 dummy types: {}", compound.0);
 
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let Ok(g_u8) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("u8") };
         let Ok(g_u32) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("u32") };
         let facts = sparse_facts(ItemKey(1), Name(1));
@@ -1744,8 +1738,7 @@ mod digest_tests {
     /// on types at index `>= 100_000` inside a `< 1 MiB` bounded bump arena.
     #[test]
     fn normalize_layout_and_validity_high_index_in_bounded_arena_are_sparse() {
-        let alloc = alloc::alloc::Global;
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         fill_dummy_types(&mut g, 100_000);
         let Ok(u32_ty) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("u32") };
         let Ok(bool_ty) = g.intern(PNode::Bool) else { panic!("bool") };
@@ -1758,7 +1751,6 @@ mod digest_tests {
         assert!(proj_tuple.0 >= 100_000);
 
         let facts = sparse_facts(trait_, assoc);
-        let scratch = alloc::alloc::Global;
 
         // 1) `normalize_ground` 100 times on a high-index projection tuple.
         let mut normalized = proj_tuple;
@@ -1774,8 +1766,8 @@ mod digest_tests {
         assert!(normalized.0 >= 100_000);
 
         // 2) `Layouts::of` and `inhabited` on a high-index tuple.
-        let mut ls = crate::layout::Layouts::new_in(alloc::alloc::Global);
-        let mut cx = crate::layout::LayoutCx { ground: &mut g, facts: &facts, scratch };
+        let mut ls = crate::layout::Layouts::new();
+        let mut cx = crate::layout::LayoutCx { ground: &mut g, facts: &facts };
         let Ok(id) = ls.of(normalized, &mut cx) else { panic!("sparse layout") };
         assert_eq!(ls.get(id).size, 8);
         let Ok(ok) = crate::intrinsics::validity::permits(
@@ -1791,10 +1783,9 @@ mod digest_tests {
     /// linear in distinct nodes (deduplicating during DFS) and fit inside a tiny `64 KiB` arena.
     #[test]
     fn ground_doubling_dag_stays_linear_and_checks_dag_order() {
-        let alloc = alloc::alloc::Global;
-        let mut from = PortableTys::new_in();
+        let mut from = PortableTys::new();
         let dag = doubling(&mut from, 40, 3);
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let facts = sparse_facts(ItemKey(1), Name(1));
 
 

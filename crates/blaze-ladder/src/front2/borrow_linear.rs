@@ -538,7 +538,7 @@ impl LinearFacts for LinearView<'_, '_> {
             self.s.scratch_error.set(Some("DropWith resolution scratch is already borrowed"));
             return None;
         };
-        let mut work_tys = tc::PortableTys::new_in();
+        let mut work_tys = tc::PortableTys::new();
         let root_ty = drop_with::copy_ty_into_portable(tys, self_ty, &[], &mut work_tys, 0)?;
         let mut work_cands = Vec::with_capacity(candidates.len());
         for c in candidates {
@@ -1488,7 +1488,7 @@ mod tests {
     const RESULT: tc::ItemKey = tc::ItemKey(3);
 
     fn result_teardown(direct: bool) {
-        let mut store = tc::PortableTys::new_in();
+        let mut store = tc::PortableTys::new();
         let mut s = Summaries::new(false, 0, 0);
         let cap = crate::must_ok(store.intern(N::Adt(CAP_VEC, tc::List::EMPTY)), "intern cap");
         let tok = crate::must_ok(store.intern(N::Adt(TOK, tc::List::EMPTY)), "intern tok");
@@ -1588,7 +1588,7 @@ mod tests {
     fn borrow_linear_exclusive_variants_share_one_move_but_sibling_fields_cannot() {
         const EITHER: tc::ItemKey = tc::ItemKey(3);
         const PAIR: tc::ItemKey = tc::ItemKey(4);
-        let mut store = tc::PortableTys::new_in();
+        let mut store = tc::PortableTys::new();
         let mut s = Summaries::new(false, 0, 0);
         let cap = crate::must_ok(store.intern(N::Adt(CAP_VEC, tc::List::EMPTY)), "intern cap");
         let tok = crate::must_ok(store.intern(N::Adt(TOK, tc::List::EMPTY)), "intern tok");

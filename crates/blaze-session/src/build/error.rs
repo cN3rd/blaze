@@ -439,7 +439,6 @@ impl fmt::Debug for ErrorText {
 }
 
 pub(super) fn owned_str(text: &str) -> ErrorText {
-    let alloc = std::alloc::Global;
 
     ErrorText(str::to_owned(text))
 }

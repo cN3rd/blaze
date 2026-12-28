@@ -1,9 +1,7 @@
 //! Loop budgets, natural-loop membership and edge decoding for counted-loop passes.
 
-use core::alloc::Allocator;
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use super::{
@@ -27,10 +25,9 @@ pub(super) fn edge_args_in<'a>(
     start: usize,
     count: usize,
 ) -> Option<GuardedVec<u32>> {
-    let alloc = alloc::alloc::Global;
 
     let args = view.extra.get(start..start.checked_add(count)?)?;
-    Some(guard_vec({ <[_]>::to_vec(args) }, alloc))
+    Some(guard_vec({ <[_]>::to_vec(args) }))
 }
 
 /// Bound CFG, instruction and variable-length operand scans before building
@@ -55,14 +52,14 @@ pub(super) fn positive_const_bound(view: &View<'_>, bound: u32, is_signed: bool)
     }
 }
 
-pub(super) struct CfgInfo<A: Allocator> {
+pub(super) struct CfgInfo {
     pub(super) inst_block: GuardedVec<u32>,
-    pub(super) graph: CfgAnalysis<A>,
+    pub(super) graph: CfgAnalysis,
 }
 
-impl<'a, A: Allocator + Copy> CfgInfo<A> {
-    pub(super) fn build(view: &View<'_>, alloc: A) -> Self {
-        Self { inst_block: scratch_owners(view), graph: CfgAnalysis::build(view, alloc) }
+impl<'a> CfgInfo {
+    pub(super) fn build(view: &View<'_>) -> Self {
+        Self { inst_block: scratch_owners(view), graph: CfgAnalysis::build(view) }
     }
 
     #[inline]
@@ -93,10 +90,9 @@ impl<'a, A: Allocator + Copy> CfgInfo<A> {
         header: u32,
         latches: &[u32],
     ) -> Option<(GuardedVec<bool>, GuardedVec<u32>)> {
-    let alloc = alloc::alloc::Global;
 
-        let mut inside = super::scratch_filled(self.graph.blocks, false, alloc);
-        let mut members = super::scratch_vec(0, alloc);
+        let mut inside = super::scratch_filled(self.graph.blocks, false);
+        let mut members = super::scratch_vec(0);
         set_at(&mut inside, to_idx(header), true);
         members.push(header);
         for &latch in latches {

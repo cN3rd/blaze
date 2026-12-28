@@ -10,7 +10,6 @@
 
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::alloc::Global;
 use std::string::String;
 
 use blaze_drive::Input;
@@ -39,7 +38,7 @@ pub(crate) struct ScopeJob<'j> {
     pub(crate) workers: core::num::NonZeroU32,
     /// Where the crate's findings are kept: they leave the worker with its result, so the
     /// request's shared heap, named (never a conjured one).
-    pub(crate) kept: std::alloc::Global,
+
     /// The crate's index in the world (its texts' `krate`).
     pub(crate) at: usize,
     /// Whether this crate belongs to a workspace member (only workspace members emit user-facing
@@ -924,7 +923,6 @@ mod tests {
             let run = |block_scopes, expected: usize| {
                 let job = super::ScopeJob {
                     workers: core::num::NonZeroU32::MIN,
-                    kept: std::alloc::Global,
                     at: 0,
                     member: true,
                     input: super::CrateInput {

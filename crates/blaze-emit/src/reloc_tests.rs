@@ -4,7 +4,6 @@
 //! plus `addend`, little-endian; `Code(off)` is the code's first byte plus `off`.
 
 use crate::test_support::{must_ok, must_ok_msg};
-use std::alloc::Global;
 
 use blaze_lir::{
     Builder, Flags, Full, Op, Ty,
@@ -16,8 +15,8 @@ use crate::{Code, RelocTo, Via, emit, tests::ISA};
 
 /// `f() = *(*table) + STATIC` after `STATIC += 2`, where `table` is a data row holding the
 /// address of `text` plus 1, and `STATIC` is static place 0.
-pub(crate) fn reader() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+pub(crate) fn reader() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let text = b.data(b"hi!", 0, &[]);
@@ -43,7 +42,7 @@ pub(crate) fn reader() -> Func<Global> {
 #[test]
 fn relocations_name_the_static_and_the_inner_data() {
     let func = reader();
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     must_ok_msg(emit(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], ISA, &mut code), "emits");
     assert!(code.fixups.is_empty(), "no function is called");
     let statics: Vec<_> = code.relocs.iter().filter(|r| r.to == RelocTo::Static(0)).collect();
@@ -63,7 +62,7 @@ fn a_placed_function_reads_and_writes_a_static_and_follows_data_addresses() {
     use blaze_launch_rt::exec::Executable;
 
     let func = reader();
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     must_ok_msg(emit(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], ISA, &mut code), "emits");
     let mut cell: Box<u64> = Box::new(40);
     let static_at = crate::tests::addr_u64(&raw mut *cell);
@@ -99,7 +98,7 @@ fn a_placed_function_reads_and_writes_a_static_and_follows_data_addresses() {
 /// function, its own.
 #[test]
 fn a_slot_function_address_in_data_is_its_slot_stub() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let callee = b.reference(RefKind::Func, 0);
@@ -109,7 +108,7 @@ fn a_slot_function_address_in_data_is_its_slot_stub() {
     let t = b.data_addr(table);
     b.ret(&[t]);
     let func = must_ok_msg(b.finish_checked(), "builds");
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     let verified = must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR");
     must_ok_msg(emit(verified, &[Via::Slot], ISA, &mut code), "a slot function's address is placed");
     assert_eq!(code.relocs.len(), 1);
@@ -126,7 +125,7 @@ fn a_slot_function_address_in_data_is_its_slot_stub() {
 fn func_addr_of_a_slot_function_is_its_stub() {
     use crate::tests::{emitted, run};
 
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let callee = b.reference(RefKind::Func, 0);

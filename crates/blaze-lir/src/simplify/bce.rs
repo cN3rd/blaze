@@ -14,9 +14,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -228,8 +226,8 @@ pub struct BceStats {
 
 /// Output of [`eliminate_redundant_checks`].
 #[derive(Debug)]
-pub struct BceOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct BceOutput {
+    pub func: Func,
     pub stats: BceStats,
 }
 
@@ -252,8 +250,8 @@ impl RelFact {
     }
 }
 
-struct CfgInfo<'a, A: Allocator> {
-    cfg: &'a CfgAnalysis<A>,
+struct CfgInfo<'a> {
+    cfg: &'a CfgAnalysis,
     inst_block: &'a [u32],
 }
 
@@ -807,7 +805,7 @@ fn proven_unsigned_max(view: &View<'_>, root: u32) -> Option<u128> {
     best
 }
 
-impl<A: Allocator> FactView<'_, A> {
+impl FactView<'_> {
     // Normalize operand order once, including the optional predecessor edge.
     fn find_pair<T>(
         self,
@@ -888,9 +886,9 @@ impl<A: Allocator> FactView<'_, A> {
 }
 
 /// Returns `true` if `val >= k` (unsigned, `width` bits) is statically proven by `facts` + `extra`.
-fn is_proven_uge_const<A: Allocator>(
+fn is_proven_uge_const(
     view: &View<'_>,
-    facts: FactView<'_, A>,
+    facts: FactView<'_>,
     extra: Option<RelFact>,
     val: u32,
     k: u128,
@@ -941,9 +939,9 @@ fn is_proven_uge_const<A: Allocator>(
 
 /// Returns `true` if `a <= b` (unsigned, `width` bits) is directly proven by `a == b`,
 /// `facts` + `extra`, or constant range / `proven_unsigned_max`.
-fn is_proven_ule_direct<A: Allocator>(
+fn is_proven_ule_direct(
     view: &View<'_>,
-    facts: FactView<'_, A>,
+    facts: FactView<'_>,
     extra: Option<RelFact>,
     a: u32,
     b: u32,
@@ -1007,9 +1005,9 @@ fn is_len_minus_one(view: &View<'_>, cand: u32, len: u32, width: u32) -> bool {
 /// masked by `len - 1` (`And(_, Sub(len, 1))` / `And(_, Add(len, -1))`) or reduced by
 /// `Urem(_, len)` across `Select`s and closed `Param` cycles (open-addressing hash probing
 /// `slot = Phi(h & mask, (slot + 1) & mask)` and ring buffers `idx = Phi(0, (idx + 1) & mask)`).
-fn masked_by_len_minus_one<A: Allocator>(
+fn masked_by_len_minus_one(
     view: &View<'_>,
-    cfg: &CfgInfo<'_, A>,
+    cfg: &CfgInfo<'_>,
     val: u32,
     len: u32,
 ) -> BoundMaskProof {
@@ -1210,9 +1208,9 @@ fn masked_by_len_minus_one<A: Allocator>(
 
 #[cfg(test)]
 #[inline]
-fn eval_fact<A: Allocator>(
+fn eval_fact(
     view: &View<'_>,
-    cfg: &CfgInfo<'_, A>,
+    cfg: &CfgInfo<'_>,
     facts: &[RelFact],
     q_cond: IntCond,
     q_a: u32,
@@ -1229,10 +1227,10 @@ fn pair_key(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
 
-fn eval_fact_extra<A: Allocator>(
+fn eval_fact_extra(
     view: &View<'_>,
-    cfg: &CfgInfo<'_, A>,
-    facts: FactView<'_, A>,
+    cfg: &CfgInfo<'_>,
+    facts: FactView<'_>,
     extra: Option<RelFact>,
     q_cond: IntCond,
     q_a: u32,
@@ -1539,9 +1537,9 @@ struct FirstBound {
     ugt_nonconst: u32,
 }
 
-struct ActiveFacts<A: Allocator> {
+struct ActiveFacts {
     facts: GuardedVec<RelFact>,
-    pairs: Map<(u32, u32), u32, FixedState, A>,
+    pairs: Map<(u32, u32), u32, FixedState>,
     pair_links: GuardedVec<FactLink>,
     head: GuardedVec<u32>,
     deg: GuardedVec<u32>,
@@ -1555,29 +1553,29 @@ struct ActiveFacts<A: Allocator> {
     work_ops: core::cell::Cell<usize>,
 }
 
-impl<'a, A: Allocator + Copy> ActiveFacts<A> {
-    fn new(len: usize, alloc: A) -> Self {
-    let wave_alloc = alloc::alloc::Global;
+impl<'a> ActiveFacts {
+    fn new(len: usize) -> Self {
+
 
         Self {
-            facts: scratch_vec(0, wave_alloc),
-            pairs: Map::with_hasher_in(FixedState::default(), alloc),
-            pair_links: scratch_vec(0, wave_alloc),
-            head: scratch_filled(len, NONE, wave_alloc),
-            deg: scratch_filled(len, 0, wave_alloc),
-            links: scratch_vec(0, wave_alloc),
-            const_head: scratch_filled(len, NONE, wave_alloc),
-            const_links: scratch_vec(0, wave_alloc),
-            first: scratch_filled(len, FirstBound { affine: NONE, ugt_nonconst: NONE }, wave_alloc),
-            bool_state: scratch_filled(len, 0, wave_alloc),
-            bool_undo: scratch_vec(0, wave_alloc),
+            facts: scratch_vec(0),
+            pairs: Map::with_hasher(FixedState::default()),
+            pair_links: scratch_vec(0),
+            head: scratch_filled(len, NONE),
+            deg: scratch_filled(len, 0),
+            links: scratch_vec(0),
+            const_head: scratch_filled(len, NONE),
+            const_links: scratch_vec(0),
+            first: scratch_filled(len, FirstBound { affine: NONE, ugt_nonconst: NONE }),
+            bool_state: scratch_filled(len, 0),
+            bool_undo: scratch_vec(0),
             #[cfg(test)]
             work_ops: core::cell::Cell::new(0),
         }
     }
 }
 
-impl<'a, A: Allocator> ActiveFacts<A> {
+impl<'a> ActiveFacts {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint { rels: self.facts.len(), bools: self.bool_undo.len() }
     }
@@ -1770,19 +1768,19 @@ impl<'a, A: Allocator> ActiveFacts<A> {
     }
 }
 
-enum FactView<'a, A: Allocator> {
+enum FactView<'a> {
     Slice(&'a [RelFact]),
-    Indexed(&'a ActiveFacts<A>),
+    Indexed(&'a ActiveFacts),
 }
 
-impl<A: Allocator> Copy for FactView<'_, A> {}
-impl<A: Allocator> Clone for FactView<'_, A> {
+impl Copy for FactView<'_> {}
+impl Clone for FactView<'_> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<A: Allocator> FactView<'_, A> {
+impl FactView<'_> {
     fn len(self) -> usize {
         match self {
             Self::Slice(s) => s.len(),
@@ -1952,9 +1950,9 @@ struct BranchFacts {
 }
 
 // A natural loop's first entry also crosses its unique non-backedge guard.
-fn unique_branch<A: Allocator>(
+fn unique_branch(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     b: u32,
 ) -> Option<BranchFacts> {
     if b == 0 {
@@ -1977,8 +1975,8 @@ fn unique_branch<A: Allocator>(
     Some(BranchFacts { cv, truth, raw, raw_truth, rel })
 }
 
-struct FactScopes<A: Allocator> {
-    active: ActiveFacts<A>,
+struct FactScopes {
+    active: ActiveFacts,
     edge_intersect_fact: GuardedVec<Option<RelFact>>,
     branches: GuardedVec<Option<BranchFacts>>,
     ranges: GuardedVec<core::ops::Range<usize>>,
@@ -1986,7 +1984,7 @@ struct FactScopes<A: Allocator> {
     path: GuardedVec<u32>,
 }
 
-impl<'a, A: Allocator + Copy> FactScopes<A> {
+impl<'a> FactScopes {
     fn enter(
         &mut self,
         view: &View<'_>,
@@ -2018,7 +2016,7 @@ impl<'a, A: Allocator + Copy> FactScopes<A> {
     fn push_path(
         &mut self,
         view: &View<'_>,
-        cfg: &CfgAnalysis<A>,
+        cfg: &CfgAnalysis,
         header: u32,
         mut blk: u32,
     ) -> Result<(), SimplifyError> {
@@ -2051,9 +2049,9 @@ impl<'a, A: Allocator + Copy> FactScopes<A> {
     }
 }
 
-struct BoundContext<'a, 'v, A: Allocator> {
+struct BoundContext<'a, 'v> {
     view: &'a View<'v>,
-    cfg: &'a CfgInfo<'a, A>,
+    cfg: &'a CfgInfo<'a>,
 }
 
 enum Proof {
@@ -2065,9 +2063,9 @@ enum Proof {
 /// Iteratively checks whether `start_val <= target_param` (unsigned) is proven at `start_blk`
 /// (taking into account dominating facts at `start_blk` plus optional `Br` edge fact
 /// `start_edge_fact`) inside the natural loop headed by `loop_hdr`.
-fn is_proven_ule<A: Allocator + Copy>(
-    context: &BoundContext<'_, '_, A>,
-    scopes: &mut FactScopes<A>,
+fn is_proven_ule(
+    context: &BoundContext<'_, '_>,
+    scopes: &mut FactScopes,
     loop_hdr: usize,
     start_blk: usize,
     start_edge_fact: Option<RelFact>,
@@ -2312,9 +2310,9 @@ fn is_proven_ule<A: Allocator + Copy>(
 
 /// Checks whether `cond(init_v, bound)` (`cond` is `Ult` or `Ule`) is proven on an entry edge
 /// whose predecessor facts are `facts` plus optional branch edge fact `ef`.
-fn entry_edge_proves_bound<A: Allocator>(
-    context: &BoundContext<'_, '_, A>,
-    facts: FactView<'_, A>,
+fn entry_edge_proves_bound(
+    context: &BoundContext<'_, '_>,
+    facts: FactView<'_>,
     ef: Option<RelFact>,
     cond: IntCond,
     init_v: u32,
@@ -2362,10 +2360,10 @@ fn entry_edge_proves_bound<A: Allocator>(
 /// instruction, unpacking up to 8 `Op::And` conjuncts and unwrapping boolean wrappers (`Not`,
 /// `Xor(_, 1)`, `Icmp(Eq|Ne, zext(i1), 0|1)`, `Freeze`) so `core::hint::assert_unchecked` and
 /// slice/pattern/NonNull assumes flow directly into BCE.
-fn extract_assume_facts<A: Allocator>(
+fn extract_assume_facts(
     view: &View<'_>,
     cond_val: u32,
-    active: &mut ActiveFacts<A>,
+    active: &mut ActiveFacts,
 ) -> Result<(), SimplifyError> {
     let len = view.len();
     let mut work = [(NONE, true); 8];
@@ -2449,12 +2447,12 @@ fn extract_assume_facts<A: Allocator>(
 
 /// Refines a [`ValFact`] for scalar integer `val` of bit width `width` using constant-bound
 /// [`RelFact`]s from dominating branches and `Op::Assume` instructions.
-fn refine_val_fact_from_rels<A: Allocator>(
+fn refine_val_fact_from_rels(
     view: &View<'_>,
     base: ValFact,
     val: u32,
     width: u32,
-    facts: FactView<'_, A>,
+    facts: FactView<'_>,
 ) -> ValFact {
     let wmask = width_mask(width);
     if wmask == 0 {
@@ -2472,11 +2470,11 @@ fn refine_val_fact_from_rels<A: Allocator>(
 
 /// Evaluates `icmp(cond, a, b)` at `block` by combining [`ValueInfo`] (`KnownBits`, unsigned
 /// `ConstRange`, dominator branch refinements) with active `Op::Assume`/branch `RelFact`s.
-fn eval_icmp_with_value_info<A: Allocator>(
+fn eval_icmp_with_value_info(
     view: &View<'_>,
     value_info: &ValueInfo<'_>,
     block: Block,
-    facts: FactView<'_, A>,
+    facts: FactView<'_>,
     cond: IntCond,
     a: u32,
     b: u32,
@@ -2538,10 +2536,10 @@ struct ThreadTarget {
 // every entry edge `(pre -> H)` proves `Ult(j_init, bound)` (or `Ule(j_init, bound)`) for a
 // loop-invariant `bound` strictly dominating `H`, then `Ult(p, bound)` (or `Ule(p, bound)`)
 // holds at `H` and throughout every block dominated by `H` (including post-loop exit blocks!).
-fn derive_header<A: Allocator + Copy>(
+fn derive_header(
     view: View<'_>,
-    cfg: &CfgInfo<'_, A>,
-    scopes: &mut FactScopes<A>,
+    cfg: &CfgInfo<'_>,
+    scopes: &mut FactScopes,
     entry_edges: &mut GuardedVec<(u32, u32, u32)>,
     h_u32: u32,
 ) -> Result<(), SimplifyError> {
@@ -2834,48 +2832,45 @@ fn derive_header<A: Allocator + Copy>(
 
 /// Eliminates redundant bounds checks and dominating comparisons implied by dominating branches,
 /// `Op::Assume` semantic invariants, and [`ValueInfo`] abstract ranges/known-bits.
-pub fn eliminate_redundant_checks<A: Allocator + Copy>(
+pub fn eliminate_redundant_checks(
     view: View<'_>,
-    alloc: A,
-) -> Result<BceOutput<A>, SimplifyError> {
+) -> Result<BceOutput, SimplifyError> {
     #[cfg(test)]
     {
-        eliminate_impl(view, alloc, &mut 0)
+        eliminate_impl(view, &mut 0)
     }
     #[cfg(not(test))]
     {
-        eliminate_impl(view, alloc)
+        eliminate_impl(view)
     }
 }
 
 #[cfg(test)]
-fn eliminate_redundant_checks_with_work<A: Allocator + Copy>(
+fn eliminate_redundant_checks_with_work(
     view: View<'_>,
-    alloc: A,
-) -> Result<(BceOutput<A>, usize), SimplifyError> {
+) -> Result<(BceOutput, usize), SimplifyError> {
     let mut work: usize = 0;
-    let output = eliminate_impl(view, alloc, &mut work)?;
+    let output = eliminate_impl(view, &mut work)?;
     Ok((output, work))
 }
 
-fn eliminate_impl<A: Allocator + Copy>(
+fn eliminate_impl(
     view: View<'_>,
-    alloc: A,
     #[cfg(test)] work: &mut usize,
-) -> Result<BceOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<BceOutput, SimplifyError> {
+    let alloc = ::alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     // Relational facts, structural bounds and threaded edge arguments all
     // identify values by instruction alone. Uninit can change at each use,
     // and entry parameters can change on resume even under the same dominator.
     if blocks == 0 || view.has_suspend() || view.ops.contains(&Op::Uninit.to_byte()) {
-        return Ok(BceOutput { func: view.to_func_in(alloc), stats: BceStats::default() });
+        return Ok(BceOutput { func: view.to_func_in(), stats: BceStats::default() });
     }
 
     // Build instruction-to-block ownership, canonical CFG/dominator analysis, and `ValueInfo`.
-    let mut inst_block = scratch_filled(len, 0u32, wave_alloc);
+    let mut inst_block = scratch_filled(len, 0u32);
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -2883,12 +2878,12 @@ fn eliminate_impl<A: Allocator + Copy>(
         }
     }
 
-    let cfg_analysis = CfgAnalysis::build(&view, alloc);
+    let cfg_analysis = CfgAnalysis::build(&view);
     let dom_converged = cfg_analysis.dom_settled;
     let cfg = CfgInfo { cfg: &cfg_analysis, inst_block: &inst_block };
 
-    let mut edge_intersect_fact = scratch_filled(blocks, None, wave_alloc);
-    let mut branches = scratch_filled(blocks, None, wave_alloc);
+    let mut edge_intersect_fact = scratch_filled(blocks, None);
+    let mut branches = scratch_filled(blocks, None);
     // Edge-intersection `Ult(p_a, p_b | inv_b)` on block parameters (covers rotated do-while loops
     // like `if 0 < len { do { ... } while lo < hi; }` and `if 1 < len { do { ... } while i < len; }`
     // where every incoming edge is guarded by `Ult`).
@@ -2990,27 +2985,27 @@ fn eliminate_impl<A: Allocator + Copy>(
     // Fold comparisons, overflow flags and branches whose truth is statically implied,
     // and rewrite masked bounds checks (`Ult(x & (len - 1), len)` -> `Ne(len, 0)`) into
     // loop-invariant zero checks on `len`!
-    let mut folded_const = scratch_filled(len, None::<bool>, wave_alloc);
-    let mut rewritten_icmp = scratch_filled(len, None::<IcmpRewrite>, wave_alloc);
+    let mut folded_const = scratch_filled(len, None::<bool>);
+    let mut rewritten_icmp = scratch_filled(len, None::<IcmpRewrite>);
     let mut eliminated = 0u32;
 
     {
         let allocator = alloc;
         (|balloc| -> Result<(), SimplifyError> {
-            let value_info = ValueInfo::analyze(view, balloc);
+            let value_info = ValueInfo::analyze(view);
             let mut scopes = FactScopes {
-                active: ActiveFacts::new(len, alloc),
+                active: ActiveFacts::new(len),
                 edge_intersect_fact,
                 branches,
-                ranges: scratch_filled(blocks, 0usize..0usize, wave_alloc),
-                derived: scratch_vec(0, wave_alloc),
-                path: scratch_vec(0, wave_alloc),
+                ranges: scratch_filled(blocks, 0usize..0usize),
+                derived: scratch_vec(0),
+                path: scratch_vec(0),
             };
-            let mut entry_edges = scratch_vec(0, wave_alloc);
+            let mut entry_edges = scratch_vec(0);
             // The first zero of each type dominates all later uses in entry and all
             // reachable non-entry blocks. Cache absence as well as presence.
-            let mut entry_zero: Map<u16, u32, FixedState, A> =
-                Map::with_hasher_in(FixedState::default(), alloc);
+            let mut entry_zero: Map<u16, u32, FixedState> =
+                Map::with_hasher(FixedState::default());
             for inst in view.block(Block(0)) {
                 if view.op(inst) == Op::Iconst
                     && at_u8(view.flags, inst) == 0
@@ -3020,7 +3015,7 @@ fn eliminate_impl<A: Allocator + Copy>(
                 }
             }
             let mut fold_block = |b_u32: u32,
-                                  active: &mut ActiveFacts<A>|
+                                  active: &mut ActiveFacts|
              -> Result<(), SimplifyError> {
                 let b = to_idx(b_u32);
                 let blk = Block(b_u32);
@@ -3145,7 +3140,7 @@ fn eliminate_impl<A: Allocator + Copy>(
                 Ok(())
             };
 
-            let mut stack = scratch_vec(0, wave_alloc);
+            let mut stack = scratch_vec(0);
             stack.push(DfsEvent::Enter(0));
             while let Some(event) = stack.pop() {
                 match event {
@@ -3187,7 +3182,7 @@ fn eliminate_impl<A: Allocator + Copy>(
     // when zero instructions in any other block reference a value defined in `m` (params, `Iconst`,
     // `Icmp`, or `Invoke`/`InvokeIndirect`/`AsmBr` values defined at `m`'s head), including uses
     // passed as `Jump`/`Br`/`Switch` edge arguments (`Item::Edge`).
-    let mut block_used_externally = scratch_filled(blocks, false, wave_alloc);
+    let mut block_used_externally = scratch_filled(blocks, false);
     let def_block_of = |vi: usize| -> u32 {
         let op = view.op(vi);
         if matches!(op, Op::Invoke | Op::InvokeIndirect | Op::AsmBr) {
@@ -3226,7 +3221,7 @@ fn eliminate_impl<A: Allocator + Copy>(
         }
     }
 
-    let mut threadable = scratch_vec::<Option<ThreadTarget>>(blocks, wave_alloc);
+    let mut threadable = scratch_vec::<Option<ThreadTarget>>(blocks);
     for b in 0..blocks {
         let mut info = None;
         let b32 = to_u32(b);
@@ -3306,7 +3301,7 @@ fn eliminate_impl<A: Allocator + Copy>(
     }
 
     // Check which `Op::Jump` terminators can be threaded directly through `threadable[tgt]`.
-    let mut threaded_jumps = scratch_filled(len, None::<(u32, bool)>, wave_alloc);
+    let mut threaded_jumps = scratch_filled(len, None::<(u32, bool)>);
     for b in 0..blocks {
         if !cfg_analysis.is_reachable(to_u32(b)) {
             continue;
@@ -3337,10 +3332,10 @@ fn eliminate_impl<A: Allocator + Copy>(
     }
 
     if eliminated == 0 {
-        return Ok(BceOutput { func: view.to_func_in(alloc), stats: BceStats::default() });
+        return Ok(BceOutput { func: view.to_func_in(), stats: BceStats::default() });
     }
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -3357,7 +3352,7 @@ fn eliminate_impl<A: Allocator + Copy>(
 
     // Precompute old-inst -> new-inst mapping before emission so extra `Iconst(0)` insertions
     // stay exact across all blocks and value references.
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
     let mut out_len: usize = 0;
     for b in 0..blocks {
         for inst in view.block(Block(to_u32(b))) {
@@ -3479,9 +3474,9 @@ fn eliminate_impl<A: Allocator + Copy>(
         }
     }
 
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    let dce = dead(func.view(), alloc)?;
-    let coalesced = coalesce_cfg(dce.view(), alloc)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+    let dce = dead(func.view())?;
+    let coalesced = coalesce_cfg(dce.view())?;
     Ok(BceOutput { func: coalesced, stats: BceStats { checks_eliminated: eliminated } })
 }
 
@@ -3524,8 +3519,8 @@ mod tests {
         Late,
     }
 
-    fn checked_arithmetic(op: Op, bounds: Bounds) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn checked_arithmetic(op: Op, bounds: Bounds) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -3580,7 +3575,7 @@ mod tests {
             for bounds in [Bounds::Local, Bounds::Dominating] {
                 let input = checked_arithmetic(op, bounds);
                 let output =
-                    must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global));
+                    must_ok(eliminate_redundant_checks(input.view()));
                 let view = output.func.view();
                 must_ok(verify(view));
                 assert!(output.stats.checks_eliminated > 0, "{op:?} {bounds:?}");
@@ -3592,8 +3587,8 @@ mod tests {
                 for x in if signed { [246, 0, 10] } else { [0, 1, 100] } {
                     let args = [Val::Int(x)];
                     let before =
-                        must_ok(eval::run_in(input.view(), &args, 100, alloc::alloc::Global));
-                    let after = must_ok(eval::run_in(view, &args, 100, alloc::alloc::Global));
+                        must_ok(eval::run_in(input.view(), &args, 100));
+                    let after = must_ok(eval::run_in(view, &args, 100));
                     assert!(matches!(before, Outcome::Returned(_)));
                     assert_eq!(before, after, "{op:?} {bounds:?} x={x}");
                 }
@@ -3631,24 +3626,22 @@ mod tests {
                     BodyId([0; 32]),
                     &NoBodies,
                     TRIVIAL,
-                    alloc::alloc::Global,
                 ))
                 .into_func(),
-                must_ok(simplify_linear(input.view(), alloc::alloc::Global)),
-                must_ok(propagate(input.view(), alloc::alloc::Global)),
-                must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global)).func,
-                must_ok(dead(input.view(), alloc::alloc::Global)),
+                must_ok(simplify_linear(input.view())),
+                must_ok(propagate(input.view())),
+                must_ok(eliminate_redundant_checks(input.view())).func,
+                must_ok(dead(input.view())),
             ] {
                 assert_checked_branch(output.view(), op);
                 let outcome = must_ok(eval::run_in(
                     output.view(),
                     &[Val::Int(witness)],
                     100,
-                    alloc::alloc::Global,
                 ));
                 assert!(matches!(outcome, Outcome::Trapped(eval::Trap::Code(7))), "{op:?}");
                 let ok =
-                    must_ok(eval::run_in(output.view(), &[Val::Int(1)], 100, alloc::alloc::Global));
+                    must_ok(eval::run_in(output.view(), &[Val::Int(1)], 100));
                 assert!(matches!(ok, Outcome::Returned(_)), "{op:?}");
             }
         }
@@ -3658,15 +3651,15 @@ mod tests {
     fn branch_bounds_remove_only_the_overflow_branch() {
         for (op, witness) in CHECKED_CASES {
             let input = checked_arithmetic(op, Bounds::Guarded);
-            let output = must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global));
+            let output = must_ok(eliminate_redundant_checks(input.view()));
             let view = output.func.view();
             must_ok(verify(view));
             assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Br).count(), 1, "{op:?}");
             assert!(!(0..view.len()).any(|i| view.op(i) == Op::Trap), "{op:?}");
             for x in [1, witness] {
                 let args = [Val::Int(x)];
-                let before = must_ok(eval::run_in(input.view(), &args, 100, alloc::alloc::Global));
-                let after = must_ok(eval::run_in(view, &args, 100, alloc::alloc::Global));
+                let before = must_ok(eval::run_in(input.view(), &args, 100));
+                let after = must_ok(eval::run_in(view, &args, 100));
                 assert_eq!(before, after, "{op:?} x={x}");
             }
         }
@@ -3676,7 +3669,7 @@ mod tests {
     fn late_assume_cannot_fold_an_earlier_overflow_projection() {
         for (op, _) in CHECKED_CASES {
             let input = checked_arithmetic(op, Bounds::Late);
-            let output = must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global));
+            let output = must_ok(eliminate_redundant_checks(input.view()));
             assert_checked_branch(output.func.view(), op);
         }
     }
@@ -3684,16 +3677,15 @@ mod tests {
     #[test]
     fn guard_chain_fact_work_scales_linearly() {
         fn measure(blocks: usize, assume_nonzero: bool) -> usize {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
-            let params = scratch_filled(blocks + 1, Param::of(Ty::I64), alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
+            let params = scratch_filled(blocks + 1, Param::of(Ty::I64));
             let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I1)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             let fail = b.create_block(BlockKind::Normal);
             b.begin(entry);
             let len = b.param(Ty::I64);
-            let wave_alloc = alloc::alloc::Global;
-            let mut indices = scratch_vec(blocks, wave_alloc);
+            let mut indices = scratch_vec(blocks);
             for _ in 0..blocks {
                 indices.push(b.param(Ty::I64));
             }
@@ -3723,7 +3715,7 @@ mod tests {
             b.trap(1);
             let func = must_ok(b.finish_checked());
             let (bce, work) =
-                must_ok(eliminate_redundant_checks_with_work(func.view(), alloc::alloc::Global));
+                must_ok(eliminate_redundant_checks_with_work(func.view()));
             must_ok(verify(bce.func.view()));
             // B - 1 immediate repeats and one recheck of the oldest guard.
             assert_eq!(bce.stats.checks_eliminated, to_u32(blocks));
@@ -3744,7 +3736,7 @@ mod tests {
 
     #[test]
     fn affine_or_requires_a_carry_free_field() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3775,8 +3767,8 @@ mod tests {
         assert_eq!(decompose_add_const(&view, packed.0), (masked.0, 3));
         assert_eq!(decompose_add_const(&view, unknown.0), (unknown.0, 0));
 
-        let dom = CfgAnalysis::build(&view, alloc::alloc::Global);
-        let blocks = scratch_filled(view.len(), 0u32, alloc::alloc::Global);
+        let dom = CfgAnalysis::build(&view);
+        let blocks = scratch_filled(view.len(), 0u32);
         let cfg = CfgInfo { cfg: &dom, inst_block: &blocks };
         let facts = [
             RelFact { cond: IntCond::Ult, a: scaled.0, b: limit12.0 },
@@ -3793,7 +3785,7 @@ mod tests {
     #[test]
     fn bce_eliminates_rust_slice_bounds_check_and_unlocks_simd_auto_vectorization() {
         // Safe Rust slice indexing loop: `for i in 0..n { if i >= n { trap(); } acc += ptr[i]; }`
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3831,7 +3823,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc::alloc::Global));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         assert!(bce.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap),
@@ -3839,7 +3831,7 @@ mod tests {
         );
 
         // AND now the bounds-checked safe Rust loop auto-vectorizes to 4x-unrolled 128-bit SIMD!!
-        let vec = must_ok(auto_vectorize_loops(bce.func.view(), alloc::alloc::Global));
+        let vec = must_ok(auto_vectorize_loops(bce.func.view()));
         assert_eq!(
             vec.stats.loops_vectorized, 1,
             "BCE must unlock 4x-NEON SIMD auto-vectorization!"
@@ -3850,7 +3842,7 @@ mod tests {
     fn bce_affine_range_eliminates_slice_window_checks_and_threads_option_jumps() {
         // 1. Affine slice window bounds check:
         //    if n >= 1 { let lim = n - 1; for i in 0..lim { if i >= n { trap(); } if i + 1 >= n { trap(); } acc += i; } }
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, pre, hdr, chk1, chk2, body, oob1, oob2, exit] =
@@ -3888,7 +3880,7 @@ mod tests {
         b.ret(&[res]);
         let win_func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(win_func.view(), alloc::alloc::Global));
+        let bce = must_ok(eliminate_redundant_checks(win_func.view()));
         assert!(
             !(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap),
             "affine BCE must eliminate BOTH `i >= n` and `i + 1 >= n` traps!"
@@ -3898,7 +3890,6 @@ mod tests {
                 win_func.view(),
                 &[Val::Int(nv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -3906,7 +3897,6 @@ mod tests {
                 bce.func.view(),
                 &[Val::Int(nv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -3916,7 +3906,7 @@ mod tests {
         // 2. Option/Result Jump Threading:
         //    `if x > 10 { jump merge(1, x + 5) } else { jump merge(0, 0) }`
         //    `merge(tag, v): if tag == 1 { return v * 2 } else { return 99 }`
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b2.set_signature(sig2);
         let [e2, some_p, none_p, merge, some_arm, none_arm] =
@@ -3950,7 +3940,7 @@ mod tests {
         b2.ret(&[k99]);
         let opt_func = must_ok(b2.finish_checked());
 
-        let jt = must_ok(eliminate_redundant_checks(opt_func.view(), alloc::alloc::Global));
+        let jt = must_ok(eliminate_redundant_checks(opt_func.view()));
         assert!(jt.stats.checks_eliminated >= 2);
         // `merge` block must be completely eliminated (6 blocks -> 3 blocks: entry, some_arm, none_arm)!
         assert!(
@@ -3963,7 +3953,6 @@ mod tests {
                 opt_func.view(),
                 &[Val::Int(xv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -3971,7 +3960,6 @@ mod tests {
                 jt.func.view(),
                 &[Val::Int(xv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -3983,7 +3971,7 @@ mod tests {
     fn usub_sat_slice_window_bce_eliminates_traps_without_precheck() {
         // `lim = n.saturating_sub(8); while i < lim { check i + 8 <= n && i + 7 < n; i += 1; }`
         // Unlike plain `Sub`, `i < UsubSat(n, 8)` unconditionally proves `n > 8` with NO `n >= 8` guard!
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, hdr, chk1, oob1, chk2, oob2, body, exit] =
@@ -4022,14 +4010,14 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc::alloc::Global));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         assert!(
             !(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap),
             "UsubSat BCE must eliminate BOTH `i + 7 >= n` and `i + 8 > n` traps without an `n >= 8` guard!"
         );
         for &nv in &[0u128, 1, 7, 8, 9, 16, 32] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
             else {
                 panic!()
             };
@@ -4037,7 +4025,6 @@ mod tests {
                 bce.func.view(),
                 &[Val::Int(nv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4048,7 +4035,7 @@ mod tests {
     #[test]
     fn bce_lshr_proves_pow2_table_in_bounds() {
         let build = |limit: u128| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, ok, oob] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -4068,7 +4055,7 @@ mod tests {
 
         // Positive: `(hash >> 49) < 32768` is always true for 64-bit `hash`.
         let func_ok = build(32768);
-        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), alloc::alloc::Global));
+        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view()));
         assert!(bce_ok.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce_ok.func.view().len()).any(|k| bce_ok.func.view().op(k) == Op::Trap),
@@ -4079,7 +4066,6 @@ mod tests {
                 func_ok.view(),
                 &[Val::Int(hv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4087,7 +4073,6 @@ mod tests {
                 bce_ok.func.view(),
                 &[Val::Int(hv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4096,7 +4081,7 @@ mod tests {
 
         // Negative control: `(hash >> 49) < 32767` can be false (when `hash == u64::MAX`, `idx == 32767`).
         let func_bad = build(32767);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view()));
         assert_eq!(bce_bad.stats.checks_eliminated, 0);
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -4107,7 +4092,7 @@ mod tests {
     #[test]
     fn bce_and_mask_proves_table_in_bounds() {
         let build = |limit: u128| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, ok, oob] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -4127,7 +4112,7 @@ mod tests {
 
         // Positive: `(state & 255) < 256` is always true.
         let func_ok = build(256);
-        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), alloc::alloc::Global));
+        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view()));
         assert!(bce_ok.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce_ok.func.view().len()).any(|k| bce_ok.func.view().op(k) == Op::Trap),
@@ -4138,7 +4123,6 @@ mod tests {
                 func_ok.view(),
                 &[Val::Int(sv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4146,7 +4130,6 @@ mod tests {
                 bce_ok.func.view(),
                 &[Val::Int(sv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4155,7 +4138,7 @@ mod tests {
 
         // Negative control: `(state & 255) < 255` can be false (when `state & 255 == 255`).
         let func_bad = build(255);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view()));
         assert_eq!(bce_bad.stats.checks_eliminated, 0);
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -4166,7 +4149,7 @@ mod tests {
     #[test]
     fn bce_zext_masked_proves_in_bounds() {
         let build = |limit: u128| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, ok, oob] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -4187,7 +4170,7 @@ mod tests {
 
         // Positive: `zext(u32 -> u64, x & 63) < 64` is always true.
         let func_ok = build(64);
-        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), alloc::alloc::Global));
+        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view()));
         assert!(bce_ok.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce_ok.func.view().len()).any(|k| bce_ok.func.view().op(k) == Op::Trap),
@@ -4198,7 +4181,6 @@ mod tests {
                 func_ok.view(),
                 &[Val::Int(xv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4206,7 +4188,6 @@ mod tests {
                 bce_ok.func.view(),
                 &[Val::Int(xv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!()
             };
@@ -4215,7 +4196,7 @@ mod tests {
 
         // Negative control: `zext(u32 -> u64, x & 63) < 63` can be false.
         let func_bad = build(63);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view()));
         assert_eq!(bce_bad.stats.checks_eliminated, 0);
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -4228,7 +4209,7 @@ mod tests {
         use crate::func::SlotKind;
 
         let build = |monotone_hi: bool| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4292,7 +4273,7 @@ mod tests {
 
         // Positive: `lo = 0, hi = len; while lo < hi { mid = lo + ((hi - lo) >> 1); check(mid < len); ... }`
         let func = build(true);
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc::alloc::Global));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
         assert!(bce.stats.checks_eliminated >= 1);
         let v = bce.func.view();
@@ -4304,12 +4285,12 @@ mod tests {
             for &qv in &[0u128, 10, 25, 40, 75, 80, 99] {
                 let args = [Val::Int(len_v), Val::Int(qv)];
                 let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 20_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(func.view(), &args, 20_000))
                 else {
                     panic!("orig bsearch eval failed at len={len_v}, q={qv}");
                 };
                 let Outcome::Returned(opt) =
-                    must_ok(eval::run_in(bce.func.view(), &args, 20_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(bce.func.view(), &args, 20_000))
                 else {
                     panic!("bce bsearch eval failed at len={len_v}, q={qv}");
                 };
@@ -4319,7 +4300,7 @@ mod tests {
 
         // Negative control: if a back-edge increments `hi`, `Ule(hi, len)` is NOT invariant and Trap MUST stay.
         let func_bad = build(false);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view()));
         must_ok(verify(bce_bad.func.view()));
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -4341,8 +4322,7 @@ mod tests {
         //     a[j] = key;                              // check 4: post-loop j >= len
         // }
         // ```
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let arr_slot = b.slot(8 * 8, 8, SlotKind::Temp);
@@ -4468,7 +4448,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
         assert!(bce.stats.checks_eliminated >= 5);
         let v = bce.func.view();
@@ -4479,12 +4459,12 @@ mod tests {
 
         for &len_v in &[0u128, 1, 2, 5, 8] {
             let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(len_v)], 50_000, alloc))
+                must_ok(eval::run_in(func.view(), &[Val::Int(len_v)], 50_000))
             else {
                 panic!("orig insertion-sort eval failed at len={len_v}");
             };
             let Outcome::Returned(opt) =
-                must_ok(eval::run_in(bce.func.view(), &[Val::Int(len_v)], 50_000, alloc))
+                must_ok(eval::run_in(bce.func.view(), &[Val::Int(len_v)], 50_000))
             else {
                 panic!("bce insertion-sort eval failed at len={len_v}");
             };
@@ -4508,9 +4488,8 @@ mod tests {
         //     acc += a[j];
         // }
         // ```
-        let alloc = alloc::alloc::Global;
         let build = |use_add_neg: bool| {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let arr_slot = b.slot(8 * 8, 8, SlotKind::Temp);
@@ -4602,7 +4581,7 @@ mod tests {
 
         for use_add_neg in [false, true] {
             let func = build(use_add_neg);
-            let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+            let bce = must_ok(eliminate_redundant_checks(func.view()));
             must_ok(verify(bce.func.view()));
             assert!(bce.stats.checks_eliminated >= 3);
             let v = bce.func.view();
@@ -4612,12 +4591,12 @@ mod tests {
             );
             for &len_v in &[0u128, 1, 2, 5, 8] {
                 let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &[Val::Int(len_v)], 20_000, alloc))
+                    must_ok(eval::run_in(func.view(), &[Val::Int(len_v)], 20_000))
                 else {
                     panic!("orig downward scan failed at len={len_v}");
                 };
                 let Outcome::Returned(opt) =
-                    must_ok(eval::run_in(bce.func.view(), &[Val::Int(len_v)], 20_000, alloc))
+                    must_ok(eval::run_in(bce.func.view(), &[Val::Int(len_v)], 20_000))
                 else {
                     panic!("bce downward scan failed at len={len_v}");
                 };
@@ -4634,8 +4613,7 @@ mod tests {
         // Negative control 1: downward loop starting at `j = len - 1` (with `len > 0`), but loop
         // condition is `k > 0` WITHOUT any `j > 0` guard! When `j == 0`, `j - 1` wraps to
         // `u64::MAX`, so NEITHER `a[j]` nor `a[j - 1]` may be eliminated!
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4690,16 +4668,16 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
         let traps =
             (0..bce.func.view().len()).filter(|&k| bce.func.view().op(k) == Op::Trap).count();
         assert_eq!(traps, 2, "unguarded downward loop (no `j > 0`) must keep BOTH traps!");
 
         // At `len = 1, steps = 1`: `j = 0`, `j - 1` wraps to `u64::MAX`, so trap 2 MUST fire!
-        let orig = must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(1)], 10_000, alloc));
+        let orig = must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
         let opt =
-            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(1)], 10_000, alloc));
+            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
         assert!(matches!(orig, Outcome::Trapped(_)), "expected orig to trap on wrap");
         assert_eq!(orig, opt, "BCE must preserve wrap trap behavior");
     }
@@ -4708,8 +4686,7 @@ mod tests {
     fn bce_keeps_checks_when_downward_entry_not_proven_lt_len() {
         // Negative control 2a: `j` starts at unconstrained `start` (NOT proven `< len`), with
         // `while j > 0 { check(j < len); check(j - 1 < len); j -= 1; } check(j < len);`
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4763,7 +4740,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
         // `chk1` and `after` (`bad1` and `bad3`) MUST NOT be eliminated!
         // Note: `chk2` is dominated by `chk1` (which proves `Ult(j, len)` if `chk1` doesn't trap!),
@@ -4776,15 +4753,15 @@ mod tests {
         );
 
         // At `len = 2, start = 5`: `chk1` MUST trap!
-        let orig = must_ok(eval::run_in(func.view(), &[Val::Int(2), Val::Int(5)], 10_000, alloc));
+        let orig = must_ok(eval::run_in(func.view(), &[Val::Int(2), Val::Int(5)], 10_000));
         let opt =
-            must_ok(eval::run_in(bce.func.view(), &[Val::Int(2), Val::Int(5)], 10_000, alloc));
+            must_ok(eval::run_in(bce.func.view(), &[Val::Int(2), Val::Int(5)], 10_000));
         assert!(matches!(orig, Outcome::Trapped(_)), "expected orig to trap when start >= len");
         assert_eq!(orig, opt, "BCE must preserve trap when start >= len");
 
         // Negative control 2b: `j_init = len - 1` WITHOUT a `len > 0` guard!
         // When `len == 0`, `j_init` wraps to `u64::MAX`, so `chk1` MUST NOT be eliminated!
-        let mut b2 = Builder::<_, Full>::new_in(64, alloc);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b2.set_signature(sig2);
         let [e2, h2, c2_1, o2_1, body2, ex2] = [(); 6].map(|_| b2.create_block(BlockKind::Normal));
@@ -4813,7 +4790,7 @@ mod tests {
         b2.ret(&[res2]);
         let func2 = must_ok(b2.finish_checked());
 
-        let bce2 = must_ok(eliminate_redundant_checks(func2.view(), alloc));
+        let bce2 = must_ok(eliminate_redundant_checks(func2.view()));
         must_ok(verify(bce2.func.view()));
         assert_eq!(
             bce2.stats.checks_eliminated, 0,
@@ -4823,8 +4800,8 @@ mod tests {
             (0..bce2.func.view().len()).any(|k| bce2.func.view().op(k) == Op::Trap),
             "unguarded `len - 1` entry must keep its bounds check trap!"
         );
-        let orig2 = must_ok(eval::run_in(func2.view(), &[Val::Int(0)], 10_000, alloc));
-        let opt2 = must_ok(eval::run_in(bce2.func.view(), &[Val::Int(0)], 10_000, alloc));
+        let orig2 = must_ok(eval::run_in(func2.view(), &[Val::Int(0)], 10_000));
+        let opt2 = must_ok(eval::run_in(bce2.func.view(), &[Val::Int(0)], 10_000));
         assert!(matches!(orig2, Outcome::Trapped(_)), "expected len=0 to wrap and trap");
         assert_eq!(orig2, opt2, "BCE must preserve wrap trap at len=0");
     }
@@ -4844,10 +4821,9 @@ mod tests {
         // Verifies all 4 operand orientations + `Sub(len, 1)` & `Add(len, -1)` rewrite to
         // loop-invariant `Ne(len, 0)` / `Eq(len, 0)`, unlock `unswitch_loops`, and match
         // `eval::run_in` on `len == 0` (MUST STILL TRAP!) and `len == 1, 7, 16`.
-        let alloc = alloc::alloc::Global;
 
         let build = |cond: IntCond, swapped: bool, use_add_neg: bool| {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4931,7 +4907,7 @@ mod tests {
 
         for (cond, swapped, use_add_neg, expected_cond) in cases {
             let func = build(cond, swapped, use_add_neg);
-            let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+            let bce = must_ok(eliminate_redundant_checks(func.view()));
             must_ok(verify(bce.func.view()));
             assert!(bce.stats.checks_eliminated >= 1);
 
@@ -4966,20 +4942,20 @@ mod tests {
             );
 
             // Rewriting must be idempotent on a second BCE pass.
-            let bce_again = must_ok(eliminate_redundant_checks(bce.func.view(), alloc));
+            let bce_again = must_ok(eliminate_redundant_checks(bce.func.view()));
             assert_eq!(bce_again.stats.checks_eliminated, 0);
 
             // `unswitch_loops` must now hoist the loop-invariant `len != 0` guard out of the loop!
-            let unswitched = must_ok(unswitch_loops(bce.func.view(), 4, alloc));
+            let unswitched = must_ok(unswitch_loops(bce.func.view(), 4));
             must_ok(verify(unswitched.func.view()));
             assert!(unswitched.stats.loops_unswitched >= 1);
 
             // `len == 0` with `steps > 0` MUST STILL TRAP!
             let trap_args = [Val::Int(0), Val::Int(0x1234_5678), Val::Int(1)];
-            let orig_trap = must_ok(eval::run_in(func.view(), &trap_args, 20_000, alloc));
-            let bce_trap = must_ok(eval::run_in(bce.func.view(), &trap_args, 20_000, alloc));
+            let orig_trap = must_ok(eval::run_in(func.view(), &trap_args, 20_000));
+            let bce_trap = must_ok(eval::run_in(bce.func.view(), &trap_args, 20_000));
             let unsw_trap =
-                must_ok(eval::run_in(unswitched.func.view(), &trap_args, 20_000, alloc));
+                must_ok(eval::run_in(unswitched.func.view(), &trap_args, 20_000));
             assert!(matches!(orig_trap, Outcome::Trapped(_)));
             assert_eq!(orig_trap, bce_trap);
             assert_eq!(orig_trap, unsw_trap);
@@ -4987,17 +4963,17 @@ mod tests {
             // `len == 0` with `steps == 0` must NOT trap (returns 0).
             let zero_steps = [Val::Int(0), Val::Int(42), Val::Int(0)];
             assert_eq!(
-                must_ok(eval::run_in(func.view(), &zero_steps, 20_000, alloc)),
-                must_ok(eval::run_in(bce.func.view(), &zero_steps, 20_000, alloc)),
+                must_ok(eval::run_in(func.view(), &zero_steps, 20_000)),
+                must_ok(eval::run_in(bce.func.view(), &zero_steps, 20_000)),
             );
 
             // Exact match on both non-power-of-2 (`7`) and power-of-2 (`1`, `16`) lengths!
             for &len_v in &[1u128, 7, 16] {
                 for &h_v in &[0u128, 5, 13, 0xdead_beef] {
                     let args = [Val::Int(len_v), Val::Int(h_v), Val::Int(5)];
-                    let orig = must_ok(eval::run_in(func.view(), &args, 20_000, alloc));
-                    let opt = must_ok(eval::run_in(bce.func.view(), &args, 20_000, alloc));
-                    let unsw = must_ok(eval::run_in(unswitched.func.view(), &args, 20_000, alloc));
+                    let orig = must_ok(eval::run_in(func.view(), &args, 20_000));
+                    let opt = must_ok(eval::run_in(bce.func.view(), &args, 20_000));
+                    let unsw = must_ok(eval::run_in(unswitched.func.view(), &args, 20_000));
                     assert!(matches!(orig, Outcome::Returned(_)));
                     assert_eq!(orig, opt, "BCE mismatch at len={len_v}, h={h_v}");
                     assert_eq!(orig, unsw, "unswitch mismatch at len={len_v}, h={h_v}");
@@ -5006,7 +4982,7 @@ mod tests {
         }
 
         // Also exercise fresh `Iconst(Ty::I32, 0)` emission when entry has NO `Iconst(Ty::I32, 0)`.
-        let mut b32 = Builder::<_, Full>::new_in(64, alloc);
+        let mut b32 = Builder::<Full>::new(64);
         let sig32 = b32.sig(
             Conv::C,
             Variadic::No,
@@ -5029,14 +5005,14 @@ mod tests {
         b32.trap(1);
         let func32 = must_ok(b32.finish_checked());
 
-        let bce32 = must_ok(eliminate_redundant_checks(func32.view(), alloc));
+        let bce32 = must_ok(eliminate_redundant_checks(func32.view()));
         must_ok(verify(bce32.func.view()));
         assert!(bce32.stats.checks_eliminated >= 1);
         for &(lv, hv) in &[(0u128, 7u128), (1, 99), (7, 15), (16, 33)] {
             let args = [Val::Int(lv), Val::Int(hv)];
             assert_eq!(
-                must_ok(eval::run_in(func32.view(), &args, 10_000, alloc)),
-                must_ok(eval::run_in(bce32.func.view(), &args, 10_000, alloc)),
+                must_ok(eval::run_in(func32.view(), &args, 10_000)),
+                must_ok(eval::run_in(bce32.func.view(), &args, 10_000)),
             );
         }
     }
@@ -5045,10 +5021,9 @@ mod tests {
     fn bce_eliminates_and_mask_check_when_len_proven_nonzero() {
         // Same open-addressing probe loop guarded by `if len == 0 { return 0; }`:
         // Rule A must fold `Ult(slot, len)` -> `true` and eliminate the trap completely!
-        let alloc = alloc::alloc::Global;
 
         for use_add_neg in [false, true] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5120,7 +5095,7 @@ mod tests {
             b.ret(&[res]);
             let func = must_ok(b.finish_checked());
 
-            let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+            let bce = must_ok(eliminate_redundant_checks(func.view()));
             must_ok(verify(bce.func.view()));
             assert!(bce.stats.checks_eliminated >= 1);
             let traps = (0..bce.func.view().len())
@@ -5135,12 +5110,12 @@ mod tests {
                 for &h_v in &[0u128, 3, 11, 0xfeed_face] {
                     let args = [Val::Int(len_v), Val::Int(h_v), Val::Int(5)];
                     let Outcome::Returned(orig) =
-                        must_ok(eval::run_in(func.view(), &args, 20_000, alloc))
+                        must_ok(eval::run_in(func.view(), &args, 20_000))
                     else {
                         panic!("orig guarded and-mask failed at len={len_v}, h={h_v}");
                     };
                     let Outcome::Returned(opt) =
-                        must_ok(eval::run_in(bce.func.view(), &args, 20_000, alloc))
+                        must_ok(eval::run_in(bce.func.view(), &args, 20_000))
                     else {
                         panic!("bce guarded and-mask failed at len={len_v}, h={h_v}");
                     };
@@ -5155,12 +5130,11 @@ mod tests {
 
     #[test]
     fn bce_does_not_rewrite_wrong_mask() {
-        let alloc = alloc::alloc::Global;
 
         // Negative control 1: `mask = len` (not `len - 1`). At `len = 4, hash = 4`,
         // `slot = 4 & 4 = 4 >= 4`, which MUST trap!
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5206,7 +5180,7 @@ mod tests {
             b.ret(&[res]);
             let func = must_ok(b.finish_checked());
 
-            let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+            let bce = must_ok(eliminate_redundant_checks(func.view()));
             must_ok(verify(bce.func.view()));
             assert_eq!(
                 bce.stats.checks_eliminated, 0,
@@ -5215,8 +5189,8 @@ mod tests {
             assert!((0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap));
 
             let args = [Val::Int(4), Val::Int(4), Val::Int(1)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-            let opt = must_ok(eval::run_in(bce.func.view(), &args, 10_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 10_000));
+            let opt = must_ok(eval::run_in(bce.func.view(), &args, 10_000));
             assert!(matches!(orig, Outcome::Trapped(_)));
             assert_eq!(orig, opt);
         }
@@ -5224,7 +5198,7 @@ mod tests {
         // Negative control 2: `mask = Sub(len, 2)` (even when `len != 0` is guarded!).
         // At `len = 1, hash = 5`, `Sub(1, 2)` wraps to `u64::MAX`, `slot = 5 >= 1`, MUST trap!
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5276,7 +5250,7 @@ mod tests {
             b.ret(&[res]);
             let func = must_ok(b.finish_checked());
 
-            let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+            let bce = must_ok(eliminate_redundant_checks(func.view()));
             must_ok(verify(bce.func.view()));
             assert_eq!(
                 bce.stats.checks_eliminated, 0,
@@ -5285,8 +5259,8 @@ mod tests {
             assert!((0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap));
 
             let args = [Val::Int(1), Val::Int(5), Val::Int(1)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-            let opt = must_ok(eval::run_in(bce.func.view(), &args, 10_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 10_000));
+            let opt = must_ok(eval::run_in(bce.func.view(), &args, 10_000));
             assert!(matches!(orig, Outcome::Trapped(_)));
             assert_eq!(orig, opt);
         }
@@ -5294,7 +5268,7 @@ mod tests {
         // Negative control 3: `len` is a loop-varying `Param` (does not strictly dominate `hdr`).
         // Iter 0: `slot = 0, len = 10` -> `slot_next = 1 & 9 = 1`; Iter 1: `len = 1` -> `1 < 1` traps!
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5341,7 +5315,7 @@ mod tests {
             b.ret(&[res]);
             let func = must_ok(b.finish_checked());
 
-            let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+            let bce = must_ok(eliminate_redundant_checks(func.view()));
             must_ok(verify(bce.func.view()));
             assert_eq!(
                 bce.stats.checks_eliminated, 0,
@@ -5350,8 +5324,8 @@ mod tests {
             assert!((0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap));
 
             let args = [Val::Int(10), Val::Int(1), Val::Int(2)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-            let opt = must_ok(eval::run_in(bce.func.view(), &args, 10_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 10_000));
+            let opt = must_ok(eval::run_in(bce.func.view(), &args, 10_000));
             assert!(matches!(orig, Outcome::Trapped(_)));
             assert_eq!(orig, opt);
         }
@@ -5359,8 +5333,7 @@ mod tests {
 
     #[test]
     fn jump_threading_skips_merge_block_whose_param_is_used_externally() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5405,13 +5378,12 @@ mod tests {
         b.ret(&[c2]);
 
         let func = must_ok(b.finish_checked());
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
         let Outcome::Returned(orig) = must_ok(eval::run_in(
             func.view(),
             &[Val::Int(1), Val::Int(0), Val::Int(5)],
             1_000,
-            alloc,
         )) else {
             panic!("expected Returned")
         };
@@ -5419,7 +5391,6 @@ mod tests {
             bce.func.view(),
             &[Val::Int(1), Val::Int(0), Val::Int(5)],
             1_000,
-            alloc,
         )) else {
             panic!("expected Returned")
         };
@@ -5429,8 +5400,7 @@ mod tests {
 
     #[test]
     fn jump_threading_skips_merge_block_used_only_in_branch_edge_args() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5476,15 +5446,15 @@ mod tests {
         b.ret(&[out_b]);
 
         let func = must_ok(b.finish_checked());
-        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
+        let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
         let Outcome::Returned(orig) =
-            must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(42)], 1_000, alloc))
+            must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(42)], 1_000))
         else {
             panic!("expected Returned")
         };
         let Outcome::Returned(opt) =
-            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(42)], 1_000, alloc))
+            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(42)], 1_000))
         else {
             panic!("expected Returned")
         };

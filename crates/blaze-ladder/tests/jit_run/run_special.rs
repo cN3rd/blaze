@@ -122,7 +122,7 @@ fn a_std_hello_starts_at_the_shim() {
 
 /// A root row of a non-generic fn `key`, as `roots` makes one.
 fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
-    let tys = PortableTys::new_in();
+    let tys = PortableTys::new();
     let a = alloc();
     let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
@@ -142,7 +142,7 @@ fn each_special_is_found_the_second_time() {
     let (other, other_symbol) = row_of(0x33, &mut c);
     let shim = Shim { lang_start: RootRow { tabled: ls, name: &a, symbol: ls_symbol }, main: RootRow { tabled: main, name: &b, symbol: main_symbol } };
     let builder = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut keys = Vec::new();
     for which in [Special::Shim(shim), Special::Getter, Special::Ender] {
         let first = make_special(which, &builder, &mut store).unwrap_or_else(|e| panic!("{}: {e}", which.name()));

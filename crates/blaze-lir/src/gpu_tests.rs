@@ -1,7 +1,6 @@
 //! GPU LIR verification, print/parse/persist round-trip tests, and `blaze-sim` postdom
 //! convergence property checks.
 
-use alloc::alloc::Global;
 use blaze_format::Aligned;
 use blaze_sim::{Broke, Config, Tape};
 
@@ -17,28 +16,28 @@ use crate::{
     verify::{self, verify_in},
 };
 
-fn assert_round_trip(func: &Func<alloc::alloc::Global>) {
+fn assert_round_trip(func: &Func) {
     let view = func.view();
-    must_ok_msg(verify_in(view, alloc::alloc::Global), "GPU function must verify");
+    must_ok_msg(verify_in(view), "GPU function must verify");
 
     // Print -> parse byte-for-byte round trip.
     let text = print(view);
-    let parsed = parse_in(&text, alloc::alloc::Global)
+    let parsed = parse_in(&text)
         .unwrap_or_else(|e| panic!("parse failed: {e}\n{text}"));
     assert_eq!(parsed.view(), view, "parsed LIR differs from built LIR:\n{text}");
     assert_eq!(print(parsed.view()), text, "re-printed LIR differs");
 
     // Persist -> read byte-for-byte round trip.
-    let bytes = persist::to_bytes_in(&view, alloc::alloc::Global);
+    let bytes = persist::to_bytes_in(&view);
     let aligned = Aligned::copy_from(&bytes);
     let read = must_ok_msg(persist::read(&aligned), "persisted GPU LIR must read");
     assert_eq!(read, view, "persisted LIR view differs");
     assert_eq!(
-        persist::to_bytes_in(&read, alloc::alloc::Global),
+        persist::to_bytes_in(&read),
         bytes,
         "re-persisted LIR bytes differ"
     );
-    must_ok_msg(verify_in(read, alloc::alloc::Global), "persisted GPU LIR must verify");
+    must_ok_msg(verify_in(read), "persisted GPU LIR must verify");
 }
 
 #[test]
@@ -46,7 +45,7 @@ fn gpu_ops_and_workgroup_shared_print_parse_persist_round_trip() {
     // 1. Compute kernel exercising WorkgroupShared, AddrSpaceCast, GpuBarrier, SubgroupOp,
     //    GpuBuiltin, RayQuery, and FnAttrs::GPU_CONVERGENT.
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::GpuKernel,
             Variadic::No,
@@ -105,7 +104,7 @@ fn gpu_ops_and_workgroup_shared_print_parse_persist_round_trip() {
     // 2. Fragment shader exercising GpuBuiltin(FragCoord/FrontFacing), GpuDeriv, TexSample
     //    (Implicit, Lod, Grad, Load), and GpuDiscard.
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let vec4_f32 = must_some(Ty::vector(Scalar::F32, 4));
         let vec2_f32 = must_some(Ty::vector(Scalar::F32, 2));
         let vec2_i32 = must_some(Ty::vector(Scalar::I32, 2));
@@ -157,7 +156,7 @@ fn gpu_ops_and_workgroup_shared_print_parse_persist_round_trip() {
 
     // 3. Vertex shader and device helper conventions.
     for conv in [Conv::GpuVertex, Conv::GpuDevice] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(conv, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -175,7 +174,7 @@ fn gpu_ops_and_workgroup_shared_print_parse_persist_round_trip() {
 fn gpu_structural_refusals() {
     // 1. WorkgroupShared slot with plain Ty::PTR (not ptr(shared)) is rejected.
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::GpuKernel, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let slot = b.slot(64, 3, SlotKind::WorkgroupShared);
@@ -191,7 +190,7 @@ fn gpu_structural_refusals() {
 
     // 2. GpuDiscard in GpuKernel and C is rejected.
     for conv in [Conv::GpuKernel, Conv::C] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(conv, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -205,7 +204,7 @@ fn gpu_structural_refusals() {
 
     // 3. Host-only ops (TlsAddr, Suspend) inside GpuKernel are rejected.
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::GpuKernel, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let tls = b.reference(RefKind::Tls, 0);
@@ -219,7 +218,7 @@ fn gpu_structural_refusals() {
         );
     }
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::GpuKernel, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -239,7 +238,7 @@ fn gpu_structural_refusals() {
 
     // 4. GpuDeriv inside GpuKernel is rejected (fragment/device only).
     {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::GpuKernel, Variadic::No, &[Param::of(Ty::F32)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -287,7 +286,7 @@ impl ConvOpKind {
 }
 
 fn emit_conv_op(
-    b: &mut Builder<alloc::alloc::Global, Full>,
+    b: &mut Builder<Full>,
     kind: ConvOpKind,
     tex: crate::Value,
     samp: crate::Value,
@@ -351,7 +350,7 @@ fn gpu_postdom_convergence_property(
     };
 
     let vec2_f32 = must_some(Ty::vector(Scalar::F32, 2));
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::GpuFragment,
         Variadic::No,
@@ -445,8 +444,8 @@ fn gpu_postdom_convergence_property(
 
     let func = must_ok_msg(b.finish_unverified(), "build random GPU CFG");
     let view = func.view();
-    let cfg = CfgAnalysis::build(&view, &alloc::alloc::Global);
-    let mut of = crate::guard_filled(view.len(), 0u32, alloc::alloc::Global);
+    let cfg = CfgAnalysis::build(&view);
+    let mut of = crate::guard_filled(view.len(), 0u32);
     for blk in 0..view.blocks() {
         let block = must_ok(u32::try_from(blk));
         for at in view.block(Block(block)) {
@@ -458,7 +457,6 @@ fn gpu_postdom_convergence_property(
         Some(Conv::GpuFragment),
         &cfg,
         &of,
-        &alloc::alloc::Global,
         skip_convergence_plant,
     );
     let expect_ok = op_ctrl_lvl <= op_kind.max_allowed_level();
@@ -485,7 +483,7 @@ fn previous_version_3_is_rejected() {
         FormatError, Own, Part, Record, SchemaHash, SpanRef, Writer, WriterOpts, schema_of,
     };
 
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::GpuKernel, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);

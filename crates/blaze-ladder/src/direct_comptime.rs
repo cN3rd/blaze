@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn rejects_trapping_terminators_before_emission() {
         for op in [Op::Trap, Op::Unreachable] {
-            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn rejects_non_normal_blocks_and_unused_references() {
         for kind in [BlockKind::Cold, BlockKind::Normal] {
-            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             if kind == BlockKind::Normal {
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn rejects_load_and_both_call_forms_independently_of_entry_abi() {
         for op in [Op::Load, Op::Call, Op::CallIndirect] {
-            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let word = Param::of(Ty::I64);
             let callee = b.sig(Conv::C, Variadic::No, &[], &[word]);
             let own = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[word]);
@@ -414,7 +414,7 @@ mod tests {
     }
 
     fn binary_policy(ty: Ty, op: Op, flags: Flags, rhs: Option<u128>) -> Result<(), DirectExecError> {
-        let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let arg = Param::of(ty);
         let sig = b.sig(Conv::C, Variadic::No, &[arg], &[arg]);
         b.set_signature(sig);
@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn only_the_actual_entry_arity_is_callable() {
         let alloc = std::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let word = Param::of(Ty::I64);
         // An unrelated first signature must not determine the entry's ABI.
         let _other = b.sig(Conv::C, Variadic::No, &[], &[word]);
@@ -555,7 +555,7 @@ mod tests {
         // Exercises SROA + Aegraph strength reduction (`* 8 -> shl 3`) + LICM (`n * 3` hoisted!)
         // + frameless AArch64 execution through `blaze_launch_rt::exec::Executable` (zero Wasm, zero libc!).
         let alloc = std::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);

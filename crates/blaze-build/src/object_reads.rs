@@ -17,7 +17,6 @@ pub(crate) fn read(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
 ) -> Result<Vec<ObjectRead>, BuildError> {
-    let alloc = alloc::alloc::Global;
 
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
@@ -29,7 +28,7 @@ pub(crate) fn read(
         callee_by_expr: &rows,
         subst,
         adts,
-        layouts: Layouts::new_in(alloc),
+        layouts: Layouts::new(),
     };
     let mut out = Vec::new();
     for (index, &expr) in body.exprs.iter().enumerate() {
@@ -76,7 +75,7 @@ struct Reads<'b, 'v, 'c, 'g, 's, 't> {
     callee_by_expr: &'b [usize],
     subst: &'g mut Subst<'s, 't>,
     adts: &'b dyn Adts,
-    layouts: Layouts<alloc::alloc::Global>,
+    layouts: Layouts,
 }
 
 fn malformed(what: &'static str) -> BuildError {
@@ -326,7 +325,6 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
         let mut cx = LayoutCx {
             ground: self.subst.ground,
             facts: self.adts.facts(),
-            scratch: self.subst.scratch,
         };
         let layout_error = crate::shims::layout_error;
         self.layouts.field_types(from, &mut cx, &mut a).map_err(layout_error)?;

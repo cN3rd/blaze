@@ -12,7 +12,6 @@
 //! - Pinned libzstd 0.13 output with `XXH64` content checksum and
 //!   strict caller `max_bytes` bounds checked before allocation (rules 18, 21, 26).
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use std::collections::TryReserveError;
@@ -89,12 +88,12 @@ impl Codec {
 
 /// Output of [`encode_selective_in`]: either the untouched raw slice (zero copy when small or
 /// incompressible) or a newly allocated `BZR1` compressed envelope in the caller's allocator.
-pub enum Encoded<'a, A: Allocator> {
+pub enum Encoded<'a> {
     Raw(&'a [u8]),
-    Compressed(Vec<u8, A>),
+    Compressed(Vec<u8>),
 }
 
-impl<A: Allocator> Encoded<'_, A> {
+impl Encoded<'_> {
     /// Stored bytes to hash and put into the CAS.
     pub fn as_slice(&self) -> &[u8] {
         match self {
@@ -111,12 +110,12 @@ impl<A: Allocator> Encoded<'_, A> {
 
 /// Output of [`decode_envelope_in`] / [`decode_if_envelope_in`]: zero-copy borrow when raw, or
 /// decompressed bytes in the caller's scratch allocator (e.g. `cx.frame()`).
-pub enum Decoded<'a, A: Allocator> {
+pub enum Decoded<'a> {
     Borrowed(&'a [u8]),
-    Owned(Vec<u8, A>),
+    Owned(Vec<u8>),
 }
 
-impl<A: Allocator> Decoded<'_, A> {
+impl Decoded<'_> {
     /// Original uncompressed record bytes.
     pub fn as_slice(&self) -> &[u8] {
         match self {
@@ -221,17 +220,16 @@ pub fn is_envelope(bytes: &[u8]) -> bool {
 }
 
 /// Writes a `BZR1` header + `body` into a freshly allocated `Vec<u8, A>`.
-fn write_envelope<A: Allocator + Copy>(
+fn write_envelope(
     codec: Codec,
     raw_len: u32,
     body: &[u8],
-    alloc: A,
-) -> Result<Vec<u8, A>, RecordCodecError> {
+) -> Result<Vec<u8>, RecordCodecError> {
     let total = HEADER_LEN.checked_add(body.len()).ok_or(RecordCodecError::InputTooLarge { len: body.len() })?;
     let [m0, m1, m2, m3] = MAGIC;
     let [l0, l1, l2, l3] = raw_len.to_le_bytes();
     let header: [u8; HEADER_LEN] = [m0, m1, m2, m3, VERSION, codec.to_byte(), 0, 0, l0, l1, l2, l3];
-    let mut out = Vec::new_in(alloc);
+    let mut out = Vec::new();
     out.try_reserve_exact(total)?;
     out.extend_from_slice(&header);
     out.extend_from_slice(body);
@@ -251,11 +249,10 @@ fn write_envelope<A: Allocator + Copy>(
 /// Use for record types whose raw bytes already carry a distinct magic that cannot collide with
 /// [`MAGIC`] (`b"BZR1"`), such as `TypedBody` (`BZCHKD07`), frozen dependency heads (`BZFZ`),
 /// crate head listings (`BLZLSTJ\x01` / `BLZLSTP\x01`), `Lines` (`BEFB`/`BEFC`), and native images.
-pub fn encode_selective_in<'a, A: Allocator + Copy>(
+pub fn encode_selective_in<'a>(
     raw: &'a [u8],
     max_decoded_bytes: usize,
-    alloc: A,
-) -> Result<Encoded<'a, A>, RecordCodecError> {
+) -> Result<Encoded<'a>, RecordCodecError> {
     if raw.len() < COMPRESS_MIN_BYTES || raw.len() > max_decoded_bytes {
         return Ok(Encoded::Raw(raw));
     }
@@ -263,7 +260,7 @@ pub fn encode_selective_in<'a, A: Allocator + Copy>(
     let compressed = compress(raw)?;
     let framed_len = HEADER_LEN.saturating_add(compressed.len());
     if framed_len < max_accepted_bytes(raw.len()) {
-        let out = write_envelope(Codec::Zstd, raw_len, compressed.as_slice(), alloc)?;
+        let out = write_envelope(Codec::Zstd, raw_len, compressed.as_slice())?;
         Ok(Encoded::Compressed(out))
     } else {
         Ok(Encoded::Raw(raw))
@@ -273,18 +270,17 @@ pub fn encode_selective_in<'a, A: Allocator + Copy>(
 /// Always wraps `raw` in a `BZR1` envelope (`Codec::Zstd` when `>= 4 KiB` and `< 85%`, else
 /// `Codec::Raw`), suitable for arbitrary payloads without an inner magic.
 #[cfg(test)]
-fn encode_envelope_in<A: Allocator + Copy>(
+fn encode_envelope_in(
     raw: &[u8],
-    alloc: A,
-) -> Result<Vec<u8, A>, RecordCodecError> {
+) -> Result<Vec<u8>, RecordCodecError> {
     let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
     if raw.len() >= COMPRESS_MIN_BYTES {
         let compressed = compress(raw)?;
         if HEADER_LEN.saturating_add(compressed.len()) < max_accepted_bytes(raw.len()) {
-            return write_envelope(Codec::Zstd, raw_len, compressed.as_slice(), alloc);
+            return write_envelope(Codec::Zstd, raw_len, compressed.as_slice());
         }
     }
-    write_envelope(Codec::Raw, raw_len, raw, alloc)
+    write_envelope(Codec::Raw, raw_len, raw)
 }
 
 /// Planted bug controls for DST verification (rule 43).
@@ -301,26 +297,23 @@ enum DecodePlant {
 /// Decodes a `BZR1` envelope into `alloc` (or borrows zero-copy when `Codec::Raw`), enforcing
 /// `max_bytes` before allocation and verifying magic, version, reserved bits, checksum, and exact
 /// uncompressed length.
-pub fn decode_envelope_in<'a, A: Allocator + Copy>(
+pub fn decode_envelope_in<'a>(
     stored: &'a [u8],
     max_bytes: usize,
-    alloc: A,
-) -> Result<Decoded<'a, A>, RecordCodecError> {
+) -> Result<Decoded<'a>, RecordCodecError> {
     decode_envelope_impl(
         stored,
         max_bytes,
-        alloc,
         #[cfg(test)]
         DecodePlant::None,
     )
 }
 
-fn decode_envelope_impl<'a, A: Allocator + Copy>(
+fn decode_envelope_impl<'a>(
     stored: &'a [u8],
     max_bytes: usize,
-    alloc: A,
     #[cfg(test)] plant: DecodePlant,
-) -> Result<Decoded<'a, A>, RecordCodecError> {
+) -> Result<Decoded<'a>, RecordCodecError> {
     let (Some(header), Some(body)) = (stored.get(..HEADER_LEN), stored.get(HEADER_LEN..)) else {
         return Err(RecordCodecError::TooShort { len: stored.len() });
     };
@@ -369,7 +362,7 @@ fn decode_envelope_impl<'a, A: Allocator + Copy>(
         }
         Codec::Zstd => {
             let plain = decompress(body, declared)?;
-            let mut decoded = Vec::new_in(alloc);
+            let mut decoded = Vec::new();
             decoded.try_reserve_exact(plain.len())?;
             decoded.extend_from_slice(&plain);
             if check_len && decoded.len() != declared {
@@ -381,13 +374,12 @@ fn decode_envelope_impl<'a, A: Allocator + Copy>(
 }
 
 /// Decodes `stored` if it begins with `BZR1`; otherwise returns a zero-copy [`Decoded::Borrowed`].
-pub fn decode_if_envelope_in<'a, A: Allocator + Copy>(
+pub fn decode_if_envelope_in<'a>(
     stored: &'a [u8],
     max_bytes: usize,
-    alloc: A,
-) -> Result<Decoded<'a, A>, RecordCodecError> {
+) -> Result<Decoded<'a>, RecordCodecError> {
     if is_envelope(stored) {
-        decode_envelope_in(stored, max_bytes, alloc)
+        decode_envelope_in(stored, max_bytes)
     } else {
         Ok(Decoded::Borrowed(stored))
     }
@@ -406,22 +398,21 @@ mod tests {
     /// `BZR0` magic) and non-zero reserved header bytes are refused by name.
     #[test]
     fn previous_bzr1_layout_is_refused_by_name() -> Result<(), RecordCodecError> {
-        let alloc = std::alloc::Global;
         let raw = b"BZCHKD07 sample record payload";
-        let valid = encode_envelope_in(raw, alloc)?;
+        let valid = encode_envelope_in(raw)?;
 
         // Previous and future versions are refused.
         for bad_ver in [0u8, 1u8, 3u8, 255u8] {
             let mut mutated = valid.clone();
             mutated[4] = bad_ver;
             assert_eq!(
-                decode_envelope_in(mutated.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc).err(),
+                decode_envelope_in(mutated.as_slice(), DEFAULT_MAX_DECODED_BYTES).err(),
                 Some(RecordCodecError::UnsupportedVersion { found: bad_ver, wanted: VERSION }),
                 "version {bad_ver} must be refused"
             );
             // Planted-bug control: ignoring version accepts version 0!
             assert!(
-                decode_envelope_impl(mutated.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc, DecodePlant::IgnoreVersion).is_ok(),
+                decode_envelope_impl(mutated.as_slice(), DEFAULT_MAX_DECODED_BYTES, DecodePlant::IgnoreVersion).is_ok(),
                 "planted IgnoreVersion must be caught by version refusal check"
             );
         }
@@ -430,7 +421,7 @@ mod tests {
         let mut bad_magic = valid.clone();
         bad_magic[0..4].copy_from_slice(b"BZR0");
         assert_eq!(
-            decode_envelope_in(bad_magic.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc).err(),
+            decode_envelope_in(bad_magic.as_slice(), DEFAULT_MAX_DECODED_BYTES).err(),
             Some(RecordCodecError::BadMagic { found: *b"BZR0" })
         );
 
@@ -439,7 +430,7 @@ mod tests {
             let mut bad_res = valid.clone();
             bad_res[at] = 1;
             assert_eq!(
-                decode_envelope_in(bad_res.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc).err(),
+                decode_envelope_in(bad_res.as_slice(), DEFAULT_MAX_DECODED_BYTES).err(),
                 Some(RecordCodecError::ReservedNonZero { at })
             );
         }
@@ -448,7 +439,6 @@ mod tests {
 
     #[test]
     fn selective_compression_shrinks_large_structured_records_and_skips_small_or_incompressible() -> Result<(), RecordCodecError> {
-        let alloc = std::alloc::Global;
 
         // 1. Small (< 4 KiB) record stays untouched Raw (zero overhead, zero copy on decode).
         let mut small = Vec::with_capacity(2048);
@@ -456,10 +446,10 @@ mod tests {
         for i in 0..2040usize {
             small.push(u8::try_from(i % 17).unwrap_or(0));
         }
-        let enc_small = encode_selective_in(small.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let enc_small = encode_selective_in(small.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(!enc_small.is_compressed(), "records under 4 KiB must stay raw");
         assert_eq!(enc_small.as_slice(), small.as_slice());
-        let dec_small = decode_if_envelope_in(enc_small.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let dec_small = decode_if_envelope_in(enc_small.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(!dec_small.was_compressed());
         assert_eq!(dec_small.as_slice(), small.as_slice());
 
@@ -473,7 +463,7 @@ mod tests {
             structured.extend_from_slice(&word.to_le_bytes());
         }
         assert!(structured.len() >= COMPRESS_MIN_BYTES);
-        let enc_struct = encode_selective_in(structured.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let enc_struct = encode_selective_in(structured.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(enc_struct.is_compressed(), "structured 32 KiB record must compress");
         assert!(
             enc_struct.as_slice().len() * 2 < structured.len(),
@@ -481,7 +471,7 @@ mod tests {
             structured.len(),
             enc_struct.as_slice().len()
         );
-        let dec_struct = decode_if_envelope_in(enc_struct.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let dec_struct = decode_if_envelope_in(enc_struct.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(dec_struct.was_compressed());
         assert_eq!(dec_struct.as_slice(), structured.as_slice());
 
@@ -496,7 +486,7 @@ mod tests {
             let v = state.wrapping_mul(0x2545_f491_4f6c_dd1d);
             incomp.extend_from_slice(&v.to_le_bytes());
         }
-        let enc_incomp = encode_selective_in(incomp.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let enc_incomp = encode_selective_in(incomp.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(!enc_incomp.is_compressed(), "incompressible record must stay raw (85% gate)");
         assert_eq!(enc_incomp.as_slice(), incomp.as_slice());
         Ok(())
@@ -507,7 +497,6 @@ mod tests {
     /// and truncations loudly, and respects `max_bytes` before allocation.
     #[test]
     fn bzr1_deterministic_roundtrip_and_corruption_rejection_dst() {
-        let alloc = std::alloc::Global;
         blaze_sim::check(Config::cases(128), |tape| -> Result<(), String> {
             let kind = tape.below(4, "payload kind");
             let len = usize::try_from(tape.int_in(0..=16_384, "payload len")).unwrap_or(0);
@@ -551,18 +540,18 @@ mod tests {
             }
 
             // Determinism (rule 25): two encodes produce identical bytes.
-            let enc1 = encode_envelope_in(raw.as_slice(), alloc).map_err(|e| std::format!("encode 1: {e:?}"))?;
-            let enc2 = encode_envelope_in(raw.as_slice(), alloc).map_err(|e| std::format!("encode 2: {e:?}"))?;
+            let enc1 = encode_envelope_in(raw.as_slice()).map_err(|e| std::format!("encode 1: {e:?}"))?;
+            let enc2 = encode_envelope_in(raw.as_slice()).map_err(|e| std::format!("encode 2: {e:?}"))?;
             assert_eq!(enc1.as_slice(), enc2.as_slice(), "BZR1 encode must be deterministic");
             assert_eq!(&enc1.as_slice()[..4], MAGIC.as_slice());
 
             // Exact byte-for-byte round-trip (rule 26).
-            let dec = decode_envelope_in(enc1.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc).map_err(|e| std::format!("decode: {e:?}"))?;
+            let dec = decode_envelope_in(enc1.as_slice(), DEFAULT_MAX_DECODED_BYTES).map_err(|e| std::format!("decode: {e:?}"))?;
             assert_eq!(dec.as_slice(), raw.as_slice(), "BZR1 decode must match raw bytes");
 
             // Decompression bomb ceiling enforced before allocation.
             if len > 0 {
-                let too_small = decode_envelope_in(enc1.as_slice(), len - 1, alloc);
+                let too_small = decode_envelope_in(enc1.as_slice(), len - 1);
                 assert_eq!(too_small.err(), Some(RecordCodecError::OutputTooLarge { declared: len, limit: len - 1 }));
             }
 
@@ -573,14 +562,14 @@ mod tests {
                 let flip_bit = 1u8 << u8::try_from(tape.below(8, "flip bit")).unwrap_or(0);
                 let mut corrupt = enc1.clone();
                 corrupt[flip_at] ^= flip_bit;
-                let res = decode_envelope_in(corrupt.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc);
+                let res = decode_envelope_in(corrupt.as_slice(), DEFAULT_MAX_DECODED_BYTES);
                 assert!(res.is_err(), "corrupted compressed BZR1 envelope at byte {flip_at} must be rejected");
             }
 
             // Truncation rejection.
             if enc1.len() > 1 {
                 let cut = usize::try_from(tape.below(u64::try_from(enc1.len()).unwrap_or(1), "truncate at")).unwrap_or(0);
-                let res = decode_envelope_in(&enc1.as_slice()[..cut], DEFAULT_MAX_DECODED_BYTES, alloc);
+                let res = decode_envelope_in(&enc1.as_slice()[..cut], DEFAULT_MAX_DECODED_BYTES);
                 assert!(res.is_err(), "truncated BZR1 envelope ({cut}/{}) must be rejected", enc1.len());
             }
 
@@ -590,8 +579,8 @@ mod tests {
                 let mut spoofed = enc1.clone();
                 let fake_len = u32::try_from(len + 1).unwrap_or(u32::MAX);
                 spoofed[8..12].copy_from_slice(&fake_len.to_le_bytes());
-                assert!(decode_envelope_in(spoofed.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc).is_err());
-                assert!(decode_envelope_impl(spoofed.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc, DecodePlant::IgnoreLengthMismatch).is_ok());
+                assert!(decode_envelope_in(spoofed.as_slice(), DEFAULT_MAX_DECODED_BYTES).is_err());
+                assert!(decode_envelope_impl(spoofed.as_slice(), DEFAULT_MAX_DECODED_BYTES, DecodePlant::IgnoreLengthMismatch).is_ok());
             }
             Ok(())
         });
@@ -599,16 +588,15 @@ mod tests {
 
     #[test]
     fn bzfz_and_blzl_magics_round_trip_selectively_and_never_collide_with_bzr1() -> Result<(), RecordCodecError> {
-        let alloc = std::alloc::Global;
         for magic in [&b"BZFZ"[..], &b"BLZLSTJ\x01"[..], &b"BLZLSTP\x01"[..]] {
             assert_ne!(&magic[..4], MAGIC.as_slice(), "inner magic must be disjoint from BZR1");
             // Small payload stays raw and borrows zero-copy on decode.
             let mut small = Vec::with_capacity(128);
             small.extend_from_slice(magic);
             small.resize(128, 0x2a);
-            let enc_small = encode_selective_in(small.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+            let enc_small = encode_selective_in(small.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
             assert!(!enc_small.is_compressed(), "small payload stays raw");
-            let dec_small = decode_if_envelope_in(enc_small.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+            let dec_small = decode_if_envelope_in(enc_small.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
             assert!(!dec_small.was_compressed(), "small decode is zero-copy");
             assert_eq!(dec_small.as_slice(), small.as_slice());
 
@@ -618,10 +606,10 @@ mod tests {
             while large.len() < (16 << 10) {
                 large.extend_from_slice(b"struct_item_row_payload_entry\0\0\0");
             }
-            let enc_large = encode_selective_in(large.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+            let enc_large = encode_selective_in(large.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
             assert!(enc_large.is_compressed(), "large structured payload compresses into BZR1");
             assert!(enc_large.as_slice().len() < large.len() / 2, "must shrink substantially");
-            let dec_large = decode_if_envelope_in(enc_large.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+            let dec_large = decode_if_envelope_in(enc_large.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
             assert!(dec_large.was_compressed(), "large decode decompresses BZR1");
             assert_eq!(dec_large.as_slice(), large.as_slice());
         }
@@ -634,7 +622,6 @@ mod tests {
     /// below their size (rules 3, 18, 26).
     #[test]
     fn bzr1_large_payload_over_64_mib_round_trips_and_bounded_encode_enforces_symmetry() -> Result<(), RecordCodecError> {
-        let alloc = std::alloc::Global;
         let big_len: usize = 65 << 20;
         let high_cap: usize = 512 << 20;
 
@@ -645,14 +632,14 @@ mod tests {
         big[big_len - 4..].copy_from_slice(b"TAIL");
 
         // 1. Positive: 65 MiB payload compresses into BZR1 and round-trips byte-exact under 512 MiB cap.
-        let enc_high = encode_selective_in(big.as_slice(), high_cap, alloc)?;
+        let enc_high = encode_selective_in(big.as_slice(), high_cap)?;
         assert!(enc_high.is_compressed(), "65 MiB compressible payload must compress into BZR1");
         assert!(
             enc_high.as_slice().len() < (1 << 20),
             "65 MiB repetitive payload must compress tightly, got {} bytes",
             enc_high.as_slice().len()
         );
-        let dec_high = decode_if_envelope_in(enc_high.as_slice(), high_cap, alloc)?;
+        let dec_high = decode_if_envelope_in(enc_high.as_slice(), high_cap)?;
         assert!(dec_high.was_compressed(), "65 MiB decode must decompress BZR1");
         assert_eq!(dec_high.as_slice().len(), big_len);
         assert_eq!(&dec_high.as_slice()[..4], b"BEFC");
@@ -661,7 +648,7 @@ mod tests {
 
         // 2. Negative control: decoding that same 65 MiB BZR1 envelope under DEFAULT_MAX_DECODED_BYTES
         //    (64 MiB) fails explicitly with OutputTooLarge before allocating.
-        let err = decode_if_envelope_in(enc_high.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc).err();
+        let err = decode_if_envelope_in(enc_high.as_slice(), DEFAULT_MAX_DECODED_BYTES).err();
         assert_eq!(
             err,
             Some(RecordCodecError::OutputTooLarge { declared: big_len, limit: DEFAULT_MAX_DECODED_BYTES })
@@ -670,9 +657,9 @@ mod tests {
         // 3. Encode/decode symmetry: encoding 65 MiB under a 64 MiB cap refuses to emit a BZR1
         //    envelope that the paired 64 MiB decoder would reject; it leaves the payload raw so
         //    decode_if_envelope_in(..., DEFAULT_MAX_DECODED_BYTES, ...) succeeds zero-copy.
-        let enc_bounded = encode_selective_in(big.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let enc_bounded = encode_selective_in(big.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(!enc_bounded.is_compressed(), "payload exceeding max_decoded_bytes must not be wrapped in BZR1");
-        let dec_bounded = decode_if_envelope_in(enc_bounded.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
+        let dec_bounded = decode_if_envelope_in(enc_bounded.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(!dec_bounded.was_compressed(), "raw payload above cap borrows zero-copy");
         assert_eq!(dec_bounded.as_slice().len(), big_len);
         assert_eq!(&dec_bounded.as_slice()[big_len - 4..], b"TAIL");

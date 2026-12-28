@@ -52,7 +52,7 @@ pub(crate) use seam_rules::{PositionSource, body_place};
 pub use shared::{FrozenHeadSource, LoadedPolyCode, PolyCodeBacking, SharedBytes, SharedLazyFront, SharedLazyFrontStats};
 pub use shared::{BackingHeadsHandle, BackingPolyCodeHandle, SharedFnRowFacts, SharedPolyCodeEntry, SharedPolyCodeKey, SharedVerifiedTexts};
 
-use super::{Abi, At, Body, BodyError, Box, Buckets, BuildOrder, CheckFail, Consts, DataRecord, FnKind, Front2, Front2Refusal, Global, HashMap, Intrinsic, ItemKey, LangItem, LibKey, Literals, Names, ObjectTable, PortableTys, Prepares, Records, RefCell, SEAM_LANGS, SourceFile, Spelling, Store, Vec, checker_of, tc};
+use super::{Abi, At, Body, BodyError, Box, Buckets, BuildOrder, CheckFail, Consts, DataRecord, FnKind, Front2, Front2Refusal, HashMap, Intrinsic, ItemKey, LangItem, LibKey, Literals, Names, ObjectTable, PortableTys, Prepares, Records, RefCell, SEAM_LANGS, SourceFile, Spelling, Store, Vec, checker_of, tc};
 
 use hashbrown::HashMap as Map;
 use hashbrown::HashMap as CapMap;
@@ -214,7 +214,7 @@ struct Rows {
 }
 
 impl<'n> Rows {
-    fn new_in() -> Rows {
+    fn new() -> Rows {
         Rows {
             cols: Vec::new(),
             text: CapString::new(),
@@ -335,10 +335,7 @@ struct LazyConsts<'n, S> {
     cached_bits: RefCell<CapMap<blaze_id::ItemKey, (u128, Option<blaze_typeck::PNode>), foldhash::fast::FixedState>>,
     /// Optional shared front-end cache attached to the owning [`LazyProgram`].
     shared: std::sync::Arc<SharedFrontSlot>,
-    /// The program's allocator (`LazyProgram::over`'s): the lazily built `index` and the kept
-    /// `bucket_index` outlive one evaluation, so they live here, never in a store's scratch.
-    alloc: std::alloc::Global,
-}
+    }
 
 struct SharedLazyConsts<'a, 'n, S>(&'a LazyConsts<'n, S>);
 
@@ -365,7 +362,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         }
         let shared = consts.shared.get();
         if let Some((bits, ty)) = shared.as_ref().filter(|_| cacheable).and_then(|shared| shared.get_const_bit(c)) {
-            { let _alloc = consts.alloc;
+            {
                 consts.cached_bits.borrow_mut().insert(c, (bits, ty));
             }
             store.maps.file_bits_with_ty(c, bits, ty);
@@ -382,7 +379,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
             Some(ix) => Buckets::from_index(ix),
             None => Buckets::for_source_in(consts.names, consts_index),
         });
-        let mut evaluator = Consts::new_in();
+        let mut evaluator = Consts::new();
         let mut r = crate::front2::check::Records {
             names: consts.names,
             keys,
@@ -404,7 +401,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         if result.is_ok() && cacheable {
             if let Some(&bits) = store.maps.const_bits.get(&c) {
                 let ty = store.maps.const_tys.get(&c).copied();
-                { let _alloc = consts.alloc;
+                {
                     consts.cached_bits.borrow_mut().insert(c, (bits, ty));
                 }
                 if let Some(ref shared) = shared {
@@ -566,7 +563,7 @@ struct LazySeed<'n, S> {
     sized: Option<LibKey>,
     pointers: crate::front2::receiver::Pointers,
     frame: &'n crate::front2::locals::LocalSources,
-    alloc: std::alloc::Global,
+
     state: RefCell<Option<DirectSeedState<'n>>>,
     import_cache: RefCell<Option<crate::front2::tables::head::FrozenImportCache<'n>>>,
     consts: LazyConsts<'n, S>,
@@ -639,7 +636,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             return Ok(false);
         }
         if self.ensure_in_scratch(state, cell).is_err() {
-            { let _alloc = self.alloc;
+            {
                 state.failed.insert(key);
             }
             return Ok(false);
@@ -692,14 +689,14 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
             return Ok(Seeded::Lower);
         };
         let state = guard.get_or_insert_with(|| {
-            let mut s = std::boxed::Box::new_in(Store::new(self.sized, self.frame), self.alloc);
+            let mut s = std::boxed::Box::new(Store::new(self.sized, self.frame));
             s.pointers = self.pointers;
             s.seed_on_ensure = false;
             DirectSeedState {
                 store: s,
                 keys: crate::front2::keys::Keys::new_in(),
-                enc_scratch: crate::front2::head_record::EncodeScratch::new_in(),
-                buf: blaze_surface::RecordBytes::new_in(self.alloc),
+                enc_scratch: crate::front2::head_record::EncodeScratch::new(),
+                buf: blaze_surface::RecordBytes::new_in(std::alloc::Global),
                 import_cache: crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.shared.clone()),
                 failed: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
                 transfers: 0,
@@ -757,7 +754,7 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     rows: Rows,
     live: CapVec<Option<Live<'n>>>,
     /// Each constant a checked body read by value, by key, sorted: the seam's `const_record`.
-    const_values: CapVec<(ItemKey, DataRecord<Global>)>,
+    const_values: CapVec<(ItemKey, DataRecord)>,
     /// Each static a checked body named (and each static their records point at), evaluated
     /// once, sorted by key: the seam's `static_item` and `static_records` (fill.rs
     /// `body_statics`).
@@ -841,7 +838,7 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     /// Per-subphase timings recorded by the most recent `check_one_key_by` call.
     last_check_timings: crate::seam::CheckTimings,
     counts: LazyCounts,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'n, S: NamesSource<'n>> LazyProgram<'n, S> {
@@ -909,7 +906,6 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     where
         S: 'n,
     {
-    let alloc = std::alloc::Global;
 
         let sized = front.index.lang("sized");
         let pointers = super::super::receiver::Pointers::find(&front.index, front.resolver);
@@ -930,14 +926,12 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 bucket_index: RefCell::new(None),
                 cached_bits: RefCell::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0))),
                 shared: shared_slot.clone(),
-                alloc,
             };
             let seed = std::rc::Rc::new(LazySeed {
                 names: front.names,
                 sized,
                 pointers,
                 frame: front.frame,
-                alloc,
                 state: RefCell::new(None),
                 import_cache: RefCell::new(None),
                 consts,
@@ -960,13 +954,13 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             front,
             store,
             buckets,
-            consts: Consts::new_in(),
+            consts: Consts::new(),
             prepared,
             world: None,
             lowerings: Default::default(),
             #[cfg(test)]
             refork: None,
-            rows: Rows::new_in(),
+            rows: Rows::new(),
             live: CapVec::new(),
             const_values: CapVec::new(),
             statics: crate::front2::statics::Statics { values: Vec::new(), kinds: Vec::new(), foreign: Vec::new() },
@@ -978,7 +972,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             projection_why: RefCell::new(None),
             asked: RefCell::new(Vec::new()),
             asked_gaps: RefCell::new(Vec::new()),
-            definers: crate::front2::tait::Definers::new_in(),
+            definers: crate::front2::tait::Definers::new(),
             internal_bindings: RefCell::new(front_end::InternalBindings::new()),
             export_roots,
             export_override_crates: CapVec::new(),
@@ -986,7 +980,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             site_cache: RefCell::new(seam_rules::SiteCache::new()),
             member_rows: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::default())),
             shared_members: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::default())),
-            opaque_owners: opaque::Owners::new_in(),
+            opaque_owners: opaque::Owners::new(),
             facts_by_crate: Map::with_hasher(foldhash::fast::FixedState::default()),
             free_live: CapVec::new(),
             lang_member_rows: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::default())),
@@ -1000,7 +994,6 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             clock: None,
             last_check_timings: crate::seam::CheckTimings::default(),
             counts: LazyCounts::default(),
-            alloc,
         })
     }
 
@@ -1137,7 +1130,7 @@ mod verified_bridge_tests {
     fn late_bound_verified_texts_can_be_used_and_released() {
         let alloc = std::alloc::Global;
         let shared =
-            SharedLazyFrontHandle::new_in(shared::SharedLazyFront::new_in(), alloc);
+            SharedLazyFrontHandle::new_in(shared::SharedLazyFront::new(), alloc);
         let bridge = SharedFrontSlot::new();
         let key: VerifiedTextKey = (ItemKey(42), None, [0xAB; 32], 128, 0x1234_5678);
 
@@ -1148,7 +1141,7 @@ mod verified_bridge_tests {
 
         bridge.get_or_init(|| shared.clone());
         assert_eq!(SharedLazyFrontHandle::strong_count(&shared), 2);
-        let other = SharedLazyFrontHandle::new(shared::SharedLazyFront::new_in());
+        let other = SharedLazyFrontHandle::new(shared::SharedLazyFront::new());
         bridge.get_or_init(|| other.clone());
         assert_eq!(SharedLazyFrontHandle::strong_count(&shared), 2);
 

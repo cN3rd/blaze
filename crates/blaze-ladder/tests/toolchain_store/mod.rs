@@ -458,7 +458,6 @@ struct StoreLoad {
     /// The reader's crates: the program's at 0, then the toolchain's.
     crates: &'static [CrateInput<'static>],
     inputs: &'static Inputs<'static>,
-    alloc: std::alloc::Global,
     names: &'static [u8],
     items: &'static [u8],
     files: Vec<(&'static str, &'static str)>,
@@ -546,7 +545,6 @@ pub fn build_id_self() -> std::io::Result<[u8; 32]> {
 /// `alloc` is the test's root heap (`blaze_own::testing::heap().alloc()`): any thread may use
 /// it, as the by-records solve needs.
 pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) -> Result<OverRecords, TestStoreError> {
-    let alloc = std::alloc::Global;
 
     let start = Instant::now();
     let tc: &'static Toolchain = Box::leak(Box::new(
@@ -605,7 +603,6 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) ->
         world,
         crates,
         inputs,
-        alloc,
         names,
         items,
         files,

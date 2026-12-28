@@ -13,9 +13,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 
 use super::{
     SimplifyError, at_u16, at_u32,
@@ -67,8 +65,8 @@ pub struct EscapeStats {
 
 /// Output of [`promote_heap_to_stack`].
 #[derive(Debug)]
-pub struct EscapeOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct EscapeOutput {
+    pub func: Func,
     pub stats: EscapeStats,
 }
 
@@ -119,14 +117,14 @@ fn set_at<T>(slice: &mut [T], i: usize, val: T) {
 ///
 /// Without a callee classifier, no single-function `Op::Call` is assumed to return a fresh
 /// allocation, so `returns_fresh_alloc` is conservatively `false`.
-pub fn summarize_escape<A: Allocator + Copy>(view: View<'_>, alloc: A) -> EscapeSummary {
+pub fn summarize_escape(view: View<'_>) -> EscapeSummary {
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
         return EscapeSummary::default();
     }
 
-    let allocator = alloc;
     let sources = escape_sources(view);
     EscapeSummary { param_escapes: sources.local | sources.calls, returns_fresh_alloc: false }
 }
@@ -147,10 +145,9 @@ fn propagate<T: Copy + Eq>(
     empty: T,
     mut join: impl FnMut(T, T, usize) -> T,
 ) -> Option<()> {
-    let wave_alloc = alloc::alloc::Global;
 
-    let mut heads = super::scratch_filled(view.len(), usize::MAX, wave_alloc);
-    let mut links = super::scratch_vec(0, wave_alloc);
+    let mut heads = super::scratch_filled(view.len(), usize::MAX);
+    let mut links = super::scratch_vec(0);
     let mut complete = true;
     let mut link = |src: u32, dst: usize| {
         let Some(head) = heads.get_mut(to_idx(src)) else {
@@ -334,8 +331,8 @@ fn propagate<T: Copy + Eq>(
     if !complete {
         return None;
     }
-    let mut queued = super::scratch_filled(state.len(), false, wave_alloc);
-    let mut work = super::scratch_vec(0, wave_alloc);
+    let mut queued = super::scratch_filled(state.len(), false);
+    let mut work = super::scratch_vec(0);
     for (i, (&value, pending)) in state.iter().zip(queued.iter_mut()).enumerate() {
         if value != empty {
             work.push(i);
@@ -365,11 +362,10 @@ fn propagate<T: Copy + Eq>(
 
 /// Compute once for a nonempty function, before consulting any callee summaries.
 pub(crate) fn escape_sources<'a>(view: View<'_>) -> EscapeSources {
-    let alloc = alloc::alloc::Global;
 
     let len = view.len();
     // Per-SSA-value bitmask of entry parameters (0..64) from which this value may be derived.
-    let mut taint = super::scratch_filled(len, 0u64, alloc);
+    let mut taint = super::scratch_filled(len, 0u64);
     let entry_params = view.params(Block(0));
     for (k, inst) in entry_params.enumerate() {
         if k < 64 {
@@ -645,22 +641,20 @@ fn join_origin(dst: Origin, src: Origin, escaped: &mut [bool]) -> Origin {
 /// `Op::SlotAddr` stack slots and elides matching `AllocRole::Dealloc` calls.
 ///
 /// The resulting function is verified with [`verify`] before being returned.
-pub fn promote_heap_to_stack<A: Allocator + Copy>(
+pub fn promote_heap_to_stack(
     view: View<'_>,
     classify_ref: impl Fn(u32) -> AllocRole,
-    alloc: A,
-) -> Result<EscapeOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<EscapeOutput, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
-        return Ok(EscapeOutput { func: view.to_func_in(alloc), stats: EscapeStats::default() });
+        return Ok(EscapeOutput { func: view.to_func_in(), stats: EscapeStats::default() });
     }
 
     let inst_block = scratch_owners(&view);
     let mut stats = EscapeStats::default();
-    let mut cands = super::scratch_vec(0, wave_alloc);
+    let mut cands = super::scratch_vec(0);
 
     // Step 1: Discover candidate fixed-size `Op::Call` allocations.
     for inst in 0..len {
@@ -714,13 +708,13 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     }
 
     if cands.is_empty() {
-        return Ok(EscapeOutput { func: view.to_func_in(alloc), stats });
+        return Ok(EscapeOutput { func: view.to_func_in(), stats });
     }
 
     // A candidate reaching an edge already has a path to its destination.
     // The reverse path exists exactly when the two blocks share an SCC.
-    let mut offsets = super::scratch_vec(0, wave_alloc);
-    let mut successors = super::scratch_vec(0, wave_alloc);
+    let mut offsets = super::scratch_vec(0);
+    let mut successors = super::scratch_vec(0);
     offsets.push(0);
     for b in 0..blocks {
         crate::cfg::for_each_succ(&view, to_u32(b), |dst| successors.push(dst));
@@ -729,7 +723,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     let component = {
         let components = crate::lto::checked_sccs(blocks, &offsets, &successors)
             .ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis graph" })?;
-        let mut component = super::scratch_filled(blocks, NONE, wave_alloc);
+        let mut component = super::scratch_filled(blocks, NONE);
         for k in 0..components.len() {
             for &b in components.component(k) {
                 *component.get_mut(to_idx(b)).ok_or(SimplifyError::Refused {
@@ -742,8 +736,8 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     };
 
     // Step 2 (Phase A): Monotone fixed-point propagation of candidate pointer origins.
-    let mut origin = super::scratch_filled(len, Origin::None, wave_alloc);
-    let mut escaped = super::scratch_filled(cands.len(), false, wave_alloc);
+    let mut origin = super::scratch_filled(len, Origin::None);
+    let mut escaped = super::scratch_filled(cands.len(), false);
     for (id, cand) in cands.iter().enumerate() {
         set_at(&mut origin, cand.inst, Origin::Cand { id: to_u32(id), is_base: true });
     }
@@ -760,7 +754,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     .ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis provenance edge" })?;
 
     // Step 3 (Phase B): Sound escape verification and dealloc matching on stabilized origins.
-    let mut dealloc_cand = super::scratch_filled(len, NONE, wave_alloc);
+    let mut dealloc_cand = super::scratch_filled(len, NONE);
     let mark_escaped = |v: u32, origin: &[Origin], escaped: &mut [bool]| {
         if let Origin::Cand { id, .. } = at_origin(origin, to_idx(v)) {
             set_at(escaped, to_idx(id), true);
@@ -1032,8 +1026,8 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     }
 
     // Count promotable allocations.
-    let mut promote_slot = super::scratch_filled(len, NONE, wave_alloc);
-    let mut elided = super::scratch_filled(len, false, wave_alloc);
+    let mut promote_slot = super::scratch_filled(len, NONE);
+    let mut elided = super::scratch_filled(len, false);
     let base_slot_count = to_u32(view.slots.len());
     let mut next_slot = base_slot_count;
 
@@ -1046,7 +1040,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     }
 
     if stats.promoted_to_stack == 0 {
-        return Ok(EscapeOutput { func: view.to_func_in(alloc), stats });
+        return Ok(EscapeOutput { func: view.to_func_in(), stats });
     }
 
     for inst in 0..len {
@@ -1058,7 +1052,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     }
 
     // Step 4: Rebuild the function with promoted `Op::SlotAddr`s and elided `Dealloc` calls.
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -1081,7 +1075,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
         }
     }
 
-    let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
+    let mut val_map = super::scratch_filled(len, NONE);
     let mut next_val = 0u32;
     for inst in 0..len {
         if !at_bool(&elided, inst) {
@@ -1115,7 +1109,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     if u32::try_from(func.ops.len()).is_err() || u32::try_from(func.extra.len()).is_err() {
         return Err(SimplifyError::Refused { inst: 0, what: "an output past LIR's columns" });
     }
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(EscapeOutput { func, stats })
 }
 
@@ -1142,7 +1136,7 @@ mod tests {
         //   ly = load p + 8
         //   dealloc(p)
         //   return lx + ly
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1187,7 +1181,7 @@ mod tests {
                 AllocRole::EscapingCall
             }
         };
-        let promoted = must_ok(promote_heap_to_stack(func.view(), classify, alloc::alloc::Global));
+        let promoted = must_ok(promote_heap_to_stack(func.view(), classify));
         assert_eq!(promoted.stats.allocations_analyzed, 1);
         assert_eq!(promoted.stats.promoted_to_stack, 1);
         assert_eq!(promoted.stats.deallocs_elided, 1);
@@ -1201,9 +1195,9 @@ mod tests {
 
         // Chain SROA -> propagate -> dead to eliminate ALL memory ops and stack slots!
         let sroaed =
-            must_ok(super::super::sroa::scalar_replace(promoted.func.view(), alloc::alloc::Global));
-        let proped = must_ok(super::super::propagate(sroaed.view(), alloc::alloc::Global));
-        let folded = must_ok(super::super::dead(proped.view(), alloc::alloc::Global));
+            must_ok(super::super::sroa::scalar_replace(promoted.func.view()));
+        let proped = must_ok(super::super::propagate(sroaed.view()));
+        let folded = must_ok(super::super::dead(proped.view()));
         assert!(folded.slots.is_empty(), "SROA should eliminate the promoted stack slot");
         let fv = folded.view();
         assert_eq!(
@@ -1218,7 +1212,6 @@ mod tests {
                 promoted.func.view(),
                 &[Val::Int(a), Val::Int(c)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("promoted stack version did not return");
             };
@@ -1226,7 +1219,6 @@ mod tests {
                 folded.view(),
                 &[Val::Int(a), Val::Int(c)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("folded register version did not return");
             };
@@ -1239,7 +1231,7 @@ mod tests {
     #[test]
     fn escaping_allocations_are_not_promoted() {
         // Case 1: pointer returned directly from the function.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let alloc_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
@@ -1260,7 +1252,6 @@ mod tests {
                     AllocRole::EscapingCall
                 }
             },
-            alloc::alloc::Global,
         ));
         assert_eq!(out_ret.stats.allocations_analyzed, 1);
         assert_eq!(out_ret.stats.promoted_to_stack, 0);
@@ -1268,7 +1259,7 @@ mod tests {
         assert!(out_ret.func.slots.is_empty());
 
         // Case 2: pointer stored as a value into a caller-provided pointer.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let alloc_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
@@ -1291,7 +1282,6 @@ mod tests {
                     AllocRole::EscapingCall
                 }
             },
-            alloc::alloc::Global,
         ));
         assert_eq!(out_store.stats.allocations_analyzed, 1);
         assert_eq!(out_store.stats.promoted_to_stack, 0);
@@ -1303,7 +1293,7 @@ mod tests {
         let ptrs = must_some(Ty::vector(crate::Scalar::Ptr, 2));
         let mask_ty = ptrs.with_elem(crate::Scalar::I1);
         for returned in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let args = [Param::of(ptrs), Param::of(Ty::PTR), Param::of(mask_ty)];
             let results = [Param::of(ptrs)];
             let sig = b.sig(Conv::C, Variadic::No, &args, if returned { &results } else { &[] });
@@ -1321,7 +1311,7 @@ mod tests {
             }
             let f = must_ok(b.finish_checked());
             assert_eq!(
-                summarize_escape(f.view(), alloc::alloc::Global).param_escapes,
+                summarize_escape(f.view()).param_escapes,
                 u64::from(returned)
             );
         }
@@ -1329,7 +1319,7 @@ mod tests {
 
     #[test]
     fn summarize_escape_distinguishes_readonly_and_escaping_params() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1372,7 +1362,7 @@ mod tests {
         b.ret(&[ret_p]);
         let func = must_ok(b.finish_checked());
 
-        let summary = summarize_escape(func.view(), alloc::alloc::Global);
+        let summary = summarize_escape(func.view());
         assert_eq!(summary.param_escapes & (1 << 0), 0, "read-only param 0 must not escape");
         assert_ne!(summary.param_escapes & (1 << 1), 0, "returned param 1 must escape");
         assert_ne!(summary.param_escapes & (1 << 2), 0, "stored-value param 2 must escape");

@@ -15,9 +15,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -103,8 +101,8 @@ pub struct SuperoptStats {
 
 /// Output of [`superopt_a64`]: verified LIR function plus superoptimization telemetry.
 #[derive(Debug)]
-pub struct SuperoptOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct SuperoptOutput {
+    pub func: Func,
     pub stats: SuperoptStats,
 }
 
@@ -181,22 +179,22 @@ impl ENode {
     }
 }
 
-struct EGraph<A: Allocator> {
+struct EGraph {
     uf: UnionFind,
     classes: GuardedVec<EClass<ENode>>,
-    owners: Map<(Ty, ENode), EId, FixedState, A>,
+    owners: Map<(Ty, ENode), EId, FixedState>,
     total_nodes: u32,
     max_nodes: u32,
 }
 
-impl<'a, A: Allocator + Copy> EGraph<A> {
-    fn new(max_nodes: u32, alloc: A) -> Self {
-    let scratch = alloc::alloc::Global;
+impl<'a> EGraph {
+    fn new(max_nodes: u32) -> Self {
+
 
         Self {
             uf: UnionFind::new(64),
-            classes: scratch_vec(64, scratch),
-            owners: Map::with_capacity_and_hasher_in(64, FixedState::default(), alloc),
+            classes: scratch_vec(64),
+            owners: Map::with_capacity_and_hasher(64, FixedState::default()),
             total_nodes: 0,
             max_nodes,
         }
@@ -217,7 +215,7 @@ impl<'a, A: Allocator + Copy> EGraph<A> {
             return None;
         }
         let id = self.uf.make_set();
-        let mut nodes = scratch_vec(4, alloc::alloc::Global);
+        let mut nodes = scratch_vec(4);
         nodes.push(canon);
         self.owners.insert((ty, canon), id);
         let const_val = match canon {
@@ -243,7 +241,7 @@ impl<'a, A: Allocator + Copy> EGraph<A> {
             kc.const_val = kc.const_val.or(drop_const);
         }
         // Move nodes from dropped class into kept class (deduplicated).
-        let mut moved = scratch_vec(0, alloc::alloc::Global);
+        let mut moved = scratch_vec(0);
         if let Some(dc) = self.classes.get_mut(to_idx(drop)) {
             core::mem::swap(&mut moved, &mut dc.nodes);
         }
@@ -300,7 +298,7 @@ impl<'a, A: Allocator + Copy> EGraph<A> {
     /// A chain of congruences can otherwise require a full scan per level.
     /// Never use a partly rebuilt graph for another round or extraction.
     fn rebuild(&mut self) -> bool {
-        let mut merges = scratch_vec(0, alloc::alloc::Global);
+        let mut merges = scratch_vec(0);
         const MAX_REINDEX_PASSES: usize = 8;
         for _ in 0..MAX_REINDEX_PASSES {
             reindex(
@@ -353,8 +351,8 @@ fn is_single_mov_const(val: u64) -> bool {
 /// - `add(a, shl/lsr(b, k))` / `sub(a, shl(b, k))` -> `add_lsl` / `add_lsr` / `sub_lsl`
 /// - `and/or/xor(a, not(b))` -> `bic` / `orn` / `eon`
 /// - `add/sub(a, imm12)` -> immediate ALU (0 extra cost for constant)
-fn a64_node_cost<A: Allocator>(
-    eg: &EGraph<A>,
+fn a64_node_cost(
+    eg: &EGraph,
     node: ENode,
     best_cost: &[u32],
     best_node: &[Option<ENode>],
@@ -484,8 +482,8 @@ fn a64_node_cost<A: Allocator>(
 }
 
 /// Runs one round of AArch64-oriented rewrite rules across all active e-classes.
-fn saturate_round<A: Allocator + Copy>(eg: &mut EGraph<A>) -> Option<u32> {
-    let mut unions = scratch_vec(0, alloc::alloc::Global);
+fn saturate_round(eg: &mut EGraph) -> Option<u32> {
+    let mut unions = scratch_vec(0);
     let num_classes = eg.classes.len();
 
     for cid in 0..num_classes {
@@ -970,8 +968,8 @@ fn pure_op(op: Op, ty: Ty, flags: Flags, ptr_bits: u32) -> Option<(PureOp, u32)>
     Some((kind, bits))
 }
 
-fn push_const<A: Allocator + Copy>(
-    func: &mut Func<A>,
+fn push_const(
+    func: &mut Func,
     ty: Ty,
     ptr_bits: u32,
     value: u64,
@@ -1020,18 +1018,18 @@ enum MatFrame {
     FinishBinary { root: EId, op: Op, ty: Ty },
 }
 
-fn materialize_class<A: Allocator + Copy>(
+fn materialize_class(
     cid: EId,
-    eg: &mut EGraph<A>,
+    eg: &mut EGraph,
     best_node: &[Option<ENode>],
     class_emitted: &mut [u32],
     visiting: &mut [bool],
     val_map: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     ptr_bits: u32,
     loc: u32,
-    alloc: A,
 ) -> Option<u32> {
+
     let mut frames = { alloc::vec::Vec::with_capacity(32) };
     let mut results = { alloc::vec::Vec::with_capacity(32) };
     let mut active = { alloc::vec::Vec::with_capacity(32) };
@@ -1177,21 +1175,19 @@ fn materialize_class<A: Allocator + Copy>(
 ///
 /// `is_hot` selects which basic blocks to superoptimize when `opts.hot_only` is `true` (e.g.
 /// inner loops or PGO-hot blocks). When `opts.hot_only` is `false`, all blocks are eligible.
-pub fn superopt_a64<A: Allocator + Copy>(
+pub fn superopt_a64(
     view: View<'_>,
     opts: SuperoptOpts,
     mut is_hot: impl FnMut(u32) -> bool,
-    alloc: A,
-) -> Result<SuperoptOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<SuperoptOutput, SimplifyError> {
+
     let len = view.len();
     let ptr_bits = view.head.ptr_bits;
     // A derived value may be saved across suspension while its equivalent
     // entry argument is rebound on resume (e.g. replacing x + 0 with x).
     if view.blocks() == 0 || view.has_suspend() {
         return Ok(SuperoptOutput {
-            func: view.to_func_in(alloc),
+            func: view.to_func_in(),
             stats: SuperoptStats::default(),
         });
     }
@@ -1213,13 +1209,13 @@ pub fn superopt_a64<A: Allocator + Copy>(
         }
         if !any_hot {
             return Ok(SuperoptOutput {
-                func: view.to_func_in(alloc),
+                func: view.to_func_in(),
                 stats: SuperoptStats::default(),
             });
         }
     }
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -1230,8 +1226,8 @@ pub fn superopt_a64<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut fixups = scratch_vec(0, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut fixups = scratch_vec(0);
     let mut stats = SuperoptStats::default();
     let mut any_rewritten = false;
 
@@ -1272,12 +1268,12 @@ pub fn superopt_a64<A: Allocator + Copy>(
         stats.blocks_superopted += 1;
 
         // 1. Build bounded E-Graph for all pure scalar integer ops in this block.
-        let mut eg = EGraph::new(opts.max_enodes, alloc);
-        let mut inst_eid = scratch_filled(range.len(), NONE, wave_alloc);
+        let mut eg = EGraph::new(opts.max_enodes);
+        let mut inst_eid = scratch_filled(range.len(), NONE);
 
         // Helper to resolve an operand `v` to an EId (either in-block pure op or external `Var`).
         let resolve_operand =
-            |eg: &mut EGraph<A>, inst_eid: &[u32], v: u32, ty: Ty, bits: u32| -> Option<EId> {
+            |eg: &mut EGraph, inst_eid: &[u32], v: u32, ty: Ty, bits: u32| -> Option<EId> {
                 let vi = to_idx(v);
                 // Two uses of unspecified bits need not denote the same value.
                 if view.op(vi) == Op::Uninit {
@@ -1343,8 +1339,8 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
         // Compute pre-saturation baseline cost for each class.
         let pre_classes = eg.classes.len();
-        let mut orig_cost = scratch_filled(pre_classes, u32::MAX / 4, wave_alloc);
-        let mut orig_best = scratch_filled(pre_classes, None, wave_alloc);
+        let mut orig_cost = scratch_filled(pre_classes, u32::MAX / 4);
+        let mut orig_best = scratch_filled(pre_classes, None);
         for _ in 0..8 {
             let mut changed = false;
             for cid in 0..pre_classes {
@@ -1389,8 +1385,8 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
         // 3. Extract minimum AArch64-cost e-node for every root e-class (Bellman-Ford fixed point).
         let n_classes = eg.classes.len();
-        let mut best_cost = scratch_filled(n_classes, u32::MAX / 4, wave_alloc);
-        let mut best_node = scratch_filled(n_classes, None, wave_alloc);
+        let mut best_cost = scratch_filled(n_classes, u32::MAX / 4);
+        let mut best_node = scratch_filled(n_classes, None);
         for _ in 0..16 {
             let mut changed = false;
             for cid in 0..n_classes {
@@ -1417,8 +1413,8 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
         // 4. Emit instructions: for pure ops whose extracted e-class strictly beats baseline cost,
         //    materialize the optimal extracted DAG (memoized per e-class so shared subexpressions emit once!).
-        let mut class_emitted = scratch_filled(n_classes, NONE, wave_alloc);
-        let mut visiting = scratch_filled(n_classes, false, wave_alloc);
+        let mut class_emitted = scratch_filled(n_classes, NONE);
+        let mut visiting = scratch_filled(n_classes, false);
 
         for inst in range.start..range.end {
             let rel = inst - range.start;
@@ -1440,7 +1436,6 @@ pub fn superopt_a64<A: Allocator + Copy>(
                         &mut func,
                         ptr_bits,
                         at(view.locs, inst),
-                        alloc,
                     ) {
                         set_at(&mut val_map, inst, new_val);
                         stats.cost_before += before;
@@ -1464,10 +1459,10 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
     apply_source_fixups(&mut func, &val_map, &fixups, "unmapped operand in superopt")?;
     if !any_rewritten {
-        return Ok(SuperoptOutput { func: view.to_func_in(alloc), stats });
+        return Ok(SuperoptOutput { func: view.to_func_in(), stats });
     }
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    let cleaned = dead(func.view(), alloc)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+    let cleaned = dead(func.view())?;
     Ok(SuperoptOutput { func: cleaned, stats })
 }
 
@@ -1485,7 +1480,7 @@ mod tests {
 
     #[test]
     fn rebuild_propagates_congruence_and_keeps_types_distinct() {
-        let mut graph = EGraph::new(8, alloc::alloc::Global);
+        let mut graph = EGraph::new(8);
         let x = must_some(graph.add(ENode::Var(0), Ty::I64, 64));
         let y = must_some(graph.add(ENode::Var(1), Ty::I64, 64));
         let narrow = must_some(graph.add(ENode::Var(0), Ty::I32, 32));
@@ -1507,8 +1502,7 @@ mod tests {
     fn superopt_synthesizes_shift_add_multiply_and_factors_distributive_sum() {
         // Compute `(a * 10) + (b * 10)` -> factors to `(a + b) * 10` -> synthesizes `((a + b) + ((a + b) << 2)) << 1`!
         // Zero `Op::Mul` left in the function, strictly lower AArch64 cycle cost, exact evaluator equivalence!
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1528,7 +1522,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         let out =
-            must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
+            must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true));
 
         assert!(
             out.stats.cost_after < out.stats.cost_before,
@@ -1549,8 +1543,8 @@ mod tests {
 
         for &(av, bval) in &[(0u64, 0u64), (1, 2), (7, 13), (u64::MAX, 42), (123_456, 789_012)] {
             let args = [Val::Int(av.into()), Val::Int(bval.into())];
-            let r_before = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-            let r_after = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+            let r_before = must_ok(eval::run_in(func.view(), &args, 10_000));
+            let r_after = must_ok(eval::run_in(out.func.view(), &args, 10_000));
             assert_eq!(r_before, r_after, "superopt diverged on ({av}, {bval})");
             match r_after {
                 Outcome::Returned(vals) => {
@@ -1565,8 +1559,7 @@ mod tests {
     #[test]
     fn superopt_applies_de_morgan_and_shift_factoring() {
         // Compute `((!a) & (!b)) ^ (((x << 3) + (y << 3)) - (y << 3))` -> `!(a | b) ^ (x << 3)`
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1593,7 +1586,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         let out =
-            must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
+            must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true));
         assert!(
             out.stats.cost_after < out.stats.cost_before,
             "expected cost drop: {:?}",
@@ -1610,8 +1603,8 @@ mod tests {
                 Val::Int(xv.into()),
                 Val::Int(yv.into()),
             ];
-            let r_before = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-            let r_after = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+            let r_before = must_ok(eval::run_in(func.view(), &args, 10_000));
+            let r_after = must_ok(eval::run_in(out.func.view(), &args, 10_000));
             assert_eq!(r_before, r_after, "superopt diverged");
         }
     }

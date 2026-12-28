@@ -948,7 +948,6 @@ pub(crate) fn wake<'a>(
     files: &[(Name, &[blaze_engine::Planned])],
     uncovered: &[Name],
 ) -> Result<(SVec<Name>, Woke), CliError> {
-    let alloc = std::alloc::Global;
 
     let mut woke = Woke::default();
     let mut moved: SVec<Moved> = SVec::new();

@@ -6,7 +6,6 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -1062,9 +1061,9 @@ impl AffineBoundsProof {
 
     /// Emits the assumption where the proven domain holds. The caller must pass
     /// its modeled index and length as unsigned LIR values without truncation or wraparound.
-    pub fn emit_assume<A: core::alloc::Allocator + Clone, S: crate::builder::Sink<A>>(
+    pub fn emit_assume<S: crate::builder::Sink>(
         &self,
-        builder: &mut crate::builder::Builder<A, S>,
+        builder: &mut crate::builder::Builder<S>,
         idx: crate::Value,
         len: crate::Value,
     ) -> crate::Value {
@@ -1577,7 +1576,6 @@ mod tests {
         ] {
             must_ok(domain.add_constraint(must_some(constraint)));
         }
-        let alloc = alloc::alloc::Global;
         let proof = { must_ok(prove_bounds_in_range(&domain, &j, &n)) };
         assert_eq!(proof.depth(), 2);
         assert_eq!(
@@ -1585,7 +1583,7 @@ mod tests {
             format!("{:?}", Err::<(), _>(PolyhedralError::BoundsViolation { is_lower: false })),
         );
 
-        let mut builder = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
+        let mut builder = Builder::new(64);
         let sig = builder.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         builder.set_signature(sig);
         let entry = builder.create_block(BlockKind::Normal);

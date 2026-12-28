@@ -888,7 +888,7 @@ mod tests {
 
     #[test]
     fn arena_interning_printing_and_inference_unification() {
-        let mut tys = Tys::new_in();
+        let mut tys = Tys::new();
 
         let t_u1 = tys.sub_byte_int(SubByteInt::U1);
         let t_i4 = tys.sub_byte_int(SubByteInt::I4);

@@ -228,7 +228,7 @@ impl BodyIds for EveryItem {
 fn walk_text(text: &str) -> Result<String, String> {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).map(|(_, counts)| counts.to_string()).map_err(|e| e.to_string())
 }
@@ -335,7 +335,7 @@ pub extern "C-unwind" fn main() -> i32 {
 }
 "#);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     let (walk, _) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
         .unwrap_or_else(|e| panic!("walk refused C rounding calls: {e}"));

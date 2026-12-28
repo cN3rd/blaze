@@ -141,7 +141,7 @@ fn run(fx: &Fx, target: Target) -> (ExprId, Result<Checked<'static>, CheckError>
     let call = b.call(maker, &[fut]);
     let root = b.block(&[], Some(call));
     let mut cx = crate::infer::InferCtx::new();
-    let needs = crate::world::Needs::new_in();
+    let needs = crate::world::Needs::new();
     let got = match crate::check_with(&b.view(fx.key_of("user"), root), fx, &mut cx, &needs, Plant::None) {
         Ok(crate::Outcome::Done(c)) => Ok(c),
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),

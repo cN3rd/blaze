@@ -412,7 +412,7 @@ pub struct Front2Program<'n> {
     left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState>,
     /// Each constant a checked body reads, by key (sorted), as front2's evaluator made it
     /// ([`const_values`]): the seam's `const_record`.
-    const_values: Vec<(ItemKey, DataRecord<Global>)>,
+    const_values: Vec<(ItemKey, DataRecord)>,
     /// Every static the program reaches, each evaluated once ([`super::statics`]): the
     /// seam's `static_item` and `static_records`.
     statics: super::statics::Statics,
@@ -603,7 +603,7 @@ fn body_references(
     }
 }
 
-fn eval_const<'n, S: super::source::NamesSource<'n>>(r: &mut Records<'_, 'n, S>, key: ItemKey) -> Result<DataRecord<Global>, Box<str>> {
+fn eval_const<'n, S: super::source::NamesSource<'n>>(r: &mut Records<'_, 'n, S>, key: ItemKey) -> Result<DataRecord, Box<str>> {
     let Some((consts, prepared)) = r.consts.take() else {
         return Err(Box::from("no evaluator: the program's records hold none"));
     };
@@ -617,7 +617,7 @@ fn const_values<'c, 'n, S: super::source::NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     bodies: impl Iterator<Item = &'c Checked<'static>>,
     statics: &mut Vec<ItemKey>,
-) -> (Vec<(ItemKey, DataRecord<Global>)>, Vec<(ItemKey, Box<str>)>) {
+) -> (Vec<(ItemKey, DataRecord)>, Vec<(ItemKey, Box<str>)>) {
     let mut asked = Vec::new();
     for c in bodies {
         body_references(c, |_| {}, &mut asked, statics);
@@ -697,16 +697,13 @@ pub(super) fn ensure_want<'n, S: super::source::NamesSource<'n>>(
 
 /// Add each missing trait in `asked` and its supertraits to
 /// `tables` (the whole program passes an empty map once; the lazy program its own map, per
-/// body, so a trait is made once per command). `asked` and `tables` are in their owner's
-/// allocator (`A`, `M`); the tables' rows in `store.tys.alloc()`, the walk's scratch in
-/// `store.work_alloc()`.
-fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocator, M: core::alloc::Allocator + Clone>(
+/// body, so a trait is made once per command).
+fn object_tables<'n, S: super::source::NamesSource<'n>, >(
     r: &mut Records<'_, 'n, S>,
-    mut asked: Vec<ItemKey, A>,
-    tables: &mut HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, M>,
+    mut asked: Vec<ItemKey>,
+    tables: &mut HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState>,
     mut left_out: Option<&mut Vec<(Box<str>, LeftOut)>>,
 ) -> Result<(), Front2Refusal> {
-    let work_alloc = r.store.work_alloc();
     let mut refused = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut steps = 0;
     while let Some(&k) = asked.last() {
@@ -746,7 +743,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                 // (`Buffer: AsRef<[u8]>`, `Sub<T>: Super<Option<T>>`). The builder composes
                 // them down the tree (blaze-build vtable.rs `Shape::of`).
                 let span = if written.len() > 1 {
-                    let tys = super_tys.get_or_insert_with(|| PortableTys::new_in());
+                    let tys = super_tys.get_or_insert_with(|| PortableTys::new());
                     copied.clear();
                     for &a in written.iter().skip(1) {
                         let c = tys.copy_from(view, a, None).map_err(|e| err_super(sk, format_args!("argument: {e:?}")))?;
@@ -833,7 +830,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
 type RowPathEntry = (ItemKey, Result<super::row_path::RowPath, super::row_path::NoRowPath>);
 
 struct ProgramAssets {
-    values: Vec<(ItemKey, DataRecord<Global>)>,
+    values: Vec<(ItemKey, DataRecord)>,
     statics: super::statics::Statics,
     objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState>,
 }
@@ -857,7 +854,7 @@ struct TabledProgram<'n> {
 struct MakeState<'a, 'n> {
     prepared: &'n Prepares,
     left_out: Option<&'a mut Vec<(Box<str>, LeftOut)>>,
-    alloc: std::alloc::Global,
+
     roots: Vec<LibKey>,
     start2: Option<super::start::Entry2>,
     tests: bool,
@@ -885,7 +882,6 @@ impl<'a, 'n> MakeState<'a, 'n> {
         store: &mut Store<'n>,
         keys: &mut super::keys::Keys,
     ) -> Result<(), Front2Refusal> {
-        let alloc = self.alloc;
         self.tests = match starts {
             Starts::Main => {
                 let written = Written { kind: PathKind::Plain, segments: &["main"] };
@@ -936,7 +932,6 @@ impl<'a, 'n> MakeState<'a, 'n> {
 
     #[inline(never)]
     fn lower_root_bodies(&mut self, records: &mut Records<'_, 'n>, within_survey: bool) -> Result<(), Front2Refusal> {
-        let alloc = self.alloc;
         let mut mains = Vec::with_capacity(self.roots.len());
         let mut kept = Vec::with_capacity(self.roots.len());
         for &lib in self.roots.iter() {
@@ -1294,7 +1289,6 @@ impl<'a, 'n> MakeState<'a, 'n> {
         edges.dedup();
         self.edges = edges;
 
-        let alloc = self.alloc;
         let checked = core::mem::replace(&mut self.checked, Vec::new());
         let inline_specs = core::mem::replace(&mut self.inline_specs, Vec::new());
         let census_bodies = census.bodies;
@@ -1357,7 +1351,6 @@ impl<'a, 'n> MakeState<'a, 'n> {
         relowered: ReloweredBodies<'n>,
     ) -> Result<(PortableTys<'static>, TabledProgram<'n>), Front2Refusal> {
         let ReloweredBodies { tys, main, bodies, spec_lowered } = relowered;
-        let alloc = self.alloc;
         let bodiless = core::mem::replace(&mut self.bodiless, Vec::new());
         let ctors = core::mem::replace(&mut self.ctors, Vec::new());
         let declared = core::mem::replace(&mut self.declared, Vec::new());
@@ -1546,7 +1539,6 @@ impl<'n> Front2Program<'n> {
         starts: Starts<'_>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
     ) -> Result<Made<'n>, Front2Refusal> {
-    let alloc = std::alloc::Global;
 
         if matches!(starts, Starts::Main) {
             let own_str = |s: &str| {
@@ -1600,11 +1592,9 @@ impl<'n> Front2Program<'n> {
         store.sources = body_sources;
         let prepared = front.frame.prepares();
         store.prepared = Some(prepared);
-        let g = Global;
         let mut state = MakeState {
             prepared,
             left_out,
-            alloc,
             roots: Vec::new(),
             start2: None,
             tests: false,
@@ -1631,7 +1621,7 @@ impl<'n> Front2Program<'n> {
         // root is lowered by the one loop that evaluates what a lowering needs and lowers
         // again (front2/lower_made.rs), as every reached fn is (reach.rs); a bare `lower_fn`
         // here returned the need as `main`'s refusal.
-        let mut consts = Consts::new_in();
+        let mut consts = Consts::new();
         let mut records = Records {
             names,
             keys: &mut front.keys,
@@ -1657,7 +1647,7 @@ impl<'n> Front2Program<'n> {
         rows.extend(state.mains.iter().map(|m| (m.owner, by_key.get(&m.owner).copied())));
         // The evaluator is kept, not dropped: the build pulls constants at instances' ground
         // arguments from it (`FrontEnd::const_at`, const_at.rs).
-        let program = Front2Program { front, store, tys, buckets, fns, by_key, entry, objects, langs, left: state.left, const_values: values, statics, projection_why: core::cell::RefCell::new(None), asked: RefCell::new(Vec::new()), asked_gaps: RefCell::new(Vec::new()), definers: super::tait::Definers::new_in(), edges: state.edges, consts, prepared, start: state.start2, recipes: state.recipes, reached_by_crate: state.reached_by_crate, inline_for_specs };
+        let program = Front2Program { front, store, tys, buckets, fns, by_key, entry, objects, langs, left: state.left, const_values: values, statics, projection_why: core::cell::RefCell::new(None), asked: RefCell::new(Vec::new()), asked_gaps: RefCell::new(Vec::new()), definers: super::tait::Definers::new(), edges: state.edges, consts, prepared, start: state.start2, recipes: state.recipes, reached_by_crate: state.reached_by_crate, inline_for_specs };
         Ok(Made { program, roots: rows, shapes: state.shapes })
     }
 
@@ -2741,7 +2731,7 @@ impl FrontEnd for Front2Program<'_> {
         out
     }
 
-    fn const_record(&self, item: ItemKey) -> Option<&DataRecord<Global>> {
+    fn const_record(&self, item: ItemKey) -> Option<&DataRecord> {
         let at = self.const_values.binary_search_by_key(&item, |(k, _)| *k).ok()?;
         Some(&self.const_values.get(at)?.1)
     }
@@ -2751,7 +2741,7 @@ impl FrontEnd for Front2Program<'_> {
     /// a const block or a promoted borrow of a body (`Consts::body_value`, under its key over
     /// the owner's text: `ConstNeed::in_body`). The evaluator checks any body and makes any
     /// impl row the value needs.
-    fn const_at(&mut self, need: super::const_at::ConstNeed, from: tc::PTys<'_>, args: &[tc::PTy], build: super::const_at::BuildFacts<'_>) -> Result<DataRecord<Global>, super::const_at::ConstAtWhy> {
+    fn const_at(&mut self, need: super::const_at::ConstNeed, from: tc::PTys<'_>, args: &[tc::PTy], build: super::const_at::BuildFacts<'_>) -> Result<DataRecord, super::const_at::ConstAtWhy> {
         let mut records = Records {
             names: self.front.names,
             keys: &mut self.front.keys,
@@ -2892,7 +2882,7 @@ impl FrontEnd for Front2Program<'_> {
         self.statics.foreign(key)
     }
 
-    fn static_records(&self) -> &[(ItemKey, DataRecord<Global>)] {
+    fn static_records(&self) -> &[(ItemKey, DataRecord)] {
         &self.statics.values
     }
 
@@ -3238,7 +3228,7 @@ pub fn anchor() {}
             "lang_trait_fn must file Origin::Member for Drop::drop"
         );
 
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let guard_ty = crate::must_ok(ground.intern(PNode::Adt(guard_key, blaze_typeck::List::EMPTY)), "Guard PTy");
         let guard_args = crate::must_ok(ground.intern_list(&[guard_ty]), "Guard args");
 

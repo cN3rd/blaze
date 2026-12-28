@@ -504,7 +504,7 @@ mod tests {
         AbiLocation, Fp16Lowering, FpAbiTarget, NativeFp16Op, QuadSign, RegWidth,
         ScalarFpLowering, SoftFpHelper, classify_fp_sig, legalize_scalar_fp_op, plan_soft_fp_function,
     };
-    use alloc::alloc::Global;
+
     use blaze_lir::{
         Flags, Op, Ty,
         builder::{Builder, Full, Param, Variadic},
@@ -549,7 +549,7 @@ mod tests {
     #[test]
     fn result_uses_carry_independently_of_cold_size() {
         for void in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, Global);
+            let mut b = Builder::<Full>::new(64);
             let mut cold = Param::of(Ty::PTR);
             cold.facts.deref = 65536;
             let returns = [Param::of(Ty::I32), Param::of(Ty::I1)];
@@ -635,7 +635,7 @@ mod tests {
             ),
         );
 
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F16)], &[Param::of(Ty::F16)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -649,7 +649,7 @@ mod tests {
         let plan = plan;
         assert_eq!(plan.required_symbols.as_slice(), &["__extendhfsf2", "__truncsfhf2"]);
         for bits in [0x3c00, 0x0001, 0x03ff, 0, 0x8000, 0x7c00, 0xfc00, 0x7e01] {
-            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(bits)], 32, Global))
+            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(bits)], 32))
                 else { panic!("half conversion failed"); };
             let [Val::Int(got)] = values.as_slice() else { panic!("expected half bits"); };
             if bits == 0x7e01 {
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn single_to_half_rounds_ties_and_overflow() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F32)], &[Param::of(Ty::F16)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -682,7 +682,7 @@ mod tests {
             (0x477f_f000, 0x7c00), // Overflow threshold.
             (0xc77f_f000, 0xfc00),
         ] {
-            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(single)], 32, Global))
+            let Outcome::Returned(values) = crate::must_ok(run_in(func.view(), &[Val::Int(single)], 32))
                 else { panic!("expected half conversion result"); };
             assert_eq!(values.as_slice(), &[Val::Int(half)], "single bits {single:#x}");
         }

@@ -104,7 +104,7 @@ pub struct TyCx {
 
 impl TyCx {
     pub fn new() -> TyCx {
-        TyCx::with_tys(Tys::new_in())
+        TyCx::with_tys(Tys::new())
     }
 
     /// A context over an arena the caller made (sized for its task).
@@ -115,7 +115,7 @@ impl TyCx {
             rel: Relations { outlives: Vec::new(), goals: Vec::new(), stack: Vec::new() },
             outlives_cursor: OutputCursor::default(),
             goals_cursor: OutputCursor::default(),
-            eng: Engine::new_in(),
+            eng: Engine::new(),
             made: Memo::new(),
             rel_seen: Memo::new(),
             tainted: false,

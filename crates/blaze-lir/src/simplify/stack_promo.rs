@@ -8,7 +8,6 @@
 //! without a loop-carried argument, a memory escape, or a capture. We reject
 //! all three. The slot is per call site, and any initialization stays *at* it.
 
-use core::alloc::Allocator;
 
 use super::{
     SimplifyError,
@@ -46,8 +45,8 @@ pub struct StackPromoStats {
 }
 
 #[derive(Debug)]
-pub struct StackPromoOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct StackPromoOutput {
+    pub func: Func,
     pub stats: StackPromoStats,
 }
 
@@ -122,18 +121,17 @@ enum Refusal {
 
 /// The CFG's reverse postorder is the worklist. Record bad uses on their
 /// operands so each definition sees the union of all its consumers' demands.
-fn analyze<A: Allocator + Copy>(
+fn analyze(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     edits: &[Edit],
     refused: &mut [Refusal],
 ) -> Option<()> {
-    let scratch = alloc::alloc::Global;
 
     // Every block on a cycle lies in the RPO interval of a retreating
     // edge. Overestimate those intervals even for irreducible control flow.
     // Confine a loan created there to its defining block, including its free.
-    let mut cyclic = super::scratch_filled(view.blocks(), false, scratch);
+    let mut cyclic = super::scratch_filled(view.blocks(), false);
     let mut earliest = NONE;
     for &block in cfg.rpo.iter().rev() {
         let rank = cfg.rpo_num(block);
@@ -443,17 +441,15 @@ fn analyze<A: Allocator + Copy>(
 
 /// Promote fixed layouts up to 256 bytes and alignment 16. The classifier
 /// receives a function reference index and the number of actual arguments.
-pub fn stack_promo<A: Allocator + Copy>(
+pub fn stack_promo(
     view: View<'_>,
     classify: impl Fn(u32, usize) -> StackAllocRole,
-    alloc: A,
-) -> Result<StackPromoOutput<A>, SimplifyError> {
+) -> Result<StackPromoOutput, SimplifyError> {
+
     let invalid =
         |inst| SimplifyError::Refused { inst, what: "stack promotion index outside its column" };
     let mut stats = StackPromoStats::default();
-    let allocator = alloc;
-    let scratch = alloc::alloc::Global;
-    let mut edits = super::scratch_filled(view.len(), Edit::Keep, scratch);
+    let mut edits = super::scratch_filled(view.len(), Edit::Keep);
     for (inst, slot) in edits.iter_mut().enumerate() {
         if view.op(inst) != Op::Call {
             continue;
@@ -493,7 +489,7 @@ pub fn stack_promo<A: Allocator + Copy>(
         }
     }
     if stats.candidates == stats.refused_size_or_align + stats.refused_escape {
-        return Ok(StackPromoOutput { func: view.to_func_in(alloc), stats });
+        return Ok(StackPromoOutput { func: view.to_func_in(), stats });
     }
     // Definitions can follow their uses in layout order. Resolve frees only
     // after all candidates have been collected.
@@ -519,8 +515,8 @@ pub fn stack_promo<A: Allocator + Copy>(
         }
     }
 
-    let cfg = CfgAnalysis::build(&view, alloc);
-    let mut refused = super::scratch_filled(view.len(), Refusal::None, scratch);
+    let cfg = CfgAnalysis::build(&view);
+    let mut refused = super::scratch_filled(view.len(), Refusal::None);
     analyze(&view, &cfg, &edits, &mut refused).ok_or_else(|| invalid(0))?;
     // A parked coroutine needs frame storage. Naked functions have no prologue.
     let no_slot = view.has_suspend() || view.head.attrs & FnAttrs::NAKED != 0;
@@ -537,12 +533,12 @@ pub fn stack_promo<A: Allocator + Copy>(
         }
     }
     if stats.promoted == 0 {
-        return Ok(StackPromoOutput { func: view.to_func_in(alloc), stats });
+        return Ok(StackPromoOutput { func: view.to_func_in(), stats });
     }
 
     // Number results first, including the three extra instructions for
     // zeroed allocations. This also handles forward operand references.
-    let mut values = super::scratch_filled(view.len(), NONE, scratch);
+    let mut values = super::scratch_filled(view.len(), NONE);
     let mut next = 0u32;
     for (inst, edit) in edits.iter_mut().enumerate() {
         let width =
@@ -565,7 +561,7 @@ pub fn stack_promo<A: Allocator + Copy>(
             what: "too many values after stack promotion",
         })?;
     }
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     clear_code_columns(&mut func);
     for b in 0..view.blocks() {
         func.block_starts.push(to_u32(func.ops.len()));
@@ -602,7 +598,7 @@ pub fn stack_promo<A: Allocator + Copy>(
     if u32::try_from(func.extra.len()).is_err() || u32::try_from(func.slots.len()).is_err() {
         return Err(SimplifyError::Refused { inst: 0, what: "stack promotion past LIR's columns" });
     }
-    verify_in(func.view(), alloc).map_err(SimplifyError::Verify)?;
+    verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(StackPromoOutput { func, stats })
 }
 
@@ -625,8 +621,8 @@ mod tests {
     const ALLOC_ARGS: [Param; 3] = [WORD, WORD, PTR];
     const FREE_ARGS: [Param; 3] = [PTR, WORD, WORD];
 
-    fn builder(args: &[Param], results: &[Param]) -> Builder<alloc::alloc::Global> {
-        let mut b = Builder::new_in(64, alloc::alloc::Global);
+    fn builder(args: &[Param], results: &[Param]) -> Builder {
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, args, results);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -638,8 +634,8 @@ mod tests {
     // Each executed caller releases its only loan before taking another one, so release
     // needs no bookkeeping and only the caller's return value is observable.
     struct Pool {
-        allocate: Func<alloc::alloc::Global>,
-        release: Func<alloc::alloc::Global>,
+        allocate: Func,
+        release: Func,
     }
 
     impl Pool {
@@ -663,7 +659,7 @@ mod tests {
         }
 
         fn run(&self, view: View<'_>, input: u128) -> EvalOutcome {
-            must_ok(verify::verify_in(view, alloc::alloc::Global));
+            must_ok(verify::verify_in(view));
             let mut mem = EvalMem::new();
             let id = mem.alloc_bytes(&[0xa5; 32], false, 4);
             let args = [SimVal::Ptr { alloc: id.0, offset: 0 }, SimVal::Scalar(input)];
@@ -698,7 +694,7 @@ mod tests {
         PerIteration,
     }
 
-    fn program(case: Case) -> Func<alloc::alloc::Global> {
+    fn program(case: Case) -> Func {
         let mut b = builder(&[PTR, WORD], &[if case == Case::Return { PTR } else { WORD }]);
         let cell = b.param(Ty::PTR);
         let input = b.param(Ty::I64);
@@ -843,7 +839,7 @@ mod tests {
         let input = program(case);
         let view = input.view();
         let out =
-            must_ok(stack_promo(view, |id, _| classify(view, case, id), alloc::alloc::Global));
+            must_ok(stack_promo(view, |id, _| classify(view, case, id)));
         assert_eq!(out.stats.candidates, 1);
         assert_eq!(out.stats.promoted, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
@@ -855,7 +851,7 @@ mod tests {
         if case == Case::Zeroed {
             assert!((0..promoted.len()).any(|i| promoted.op(i) == Op::Memset));
         }
-        let scalar = must_ok(sroa::scalar_replace(promoted, alloc::alloc::Global));
+        let scalar = must_ok(sroa::scalar_replace(promoted));
         let pool = Pool::new(case == Case::Zeroed);
         for &(arg, expected) in examples {
             let before = pool.run(view, arg);
@@ -869,7 +865,7 @@ mod tests {
         let input = program(case);
         let view = input.view();
         let out =
-            must_ok(stack_promo(view, |id, _| classify(view, case, id), alloc::alloc::Global));
+            must_ok(stack_promo(view, |id, _| classify(view, case, id)));
         assert_eq!(out.stats.candidates, 1, "{case:?}");
         assert_eq!(out.stats.promoted, 0, "{case:?}");
         assert_eq!(out.stats.deallocs_elided, 0);
@@ -881,7 +877,7 @@ mod tests {
             assert_eq!(out.stats.refused_escape, 1);
         }
         let after = out.func.view();
-        must_ok(verify::verify_in(after, alloc::alloc::Global));
+        must_ok(verify::verify_in(after));
         assert!(after.slots.is_empty());
         assert!((0..after.len()).any(|i| {
             after.op(i) == Op::Call && after.reference(after.operands(i).reference()).place == 0
@@ -924,12 +920,11 @@ mod tests {
         let out = must_ok(stack_promo(
             view,
             |id, _| classify(view, Case::Zeroed, id),
-            alloc::alloc::Global,
         ));
         assert_eq!(out.stats.promoted, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
         let after = out.func.view();
-        must_ok(verify::verify_in(after, alloc::alloc::Global));
+        must_ok(verify::verify_in(after));
         let block = after.block(crate::Block(1));
         let mut calls = block.clone().filter(|&i| after.op(i) == Op::Call);
         let mut call = after.operands(must_some(calls.next()));
@@ -1015,7 +1010,7 @@ mod tests {
             }
         };
         let out =
-            must_ok(crate::escape::promote_heap_to_stack(view, classify, alloc::alloc::Global));
+            must_ok(crate::escape::promote_heap_to_stack(view, classify));
         if !nonnull {
             assert_eq!(out.stats.promoted_to_stack, 0);
             assert_eq!(out.stats.deallocs_elided, 0);
@@ -1024,7 +1019,7 @@ mod tests {
         }
         assert_eq!(out.stats.promoted_to_stack, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
-        must_ok(verify::verify_in(out.func.view(), alloc::alloc::Global));
+        must_ok(verify::verify_in(out.func.view()));
         let mut mem = EvalMem::new();
         let result = interp::eval(
             out.func.view(),
@@ -1049,7 +1044,6 @@ mod tests {
             let out = must_ok(crate::simplify::escape::promote_heap_to_stack(
                 view,
                 |id| role(view, id),
-                alloc::alloc::Global,
             ));
             assert_eq!(out.stats.promoted_to_stack, expected);
             assert_eq!(out.stats.deallocs_elided, expected);

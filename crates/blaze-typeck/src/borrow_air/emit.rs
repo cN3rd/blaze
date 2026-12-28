@@ -1380,7 +1380,7 @@ mod tests {
             body,
             fx,
             &mut cx,
-            &Needs::new_in(),
+            &Needs::new(),
             facts,
         ));
         let (checked, air) = match result {
@@ -1523,7 +1523,7 @@ mod tests {
         let root = b.match_guarded(scrutinee, &[(x, Some(guard), first), (wild, None, second)]);
         let mut cx = InferCtx::new();
         let result = success(check_with_borrow_air(
-            &b.view(owner, root), &fx, &mut cx, &Needs::new_in(), &StructuralFacts::default(),
+            &b.view(owner, root), &fx, &mut cx, &Needs::new(), &StructuralFacts::default(),
         ));
         assert!(matches!(result, BorrowAirOutcome::Done { air: Err(super::INVALID), .. }));
     }

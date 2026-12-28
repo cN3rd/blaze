@@ -33,7 +33,6 @@
 //! the launcher's to close), and the native child's drop kills and reaps it on every return
 //! and unwind.
 
-use core::alloc::Allocator;
 use core::fmt;
 use core::time::Duration;
 

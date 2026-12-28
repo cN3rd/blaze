@@ -11,9 +11,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -43,8 +41,8 @@ pub struct UnswitchStats {
 
 /// Output of [`unswitch_loops`].
 #[derive(Debug)]
-pub struct UnswitchOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct UnswitchOutput {
+    pub func: Func,
     pub stats: UnswitchStats,
 }
 
@@ -142,7 +140,7 @@ struct UnswitchPlan {
     escaped_vals: GuardedVec<u32>,
 }
 
-fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
+fn find_inner_loop_guard_candidate<'a>(
     view: &View<'_>,
     defined: &[bool],
     preheader: u32,
@@ -150,12 +148,11 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
     loop_blocks: &[u32],
     in_loop: &[bool],
     inst_block: &[u32],
-    preds: &AllPreds<A>,
+    preds: &AllPreds,
     escaped_vals: &[u32],
     in_inner: &mut [bool],
     pos_true: &mut [u32],
 ) -> Option<UnswitchKind> {
-    let wave_alloc = alloc::alloc::Global;
 
     for &ih in loop_blocks {
         if ih == header || view.block_kind(Block(ih)) != BlockKind::Normal {
@@ -203,7 +200,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         if n_params == 0 || to_idx(at(view.extra, oe_at + 1)) != n_params {
             continue;
         }
-        let mut init_args: GuardedVec<u32> = scratch_vec(n_params, wave_alloc);
+        let mut init_args: GuardedVec<u32> = scratch_vec(n_params);
         for k in 0..n_params {
             {
                 init_args.push(at(view.extra, oe_at + 2 + k))
@@ -211,7 +208,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         }
 
         // Collect all blocks in the inner natural sub-loop rooted at `ih`.
-        let mut inner_blocks: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+        let mut inner_blocks: GuardedVec<u32> = scratch_vec(0);
         let mut work = { alloc::vec::Vec::new() };
         set_at(in_inner, ih_idx, true);
         {
@@ -356,7 +353,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
             }
             return None;
         };
-        let mut exit_args: GuardedVec<u32> = scratch_vec(exit_values.len(), wave_alloc);
+        let mut exit_args: GuardedVec<u32> = scratch_vec(exit_values.len());
         let mut exit_args_ok = true;
         for &ea in exit_values {
             let eai = to_idx(ea);
@@ -531,13 +528,12 @@ fn collect_copy_reach<'a>(
     br_inst: usize,
     take_then: bool,
 ) -> (GuardedVec<u32>, GuardedVec<bool>, GuardedVec<bool>) {
-    let wave_alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
-    let mut in_copy = scratch_filled(blocks, false, wave_alloc);
-    let mut exit_from_copy = scratch_filled(blocks, false, wave_alloc);
-    let mut copy_blocks: GuardedVec<u32> = scratch_vec(0, wave_alloc);
-    let mut work: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+    let mut in_copy = scratch_filled(blocks, false);
+    let mut exit_from_copy = scratch_filled(blocks, false);
+    let mut copy_blocks: GuardedVec<u32> = scratch_vec(0);
+    let mut work: GuardedVec<u32> = scratch_vec(0);
     let (folded_target, _, _) = br_arm_target(view, br_inst, take_then, to_idx);
 
     set_at(&mut in_copy, to_idx(header), true);
@@ -596,11 +592,10 @@ fn collect_outside_reach<'a>(
     in_loop: &[bool],
     seeds: &[bool],
 ) -> GuardedVec<bool> {
-    let wave_alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
-    let mut reach = scratch_filled(blocks, false, wave_alloc);
-    let mut work: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+    let mut reach = scratch_filled(blocks, false);
+    let mut work: GuardedVec<u32> = scratch_vec(0);
     for b in 0..blocks {
         if at(seeds, b) && !at(in_loop, b) {
             set_at(&mut reach, b, true);
@@ -722,19 +717,18 @@ fn check_exit_edges_have_escaped_defs(
 }
 
 /// Per-copy reachability pruning and multi-exit escape analysis for an `InvariantBr` candidate.
-fn analyze_invariant_br<'a, A: Allocator + Copy>(
+fn analyze_invariant_br<'a>(
     view: &View<'_>,
     preheader: u32,
     header: u32,
     in_loop: &[bool],
     exit_blocks: &[u32],
     inst_block: &[u32],
-    preds: &AllPreds<A>,
+    preds: &AllPreds,
     br_blk: u32,
     br_inst: usize,
-    alloc: A,
 ) -> Option<InvariantBrAnalysis> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let blocks = view.blocks();
     let (l_true_blocks, in_l_true, exit_from_true) =
@@ -772,9 +766,9 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
     let reach_out_true = collect_outside_reach(view, in_loop, &exit_from_true);
     let reach_out_false = collect_outside_reach(view, in_loop, &exit_from_false);
 
-    let mut shared_escaped_vals: GuardedVec<u32> = scratch_vec(0, wave_alloc);
-    let mut seen_shared_escaped_vals = Set::with_hasher_in(FixedState::default(), alloc);
-    let mut shared_user_blocks: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+    let mut shared_escaped_vals: GuardedVec<u32> = scratch_vec(0);
+    let mut seen_shared_escaped_vals = Set::with_hasher(FixedState::default());
+    let mut shared_user_blocks: GuardedVec<u32> = scratch_vec(0);
     let mut uses_ok = true;
 
     for b in 0..blocks {
@@ -896,7 +890,7 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
 
         // Prove `shared_exit` dominates every `shared_user_blocks` entry: BFS from
         // `exit_blocks \ {shared_exit}` over `!in_loop` must not reach any shared user block.
-        let mut other_seeds = scratch_filled(blocks, false, wave_alloc);
+        let mut other_seeds = scratch_filled(blocks, false);
         for &other_ex in exit_blocks {
             if other_ex != shared_exit {
                 set_at(&mut other_seeds, to_idx(other_ex), true);
@@ -921,12 +915,11 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
     })
 }
 
-fn find_unswitch_candidate<'a, A: Allocator + Copy>(
+fn find_unswitch_candidate<'a>(
     view: &View<'_>,
     remaining_analyses: &mut u32,
-    alloc: A,
 ) -> Option<UnswitchPlan> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let blocks = view.blocks();
     if blocks < 3 {
@@ -935,15 +928,15 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
 
     let inst_block = scratch_owners(view);
     let gpu = Conv::from_byte(view.sig(SigId(view.head.sig)).conv).is_some_and(Conv::is_gpu);
-    let cfg = CfgAnalysis::build(view, alloc);
-    let preds = AllPreds::from_cfg(&cfg, alloc);
+    let cfg = CfgAnalysis::build(view);
+    let preds = AllPreds::from_cfg(&cfg);
     let defined =
         known_defined(view, |b| preds.get(b).is_some_and(|ps| !ps.is_empty()));
 
     // Index cross-block uses once, including target arguments. A failed nested-guard
     // search need only inspect users of the (bounded) loop's own definitions.
-    let mut use_offsets = scratch_filled(view.len().saturating_add(1), 0u32, wave_alloc);
-    let mut users: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+    let mut use_offsets = scratch_filled(view.len().saturating_add(1), 0u32);
+    let mut users: GuardedVec<u32> = scratch_vec(0);
     if !build_csr(
         &mut use_offsets,
         &mut *users,
@@ -961,9 +954,9 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
         return None;
     }
 
-    let mut in_loop = scratch_filled(blocks, false, wave_alloc);
-    let mut in_inner = scratch_filled(blocks, false, wave_alloc);
-    let mut pos_true = scratch_filled(blocks, NONE, wave_alloc);
+    let mut in_loop = scratch_filled(blocks, false);
+    let mut in_inner = scratch_filled(blocks, false);
+    let mut pos_true = scratch_filled(blocks, NONE);
     for h in 1..blocks {
         let header = to_u32(h);
         let mut latches = { alloc::vec::Vec::new() };
@@ -992,8 +985,8 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
         }
 
         // Collect all blocks in the natural loop.
-        let mut loop_blocks: GuardedVec<u32> = scratch_vec(0, wave_alloc);
-        let mut work: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+        let mut loop_blocks: GuardedVec<u32> = scratch_vec(0);
+        let mut work: GuardedVec<u32> = scratch_vec(0);
         set_at(&mut in_loop, h, true);
         {
             loop_blocks.push(header)
@@ -1073,8 +1066,8 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
         }
 
         // Collect all external exit targets of edges leaving `loop_blocks`.
-        let mut exit_blocks: GuardedVec<u32> = scratch_vec(0, wave_alloc);
-        let mut seen_exit_blocks = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut exit_blocks: GuardedVec<u32> = scratch_vec(0);
+        let mut seen_exit_blocks = Set::with_hasher(FixedState::default());
         for &bb in loop_blocks.iter() {
             let term = view.terminator(Block(bb));
             each(view, term, |item| {
@@ -1134,7 +1127,6 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
                 &preds,
                 bb,
                 term,
-                alloc,
             ) {
                 for &lb in loop_blocks.iter() {
                     set_at(&mut in_loop, to_idx(lb), false);
@@ -1157,7 +1149,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
 
         // 2. Otherwise check the single-exit escape invariant and look for a nested inner loop
         //    whose first-iteration header guard `cond(init_args)` is outer-loop-invariant.
-        let mut escaped_vals: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+        let mut escaped_vals: GuardedVec<u32> = scratch_vec(0);
         let mut first_user = NONE;
         for &bb in loop_blocks.iter() {
             for inst in view.block(Block(bb)) {
@@ -1222,8 +1214,8 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
             continue;
         };
 
-        let mut l_true_blocks: GuardedVec<u32> = scratch_vec(loop_blocks.len(), wave_alloc);
-        let mut l_false_blocks: GuardedVec<u32> = scratch_vec(loop_blocks.len(), wave_alloc);
+        let mut l_true_blocks: GuardedVec<u32> = scratch_vec(loop_blocks.len());
+        let mut l_false_blocks: GuardedVec<u32> = scratch_vec(loop_blocks.len());
         if let UnswitchKind::InnerLoopGuard { inner_header, inner_body, ref inner_blocks, .. } =
             kind
         {
@@ -1275,8 +1267,8 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
             loop_blocks,
             l_true_blocks,
             l_false_blocks,
-            reach_out_true: scratch_vec(0, wave_alloc),
-            reach_out_false: scratch_vec(0, wave_alloc),
+            reach_out_true: scratch_vec(0),
+            reach_out_false: scratch_vec(0),
             kind,
             inst_block,
             direct_exit,
@@ -1286,13 +1278,13 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
     None
 }
 
-fn emit_jump_with_args<A: Allocator>(
+fn emit_jump_with_args(
     target: u32,
     args: &[u32],
     val_map: &[u32],
     extra_escaped: &[u32],
     loc: u32,
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     let dst_at = to_u32(func.extra.len());
@@ -1312,7 +1304,7 @@ fn emit_jump_with_args<A: Allocator>(
     func.locs.push(loc);
 }
 
-fn emit_inner_header_br<A: Allocator>(
+fn emit_inner_header_br(
     cond_emit: EmitVal,
     body_new: u32,
     body_params: &[u32],
@@ -1323,7 +1315,7 @@ fn emit_inner_header_br<A: Allocator>(
     extra_escaped: &[u32],
     flags: u8,
     loc: u32,
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     let br_at = to_u32(func.extra.len());
@@ -1368,20 +1360,18 @@ fn emit_inner_header_br<A: Allocator>(
 /// Hoists loop-invariant branches (and outer-loop-invariant inner-loop entry guards) out of
 /// natural loops (up to `max_loops` unswitches), folding the dead arm out of each specialized
 /// clone and running `dead` + `coalesce_cfg`.
-pub fn unswitch_loops<A: Allocator + Copy>(
+pub fn unswitch_loops(
     view: View<'_>,
     max_loops: u32,
-    alloc: A,
-) -> Result<UnswitchOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut cur = view.to_func_in(alloc);
+) -> Result<UnswitchOutput, SimplifyError> {
+
+    let mut cur = view.to_func_in();
     let mut total = 0u32;
     let mut remaining_analyses = MAX_REACHABILITY_ANALYSES;
 
     for _ in 0..max_loops {
         let Some(plan) =
-            find_unswitch_candidate(&cur.view(), &mut remaining_analyses, alloc)
+            find_unswitch_candidate(&cur.view(), &mut remaining_analyses)
         else {
             break;
         };
@@ -1389,7 +1379,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
         let blocks = v.blocks();
         let len = v.len();
 
-        let mut in_loop = scratch_filled(blocks, false, wave_alloc);
+        let mut in_loop = scratch_filled(blocks, false);
         for &bb in plan.loop_blocks.iter() {
             set_at(&mut in_loop, to_idx(bb), true);
         }
@@ -1399,9 +1389,9 @@ pub fn unswitch_loops<A: Allocator + Copy>(
         //   L_true blocks (immediately after preheader -> hot fast loop!)
         //   L_false blocks (cold fallback loop!)
         //   remaining non-loop blocks > preheader (shifted cleanly)
-        let mut blk_map_outside = scratch_filled(blocks, NONE, wave_alloc);
-        let mut blk_map_true = scratch_filled(blocks, NONE, wave_alloc);
-        let mut blk_map_false = scratch_filled(blocks, NONE, wave_alloc);
+        let mut blk_map_outside = scratch_filled(blocks, NONE);
+        let mut blk_map_true = scratch_filled(blocks, NONE);
+        let mut blk_map_false = scratch_filled(blocks, NONE);
 
         let preheader_idx = to_idx(plan.preheader);
         let mut next_blk = 0u32;
@@ -1430,7 +1420,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
             }
         }
 
-        let mut func = v.to_func_in(alloc);
+        let mut func = v.to_func_in();
         func.ops.clear();
         func.flags.clear();
         func.tys.clear();
@@ -1441,12 +1431,12 @@ pub fn unswitch_loops<A: Allocator + Copy>(
         func.block_starts.clear();
         func.block_kinds.clear();
 
-        let mut val_map_out = scratch_filled(len, NONE, wave_alloc);
-        let mut val_map_true = scratch_filled(len, NONE, wave_alloc);
-        let mut val_map_false = scratch_filled(len, NONE, wave_alloc);
-        let mut fixups_out: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
-        let mut fixups_true: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
-        let mut fixups_false: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+        let mut val_map_out = scratch_filled(len, NONE);
+        let mut val_map_true = scratch_filled(len, NONE);
+        let mut val_map_false = scratch_filled(len, NONE);
+        let mut fixups_out: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+        let mut fixups_true: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+        let mut fixups_false: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
         // 1. Emit non-loop blocks 0..=preheader; rewrite `preheader`'s `Jump` into `Br(cond, L_true, L_false)`.
         for b in 0..=preheader_idx {
@@ -1478,7 +1468,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                 let (hoisted_cond, then_header_new, else_header_new, br_flags) = match &plan.kind {
                     UnswitchKind::InvariantBr { inv_cond, br_inst, hoist_cmp } => {
                         let cond_emit = if let Some(cmp_inst) = *hoist_cmp {
-                            let mut pre_map = scratch_filled(len, NONE, wave_alloc);
+                            let mut pre_map = scratch_filled(len, NONE);
                             for (dst, &src) in pre_map.iter_mut().zip(val_map_out.iter()) {
                                 *dst = src;
                             }
@@ -1527,13 +1517,13 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         init_args,
                         ..
                     } => {
-                        let mut pre_map = scratch_filled(len, NONE, wave_alloc);
+                        let mut pre_map = scratch_filled(len, NONE);
                         for (dst, &src) in pre_map.iter_mut().zip(val_map_out.iter()) {
                             *dst = src;
                         }
                         let mut pre_aliases = { alloc::vec::Vec::new() };
                         let mut pre_fixups: crate::GuardedVec<ValFixup> =
-                            crate::scratch_vec(0, wave_alloc);
+                            crate::scratch_vec(0);
                         let ih_params = v.params(Block(*inner_header));
                         let h_body_start = ih_params.end;
                         let h_body_end = v.block(Block(*inner_header)).end.saturating_sub(1);
@@ -1960,7 +1950,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         // Substitute `ih_params` with mapped `init_args`, then jump straight to `inner_exit_false`!
                         let mut false_aliases = { alloc::vec::Vec::new() };
                         let mut local_false_fixups: crate::GuardedVec<ValFixup> =
-                            crate::scratch_vec(0, wave_alloc);
+                            crate::scratch_vec(0);
                         for (k, &arg) in init_args.iter().enumerate() {
                             let mapped_arg = at(&val_map_false, to_idx(arg));
                             set_at(&mut val_map_false, ih_params.start + k, mapped_arg);
@@ -2082,9 +2072,9 @@ pub fn unswitch_loops<A: Allocator + Copy>(
             &fixups_out,
             "unmapped operand in unswitch_loops",
         )?;
-        verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-        let cleaned = dead(func.view(), alloc)?;
-        cur = coalesce_cfg(cleaned.view(), alloc)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+        let cleaned = dead(func.view())?;
+        cur = coalesce_cfg(cleaned.view())?;
         total += 1;
     }
 
@@ -2107,7 +2097,7 @@ mod tests {
     #[test]
     fn unswitch_hoists_invariant_branch_out_of_loop_and_preserves_semantics() {
         // `for i in 0..n { acc += if mode { i * 3 } else { i + 5 }; }`
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2147,7 +2137,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unswitch_loops(func.view(), 2, alloc::alloc::Global));
+        let out = must_ok(unswitch_loops(func.view(), 2));
         assert_eq!(out.stats.loops_unswitched, 1);
 
         // Verify evaluator equivalence across both `mode = true` and `mode = false`!
@@ -2157,7 +2147,6 @@ mod tests {
                     func.view(),
                     &[Val::Int(nv), Val::Int(m)],
                     10_000,
-                    alloc::alloc::Global,
                 )) else {
                     panic!("orig eval failed");
                 };
@@ -2165,7 +2154,6 @@ mod tests {
                     out.func.view(),
                     &[Val::Int(nv), Val::Int(m)],
                     10_000,
-                    alloc::alloc::Global,
                 )) else {
                     panic!("unswitched eval failed");
                 };
@@ -2177,7 +2165,7 @@ mod tests {
     #[test]
     fn unswitch_does_not_observe_uninit_on_zero_trip_paths() {
         for compare in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, latch, exit] =
@@ -2206,10 +2194,10 @@ mod tests {
             b.ret(&[i]);
 
             let func = must_ok(b.finish_checked());
-            let out = must_ok(unswitch_loops(func.view(), 1, alloc::alloc::Global));
+            let out = must_ok(unswitch_loops(func.view(), 1));
             assert_eq!(out.stats.loops_unswitched, 0);
             let result =
-                must_ok(eval::run_in(out.func.view(), &[Val::Int(0)], 100, alloc::alloc::Global));
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(0)], 100));
             assert!(
                 matches!(result, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(0)])
             );
@@ -2221,7 +2209,7 @@ mod tests {
         // Exact nested `bsearch_batch` shape:
         //   entry -> h_q(q, sum) -> b_q -> h_bs(lo, hi) -> b_bs -> {lt_blk, ge_blk} -> h_bs
         //   h_bs -> end_bs(found) -> h_q
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2299,14 +2287,14 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unswitch_loops(func.view(), 2, alloc::alloc::Global));
+        let out = must_ok(unswitch_loops(func.view(), 2));
         assert!(out.stats.loops_unswitched >= 1);
         assert!(verify(out.func.view()).is_ok());
 
         // Entry now branches on hoisted `0 < n` (`Op::Br`), and after `if_convert`, the hot
         // `b_q_true` jumps directly into a single-block do-while `b_bs` with zero `0 < n` guard!
         assert_eq!(out.func.view().op(out.func.view().terminator(Block(0))), Op::Br);
-        let ifc = must_ok(if_convert(out.func.view(), 8, alloc::alloc::Global));
+        let ifc = must_ok(if_convert(out.func.view(), 8));
         assert!(verify(ifc.func.view()).is_ok());
         assert!(ifc.stats.branches_converted >= 1);
 
@@ -2315,17 +2303,17 @@ mod tests {
             for &mv in &[0u128, 1, 4, 8] {
                 let args = [Val::Int(nv), Val::Int(mv)];
                 let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig bsearch eval failed");
                 };
                 let Outcome::Returned(unsw) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("unswitched bsearch eval failed");
                 };
                 let Outcome::Returned(after_ifc) =
-                    must_ok(eval::run_in(ifc.func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(ifc.func.view(), &args, 50_000))
                 else {
                     panic!("if_convert bsearch eval failed");
                 };
@@ -2339,7 +2327,7 @@ mod tests {
     fn unswitch_hoists_invariant_inner_guard_two_block_inverted_polarity() {
         // 2-block inner loop whose header tests `i >= n` (exit on `then`, body on `else`):
         // `for q in 0..m { for i in 0..n { sum += q + i; } }`
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2387,7 +2375,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unswitch_loops(func.view(), 2, alloc::alloc::Global));
+        let out = must_ok(unswitch_loops(func.view(), 2));
         assert_eq!(out.stats.loops_unswitched, 1);
         assert!(verify(out.func.view()).is_ok());
 
@@ -2395,12 +2383,12 @@ mod tests {
             for &mv in &[0u128, 1, 5] {
                 let args = [Val::Int(nv), Val::Int(mv)];
                 let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig eval failed");
                 };
                 let Outcome::Returned(unsw) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("unsw eval failed");
                 };
@@ -2412,7 +2400,7 @@ mod tests {
     #[test]
     fn unswitch_hoists_loop_local_invariant_icmp_branch() {
         // Post-rotation outer loop whose body contains `c = icmp(Ult, 0, n); br(c, do_while, end_in)`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2457,7 +2445,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unswitch_loops(func.view(), 2, alloc::alloc::Global));
+        let out = must_ok(unswitch_loops(func.view(), 2));
         assert_eq!(out.stats.loops_unswitched, 1);
         assert!(verify(out.func.view()).is_ok());
 
@@ -2465,12 +2453,12 @@ mod tests {
             for &mv in &[0u128, 1, 5] {
                 let args = [Val::Int(nv), Val::Int(mv)];
                 let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig eval failed");
                 };
                 let Outcome::Returned(unsw) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("unsw eval failed");
                 };
@@ -2485,8 +2473,7 @@ mod tests {
         // - `ret_blk` is shared (reads escaped `sum` directly, no edge arg),
         // - `panic_keys` is false-only (reads escaped `slot` directly, then traps),
         // - `panic_vals` is true-only (reads escaped `slot` directly, then traps).
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2635,7 +2622,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unswitch_loops(func.view(), 2, alloc));
+        let out = must_ok(unswitch_loops(func.view(), 2));
         assert!(out.stats.loops_unswitched >= 1, "expected multi-exit probe loop to unswitch");
         assert!(verify(out.func.view()).is_ok());
 
@@ -2660,8 +2647,8 @@ mod tests {
         // 1. `keys_len == 0, queries_len == 0` -> returns `0` (must NOT trap!).
         {
             let args = [Val::Int(0), Val::Int(0), Val::Int(0)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 50_000, alloc));
-            let unsw = must_ok(eval::run_in(ov, &args, 50_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 50_000));
+            let unsw = must_ok(eval::run_in(ov, &args, 50_000));
             assert_eq!(orig, unsw);
             assert!(
                 matches!(unsw, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(0)])
@@ -2671,8 +2658,8 @@ mod tests {
         // 2. `keys_len == 0, queries_len == 2` -> traps identically to original!
         {
             let args = [Val::Int(0), Val::Int(0), Val::Int(2)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 50_000, alloc));
-            let unsw = must_ok(eval::run_in(ov, &args, 50_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 50_000));
+            let unsw = must_ok(eval::run_in(ov, &args, 50_000));
             assert!(matches!(orig, Outcome::Trapped(_)));
             assert_eq!(orig, unsw);
         }
@@ -2680,8 +2667,8 @@ mod tests {
         // 3. `keys_len == 16, vals_len == 16`, mix of hits, misses, and linear-probe collisions -> identical `sum`!
         {
             let args = [Val::Int(16), Val::Int(16), Val::Int(8)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 50_000, alloc));
-            let unsw = must_ok(eval::run_in(ov, &args, 50_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 50_000));
+            let unsw = must_ok(eval::run_in(ov, &args, 50_000));
             assert!(matches!(orig, Outcome::Returned(_)));
             assert_eq!(orig, unsw);
         }
@@ -2689,8 +2676,8 @@ mod tests {
         // 4. `keys_len == 16, vals_len == 0, queries_len == 8` -> traps via true-only `panic_vals` identically!
         {
             let args = [Val::Int(16), Val::Int(0), Val::Int(8)];
-            let orig = must_ok(eval::run_in(func.view(), &args, 50_000, alloc));
-            let unsw = must_ok(eval::run_in(ov, &args, 50_000, alloc));
+            let orig = must_ok(eval::run_in(func.view(), &args, 50_000));
+            let unsw = must_ok(eval::run_in(ov, &args, 50_000));
             assert!(matches!(orig, Outcome::Trapped(_)));
             assert_eq!(orig, unsw);
         }
@@ -2700,8 +2687,7 @@ mod tests {
     fn unswitch_rejects_shared_escape_with_two_shared_exits() {
         // Soundness negative test: `acc` (defined in `header`) escapes directly without exit params
         // to TWO distinct shared exits (`exit_a` and `exit_b`), both reachable from `L_true` and `L_false`.
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2756,7 +2742,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unswitch_loops(func.view(), 2, alloc));
+        let out = must_ok(unswitch_loops(func.view(), 2));
         assert_eq!(
             out.stats.loops_unswitched, 0,
             "must reject loop with shared value escaping via two shared exits"
@@ -2766,8 +2752,8 @@ mod tests {
         for &m in &[0u128, 1u128] {
             for &lim in &[7u128, 100u128] {
                 let args = [Val::Int(5), Val::Int(m), Val::Int(lim)];
-                let orig = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-                let unsw = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+                let orig = must_ok(eval::run_in(func.view(), &args, 10_000));
+                let unsw = must_ok(eval::run_in(out.func.view(), &args, 10_000));
                 assert_eq!(orig, unsw);
             }
         }

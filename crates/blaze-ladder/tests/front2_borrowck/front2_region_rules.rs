@@ -90,7 +90,6 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     // The test's one heap handle, named once.
-    let g = std::alloc::Global;
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
@@ -181,7 +180,7 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
                     // Through the record: encoded, decoded into the store's table, the same column.
                     let made = from_store(&store, HeadAt::Impl(key)).map_err(|e| format!("from_store: {e}"))?;
                     let bytes = encode(made, store.tys.view()).map_err(|e| format!("encode: {e}"))?;
-                    let back = decode(&bytes, made.text(), &store.tys, g).map_err(|e| format!("decode: {e}"))?;
+                    let back = decode(&bytes, made.text(), &store.tys).map_err(|e| format!("decode: {e}"))?;
                     let back_col = back.as_ref().regions().and_then(|f| f.regions().impl_assoc.iter().find(|e| e.0 == name).map(|e| e.1.as_slice().to_vec()));
                     if back_col.as_deref() != Some(&col[..]) {
                         return Err(format!("the record gave {back_col:?}, the store filed {col:?}"));

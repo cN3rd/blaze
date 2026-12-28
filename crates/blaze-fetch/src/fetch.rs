@@ -584,7 +584,7 @@ struct Buffers {
     banned_peers: CapVec<IpAddr>,
     puts: VecDeque<(u32, Made, Vec<u8>)>,
     reserves: VecDeque<(u32, ContentId, u64)>,
-    alloc: Global,
+
 }
 
 // All internal buffers grow under this one grant. Queued records keep their
@@ -614,7 +614,6 @@ impl<'l> Machine<'l> {
     /// it, so a command whose `Fetch` tasks stand on their records asks for nothing, and one
     /// that runs a few shares one budget and one set of in-flight limits among them.
     pub fn wanting(units: Arc<[Unit<'l>]>, limits: Limits) -> Machine<'l> {
-    let alloc = Global;
 
         let mut limits = limits;
         limits.crate_most = limits.crate_most.min(Limits::REAL.crate_most);
@@ -648,7 +647,6 @@ impl<'l> Machine<'l> {
                 banned_peers: CapVec::new(),
                 puts: VecDeque::new(),
                 reserves: VecDeque::new(),
-                alloc,
             },
             left: 0,
             settled: 0,
@@ -974,7 +972,6 @@ impl<'l> Machine<'l> {
                     active_transfers: has.active_transfers,
                 });
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.peer_ready.push_back(unit);
                 }
             }
@@ -1014,7 +1011,6 @@ impl<'l> Machine<'l> {
                     self.finish_peer_failure(unit);
                 } else {
                     {
-                        let alloc = self.buffers.alloc;
                         self.buffers.peer_ready.push_back(unit);
                     }
                 }
@@ -1035,7 +1031,6 @@ impl<'l> Machine<'l> {
                 self.buffers.peer_asked.swap_remove(at);
                 self.in_flight -= pf.most;
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
                 }
                 self.finish_peer_failure(unit);
@@ -1053,7 +1048,6 @@ impl<'l> Machine<'l> {
             self.buffers.peer_asked.retain_mut(|u| *u != unit);
             self.in_flight -= pf.most;
             {
-                let alloc = self.buffers.alloc;
                 self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
             }
         }
@@ -1120,7 +1114,6 @@ impl<'l> Machine<'l> {
     fn queue_record(&mut self, unit: u32, record: Vec<u8>, made: Made) {
         if self.hold_for(unit, (record.len() as u64), Phase::PutQueued).is_some() {
             {
-                let alloc = self.buffers.alloc;
                 self.buffers.puts.push_back((unit, made, record));
             }
         }
@@ -1151,7 +1144,6 @@ impl<'l> Machine<'l> {
             Some(state) if state.phase == Phase::Idle => {
                 state.phase = Phase::Wanted;
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.lookups.push_back(unit);
                 }
                 self.left += 1;
@@ -1178,7 +1170,6 @@ impl<'l> Machine<'l> {
             Unit::Crate { .. } => {
                 state.phase = Phase::LocalQueued;
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.locals.push_back(unit);
                 }
             }
@@ -1189,7 +1180,6 @@ impl<'l> Machine<'l> {
                 }
                 state.phase = Phase::Ready(Step::GitFetch);
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.ready.push_back(unit);
                 }
             }
@@ -1208,7 +1198,7 @@ impl<'l> Machine<'l> {
     /// The allocator the machine's buffers come from: a driver's buffer for a local archive is
     /// made in it.
     pub fn alloc(&self) -> Global {
-        self.buffers.alloc
+        Global
     }
 
     /// The answer to [`Effect::Local`] for `unit`: `found`, and with [`LocalArchive::Found`]
@@ -1316,14 +1306,12 @@ impl<'l> Machine<'l> {
         }
         if self.limits.peer_race {
             {
-                let alloc = self.buffers.alloc;
                 self.buffers.unprobed.push_back(unit);
             }
         }
         let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
         state.phase = Phase::Ready(Step::Crate);
         {
-            let alloc = self.buffers.alloc;
             self.buffers.ready.push_back(unit);
         }
     }
@@ -1396,7 +1384,6 @@ impl<'l> Machine<'l> {
                 state.most = most;
                 state.phase = Phase::Ready(step);
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.ready.push_back(unit);
                 }
             }
@@ -1462,7 +1449,6 @@ impl<'l> Machine<'l> {
                         self.buffers.asked.retain_mut(|u| *u != unit);
                         self.in_flight -= wan_most;
                         {
-                            let alloc = self.buffers.alloc;
                             self.buffers.cancels.push_back(Ask { unit, seq: wan_seq });
                         }
                     }
@@ -1512,7 +1498,6 @@ impl<'l> Machine<'l> {
                     state.pending_peer =
                         Some(PendingPeer { peer: pf.peer, most: said, active_transfers: 0 });
                     {
-                        let alloc = self.buffers.alloc;
                         self.buffers.peer_ready.push_back(unit);
                     }
                 }
@@ -1629,7 +1614,6 @@ impl<'l> Machine<'l> {
                 self.buffers.asked.swap_remove(at);
                 self.in_flight -= state.most;
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.cancels.push_back(Ask { unit, seq });
                 }
                 self.wan_fail_or_wait(unit, Why::Net { failure: NetFailure::Timeout });
@@ -1652,7 +1636,6 @@ impl<'l> Machine<'l> {
                 self.buffers.peer_asked.swap_remove(pat);
                 self.in_flight -= pf.most;
                 {
-                    let alloc = self.buffers.alloc;
                     self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
                 }
                 self.finish_peer_failure(unit);
@@ -1663,7 +1646,6 @@ impl<'l> Machine<'l> {
     }
 
     fn ask(&mut self, unit: u32, step: Step, most: u64, now: u64) -> Result<Effect, Why> {
-        let alloc = self.buffers.alloc;
         let idx = (unit as usize);
         let mut url = String::new();
         let mut body = ArrayVec::new();
@@ -1794,7 +1776,6 @@ impl<'l> Machine<'l> {
         let key = source.key();
         if self.hold_for(unit, body, Phase::ReserveQueued).is_some() {
             {
-                let alloc = self.buffers.alloc;
                 self.buffers.reserves.push_back((unit, key, room));
             }
         }

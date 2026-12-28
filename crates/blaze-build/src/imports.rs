@@ -100,7 +100,7 @@ pub struct Imports {
     /// Each symbol's name in `text`.
     rows: Vec<ImportRow>,
     /// Name lookup independent of insertion order. Rows never move to maintain sorting.
-    index: IndexSlots<alloc::alloc::Global>,
+    index: IndexSlots,
 }
 
 /// Every symbol's address, by id.
@@ -116,10 +116,9 @@ impl Resolved {
 }
 
 impl Imports {
-    pub fn new_in() -> Imports {
-    let alloc = alloc::alloc::Global;
+    pub fn new() -> Imports {
 
-        Imports { text: String::new(), rows: Vec::new(), index: IndexSlots::new_in(alloc) }
+        Imports { text: String::new(), rows: Vec::new(), index: IndexSlots::new() }
     }
 
     pub fn len(&self) -> usize {
@@ -201,7 +200,7 @@ mod tests {
 
     #[test]
     fn reverse_order_names_keep_their_ids_across_index_growth() {
-        let mut i = Imports::new_in();
+        let mut i = Imports::new();
         let spelling = |n: u8| [b'a' + (n >> 4), b'a' + (n & 15)];
         for n in (0..=255u8).rev() {
             let bytes = spelling(n);
@@ -222,7 +221,7 @@ mod tests {
 
     #[test]
     fn each_name_is_one_symbol_resolved_once() {
-        let mut i = Imports::new_in();
+        let mut i = Imports::new();
         let Ok(write) = i.intern("write") else { panic!("failed to intern write") };
         let Ok(exit) = i.intern("exit") else { panic!("failed to intern exit") };
         assert_eq!(i.intern("write"), Ok(write), "a name named twice is one symbol");
@@ -253,7 +252,7 @@ mod tests {
 
     #[test]
     fn an_absent_symbol_is_refused_by_name() {
-        let mut i = Imports::new_in();
+        let mut i = Imports::new();
         for n in ["write", "blaze_absent_one", "blaze_absent_two"] {
             if let Err(err) = i.intern(n) {
                 panic!("failed to intern {n}: {err:?}");

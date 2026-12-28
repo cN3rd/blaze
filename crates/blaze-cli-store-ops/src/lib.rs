@@ -1,7 +1,6 @@
 //! Store operations shared by Blaze command drivers.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 #![feature(random)]
 
 pub mod bin_shelf;

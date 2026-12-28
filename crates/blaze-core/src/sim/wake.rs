@@ -35,7 +35,6 @@
 
 use rand_xoshiro::rand_core::Rng as _;
 use std::{
-    alloc::Global,
     ops::Range,
     sync::{
         Arc,
@@ -269,7 +268,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use std::{alloc::Global, sync::Arc, time::Duration};
+    use std::{sync::Arc, time::Duration};
 
     use blaze_sim::{Broke, Config, Tape};
 

@@ -1621,7 +1621,7 @@ mod tests {
 
     #[test]
     fn region_import_refuses_short_long_and_unknown_columns() -> Result<(), ResolveError> {
-        let mut table = PortableTys::new_in();
+        let mut table = PortableTys::new();
         let scalar = table.intern(PNode::Bool)?;
         let out = table.intern(PNode::OutRef(scalar))?;
         let adt = table.intern(PNode::Adt(ItemKey(7), List::EMPTY))?;
@@ -1646,7 +1646,7 @@ mod tests {
 
     #[test]
     fn impl_regions_share_the_header_universe_across_clauses() -> Result<(), CheckError> {
-        let mut table = PortableTys::new_in();
+        let mut table = PortableTys::new();
         let object = table.intern(PNode::Dynamic(List::EMPTY))?;
         let mut cx = InferCtx::post_analysis_in();
         let mut params = FreshRegions::new(&cx);
@@ -1682,7 +1682,7 @@ mod tests {
             fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::Known(2) }
         }
 
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let scalar = t.intern(PNode::Bool)?;
         let trait_ = ItemKey(7);
         let principal = t.intern(PNode::ExTrait(trait_, List::EMPTY))?;
@@ -1729,7 +1729,7 @@ mod tests {
         use crate::ids::FnPtrHeader;
         use blaze_ty::{RegionKind, TyKind};
 
-        let mut table = PortableTys::new_in();
+        let mut table = PortableTys::new();
         let object = table.intern(PNode::Dynamic(List::EMPTY))?;
         let inner_io = table.intern_list(&[object, object, object])?;
         let inner = table.intern(PNode::FnPtr(inner_io, FnPtrHeader::RUST))?;
@@ -1798,7 +1798,7 @@ mod tests {
     /// import depth boundary may masquerade as failure to export the enclosing tuple.
     #[test]
     fn instance_import_distinguishes_an_unresolved_child_from_depth() -> Result<(), CheckError> {
-        let mut table = PortableTys::new_in();
+        let mut table = PortableTys::new();
         let boolean = table.intern(PNode::Bool)?;
         let elements = table.intern_list(&[boolean])?;
         let tuple = table.intern(PNode::Tuple(elements))?;
@@ -1830,7 +1830,7 @@ mod tests {
     fn ground_export_carries_record_names_into_a_fresh_table() -> Result<(), CheckError> {
         use crate::ids::{Name, RecordSchema};
 
-        let mut source = PortableTys::new_in();
+        let mut source = PortableTys::new();
         let names = [Name::of("field")];
         let schema = RecordSchema::of_sorted_names(&names);
         assert_eq!(source.register_record_schema(schema, &names), Ok(()));
@@ -1839,7 +1839,7 @@ mod tests {
         let record = source.intern_record_with_defaults(schema, fields, 7)?;
         let mut cx = InferCtx::post_analysis_in();
         let value = import(&mut cx, &mut NoClosures, source.view(), record, &[], 0)?;
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let Some(exported) = export(&mut cx.exporter(), value, &mut ground, 0)? else { panic!("ground record") };
         assert_eq!(ground.view().record_names(schema), Some(&names[..]));
         assert_eq!(ground.view().record_defaults_tag(exported), 7);

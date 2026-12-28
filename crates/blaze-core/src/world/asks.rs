@@ -22,7 +22,6 @@
 
 // #![blaze::sans_io]
 
-use std::alloc::Global;
 
 use crate::world::disk::{Barrier, Change, Crash, Disk, File, Made, Named, sectors, starts_with};
 
@@ -758,7 +757,7 @@ mod tests {
     use blaze_sim::{Broke, Config, Tape, check};
 
     use super::{
-        Ask, Between, Global, Landing, Told, World, a_synced_append_survives_a_crash, copy_disk,
+        Ask, Between, Landing, Told, World, a_synced_append_survives_a_crash, copy_disk,
         synced_append,
     };
     use crate::world::disk::{Crash, Disk, Kept, Torn, tests as disks};

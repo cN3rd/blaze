@@ -78,7 +78,7 @@ pub enum Answer<T> {
 }
 
 /// What [`value_of`] gives.
-pub type Outcome = Answer<ConstRecord<alloc::alloc::Global>>;
+pub type Outcome = Answer<ConstRecord>;
 
 /// How an evaluation stopped early.
 enum Stop {
@@ -209,7 +209,6 @@ const fn unsupported(what: &'static str) -> Stop {
 fn reflected_arguments(
     args: List, ground: PTys<'_>
 ) -> R<alloc::vec::Vec<ItemKey>> {
-    let alloc = alloc::alloc::Global;
 
     let mut owners = alloc::vec::Vec::new();
     code_hash::visit_arguments(args, ground, |item| owners.push(item)).map_err(|error| unsupported(error.what()))?;
@@ -288,10 +287,10 @@ fn evaluation_target(layout: &impl Layout, item: ItemKey) -> Result<TargetLayout
 /// ground arguments `args` (a list of `ground`), as its record. The builder's seam
 /// (consteval.md, "Seams"): one call per constant used, its record placed as data. `codes` is
 /// the unit's compiled bodies: it lives as long as `ground` and `layout`, whose ids it holds.
-pub fn value_of<W: ConstWorld, L: Layout, A: Allocator + Copy>(
+pub fn value_of<W: ConstWorld, L: Layout>(
     world: &W,
     layout: &mut L,
-    codes: &mut Codes<A>,
+    codes: &mut Codes,
     item: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
@@ -323,10 +322,9 @@ pub(crate) fn eval_predicate(
     if body.body.params.len() != args.len() {
         return None;
     }
-    let alloc = rule.alloc;
-    let mut layout = crate::Layouts::with_target_in(rule.ptr_bytes, rule.arch, alloc);
-    let mut ground = PortableTys::new_in();
-    let Codes { mut table, mut work } = Codes::new_in(alloc);
+    let mut layout = crate::Layouts::with_target_in(rule.ptr_bytes, rule.arch);
+    let mut ground = PortableTys::new();
+    let Codes { mut table, mut work } = Codes::new();
     let mut m = Machine::new(world, &mut layout, target, &mut ground, Limits::DEFAULT, &mut work);
     let result = (|| -> R<Val> {
         table.begin_evaluation(target)?;
@@ -379,14 +377,14 @@ pub(crate) fn eval_predicate(
 /// An array length or a const generic argument of type `usize`: the value of the anonymous
 /// const `item` (the length's expression) as a `u64`, and its record to keep. The checker's
 /// seam: `World::const_value` answers from the record.
-pub fn eval_len<W: ConstWorld, L: Layout, A: Allocator + Copy>(
+pub fn eval_len<W: ConstWorld, L: Layout>(
     world: &W,
     layout: &mut L,
-    codes: &mut Codes<A>,
+    codes: &mut Codes,
     item: ItemKey,
     ground: &mut PortableTys<'_>,
     limits: Limits,
-) -> Result<Answer<(u64, ConstRecord<alloc::alloc::Global>)>, ConstError> {
+) -> Result<Answer<(u64, ConstRecord)>, ConstError> {
     Ok(match value_of(world, layout, codes, item, List::EMPTY, ground, limits)? {
         Answer::Done(record) => {
             let target = evaluation_target(layout, item)?;
@@ -398,7 +396,7 @@ pub fn eval_len<W: ConstWorld, L: Layout, A: Allocator + Copy>(
 }
 
 /// A `usize` constant's value from its record.
-fn len_of<A: core::alloc::Allocator>(record: &ConstRecord<A>, ptr_bytes: PtrBytes) -> Result<u64, Refusal> {
+fn len_of(record: &ConstRecord, ptr_bytes: PtrBytes) -> Result<u64, Refusal> {
     let width = ptr_bytes.bytes_u64();
     let root = record.data.allocs.first().ok_or(Refusal::Malformed { what: "a record with no root" })?;
     if !root.relocs.is_empty() {
@@ -432,7 +430,6 @@ pub fn eval_discriminant<W: ConstWorld>(world: &W, layout: &impl Layout, adt: It
 }
 
 pub(crate) fn discriminant_with_plant<W: ConstWorld>(world: &W, layout: &impl Layout, adt: ItemKey, variant: u32, plant: Plant) -> Result<Answer<i128>, ConstError> {
-    let alloc = alloc::alloc::Global;
 
     let mut reads = alloc::vec::Vec::new();
     match discriminant_planted(world, layout, adt, variant, &mut reads, plant) {
@@ -487,8 +484,7 @@ fn discriminant_planted<W: ConstWorld>(
 #[cfg(test)]
 #[test]
 fn discriminant_requires_an_enum_variant() {
-    let alloc = alloc::alloc::Global;
-    let layouts = crate::Layouts::new_in(alloc);
+    let layouts = crate::Layouts::new();
     let mut world = crate::fixture::World::new();
     let s = world.strukt("S", &[("x", "u8")]);
     let e = world.enum_("E", None, &[("A", &[], None)]);
@@ -612,7 +608,7 @@ pub struct Settle {
     root: ItemKey,
     current: Option<Need>,
     ancestors: alloc::vec::Vec<Need>,
-    alloc: alloc::alloc::Global,
+
     depth: u32,
     parked: Option<alloc::boxed::Box<Parked>>,
 }
@@ -620,7 +616,7 @@ pub struct Settle {
 /// Only the root may stay live across a miss. All its dependencies reuse the
 /// unit's other workspace, so memory cannot grow by one machine per cycle edge.
 struct Parked {
-    work: Work<alloc::alloc::Global>,
+    work: Work,
     limits: Limits,
     steps: u64,
     result_align: u8,
@@ -630,9 +626,8 @@ struct Parked {
 impl Settle {
     /// Settles `root`; needs nest at most `depth` deep (rule 18).
     pub fn new(root: Need, depth: u32) -> Settle {
-    let alloc = alloc::alloc::Global;
 
-        Settle { root: root.item, current: Some(root), ancestors: alloc::vec::Vec::new(), alloc, depth, parked: None }
+        Settle { root: root.item, current: Some(root), ancestors: alloc::vec::Vec::new(), depth, parked: None }
     }
 
     /// Evaluate the current need in one unit, retaining a table initializer's
@@ -644,7 +639,7 @@ impl Settle {
         &mut self,
         world: &W,
         layout: &mut L,
-        codes: &mut Codes<alloc::alloc::Global>,
+        codes: &mut Codes,
         ground: &mut PortableTys<'_>,
         limits: Limits,
     ) -> Result<Outcome, ConstError> {
@@ -653,7 +648,6 @@ impl Settle {
             at: None,
             refusal: Refusal::Malformed { what: "evaluation after settlement completed" },
         })?;
-        let alloc = self.alloc;
         if !self.ancestors.is_empty() {
             return value_of(world, layout, codes, item, args, ground, limits);
         }
@@ -692,7 +686,7 @@ impl Settle {
                         Some(p) => p,
                         None => {
                             let prefix = Parked {
-                                work: core::mem::replace(work, Work::new_in(alloc)),
+                                work: core::mem::replace(work, Work::new()),
                                 limits, steps, result_align,
                             };
                             alloc::boxed::Box::try_new(prefix).map_err(|_| ConstError {
@@ -1089,59 +1083,60 @@ enum StaticLayout {
 /// The machine's working storage, kept in [`Codes`] between evaluations of its unit and
 /// borrowed in place (`&mut Work`): each evaluation empties them and keeps their room, so
 /// after the first few nothing grows and nothing moves by value.
-pub(crate) struct Work<K: Allocator + Copy> {
+pub(crate) struct Work {
     mem: Memory,
     frames: alloc::vec::Vec<Frame>,
     regs: alloc::vec::Vec<Out>,
     locals: alloc::vec::Vec<Option<AllocId>>,
     temps: alloc::vec::Vec<AllocId>,
     /// One immutable referent per (code, pc) for this evaluation.
-    promoted_sites: HashMap<u64, AllocId, foldhash::fast::FixedState, K>,
-    decoded: HashMap<RecordKey, AllocId, foldhash::fast::FixedState, K>,
+    promoted_sites: HashMap<u64, AllocId, foldhash::fast::FixedState>,
+    decoded: HashMap<RecordKey, AllocId, foldhash::fast::FixedState>,
     /// Reachability queue for escape walks and final result record indices.
     order: OrderSet<AllocId, foldhash::fast::FixedState>,
-    statics: HashMap<ItemKey, (AllocId, StaticLayout), foldhash::fast::FixedState, K>,
+    statics: HashMap<ItemKey, (AllocId, StaticLayout), foldhash::fast::FixedState>,
     /// Self-references formed by transmute, including discarded results.
     /// Park these with the initializer across missing dependencies.
     deferred: OrderSet<(Place, PTy, bool), foldhash::fast::FixedState>,
-    fns: HashMap<InstanceKey, (Instance, AllocId), foldhash::fast::FixedState, K>,
-    vtables: HashMap<VtableKey, (ConstVtable, AllocId), foldhash::fast::FixedState, K>,
+    fns: HashMap<InstanceKey, (Instance, AllocId), foldhash::fast::FixedState>,
+    vtables: HashMap<VtableKey, (ConstVtable, AllocId), foldhash::fast::FixedState>,
     /// Cached immutable string/byte-string literal allocations by `(code_idx << 32) | pc`.
-    strs: HashMap<u64, AllocId, foldhash::fast::FixedState, K>,
+    strs: HashMap<u64, AllocId, foldhash::fast::FixedState>,
     /// Cached `type_name::<T>()` allocations by ground `PTy`: `(ty, alloc, len)`.
-    type_names: HashMap<PTy, (AllocId, u64), foldhash::fast::FixedState, K>,
+    type_names: HashMap<PTy, (AllocId, u64), foldhash::fast::FixedState>,
     /// Map of 128-bit `TypeId` values back to their ground type or field: each made in this
     /// evaluation (`record_type_id`, `type_id_field_representing_type`) or learned from a record
     /// it decoded ([`ConstRecord::type_ids`], `decode`).
-    type_ids: HashMap<u128, TypeIdTarget, foldhash::fast::FixedState, K>,
-    reads: HashSet<ContentId, foldhash::fast::FixedState, K>,
-    entered: HashSet<u32, foldhash::fast::FixedState, K>,
+    type_ids: HashMap<u128, TypeIdTarget, foldhash::fast::FixedState>,
+    reads: HashSet<ContentId, foldhash::fast::FixedState>,
+    entered: HashSet<u32, foldhash::fast::FixedState>,
     /// Count recursive frames by owner from the first reflection onward.
-    active: HashMap<ItemKey, u32, foldhash::fast::FixedState, K>,
+    active: HashMap<ItemKey, u32, foldhash::fast::FixedState>,
 }
 
 
-impl<K: Allocator + Copy> Work<K> {
-    pub(crate) fn new_in(alloc: K) -> Work<K> {
+impl Work {
+    pub(crate) fn new() -> Work {
+
         Work {
             mem: Memory::new(0),
             frames: alloc::vec::Vec::new(),
             regs: alloc::vec::Vec::new(),
             locals: alloc::vec::Vec::new(),
             temps: alloc::vec::Vec::new(),
-            promoted_sites: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            decoded: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            promoted_sites: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            decoded: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             order: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            statics: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            statics: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             deferred: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            fns: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            vtables: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            strs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            type_names: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            type_ids: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            reads: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            entered: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            active: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            fns: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            vtables: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            strs: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            type_names: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            type_ids: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            reads: HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            entered: HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            active: HashMap::with_hasher(foldhash::fast::FixedState::default()),
         }
     }
 
@@ -1167,7 +1162,7 @@ impl<K: Allocator + Copy> Work<K> {
     }
 }
 
-impl<A: Allocator + Copy> CodeTable<A> {
+impl CodeTable {
     fn begin_evaluation(&mut self, target: TargetLayout) -> R<()> {
         if *self.target.get_or_insert(target) != target {
             return Err(malformed("compiled code reused across target pointer widths"));
@@ -1196,14 +1191,14 @@ struct ResidualVariant<'w> {
     packed: bool,
 }
 
-struct Machine<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> {
+struct Machine<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> {
     world: &'w W,
     layout: &'l mut L,
     target: TargetLayout,
     ground: &'g mut PortableTys<'t>,
     limits: Limits,
-    alloc: alloc::alloc::Global,
-    work: &'wk mut Work<K>,
+
+    work: &'wk mut Work,
     held: Held,
     steps: u64,
     /// The operation that refused: what an error names.
@@ -1222,11 +1217,11 @@ struct Machine<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Cop
     plant: Plant,
 }
 
-impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk, W, L> {
     /// A machine borrowing `work` in place, emptied (every evaluation starts from nothing).
     fn new(
         world: &'w W, layout: &'l mut L, target: TargetLayout, ground: &'g mut PortableTys<'t>,
-        limits: Limits, work: &'wk mut Work<K>,
+        limits: Limits, work: &'wk mut Work,
     ) -> Self {
         work.reset(limits.memory);
         let m = Self::with_work(world, layout, target, ground, limits, work);
@@ -1236,9 +1231,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     fn with_work(
         world: &'w W, layout: &'l mut L, target: TargetLayout, ground: &'g mut PortableTys<'t>,
-        limits: Limits, work: &'wk mut Work<K>,
+        limits: Limits, work: &'wk mut Work,
     ) -> Self {
-    let alloc = alloc::alloc::Global;
 
         Machine {
             world,
@@ -1246,7 +1240,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             layout,
             ground,
             limits,
-            alloc,
             work,
             held: Held::Copied,
             steps: 0,
@@ -1276,7 +1269,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     // ---- The evaluation ----
 
-    fn evaluate<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>, item: ItemKey, args: List) -> R<ConstRecord<alloc::alloc::Global>> {
+    fn evaluate(&mut self, codes: &mut CodeTable, item: ItemKey, args: List) -> R<ConstRecord> {
         let out = self.evaluate_root(codes, item, args);
         // Only a parked initializer can resume with the same allocations.
         self.retry_const &= matches!(&out, Err(Stop::Need(_)));
@@ -1286,7 +1279,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         out
     }
 
-    fn evaluate_root<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>, item: ItemKey, args: List) -> R<ConstRecord<alloc::alloc::Global>> {
+    fn evaluate_root(&mut self, codes: &mut CodeTable, item: ItemKey, args: List) -> R<ConstRecord> {
         if self.target.ptr_bytes.bytes_u64() != self.layout.ptr_bytes() {
             return Err(malformed("an unsupported target pointer width"));
         }
@@ -1327,8 +1320,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// relocation, so the bytes are searched: an id found by a chance match of other bytes is
     /// still the true id of its type (the bits are the type's hash), so naming it is never
     /// wrong, only one row more.
-    fn type_ids_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstTypeId>> {
-        let mut named: Vec<ConstTypeId> = Vec::new_in(self.alloc);
+    fn type_ids_named(&self, data: &DataRecord) -> R<Vec<ConstTypeId>> {
+        let mut named: Vec<ConstTypeId> = Vec::new();
         if self.work.type_ids.is_empty() {
             return Ok(named);
         }
@@ -1349,8 +1342,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// The instance of each fn word of `data` ([`ConstFn`]), sorted by key, each once: every
     /// fn allocation this evaluation made or decoded was made from one (`fn_ptr`), so a word
     /// with none is malformed, never a word the record leaves unnamed.
-    fn fns_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstFn>> {
-        let mut fns: Vec<ConstFn> = Vec::new_in(self.alloc);
+    fn fns_named(&self, data: &DataRecord) -> R<Vec<ConstFn>> {
+        let mut fns: Vec<ConstFn> = Vec::new();
         for a in data.allocs.iter() {
             for r in a.relocs.iter() {
                 let DataTarget::Fn(key) = r.target else { continue };
@@ -1366,8 +1359,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// The vtable reference of each vtable word of `data` ([`ConstVtable`]), sorted by key,
     /// each once: every vtable allocation this evaluation made or decoded was made from one
     /// (`vtable_ptr`), so a word with none is malformed.
-    fn vtables_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstVtable>> {
-        let mut vtables: Vec<ConstVtable> = Vec::new_in(self.alloc);
+    fn vtables_named(&self, data: &DataRecord) -> R<Vec<ConstVtable>> {
+        let mut vtables: Vec<ConstVtable> = Vec::new();
         for a in data.allocs.iter() {
             for r in a.relocs.iter() {
                 let DataTarget::Vtable(key) = r.target else { continue };
@@ -1433,7 +1426,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     /// Pushes a frame running code `ci` with registers from `base`; its value goes to the
     /// caller's register `dst`.
-    fn enter<A: Allocator + Copy>(&mut self, codes: &CodeTable<A>, ci: u32, dst: Reg, base: u32) -> R<()> {
+    fn enter(&mut self, codes: &CodeTable, ci: u32, dst: Reg, base: u32) -> R<()> {
         if self.work.frames.len() >= host_index(self.limits.depth) {
             return Err(Stop::Refused(Refusal::CallDepth { limit: self.limits.depth }));
         }
@@ -1493,7 +1486,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     // Not inlined: inside `value_of`'s large frame the loop's values were spilled and reloaded
     // through the stack on every step.
     #[inline(never)]
-    fn run<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>) -> R<Val> {
+    fn run(&mut self, codes: &mut CodeTable) -> R<Val> {
         'frame: loop {
             let top = self.work.frames.len().checked_sub(1).ok_or(malformed("no frame"))?;
             let mut f = *self.work.frames.get(top).ok_or(malformed("missing active frame"))?;
@@ -1649,7 +1642,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     }
 
     /// Runs one operation of frame `f`, returning a register-sized `Flow`.
-    fn step<A: Allocator + Copy>(&mut self, code: &Code, codes: &CodeTable<A>, f: Frame, op: Op) -> Flow {
+    fn step(&mut self, code: &Code, codes: &CodeTable, f: Frame, op: Op) -> Flow {
         match self.try_step(code, codes, f, op) {
             Ok(flow) => flow,
             Err(stop) => self.fail(stop),
@@ -1658,7 +1651,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     // Keep the large Stop inside step so its caller only receives Flow.
     #[inline(always)]
-    fn try_step<A: Allocator + Copy>(&mut self, code: &Code, codes: &CodeTable<A>, f: Frame, op: Op) -> R<Flow> {
+    fn try_step(&mut self, code: &Code, codes: &CodeTable, f: Frame, op: Op) -> R<Flow> {
         let pool = &codes.pool;
         let b = f.base;
         match op {
@@ -2059,14 +2052,14 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                 let range = code_row(&code.at, f.pc, "missing const try range")?;
                 let pl = self.place(b, place)?;
                 let failure = self.try_failure(pl, ty, expr.0, range)?;
-                let mut parts = Vec::new_in(self.alloc);
+                let mut parts = Vec::new();
                 parts.push(PanicPart::ConstTry(failure));
                 return Err(Stop::Refused(Refusal::Panic { parts }));
             }
             Op::Panic { k } => {
                 let call = code.calls.get(host_index(k)).ok_or(malformed("call past its code table"))?;
                 self.charge_steps(u64::from(call.regs.1))?;
-                let mut parts = Vec::new_in(self.alloc);
+                let mut parts = Vec::new();
                 for &(r, t) in code_rows(&code.regs_of, call.regs)? {
                     let v = self.val(b, r)?;
                     parts.push(self.panic_part(v, t)?);
@@ -2180,7 +2173,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     /// A `const fn` call: the callee's code (compiled when first called), its frame, its
     /// arguments in its first registers.
-    fn call<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>, f: Frame, dst: Reg, k: u32) -> R<()> {
+    fn call(&mut self, codes: &mut CodeTable, f: Frame, dst: Reg, k: u32) -> R<()> {
         let (item, args, link, regs) = {
             let c = codes.list.get(host_index(f.code)).and_then(|c| c.calls.get(host_index(k)))
                 .ok_or(malformed("call past its code table"))?;
@@ -2238,7 +2231,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     }
 
     fn cx(&mut self) -> (LayoutCx<'_, 't>, &mut L) {
-        (LayoutCx { ground: self.ground, facts: self.world, scratch: self.alloc }, self.layout)
+        (LayoutCx { ground: self.ground, facts: self.world }, self.layout)
     }
 
     /// Layout providers and persisted records must obey the target's signed offset bound.
@@ -2924,7 +2917,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// of this evaluation's ground table, as every record of one evaluator's world is (the
     /// records are made over the one table the evaluator keeps: blaze-ladder front2/consts.rs
     /// `Consts::unit`, run.rs `eval_consts`).
-    fn decode<A: core::alloc::Allocator>(&mut self, record: &ConstRecord<A>, root: Option<AllocId>) -> R<AllocId> {
+    fn decode(&mut self, record: &ConstRecord, root: Option<AllocId>) -> R<AllocId> {
         let rec = &record.data;
         if rec.allocs.is_empty() || record.init_masks.len() != rec.allocs.len() {
             return Err(malformed("a record missing its root or initialization masks"));
@@ -3344,7 +3337,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         let node = self.node(t)?;
         Ok(match node {
             PNode::Ref(_, s) if self.node(s)? == PNode::Str => {
-                let mut bytes = Vec::new_in(self.alloc);
+                let mut bytes = Vec::new();
                 let Some(slice) = self.message_bytes(v)? else { return Ok(PanicPart::Other) };
                 { let source = slice; bytes.try_reserve_exact(source.len()).map(|()| bytes.extend_from_slice(source)) }?;
                 PanicPart::Str(bytes)
@@ -3373,7 +3366,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     }
 
     /// An intrinsic's result: `rt` the call's type, `args` its generic arguments.
-    fn intrinsic<A: Allocator + Copy>(&mut self, codes: &CodeTable<A>, i: Intrinsic, args: List, rt: PTy, vals: &[(Val, PTy)]) -> R<Val> {
+    fn intrinsic(&mut self, codes: &CodeTable, i: Intrinsic, args: List, rt: PTy, vals: &[(Val, PTy)]) -> R<Val> {
         use blaze_build::intrinsics::simd::SimdOp;
         let (t0, t1) = {
             let list = type_list(self.ground.view(), args).ok_or(malformed("arguments past the ground table"))?;
@@ -4021,10 +4014,10 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                 let ok = self.permits(check, t)?;
                 if !ok {
                     let (pre, post) = check.message();
-                    let mut text = Vec::new_in(self.alloc);
+                    let mut text = Vec::new();
                     { let source = pre.as_bytes(); text.try_reserve_exact(source.len()).map(|()| text.extend_from_slice(source)) }?;
                     { let source = post.as_bytes(); text.try_reserve_exact(source.len()).map(|()| text.extend_from_slice(source)) }?;
-                    let mut parts = Vec::new_in(self.alloc);
+                    let mut parts = Vec::new();
                     parts.push(PanicPart::Str(text));
                     return Err(Stop::Refused(Refusal::Panic { parts }));
                 }
@@ -4421,7 +4414,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             return Err(unsupported("function schema exceeds MAX_TY_WALK"));
         }
         let size_bytes = self.size_align(root)?.0;
-        let alloc = self.alloc;
         {
             // Interning a grounded type can move the list storage.
             let substitutions = { let source = type_list(self.ground.view(), args)
@@ -4459,7 +4451,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         };
 
         let mut work = alloc::vec::Vec::<PTy>::new();
-        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut adts = alloc::vec::Vec::<ResolvedSchemaAdt>::new();
         let mut variants = alloc::vec::Vec::<ResolvedSchemaVariant>::new();
         let mut fields = alloc::vec::Vec::<FieldSchemaInfo>::new();
@@ -5082,7 +5074,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// (rule 25: no address, no map order).
     /// A static's record marks the allocations written in place
     /// ([`Machine::mark_written_in_place`]); a copied value's marks none.
-    fn intern(&mut self, key: RecordKey, checked: validity::CheckedValue) -> R<ConstRecord<alloc::alloc::Global>> {
+    fn intern(&mut self, key: RecordKey, checked: validity::CheckedValue) -> R<ConstRecord> {
         let (Val::Mem(p), t) = checked.into_parts() else {
             return Err(malformed("a constant without a materialized root"));
         };
@@ -5090,9 +5082,9 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         // First discovery assigns the record index, including back edges to the root.
         self.work.order.insert(root);
         // blaze-build's data form holds core's `Vec` in the caller's allocator.
-        let mut allocs = alloc::vec::Vec::new_in(self.alloc);
-        let mut init_masks = Vec::new_in(self.alloc);
-        let mut mut_statics = Vec::new_in(self.alloc);
+        let mut allocs = alloc::vec::Vec::new();
+        let mut init_masks = Vec::new();
+        let mut mut_statics = Vec::new();
         let mut next = 0;
         while let Some(&id) = self.work.order.get_index(next) {
             next += 1;
@@ -5102,15 +5094,15 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             let slots = self.work.mem.relocs(id)?.len();
             self.charge_steps(1 + host_count(slots))?;
             let limit = self.limits.memory;
-            let mut bytes = alloc::vec::Vec::new_in(self.alloc);
+            let mut bytes = alloc::vec::Vec::new();
             let source = self.work.mem.bytes(id)?;
             bytes.try_reserve_exact(source.len()).map_err(|_| Refusal::MemoryLimit { limit })?;
             bytes.extend_from_slice(source);
             // Bytes never written (padding) are zero in the record.
-            init_masks.push(self.work.mem.init_mask(id, self.alloc)?);
+            init_masks.push(self.work.mem.init_mask(id)?);
             self.work.mem.zero_unwritten(id, &mut bytes)?;
             let a = self.work.mem.get(id)?;
-            let mut relocs = alloc::vec::Vec::new_in(self.alloc);
+            let mut relocs = alloc::vec::Vec::new();
             relocs.try_reserve_exact(slots).map_err(|_| Refusal::MemoryLimit { limit })?;
             let align_log2 = a.align_log2;
             for &(off, target) in self.work.mem.relocs(id)? {
@@ -5144,7 +5136,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         mut_statics.dedup();
         let data = DataRecord { allocs };
         data.check_for_ptr_size(self.target.ptr_bytes.bytes_u64()).map_err(data_failure)?;
-        let mut reads = Vec::new_in(self.alloc);
+        let mut reads = Vec::new();
         reads.try_reserve(self.work.reads.len())?;
         reads.extend(self.work.reads.iter().copied());
         reads.sort_unstable();
@@ -5168,7 +5160,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// An allocation the walk reaches by no typed pointer (one behind a trait object, an
     /// unsized struct, a closure's environment) is written in place: read-only is decided
     /// only by a type that proves it.
-    fn mark_written_in_place(&mut self, allocs: &mut [DataAlloc<alloc::alloc::Global>], t: PTy) -> R<()> {
+    fn mark_written_in_place(&mut self, allocs: &mut [DataAlloc], t: PTy) -> R<()> {
         let n = allocs.len();
         if n == 0 {
             return Err(malformed("a static record without a root"));
@@ -5547,7 +5539,7 @@ fn word(bytes: &[u8], at: u64, width: u64) -> R<u64> {
 /// its type, so publication cannot reinterpret the checked bytes again.
 mod validity {
 use super::{
-        AdtKind, AllocId, Allocator, ConstWorld, HashSet, Held, IntTy, ItemKey, Layout,
+        AdtKind, AllocId, ConstWorld, HashSet, Held, IntTy, ItemKey, Layout,
         MOST_PARTS, Machine, Mutbl, NO_ALLOC, Origin, PNode, PTy, Place, Pointer, R,
         ReflectedFields, Refusal, Repr, Scalar, StaticLayout, Stop, TyInfo, UintTy, Val, Valid,
         VtableRef, discriminants_planted, host_count, host_index, layout, malformed,
@@ -5589,7 +5581,7 @@ use super::{
         }
     }
 
-    impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
+    impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk, W, L> {
         pub(super) fn validate_value(&mut self, v: Val, ty: PTy) -> R<CheckedValue> {
             let root = self.result_root(v, ty)?;
             self.validate_parts(root, ty, Walk::Publish)?;
@@ -5769,7 +5761,6 @@ use super::{
         }
 
         pub(super) fn variant_reader() -> impl FnMut(&mut Self, Place, PTy, Option<ItemKey>, u32) -> R<(u32, bool)> {
-    let alloc = alloc::alloc::Global;
 
             // Reuse one discriminant table across adjacent elements of the same enum.
             let mut discrs = alloc::vec::Vec::new();
@@ -5977,7 +5968,7 @@ use super::{
         fn validate_parts(&mut self, root: Pointer, ty: PTy, walk: Walk) -> R<()> {
             self.ensure_loaded(root.alloc)?;
             let mut todo = alloc::vec::Vec::<(Place, PTy, bool)>::new();
-            let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+            let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
             let mut first = Some((Place::of(root), ty, false));
             self.charge_steps(1)?;
             // Charge before expanding the worklist or scanning bytes. The local
@@ -6243,7 +6234,7 @@ use super::{
 }
 
 #[cfg(test)]
-impl<A: Allocator + Copy> Codes<A> {
+impl Codes {
     pub(crate) fn alloc_count(&self) -> usize {
         self.work.mem.alloc_count()
     }
@@ -6251,10 +6242,10 @@ impl<A: Allocator + Copy> Codes<A> {
 
 /// `value_of` with a planted bug, for the tests' controls.
 #[cfg(test)]
-pub(crate) fn value_of_planted<W: ConstWorld, L: Layout, A: Allocator + Copy>(
+pub(crate) fn value_of_planted<W: ConstWorld, L: Layout>(
     world: &W,
     layout: &mut L,
-    codes: &mut Codes<A>,
+    codes: &mut Codes,
     item: ItemKey,
     ground: &mut PortableTys<'_>,
     plant: Plant,
@@ -6276,10 +6267,9 @@ pub(crate) fn value_of_planted<W: ConstWorld, L: Layout, A: Allocator + Copy>(
 #[test]
 fn vtable_projection_names_do_not_overlap_trait_keys() -> Result<(), blaze_typeck::CheckError> {
     let world = crate::fixture::World::new();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = crate::Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = crate::Layouts::new();
+    let mut codes = Codes::new();
     let concrete = ground.intern(PNode::Bool)?;
     let principal = ground.intern(PNode::ExTrait(ItemKey(7), List::EMPTY))?;
     let mut object = |trait_, name| {
@@ -6301,10 +6291,9 @@ fn vtable_projection_names_do_not_overlap_trait_keys() -> Result<(), blaze_typec
 #[test]
 fn a_principal_vtable_cannot_prove_other_existential_predicates() -> Result<(), blaze_typeck::CheckError> {
     let world = crate::fixture::World::new();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = crate::Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = crate::Layouts::new();
+    let mut codes = Codes::new();
     let concrete = ground.intern(PNode::Bool)?;
     let principal = ItemKey(7);
     let tr = ground.intern(PNode::ExTrait(principal, List::EMPTY))?;
@@ -6383,10 +6372,9 @@ fn record_readers_reject_invalid_masks_layout_and_metadata_order() -> Result<(),
     let mut world = crate::fixture::World::new();
     let item = world.konst("LEN", "usize", "42");
     world.assert_build();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = crate::Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = crate::Layouts::new();
+    let mut codes = Codes::new();
     let result = eval_len(&world, &mut layout, &mut codes, item, &mut ground, Limits::DEFAULT);
     let Ok(Answer::Done((42, mut record))) = result else { panic!("expected a length of 42") };
 

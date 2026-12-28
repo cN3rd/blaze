@@ -2,7 +2,6 @@
 //! as it comes, branch and PC-relative fields patched once everything is placed from the list
 //! of patches the pass kept (no second walk of the input).
 
-use core::alloc::Allocator;
 
 use blaze_lir::{
     Block, Flags, IntCond, Op, Scalar, Ty, Value, View,
@@ -250,14 +249,14 @@ fn word_key(to: RelocTo) -> u64 {
     (tag << 32) | u64::from(place)
 }
 
-struct Pass<'a, 'c, A: Allocator> {
+struct Pass<'a, 'c> {
     view: View<'a>,
     deferred: core::cell::Cell<Option<EmitError>>,
     via: &'a [Via],
     isa: Isa,
     /// The most bytes a bulk operation of a constant length is inline.
     inline_most: u64,
-    out: &'c mut Code<A>,
+    out: &'c mut Code,
     /// The literal words placement fills, other than the fixups': each once, in order.
     words: alloc::vec::Vec<RelocTo>,
     /// The `add`s that make an address in the stretch of the frame where a call's `byval`
@@ -462,7 +461,7 @@ impl A64MemOperands {
     }
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     
     fn free(self) {
         { 
@@ -481,12 +480,12 @@ impl<A: Allocator> Pass<'_, '_, A> {
 }
 
 /// Runs the pass (see [`crate::emit`]).
-pub(crate) fn run<A: Allocator>(
+pub(crate) fn run(
     view: View<'_>,
     via: &[Via],
     isa: Isa,
     inline_most: u64,
-    out: &mut Code<A>,
+    out: &mut Code,
     record: Option<&mut sites::Form>,
     reach: Reach,
 ) -> Result<(), EmitError> {
@@ -947,7 +946,7 @@ pub(crate) const fn is_signed(cond: IntCond) -> bool {
     matches!(cond, IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge)
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     // Leaf encoders cannot return errors. Retain the first failure and reject
     // the entire buffer before either form of the pass can publish its output.
     fn fail(&self, error: EmitError) {
@@ -2763,7 +2762,7 @@ mod tests {
         let pair = [Param::of(Ty::I32), tag];
         for returns in [&[tag][..], &pair[..]] {
             let emit = |bytes| {
-                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let mut slot = Param::of(Ty::PTR);
                 slot.facts.deref = bytes;
                 let sig = b.sig(Conv::BlazeResult, Variadic::No, &[slot], returns);
@@ -2810,7 +2809,7 @@ mod tests {
     }
 
     fn assert_refused_return(first: super::Ty, second: super::Ty) {
-        let mut b = blaze_lir::Builder::<::alloc::alloc::Global, blaze_lir::Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = blaze_lir::Builder::<blaze_lir::Full>::new(64);
         let params = [first, second].map(blaze_lir::builder::Param::of);
         let sig = b.sig(super::Conv::C, blaze_lir::builder::Variadic::No, &params, &params);
         b.set_signature(sig);

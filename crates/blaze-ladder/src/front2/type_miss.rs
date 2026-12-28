@@ -9,7 +9,6 @@
 //! plain case ("cannot find type `T` in module `wide::a` (segment 2)"), the reason beside the
 //! segment for every other, as an E0425's are said (front2 path_miss_shown.rs). Segment shown as `` type `T` ``.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::vec::Vec;
 

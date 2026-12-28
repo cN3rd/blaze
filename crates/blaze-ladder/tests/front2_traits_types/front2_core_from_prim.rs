@@ -130,7 +130,7 @@ fn core_from_prim_alone_with_the_trace() {
     let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     // `impl ErrorKind`, the inherent impl that holds `from_prim` (io/error.rs).
     let imp = names
         .items(core)

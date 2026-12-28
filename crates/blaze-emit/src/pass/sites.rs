@@ -22,7 +22,6 @@
 //! The pass keeps what it found as rows of reference places ([`Form`]); `crate::record` turns
 //! them into `blaze_code` targets by symbol.
 
-use core::alloc::Allocator;
 
 use blaze_code::record::{PositionField, PositionPart, PositionRow};
 use blaze_lir::func::{DataId, RefId, RefKind};
@@ -129,7 +128,7 @@ impl Form {
 pub(crate) const UNALIGNED_ADDRESS: &str =
     "an address at an offset that is not 8-aligned in its row (the image binds whole aligned words of the relro part)";
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// Whether the pass emits the record form.
     pub(super) fn in_record(&self) -> bool {
         self.record.is_some()

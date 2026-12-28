@@ -199,7 +199,6 @@ where
     V: FnMut(VtableKey) -> Result<Option<Symbol>, SymbolError>,
     S: FnMut(ItemKey) -> Option<(&'s str, bool)>,
 {
-    let alloc = std::alloc::Global;
 
     if !kind.thread_local {
         return Err(StaticRecordError::NotThreadLocal);
@@ -503,7 +502,7 @@ pub fn entry_record(entry: &[u8]) -> Result<&[u8], EntryError> {
 
 #[cfg(test)]
 mod tests {
-    use std::alloc::Global;
+
 
     use blaze_build::StaticItem;
     use blaze_build::data::{DataAlloc, DataRecord, DataReloc, DataTarget};
@@ -518,7 +517,7 @@ mod tests {
     /// `#[thread_local] static V: (&str, u32) = ("hi", 7)`'s evaluated value: allocation 0 the
     /// value (a pointer word to allocation 1, its length, the u32), allocation 1 the bytes "hi";
     /// `inner_mutable` marks allocation 1 mutable, `target` is the pointer's target.
-    fn value(inner_mutable: bool, target: DataTarget) -> DataRecord<Global> {
+    fn value(inner_mutable: bool, target: DataTarget) -> DataRecord {
         let mut own = std::vec::Vec::new();
         own.extend_from_slice(&0u64.to_le_bytes());
         own.extend_from_slice(&2u64.to_le_bytes());
@@ -544,7 +543,6 @@ mod tests {
     #[test]
     fn a_thread_local_is_a_read_only_template_and_never_a_static() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let tls = StaticItem { thread_local: true, mutable: false, extern_weak: false };
         let made = crate::must_ok(make_template_entry(&value(false, DataTarget::Local(1)), tls), "the template");
         let view = crate::must_ok(StaticEntryView::read(&made), "the template's entry reads as a static's");
@@ -570,7 +568,6 @@ mod tests {
     #[test]
     fn a_fn_word_names_its_slot_and_declares_its_instance() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let key = blaze_build::InstanceKey(blaze_ids::ContentId([7; 32]));
         let value = value(false, DataTarget::Fn(key));
         // The canonical name of fn 11 with no generic arguments.
@@ -649,7 +646,6 @@ mod tests {
     #[test]
     fn a_vtable_word_names_its_table_and_carries_its_datum() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let vkey = blaze_build::vtable::VtableKey(blaze_ids::ContentId([9; 32]));
         let vsym = blaze_code::record::Symbol([3; 32]);
         let value = value(false, DataTarget::Vtable(vkey));

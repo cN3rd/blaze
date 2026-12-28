@@ -89,7 +89,7 @@ pub(crate) struct BlazeProbeChecker {
     store: PathBuf,
     tc_id: ToolchainId,
     producers: Producers,
-    heap: std::alloc::Global,
+
     id: CheckerId,
     sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot>>>,
     lib_features: Mutex<BTreeMap<std::string::String, Arc<[std::string::String]>>>,
@@ -131,14 +131,12 @@ impl BlazeProbeChecker {
         tc_id: ToolchainId,
         producers: Producers,
     ) -> Self {
-    let heap = std::alloc::Global;
 
         let id = make_checker_id(&producers, tc_id);
         Self {
             store,
             tc_id,
             producers,
-            heap,
             id,
             sysroots: Mutex::new(BTreeMap::new()),
             lib_features: Mutex::new(BTreeMap::new()),
@@ -267,7 +265,6 @@ impl BlazeProbeChecker {
     }
 
     fn check_compile<'a>(&self, c: &CompileProbe<'_>) -> ProbeAnswer {
-    let alloc = std::alloc::Global;
 
         let rejected = |msg: &str| checked(1, Some(msg), &[]);
         let incomplete = |item: &str, why: &str| {

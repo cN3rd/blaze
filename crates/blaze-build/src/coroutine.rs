@@ -28,7 +28,6 @@
 //! value is laid out; a state not made yet is `Missing`, which caches nothing, and the build is
 //! asked again once the record exists (as an enum's explicit discriminant is).
 
-use core::alloc::Allocator;
 
 use crate::lower_lir::{CoroutinePlan, CoroutineRegionPlan, StageBError};
 use blaze_typeck::coroutine_id::CLOSURE_BASE;
@@ -179,16 +178,16 @@ pub(crate) enum Stage {
     Owned,
 }
 
-pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn build_ready(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     expr: ExprId,
     ordinal: u32,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     planned: Option<StatePlan<'_>>,
-    alloc: A,
     stage: Stage,
-) -> Result<BuiltCoroutine<A>, BuildError> {
+) -> Result<BuiltCoroutine, BuildError> {
+
     let body = &exec.body();
     let checked = exec.checked();
     let Some(Expr::AsyncBlock { body: root, .. }) = body.exprs.get(expr.ix()).copied() else {
@@ -228,18 +227,17 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         planned.map_or(StatePlant::None, |plan| plan.plant),
         subst,
         adts,
-        alloc,
     )?;
     let scratch = alloc::alloc::Global;
     let local_identities = local_identities;
     let local_exprs = local_exprs;
     let upvar_identities = upvar_identities;
     let mut air = air;
-    let direct = DirectStage::verify(&mut air, None, alloc)?;
+    let direct = DirectStage::verify(&mut air, None)?;
     let air_view = direct.body.view();
     let (prefix_size, prefix_align, local_offsets, flag_offsets, rest_bases) = {
-        let mut layouts = Layouts::with_target_layout_in(adts.target_layout(), alloc);
-        let mut cx = LayoutCx { ground: subst.ground, facts: adts.facts(), scratch: subst.scratch };
+        let mut layouts = Layouts::with_target_layout_in(adts.target_layout());
+        let mut cx = LayoutCx { ground: subst.ground, facts: adts.facts() };
         let env_id = layouts.of(env_ty, &mut cx).map_err(crate::shims::layout_error)?;
         let env_layout = layouts.get(env_id);
         let prefix_size = u32::try_from(env_layout.size).map_err(|_| BuildError::Malformed {
@@ -370,7 +368,7 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let coroutine = AirCoroutine { ty: state_pointer, plan };
     let result = match stage {
         Stage::Direct => direct.build(
-            subst, adts, Some(coroutine), slot_map, Some(&mut slot_locals), alloc,
+            subst, adts, Some(coroutine), slot_map, Some(&mut slot_locals)
         ),
         #[cfg(all(test, target_arch = "aarch64"))]
         Stage::Owned => {
@@ -378,7 +376,7 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
             let (air, _) = air;
             let owned = air.into_owned(scratch)?;
             crate::body_layout::build_owned_coroutine(
-                &owned, subst, adts, coroutine, slot_map, &mut slot_locals, scratch, alloc,
+                &owned, subst, adts, coroutine, slot_map, &mut slot_locals,
             )
         }
     };
@@ -416,25 +414,24 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         lowered.refs.clone(),
         lowered.statics.clone(),
         lowered.vtables.clone(),
-        alloc,
     );
-    let resume = build_from_stage_b(resume, lowered.refs, lowered.statics, lowered.vtables, alloc);
-    let poll = build_poll_entry(coro_ty, poll_ty, items, subst, adts, alloc)?;
+    let resume = build_from_stage_b(resume, lowered.refs, lowered.statics, lowered.vtables);
+    let poll = build_poll_entry(coro_ty, poll_ty, items, subst, adts)?;
     Ok(BuiltCoroutine {
         poll, resume, drop, state, niche,
         #[cfg(all(test, target_arch = "aarch64"))]
-        slot_locals: slot_locals.as_slice().to_vec_in(alloc).into_boxed_slice(),
+        slot_locals: slot_locals.as_slice().to_vec().into_boxed_slice(),
     })
 }
 
-fn build_poll_entry<A: Allocator + Copy>(
+fn build_poll_entry(
     coroutine: PTy,
     poll: PTy,
     items: AsyncItems,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
+
     let receiver = subst
         .ground
         .intern(PNode::Ref(blaze_typeck::Mutbl::Mut, coroutine))
@@ -442,8 +439,8 @@ fn build_poll_entry<A: Allocator + Copy>(
     let args = subst.ground.intern_list(&[receiver]).map_err(BuildError::Erasure)?;
     let pin = subst.ground.intern(PNode::Adt(items.pin, args)).map_err(BuildError::Erasure)?;
     let target = adts.target_layout();
-    let mut layouts = Layouts::with_target_layout_in(target, alloc);
-    let mut cx = LayoutCx { ground: subst.ground, facts: adts.facts(), scratch: subst.scratch };
+    let mut layouts = Layouts::with_target_layout_in(target);
+    let mut cx = LayoutCx { ground: subst.ground, facts: adts.facts() };
     let pin_id = layouts.of(pin, &mut cx).map_err(crate::shims::layout_error)?;
     let poll_id = layouts.of(poll, &mut cx).map_err(crate::shims::layout_error)?;
     let pin_pass = layouts
@@ -460,7 +457,7 @@ fn build_poll_entry<A: Allocator + Copy>(
         )?;
     let context = Pass::Scalar { ty: Ty::PTR, ext: blaze_lir::func::Ext::None, agg: false };
     let (params, returns) = abi::sig_scratch(&[pin_pass, context], &[], poll_pass);
-    let mut builder = Builder::new_in(target.ptr_bits(), alloc);
+    let mut builder = Builder::new(target.ptr_bits());
     let sig = builder.sig(Conv::C, Variadic::No, &params, &returns);
     builder.set_signature(sig);
     let entry = builder.create_block(BlockKind::Normal);
@@ -513,15 +510,15 @@ fn build_poll_entry<A: Allocator + Copy>(
         }
     }
     let args = cx.ground.intern_list(&[coroutine]).map_err(BuildError::Erasure)?;
-    let mut refs = alloc::vec::Vec::new_in(alloc);
+    let mut refs = alloc::vec::Vec::new();
     refs.push(Instance { item: items.resume, args });
     Ok(Built {
         func: builder.finish_verified().map_err(BuildError::Lir)?,
         refs,
-        statics: alloc::vec::Vec::new_in(alloc),
-        thread_locals: alloc::vec::Vec::new_in(alloc),
-        vtables: alloc::vec::Vec::new_in(alloc),
-        traps: alloc::vec::Vec::new_in(alloc),
+        statics: alloc::vec::Vec::new(),
+        thread_locals: alloc::vec::Vec::new(),
+        vtables: alloc::vec::Vec::new(),
+        traps: alloc::vec::Vec::new(),
         copy_insts: 0,
     })
 }
@@ -718,25 +715,24 @@ pub fn has_do_exprs(body: &BodyView<'_>) -> bool {
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine`], returning a verified zero-`Pin` sans-IO
 /// machine (`step`, `on_cancel`, `layout`, and `graph`).
-pub fn split_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn split_do_machine_body(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     grace_max_steps: u32,
-    alloc: A,
-) -> Result<blaze_lir::coroutine_machine::MachineSplit<A>, DoMachineError> {
+) -> Result<blaze_lir::coroutine_machine::MachineSplit, DoMachineError> {
     let (func, shape) =
-        build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps, alloc)?;
-    let split = blaze_lir::coroutine_machine::split_machine(func.view(), shape, alloc)?;
+        build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps)?;
+    let split = blaze_lir::coroutine_machine::split_machine(func.view(), shape)?;
     Ok(split)
 }
 
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine_bounded`], enforcing `budget` on the lowered
 /// zero-`Pin` machine's suspended state size (`#[blaze::max_state_bytes]`).
-pub fn split_do_machine_body_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn split_do_machine_body_bounded(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -744,16 +740,14 @@ pub fn split_do_machine_body_bounded<A: Allocator + Copy + core::alloc::Allocato
     adts: &dyn Adts,
     grace_max_steps: u32,
     budget: blaze_lir::coroutine_machine::MachineBudget,
-    alloc: A,
-) -> Result<blaze_lir::coroutine_machine::MachineSplit<A>, DoMachineError> {
+) -> Result<blaze_lir::coroutine_machine::MachineSplit, DoMachineError> {
     let (func, shape) =
-        build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps, alloc)?;
+        build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps)?;
     let split = blaze_lir::coroutine_machine::split_machine_bounded(
         func.view(),
         shape,
         budget,
         blaze_lir::coroutine_machine::MachinePlant::None,
-        alloc,
     )?;
     Ok(split)
 }

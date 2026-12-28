@@ -17,7 +17,7 @@ use crate::layout::environment_by;
 
 fn empty_record() -> Checked<'static> {
     Checked {
-        types: PortableTys::new_in(),
+        types: PortableTys::new(),
         expr_ty: std::vec::Vec::new(),
         pat_ty: std::vec::Vec::new(),
         local_ty: std::vec::Vec::new(),
@@ -36,7 +36,7 @@ fn empty_record() -> Checked<'static> {
         diags: std::vec::Vec::new(),
         why: std::vec::Vec::new(),
         reads: blaze_typeck::ReadList { rows: Default::default() },
-        needs: blaze_typeck::Needs::new_in(),
+        needs: blaze_typeck::Needs::new(),
         suggests: blaze_typeck::suggest::Suggests::new(),
         hidden: std::vec::Vec::new(),
         promoted: std::vec::Vec::new(),
@@ -102,7 +102,7 @@ fn one_field_per_place_in_analysis_order() {
     c.capture_projs.push((1, 0, 1, u32t));
     c.capture_places.push((e, x, 0, 1, CaptureKind::ByRef, ref_u64));
     c.capture_places.push((e, x, 1, 1, CaptureKind::ByValue, u32t));
-    let mut out = PortableTys::new_in();
+    let mut out = PortableTys::new();
     let (whole, places) = both(&c, e, &mut out);
     let o_u64 = ty(&mut out, PNode::Uint(UintTy::U64));
     let o_u32 = ty(&mut out, PNode::Uint(UintTy::U32));
@@ -142,7 +142,7 @@ fn a_by_reference_field_points_at_the_place() {
     c.capture_projs.push((0, 0, 0, pair));
     c.capture_projs.push((1, 0, 0, u64t));
     c.capture_places.push((e, r, 0, 2, CaptureKind::ByRef, ref_u64));
-    let mut out = PortableTys::new_in();
+    let mut out = PortableTys::new();
     let (whole, places) = both(&c, e, &mut out);
     let o_u64 = ty(&mut out, PNode::Uint(UintTy::U64));
     let o_u32 = ty(&mut out, PNode::Uint(UintTy::U32));
@@ -179,7 +179,7 @@ fn an_undecided_owner_keeps_its_whole_bindings() {
     c.captures.push((decided, PatId(0), CaptureKind::ByRef));
     c.captures.push((undecided, PatId(1), CaptureKind::ByMutRef));
     c.capture_places.push((decided, PatId(0), 0, 0, CaptureKind::ByRef, ref_u64));
-    let mut out = PortableTys::new_in();
+    let mut out = PortableTys::new();
     let (whole, places) = both(&c, undecided, &mut out);
     assert_eq!(whole, places, "an undecided owner lays the same environment under both strategies");
     let o_u64 = ty(&mut out, PNode::Uint(UintTy::U64));

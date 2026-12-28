@@ -27,7 +27,6 @@ use hashbrown::HashMap as Map;
 
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 use blaze_keyed::store::{Holder, Put, StoreError, TwoValues};
-use std::alloc::Global;
 use std::collections::TryReserveError as AllocFailure;
 use std::sync::Arc;
 

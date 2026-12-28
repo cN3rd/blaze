@@ -493,7 +493,7 @@ impl fmt::Write for Text<'_> {
 /// One `blaze test` request. See the module's documentation.
 pub(crate) struct TestLoop<'a, 'r> {
     config: LoopConfig<'a>,
-    alloc: std::alloc::Global,
+
     phase: Phase,
     current: Option<Current<'a, 'r>>,
     /// The finished live plan's (test, inventory ordinal) index. The ordinal orders package,
@@ -523,22 +523,20 @@ pub(crate) struct TestLoop<'a, 'r> {
 impl<'a, 'r> TestLoop<'a, 'r> {
     /// A request over `config.suites` suites. Refuses a plan of width 0.
     pub(crate) fn new(config: LoopConfig<'a>) -> Result<TestLoop<'a, 'r>, LoopError> {
-    let alloc = std::alloc::Global;
 
         // The plan's own check, once, before any suite: width 0 would start nothing.
         Plan::new(config.plan)?;
         Ok(TestLoop {
             config,
-            alloc,
             phase: Phase::Idle,
             current: None,
             inventory_rows: None,
-            entries: { Vec::new() },
-            not_kept_details: { Vec::new() },
-            details: { Vec::new() },
-            not_run: { Vec::new() },
-            not_built: { Vec::new() },
-            flaky: { Vec::new() },
+            entries: Vec::new(),
+            not_kept_details: Vec::new(),
+            details: Vec::new(),
+            not_run: Vec::new(),
+            not_built: Vec::new(),
+            flaky: Vec::new(),
             filtered: 0,
             failed: 0,
             fail_fast_skipped: 0,
@@ -550,7 +548,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     pub(crate) fn alloc(&self) -> std::alloc::Global {
-        self.alloc
+        std::alloc::Global
     }
 
     /// Starts: opens the first suite (or, with none, waits for the check).
@@ -582,7 +580,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         if asked.len() != owners.len() {
             return Err(LoopError::Ids { suite: pool, ids: owners.len(), rows: asked.len() });
         }
-        let mut by_id = { let alloc = self.alloc; Vec::with_capacity(asked.len()) };
+        let mut by_id = {  Vec::with_capacity(asked.len()) };
         for (row, one) in asked.iter().enumerate() {
             let row = u32::try_from(row).map_err(|_| ReportError::TooMany { count: asked.len() })?;
             { 
@@ -608,9 +606,9 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             first_entry: self.entries.len(),
             suite: pool, owners: Some(owners), suite_heads: Some(suite_heads), asked, by_id,
             plan: Plan::new(config)?, head: Head::EMPTY, postings,
-            changes: { let alloc = self.alloc; Vec::new() },
-            pool: { let alloc = self.alloc; Vec::new() },
-            reads: { let alloc = self.alloc; Vec::new() },
+            changes: Vec::new(),
+            pool: Vec::new(),
+            reads: Vec::new(),
         });
         self.decide(moved, now, out)
     }
@@ -702,8 +700,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         if ids.len() != record.len() {
             return Err(LoopError::Ids { suite, ids: ids.len(), rows: record.len() });
         }
-        let mut asked: Vec<Asked<'r>> = { let alloc = self.alloc; Vec::with_capacity(record.len()) };
-        let mut by_id = { let alloc = self.alloc; Vec::with_capacity(record.len()) };
+        let mut asked: Vec<Asked<'r>> = {  Vec::with_capacity(record.len()) };
+        let mut by_id = {  Vec::with_capacity(record.len()) };
         for (at, id) in ids.iter().enumerate() {
             let Some(row) = record.row(at).map_err(|error| LoopError::Tests { suite, error })? else {
                 return Err(LoopError::Ids { suite, ids: ids.len(), rows: at });
@@ -748,9 +746,9 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             head,
             postings,
             plan,
-            changes: { let alloc = self.alloc; Vec::new() },
-            pool: { let alloc = self.alloc; Vec::new() },
-            reads: { let alloc = self.alloc; Vec::new() },
+            changes: Vec::new(),
+            pool: Vec::new(),
+            reads: Vec::new(),
         });
         if has_head {
             self.phase = Phase::Moving(suite);
@@ -763,8 +761,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     /// `--list`: each test the filters let through, in path order; nothing runs.
     fn list(&mut self, suite: SuiteId, asked: &[Asked<'r>], plan: &Plan<'_, '_>, out: &mut Vec<Effect>) -> Result<(), LoopError> {
-        let mut text = { let alloc = self.alloc; Vec::new() };
-        let mut sink = Text(&mut text, self.alloc);
+        let mut text = Vec::new();
+        let mut sink = Text(&mut text, std::alloc::Global);
         for one in asked {
             if !plan.lets_through(one) {
                 continue;
@@ -790,9 +788,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// Hands the plan the asked tests, the head's rows and what moved.
     fn decide(&mut self, moved: &[Ask], now: Nanos, out: &mut Vec<Effect>) -> Result<(), LoopError> {
         let plant = self.plant;
-        let alloc = self.alloc;
         let current = current_of(&mut self.current, self.phase)?;
-        let mut kept: Vec<Kept> = { Vec::new() };
+        let mut kept: Vec<Kept> = Vec::new();
         if let Some(heads) = current.suite_heads {
             for head in heads {
                 kept.extend(head.rows().map(|row| row.kept));
@@ -834,7 +831,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         // `Cached(Unchanged)` (rule 21).
         if !moved.is_empty() {
             let mut named = GuardedVec::new();
-            let mut unasked: Vec<TestId> = { Vec::new() };
+            let mut unasked: Vec<TestId> = Vec::new();
             for ask in moved {
                 named.clear();
                 current.postings.tests_of(*ask, &mut named);
@@ -936,7 +933,6 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     fn one(&mut self, effect: plan::Effect, ended: Option<&TestEnded<'_>>, out: &mut Vec<Effect>) -> Result<(), LoopError> {
-        let alloc = self.alloc;
         let run = self.config.run;
         let style = self.config.style;
         let current = current_of(&mut self.current, self.phase)?;
@@ -982,15 +978,15 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         && matches!(outcome, Outcome::Passed { .. })
                         && end.output.total != 0
                 }) {
-                    let mut text = { Vec::new() };
-                    report::passed_output(&mut Text(&mut text, self.alloc), style.format, path, ended.output).map_err(ReportError::from)?;
+                    let mut text = Vec::new();
+                    report::passed_output(&mut Text(&mut text, std::alloc::Global), style.format, path, ended.output).map_err(ReportError::from)?;
                     {  out.push(Effect::Print { text }); }
                 }
                 match (outcome, ended) {
                     (Outcome::Failed { why, .. }, Some(ended)) => {
                         let failed = failed_of(ended, why, run)?;
-                        let mut text = { Vec::new() };
-                        report::failure(&mut Text(&mut text, self.alloc), style, &Ending { test, path, failed, at: ended.detail.at })?;
+                        let mut text = Vec::new();
+                        report::failure(&mut Text(&mut text, std::alloc::Global), style, &Ending { test, path, failed, at: ended.detail.at })?;
                         if current.owners.is_some() {
                             {  self.details.push((current.row_of(test)?, text)); }
                         } else {
@@ -1012,7 +1008,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         let owner = current.owner(test)?;
                         current.changes.push(Change { suite: owner, test, last: Some(Last::NotKept(why)), micros: ended.ran.micros, asks: Some(asks) });
                         if let Some(detail) = ended.detail.not_kept_detail.filter(|detail| !detail.is_empty()) {
-                            { let _alloc = self.alloc; self.not_kept_details.push((self.entries.len(), str::to_owned(detail))); }
+                            {  self.not_kept_details.push((self.entries.len(), str::to_owned(detail))); }
                         }
                     }
                     (Outcome::Passed { .. }, _) | (Outcome::Cached(_) | Outcome::Ignored | Outcome::Bench, _) => {}
@@ -1039,7 +1035,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             // A cache hit has a report but no change, and a refusal can have a
             // change but no report. Preserve both before grouping by owner so
             // even a suite with only abandoned passes gets a replacement head.
-            let mut decided = { let alloc = self.alloc;
+            let mut decided = {
                 let mut ids = Vec::new();
                 let entries = self.entries.get(current.first_entry..).ok_or(LoopError::SummaryShape)?;
                 ids.extend(entries.iter().map(|entry| entry.test));
@@ -1058,7 +1054,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             }
         }
         if current.owners.is_some() {
-            let mut changes = { let alloc = self.alloc;
+            let mut changes = {
                 let mut changes = Vec::with_capacity(current.changes.len());
                 changes.extend(current.changes.iter().map(|change| (change.suite, *change)));
                 changes
@@ -1115,7 +1111,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// Builds a slice of [`Entry`] values with any recorded `not_kept_detail` strings attached
     /// (borrowing from `self.not_kept_details`).
     fn report_entries<'s>(&'s self) -> Vec<Entry<'s>> {
-        let mut out: Vec<Entry<'s>> = { let alloc = self.alloc; Vec::with_capacity(self.entries.len()) };
+        let mut out: Vec<Entry<'s>> = {  Vec::with_capacity(self.entries.len()) };
         {  out.extend_from_slice(self.entries.as_slice()); }
         for (idx, detail) in self.not_kept_details.iter() {
             if let Some(entry) = out.get_mut(*idx) {
@@ -1130,8 +1126,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     fn ordered_summary(&self, out: &mut Vec<u8>) -> Result<(), LoopError> {
         let style = self.config.style;
         let json = style.format == Format::Json;
-        let mut refused = { let alloc = self.alloc; Vec::with_capacity(self.not_run.len() + self.not_built.len()) };
-        let mut order = { let alloc = self.alloc; Vec::with_capacity(refused.capacity() + self.entries.len()) };
+        let mut refused = {  Vec::with_capacity(self.not_run.len() + self.not_built.len()) };
+        let mut order = {  Vec::with_capacity(refused.capacity() + self.entries.len()) };
         for &row in self.not_run.iter() {
             {  refused.push(row); }
             {  order.push((row.path, row.test, Some(false), "")); }
@@ -1162,7 +1158,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let mut refusals = rendered.as_str().split_inclusive('\n');
         let mut ordinary = refusals.clone().skip(refused.len());
         order.sort_unstable_by_key(|&(path, test, _, _)| (path, test));
-        let mut lines = { let alloc = self.alloc; Vec::with_capacity(order.len()) };
+        let mut lines = {  Vec::with_capacity(order.len()) };
         for (path, test, refusal, why) in order.iter().copied() {
             let line = match refusal {
                 Some(_) => refusals.next(),
@@ -1174,15 +1170,15 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         for (_, path, _, line, why) in lines.iter().copied() {
             if let Some(why) = why {
                 let label = if style.colour { "\x1b[1;31mNOT RUN\x1b[0m" } else { "NOT RUN" };
-                writeln!(Text(out, self.alloc), "{label} {path}: {why}").map_err(ReportError::from)?;
+                writeln!(Text(out, std::alloc::Global), "{label} {path}: {why}").map_err(ReportError::from)?;
             } else {
                 {  out.extend_from_slice(line.as_bytes()); }
             }
         }
-        let mut findings = { let alloc = self.alloc; Vec::with_capacity(self.flaky.len()) };
+        let mut findings = {  Vec::with_capacity(self.flaky.len()) };
         {  findings.extend(self.flaky.iter().map(|finding| finding.flaky.test)); }
         findings.sort_unstable();
-        let mut flaky_lines = { let alloc = self.alloc; Vec::with_capacity(findings.len()) };
+        let mut flaky_lines = {  Vec::with_capacity(findings.len()) };
         for test in findings.iter().copied() {
             let line = ordinary.next().ok_or(LoopError::SummaryShape)?;
             {  flaky_lines.push((self.ordinal(test)?, test, line)); }
@@ -1199,20 +1195,20 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             {  out.extend_from_slice(counts.as_bytes()); }
         } else if json {
             let counts = counts.strip_suffix("}\n").ok_or(LoopError::SummaryShape)?;
-            writeln!(Text(out, self.alloc), "{counts},\"not_built\":{code},\"not_served\":{bins}}}").map_err(ReportError::from)?;
+            writeln!(Text(out, std::alloc::Global), "{counts},\"not_built\":{code},\"not_served\":{bins}}}").map_err(ReportError::from)?;
         } else {
             let (ran, accounting) = counts.split_once("; ").ok_or(LoopError::SummaryShape)?;
             let (accounting, _) = accounting.rsplit_once("; ").ok_or(LoopError::SummaryShape)?;
-            write!(Text(out, self.alloc), "{ran}").map_err(ReportError::from)?;
+            write!(Text(out, std::alloc::Global), "{ran}").map_err(ReportError::from)?;
             if code > 0 {
-                write!(Text(out, self.alloc), ", {code} not run (code not built)").map_err(ReportError::from)?;
+                write!(Text(out, std::alloc::Global), ", {code} not run (code not built)").map_err(ReportError::from)?;
             }
             if bins > 0 {
-                write!(Text(out, self.alloc), ", {bins} not run (helper binary not served)").map_err(ReportError::from)?;
+                write!(Text(out, std::alloc::Global), ", {bins} not run (helper binary not served)").map_err(ReportError::from)?;
             }
-            write!(Text(out, self.alloc), "; {accounting}").map_err(ReportError::from)?;
+            write!(Text(out, std::alloc::Global), "; {accounting}").map_err(ReportError::from)?;
             if !self.not_run.is_empty() {
-                write!(Text(out, self.alloc), "; {} could not be run yet", self.not_run.len()).map_err(ReportError::from)?;
+                write!(Text(out, std::alloc::Global), "; {} could not be run yet", self.not_run.len()).map_err(ReportError::from)?;
             }
             {  out.push(b'\n'); }
         }
@@ -1242,10 +1238,10 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     fn close(&self, text: &mut Vec<u8>, matched_none: bool, check_errors: u32) -> Result<(), LoopError> {
         let style = self.config.style;
         let json = style.format == Format::Json;
-        let mut last = { let alloc = self.alloc; pop_last_line(text)? };
+        let mut last = {  pop_last_line(text)? };
         let trailing_note = if !json && is_not_kept_note(last.as_slice()) {
             let note = last;
-            last = { let alloc = self.alloc; pop_last_line(text)? };
+            last = {  pop_last_line(text)? };
             Some(note)
         } else {
             None
@@ -1273,18 +1269,18 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             if matched_none {
                 let filtered = self.filtered;
                 let part = if json {
-                    fmt::write(&mut Text(&mut last, self.alloc), format_args!(",\"matched_none\":true"))
+                    fmt::write(&mut Text(&mut last, std::alloc::Global), format_args!(",\"matched_none\":true"))
                 } else {
-                    fmt::write(&mut Text(&mut last, self.alloc), format_args!("; the filters matched no test of the {filtered} there (nothing asked was run: not a pass)"))
+                    fmt::write(&mut Text(&mut last, std::alloc::Global), format_args!("; the filters matched no test of the {filtered} there (nothing asked was run: not a pass)"))
                 };
                 part.map_err(|_| LoopError::Report(ReportError::Write))?;
             }
             if check_errors > 0 {
                 let noun = if check_errors == 1 { "error" } else { "errors" };
                 let part = if json {
-                    fmt::write(&mut Text(&mut last, self.alloc), format_args!(",\"check_errors\":{check_errors}"))
+                    fmt::write(&mut Text(&mut last, std::alloc::Global), format_args!(",\"check_errors\":{check_errors}"))
                 } else {
-                    fmt::write(&mut Text(&mut last, self.alloc), format_args!("; the check found {check_errors} {noun}"))
+                    fmt::write(&mut Text(&mut last, std::alloc::Global), format_args!("; the check found {check_errors} {noun}"))
                 };
                 part.map_err(|_| LoopError::Report(ReportError::Write))?;
             }
@@ -1298,7 +1294,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         if !json && self.fail_fast_skipped > 0 {
             let skipped = self.fail_fast_skipped;
             let noun = if skipped == 1 { "test" } else { "tests" };
-            fmt::write(&mut Text(text, self.alloc), format_args!("note  {skipped} queued {noun} not started (--fail-fast)\n"))
+            fmt::write(&mut Text(text, std::alloc::Global), format_args!("note  {skipped} queued {noun} not started (--fail-fast)\n"))
                 .map_err(|_| LoopError::Report(ReportError::Write))?;
         }
         Ok(())
@@ -1307,7 +1303,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// The failed and not-run tests grouped by cause, the largest group first: one line per
     /// cause with its count and its first [`PATHS_SHOWN`] paths, at most [`GROUPS_SHOWN`] causes.
     fn groups(&self, out: &mut Vec<u8>) -> Result<(), LoopError> {
-        { let alloc = self.alloc;
+        {
             let colour = self.config.style.colour;
             let mut not_run = Vec::with_capacity(self.not_run.len() + self.not_built.len());
             for row in self.not_run.iter() {
@@ -1334,7 +1330,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 }
                 // Causes are distinct, so the order is total.
                 causes.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-                write_groups(&mut Text(&mut *out, self.alloc), label, colour, rows.len(), &causes).map_err(|_| LoopError::Report(ReportError::Write))?;
+                write_groups(&mut Text(&mut *out, std::alloc::Global), label, colour, rows.len(), &causes).map_err(|_| LoopError::Report(ReportError::Write))?;
             }
         }
         Ok(())
@@ -1346,12 +1342,12 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// (plus any failure/not-run groupings and optional collapsed `note` footer) so the run's
     /// aborted verdict is unmistakable right above the single crisp error line.
     pub(crate) fn stopped_summary(&self) -> Result<Vec<u8>, LoopError> {
-        let mut text = { let alloc = self.alloc; Vec::new() };
+        let mut text = Vec::new();
         if self.config.list {
             return Ok(text);
         }
         let style = self.config.style;
-        let mut refused = { let alloc = self.alloc; Vec::with_capacity(self.not_run.len() + self.not_built.len()) };
+        let mut refused = {  Vec::with_capacity(self.not_run.len() + self.not_built.len()) };
         { 
             for &row in self.not_run.iter() {
                 refused.push(row);
@@ -1361,7 +1357,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             {  refused.push(NotRun { test: row.test, path: row.path, why: row.why.as_str() }); }
         }
         let entries = self.report_entries();
-        report::summary_with(&mut Text(&mut text, self.alloc), style, &entries, self.filtered, &self.flaky, &refused)?;
+        report::summary_with(&mut Text(&mut text, std::alloc::Global), style, &entries, self.filtered, &self.flaky, &refused)?;
         self.close(&mut text, false, 0)?;
         let had = self.entries.len() + refused.len();
         let mut passed = 0u32;
@@ -1376,9 +1372,9 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let not_run = refused.len();
         match style.format {
             Format::Text => {
-                let last = { let alloc = self.alloc; pop_last_line(&mut text)? };
+                let last = {  pop_last_line(&mut text)? };
                 let trailing_note = if is_not_kept_note(last.as_slice()) {
-                    let _ = { let alloc = self.alloc; pop_last_line(&mut text)? };
+                    let _ = {  pop_last_line(&mut text)? };
                     Some(last)
                 } else {
                     None
@@ -1390,19 +1386,19 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 };
                 let written = match (failed, not_run) {
                     (0, 0) => fmt::write(
-                        &mut Text(&mut text, self.alloc),
+                        &mut Text(&mut text, std::alloc::Global),
                         format_args!("test result: {label} ({passed} passed before abort)\n"),
                     ),
                     (f, 0) => fmt::write(
-                        &mut Text(&mut text, self.alloc),
+                        &mut Text(&mut text, std::alloc::Global),
                         format_args!("test result: {label} ({passed} passed, {f} failed before abort)\n"),
                     ),
                     (0, nr) => fmt::write(
-                        &mut Text(&mut text, self.alloc),
+                        &mut Text(&mut text, std::alloc::Global),
                         format_args!("test result: {label} ({passed} passed, {nr} not run before abort)\n"),
                     ),
                     (f, nr) => fmt::write(
-                        &mut Text(&mut text, self.alloc),
+                        &mut Text(&mut text, std::alloc::Global),
                         format_args!("test result: {label} ({passed} passed, {f} failed, {nr} not run before abort)\n"),
                     ),
                 };
@@ -1412,13 +1408,13 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 }
             }
             Format::Json => {
-                let mut last = { let alloc = self.alloc; pop_last_line(&mut text)? };
+                let mut last = {  pop_last_line(&mut text)? };
                 let from = b"\"result\":\"ok\"";
                 if let Some(found) = last.windows(from.len()).position(|w| w == from) {
                     {  replace_marker(&mut last, found, from.len(), b"\"result\":\"incomplete\""); }
                 }
                 {  text.extend_from_slice(last.as_slice()); }
-                fmt::write(&mut Text(&mut text, self.alloc), format_args!("{{\"event\":\"stopped\",\"had_outcome\":{had}}}\n"))
+                fmt::write(&mut Text(&mut text, std::alloc::Global), format_args!("{{\"event\":\"stopped\",\"had_outcome\":{had}}}\n"))
                     .map_err(|_| LoopError::Report(ReportError::Write))?;
             }
         }
@@ -1428,17 +1424,17 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// After the last suite and the check: the summary and the status.
     fn try_finish(&mut self, out: &mut Vec<Effect>) -> Result<(), LoopError> {
         let (Phase::Suites, Some(check_errors)) = (self.phase, self.checked) else { return Ok(()) };
-        let mut text = { let alloc = self.alloc; Vec::new() };
+        let mut text = Vec::new();
         if self.config.list {
             let (tests, benches) = self.listed;
             let written = match self.config.style.format {
-                Format::Text => fmt::write(&mut Text(&mut text, self.alloc), format_args!("{tests} tests, {benches} benchmarks\n")),
-                Format::Json => fmt::write(&mut Text(&mut text, self.alloc), format_args!("{{\"event\":\"listed_summary\",\"tests\":{tests},\"benches\":{benches}}}\n")),
+                Format::Text => fmt::write(&mut Text(&mut text, std::alloc::Global), format_args!("{tests} tests, {benches} benchmarks\n")),
+                Format::Json => fmt::write(&mut Text(&mut text, std::alloc::Global), format_args!("{{\"event\":\"listed_summary\",\"tests\":{tests},\"benches\":{benches}}}\n")),
             };
             written.map_err(|_| LoopError::Report(ReportError::Write))?;
         } else if self.inventory_rows.is_none() && self.not_built.is_empty() {
             let entries = self.report_entries();
-            report::summary_with(&mut Text(&mut text, self.alloc), self.config.style, &entries, self.filtered, &self.flaky, &self.not_run)?;
+            report::summary_with(&mut Text(&mut text, std::alloc::Global), self.config.style, &entries, self.filtered, &self.flaky, &self.not_run)?;
         } else {
             self.ordered_summary(&mut text)?;
         }
@@ -1732,9 +1728,9 @@ mod filtered_cache_tests {
         let one = mk_asked(1, "hang");
         let owners = [SuiteId(0)];
         let heads = [Head::EMPTY];
-        let mut asked = { Vec::new() };
+        let mut asked = Vec::new();
         asked.push(one);
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         let cfg = mk_config();
         let deadline = cfg.plan.deadline;
         let mut machine = TestLoop::new(cfg).expect("new loop");
@@ -1759,7 +1755,7 @@ mod filtered_cache_tests {
         machine.step(Event::Tick, deadline, &mut out).expect("deadline");
         assert!(matches!(out.as_slice(), [Effect::Kill { test, .. }] if *test == one.test));
         assert_eq!(machine.next_deadline(), None);
-        let empty = { Vec::new() };
+        let empty = Vec::new();
         assert!(matches!(
             machine.begin_inventory(empty, &[], &heads, Postings::EMPTY, &[], 0, deadline, &mut out),
             Err(LoopError::OutOfTurn { .. })
@@ -1786,9 +1782,9 @@ mod filtered_cache_tests {
         let owners = [SuiteId(0), SuiteId(0)];
         let mut cfg = mk_config();
         cfg.output = crate::test_args::OutputMode::Show;
-        let mut asked = { Vec::new() };
+        let mut asked = Vec::new();
         asked.extend_from_slice(&[ignored, bench]);
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         let mut machine = TestLoop::new(cfg).expect("new loop");
         let postings = Postings::open(posts.as_slice()).expect("open postings");
         machine.begin_inventory(asked, &owners, &heads, postings, &moved, 0, Nanos(0), &mut out).expect("begin");
@@ -1831,9 +1827,9 @@ mod filtered_cache_tests {
         cfg.suites = 2;
         cfg.plan.width = 1;
         cfg.plan.fail_fast = plan::FailFast::On;
-        let mut asked = { Vec::new() };
+        let mut asked = Vec::new();
         asked.extend_from_slice(&[failing, queued, late, hit]);
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         let mut machine = TestLoop::new(cfg).expect("new loop");
         let postings = Postings::open(posts.as_slice()).expect("open postings");
         machine.begin_inventory(asked, &owners, &heads, postings, &moved, 0, Nanos(0), &mut out).expect("begin");
@@ -1897,10 +1893,10 @@ mod filtered_cache_tests {
             {
                 let owners = [SuiteId(0), SuiteId(0)];
                 let heads = [Head::EMPTY];
-                let mut asked = { Vec::new() };
+                let mut asked = Vec::new();
                 asked.push(test_a);
                 asked.push(test_b);
-                let mut out: Vec<Effect> = { Vec::new() };
+                let mut out: Vec<Effect> = Vec::new();
                 let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed (run 1)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out)
@@ -1911,7 +1907,7 @@ mod filtered_cache_tests {
                 let mut ran_b = false;
                 let mut done = false;
                 while !out.is_empty() {
-                    let mut effects = core::mem::replace(&mut out, { Vec::new() });
+                    let mut effects = core::mem::replace(&mut out, Vec::new());
                     effects.reverse();
                     while let Some(effect) = effects.pop() {
                         match effect {
@@ -1973,10 +1969,10 @@ mod filtered_cache_tests {
             {
                 let owners = [SuiteId(0)];
                 let heads = [head_1];
-                let mut asked = { Vec::new() };
+                let mut asked = Vec::new();
                 asked.push(test_a);
                 let moved = [Ask::Fn(helper)];
-                let mut out: Vec<Effect> = { Vec::new() };
+                let mut out: Vec<Effect> = Vec::new();
                 let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed (run 2)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, postings_1, &moved, 1, Nanos(100), &mut out)
@@ -1986,7 +1982,7 @@ mod filtered_cache_tests {
                 let mut ran_a = false;
                 let mut done = false;
                 while !out.is_empty() {
-                    let mut effects = core::mem::replace(&mut out, { Vec::new() });
+                    let mut effects = core::mem::replace(&mut out, Vec::new());
                     effects.reverse();
                     while let Some(effect) = effects.pop() {
                         match effect {
@@ -2040,10 +2036,10 @@ mod filtered_cache_tests {
             {
                 let owners = [SuiteId(0), SuiteId(0)];
                 let heads = [head_2];
-                let mut asked = { Vec::new() };
+                let mut asked = Vec::new();
                 asked.push(test_a);
                 asked.push(test_b);
-                let mut out: Vec<Effect> = { Vec::new() };
+                let mut out: Vec<Effect> = Vec::new();
                 let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed (run 3)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, postings_2, &[], 0, Nanos(200), &mut out)
@@ -2055,7 +2051,7 @@ mod filtered_cache_tests {
                 let mut ran_b = false;
                 let mut done = false;
                 while !out.is_empty() {
-                    let mut effects = core::mem::replace(&mut out, { Vec::new() });
+                    let mut effects = core::mem::replace(&mut out, Vec::new());
                     effects.reverse();
                     while let Some(effect) = effects.pop() {
                         match effect {
@@ -2128,10 +2124,10 @@ mod filtered_cache_tests {
 
             let owners = [SuiteId(0)];
             let heads = [head_1];
-            let mut asked = { Vec::new() };
+            let mut asked = Vec::new();
             asked.push(test_a);
             let moved = [Ask::Fn(helper)];
-            let mut out: Vec<Effect> = { Vec::new() };
+            let mut out: Vec<Effect> = Vec::new();
             let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed")?;
             machine
                 .begin_inventory(asked, &owners, &heads, postings_1, &moved, 1, Nanos(0), &mut out)
@@ -2175,19 +2171,19 @@ mod filtered_cache_tests {
         ];
         let run_with_style = |style: Style| -> std::string::String {
             let cfg = LoopConfig { style, ..mk_config() };
-            let mut asked = { Vec::new() };
+            let mut asked = Vec::new();
             for t in tests {
                 asked.push(t);
             }
             let owners = [SuiteId(0); 5];
             let heads = [Head::EMPTY];
-            let mut out: Vec<Effect> = { Vec::new() };
+            let mut out: Vec<Effect> = Vec::new();
             let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
             let mut printed = std::string::String::new();
             while !out.is_empty() {
-                let mut effects = core::mem::replace(&mut out, { Vec::new() });
+                let mut effects = core::mem::replace(&mut out, Vec::new());
                 effects.reverse();
                 while let Some(effect) = effects.pop() {
                     match effect {
@@ -2247,13 +2243,13 @@ mod filtered_cache_tests {
             (false, "test result: INCOMPLETE (2 passed before abort)\n"),
         ] {
             let cfg = LoopConfig { style: Style::text(100, colour), ..mk_config() };
-            let mut asked = { Vec::new() };
+            let mut asked = Vec::new();
             asked.push(t0);
             asked.push(t1);
             { asked.push(t2); }
             let owners = [SuiteId(0); 3];
             let heads = [Head::EMPTY];
-            let mut out: Vec<Effect> = { Vec::new() };
+            let mut out: Vec<Effect> = Vec::new();
             let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
@@ -2304,13 +2300,13 @@ mod filtered_cache_tests {
 
         // Case 2: 1 passed + 1 failed before abort -> red INCOMPLETE with both counts.
         let cfg = LoopConfig { style: Style::text(100, true), ..mk_config() };
-        let mut asked = { Vec::new() };
+        let mut asked = Vec::new();
         asked.push(t0);
         asked.push(t1);
         { asked.push(t2); }
         let owners = [SuiteId(0); 3];
         let heads = [Head::EMPTY];
-        let mut out: Vec<Effect> = { Vec::new() };
+        let mut out: Vec<Effect> = Vec::new();
         let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
         machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
         machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
@@ -2362,10 +2358,10 @@ mod filtered_cache_tests {
             let cfg = LoopConfig { style, ..mk_config() };
             let owners = [SuiteId(0), SuiteId(0)];
             let p_buf = postings::encode(&[]).map_err(|_| "encode empty postings")?;
-            let mut asked = { Vec::new() };
+            let mut asked = Vec::new();
             asked.push(test_foreign);
             asked.push(test_pure);
-            let mut out: Vec<Effect> = { Vec::new() };
+            let mut out: Vec<Effect> = Vec::new();
             let empty_postings = Postings::open(p_buf.as_slice()).map_err(|_| "open empty postings")?;
             let mut machine = TestLoop::new(cfg).map_err(|_| "TestLoop::new failed")?;
             machine
@@ -2376,7 +2372,7 @@ mod filtered_cache_tests {
             let mut printed = std::string::String::new();
             let mut done = false;
             while !out.is_empty() {
-                let mut effects = core::mem::replace(&mut out, { Vec::new() });
+                let mut effects = core::mem::replace(&mut out, Vec::new());
                 effects.reverse();
                 while let Some(effect) = effects.pop() {
                     match effect {
@@ -2453,18 +2449,18 @@ mod filtered_cache_tests {
 
         let run_case = |style: Style, check_errors: u32, fail_test: bool| -> (Status, std::string::String) {
             let cfg = LoopConfig { style, ..mk_config() };
-            let mut asked = { Vec::new() };
+            let mut asked = Vec::new();
             asked.push(t0);
             let owners = [SuiteId(0)];
             let heads = [Head::EMPTY];
-            let mut out: Vec<Effect> = { Vec::new() };
+            let mut out: Vec<Effect> = Vec::new();
             let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: check_errors }, Nanos(0), &mut out).expect("checked");
             let mut printed = std::string::String::new();
             let mut done = None;
             while !out.is_empty() {
-                let mut effects = core::mem::replace(&mut out, { Vec::new() });
+                let mut effects = core::mem::replace(&mut out, Vec::new());
                 effects.reverse();
                 while let Some(effect) = effects.pop() {
                     match effect {

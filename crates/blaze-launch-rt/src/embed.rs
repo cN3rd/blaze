@@ -6,8 +6,8 @@
 //!
 //! - **Verify once on load (Rule 74):** full BLAKE3 content digest and structural bounds are
 //!   verified before mapping or executing a single byte.
-//! - **Zero ambient state (Rule 75):** allocator (`SharedAlloc<'static>`), external symbol
-//!   resolution ([`OutsideResolver`]), and record storage ([`RecordStore`]) are passed explicitly.
+//! - **Zero ambient state (Rule 75):** external symbol resolution ([`OutsideResolver`]) and
+//!   record storage ([`RecordStore`]) are passed explicitly.
 //! - **Atomic live hot-swap & epoch retirement:** [`EmbeddedRuntime::reload_records`] stages,
 //!   relocates, flushes icache, and commits through [`Driver::edit`] (with lock-free multi-slot
 //!   gates under [`ReloadMode::AtomicTogether`]) and reclaims retired bodies via

@@ -12,13 +12,12 @@ use blaze_lir::builder::MemAttrs;
 use blaze_lir::func::SlotKind;
 use blaze_lir::{Builder, Flags, Full, Op, Ty, Value};
 use blaze_typeck::{Mutbl, PNode};
-use alloc::alloc::Global;
 
 use super::{Env, I8, I32, U8, U16, U32, U64, USIZE, eval, func, lir_of, ops, scalar};
 use crate::intrinsics::{Arg, Call, GenericArg, Out, Which, byte_order, int_cast_bits};
 
 /// `bytes` stored one by one into a new slot of their length; its address.
-fn bytes_at(b: &mut Builder<Global, Full>, bytes: &[Value], align: u8) -> Value {
+fn bytes_at(b: &mut Builder<Full>, bytes: &[Value], align: u8) -> Value {
     let Ok(len) = u32::try_from(bytes.len()) else { panic!("slot length") };
     let slot = b.slot(len, align, SlotKind::Temp);
     let at = b.slot_addr(slot);

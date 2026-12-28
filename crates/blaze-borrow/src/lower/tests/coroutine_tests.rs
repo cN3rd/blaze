@@ -187,7 +187,7 @@ fn world(read_laid: bool) -> (Fx, Items, Decls) {
 
 fn checked(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId) -> Checked<'static> {
     let mut cx = InferCtx::new();
-    match blaze_typeck::check(&b.view(owner, root), fx, &mut cx, &Needs::new_in()) {
+    match blaze_typeck::check(&b.view(owner, root), fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "the fixture type-checks clean: {:?}", c.diags);
             c

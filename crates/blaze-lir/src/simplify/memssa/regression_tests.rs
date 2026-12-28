@@ -1,7 +1,6 @@
 //! MemorySSA regression tests for load motion, forwarding, scalarization, and bulk copies.
 
 use crate::eval::{Outcome, Val, run_in};
-use alloc::alloc::Global;
 
 use super::{at_u32, eliminate_temp_bulk_copies, optimize_memssa, scalarize_small_memops, to_idx};
 use crate::{
@@ -15,7 +14,7 @@ use crate::{
 #[test]
 fn memory_licm_hoists_non_aliasing_invariant_load_out_of_loop() {
     // Loop writes to `[dst + 8]` while reading invariant `[dst + 0]` in header: same base, non-overlapping!
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -48,7 +47,7 @@ fn memory_licm_hoists_non_aliasing_invariant_load_out_of_loop() {
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert_eq!(
         out.stats.loads_hoisted, 1,
         "non-overlapping invariant load at [ptr+0] must hoist to preheader"
@@ -57,7 +56,7 @@ fn memory_licm_hoists_non_aliasing_invariant_load_out_of_loop() {
 
 #[test]
 fn dead_store_elimination_removes_overwritten_store_on_non_aliasing_slot() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -83,7 +82,7 @@ fn dead_store_elimination_removes_overwritten_store_on_non_aliasing_slot() {
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     // MemorySSA forwards `loaded -> k2`, making both stack stores dead and compacting `s`.
     assert_eq!(
         out.stats.dead_stores_eliminated, 2,
@@ -97,7 +96,7 @@ fn memory_licm_does_not_hoist_sret_slot_load_past_invoke() {
     // Exact `Iterator::fold` pattern: `SlotAddr` in entry, loop invokes `next(sret = slot)`
     // and then loads the discriminant from `slot`. `Op::Invoke` clobbers escaping `slot`, so
     // the load MUST NOT hoist above the loop!
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
@@ -139,7 +138,7 @@ fn memory_licm_does_not_hoist_sret_slot_load_past_invoke() {
 
     let func = must_ok_msg(b.finish_checked(), "valid input");
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert_eq!(
         out.stats.loads_hoisted, 0,
         "sret slot load after Op::Invoke inside loop must NEVER hoist into preheader"
@@ -150,7 +149,7 @@ fn memory_licm_does_not_hoist_sret_slot_load_past_invoke() {
 fn memory_licm_does_not_hoist_slot_load_past_dynamic_ptradd_store() {
     // Non-escaping local slot read at `[s + 0]` and written via `PtrAdd(s, i)` in loop:
     // dynamic index MAY alias offset 0, so the load must NOT hoist!
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, header, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -181,7 +180,7 @@ fn memory_licm_does_not_hoist_slot_load_past_dynamic_ptradd_store() {
 
     let func = must_ok_msg(b.finish_checked(), "valid input");
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert_eq!(
         out.stats.loads_hoisted, 0,
         "load from [slot+0] must NOT hoist across dynamic PtrAdd(slot, i) store"
@@ -195,11 +194,10 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
         func::{RefId, RefKind},
     };
 
-    let alloc = alloc::alloc::Global;
 
     // Build a `slice::swap`-style function using a local 8-byte `StackSlot` and 3
     // `Op::Memmove(..., 8)` calls (`tmp <- p`, `p <- q`, `q <- tmp`).
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let swap_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     b.set_signature(swap_sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -220,7 +218,7 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
     // Run `scalarize_small_memops` -> `scalar_replace` -> `aegraph_optimize`.
     let scalarized = must_some_msg(
         must_ok_msg(
-            scalarize_small_memops(swap_fn.view(), alloc),
+            scalarize_small_memops(swap_fn.view()),
             "scalarize_small_memops succeeds",
         ),
         "must scalarize 8-byte memmove",
@@ -233,7 +231,7 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
     assert_eq!(scalarized.view().attrs.get(first_load).copied(), Some(0));
 
     let after_sroa =
-        must_ok_msg(crate::simplify::scalar_replace(scalarized.view(), alloc), "sroa succeeds");
+        must_ok_msg(crate::simplify::scalar_replace(scalarized.view()), "sroa succeeds");
     let after_ae = must_ok_msg(
         crate::simplify::aegraph::aegraph_optimize(
             after_sroa.view(),
@@ -252,7 +250,7 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
 
     // Caller `driver(a0, a1, same)` swaps `arr[0]` and `arr[same ? 0 : 1]` via `swap(p, q)`,
     // exercising both distinct (`i != j`) and overlapping (`i == j`) pointers.
-    let mut db = Builder::<_, Full>::new_in(64, alloc);
+    let mut db = Builder::<Full>::new(64);
     let drv_sig = db.sig(
         Conv::C,
         Variadic::No,
@@ -305,7 +303,6 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
                 &args,
                 fuel,
                 &OneCallee { view: swap_fn.view() },
-                alloc,
             ),
             "eval unoptimized swap",
         );
@@ -316,7 +313,6 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
                 &args,
                 fuel,
                 &OneCallee { view: after_ae.view() },
-                alloc,
             ),
             "eval optimized swap",
         );
@@ -328,7 +324,7 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
     }
 
     // Also test direct partial-overlap `Op::Memmove(buf + 4, buf + 0, 8)` via `eval::run_in`.
-    let mut ob = Builder::<_, Full>::new_in(64, alloc);
+    let mut ob = Builder::<Full>::new(64);
     let ov_sig = ob.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     ob.set_signature(ov_sig);
     let o_entry = ob.create_block(BlockKind::Normal);
@@ -346,21 +342,20 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
     ob.ret(&[moved]);
     let ov_fn = must_ok_msg(ob.finish_checked(), "valid overlap fn");
     let ov_opt = must_some_msg(
-        must_ok_msg(scalarize_small_memops(ov_fn.view(), alloc), "scalarize overlap succeeds"),
+        must_ok_msg(scalarize_small_memops(ov_fn.view()), "scalarize overlap succeeds"),
         "must scalarize overlap memmove",
     );
     let ov_before =
-        must_ok_msg(run_in(ov_fn.view(), &[Val::Int(x)], fuel, alloc), "eval overlap before");
+        must_ok_msg(run_in(ov_fn.view(), &[Val::Int(x)], fuel), "eval overlap before");
     let ov_after =
-        must_ok_msg(run_in(ov_opt.view(), &[Val::Int(x)], fuel, alloc), "eval overlap after");
+        must_ok_msg(run_in(ov_opt.view(), &[Val::Int(x)], fuel), "eval overlap after");
     assert_eq!(ov_before, ov_after);
     assert!(matches!(ov_after, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(x)]));
 }
 
 #[test]
 fn scalarize_small_memops_skips_volatile_and_large_sizes() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -378,7 +373,7 @@ fn scalarize_small_memops_skips_volatile_and_large_sizes() {
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out = must_ok_msg(scalarize_small_memops(func.view(), alloc), "pass succeeds");
+    let out = must_ok_msg(scalarize_small_memops(func.view()), "pass succeeds");
     assert!(out.is_none(), "volatile 8B and non-1/2/4/8B memops must return Ok(None)");
 }
 
@@ -386,7 +381,6 @@ fn scalarize_small_memops_skips_volatile_and_large_sizes() {
 fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
     use crate::eval::{Outcome, Val, run_in};
 
-    let alloc = alloc::alloc::Global;
 
     // Exact `SeqEntry::unpack()` pattern:
     // `Store(I64, sp, x)` -> 8x `Load(I8, sp+0..8)` (mixing direct offsets and `PtrAdd`)
@@ -394,7 +388,7 @@ fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
     // + 2x `Store(I8, sp3+0..2)` -> `Load(I16, sp3)`
     // + `Load(I16, sp+6)` (wide->medium subword load)
     // + 8x `Store(I8, sp4+0..8)` (reversed bytes) -> `Load(I64, sp4)`
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -450,7 +444,7 @@ fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
     b.ret(&[w32, w16, hi16, swapped64]);
     let func = must_ok_msg(b.finish_checked(), "valid to_le_bytes/from_le_bytes input");
 
-    let out = must_ok_msg(optimize_memssa(func.view(), alloc), "memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "memssa succeeds");
     assert!(verify(out.func.view()).is_ok(), "optimized function must verify");
 
     let opt_view = out.func.view();
@@ -470,8 +464,8 @@ fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
     let fuel = 10_000;
     for x_val in [0x0123_4567_89ab_cdefu64, u64::MAX, 0u64] {
         let args = [Val::Int(u128::from(x_val))];
-        let before = must_ok_msg(run_in(func.view(), &args, fuel, alloc), "eval before memssa");
-        let after = must_ok_msg(run_in(opt_view, &args, fuel, alloc), "eval after memssa");
+        let before = must_ok_msg(run_in(func.view(), &args, fuel), "eval before memssa");
+        let after = must_ok_msg(run_in(opt_view, &args, fuel), "eval after memssa");
         assert_eq!(before, after, "eval mismatch for x={x_val:#018x}");
 
         let want_w32 = u128::from(x_val & 0xffff_ffff);
@@ -497,14 +491,13 @@ fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
 
 #[test]
 fn memssa_invalidates_subword_forwarding_on_partial_overwrite() {
-    let alloc = alloc::alloc::Global;
 
     // Negative soundness test:
     // 1. `Store(I64, sp, v)` followed by partial overwrite `Store(I8, sp+2, 0xaa)`
     //    then `Load(I32, sp)`, `Load(I8, sp+2)`, and `Load(I8, sp+0)` — must never forward stale bytes!
     // 2. 4x `Store(I8, sp2+0..4)` followed by partial overwrite `Store(I16, sp2+2, 0xbeef)`
     //    then `Load(I32, sp2)` — must invalidate overwritten bytes in `byte_stores`!
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -542,14 +535,14 @@ fn memssa_invalidates_subword_forwarding_on_partial_overwrite() {
     b.ret(&[patched_i32, patched_b2, orig_b0, patched_s2]);
     let func = must_ok_msg(b.finish_checked(), "valid partial-overwrite input");
 
-    let out = must_ok_msg(optimize_memssa(func.view(), alloc), "memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "memssa succeeds");
     assert!(verify(out.func.view()).is_ok(), "optimized function must verify");
 
     let fuel = 10_000;
     for v_val in [0x0123_4567_89ab_cdefu64, u64::MAX, 0u64] {
         let args = [Val::Int(u128::from(v_val))];
-        let before = must_ok_msg(run_in(func.view(), &args, fuel, alloc), "eval before memssa");
-        let after = must_ok_msg(run_in(out.func.view(), &args, fuel, alloc), "eval after memssa");
+        let before = must_ok_msg(run_in(func.view(), &args, fuel), "eval before memssa");
+        let after = must_ok_msg(run_in(out.func.view(), &args, fuel), "eval after memssa");
         assert_eq!(before, after, "partial-overwrite mismatch for v={v_val:#018x}");
 
         let want_i32 = u128::from(((v_val & 0xffff_ffff) & 0xff00_ffff) | 0x00aa_0000);
@@ -575,8 +568,7 @@ fn memssa_invalidates_subword_forwarding_on_partial_overwrite() {
 
 #[test]
 fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -604,11 +596,11 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
     let func = must_ok_msg(b.finish_checked(), "valid 12B SeqOp input");
 
     let scalarized = must_some_msg(
-        must_ok_msg(scalarize_small_memops(func.view(), alloc), "scalarize_small_memops succeeds"),
+        must_ok_msg(scalarize_small_memops(func.view()), "scalarize_small_memops succeeds"),
         "must scalarize 12B slot memcpy",
     );
     let after_sroa = must_ok_msg(
-        crate::simplify::sroa::scalar_replace(scalarized.view(), alloc),
+        crate::simplify::sroa::scalar_replace(scalarized.view()),
         "sroa succeeds",
     );
     must_ok_msg(verify(after_sroa.view()), "after_sroa verifies");
@@ -640,8 +632,7 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
 
 #[test]
 fn scalarize_slot_memmove_12b_overlap_preserves_bytes() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -675,7 +666,7 @@ fn scalarize_slot_memmove_12b_overlap_preserves_bytes() {
     let func = must_ok_msg(b.finish_checked(), "valid overlapping 12B memmove input");
 
     let opt = must_some_msg(
-        must_ok_msg(scalarize_small_memops(func.view(), alloc), "scalarize_small_memops succeeds"),
+        must_ok_msg(scalarize_small_memops(func.view()), "scalarize_small_memops succeeds"),
         "must scalarize 12B slot memmove",
     );
     must_ok_msg(verify(opt.view()), "scalarized overlap memmove verifies");
@@ -690,8 +681,8 @@ fn scalarize_slot_memmove_12b_overlap_preserves_bytes() {
         Val::Int(0x5555_6666),
         Val::Int(0x7777_8888),
     ];
-    let before = must_ok_msg(run_in(func.view(), &args, fuel, alloc), "eval before scalarize");
-    let after = must_ok_msg(run_in(opt.view(), &args, fuel, alloc), "eval after scalarize");
+    let before = must_ok_msg(run_in(func.view(), &args, fuel), "eval before scalarize");
+    let after = must_ok_msg(run_in(opt.view(), &args, fuel), "eval after scalarize");
     assert_eq!(before, after, "overlapping 12B memmove must preserve exact bytes");
     assert!(
         matches!(
@@ -711,8 +702,7 @@ fn scalarize_slot_memmove_12b_overlap_preserves_bytes() {
 
 #[test]
 fn scalarize_non_slot_16b_memcpy_stays_bulk() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -725,14 +715,13 @@ fn scalarize_non_slot_16b_memcpy_stays_bulk() {
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "valid non-slot 16B memcpy input");
 
-    let out = must_ok_msg(scalarize_small_memops(func.view(), alloc), "pass succeeds");
+    let out = must_ok_msg(scalarize_small_memops(func.view()), "pass succeeds");
     assert!(out.is_none(), "non-slot 16B memcpy must remain bulk for NEON ldr q; str q");
 }
 
 #[test]
 fn scalarize_slot_to_slot_padded_tuple_preserves_sroa() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -760,25 +749,24 @@ fn scalarize_slot_to_slot_padded_tuple_preserves_sroa() {
     b.ret(&[r0, r1]);
     let func = must_ok_msg(b.finish_checked(), "valid padded tuple slot-to-slot input");
 
-    let out = must_ok_msg(scalarize_small_memops(func.view(), alloc), "pass succeeds");
+    let out = must_ok_msg(scalarize_small_memops(func.view()), "pass succeeds");
     assert!(
         out.is_none(),
         "slot-to-slot padded tuple copy must be left intact for sroa::scalar_replace"
     );
     let after_sroa =
-        must_ok_msg(crate::simplify::sroa::scalar_replace(func.view(), alloc), "sroa succeeds");
+        must_ok_msg(crate::simplify::sroa::scalar_replace(func.view()), "sroa succeeds");
     must_ok_msg(verify(after_sroa.view()), "after_sroa verifies");
     assert!(after_sroa.slots.is_empty(), "both padded tuple slots must be eliminated by SROA");
 }
 
 #[test]
 fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
-    let alloc = alloc::alloc::Global;
 
     // Exact `FseDecEntry` pattern: out-of-order stores `u8 @ +2`, `u8 @ +3`, `u16 @ +0` ->
     // `u32 @ +0`, plus 64-bit mixed-width `u16 @ +4`, `u8 @ +7`, `u32 @ +0`, `u8 @ +6` ->
     // `u64 @ +0`.
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -811,7 +799,7 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
     b.ret(&[w32, w64]);
     let func = must_ok_msg(b.finish_checked(), "valid mixed-width input");
 
-    let out = must_ok_msg(optimize_memssa(func.view(), alloc), "memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "memssa succeeds");
     assert!(verify(out.func.view()).is_ok(), "optimized mixed-width function must verify");
 
     let opt_view = out.func.view();
@@ -842,8 +830,8 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
             Val::Int(u128::from(b3_v)),
             Val::Int(u128::from(lo32_v)),
         ];
-        let before = must_ok_msg(run_in(func.view(), &args, fuel, alloc), "eval before memssa");
-        let after = must_ok_msg(run_in(opt_view, &args, fuel, alloc), "eval after memssa");
+        let before = must_ok_msg(run_in(func.view(), &args, fuel), "eval before memssa");
+        let after = must_ok_msg(run_in(opt_view, &args, fuel), "eval after memssa");
         assert_eq!(
             before, after,
             "eval mismatch for ({lo_v:#x}, {b2_v:#x}, {b3_v:#x}, {lo32_v:#x})"
@@ -869,7 +857,7 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
 
     // Negative / soundness case: a newer overlapping `u8 @ +1` partially overwrites `u16 @ +0`
     // (leaving byte 0 uncovered in active_stores). Must NOT mis-forward stale byte 1!
-    let mut nb = Builder::<_, Full>::new_in(64, alloc);
+    let mut nb = Builder::<Full>::new(64);
     let nsig = nb.sig(
         Conv::C,
         Variadic::No,
@@ -895,7 +883,7 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
     let nfunc = must_ok_msg(nb.finish_checked(), "valid partial-overwrite mixed-width input");
 
     let nout =
-        must_ok_msg(optimize_memssa(nfunc.view(), alloc), "memssa succeeds on partial overwrite");
+        must_ok_msg(optimize_memssa(nfunc.view()), "memssa succeeds on partial overwrite");
     assert!(verify(nout.func.view()).is_ok(), "partial-overwrite optimized function must verify");
     let nopt_view = nout.func.view();
     let has_load = (0..nopt_view.len()).any(|i| nopt_view.op(i) == Op::Load);
@@ -912,8 +900,8 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
             Val::Int(u128::from(b3_v)),
             Val::Int(u128::from(patch_v)),
         ];
-        let before = must_ok_msg(run_in(nfunc.view(), &args, fuel, alloc), "eval partial before");
-        let after = must_ok_msg(run_in(nopt_view, &args, fuel, alloc), "eval partial after");
+        let before = must_ok_msg(run_in(nfunc.view(), &args, fuel), "eval partial before");
+        let after = must_ok_msg(run_in(nopt_view, &args, fuel), "eval partial after");
         assert_eq!(before, after, "partial-overwrite mismatch");
 
         let want = u128::from(
@@ -931,12 +919,11 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
 
 #[test]
 fn elides_chained_temp_memset_and_memcpy() {
-    let alloc = alloc::alloc::Global;
 
     // Exact `[0u32; 256]` lowering chain:
     // `memset(t1, fill, 1024) -> memcpy(t2, t1, 1024) -> memcpy(out, t2, 1024)`
     // with `slot_live` / `slot_dead` markers and pre-poisoned `out`.
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -977,7 +964,7 @@ fn elides_chained_temp_memset_and_memcpy() {
     let func = must_ok_msg(b.finish_checked(), "valid chained memset/memcpy input");
 
     let (elided_fn, elided_count) = must_ok_msg(
-        eliminate_temp_bulk_copies(func.view().to_func_in(alloc), alloc),
+        eliminate_temp_bulk_copies(func.view().to_func_in()),
         "eliminate_temp_bulk_copies succeeds",
     );
     assert_eq!(elided_count, 2, "must elide both temp slots t1 and t2");
@@ -1010,7 +997,7 @@ fn elides_chained_temp_memset_and_memcpy() {
 
     // Also verify both pipeline entry points (`scalarize_small_memops` and `optimize_memssa`) hit it.
     let via_scalarize = must_some_msg(
-        must_ok_msg(scalarize_small_memops(func.view(), alloc), "scalarize_small_memops succeeds"),
+        must_ok_msg(scalarize_small_memops(func.view()), "scalarize_small_memops succeeds"),
         "scalarize_small_memops must elide chained temp memset",
     );
     must_ok_msg(verify(via_scalarize.view()), "scalarize output verifies");
@@ -1020,7 +1007,7 @@ fn elides_chained_temp_memset_and_memcpy() {
         "scalarize_small_memops must eliminate all chained Op::Memcpy"
     );
 
-    let via_memssa = must_ok_msg(optimize_memssa(func.view(), alloc), "optimize_memssa succeeds");
+    let via_memssa = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     must_ok_msg(verify(via_memssa.func.view()), "optimize_memssa output verifies");
     assert_eq!(via_memssa.stats.temp_copies_elided, 2);
     assert_eq!(via_memssa.func.slots.len(), 1);
@@ -1032,8 +1019,8 @@ fn elides_chained_temp_memset_and_memcpy() {
     let fuel = 50_000;
     for (byte_val, want_word) in [(0x00u8, 0x0000_0000u32), (0x5au8, 0x5a5a_5a5au32)] {
         let args = [Val::Int(u128::from(byte_val))];
-        let before = must_ok_msg(run_in(func.view(), &args, fuel, alloc), "eval before elision");
-        let after = must_ok_msg(run_in(ev, &args, fuel, alloc), "eval after elision");
+        let before = must_ok_msg(run_in(func.view(), &args, fuel), "eval before elision");
+        let after = must_ok_msg(run_in(ev, &args, fuel), "eval after elision");
         assert_eq!(before, after, "eval mismatch for fill={byte_val:#x}");
         let want = u128::from(want_word);
         assert!(
@@ -1048,13 +1035,12 @@ fn elides_chained_temp_memset_and_memcpy() {
 
 #[test]
 fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
-    let alloc = alloc::alloc::Global;
     let fuel = 50_000;
 
     // 1. Positive (provably disjoint local slots): `memcpy(t1, src, 512) -> memcpy(dst, t1, 512)`
     //    collapses to 1 `Op::Memcpy(dst, src, 512)` and drops `t1`.
     {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1087,7 +1073,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         b.ret(&[r0, r1]);
         let func = must_ok_msg(b.finish_checked(), "valid disjoint memcpy chain");
 
-        let out = must_ok_msg(optimize_memssa(func.view(), alloc), "optimize_memssa succeeds");
+        let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
         assert_eq!(out.stats.temp_copies_elided, 1);
         must_ok_msg(verify(out.func.view()), "optimized disjoint copy verifies");
         assert_eq!(out.func.slots.len(), 2, "temp slot t1 must be dropped");
@@ -1099,8 +1085,8 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         assert_eq!(memmoves, 0, "disjoint slots need not downgrade to Op::Memmove");
 
         let args = [Val::Int(0x1122_3344_5566_7788), Val::Int(0x99aa_bbcc_ddee_ff00)];
-        let before = must_ok_msg(run_in(func.view(), &args, fuel, alloc), "eval disjoint before");
-        let after = must_ok_msg(run_in(ov, &args, fuel, alloc), "eval disjoint after");
+        let before = must_ok_msg(run_in(func.view(), &args, fuel), "eval disjoint before");
+        let after = must_ok_msg(run_in(ov, &args, fuel), "eval disjoint after");
         assert_eq!(before, after);
         assert!(matches!(
             after,
@@ -1113,7 +1099,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
     // 2. Positive (potentially aliasing external params): `memcpy(t1, src, 512) -> memcpy(dst, t1, 512)`
     //    must downgrade to overlap-safe `Op::Memmove(dst, src, 512)` with `dst_align` and `src_align`.
     {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1131,7 +1117,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         let func = must_ok_msg(b.finish_checked(), "valid external param copy");
 
         let (opt, elided) =
-            must_ok_msg(eliminate_temp_bulk_copies(func, alloc), "elide external param copy");
+            must_ok_msg(eliminate_temp_bulk_copies(func), "elide external param copy");
         assert_eq!(elided, 1);
         must_ok_msg(verify(opt.view()), "external param memmove verifies");
         assert!(opt.slots.is_empty(), "temp slot t1 must be dropped");
@@ -1148,7 +1134,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
 
     // 3. Negative control: intervening store to `src` between `memcpy`s must block elision.
     {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1177,7 +1163,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         let func = must_ok_msg(b.finish_checked(), "valid intervening-store input");
 
         let (opt, elided) = must_ok_msg(
-            eliminate_temp_bulk_copies(func.view().to_func_in(alloc), alloc),
+            eliminate_temp_bulk_copies(func.view().to_func_in()),
             "pass succeeds on intervening store",
         );
         assert_eq!(elided, 0, "intervening store between memcpys must block elision");
@@ -1185,7 +1171,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         assert_eq!(memcpys, 2, "both Op::Memcpys must remain");
 
         let args = [Val::Int(0xaaaa), Val::Int(0xbbbb)];
-        let after = must_ok_msg(run_in(opt.view(), &args, fuel, alloc), "eval intervening store");
+        let after = must_ok_msg(run_in(opt.view(), &args, fuel), "eval intervening store");
         assert!(
             matches!(after, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(0xaaaa)]),
             "must observe pre-store snapshot 0xaaaa, got {after:?}"
@@ -1194,7 +1180,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
 
     // 4. Negative control: escaping `t1` passed to a call must block elision.
     {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let sink_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -1214,7 +1200,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         let func = must_ok_msg(b.finish_checked(), "valid escaping-slot input");
 
         let (opt, elided) =
-            must_ok_msg(eliminate_temp_bulk_copies(func, alloc), "pass succeeds on escaping slot");
+            must_ok_msg(eliminate_temp_bulk_copies(func), "pass succeeds on escaping slot");
         assert_eq!(elided, 0, "escaping temp slot must not be elided");
         let memcpys = (0..opt.view().len()).filter(|&i| opt.view().op(i) == Op::Memcpy).count();
         assert_eq!(memcpys, 2, "both Op::Memcpys must remain when slot escapes");
@@ -1222,7 +1208,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
 
     // 5. Negative control: volatile bulk writer or reader must block elision.
     {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1244,7 +1230,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
         let func = must_ok_msg(b.finish_checked(), "valid volatile bulk input");
 
         let (opt, elided) =
-            must_ok_msg(eliminate_temp_bulk_copies(func, alloc), "pass succeeds on volatile bulk");
+            must_ok_msg(eliminate_temp_bulk_copies(func), "pass succeeds on volatile bulk");
         assert_eq!(elided, 0, "volatile bulk ops must not be elided");
         let memsets = (0..opt.view().len()).filter(|&i| opt.view().op(i) == Op::Memset).count();
         let memcpys = (0..opt.view().len()).filter(|&i| opt.view().op(i) == Op::Memcpy).count();
@@ -1257,7 +1243,7 @@ fn elides_temp_memcpy_to_memcpy_and_respects_aliasing() {
 fn memssa_pointer_vector_store_clobbers_upper_lane() {
     // Storing `<2 x ptr>` at offset 0 overwrites [0, 16), clobbering a prior scalar `ptr` store
     // at offset 8; MemorySSA must NOT forward the stale scalar pointer.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -1280,8 +1266,8 @@ fn memssa_pointer_vector_store_clobbers_upper_lane() {
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
-    assert!(verify::verify_in(out.func.view(), alloc::alloc::Global).is_ok());
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
         "pointer-vector store at [0,16) must clobber scalar ptr at [8,16)"
@@ -1294,7 +1280,7 @@ fn memssa_pointer_vector_store_clobbers_upper_lane() {
 fn memssa_scalable_vector_store_clobbers_subsequent_load() {
     // A `<vscale x 4 x i32>` store has runtime-dependent width (e.g. 32B at vscale=2) and must
     // conservatively clobber an earlier scalar store at offset 16.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1312,8 +1298,8 @@ fn memssa_scalable_vector_store_clobbers_subsequent_load() {
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
-    assert!(verify::verify_in(out.func.view(), alloc::alloc::Global).is_ok());
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
         "scalable vector store must conservatively clobber offset 16"
@@ -1326,7 +1312,7 @@ fn memssa_scalable_vector_store_clobbers_subsequent_load() {
 fn memssa_gpu_barrier_blocks_load_forwarding() {
     // Another workgroup lane can modify `[p + 4]` across `gpu_barrier.acq_rel` (workgroup + global
     // memory); MemorySSA must NOT forward the pre-barrier load across the barrier.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let global_ptr = Ty::ptr_in(crate::ty::AddrSpace::Global);
     let sig = b.sig(Conv::GpuDevice, Variadic::No, &[Param::of(global_ptr)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -1346,8 +1332,8 @@ fn memssa_gpu_barrier_blocks_load_forwarding() {
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
-    assert!(verify::verify_in(out.func.view(), alloc::alloc::Global).is_ok());
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
         "gpu_barrier must invalidate cached heap loads across workgroup synchronization"
@@ -1360,7 +1346,7 @@ fn memssa_gpu_barrier_blocks_load_forwarding() {
 fn memssa_workgroup_shared_slot_does_not_forward_across_gpu_barrier() {
     // `SlotKind::WorkgroupShared` is shared across workgroup lanes and must be treated as
     // escaped rather than lane-private, so `gpu_barrier` invalidates prior shared-memory writes.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::GpuDevice, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1377,8 +1363,8 @@ fn memssa_workgroup_shared_slot_does_not_forward_across_gpu_barrier() {
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
     let out =
-        must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa succeeds");
-    assert!(verify::verify_in(out.func.view(), alloc::alloc::Global).is_ok());
+        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
         "WorkgroupShared slot must not forward stores across gpu_barrier"

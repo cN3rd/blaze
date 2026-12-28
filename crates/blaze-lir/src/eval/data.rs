@@ -38,7 +38,6 @@
 //! depends on a number (different allocations are unordered: memory.rs `ptr_compare`).
 //! The placement map is only an index. Its iteration order never determines an id.
 
-use core::alloc::Allocator;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -88,22 +87,22 @@ pub(super) enum Placed {
 }
 
 /// The run's data and functions: the allocations no frame closes.
-pub(super) struct Data<A: Allocator> {
+pub(super) struct Data {
     /// Data and functions, by id ascending (ids are taken from `Memory::next` as placed).
     pub(super) fixed: crate::GuardedVec<Alloc>,
     /// Each placed allocation's id, by what it is.
-    placed: Map<Placed, u32, FixedState, A>,
+    placed: Map<Placed, u32, FixedState>,
     /// The function each `Kind::Func { at }` names.
     funcs: crate::GuardedVec<BodyId>,
 }
 
-impl<A: Allocator + Clone> Data<A> {
-    pub(super) fn new(alloc: A) -> Data<A> {
-        let grant = alloc::alloc::Global;
+impl Data {
+    pub(super) fn new() -> Data {
+
         Data {
-            fixed: crate::guard_vec(alloc::vec::Vec::new(), grant),
-            placed: Map::with_hasher_in(FixedState::default(), alloc),
-            funcs: crate::guard_vec(alloc::vec::Vec::new(), grant),
+            fixed: crate::guard_vec(alloc::vec::Vec::new()),
+            placed: Map::with_hasher(FixedState::default()),
+            funcs: crate::guard_vec(alloc::vec::Vec::new()),
         }
     }
 
@@ -112,7 +111,7 @@ impl<A: Allocator + Clone> Data<A> {
     }
 }
 
-impl<'a, A: Allocator + Clone> Run<'a, A> {
+impl<'a> Run<'a> {
     /// `data_addr`, `tls_addr` or `func_addr` of its reference: the pointer to the datum or
     /// function, placed on its first reference in the run. That the reference's kind fits the
     /// operation is the verifier's ("an address of a reference of another kind"): every body a
@@ -161,7 +160,7 @@ impl<'a, A: Allocator + Clone> Run<'a, A> {
             return Ok(id);
         }
         let id = self.make(inst, first)?;
-        let mut work = crate::guard_vec(alloc::vec::Vec::new(), self.memory.grant);
+        let mut work = crate::guard_vec(alloc::vec::Vec::new());
         if work.try_reserve(1).is_err() {
             return Err(self.refuse(inst, "a relocation queue beyond the evaluator's capacity"));
         }
@@ -448,7 +447,7 @@ impl<'a, A: Allocator + Clone> Run<'a, A> {
     pub(super) fn call_indirect(
         &mut self,
         inst: usize,
-    ) -> Result<Result<usize, Outcome<A>>, EvalError> {
+    ) -> Result<Result<usize, Outcome>, EvalError> {
         let op = Op::CallIndirect;
         let undefined = |why| Ok(Err(Outcome::Undefined { inst, why }));
         let mut o = self.view.operands(inst);

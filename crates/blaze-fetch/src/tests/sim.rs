@@ -19,7 +19,6 @@
 //! hostile inputs and restarts are checked against those oracles.
 
 use core::fmt::Write as _;
-use std::alloc::Global;
 use std::collections::BTreeMap;
 
 use alloc::string::String as OwnString;

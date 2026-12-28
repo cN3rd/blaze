@@ -334,26 +334,23 @@ pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs) -> Result<(), 
 /// table, interned: equal types have one id): filled by [`pull`] before each instance's walk,
 /// read by the builder's `Adts` during it.
 pub(crate) struct ConstTable {
-    rows: Map<ConstNeed, Vec<(Vec<PTy>, DataRecord<Global>)>, FixedState>,
-    alloc: std::alloc::Global,
+    rows: Map<ConstNeed, Vec<(Vec<PTy>, DataRecord)>, FixedState>,
+
 }
 
 impl<'a> ConstTable {
     pub(crate) fn new() -> ConstTable {
-        let alloc = std::alloc::Global;
         ConstTable {
             rows: Map::with_hasher(FixedState::default()),
-            alloc,
         }
     }
 
     /// The value of `need` at `args`, if pulled.
-    pub(crate) fn get(&self, need: ConstNeed, args: &[PTy]) -> Option<&DataRecord<Global>> {
+    pub(crate) fn get(&self, need: ConstNeed, args: &[PTy]) -> Option<&DataRecord> {
         self.rows.get(&need)?.iter().find(|(a, _)| a.as_slice() == args).map(|(_, record)| record)
     }
 
-    fn insert(&mut self, need: ConstNeed, args: &[PTy], record: DataRecord<Global>) {
-        let _alloc = self.alloc;
+    fn insert(&mut self, need: ConstNeed, args: &[PTy], record: DataRecord) {
         let kept = <[_]>::to_vec(args);
         match self.rows.get_mut(&need) {
             Some(at) => at.push((kept, record)),
@@ -434,12 +431,12 @@ fn in_body_key(domain: &'static str, owner: ItemKey, at: ExprId, owner_text: &st
 
 /// The evaluator's record as the builder's data record (the same form, in the build's
 /// allocator).
-pub(crate) fn data_record(record: &ConstRecord<std::alloc::Global>) -> DataRecord<Global> {
-    let mut allocs = DataVec::with_capacity_in(record.data.allocs.len(), Global);
+pub(crate) fn data_record(record: &ConstRecord) -> DataRecord {
+    let mut allocs = DataVec::with_capacity(record.data.allocs.len());
     for a in record.data.allocs.iter() {
-        let mut bytes = DataVec::with_capacity_in(a.bytes.len(), Global);
+        let mut bytes = DataVec::with_capacity(a.bytes.len());
         bytes.extend_from_slice(&a.bytes);
-        let mut relocs = DataVec::with_capacity_in(a.relocs.len(), Global);
+        let mut relocs = DataVec::with_capacity(a.relocs.len());
         relocs.extend_from_slice(&a.relocs);
         allocs.push(DataAlloc { bytes, align: a.align, mutable: a.mutable, relocs });
     }
@@ -578,7 +575,7 @@ mod tests {
     #[test]
     fn copy_ground_sparse_copies_high_index_and_shared_subtrees() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut from = PortableTys::new_in();
+        let mut from = PortableTys::new();
         let empty = from.intern_list(&[]).ok().unwrap_or_else(|| unreachable!());
         for i in 0..2048u128 {
             let _ = from.intern(PNode::Adt(ItemKey(i + 1), empty)).ok().unwrap_or_else(|| unreachable!());
@@ -590,7 +587,7 @@ mod tests {
         let adt_args = from.intern_list(&[tup, ptr_u8]).ok().unwrap_or_else(|| unreachable!());
         let adt = from.intern(PNode::Adt(ItemKey(99_999), adt_args)).ok().unwrap_or_else(|| unreachable!());
 
-        let mut into = PortableTys::new_in();
+        let mut into = PortableTys::new();
         let copied_list = copy_ground(from.view(), &[adt, tup, adt], &mut into).ok().unwrap_or_else(|| unreachable!());
         let copied = into.view().list(copied_list).ok().unwrap_or_else(|| unreachable!());
         assert_eq!(copied.len(), 3);

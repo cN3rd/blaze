@@ -23,7 +23,6 @@
 
 // #![blaze::sans_io]
 
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
@@ -173,7 +172,7 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    pub(crate) fn new_in() -> Table {
+    pub(crate) fn new() -> Table {
         Table {
             strings: String::new(),
             versions: CapVec::new(),

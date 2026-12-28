@@ -5,7 +5,6 @@
 //! looked for and did not find.
 
 use core::cell::RefCell;
-use std::alloc::Global;
 
 use blaze_fetch::pack::{FileBytes, PackView};
 use blaze_scope::crate_env::CrateEnv;

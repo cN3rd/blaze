@@ -238,7 +238,7 @@ pub struct ProjectWorld<'n, S = &'n Names<'n>> {
     consts: Consts<'n>,
     prepared: &'n Prepares,
     /// The command's allocator: the body index ([`ProjectWorld::chains`]) is made in it once.
-    alloc: std::alloc::Global,
+
     /// The bodies by (file, chain), made by the first [`ProjectWorld::chains`].
     by_chain: Option<ByChain<'n>>,
 }
@@ -248,14 +248,13 @@ impl<'n> ProjectWorld<'n> {
     /// the caller's, alive for the command; `alloc` is `'static` because the head store's
     /// tables are (`Store::new`).
     pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>]) -> Result<ProjectWorld<'n>, FrontError> {
-    let alloc = std::alloc::Global;
 
         let front = Front2::new(names, frame, user)?;
         let mut store = Store::new(front.index.lang("sized"), frame);
         store.pointers = super::receiver::Pointers::find(&front.index, front.resolver);
         let prepared = front.frame.prepares();
         store.prepared = Some(prepared);
-        Ok(ProjectWorld { front, store, buckets: None, consts: Consts::new_in(), prepared, alloc, by_chain: None })
+        Ok(ProjectWorld { front, store, buckets: None, consts: Consts::new(), prepared, by_chain: None })
     }
 }
 
@@ -265,14 +264,13 @@ impl<'n> ProjectWorld<'n, &'n source::Records<'n>> {
     /// `lang_crates`. What a record could not answer is in `records.errors()`: read it after
     /// each body, a verdict over a log that is not empty is void.
     pub fn from_records(records: &'n source::Records<'n>, frame: &'n crate::front2::locals::LocalSources, lang_crates: &[usize]) -> Result<ProjectWorld<'n, &'n source::Records<'n>>, FrontError> {
-    let alloc = std::alloc::Global;
 
         let front = Front2::from_records(records, frame, lang_crates)?;
         let mut store = Store::new(front.index.lang("sized"), frame);
         store.pointers = super::receiver::Pointers::find(&front.index, front.resolver);
         let prepared = front.frame.prepares();
         store.prepared = Some(prepared);
-        Ok(ProjectWorld { front, store, buckets: None, consts: Consts::new_in(), prepared, alloc, by_chain: None })
+        Ok(ProjectWorld { front, store, buckets: None, consts: Consts::new(), prepared, by_chain: None })
     }
 }
 
@@ -314,7 +312,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         prepared: Option<&'n Prepares>,
         pointers: Option<super::receiver::Pointers>,
     ) -> ProjectWorld<'n, S> {
-    let alloc = std::alloc::Global;
 
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = pointers.unwrap_or_else(|| super::receiver::Pointers::find(&front.index, front.resolver));
@@ -323,7 +320,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             None => front.frame.prepares(),
         };
         store.prepared = Some(prepared);
-        ProjectWorld { front, store, buckets: None, consts: Consts::new_in(), prepared, alloc, by_chain: None }
+        ProjectWorld { front, store, buckets: None, consts: Consts::new(), prepared, by_chain: None }
     }
 
     /// As [`ProjectWorld::over_with_pointers`], reusing an already-populated stretch [`Store`]
@@ -336,14 +333,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         buckets: Option<Buckets>,
         prepared: Option<&'n Prepares>,
     ) -> ProjectWorld<'n, S> {
-    let alloc = std::alloc::Global;
 
         let prepared = match prepared.or(store.prepared) {
             Some(prepared) => prepared,
             None => front.frame.prepares(),
         };
         store.prepared = Some(prepared);
-        ProjectWorld { front, store, buckets, consts: Consts::new_in(), prepared, alloc, by_chain: None }
+        ProjectWorld { front, store, buckets, consts: Consts::new(), prepared, by_chain: None }
     }
 
     /// Consumes this per-body world, dropping its per-body `Buckets` answer tables and `Consts`,
@@ -390,7 +386,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Capture the definitions the task evaluates, including its local bodies and callees.
     pub(crate) fn record_const_texts(&mut self) {
         use super::tables::recorder::{Recorder, RecorderOpts};
-        self.store.maps.const_text_reads = Some(Recorder::new(RecorderOpts { alloc: self.store.work_alloc() }));
+        self.store.maps.const_text_reads = Some(Recorder::new(RecorderOpts {  }));
     }
 
     /// The text reads for this body task. The engine places these on the defining files.
@@ -613,7 +609,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     pub(super) fn replay_head_reads(
         &self, item: blaze_typeck::ItemKey, kept: &blaze_typeck::ReadList
     ) -> Result<blaze_typeck::Replay, blaze_typeck::ResolveError> {
-        let empty_tys = blaze_typeck::PortableTys::new_in();
+        let empty_tys = blaze_typeck::PortableTys::new();
         let view = blaze_typeck::BodyView {
             owner: item,
             edition: blaze_typeck::Edition::E2024,
@@ -838,7 +834,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         // Its paths and segments only (the check below makes records into `r.store.tys`, so
         // no view of it is held here); a type read through this view is refused, never wrong.
         let written = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
-        let mut asked = Asked::new_in();
+        let mut asked = Asked::new();
         let rounds = Cost::enter(cost, Part::Rounds);
         let checked = {
             let scope = lowered.scope(&spell);
@@ -2605,7 +2601,7 @@ fn ensure_lang_trait_fn<'n, S: NamesSource<'n>>(
 /// index for a bound. Preserve the identity of frozen values in its private AIR.
 /// No statement moves, so argument evaluation and unwind edges stay in source order.
 fn project_effect_operands<'a>(
-    air: &mut blaze_build::LoweredAir<std::alloc::Global>,
+    air: &mut blaze_build::LoweredAir,
     bounds: &[(u32, EffectSet)],
 ) -> Result<Vec<(blaze_typeck::typed_body::AirTy, Callback)>, blaze_build::BuildError> {
     use blaze_typeck::typed_body::{AirBodyBuilder, AirTy, CastKind, LocalKind, Operand, PortableTy, PortableTys, StmtKind, Value};
@@ -2830,8 +2826,6 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
     fn_trait_methods: [Option<Ck>; 3],
     drop: Option<Ck>,
 ) -> Result<EffectAir<'a>, EffectLowerError> {
-    let output = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let layout = super::types::target_layout(r.names, body.module)
         .map_err(|what| blaze_build::BuildError::Malformed { what })?;
@@ -2921,12 +2915,12 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
         let sig = head.fn_sig(r.store.fn_output(body.owner).unwrap_or(head.output), r.store.tys.view());
         let body_tys = body.tys.view(&r.store.tys).map_err(EffectLowerError::TypeTable)?;
         let view = body.typeck.view(body_tys);
-        let mut ground = blaze_typeck::PortableTys::new_in();
+        let mut ground = blaze_typeck::PortableTys::new();
         let mut args = Vec::new();
         let count = head.parent.checked_add(head.own).ok_or(blaze_build::BuildError::Malformed {
             what: "the effect AIR generic count",
         })?;
-        let mut closure_tys = blaze_typeck::PortableTys::new_in();
+        let mut closure_tys = blaze_typeck::PortableTys::new();
         let mut closures = { Vec::with_capacity(done.closures.len()) };
         for ordinal in 0..done.closures.len() {
             let ordinal = u32::try_from(ordinal).map_err(|_| blaze_build::BuildError::Malformed {
@@ -2958,15 +2952,15 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
             })?;
             args.push(ty);
         }
-        let mut subst = blaze_build::Subst { args: &args, ground: &mut ground, scratch: alloc };
+        let mut subst = blaze_build::Subst { args: &args, ground: &mut ground };
         let air = match closure {
-            None => blaze_build::lower_checked_to_air(&view, done, &sig, &mut subst, &facts, output),
+            None => blaze_build::lower_checked_to_air(&view, done, &sig, &mut subst, &facts),
             Some(expr) => {
                 let position = done.closures.column::<0>().iter().position(|&id| id == expr)
                     .ok_or(blaze_build::BuildError::Malformed { what: "the effect AIR closure ordinal" })?;
                 let &(which, _, _) = closures.as_slice().get(position)
                     .ok_or(blaze_build::BuildError::Malformed { what: "the effect AIR closure facts" })?;
-                blaze_build::lower_closure_to_air(&view, done, expr, which, &mut subst, &facts, output)
+                blaze_build::lower_closure_to_air(&view, done, expr, which, &mut subst, &facts)
             }
         }?;
         let mut air = air;
@@ -3445,7 +3439,6 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
     diagnostics: &mut Vec<BodyDiagnostic>,
     witnesses: &mut Vec<EffectWitness>,
 ) {
-    let alloc = std::alloc::Global;
 
     let Some(owner_head) = r.store.fns.get(&body.owner) else {
         return;
@@ -3905,7 +3898,7 @@ mod static_cell_tests {
 
     #[test]
     fn nested_generic_statics_preserve_unsafe_cell_through_outer_env() {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let cell_key = ItemKey(0x1001);
         let atomic_key = ItemKey(0x1002);
         let inner_key = ItemKey(0x1003);

@@ -486,7 +486,7 @@ pub(crate) fn a_wait_ends_by_its_deadline(
 
 #[cfg(test)]
 mod theorems {
-    use std::alloc::Global;
+
 
     use blaze_sim::{Broke, Config, Tape, check};
 

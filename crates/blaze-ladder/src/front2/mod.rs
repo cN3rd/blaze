@@ -547,7 +547,6 @@ pub extern "C" fn main() -> i32 {
                 let _ = reverse();
             }
         "#;
-        let alloc = std::alloc::Global;
         let tc = Toolchain::none();
         let root = "/split/src/main.rs";
         let files = [(root.to_owned(), source.to_owned())];
@@ -573,14 +572,14 @@ pub extern "C" fn main() -> i32 {
             for (i, variant) in adt.variants.iter().enumerate() {
                 assert_eq!(variant.is_cold, Some(i) == cold, "{name} variant {i}");
             }
-            let mut ground = PortableTys::new_in();
+            let mut ground = PortableTys::new();
             let result = crate::must_ok(ground.intern(PNode::Adt(key, List::EMPTY)), "ground enum");
             let function = crate::must_some(program.function(idx), "function in program");
             let outline = crate::must_ok(mono_outline_instance(MonoOutlineTarget {
                 owner: function.key, region_index: 0, region_key: ItemKey(109), caps: UsingCapList::EMPTY,
             }, &mut ground), "outline");
-            let mut layouts = Layouts::with_target_layout_in(facts.target_layout(), alloc);
-            let mut cx = LayoutCx { ground: &mut ground, facts: &facts, scratch: alloc };
+            let mut layouts = Layouts::with_target_layout_in(facts.target_layout());
+            let mut cx = LayoutCx { ground: &mut ground, facts: &facts };
             let plan = crate::must_ok(SplitColdVariantPlan::new(
                 SplitColdVariantAbi::NativePair, outline, function.abi, result, &mut layouts, &mut cx,
             ), "plan split");
@@ -600,7 +599,6 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_postfix_do_parses_lowers_typechecks_and_splits_zero_pin_machine() {
-        let alloc = std::alloc::Global;
         let tc = Toolchain::none();
         let root = "/do-demo/src/main.rs";
         let files = [(root.to_owned(), DO_WORKFLOW_PROGRAM.to_owned())];
@@ -655,9 +653,9 @@ pub extern "C" fn main() -> i32 {
         let adts = ProgramAdts::new(&program, &names);
 
         // 3. Lower real parsed/lowered/typechecked body to pre-split LIR with 2 `Op::Suspend`s.
-        let mut ground = PortableTys::new_in();
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-        let (pre_func, shape) = build_do_machine_body(&view, wf_checked, &sig, &mut subst, &adts, 2, alloc)
+        let mut ground = PortableTys::new();
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        let (pre_func, shape) = build_do_machine_body(&view, wf_checked, &sig, &mut subst, &adts, 2)
             .unwrap_or_else(|e| panic!("build_do_machine_body failed: {e}"));
         crate::must_ok(blaze_lir::verify(pre_func.view()), "pre-split `.do` body must verify");
         let suspend_count = (0..pre_func.view().len()).filter(|&i| pre_func.view().op(i) == Op::Suspend).count();
@@ -666,9 +664,9 @@ pub extern "C" fn main() -> i32 {
         assert_eq!(shape.grace_max_steps, 2);
 
         // 4. Split via `split_do_machine_body`: prove zero-`Pin` and exact state transition graph.
-        let mut ground2 = PortableTys::new_in();
-        let mut subst2 = Subst { args: &[], ground: &mut ground2, scratch: alloc };
-        let split = split_do_machine_body(&view, wf_checked, &sig, &mut subst2, &adts, 2, alloc)
+        let mut ground2 = PortableTys::new();
+        let mut subst2 = Subst { args: &[], ground: &mut ground2 };
+        let split = split_do_machine_body(&view, wf_checked, &sig, &mut subst2, &adts, 2)
             .unwrap_or_else(|e| panic!("split_do_machine_body failed: {e}"));
         assert!(split.graph().zero_pin_proven, "`.do` machine must prove zero_pin_proven");
         assert_eq!(split.graph().points, 2);
@@ -698,7 +696,6 @@ pub extern "C" fn main() -> i32 {
                 shape,
                 MachineBudget::max_bytes(state_size),
                 MachinePlant::None,
-                alloc,
             ),
             "exact state_size budget must pass",
         );
@@ -712,7 +709,6 @@ pub extern "C" fn main() -> i32 {
                 shape,
                 MachineBudget::max_bytes(tight),
                 MachinePlant::None,
-                alloc,
             ),
             "budget smaller than actual state size must fail with StateSizeExceeded",
         );
@@ -900,7 +896,6 @@ pub extern "C" fn main() -> i32 {
         };
         assert_eq!(KNOWN[usize::from(idx)].state, State::Checked(Stage::Effects));
 
-        let alloc = std::alloc::Global;
         let tc = Toolchain::none();
         let root = "/do-budget/src/main.rs";
         let files = [(root.to_owned(), MAX_STATE_BYTES_PROGRAM.to_owned())];
@@ -956,8 +951,8 @@ pub extern "C" fn main() -> i32 {
         assert!(wf_checked.suspends, "`.do` workflow must mark checked.suspends == true");
         assert!(has_do_exprs(&wf_view), "`.do` workflow must report has_do_exprs == true");
 
-        let mut ground_unbounded = PortableTys::new_in();
-        let mut subst_unbounded = Subst { args: &[], ground: &mut ground_unbounded, scratch: alloc };
+        let mut ground_unbounded = PortableTys::new();
+        let mut subst_unbounded = Subst { args: &[], ground: &mut ground_unbounded };
         let unbounded = split_do_machine_body_bounded(
             &wf_view,
             wf_checked,
@@ -966,7 +961,6 @@ pub extern "C" fn main() -> i32 {
             &adts,
             1,
             MachineBudget::UNBOUNDED,
-            alloc,
         )
         .unwrap_or_else(|e| panic!("unbounded split_do_machine_body_bounded failed: {e}"));
         let state_size = unbounded.layout().size;
@@ -974,8 +968,8 @@ pub extern "C" fn main() -> i32 {
         assert!(unbounded.graph().zero_pin_proven);
         assert_eq!(unbounded.graph().points, 1);
 
-        let mut ground_exact = PortableTys::new_in();
-        let mut subst_exact = Subst { args: &[], ground: &mut ground_exact, scratch: alloc };
+        let mut ground_exact = PortableTys::new();
+        let mut subst_exact = Subst { args: &[], ground: &mut ground_exact };
         let exact = split_do_machine_body_bounded(
             &wf_view,
             wf_checked,
@@ -984,15 +978,14 @@ pub extern "C" fn main() -> i32 {
             &adts,
             1,
             MachineBudget::max_bytes(state_size),
-            alloc,
         )
         .unwrap_or_else(|e| panic!("exact state_size budget must pass: {e}"));
         assert_eq!(exact.layout().size, state_size);
         assert!(exact.graph().zero_pin_proven);
 
         let tight = state_size - 1;
-        let mut ground_tight = PortableTys::new_in();
-        let mut subst_tight = Subst { args: &[], ground: &mut ground_tight, scratch: alloc };
+        let mut ground_tight = PortableTys::new();
+        let mut subst_tight = Subst { args: &[], ground: &mut ground_tight };
         let err = crate::must_err(
             split_do_machine_body_bounded(
                 &wf_view,
@@ -1002,7 +995,6 @@ pub extern "C" fn main() -> i32 {
                 &adts,
                 1,
                 MachineBudget::max_bytes(tight),
-                alloc,
             ),
             "budget - 1 must fail with DoMachineError::Machine(MachineError::StateSizeExceeded)",
         );
@@ -1018,7 +1010,6 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_defer_lifo_on_cancel_and_normal_exit_graph_proof() {
-        let alloc = std::alloc::Global;
         let tc = Toolchain::none();
         let root = "/defer-do/src/main.rs";
         let files = [(root.to_owned(), DEFER_DO_PROGRAM.to_owned())];
@@ -1066,9 +1057,9 @@ pub extern "C" fn main() -> i32 {
         let adts = ProgramAdts::new(&program, &names);
 
         // 1. Build pre-split LIR and confirm 2 suspend points and bounded grace_max_steps == 2.
-        let mut ground_pre = PortableTys::new_in();
-        let mut subst_pre = Subst { args: &[], ground: &mut ground_pre, scratch: alloc };
-        let (pre_func, shape) = build_do_machine_body(&view, wf_checked, &sig, &mut subst_pre, &adts, 2, alloc)
+        let mut ground_pre = PortableTys::new();
+        let mut subst_pre = Subst { args: &[], ground: &mut ground_pre };
+        let (pre_func, shape) = build_do_machine_body(&view, wf_checked, &sig, &mut subst_pre, &adts, 2)
             .unwrap_or_else(|e| panic!("build_do_machine_body failed: {e}"));
         crate::must_ok(blaze_lir::verify(pre_func.view()), "pre-split deferred `.do` body must verify");
         let suspend_count = (0..pre_func.view().len()).filter(|&i| pre_func.view().op(i) == Op::Suspend).count();
@@ -1077,8 +1068,8 @@ pub extern "C" fn main() -> i32 {
 
         // 2. Lower via `split_do_machine_body_bounded` and verify `on_cancel` reachability from every
         //    suspended state plus normal exit path.
-        let mut ground_split = PortableTys::new_in();
-        let mut subst_split = Subst { args: &[], ground: &mut ground_split, scratch: alloc };
+        let mut ground_split = PortableTys::new();
+        let mut subst_split = Subst { args: &[], ground: &mut ground_split };
         let split = split_do_machine_body_bounded(
             &view,
             wf_checked,
@@ -1087,7 +1078,6 @@ pub extern "C" fn main() -> i32 {
             &adts,
             2,
             MachineBudget::UNBOUNDED,
-            alloc,
         )
         .unwrap_or_else(|e| panic!("split_do_machine_body_bounded failed: {e}"));
         assert!(split.graph().zero_pin_proven, "nested defer `.do` machine must prove zero_pin_proven");
@@ -1171,7 +1161,7 @@ pub extern "C" fn main() -> i32 {
         // (a) `MachinePlant::SkipStateSizeCheck` bypasses a tight budget that `MachinePlant::None` rejects.
         let tight_budget = MachineBudget::max_bytes(split.layout().size - 1);
         assert!(matches!(
-            split_machine_bounded(pre_func.view(), shape, tight_budget, MachinePlant::None, alloc),
+            split_machine_bounded(pre_func.view(), shape, tight_budget, MachinePlant::None),
             Err(MachineError::StateSizeExceeded { .. }),
         ));
         let bypassed = crate::must_ok(
@@ -1180,7 +1170,6 @@ pub extern "C" fn main() -> i32 {
                 shape,
                 tight_budget,
                 MachinePlant::SkipStateSizeCheck,
-                alloc,
             ),
             "SkipStateSizeCheck plant must bypass tight budget",
         );
@@ -1273,7 +1262,6 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_effect_polymorphic_higher_order_lowers_pure_to_plain_fn_and_do_to_machine() {
-        let alloc = std::alloc::Global;
         let tc = Toolchain::none();
         let root = "/effect-poly/src/main.rs";
         let files = [(root.to_owned(), EFFECT_POLY_PROGRAM.to_owned())];
@@ -1320,8 +1308,8 @@ pub extern "C" fn main() -> i32 {
         let do_sig = crate::must_some(program.sig(do_idx), "function signature");
         let adts = ProgramAdts::new(&program, &names);
 
-        let mut ground = PortableTys::new_in();
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
+        let mut ground = PortableTys::new();
+        let mut subst = Subst { args: &[], ground: &mut ground };
         let split = split_do_machine_body_bounded(
             &do_view,
             do_checked,
@@ -1330,7 +1318,6 @@ pub extern "C" fn main() -> i32 {
             &adts,
             1,
             MachineBudget::UNBOUNDED,
-            alloc,
         )
         .unwrap_or_else(|e| panic!("split_do_machine_body_bounded failed: {e}"));
         assert!(split.graph().zero_pin_proven);

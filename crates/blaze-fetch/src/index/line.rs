@@ -21,7 +21,6 @@
 
 // #![blaze::sans_io]
 
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::string::ToString;
 use alloc::vec::Vec as CapVec;
@@ -303,7 +302,7 @@ pub fn parse_in<'a>(
         return Err(refused(0, Field::File, Bad::TooLarge { len: (bytes.len() as u64), most }));
     }
     let most_lines = limits.most_lines.min(IndexLimits::REAL.most_lines);
-    let mut table = Table::new_in();
+    let mut table = Table::new();
     let mut parsed = CapVec::<(semver::Version, u32, &[u8])>::new();
     let mut no = 0u32;
     // A final newline adds no row. Exclude its empty suffix so the one-based

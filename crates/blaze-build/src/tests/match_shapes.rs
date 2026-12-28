@@ -5,7 +5,7 @@
 //! Built from a body the checker types, run natively, the result compared.
 
 use super::{
-    Arm, Arms, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, Global, IntSuffix, ItemKey, List, Lit, Mutbl, Name,
+    Arm, Arms, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, IntSuffix, ItemKey, List, Lit, Mutbl, Name,
     PNode, Pat, PatId, PortableTys, Scrut, Stmt, String, TestWorld, U32, U8, UintTy, build, build_instance, format,
     match_drops, record,
 };
@@ -368,7 +368,7 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
     let ref_slice_u8 = PNode::Ref(Mutbl::Not, slice_u8);
     let ref_u32 = PNode::Ref(Mutbl::Not, u32_ty);
 
-    let make_slice_rec = |data: &[u8], len: u64, align: u8| -> DataRecord<Global> {
+    let make_slice_rec = |data: &[u8], len: u64, align: u8| -> DataRecord {
         let mut root_bytes = Vec::new();
         root_bytes.extend_from_slice(&0u64.to_le_bytes());
         root_bytes.extend_from_slice(&len.to_le_bytes());
@@ -385,7 +385,7 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
         }
         DataRecord { allocs }
     };
-    let make_ref_rec = |data: &[u8], align: u8| -> DataRecord<Global> {
+    let make_ref_rec = |data: &[u8], align: u8| -> DataRecord {
         let mut root_bytes = Vec::new();
         root_bytes.extend_from_slice(&0u64.to_le_bytes());
         let mut relocs = Vec::new();
@@ -509,7 +509,7 @@ fn match_on_ref_to_enum_with_catchall_binding() {
         let c2 = b.e(Expr::Cast { operand: d2, ty: u32_ty });
         let al = arms(&mut b, &[(p1, d1), (p2, c2)]);
         let root = b.e(Expr::Match { scrutinee: s, arms: al });
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         build_instance(w, &b, fn_key, root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"))
     };
     let f_ref = build_inspect(&w, inspect_ref);

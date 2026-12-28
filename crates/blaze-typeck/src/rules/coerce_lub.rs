@@ -506,7 +506,7 @@ mod tests {
         fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId,
     ) -> Result<crate::Checked<'static>, crate::error::CheckError> {
         let mut cx = InferCtx::new();
-        match crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new_in(), crate::machine::Plant::None)? {
+        match crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new(), crate::machine::Plant::None)? {
             crate::Outcome::Done(c) => Ok(c),
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }

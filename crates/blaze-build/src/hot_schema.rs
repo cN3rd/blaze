@@ -132,7 +132,7 @@ impl Eq for HotFieldSchema {}
 /// (or a reflected GPU uniform/storage buffer struct).
 #[derive(Debug)]
 pub struct HotTypeSchema {
-    alloc: alloc::alloc::Global,
+
     /// Canonical module-qualified item path (machine-free, span-free).
     type_path: String,
     /// Deterministic 128-bit hash of `type_path` ([`hash_type_path`]).
@@ -286,7 +286,6 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     root: PTy,
     require_hot_state_attr: bool,
 ) -> Result<HotTypeSchema, HotSchemaError> {
-    let alloc = alloc::alloc::Global;
 
     let node = tys.get(root).copied().ok_or(SchemaHashError::FactsFailed {
         what: "root type handle past type table",
@@ -345,7 +344,6 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         crate::reserve::exact(field_count_usize).map_err(HotSchemaError::Alloc)?
     };
     let mut schema = HotTypeSchema {
-        alloc,
         type_path: type_path,
         type_path_hash,
         schema_hash,
@@ -457,7 +455,7 @@ pub enum HotMigrationVerdict {
 /// Complete structural diff between two versions of a [`HotTypeSchema`].
 #[derive(Debug)]
 pub struct HotSchemaDiff<'s> {
-    alloc: alloc::alloc::Global,
+
     pub old_schema_hash: u128,
     pub new_schema_hash: u128,
     pub old_size: u32,
@@ -498,7 +496,6 @@ pub fn diff_hot_schemas<'a, 's>(
     old: &'s HotTypeSchema,
     new: &'s HotTypeSchema,
 ) -> Result<HotSchemaDiff<'s>, HotSchemaError> {
-    let alloc = alloc::alloc::Global;
 
     for count in [old.fields.len(), new.fields.len()] {
         if count > MAX_HOT_FIELDS {
@@ -615,7 +612,6 @@ pub fn diff_hot_schemas<'a, 's>(
         old_align: old.align,
         new_align: new.align,
         verdict,
-        alloc,
         deltas: deltas,
     })
 }
@@ -753,7 +749,7 @@ mod tests {
 
     #[test]
     fn hot_state_emits_deterministic_schema_and_matches_type_schema_hash() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
 
         let fields = [
@@ -904,7 +900,7 @@ mod tests {
 
     #[test]
     fn reordering_fields_preserves_field_type_hash_while_updating_offset_and_schema_hash() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
 
         let fields_v1 = [
@@ -991,7 +987,7 @@ mod tests {
 
     #[test]
     fn changing_field_type_or_moving_immovable_field_is_detected() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
 
         let fields_v1 = [TestField {
@@ -1044,7 +1040,7 @@ mod tests {
 
     #[test]
     fn refuses_missing_hot_state_attr_and_non_structs_loudly() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
         let enum_ty = match g.intern(PNode::Adt(ENUM_KEY, List::EMPTY)) {
             Ok(ty) => ty,

@@ -298,7 +298,7 @@ impl BodyIds for EveryItem {
 fn walk_text(text: &str) -> Result<String, String> {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
     walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).map(|(_, counts)| counts.to_string()).map_err(|e| e.to_string())
 }
@@ -719,7 +719,7 @@ fn row_with_caller_found(name: &str, tail: &str, generic: &str, want: u8) {
     let f = fixture(&text);
     let main = fn_named(&f, "main");
     let callee = fn_named(&f, generic);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (_, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder()))
         .unwrap_or_else(|e| panic!("{name}: the control (main checked in this process) refused: {e}"));
     let (_, second) = walk_records(main, &Rekeyed(callee), &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder()))

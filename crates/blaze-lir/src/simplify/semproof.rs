@@ -36,7 +36,6 @@ use crate::{
     func::{ParamKind, SigId},
     op::{ConstKind, MemoryRole},
 };
-use core::alloc::Allocator;
 
 /// Body equivalence alone cannot establish that callers see the same ABI and
 /// contracts. Resolve fact and range indices in their own function's tables.
@@ -101,8 +100,8 @@ pub struct SemProofStats {
 
 /// Output of [`apply_semantic_proofs`].
 #[derive(Debug)]
-pub struct SemProofOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct SemProofOutput {
+    pub func: Func,
     pub stats: SemProofStats,
 }
 
@@ -456,7 +455,6 @@ fn switch_covers_range(
     lo: u64,
     hi: u64,
 ) -> bool {
-    let alloc = alloc::alloc::Global;
 
     if lo > hi {
         return false;
@@ -477,7 +475,7 @@ fn switch_covers_range(
     let Ok(span_usize) = usize::try_from(span) else {
         return false;
     };
-    let mut covered = super::scratch_filled(span_usize, false, alloc);
+    let mut covered = super::scratch_filled(span_usize, false);
     let width = to_idx(Ty(at_u16(view.tys, scrutinee)).const_words());
     let mut p = cases_at + 1;
     let lo128 = u128::from(lo);
@@ -561,43 +559,39 @@ pub fn extract_param_proofs_from_view<'a>(
 
 /// Applies Rust-semantic parameter proofs automatically extracted from LIR's `param_facts` table
 /// together with verified `Flags::PURE` (`#[blaze::pure]` `PureProof`) call GVN + LICM.
-pub fn apply_semantic_proofs_auto<A: Allocator + Copy>(
+pub fn apply_semantic_proofs_auto(
     view: View<'_>,
-    alloc: A,
-) -> Result<SemProofOutput<A>, SimplifyError> {
-    let verified = crate::verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+) -> Result<SemProofOutput, SimplifyError> {
+    let verified = crate::verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let proofs = extract_param_proofs_from_view(verified.view())?;
-    apply_proofs(verified, proofs, |_| false, alloc)
+    apply_proofs(verified, proofs, |_| false)
 }
 
 /// Applies Rust-semantic parameter proofs (`NonZero`, enum niche `[lo, hi]` ranges, `NoAlias`)
 /// and pure / `#![blaze::sans_io]` call GVN + LICM, then runs `dead` and `verify`.
-pub fn apply_semantic_proofs<A: Allocator + Copy>(
+pub fn apply_semantic_proofs(
     view: View<'_>,
     proofs: &[ParamProof],
     is_pure_callee: impl Fn(u32) -> bool,
-    alloc: A,
-) -> Result<SemProofOutput<A>, SimplifyError> {
-    let verified = crate::verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-    apply_proofs(verified, proofs.iter().copied(), is_pure_callee, alloc)
+) -> Result<SemProofOutput, SimplifyError> {
+    let verified = crate::verify::verify_in(view).map_err(SimplifyError::Verify)?;
+    apply_proofs(verified, proofs.iter().copied(), is_pure_callee)
 }
 
-fn apply_proofs<A: Allocator + Copy>(
+fn apply_proofs(
     verified: crate::Verified<'_>,
     proofs: impl Iterator<Item = ParamProof>,
     is_pure_callee: impl Fn(u32) -> bool,
-    alloc: A,
-) -> Result<SemProofOutput<A>, SimplifyError> {
+) -> Result<SemProofOutput, SimplifyError> {
+
     let view = verified.view();
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     // Dominance across suspension does not preserve entry arguments: a
     // resumed call reads the next poll's arguments, not the saved result.
     if blocks == 0 || len == 0 || view.has_suspend() {
         return Ok(SemProofOutput {
-            func: view.to_func_in(alloc),
+            func: view.to_func_in(),
             stats: SemProofStats::default(),
         });
     }
@@ -614,7 +608,7 @@ fn apply_proofs<A: Allocator + Copy>(
     let mut stats = SemProofStats::default();
 
     // Map each instruction to its owning block.
-    let mut block_of = super::scratch_filled(len, 0u32, wave_alloc);
+    let mut block_of = super::scratch_filled(len, 0u32);
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -623,14 +617,14 @@ fn apply_proofs<A: Allocator + Copy>(
     }
 
     // Build exact dominator tree + predecessor/successor lists.
-    let dom = CfgAnalysis::build(&view, alloc);
+    let dom = CfgAnalysis::build(&view);
 
     // -------------------------------------------------------------------------
     // Phase 1: Seed entry parameter proofs & propagate through `Zext`/`Freeze`.
     // -------------------------------------------------------------------------
-    let mut val_non_zero = super::scratch_filled(len, false, wave_alloc);
-    let mut val_range = super::scratch_filled(len, None::<(u64, u64)>, wave_alloc);
-    let mut val_no_alias = super::scratch_filled(len, false, wave_alloc);
+    let mut val_non_zero = super::scratch_filled(len, false);
+    let mut val_range = super::scratch_filled(len, None::<(u64, u64)>);
+    let mut val_no_alias = super::scratch_filled(len, false);
 
     let entry_params = view.params(Block(0));
     for proof in proofs {
@@ -693,8 +687,8 @@ fn apply_proofs<A: Allocator + Copy>(
     // Phase 2: Fold `Op::Icmp` using `NonZero` and `[lo, hi]` proofs, and mark
     // exhaustive `Op::Switch` defaults for elision.
     // -------------------------------------------------------------------------
-    let mut folded_icmp = super::scratch_filled(len, None, wave_alloc);
-    let mut elide_switch_default = super::scratch_filled(len, false, wave_alloc);
+    let mut folded_icmp = super::scratch_filled(len, None);
+    let mut elide_switch_default = super::scratch_filled(len, false);
 
     for b in 0..blocks {
         let b32 = to_u32(b);
@@ -756,8 +750,8 @@ fn apply_proofs<A: Allocator + Copy>(
     // -------------------------------------------------------------------------
     // Phase 3: Summarize memory and call eligibility once, then plan LICM.
     // -------------------------------------------------------------------------
-    let mut effects = super::scratch_filled(len, Effect::Other, wave_alloc);
-    let mut writes = super::scratch_filled(blocks, false, wave_alloc);
+    let mut effects = super::scratch_filled(len, Effect::Other);
+    let mut writes = super::scratch_filled(blocks, false);
     let mut call_count = 0usize;
     for &b in &dom.rpo {
         for inst in view.block(Block(b)) {
@@ -771,10 +765,10 @@ fn apply_proofs<A: Allocator + Copy>(
         }
     }
 
-    let mut hoist_into = super::scratch_vec::<crate::GuardedVec<u32>>(blocks, wave_alloc);
+    let mut hoist_into = super::scratch_vec::<crate::GuardedVec<u32>>(blocks);
     for _ in 0..blocks {
         {
-            hoist_into.push(super::scratch_vec(0, wave_alloc))
+            hoist_into.push(super::scratch_vec(0))
         };
     }
     let mut effective_block = { alloc::vec::Vec::with_capacity(len) };
@@ -783,9 +777,9 @@ fn apply_proofs<A: Allocator + Copy>(
             effective_block.push(def_block_of(&view, &block_of, v))
         };
     }
-    let mut hoisted = super::scratch_filled(len, false, wave_alloc);
-    let mut parent = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut members = super::scratch_vec::<u32>(0, wave_alloc);
+    let mut hoisted = super::scratch_filled(len, false);
+    let mut parent = super::scratch_filled(blocks, NONE);
+    let mut members = super::scratch_vec::<u32>(0);
     // Reverse RPO visits inner headers first. A natural loop's reachable
     // predecessors below the header are dominated by the header: any bypass
     // would also reach its latch without going through the header.
@@ -894,11 +888,11 @@ fn apply_proofs<A: Allocator + Copy>(
     // Phase 4: GVN in final definition order. CfgAnalysis::dominates uses
     // Euler timestamps. Pop sibling scopes once, irrespective of tree depth.
     // Hash collisions always require an exact signature and argument check.
-    let mut alias = super::scratch_filled(len, NONE, wave_alloc);
-    let mut removed = super::scratch_filled(len, false, wave_alloc);
-    let mut heads = super::scratch_filled(call_count.max(1), NONE, wave_alloc);
-    let mut active = super::scratch_vec::<AvailableCall>(0, wave_alloc);
-    let mut dstack = super::scratch_vec::<u32>(0, wave_alloc);
+    let mut alias = super::scratch_filled(len, NONE);
+    let mut removed = super::scratch_filled(len, false);
+    let mut heads = super::scratch_filled(call_count.max(1), NONE);
+    let mut active = super::scratch_vec::<AvailableCall>(0);
+    let mut dstack = super::scratch_vec::<u32>(0);
     if call_count != 0 {
         {
             dstack.push(0)
@@ -987,14 +981,14 @@ fn apply_proofs<A: Allocator + Copy>(
         || stats.pure_calls_deduped > 0
         || stats.pure_calls_hoisted > 0;
     if !any_change {
-        return Ok(SemProofOutput { func: view.to_func_in(alloc), stats });
+        return Ok(SemProofOutput { func: view.to_func_in(), stats });
     }
 
     // -------------------------------------------------------------------------
     // Phase 5: Rebuild `Func<A>` with folded `Icmp`s, elided `Switch` defaults,
     // removed duplicate calls, and hoisted loop-invariant pure calls.
     // -------------------------------------------------------------------------
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -1008,10 +1002,10 @@ fn apply_proofs<A: Allocator + Copy>(
     let need_cold_unreach = stats.switch_defaults_elided > 0;
     let cold_unreach_blk = to_u32(blocks);
 
-    let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
-    let mut val_fixups = super::scratch_vec::<ValFixup>(0, wave_alloc);
+    let mut val_map = super::scratch_filled(len, NONE);
+    let mut val_fixups = super::scratch_vec::<ValFixup>(0);
     // Resolve aliases before deferring a use so the fixup names the surviving definition.
-    let mut copy = |inst: usize, val_map: &[u32], func: &mut Func<A>, edges: EdgeEdit<'_>| {
+    let mut copy = |inst: usize, val_map: &[u32], func: &mut Func, edges: EdgeEdit<'_>| {
         copy_recording_fixups(
             &view,
             inst,
@@ -1088,15 +1082,15 @@ fn apply_proofs<A: Allocator + Copy>(
         what: "unresolved value reference after semantic proof rewrite",
     })?;
 
-    crate::verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    let cleaned = dead(func.view(), alloc)?;
-    crate::verify::verify_in(cleaned.view(), cleaned.allocator()).map_err(SimplifyError::Verify)?;
+    crate::verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+    let cleaned = dead(func.view())?;
+    crate::verify::verify_in(cleaned.view()).map_err(SimplifyError::Verify)?;
     Ok(SemProofOutput { func: cleaned, stats })
 }
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
     use core::cell::Cell;
 
     use super::{ParamProof, apply_semantic_proofs, to_idx};
@@ -1110,7 +1104,7 @@ mod tests {
 
     #[test]
     fn reject_empty_and_malformed_suspending_bodies_before_proof_extraction() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1122,15 +1116,15 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let mut malformed = must_ok(b.finish_checked());
-        let empty = Func::new_in(malformed.head, alloc::alloc::Global);
+        let empty = Func::new(malformed.head);
         malformed.head.sig = u32::MAX;
         for view in [empty.view(), malformed.view()] {
             assert!(matches!(
-                apply_semantic_proofs(view, &[], |_| false, alloc::alloc::Global),
+                apply_semantic_proofs(view, &[], |_| false),
                 Err(super::SimplifyError::Verify(_))
             ));
             assert!(matches!(
-                super::apply_semantic_proofs_auto(view, alloc::alloc::Global),
+                super::apply_semantic_proofs_auto(view),
                 Err(super::SimplifyError::Verify(_))
             ));
         }
@@ -1144,7 +1138,7 @@ mod tests {
         //   let tag64 = zext tag as i64;
         //   if tag64 > 3 { trap(2); }
         //   Cases 0..=3 add 10, 20, 30 or 40 to q. The default traps.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1213,7 +1207,7 @@ mod tests {
             ParamProof { param_idx: 1, non_zero: false, range: Some((0, 3)), no_alias: false },
         ];
         let out =
-            must_ok(apply_semantic_proofs(func.view(), &proofs, |_| false, alloc::alloc::Global));
+            must_ok(apply_semantic_proofs(func.view(), &proofs, |_| false));
 
         assert_eq!(out.stats.nonzero_guards_elided, 1, "NonZero guard must be elided");
         assert_eq!(out.stats.range_checks_elided, 1, "enum range check must be elided");
@@ -1244,7 +1238,6 @@ mod tests {
                     func.view(),
                     &[Val::Int(nz_v), Val::Int(tag_v)],
                     10_000,
-                    alloc::alloc::Global,
                 )) else {
                     panic!("orig did not return");
                 };
@@ -1252,7 +1245,6 @@ mod tests {
                     ov,
                     &[Val::Int(nz_v), Val::Int(tag_v)],
                     10_000,
-                    alloc::alloc::Global,
                 )) else {
                     panic!("opt did not return");
                 };
@@ -1263,7 +1255,7 @@ mod tests {
 
     #[test]
     fn callback_approved_sret_invalidates_pointer_reads() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let ptr = Param::of(Ty::PTR);
         let read_sig = b.sig(Conv::C, Variadic::No, &[ptr], &[Param::of(Ty::I64)]);
         b.set_signature(read_sig);
@@ -1281,7 +1273,7 @@ mod tests {
         b.ret(&[delta]);
         let caller = must_ok(b.finish_checked());
         let out =
-            must_ok(apply_semantic_proofs(caller.view(), &[], |_| true, alloc::alloc::Global));
+            must_ok(apply_semantic_proofs(caller.view(), &[], |_| true));
         assert_eq!(out.stats.pure_calls_deduped, 0);
     }
 
@@ -1291,7 +1283,7 @@ mod tests {
         const PURE_F: BodyId = BodyId([2; 32]);
 
         // Pure callee `f(x: i64) -> i64 = x * 3 + 7`.
-        let mut fb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut fb = Builder::<Full>::new(64);
         let f_sig = fb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         fb.set_signature(f_sig);
         let f_entry = fb.create_block(BlockKind::Normal);
@@ -1316,7 +1308,7 @@ mod tests {
         //       } while i < n;
         //   }
         //   acc
-        let mut cb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut cb = Builder::<Full>::new(64);
         let c_sig = cb.sig(
             Conv::C,
             Variadic::No,
@@ -1361,7 +1353,6 @@ mod tests {
             caller.view(),
             &[],
             |r| r == f_ref.0,
-            alloc::alloc::Global,
         ));
         assert_eq!(out.stats.pure_calls_deduped, 1, "duplicate pure call must be deduped by GVN");
         assert_eq!(
@@ -1380,7 +1371,7 @@ mod tests {
 
         // Verify via `eval::run_calls_in` that values match AND `f(x)` runs 0 times for n=0, ONCE for n>0!
         struct CountingBodies<'a> {
-            pure_f: &'a Func<alloc::alloc::Global>,
+            pure_f: &'a Func,
             calls: Cell<u32>,
         }
         impl Bodies for CountingBodies<'_> {
@@ -1402,7 +1393,6 @@ mod tests {
                 &[Val::Int(xv), Val::Int(nv)],
                 100_000,
                 &orig_bodies,
-                alloc::alloc::Global,
             )) else {
                 panic!("orig did not return");
             };
@@ -1419,7 +1409,6 @@ mod tests {
                 &[Val::Int(xv), Val::Int(nv)],
                 100_000,
                 &opt_bodies,
-                alloc::alloc::Global,
             )) else {
                 panic!("opt did not return");
             };

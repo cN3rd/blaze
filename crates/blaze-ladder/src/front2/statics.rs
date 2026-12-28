@@ -26,7 +26,6 @@
 //! `symbols_of` reads a fn's): a thread-local's record is the thread's template (run.rs
 //! `static_image`, blaze-build tls.rs), the same path the old front's statics take.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
 use std::string::String;
@@ -49,7 +48,7 @@ pub(crate) const MOST_STATICS: usize = 65_536;
 /// Every static the program's bodies reach, each evaluated once.
 pub(crate) struct Statics {
     /// Each static's record, sorted by key: the seam's `static_records`.
-    pub(crate) values: Vec<(ItemKey, DataRecord<Global>)>,
+    pub(crate) values: Vec<(ItemKey, DataRecord)>,
     /// Each static's kind, sorted by key: the seam's `static_item`.
     pub(crate) kinds: Vec<(ItemKey, StaticItem)>,
     /// Each static an `extern` block declares, with its C symbol, sorted by key: the seam's
@@ -100,7 +99,7 @@ impl StaticWorklist {
         Ok(None)
     }
 
-    pub(crate) fn follow(&mut self, record: &DataRecord<Global>) {
+    pub(crate) fn follow(&mut self, record: &DataRecord) {
         for a in &record.allocs {
             for reloc in &a.relocs {
                 if let DataTarget::Static(s) = reloc.target {
@@ -119,7 +118,7 @@ pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
 ) -> (Statics, Vec<(ItemKey, Box<str>)>) {
     // Head creation may reset per-body scratch while walking relocations.
     let mut work = StaticWorklist::new(keys);
-    let mut values: Vec<(ItemKey, DataRecord<Global>)> = Vec::new();
+    let mut values: Vec<(ItemKey, DataRecord)> = Vec::new();
     let mut kinds: Vec<(ItemKey, StaticItem)> = Vec::new();
     let mut refused: Vec<(ItemKey, Box<str>)> = Vec::new();
     let mut foreign: Vec<(ItemKey, Box<str>)> = Vec::new();
@@ -239,7 +238,7 @@ fn ensure_static_head<'n, S: NamesSource<'n>>(
 pub(crate) fn one_static<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     k: ItemKey,
-) -> Result<(DataRecord<Global>, StaticItem), Box<str>> {
+) -> Result<(DataRecord, StaticItem), Box<str>> {
     let Some((consts, prepared)) = r.consts.take() else {
         return Err(Box::from("no evaluator: the program's records hold none"));
     };

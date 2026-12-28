@@ -975,7 +975,7 @@ mod tests {
             let pair = from == Ty::I128 || to == Ty::I128;
             let abis: &[Conv] = if pair { &[Conv::SysV64] } else { &[Conv::SysV64, Conv::Win64] };
             for &conv in abis {
-                let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(conv, Variadic::No, &[Param::of(from)], &[Param::of(to)]);
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
@@ -1077,8 +1077,8 @@ mod tests {
 
     fn stack_to_float<'a>(
         op: Op, float: Ty,
-    ) -> blaze_lir::VerifiedFunc<::alloc::alloc::Global> {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    ) -> blaze_lir::VerifiedFunc {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I128); 4], &[Param::of(float)]);
         b.set_signature(sig);
         let [entry, next] = [(); 2].map(|_| b.create_block(BlockKind::Normal));
@@ -1128,7 +1128,7 @@ mod tests {
             fn __fixunssfti(x: f32) -> u128;
         }
 
-        fn place(func: &VerifiedFunc<::alloc::alloc::Global>, routine: Routine, entry: *const ()) -> Executable {
+        fn place(func: &VerifiedFunc, routine: Routine, entry: *const ()) -> Executable {
             let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
             assert_eq!(out.relocs.len(), 1);
             let r = must_some(out.relocs.first());
@@ -1166,7 +1166,7 @@ mod tests {
                 ] {
                     let args = [0x1111_2222_3333_4444_5555_6666_7777_8888, 2, 3, x];
                     let [a, b, c, d] = args;
-                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args.map(Val::Int), FUEL, ::alloc::alloc::Global))
+                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args.map(Val::Int), FUEL))
                     else { panic!("expected a float result") };
                     let actual = if float == Ty::F64 {
                         // SAFETY: four SysV pairs, last on stack, returning the selected XMM0 width.
@@ -1190,7 +1190,7 @@ mod tests {
                 (Op::FptoSi, Ty::F64, Routine::Fixdfti, __fixdfti as *const ()),
                 (Op::FptoUi, Ty::F64, Routine::Fixunsdfti, __fixunsdfti as *const ()),
             ] {
-                let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(float)], &[Param::of(Ty::I128)]);
                 b.set_signature(sig);
                 let block = b.create_block(BlockKind::Normal);
@@ -1202,7 +1202,7 @@ mod tests {
                 let exec = place(&func, routine, entry);
                 let check = |bits: u64| {
                     let args = [Val::Int(u128::from(bits))];
-                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, FUEL, ::alloc::alloc::Global))
+                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, FUEL))
                     else { panic!("expected an integer pair") };
                     let actual = if float == Ty::F64 {
                         // SAFETY: the mapping takes f64 in XMM0 and returns the full RDX:RAX pair.
@@ -1239,7 +1239,7 @@ mod tests {
                 for op in [Op::SitoFp, Op::UitoFp, Op::FptoSi, Op::FptoUi] {
                     let to_float = matches!(op, Op::SitoFp | Op::UitoFp);
                     let (from, to) = if to_float { (int, float) } else { (float, int) };
-                    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+                    let mut b = Builder::<Full>::new(64);
                     let word = [Param::of(Ty::I64)];
                     let sig = b.sig(Conv::SysV64, Variadic::No, &word, &word);
                     b.set_signature(sig);
@@ -1270,7 +1270,7 @@ mod tests {
                     let check = |input: u64| {
                         let args = [Val::Int(u128::from(input))];
                         let Outcome::Returned(vals) = must_ok(
-                            eval::run_in(func.view(), &args, crate::tests::FUEL, ::alloc::alloc::Global),
+                            eval::run_in(func.view(), &args, crate::tests::FUEL),
                         )
                         else { panic!("expected a conversion result") };
                         assert_eq!(vals.as_slice(), &[Val::Int(u128::from(run(input)))], "{op:?} {int:?} {float:?} {input:#x}");
@@ -1300,7 +1300,7 @@ mod tests {
     #[test]
     fn scalar_extrema_saturation_and_high_product_use_baseline() {
         let check = |ty: Ty, op: Op| {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(ty); 2], &[Param::of(ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1333,7 +1333,7 @@ mod tests {
     #[test]
     fn mixed_call_preserves_argument_positions_and_aligned_home_space() {
         for conv in [Conv::SysV64, Conv::Win64] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let tys = [Ty::I64, Ty::F64, Ty::I64, Ty::F64, Ty::I64];
             let sig = b.sig(conv, Variadic::No, &tys.map(Param::of), &[Param::of(Ty::F64)]);
             b.set_signature(sig);
@@ -1390,7 +1390,7 @@ mod tests {
     #[test]
     fn blaze_result_captures_carry_before_narrowing_and_sets_it_after_teardown() {
         for with_value in [false, true] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let pair = [Param::of(Ty::I8), Param::of(Ty::I1)];
             let flag = [Param::of(Ty::I1)];
             let rets: &[Param] = if with_value { &pair } else { &flag };
@@ -1427,7 +1427,7 @@ mod tests {
     #[test]
     fn sysv_two_results_use_both_return_registers() {
         for ty in [Ty::I64, Ty::F64] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let pair = [Param::of(ty); 2];
             let sig = b.sig(Conv::SysV64, Variadic::No, &pair, &pair);
             b.set_signature(sig);
@@ -1451,7 +1451,7 @@ mod tests {
     #[test]
     fn sret_survives_indirect_call_and_local_slot() {
         for conv in [Conv::SysV64, Conv::Win64] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sret = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
             let sig = b.sig(conv, Variadic::No, &[sret, Param::of(Ty::PTR)], &[]);
             let callee = b.sig(conv, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -1476,7 +1476,7 @@ mod tests {
 
     #[test]
     fn narrow_pointer_offset_is_signed() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let ptr = Param::of(Ty::PTR);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[ptr, Param::of(Ty::I8)], &[ptr]);
         b.set_signature(sig);
@@ -1494,7 +1494,7 @@ mod tests {
 
     #[test]
     fn swapping_loop_parameters_patches_a_backward_edge() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1525,7 +1525,7 @@ mod tests {
 
     #[test]
     fn trap_ordinals_count_dead_sinks_and_exclude_explicit_traps() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let [entry, dead, raw, live] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -1565,7 +1565,7 @@ mod tests {
 
     #[test]
     fn division_and_source_traps_have_distinct_identities() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64); 2], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1588,7 +1588,7 @@ mod tests {
 
     #[test]
     fn win64_shadow_space_can_push_frame_past_the_probe_limit() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::Win64, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let callee = b.reference(RefKind::Func, 0);
@@ -1607,7 +1607,7 @@ mod tests {
 
     #[test]
     fn variadic_definition_requires_optimizer() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::Yes, &[Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);

@@ -40,13 +40,11 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn new(count: usize) -> Self {
-    let heap = std::alloc::Global;
 
         Self {
             store: None,
             inputs: Arc::new(Inputs {
                 count,
-                heap,
                 index: AtomicUsize::new(0),
                 reads: AtomicUsize::new(0),
                 hits: AtomicUsize::new(0),
@@ -89,7 +87,7 @@ type OutlineSlot = Arc<Mutex<Option<Parsed>>>;
 
 pub(crate) struct Inputs {
     count: usize,
-    heap: std::alloc::Global,
+
     index: AtomicUsize,
     reads: AtomicUsize,
     hits: AtomicUsize,

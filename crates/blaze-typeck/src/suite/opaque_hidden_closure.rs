@@ -148,7 +148,7 @@ fn flat_ground(w: &World, ground: &mut PortableTys<'_>) -> PTy {
 #[test]
 fn an_opaque_output_with_a_nested_closure_reveals_at_an_instance() {
     let w = world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let flat_g = flat_ground(&w, &mut ground);
     let args = ground.intern_list(&[flat_g]).expect("intern");
     let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground)
@@ -163,7 +163,7 @@ fn an_opaque_output_with_a_nested_closure_reveals_at_an_instance() {
 #[test]
 fn the_same_where_clause_is_unmet_in_analysis() {
     let w = world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let flat_g = flat_ground(&w, &mut ground);
     let mut reads = crate::world::Reads::new_in(&w.fx);
     let mut cx = crate::InferCtx::analysis_in();
@@ -266,7 +266,7 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     fx.use_trait(tuple_tr);
     fx.finish();
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let u8_g = ground.intern(PNode::Uint(UintTy::U8)).expect("intern");
     let u8_list = ground.intern_list(&[u8_g]).expect("intern");
     let leaf_cl_g = ground.intern(PNode::Closure { owner: leaf, ordinal: 0, args: u8_list }).expect("intern");

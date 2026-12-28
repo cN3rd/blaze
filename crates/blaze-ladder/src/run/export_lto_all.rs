@@ -211,7 +211,7 @@ pub trait ExportLirBuilder {
         rows: &[usize],
         machine: Machine
     ) -> Result<
-        Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>,
+        Vec<(BuiltLir, Vec<DeclaredRow>)>,
         ExportLtoError,
     >;
 
@@ -604,7 +604,7 @@ impl IndexedForeignStatics {
 /// flattened into its own reference tables, so callers resolve imports in 1 hop with zero
 /// transitive chains across dropped batches.
 struct InlineBody {
-    func: blaze_lir::Func<std::alloc::Global>,
+    func: blaze_lir::Func,
     funcs: Vec<BuiltCallee>,
     statics: Vec<ItemKey>,
     c_statics: IndexedForeignStatics,
@@ -619,7 +619,7 @@ struct InlineBody {
 impl InlineBody {
     #[expect(clippy::too_many_arguments, reason = "takes ownership of the flattened LIR tables without cloning them")]
     fn new(
-        func: blaze_lir::Func<std::alloc::Global>,
+        func: blaze_lir::Func,
         funcs: Vec<BuiltCallee>,
         statics: Vec<ItemKey>,
         c_statics: Vec<BuiltForeignStatic>,
@@ -658,9 +658,8 @@ impl InlineBody {
 }
 
 fn encode_inline_body(body: &InlineBody) -> Option<Vec<u8>> {
-    let alloc = std::alloc::Global;
 
-    let func_bytes = blaze_lir::persist::to_bytes_in(&body.func.view(), alloc);
+    let func_bytes = blaze_lir::persist::to_bytes_in(&body.func.view());
     let est = 64usize
         .saturating_add(func_bytes.len())
         .saturating_add(body.funcs.len().saturating_mul(33))
@@ -687,11 +686,10 @@ fn encode_inline_body(body: &InlineBody) -> Option<Vec<u8>> {
 }
 
 fn decode_inline_body(bytes: &[u8]) -> Option<InlineBody> {
-    let alloc = std::alloc::Global;
 
     let mut r = ByteReader::new(bytes);
     let func_len = r.len()?;
-    let func = blaze_lir::persist::read_to_func_in(r.take(func_len)?, alloc).ok()?;
+    let func = blaze_lir::persist::read_to_func_in(r.take(func_len)?).ok()?;
 
     fn table<'a, T>(
         reader: &mut ByteReader<'a>,
@@ -704,9 +702,9 @@ fn decode_inline_body(bytes: &[u8]) -> Option<InlineBody> {
 
     let funcs = table(&mut r, ByteReader::callee)?;
     let statics = table(&mut r, |r| Some(ItemKey(r.u128()?)))?;
-    let c_statics = r.c_statics(alloc)?;
+    let c_statics = r.c_statics()?;
     let vtables = table(&mut r, ByteReader::sym)?;
-    let vtable_data = r.vtable_data(alloc)?;
+    let vtable_data = r.vtable_data()?;
     let tls = table(&mut r, |r| Some(ItemKey(r.u128()?)))?;
     let c_text_len = r.len()?;
     let c_text = (r.take(c_text_len)?).to_vec();
@@ -1082,7 +1080,7 @@ struct ExtraWalkSink<'w> {
     walk: &'w Walk,
     tls_getter: Symbol,
     tls_desc: Symbol,
-    shared: std::alloc::Global,
+
     seen_inst: CapSet<Symbol, foldhash::fast::FixedState>,
     seen_static: CapSet<Symbol, foldhash::fast::FixedState>,
     seen_tls: CapSet<Symbol, foldhash::fast::FixedState>,
@@ -1097,13 +1095,11 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w> {
         tls_getter: Symbol,
         tls_desc: Symbol,
     ) -> Self {
-    let shared = std::alloc::Global;
 
         Self {
             walk,
             tls_getter,
             tls_desc,
-            shared,
             seen_inst: { CapSet::with_capacity_and_hasher(64, foldhash::fast::FixedState::default()) },
             seen_static: { CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default()) },
             seen_tls: { CapSet::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()) },
@@ -1255,7 +1251,7 @@ fn hash_lto_member(
     sym: Symbol,
     lk: [u8; 32],
     member_flags: u8,
-    persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>,
+    persisted_pgo: Option<&PgoSiteTable>,
 ) {
     let bid = BodyId(sym.0);
     h.update(&sym.0);
@@ -1317,7 +1313,7 @@ fn compute_scc_lto_keys<'a>(
     producer: Option<LtoProducerId>,
     opts: &ExportLtoOpts<'_>,
     bound_routines: Option<BoundRef<'_>>,
-    persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>,
+    persisted_pgo: Option<&PgoSiteTable>,
     effective_hot_threshold: u64,
 ) -> CapVec<Option<[u8; 32]>> {
     let num_nodes = nodes.symbols.len();
@@ -1483,10 +1479,10 @@ fn classify_body_emit_profile(
 /// `(batch_profiles, pre_loop_heats)` in exact `0..bn` order (Rule 21, Rule 25).
 #[expect(clippy::too_many_arguments, reason = "pre-batch 3-tier EmitProfile classification over mod_bodies, origins, policy, persisted PGO, runner, and allocators")]
 fn classify_batch_emit_profiles<'a, R: LtoRunner>(
-    mod_bodies: &[ModuleBody<std::alloc::Global>],
+    mod_bodies: &[ModuleBody],
     batch_origins: &[BatchOrigin],
     policy: AotTierPolicy,
-    persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>,
+    persisted_pgo: Option<&PgoSiteTable>,
     effective_hot_threshold: u64,
     runner: &R,
 ) -> Result<(CapVec<EmitProfile>, CapVec<Option<LoopHeat>>), ExportLtoError> {
@@ -1512,7 +1508,7 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
     let zero_heat = LoopHeat { max_depth: 0, loop_blocks: 0 };
     if need_static_loops {
         let per_body = runner
-            .par_map(bn, |b_idx, scratch| {
+            .par_map(bn, |b_idx| {
                 let (Some(mb), Some(orig)) = (mod_bodies.get(b_idx), batch_origins.get(b_idx)) else {
                     return (EmitProfile::Fast, None);
                 };
@@ -1534,7 +1530,7 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
                 {
                     return (EmitProfile::Fast, None);
                 }
-                let lh = { let alloc = scratch; compute_loop_heat(view) };
+                let lh = {  compute_loop_heat(view) };
                 let profile = classify_body_emit_profile(view, effective_policy, pgo_w, lh, effective_hot_threshold);
                 (profile, Some(lh))
             })
@@ -1587,9 +1583,9 @@ fn inline_err_to_simplify(error: InlineError) -> SimplifyError {
 /// One post-B4 batch body: either full ThinLTO-optimized (`Hot`, emitted with `EmitProfile::Opt`)
 /// or trivial-leaf-inlined + linearly simplified (`ColdFast`, emitted with `EmitProfile::Fast`).
 enum BatchLtoBody {
-    Hot(OptimizedBody<std::alloc::Global>),
+    Hot(OptimizedBody),
     ColdFast {
-        func: blaze_lir::Func<std::alloc::Global>,
+        func: blaze_lir::Func,
         imported_refs: Vec<ImportedRef>,
         inlined_bodies: usize,
     },
@@ -1630,7 +1626,7 @@ trait HasLirView {
     }
 }
 
-impl HasLirView for OptimizedBody<std::alloc::Global> {
+impl HasLirView for OptimizedBody {
     #[inline]
     fn lir_view(&self) -> blaze_lir::View<'_> {
         self.func.view()
@@ -1693,12 +1689,12 @@ struct LtoFrontierBodies<'b, F: FrontierView + ?Sized> {
     max_adj_hops: u8,
     /// `Some(&func)` for cold SCC bodies bypassed around `lto_optimize_module_par`, so any
     /// same-SCC hot caller can still read (and inline) them without seeing `empty_func`.
-    cold_batch_funcs: &'b [Option<blaze_lir::Func<std::alloc::Global>>],
+    cold_batch_funcs: &'b [Option<blaze_lir::Func>],
     /// When `false` (used by `ColdFast` trivial leaf inlining), intra-SCC symbols return `None`
     /// so cold helpers inline strictly from finalized lower-SCC `frontier` `InlineBody`s.
     allow_intra_batch: bool,
     frontier: &'b F,
-    empty_func: &'b blaze_lir::Func<std::alloc::Global>,
+    empty_func: &'b blaze_lir::Func,
 }
 
 impl<F: FrontierView + ?Sized> Bodies for LtoFrontierBodies<'_, F> {
@@ -1806,8 +1802,8 @@ impl<F: FrontierView + ?Sized> Bodies for LtoFrontierBodies<'_, F> {
 /// Backing slice for `ColdFast` body views passed into [`optimize_cold_fast_bodies_par`].
 #[derive(Clone, Copy)]
 enum ColdFuncSource<'a> {
-    All(&'a [ModuleBody<std::alloc::Global>]),
-    Filtered(&'a [Option<blaze_lir::Func<std::alloc::Global>>]),
+    All(&'a [ModuleBody]),
+    Filtered(&'a [Option<blaze_lir::Func>]),
 }
 
 impl ColdFuncSource<'_> {
@@ -1840,11 +1836,10 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
     frontier: &F,
     cold_policy: InlinePolicy,
     max_adj_hops: u8,
-    empty_func: &blaze_lir::Func<std::alloc::Global>,
+    empty_func: &blaze_lir::Func,
     progress: Option<&dyn super::LtoProgressSink>,
     runner: &R,
 ) -> Result<Vec<Option<BatchLtoBody>>, ExportLtoError> {
-    let shared = std::alloc::Global;
 
     if cold_indices.is_empty() {
         return Ok(Vec::new());
@@ -1864,7 +1859,7 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
     };
     let bodies_ref = &bodies_overlay;
     let per_cold = runner
-        .par_map(cold_indices.len(), |pos, scratch| -> Result<Option<BatchLtoBody>, SimplifyError> {
+        .par_map(cold_indices.len(), |pos| -> Result<Option<BatchLtoBody>, SimplifyError> {
             let Some(&b_idx) = cold_indices.get(pos) else {
                 return Ok(None);
             };
@@ -1887,7 +1882,7 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
             let has_direct_call = has_frontier_callee
                 && (0..view.len()).any(|i| matches!(view.op(i), Op::Call | Op::Invoke));
             if has_direct_call {
-                let mut local_sums: Map<BodyId, FnSummary, FixedState> = Map::with_hasher_in(FixedState::default(), scratch);
+                let mut local_sums: Map<BodyId, FnSummary, FixedState> = Map::with_hasher(FixedState::default());
                 let inlined = inline_guided_with_cache(
                     view,
                     BodyId(orig.symbol.0),
@@ -1895,7 +1890,6 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
                     &NoWeights,
                     cold_policy,
                     &mut local_sums,
-                    scratch,
                 )
                 .map_err(inline_err_to_simplify)?;
                 let inlined_bodies = inlined.read.len();
@@ -1905,17 +1899,17 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
                     if view.slots.is_empty() {
                         return Ok(None);
                     }
-                    let simplified = simplify_linear(view, scratch)?;
+                    let simplified = simplify_linear(view)?;
                     return Ok(Some(BatchLtoBody::ColdFast {
-                        func: simplified.view().to_func_in(shared),
+                        func: simplified.view().to_func_in(),
                         imported_refs: Vec::new(),
                         inlined_bodies: 0,
                     }));
                 }
                 let imp_shared = (inlined.imported_refs.as_slice()).to_vec();
-                let simplified = simplify_linear(inlined.func.view(), scratch)?;
+                let simplified = simplify_linear(inlined.func.view())?;
                 Ok(Some(BatchLtoBody::ColdFast {
-                    func: simplified.view().to_func_in(shared),
+                    func: simplified.view().to_func_in(),
                     imported_refs: imp_shared,
                     inlined_bodies,
                 }))
@@ -1925,9 +1919,9 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
                 if view.slots.is_empty() {
                     return Ok(None);
                 }
-                let simplified = simplify_linear(view, scratch)?;
+                let simplified = simplify_linear(view)?;
                 Ok(Some(BatchLtoBody::ColdFast {
-                    func: simplified.view().to_func_in(shared),
+                    func: simplified.view().to_func_in(),
                     imported_refs: Vec::new(),
                     inlined_bodies: 0,
                 }))
@@ -2080,7 +2074,6 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
     cache: &C,
     runner: &R,
 ) -> Result<(), ExportLtoError> {
-    let shared = std::alloc::Global;
 
     let mut wave = {
         CapVec::with_capacity(seed_syms.len())
@@ -2141,7 +2134,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
             if let Some(reader) = sync_reader {
                 let specs_slice = missing_specs.as_slice();
                 let par_out = runner
-                    .par_map(specs_slice.len(), |i, _scratch| -> ParIbOutcome {
+                    .par_map(specs_slice.len(), |i| -> ParIbOutcome {
                         let Some(&(sym, is_tc, key)) = specs_slice.get(i) else {
                             return ParIbOutcome::Corrupt([0u8; 32]);
                         };
@@ -2201,7 +2194,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
                 if !to_decode.is_empty() {
                     let raw_slice = to_decode.as_slice();
                     let decoded_vec = runner
-                        .par_map(raw_slice.len(), |i, _scratch| -> Result<(Symbol, InlineBody), [u8; 32]> {
+                        .par_map(raw_slice.len(), |i| -> Result<(Symbol, InlineBody), [u8; 32]> {
                             let Some((sym, key, raw)) = raw_slice.get(i) else {
                                 return Err([0u8; 32]);
                             };
@@ -2334,14 +2327,13 @@ fn is_inlineable_post_lto(view: blaze_lir::View<'_>, opts: &ExportLtoOpts<'_>) -
 /// Builds a batch-local `PgoSiteTable` from static per-body estimates merged with any persisted
 /// `BPG1` weights for the bodies in `mod_bodies`.
 fn build_batch_pgo_par<R: LtoRunner>(
-    mod_bodies: &[ModuleBody<std::alloc::Global>],
-    persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>,
+    mod_bodies: &[ModuleBody],
+    persisted_pgo: Option<&PgoSiteTable>,
     renumbered: &CapSet<BodyId, foldhash::fast::FixedState>,
     runner: &R,
-) -> Result<PgoSiteTable<std::alloc::Global>, ExportLtoError> {
-    let shared = std::alloc::Global;
+) -> Result<PgoSiteTable, ExportLtoError> {
 
-    let static_pgo = PgoSiteTable::<std::alloc::Global>::estimate_static_par(mod_bodies, runner)
+    let static_pgo = PgoSiteTable::estimate_static_par(mod_bodies, runner)
         .map_err(ExportLtoError::Optimize)?;
     let Some(persisted) = persisted_pgo else {
         return Ok(static_pgo);
@@ -2379,9 +2371,8 @@ fn build_batch_pgo_par<R: LtoRunner>(
         sub_bodies.as_slice(),
         sub_indirect.as_slice(),
         1,
-        shared,
     );
-    Ok(sub_persisted.merge_decayed(&static_pgo, PGO_DECAY_NUM, PGO_DECAY_DEN, shared))
+    Ok(sub_persisted.merge_decayed(&static_pgo, PGO_DECAY_NUM, PGO_DECAY_DEN))
 }
 
 /// Canonical `RefKind::Func` word (`RefKind::from_word(0) == Some(RefKind::Func)`).
@@ -2391,7 +2382,7 @@ const REF_KIND_FUNC_WORD: u32 = 0;
 /// `orig.funcs`, returning its `RefId` (or `None` if no declaration is available to keep `BLZOLT01`
 /// Rule-3 self-contained).
 fn ensure_batch_callee_ref(
-    mb: &mut ModuleBody<std::alloc::Global>,
+    mb: &mut ModuleBody,
     orig: &mut BatchOrigin,
     callee_sym: Symbol,
     decl_lookup: &(ItemKey, &[u8]),
@@ -2524,7 +2515,7 @@ fn absorb_vtable(
 ///    address-taken candidates.
 #[expect(clippy::too_many_arguments, reason = "SCC-pure devirt over mod_bodies, batch_origins, SCC/adj graph, hot mask, frontier, and allocators")]
 fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
-    mod_bodies: &mut [ModuleBody<std::alloc::Global>],
+    mod_bodies: &mut [ModuleBody],
     renumbered: &mut CapSet<BodyId, foldhash::fast::FixedState>,
     batch_origins: &mut [BatchOrigin],
     batch_by_sym: &SymIndexMap,
@@ -2535,8 +2526,6 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
     batch_profiles: &[EmitProfile],
     frontier: &F,
 ) -> Result<(), ExportLtoError> {
-    let shared = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let bn = mod_bodies.len().min(batch_origins.len());
     if bn == 0 {
@@ -2741,11 +2730,11 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 }
             }
             if !direct_ready.is_empty() {
-                let dev = direct_devirt(mb.func.view(), direct_ready.as_slice(), alloc)
+                let dev = direct_devirt(mb.func.view(), direct_ready.as_slice())
                     .map_err(ExportLtoError::Optimize)?;
                 if dev.stats.sites_devirtualized > 0 {
                     // This is an in-place opcode replacement, preserving instruction offsets.
-                    mb.func = dev.func.view().to_func_in(shared);
+                    mb.func = dev.func.view().to_func_in();
                 }
             }
         }
@@ -2759,12 +2748,11 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                     mb.func.view(),
                     DEFAULT_MAX_AUTO_TARGETS,
                     ClosedDefault::ColdIndirectFallback,
-                    alloc,
                 )
                 .map_err(ExportLtoError::Optimize)?;
                 if def_stats.sites_defunctionalized > 0 || def_stats.sites_devirt_direct > 0 {
                     renumbered.insert(mb.id);
-                    mb.func = def_func.view().to_func_in(shared);
+                    mb.func = def_func.view().to_func_in();
                 }
             }
         }
@@ -2830,11 +2818,11 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                     }
                 }
                 if !targets.is_empty() {
-                    let dev = speculative_devirt(mb.func.view(), targets.as_slice(), 80, alloc)
+                    let dev = speculative_devirt(mb.func.view(), targets.as_slice(), 80)
                         .map_err(ExportLtoError::Optimize)?;
                     if dev.stats.sites_devirtualized > 0 {
                         renumbered.insert(mb.id);
-                        mb.func = dev.func.view().to_func_in(shared);
+                        mb.func = dev.func.view().to_func_in();
                     }
                 }
             }
@@ -2950,11 +2938,11 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                                 .with_default_policy(ClosedDefault::ColdIndirectFallback),
                             );
                         }
-                        let (def_func, def_stats) = defunctionalize(mb.func.view(), sites.as_slice(), alloc)
+                        let (def_func, def_stats) = defunctionalize(mb.func.view(), sites.as_slice())
                             .map_err(ExportLtoError::Optimize)?;
                         if def_stats.sites_defunctionalized > 0 || def_stats.sites_devirt_direct > 0 {
                             renumbered.insert(mb.id);
-                            mb.func = def_func.view().to_func_in(shared);
+                            mb.func = def_func.view().to_func_in();
                         }
                     }
                 }
@@ -3436,7 +3424,6 @@ fn rank_hot_symbols_from_heats<'a, 's>(
     body_heats: &[BodyHeat],
     call_edges: &[(Symbol, Symbol)],
 ) -> CapVec<Symbol> {
-    let scratch = std::alloc::Global;
 
     let ranked = {
         let n = body_heats.len();
@@ -3785,7 +3772,7 @@ fn par_probe_ready_wave<R: LtoRunner>(
     allow_inline_only_probe: bool,
 ) -> Result<Vec<ParProbeScc>, ExportLtoError> {
     runner
-        .par_map(scc_offsets.len().saturating_sub(1), |idx, _scratch| {
+        .par_map(scc_offsets.len().saturating_sub(1), |idx| {
             let comp = csr_row(scc_offsets, scc_nodes, idx);
             let mut members = Vec::new();
             for &node in comp {
@@ -3927,7 +3914,6 @@ impl<'a> ForeignStaticData {
         text: &[u8],
         source: &[BuiltForeignStatic],
     ) -> Result<Self, ParLtoErr> {
-    let scratch = std::alloc::Global;
 
         let mut rows = Vec::with_capacity(source.len());
         let mut seen = {  CapSet::with_capacity_and_hasher(source.len(), foldhash::fast::FixedState::default()) };
@@ -3970,7 +3956,6 @@ struct VtableData {
 
 impl<'a> VtableData {
     fn copy(source: &[VtableDatum], ) -> Self {
-    let scratch = std::alloc::Global;
 
         let mut data = Self {
             rows: Vec::with_capacity(source.len()),
@@ -4111,7 +4096,6 @@ fn add_declarations<'d, B: AsRef<[u8]>>(
     map: &mut CapMap<Symbol, (ItemKey, &'d [u8]), foldhash::fast::FixedState>,
     rows: &'d [(ItemKey, B)],
 ) {
-    let scratch = std::alloc::Global;
 
     {
         for (item, name) in rows {
@@ -4149,7 +4133,6 @@ impl CompileSession {
         decl_map: &mut CapMap<Symbol, (ItemKey, &'d [u8]), foldhash::fast::FixedState>,
         walk: EmitWalk<'_>,
     ) -> Result<(EmittedBatchItem, EmitTargets), ParLtoErr> {
-    let fn_alloc = std::alloc::Global;
 
         let EmitWalk {
             tls_getter, tls_desc, symbols: walk_sym_index_ref, declarations: walk_func_decls_slice, live_index,
@@ -4294,7 +4277,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
     walk_func_decls_slice: &[(ItemKey, &[u8])],
 ) -> Result<Vec<Result<EmittedBatchItem, ParLtoErr>>, ExportLtoError> {
     runner
-        .par_map(surviving_slice.len(), |idx, fn_alloc| -> Result<EmittedBatchItem, ParLtoErr> {
+        .par_map(surviving_slice.len(), |idx| -> Result<EmittedBatchItem, ParLtoErr> {
             let Some(inp) = surviving_slice.get(idx) else {
                 return Err(ParLtoErr::BadRef {
                     symbol: [0u8; 32],
@@ -4311,7 +4294,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
                 CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs)
             }?;
             let view = verified.view();
-            let mut decl_map = { let alloc = fn_alloc;
+            let mut decl_map = {
                 CapMap::<Symbol, (ItemKey, &[u8]), foldhash::fast::FixedState>::with_capacity_and_hasher(ib.declared.len().max(8), foldhash::fast::FixedState::default())
             };
             add_declarations(&mut decl_map, ib.declared.as_slice());
@@ -4319,7 +4302,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
                 is_hot: plan.emit_profile != EmitProfile::Fast,
                 ..OptRecordAbiOpts::for_machine(machine)
             };
-            let loop_heat = { let alloc = fn_alloc; compute_loop_heat(view) };
+            let loop_heat = {  compute_loop_heat(view) };
             let heat = plan.heat(view, Some(loop_heat));
             let (mut item, targets) = CompileSession::emit_lto(
                 plan, heat, Vec::new(), VtableData::copy(&ib.vtable_data, ).rows,
@@ -4345,8 +4328,8 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     pre_loop_heats_slice: &[Option<LoopHeat>],
     batch_by_sym_ref: &SymIndexMap,
     frontier_ref: &F,
-    batch_pgo_ref: Option<&PgoSiteTable<std::alloc::Global>>,
-    persisted_pgo_ref: Option<&PgoSiteTable<std::alloc::Global>>,
+    batch_pgo_ref: Option<&PgoSiteTable>,
+    persisted_pgo_ref: Option<&PgoSiteTable>,
     node_by_sym_ref: &SymIndexMap,
     clobbers_lookup: &K,
     node_scc_slice: &[u32],
@@ -4367,8 +4350,6 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     tls_desc: Symbol,
     progress: Option<&dyn LtoProgressSink>,
 ) -> Result<SccMemberOutcome, ParLtoErr> {
-    let fn_alloc = std::alloc::Global;
-    let shared = std::alloc::Global;
 
     let Some(orig) = origins_slice.get(b_idx) else {
         return Err(ParLtoErr::BadRef {
@@ -4551,7 +4532,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
             let Callee::C(name) = funcs.get(place)? else { return None };
             HeapSymbol::resolve(name)
         };
-    let promoted_func: Option<blaze_lir::Func<std::alloc::Global>> = if is_hot
+    let promoted_func: Option<blaze_lir::Func> = if is_hot
         && !orig.force_emitted
         && resolved.funcs.iter().any(|c| {
             matches!(c, Callee::C(name) if matches!(HeapSymbol::resolve(name), Some(HeapSymbol::RustAlloc | HeapSymbol::Malloc)))
@@ -4565,7 +4546,6 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
             |ref_id, arity| heap_symbol(funcs_slice, opt_view.refs, ref_id)
                 .map_or(HeapFwdCallRole::ClobberingCall, |s| s.forwarding(arity)),
             |ref_id| lookup_callee_escape(funcs_slice, opt_view.refs, ref_id),
-            fn_alloc,
         )
         .map_err(|err| match err {
             SimplifyError::Verify(error) => {
@@ -4613,7 +4593,6 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         summarize_escape_with_callees(
             view,
             |ref_id| lookup_callee_escape(funcs_slice, view.refs, ref_id),
-            fn_alloc,
         )
         .param_escapes
     };
@@ -4703,7 +4682,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         ib_decls.sort_unstable_by(|a, b| (a.0, a.1.as_slice()).cmp(&(b.0, b.1.as_slice())));
         drop(resolved);
         let ib = InlineBody::new(
-            view.to_func_in(shared), funcs_owned, statics, c_statics, vtables, vtable_data, tls, c_text, ib_decls,
+            view.to_func_in(), funcs_owned, statics, c_statics, vtables, vtable_data, tls, c_text, ib_decls,
         );
         let c_abi_clobbers = c_abi_clobbers(machine);
         let pre_encoded = if orig.lto_key.is_some() {
@@ -4840,7 +4819,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         }
         ib_decls.sort_unstable_by(|a, b| (a.0, a.1.as_slice()).cmp(&(b.0, b.1.as_slice())));
         Some(InlineBody::new(
-            view.to_func_in(shared), funcs_owned, statics, c_statics, vtables,
+            view.to_func_in(), funcs_owned, statics, c_statics, vtables,
             VtableData::copy(&item.vtable_data, ).rows,
             tls, c_text, ib_decls,
         ))
@@ -5018,7 +4997,7 @@ struct MissedLirReader<'a> {
     in_memory_lir: Option<&'a InMemoryLirSlab>,
     fallback_slab: &'a InMemoryLirSlab,
     sync_reader: Option<&'a dyn ExportLtoSyncReader>,
-    shared: std::alloc::Global,
+
 }
 
 impl MissedLirReader<'_> {
@@ -5093,7 +5072,6 @@ where
     R: LtoRunner,
     C: ExportLtoCache,
 {
-    let alloc = std::alloc::Global;
 
     let t_lir = cache.now_ns();
     let (mut sources, mut body_bytes_est) = {
@@ -5113,7 +5091,7 @@ where
     if let Some(reader) = sync_reader {
         let lir_keys_slice = nodes.lir_keys();
         let probed = runner
-            .par_map(missed_nodes.len(), |pos, _scratch| -> (MissedLirSource, u64) {
+            .par_map(missed_nodes.len(), |pos| -> (MissedLirSource, u64) {
                 let Some(&u) = missed_nodes.get(pos) else {
                     return (MissedLirSource::None, 0);
                 };
@@ -5260,7 +5238,7 @@ where
         if !raw_to_decode.is_empty() {
             let raw_slice = raw_to_decode.as_slice();
             let decoded_vec = runner
-                .par_map(raw_slice.len(), |i, _scratch| -> Result<(usize, usize, BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), ParDecodeErr> {
+                .par_map(raw_slice.len(), |i| -> Result<(usize, usize, BuiltLir, Vec<DeclaredRow>), ParDecodeErr> {
                     let Some((u, row, key, buf)) = raw_slice.get(i) else {
                         return Err(ParDecodeErr::BadIndex(u32::try_from(i).unwrap_or(u32::MAX)));
                     };
@@ -5385,8 +5363,6 @@ where
     R: LtoRunner,
     C: ExportLtoCache,
 {
-    let shared = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let t_defer = cache.now_ns();
     let mut live_worklist = CapVec::new();
@@ -5910,7 +5886,7 @@ enum SccDagOutput {
 
 /// Returns `true` iff `sym` has any persisted `BPG1` PGO weight, call-site weight, or
 /// indirect-call profile entries (soundness: never fold PGO-profiled/instrumented bodies).
-fn node_has_pgo_data(sym: Symbol, persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>) -> bool {
+fn node_has_pgo_data(sym: Symbol, persisted_pgo: Option<&PgoSiteTable>) -> bool {
     let Some(pgo) = persisted_pgo else {
         return false;
     };
@@ -5985,7 +5961,7 @@ struct QuotientBindings<'a> {
 }
 
 impl<'a> QuotientBindings<'a> {
-    fn in_memory(built: &'a BuiltLir<std::alloc::Global>, declared: &'a [u8]) -> Self {
+    fn in_memory(built: &'a BuiltLir, declared: &'a [u8]) -> Self {
         Self {
             funcs: built.funcs.len(),
             statics: built.statics.len(),
@@ -6019,7 +5995,6 @@ fn quotient_lir_hash(
     view: blaze_lir::View<'_>,
     bindings: QuotientBindings<'_>,
 ) -> Option<PreEmitLirHash> {
-    let scratch = std::alloc::Global;
 
     if flags.has(NodeFlags::ROOT | NodeFlags::ADDR_TAKEN)
         || hash.used_alias || hash.is_self_recursive
@@ -6028,7 +6003,7 @@ fn quotient_lir_hash(
     {
         return None;
     }
-    let view = blaze_lir::verify_in(view, scratch).ok()?.view();
+    let view = blaze_lir::verify_in(view).ok()?.view();
     for r in view.refs {
         let count = match RefKind::from_word(r.kind)? {
             RefKind::Func => bindings.funcs,
@@ -6086,7 +6061,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
     fallback_slab: &InMemoryLirSlab,
     in_memory_lir: Option<&InMemoryLirSlab>,
     sync_reader: Option<&dyn ExportLtoSyncReader>,
-    persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>,
+    persisted_pgo: Option<&PgoSiteTable>,
     runner: &R,
 ) -> Result<PreEmitDedupPlan, ExportLtoError> {
     let mut rep_of = {
@@ -6186,7 +6161,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
         };
         let alias_map = rehash.then_some(&pass1_aliases);
         let hashes = runner
-            .par_map(candidates.len(), |pos, scratch| -> Option<PreEmitLirHash> {
+            .par_map(candidates.len(), |pos| -> Option<PreEmitLirHash> {
                 let &(u, instance) = candidates.get(pos)?;
                 let arguments = match instance {
                     Some((owner, name)) => Some(quotient_arguments(name, owner)?),
@@ -6202,7 +6177,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                     // General ICF deliberately drops self edges from its adjacency hash.
                     return None;
                 }
-                let mut adj_syms = { let _alloc = scratch;
+                let mut adj_syms = {
                     CapVec::with_capacity(edges.len())
                 };
                 for &callee_u32 in edges {
@@ -6607,16 +6582,16 @@ struct SccInputs<'a> {
     adj_offsets: &'a [u32],
     adj: &'a [u32],
     sync_reader: Option<&'a dyn ExportLtoSyncReader>,
-    persisted_pgo: Option<&'a PgoSiteTable<std::alloc::Global>>,
+    persisted_pgo: Option<&'a PgoSiteTable>,
     effective_hot_threshold: u64,
     walk_sym_index_ref: &'a CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     walk_func_decls_slice: &'a [(ItemKey, &'a [u8])],
-    empty_func: &'a blaze_lir::Func<std::alloc::Global>,
+    empty_func: &'a blaze_lir::Func,
     opts: &'a ExportLtoOpts<'a>,
     tls_getter: Symbol,
     tls_desc: Symbol,
     progress: Option<&'a dyn LtoProgressSink>,
-    shared: std::alloc::Global,
+
 }
 
 /// Borrow the final columns only after the schedule has finished mutating the node table.
@@ -6654,7 +6629,7 @@ impl<'a> SccBatch<'a> {
             node_flags: nodes.flags(),
             node_remaining_callers: nodes.remaining_callers(),
             reader: MissedLirReader {
-                in_memory_lir, fallback_slab, sync_reader: inputs.sync_reader, shared: inputs.shared,
+                in_memory_lir, fallback_slab, sync_reader: inputs.sync_reader
             },
             any_err: core::sync::atomic::AtomicBool::new(false),
         })
@@ -6683,13 +6658,12 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     comp: &[u32],
     dag_frontier: &F,
 ) -> Result<SccCompleted, DagSccErr> {
-    let scratch = std::alloc::Global;
 
     let &SccInputs {
         eligible_rows, node_lto_keys, node_by_sym, scc_offsets, adj_offsets, adj, sync_reader,
         persisted_pgo, effective_hot_threshold, walk_sym_index_ref, walk_func_decls_slice,
-        empty_func, opts, tls_getter, tls_desc, progress, shared,
-    } = batch.inputs;
+        empty_func, opts, tls_getter, tls_desc, progress
+    } = batch.inputs; let shared = std::alloc::Global;
     let &SccBatch {
         node_symbols, node_lir_keys, node_sccs, node_flags, node_remaining_callers,
         dedup_has_live_dup, lir_sources, bound_routines, ref reader, ..
@@ -6843,7 +6817,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     }
     let hot_count = scc_profiles.iter().filter(|&&p| p != EmitProfile::Fast).count();
     let mut inline_ns = 0u64;
-    let mut scc_pgo: Option<PgoSiteTable<std::alloc::Global>> = None;
+    let mut scc_pgo: Option<PgoSiteTable> = None;
 
     let optimize_cold = |indices: &[usize], source: ColdFuncSource<'_>,
                          origins: &[BatchOrigin], elapsed: &mut u64| {
@@ -6919,9 +6893,9 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             Arch::X86_64 => RegBudget::X86_64,
             Arch::Arm64 | Arch::Nvptx64 | Arch::Amdgpu => RegBudget::AARCH64,
         };
-        let optimize_hot = |bodies: &mut [ModuleBody<std::alloc::Global>],
+        let optimize_hot = |bodies: &mut [ModuleBody],
                             node_rows: &[usize],
-                            cold_batch_funcs: &[Option<blaze_lir::Func<std::alloc::Global>>],
+                            cold_batch_funcs: &[Option<blaze_lir::Func>],
                             elapsed: &mut u64| {
             let lto_watch = ProgressLtoNodeWatch { sink: progress, node_rows };
             let bodies_overlay = LtoFrontierBodies {
@@ -6974,7 +6948,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             let mut hot_rows = {
                 CapVec::<usize>::with_capacity(hot_count)
             };
-            let mut cold_batch_funcs: Vec<Option<blaze_lir::Func<std::alloc::Global>>> =
+            let mut cold_batch_funcs: Vec<Option<blaze_lir::Func>> =
                 Vec::with_capacity(bn);
             let mut cold_indices = {
                 CapVec::<usize>::with_capacity(bn.saturating_sub(hot_count))
@@ -7155,7 +7129,6 @@ fn absorb_emitted<'w, 'wa, 'a>(
     times: &mut ExportLtoTimes,
     batch_puts_owned: &mut Vec<(bool, [u8; 32], Vec<u8>)>,
 ) -> Result<(), ExportLtoError> {
-    let shared = std::alloc::Global;
 
     if let Some(what) = item.decode_err {
         return Err(ExportLtoError::DecodeRecord { symbol: item.symbol.0, what });
@@ -7295,7 +7268,6 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
     times: &mut ExportLtoTimes,
     cache: &C,
 ) -> Result<(u64, u64), ExportLtoError> {
-    let shared = std::alloc::Global;
 
     let mut batch_puts_owned: Vec<(bool, [u8; 32], Vec<u8>)> =
         Vec::new();
@@ -7502,7 +7474,7 @@ fn compute_thin_lto_keys<'a>(
     producer: Option<LtoProducerId>,
     thin_opts: &ExportLtoOpts<'_>,
     bound_routines: Option<BoundRef<'_>>,
-    persisted_pgo: Option<&PgoSiteTable<std::alloc::Global>>,
+    persisted_pgo: Option<&PgoSiteTable>,
     effective_hot_threshold: u64,
 ) -> CapVec<Option<[u8; 32]>> {
     let num_nodes = nodes.symbols.len();
@@ -7584,8 +7556,6 @@ fn build_pre_inline_body(
     im: &InMemoryBuiltLir,
     tls_getter: Symbol,
 ) -> InlineBody {
-    let shared = std::alloc::Global;
-    let scratch = std::alloc::Global;
 
     let built = &im.built;
     let mut seen = {
@@ -7602,7 +7572,7 @@ fn build_pre_inline_body(
     declared.sort_unstable_by(|a, b| (a.0, a.1.as_slice()).cmp(&(b.0, b.1.as_slice())));
 
     InlineBody::new(
-        built.func.view().to_func_in(shared),
+        built.func.view().to_func_in(),
         (built.funcs.as_slice()).to_vec(),
         (built.statics.as_slice()).to_vec(),
         (built.c_statics.as_slice()).to_owned(),
@@ -7637,7 +7607,6 @@ where
     R: LtoRunner,
     C: ExportLtoCache,
 {
-    let shared = std::alloc::Global;
 
     if nodes_to_load.is_empty() {
         return Ok(());
@@ -7661,7 +7630,6 @@ where
         in_memory_lir,
         fallback_slab: &prepared.fallback_slab,
         sync_reader,
-        shared,
     };
     let node_symbols = nodes.symbols();
     let node_lir_keys = nodes.lir_keys();
@@ -7693,7 +7661,7 @@ where
     let mmap = mmap_nodes.as_slice();
     if !mmap.is_empty() {
         let decoded = runner
-            .par_map(mmap.len(), |pos, _scratch| {
+            .par_map(mmap.len(), |pos| {
                 let &(u, _) = mmap.get(pos).ok_or(DagSccErr::MissingBuiltLir { symbol: [0; 32] })?;
                 let sym = node_symbols.get(u).map_or([0; 32], |s| s.0);
                 reader.decode(sym, node_lir_keys.get(u).copied().flatten())
@@ -7938,7 +7906,7 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
             Ok(())
         };
         if let Some(reader) = sync_reader.filter(|_| num_nodes >= 16 && summary_base.is_some()) {
-            let hits = runner.par_map(num_nodes, |u, _scratch| {
+            let hits = runner.par_map(num_nodes, |u| {
                 probe_thin_summary(keys.get(u).copied().flatten(), |key, visit| {
                     reader.get_slice_with(key, visit)
                 })
@@ -7976,11 +7944,11 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
         let missed_slice = summary_missed_nodes.as_slice();
         let slab_ref = &*thin_lir_slab;
         let computed = runner
-            .par_map(missed_slice.len(), |pos, scratch| -> Option<ThinNodeSummary> {
+            .par_map(missed_slice.len(), |pos| -> Option<ThinNodeSummary> {
                 let &u = missed_slice.get(pos)?;
                 let &row = eligible_rows.get(u)?;
                 slab_ref.with_ref(row, |im| {
-                    let sum = FnSummary::compute(im.built.func.view(), &scratch);
+                    let sum = FnSummary::compute(im.built.func.view());
                     ThinNodeSummary {
                         is_inline_candidate: is_thin_inline_candidate(&sum, opts),
                         summary_hash: sum.summary_hash,
@@ -8024,7 +7992,7 @@ pub fn optimize_export_all_par_with_calls<'a, 'b, B, R, C>(
     is_workspace: impl Fn(usize) -> bool,
     is_toolchain: impl Fn(usize) -> bool,
     is_lir_only: impl Fn(usize) -> bool,
-    direct_calls_of: impl Fn(usize, &SymIndexMap, &mut CapVec<u32>, std::alloc::Global) + Sync,
+    direct_calls_of: impl Fn(usize, &SymIndexMap, &mut CapVec<u32>) + Sync,
     lir_builder: &mut B,
     opts: ExportLtoOpts<'b>,
     runner: &R,
@@ -8035,8 +8003,6 @@ where
     R: LtoRunner,
     C: ExportLtoCache,
 {
-    let shared = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let mut times = ExportLtoTimes::default();
     let num_nodes = eligible_rows.len();
@@ -8122,10 +8088,10 @@ where
     let node_by_sym_ref = &node_by_sym;
     let direct_calls_ref = &direct_calls_of;
     let per_node_edges: Vec<Vec<u32>> = runner
-        .par_map(num_nodes, |u, scratch| {
+        .par_map(num_nodes, |u| {
             let mut local = CapVec::new();
             if let Some(&row) = eligible_rows.get(u) {
-                direct_calls_ref(row, node_by_sym_ref, &mut local, scratch);
+                direct_calls_ref(row, node_by_sym_ref, &mut local);
                 local.sort_unstable();
                 dedup_sorted(&mut local);
             }
@@ -8179,7 +8145,7 @@ where
 
     let t_pgo_dec = cache.now_ns();
     let persisted_pgo = match opts.pgo_bytes {
-        Some(bytes) => Some(PgoSiteTable::decode(bytes, shared).map_err(ExportLtoError::PgoRecord)?),
+        Some(bytes) => Some(PgoSiteTable::decode(bytes).map_err(ExportLtoError::PgoRecord)?),
         None => None,
     };
     let effective_hot_threshold = match opts.tier_policy.resolve(persisted_pgo.is_some()) {
@@ -8267,9 +8233,8 @@ where
     let tls_desc = crate::symbols::tls_desc_symbol();
     let mut extra_walk = ExtraWalkSink::new_in(walk, tls_getter, tls_desc, );
 
-    let empty_func = blaze_lir::Func::new_in(
+    let empty_func = blaze_lir::Func::new(
         blaze_lir::func::Head { ptr_bits: 64, sig: 0, attrs: 0 },
-        shared,
     );
     let machine = opts.machine;
 
@@ -8319,7 +8284,7 @@ where
 
         let inputs = SccInputs {
             eligible_rows, sync_reader, effective_hot_threshold, walk_sym_index_ref,
-            walk_func_decls_slice, tls_getter, tls_desc, progress, shared,
+            walk_func_decls_slice, tls_getter, tls_desc, progress,
             node_lto_keys: node_lto_keys.as_slice(),
             node_by_sym: &node_by_sym,
             scc_offsets: sccs.offsets.as_slice(),
@@ -8402,7 +8367,7 @@ where
                     let slab_ref = &thin_lir_slab;
                     let node_symbols = nodes.symbols();
                     let built_ibs = runner
-                        .par_map(callees_slice.len(), |pos, scratch| -> Option<([u8; 32], InlineBody)> {
+                        .par_map(callees_slice.len(), |pos| -> Option<([u8; 32], InlineBody)> {
                             let &v = callees_slice.get(pos)?;
                             let &row = eligible_rows.get(v)?;
                             let &sym = node_symbols.get(v)?;
@@ -8463,7 +8428,7 @@ where
                     let thin_frontier_ref = &thin_frontier_map;
 
                     runner
-                        .par_map(lpt_slice.len(), |idx, scratch| -> (usize, SccDagOutput) {
+                        .par_map(lpt_slice.len(), |idx| -> (usize, SccDagOutput) {
                             let Some(&(orig_pos, _)) = lpt_slice.get(idx) else {
                                 return (usize::MAX, SccDagOutput::Relay);
                             };
@@ -8782,7 +8747,7 @@ where
                             dag_dependents_offsets.as_slice(),
                             dag_dependents.as_slice(),
                             dag_priorities.as_slice(),
-                            |task_idx, dag_outputs, scratch| -> SccDagOutput {
+                            |task_idx, dag_outputs| -> SccDagOutput {
                                 if batch.any_err.load(core::sync::atomic::Ordering::Relaxed) {
                                     return SccDagOutput::Relay;
                                 }
@@ -9043,7 +9008,7 @@ where
         is_workspace,
         is_toolchain,
         |_| false,
-        |row, node_by_sym, out, _scratch| {
+        |row, node_by_sym, out| {
             if let Some(rec_bytes) = code_record_of(row) {
                 extract_direct_calls(rec_bytes, arch, node_by_sym, out);
             }
@@ -9071,7 +9036,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     #[test]
     fn wide_abi_counts_register_words_per_class_and_excludes_sret() {
         let wide = |params: &[Param]| {
-            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, params, &[]);
             b.set_signature(sig);
             has_wide_abi_args(b.view())
@@ -9088,7 +9053,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn wide_abi_rejects_missing_signature_or_truncated_params() {
-        let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128); 5], &[]);
         b.set_signature(sig);
         let mut missing = b.view();
@@ -9227,10 +9192,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn quotient_requires_private_equal_bodies_arguments_and_exact_targets() {
-        let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let build = |callee: Option<Symbol>, offset: bool, deref: bool| {
-            let mut b = Builder::<_, Full>::new_in(64, shared);
+            let mut b = Builder::<Full>::new(64);
             let ptr = [Param::of(Ty::PTR)];
             let sig = b.sig(Conv::C, Variadic::No, &ptr, &ptr);
             b.set_signature(sig);
@@ -9261,7 +9224,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
         let symbol = Symbol::of_name("quotient");
-        let digest = |body: &BuiltLir<std::alloc::Global>, flags: NodeFlags, args, decl: &[u8]| {
+        let digest = |body: &BuiltLir, flags: NodeFlags, args, decl: &[u8]| {
             let hash = crate::must_some(hash_built_lir_for_dedup(body, symbol, false, false, &[], None), "hash LIR");
             quotient_lir_hash(args, flags, hash, body.func.view(), QuotientBindings::in_memory(body, decl))
         };
@@ -9312,8 +9275,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn blzolt01_codec_round_trips_skipped_and_optimized_with_inline_body_and_rejects_corruption() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
         // 1. Skipped tombstone round-trip.
         let skipped = encode_lto_scc_skipped();
@@ -9326,7 +9287,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         // 2. Optimized body with self-contained InlineBody, vtable, extra_declared, and target decls.
         let func = {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(blaze_lir::Ty::I64)], &[Param::of(blaze_lir::Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -9341,7 +9302,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         funcs_v.push(BuiltCallee::Symbol(Symbol::of_name("callee_x")));
         let decls = [(ItemKey(0x1234), (b"callee_x_name").to_vec())];
         let ib = InlineBody {
-            func: func.view().to_func_in(shared),
+            func: func.view().to_func_in(),
             funcs: funcs_v,
             statics: Vec::new(),
             c_statics: IndexedForeignStatics::new(Vec::new()),
@@ -9430,8 +9391,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         let dec_ib = crate::must_some(decode_inline_body(crate::must_some(view.inline_body_bytes, "inline body present")), "decode inline body");
         assert_eq!(
-            blaze_lir::persist::to_bytes_in(&func.view(), alloc).as_slice(),
-            blaze_lir::persist::to_bytes_in(&dec_ib.func.view(), alloc).as_slice(),
+            blaze_lir::persist::to_bytes_in(&func.view()).as_slice(),
+            blaze_lir::persist::to_bytes_in(&dec_ib.func.view()).as_slice(),
         );
         assert_eq!(dec_ib.funcs.as_slice(), &[BuiltCallee::Symbol(Symbol::of_name("callee_x"))]);
 
@@ -9445,7 +9406,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     #[test]
     fn extract_direct_calls_captures_calls_and_arm64_tail_calls_but_ignores_func_addr() {
         let alloc = std::alloc::Global;
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_call = crate::must_ok(walk.root::<()>( (ItemKey(1), b"callee_direct"), 16 ), "register LTO row");
         let r_tail = crate::must_ok(walk.root::<()>( (ItemKey(2), b"callee_tail"), 16 ), "register LTO row");
         let r_addr = crate::must_ok(walk.root::<()>( (ItemKey(3), b"callee_fnptr"), 16 ), "register LTO row");
@@ -9488,8 +9449,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn merkle_scc_keys_invalidate_on_callee_edit_policy_machine_and_pgo_planted_controls() {
-        let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         // Call graph: caller(0) -> callee(1); unrelated(2) has no edges.
         let syms = [Symbol([0x01; 32]), Symbol([0x02; 32]), Symbol([0x03; 32])];
         let is_ws = [true, false, false];
@@ -9571,7 +9530,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         assert_ne!(k0[0], k_mach[0]);
 
         // 4. Persisted PGO on callee(1) invalidates callee(1) + caller(0), NOT unrelated(2)!
-        let pgo = PgoSiteTable::new_in(&[], &[BodyWeight { body: BodyId(syms[1].0), weight: 5000 }], 1, shared);
+        let pgo = PgoSiteTable::new(&[], &[BodyWeight { body: BodyId(syms[1].0), weight: 5000 }], 1);
         let k_pgo = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &base_opts, None, Some(&pgo), 100);
         let k_lower_cutoff = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &base_opts, None, Some(&pgo), 48);
         assert_ne!(k_pgo[2], k_lower_cutoff[2], "effective cutoff must invalidate an SCC with unchanged local PGO");
@@ -9595,7 +9554,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         leaf_addend: u128,
         leaf_inline_never: bool,
         built_rows: CapVec<usize>,
-        shared: std::alloc::Global,
+
     }
 
     impl CallChainBuilder {
@@ -9603,9 +9562,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             &self,
             (callee_sym, callee_item, callee_name): (Symbol, ItemKey, &[u8]),
             bump: u128,
-        ) -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let shared = self.shared;
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        ) -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let fref = b.reference(RefKind::Func, 0);
@@ -9639,9 +9597,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             )
         }
 
-        fn leaf(&self, addend: u128, inline_never: bool) -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let shared = self.shared;
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        fn leaf(&self, addend: u128, inline_never: bool) -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             if inline_never {
@@ -9676,7 +9633,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             &mut self,
             rows: &[usize],
             _machine: Machine
-        ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
+        ) -> Result<Vec<(BuiltLir, Vec<DeclaredRow>)>, ExportLtoError> {
             let mut out = Vec::with_capacity(rows.len());
             for &r in rows {
                 { 
@@ -9702,17 +9659,15 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         lir_keys: core::cell::RefCell<[Option<[u8; 32]>; 4]>,
         store: core::cell::RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
         gets: core::cell::Cell<usize>,
-        shared: std::alloc::Global,
+
     }
     impl MemCache {
         fn new() -> Self {
-    let shared = std::alloc::Global;
 
             Self {
                 lir_keys: core::cell::RefCell::new([Some([1; 32]), Some([2; 32]), Some([3; 32]), Some([4; 32])]),
                 store: core::cell::RefCell::new(Map::with_hasher(FixedState::default())),
                 gets: core::cell::Cell::new(0),
-                shared,
             }
         }
     }
@@ -9737,7 +9692,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn optimize_export_all_inlines_non_workspace_crates_and_hits_blzolt01_on_warm_and_partial_edits() {
-        let shared = std::alloc::Global;
         let alloc = std::alloc::Global;
 
         // Build a 4-row walk:
@@ -9745,7 +9699,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         //   1: lib_outer (Locked)     -> calls lib_leaf
         //   2: lib_leaf  (Toolchain)  -> returns x + addend
         //   3: lib_other (Toolchain)  -> unrelated leaf x + 99
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_main = crate::must_ok(walk.root::<()>((ItemKey(10), b"ws_main"), 16), "register LTO row");
         let r_outer = crate::must_ok(walk.root::<()>((ItemKey(20), b"lib_outer"), 16), "register LTO row");
         let r_leaf = crate::must_ok(walk.root::<()>((ItemKey(30), b"lib_leaf"), 16), "register LTO row");
@@ -9786,7 +9740,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             leaf_addend,
             leaf_inline_never: false,
             built_rows: CapVec::new(),
-            shared,
         };
 
         let row_inlined = |rows: &[LtoRowResult], target_row: usize| -> Option<usize> {
@@ -9892,17 +9845,15 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn optimize_export_all_par_with_calls_force_emits_cold_lir_only_rows_without_skip_collision() {
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_ws = crate::must_ok(walk.root::<()>((ItemKey(100), b"ws_entry"), 16), "register LTO row");
         let r_cold = crate::must_ok(walk.root::<()>((ItemKey(200), b"lib_cold_helper"), 16), "register LTO row");
         let rows = [r_ws, r_cold];
         let sym_cold = walk.symbol(r_cold);
 
-        let build_ws_lir = || -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_ws_lir = || -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(blaze_lir::Ty::I64)], &[Param::of(blaze_lir::Ty::I64)]);
             b.set_signature(sig);
             let fref = b.reference(RefKind::Func, 0);
@@ -9933,8 +9884,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 decl,
             )
         };
-        let build_cold_lir = || -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_cold_lir = || -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(blaze_lir::Ty::I64)], &[Param::of(blaze_lir::Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(FnAttrs(FnAttrs::COLD));
@@ -9962,15 +9913,15 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         struct TwoBuilder<'a> {
-            build_ws: &'a dyn Fn() -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>),
-            build_cold: &'a dyn Fn() -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>),
+            build_ws: &'a dyn Fn() -> (BuiltLir, Vec<DeclaredRow>),
+            build_cold: &'a dyn Fn() -> (BuiltLir, Vec<DeclaredRow>),
         }
         impl ExportLirBuilder for TwoBuilder<'_> {
             fn build_lir_batch(
                 &mut self,
                 rows: &[usize],
                 _machine: Machine
-            ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
+            ) -> Result<Vec<(BuiltLir, Vec<DeclaredRow>)>, ExportLtoError> {
                 let mut out = Vec::with_capacity(rows.len());
                 for &r in rows {
                     out.push(if r == 0 { (self.build_ws)() } else { (self.build_cold)() });
@@ -9985,7 +9936,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         struct StrictCache {
             lir_keys: [Option<[u8; 32]>; 2],
             store: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
-            shared: std::alloc::Global,
+
         }
         impl ExportLtoCache for StrictCache {
             fn producer_digest(&self) -> Option<LtoProducerId> { Some(LtoProducerId::for_tests(b"force-emit-cache")) }
@@ -10012,13 +9963,12 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let cache = StrictCache {
             lir_keys: [Some([0x11; 32]), Some([0x22; 32])],
             store: RefCell::new(Map::with_hasher(FixedState::default())),
-            shared,
         };
         let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs });
         opts.machine = arm64_machine();
         let mut builder = TwoBuilder { build_ws: &build_ws_lir, build_cold: &build_cold_lir };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>| {
             if row == r_ws {
                 if let Some(&idx) = node_by_sym.get(&sym_cold.0) {
                     if let Ok(u) = u32::try_from(idx) {
@@ -10095,15 +10045,14 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             f: F,
         ) -> Result<Vec<T>, SimplifyError>
         where
-            F: Fn(usize, std::alloc::Global) -> T + Sync,
+            F: Fn(usize) -> T + Sync,
         {
             let mut slots: Vec<Option<T>> = Vec::with_capacity(count);
             for _ in 0..count {
                 slots.push(None);
             }
-            let scratch = std::alloc::Global;
             for idx in (0..count).rev() {
-                slots[idx] = Some(f(idx, scratch));
+                slots[idx] = Some(f(idx));
             }
             let mut out = Vec::with_capacity(count);
             for s in slots.into_iter() {
@@ -10115,14 +10064,14 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     struct ChainBuilder<'a> {
         add_counts: [usize; 4],
-        build_chain: &'a dyn Fn(usize) -> blaze_lir::Func<std::alloc::Global>,
+        build_chain: &'a dyn Fn(usize) -> blaze_lir::Func,
     }
     impl ExportLirBuilder for ChainBuilder<'_> {
         fn build_lir_batch(
             &mut self,
             rows: &[usize],
             _machine: Machine
-        ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
+        ) -> Result<Vec<(BuiltLir, Vec<DeclaredRow>)>, ExportLtoError> {
             let mut out = Vec::with_capacity(rows.len());
             for &r in rows {
                 let func = (self.build_chain)(self.add_counts[r]);
@@ -10155,7 +10104,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn quotient_pointer_metadata_and_owner_are_part_of_the_lto_partition() {
         use blaze_typeck::{Mutbl, PNode, PortableTys, UintTy};
         let key = |owner, width, reference, slice| {
-            let mut tys = PortableTys::new_in();
+            let mut tys = PortableTys::new();
             let mut inner = crate::must_ok(tys.intern(PNode::Uint(width)), "intern type");
             if slice {
                 inner = crate::must_ok(tys.intern(PNode::Slice(inner)), "intern type");
@@ -10182,11 +10131,10 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     #[test]
     fn pointer_instances_emit_once_and_keep_both_walk_symbols_in_thin_and_full_lto() {
         use blaze_typeck::{Mutbl, PNode, PortableTys, UintTy};
-        let shared = std::alloc::Global;
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let root = crate::must_ok(walk.root::<()>((ItemKey(20), b"entry"), 8), "register LTO row");
         let owner = ItemKey(21);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let rows = [UintTy::U8, UintTy::U32].map(|width| {
             let inner = crate::must_ok(tys.intern(PNode::Uint(width)), "intern type");
             let ptr = crate::must_ok(tys.intern(PNode::Ptr(Mutbl::Not, inner)), "intern type");
@@ -10196,7 +10144,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             crate::must_ok(walk.root_from::<()>(root, (owner, &name), 8), "register LTO row")
         });
         let identity = |_| {
-            let mut b = Builder::<_, Full>::new_in(64, shared);
+            let mut b = Builder::<Full>::new(64);
             let ptr = [Param::of(Ty::PTR)];
             let sig = b.sig(Conv::C, Variadic::No, &ptr, &ptr);
             b.set_signature(sig);
@@ -10212,7 +10160,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
         for opts in [ExportLtoOpts::for_export(isa), ExportLtoOpts::for_export_full(isa)] {
             let result = crate::must_ok(optimize_export_all_par_with_calls(
-                &walk, &rows, |_| true, |_| false, |_| true, |_, _, _, _| {},
+                &walk, &rows, |_| true, |_| false, |_| true, |_, _, _| {},
                 &mut builder, opts, &SequentialLtoRunner, &NoExportLtoCache,
             ), "optimize export");
             assert_eq!((result.nominal_instances, result.canonical_shapes, result.dedup_saved), (2, 1, 1));
@@ -10235,7 +10183,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             _rows: &[usize],
             _machine: Machine
         ) -> Result<
-            Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>,
+            Vec<(BuiltLir, Vec<DeclaredRow>)>,
             ExportLtoError,
         > {
             panic!("{}", self.0);
@@ -10248,8 +10196,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     #[test]
     fn lpt_scc_and_emit_ordering_puts_heaviest_first_with_stable_tie_breaking_and_bit_identical_output() {
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
         // 1. Verify `lpt_sort_missed_sccs` orders descending by `(out_degree, comp_len)`,
         //    breaking ties deterministically by `scc_idx` ascending.
@@ -10286,8 +10232,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         // 2. Verify `lpt_emit_order` puts heaviest post-LTO bodies first and breaks ties by
         //    `(node_idx, b_idx)` ascending.
-        let build_chain_func = |adds: usize| -> blaze_lir::Func<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_chain_func = |adds: usize| -> blaze_lir::Func {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(blaze_lir::Ty::I64)], &[Param::of(blaze_lir::Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -10313,7 +10259,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         ];
         let node_indices = [10usize, 30, 5, 20];
         let add_counts = [1usize, 6, 32, 6];
-        let mut mod_bodies: Vec<ModuleBody<std::alloc::Global>> = Vec::with_capacity(4);
+        let mut mod_bodies: Vec<ModuleBody> = Vec::with_capacity(4);
         let mut origins: Vec<BatchOrigin> = Vec::with_capacity(4);
         for i in 0..4 {
             let func = build_chain_func(add_counts[i]);
@@ -10339,7 +10285,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 declared: Vec::new(),
             });
         }
-        let empty_pgo = PgoSiteTable::new_in(&[], &[], 1, shared);
+        let empty_pgo = PgoSiteTable::new(&[], &[], 1);
         let lto_mod = crate::must_ok(lto_optimize_module_par(
             mod_bodies,
             &EmptyBodies,
@@ -10358,7 +10304,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         // 3. End-to-end bit-identical determinism under reverse-execution `LtoRunner` vs `SequentialLtoRunner`.
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r0 = crate::must_ok(walk.root::<()>((ItemKey(500), b"fn_small"), 16), "register LTO row");
         let r1 = crate::must_ok(walk.root::<()>((ItemKey(501), b"fn_mid_b"), 16), "register LTO row");
         let r2 = crate::must_ok(walk.root::<()>((ItemKey(502), b"fn_giant"), 16), "register LTO row");
@@ -10378,7 +10324,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, out, _| out.clear(),
+            |_, _, out| out.clear(),
             &mut b_seq,
             opts,
             &SequentialLtoRunner,
@@ -10390,7 +10336,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, out, _| out.clear(),
+            |_, _, out| out.clear(),
             &mut b_rev,
             opts,
             &ReverseLtoRunner,
@@ -10518,11 +10464,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn pgo_gated_classifies_cold_vs_hot_and_skips_cold_inlining_while_inlining_into_hot() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let build_straight_fn = |attrs: FnAttrs| -> blaze_lir::Func<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_straight_fn = |attrs: FnAttrs| -> blaze_lir::Func {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(attrs);
@@ -10535,8 +10479,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             crate::must_ok(b.finish_checked(), "valid straight-line fn")
         };
 
-        let build_loop_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_loop_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let fref = b.reference(RefKind::Func, 0);
@@ -10590,8 +10534,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             )
         };
 
-        let build_straight_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_straight_caller_fn = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let fref = b.reference(RefKind::Func, 0);
@@ -10678,8 +10622,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         // Unannotated medium leaf (> COLD_LEAF_INLINE_POLICY.cost_threshold = 16) to verify that
         // `ColdFast` inlines tiny `<= 16`-inst leaves (Bug 1B) without pulling in medium callees,
         // while hot/loop callers inline medium callees via opt ThinLTO (Bug 1A).
-        let build_medium_leaf_fn = || -> blaze_lir::Func<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_medium_leaf_fn = || -> blaze_lir::Func {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -10705,7 +10649,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         //      * `loop_caller` enters `MidOpt` and inlines `medium_leaf`; `cold_tiny_caller` inlines
         //        tiny `small_leaf`; `cold_med_caller` skips `medium_leaf`.
         //    - Explicit `AotTierPolicy::OptAll` optimizes all callers and inlines both leaf sizes.
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_hot = crate::must_ok(walk.root::<()>((ItemKey(600), b"hot_caller"), 16), "register LTO row");
         let r_cold_tiny = crate::must_ok(walk.root::<()>((ItemKey(601), b"cold_tiny_caller"), 16), "register LTO row");
         let r_cold_med = crate::must_ok(walk.root::<()>((ItemKey(602), b"cold_med_caller"), 16), "register LTO row");
@@ -10720,17 +10664,17 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         struct TierBuilder<'a> {
             sym_small: Symbol,
             sym_med: Symbol,
-            build_straight_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>),
-            build_loop_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>),
-            build_small_leaf: &'a dyn Fn(FnAttrs) -> blaze_lir::Func<std::alloc::Global>,
-            build_med_leaf: &'a dyn Fn() -> blaze_lir::Func<std::alloc::Global>,
+            build_straight_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir, Vec<DeclaredRow>),
+            build_loop_caller: &'a dyn Fn(Symbol, ItemKey, &[u8]) -> (BuiltLir, Vec<DeclaredRow>),
+            build_small_leaf: &'a dyn Fn(FnAttrs) -> blaze_lir::Func,
+            build_med_leaf: &'a dyn Fn() -> blaze_lir::Func,
         }
         impl ExportLirBuilder for TierBuilder<'_> {
             fn build_lir_batch(
                 &mut self,
                 rows: &[usize],
                 _machine: Machine
-            ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
+            ) -> Result<Vec<(BuiltLir, Vec<DeclaredRow>)>, ExportLtoError> {
                 let mut out = Vec::with_capacity(rows.len());
                 for &r in rows {
                     let pair = match r {
@@ -10775,7 +10719,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>| {
             let target = if row == r_cold_tiny {
                 Some(sym_small)
             } else if row == r_hot || row == r_cold_med || row == r_loop {
@@ -10800,8 +10744,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         // Case A: Partial PGO (`hot_caller` weight = 100; all others unprofiled).
-        let pgo_table = PgoSiteTable::new_in(&[], &[BodyWeight { body: BodyId(sym_hot.0), weight: 100 }], 1, shared);
-        let pgo_bytes = pgo_table.encode(shared);
+        let pgo_table = PgoSiteTable::new(&[], &[BodyWeight { body: BodyId(sym_hot.0), weight: 100 }], 1);
+        let pgo_bytes = pgo_table.encode();
         let mut opts_pgo = ExportLtoOpts::for_export_full(blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs });
         opts_pgo.machine = arm64_machine();
         opts_pgo.pgo_bytes = Some(pgo_bytes.as_slice());
@@ -10951,17 +10895,15 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn unkeyed_lir_hits_cache_and_missing_built_lir_fails_without_fallback() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r0 = crate::must_ok(walk.root::<()>((ItemKey(700), b"unkeyed_fn"), 16), "register LTO row");
         let r1 = crate::must_ok(walk.root::<()>((ItemKey(701), b"missing_fn"), 16), "register LTO row");
         let sym0 = walk.symbol(r0);
         let sym1 = walk.symbol(r1);
 
         // Build a valid encoded `BLZLIR03` payload for `r0`.
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -10992,7 +10934,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 rows: &[usize],
                 _machine: Machine
             ) -> Result<
-                Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>,
+                Vec<(BuiltLir, Vec<DeclaredRow>)>,
                 ExportLtoError,
             > {
                 self.calls += 1;
@@ -11025,7 +10967,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, out, _| out.clear(),
+            |_, _, out| out.clear(),
             &mut builder_ok,
             opts,
             &SequentialLtoRunner,
@@ -11045,7 +10987,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, out, _| out.clear(),
+            |_, _, out| out.clear(),
             &mut builder_miss,
             opts,
             &SequentialLtoRunner,
@@ -11251,15 +11193,13 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn optimize_export_all_emits_x86_64_bzcode10_direct_bl_records() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r0 = crate::must_ok(walk.root::<()>((ItemKey(800), b"x64_main"), 16), "register LTO row");
         let sym0 = walk.symbol(r0);
 
         // `extern "C" fn x64_main(x: i32) -> i32 { exit(x); x }` calling external C `exit` via `Pc32`.
-        let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         let exit_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[]);
         b.set_signature(sig);
@@ -11306,7 +11246,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, calls, _| calls.clear(),
+            |_, _, calls| calls.clear(),
             &mut builder,
             opts,
             &SequentialLtoRunner,
@@ -11347,11 +11287,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         use blaze_lir::pgo::IndirectSiteEntry;
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let build_leaf = |add_const: u128| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_leaf = |add_const: u128| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -11374,8 +11312,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let build_indirect_caller = |leaf_sym: Symbol| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_indirect_caller = |leaf_sym: Symbol| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let ref_leaf = b.reference(RefKind::Func, 0);
@@ -11401,8 +11339,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let build_direct_caller = |leaf_sym: Symbol| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_direct_caller = |leaf_sym: Symbol| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let ref_leaf = b.reference(RefKind::Func, 0);
@@ -11438,7 +11376,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             hide_key: RefCell<Option<[u8; 32]>>,
             records: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             two_values: RefCell<Option<([u8; 32], usize, usize, usize)>>,
-            shared: std::alloc::Global,
+
         }
 
         impl ExportLtoCache for StrictTwoTreeCache {
@@ -11488,7 +11426,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         }
 
         // Worktree 1: `[caller, leaf_v1]` with empty `adj` (FuncAddr is NOT in `adj`).
-        let mut walk1 = Walk::new_in();
+        let mut walk1 = Walk::new();
         let r_caller1 = crate::must_ok(walk1.root::<()>((ItemKey(9001), b"caller_3076"), 16), "register LTO row");
         let r_leaf1 = crate::must_ok(walk1.root::<()>((ItemKey(9002), b"leaf_3076"), 16), "register LTO row");
         let sym_leaf = walk1.symbol(r_leaf1);
@@ -11514,7 +11452,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             hide_key: RefCell::new(None),
             records: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             two_values: RefCell::new(None),
-            shared,
         };
 
         let mut opts = ExportLtoOpts::for_export_full(blaze_emit::Isa { arch: Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs });
@@ -11528,7 +11465,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, calls, _| calls.clear(),
+            |_, _, calls| calls.clear(),
             &mut builder,
             opts,
             &SequentialLtoRunner,
@@ -11554,7 +11491,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         // (so `leaf_v2` is processed in wave 0 and placed into `frontier` BEFORE `caller` runs!).
         // Hide `caller_key` on read so worktree 2 re-emits `caller` and verifies exact byte equality
         // against worktree 1's committed `BLZOLT01` record.
-        let mut walk2 = Walk::new_in();
+        let mut walk2 = Walk::new();
         let r_caller2 = crate::must_ok(walk2.root::<()>((ItemKey(9001), b"caller_3076"), 16), "register LTO row");
         let r_leaf2 = crate::must_ok(walk2.root::<()>((ItemKey(9002), b"leaf_3076"), 16), "register LTO row");
         let r_extra2 = crate::must_ok(walk2.root::<()>((ItemKey(9003), b"extra_3076"), 16), "register LTO row");
@@ -11576,7 +11513,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             hide_key: RefCell::new(Some(caller_key)),
             records: cache.records,
             two_values: RefCell::new(None),
-            shared,
         };
 
         let out2 = crate::must_ok(optimize_export_all_par_with_calls(
@@ -11585,7 +11521,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, _scratch| {
+            |row, node_by_sym, calls| {
                 calls.clear();
                 // Only `extra_caller -> leaf_v2` is a direct `adj` call; `caller` uses FuncAddr.
                 if row == r_extra2 {
@@ -11635,9 +11571,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 flags: f,
             });
             let sccs = tarjan_sccs(1, &[0, 0], &[]);
-            let pgo_empty = PgoSiteTable::new_in(&[], &[], 1, shared);
+            let pgo_empty = PgoSiteTable::new(&[], &[], 1);
             let ind = IndirectSiteEntry::monomorphic(BodyId(sym_c.0), 1, BodyId(sym_leaf.0), 100, 100);
-            let pgo_ind = PgoSiteTable::new_with_indirect_in(&[], &[], &[ind], 1, shared);
+            let pgo_ind = PgoSiteTable::new_with_indirect_in(&[], &[], &[ind], 1);
             let prod_ind = Some(LtoProducerId::for_tests(b"indirect-pgo-key"));
             let k_no_ind = compute_scc_lto_keys(&nodes, &[0, 0], &[], &sccs, prod_ind, &opts, None, Some(&pgo_empty), 0);
             let k_with_ind = compute_scc_lto_keys(&nodes, &[0, 0], &[], &sccs, prod_ind, &opts, None, Some(&pgo_ind), 0);
@@ -11649,14 +11585,12 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn dead_strip_skips_fully_inlined_non_root_callees_and_preserves_addr_taken_and_live_callees() {
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
         // Graph:
         //   r_main (ROOT): calls r_inlined_helper (tiny, completely inlined away!),
         //                  calls r_live_callee (`#[inline(never)]`, NOT inlined -> must emit!),
         //                  and takes FuncAddr(r_addr_taken) (not in `adj` -> ADDR_TAKEN -> must emit!).
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_main = crate::must_ok(walk.root::<()>((ItemKey(9500), b"dead_strip_main"), 16), "register LTO row");
         let r_helper = crate::must_ok(walk.root_from::<()>(r_main, (ItemKey(9501), b"dead_strip_helper"), 16), "register LTO row");
         let r_live = crate::must_ok(walk.root_from::<()>(r_main, (ItemKey(9502), b"dead_strip_live_callee"), 16), "register LTO row");
@@ -11667,8 +11601,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let sym_live = walk.symbol(r_live);
         let sym_addr = walk.symbol(r_addr);
 
-        let build_leaf = |addend: u128, attrs: FnAttrs| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_leaf = |addend: u128, attrs: FnAttrs| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(attrs);
@@ -11691,8 +11625,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let build_main = || -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_main = || -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let f_helper = b.reference(RefKind::Func, 0);
@@ -11771,7 +11705,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             snap: SyncSnapshotMock,
             puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             put_batches: AtomicUsize,
-            shared: std::alloc::Global,
+
         }
         impl ExportLtoCache for SyncMemCache {
             fn producer_digest(&self) -> Option<LtoProducerId> { Some(LtoProducerId::for_tests(b"dead-strip-cache")) }
@@ -11817,7 +11751,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             },
             puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             put_batches: AtomicUsize::new(0),
-            shared,
         };
 
         let mut builder = UnusedBuilder("all BLZLIR03 payloads are cached in SyncSnapshotMock");
@@ -11825,7 +11758,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>| {
             out.clear();
             if row == r_main {
                 for sym in [sym_helper, sym_live] {
@@ -11882,7 +11815,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             },
             puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             put_batches: AtomicUsize::new(0),
-            shared,
         };
         let out2 = crate::must_ok(optimize_export_all_par_with_calls(
             &walk,
@@ -11909,14 +11841,12 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn export_lto_propagates_bottom_up_escape_mask_through_blzolt01_and_promotes_rust_alloc() {
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let never_inline = FnAttrs(0).with_inline(Inline::Never);
 
         // Call graph:
         //   r_good (ROOT) -> r_mid (#[inline(never)]) -> r_leaf (#[inline(never)], non-escaping)
         //   r_bad  (ROOT) -> r_leak (#[inline(never)], stores p to sink -> escaping planted control!)
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_good = crate::must_ok(walk.root::<()>((ItemKey(9700), b"esc_caller_good"), 16), "register LTO row");
         let r_bad = crate::must_ok(walk.root::<()>((ItemKey(9701), b"esc_caller_bad"), 16), "register LTO row");
         let r_mid = crate::must_ok(walk.root_from::<()>(r_good, (ItemKey(9702), b"esc_mid_read"), 16), "register LTO row");
@@ -11929,7 +11859,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let sym_leak = walk.symbol(r_leak);
 
         let leaf_lir = {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(never_inline);
@@ -11952,7 +11882,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         let (mid_lir, mid_decls) = {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(never_inline);
@@ -11985,7 +11915,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         let leak_lir = {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             b.set_attrs(never_inline);
@@ -12009,7 +11939,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         let (good_lir, good_decls) = {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             let alloc_sig = b.sig(
                 Conv::C,
@@ -12060,7 +11990,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         let (bad_lir, bad_decls) = {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -12128,7 +12058,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         struct EscCache {
             lir_keys: [[u8; 32]; 5],
             records: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
-            shared: std::alloc::Global,
+
         }
         impl ExportLtoCache for EscCache {
             fn producer_digest(&self) -> Option<LtoProducerId> { Some(LtoProducerId::for_tests(b"par-dag-cache")) }
@@ -12150,14 +12080,14 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         for (k, p) in lir_keys.iter().zip(lir_payloads.into_iter()) {
             map.insert(*k, (p.as_slice()).to_vec());
         }
-        let cache = EscCache { lir_keys, records: RefCell::new(map), shared };
+        let cache = EscCache { lir_keys, records: RefCell::new(map) };
 
         let mut builder = UnusedBuilder("all BLZLIR03 payloads are pre-populated");
         let mut opts = ExportLtoOpts::for_export_full(blaze_emit::Isa { arch: Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs });
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>| {
             out.clear();
             let target = if row == r_good {
                 Some(sym_mid)
@@ -12240,11 +12170,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn sota_kahn_lpt_launches_heavy_straggler_first_with_in_memory_built_lir_zero_decode() {
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let build_body = |adds: usize, seed: usize| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_body = |adds: usize, seed: usize| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -12273,7 +12201,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         const TOTAL: usize = 51;
         const HEAVY_ROW_IDX: usize = 37;
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let mut rows = { CapVec::with_capacity(TOTAL) };
         let mut slab = InMemoryLirSlab::with_rows_in(TOTAL);
         for i in 0..TOTAL {
@@ -12315,7 +12243,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 f: F,
             ) -> Result<Vec<T>, SimplifyError>
             where
-                F: Fn(usize, std::alloc::Global) -> T + Sync,
+                F: Fn(usize) -> T + Sync,
             {
                 SequentialLtoRunner.par_map(count, f)
             }
@@ -12330,9 +12258,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 f: F,
             ) -> Result<Vec<T>, SimplifyError>
             where
-                F: Fn(usize, &dyn DagOutputs<T>, std::alloc::Global) -> T + Sync,
+                F: Fn(usize, &dyn DagOutputs<T>) -> T + Sync,
             {
-    let out_alloc = std::alloc::Global;
 
                 struct SliceOutputs<'a, T> {
                     slots: &'a [Option<T>],
@@ -12344,7 +12271,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 }
                 let mut rem = Vec::with_capacity(node_count);
                 rem.extend_from_slice(deps_count);
-                let scratch = out_alloc;
                 let mut ready = DagReadyHeap::with_capacity(node_count);
                 for (u, &deg) in deps_count.iter().enumerate() {
                     if deg == 0 {
@@ -12361,7 +12287,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                     self.dispatched.borrow_mut().push(u);
                     let val = {
                         let view = SliceOutputs { slots: slots.as_slice() };
-                        f(u, &view, scratch)
+                        f(u, &view)
                     };
                     slots[u] = Some(val);
                     let s = crate::must_ok(usize::try_from(dependents_offsets[u]), "fixture value fits usize");
@@ -12395,7 +12321,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, calls, _| calls.clear(),
+            |_, _, calls| calls.clear(),
             &mut builder,
             opts,
             &runner,
@@ -12435,7 +12361,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             f: F,
         ) -> Result<Vec<T>, SimplifyError>
         where
-            F: Fn(usize, std::alloc::Global) -> T + Sync,
+            F: Fn(usize) -> T + Sync,
         {
             SequentialLtoRunner.par_map(count, f)
         }
@@ -12449,9 +12375,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             f: F,
         ) -> Result<Vec<T>, SimplifyError>
         where
-            F: Fn(usize, &dyn DagOutputs<T>, std::alloc::Global) -> T + Sync,
+            F: Fn(usize, &dyn DagOutputs<T>) -> T + Sync,
         {
-    let out_alloc = std::alloc::Global;
 
             struct PubOutputs<'a, T> {
                 slots: &'a [std::sync::OnceLock<T>],
@@ -12489,7 +12414,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 for _ in 0..2 {
                     scope.spawn(move || {
                         let view = PubOutputs { slots: slots_ref };
-                        let scratch = out_alloc;
                         while done_ref.load(Ordering::Acquire) < node_count {
                             let popped = queue_ref.try_lock().ok().and_then(|mut q| q.pop());
                             let Some((_, u_u32)) = popped else {
@@ -12516,7 +12440,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                                     }
                                 }
                             }
-                            let val = f_ref(u, &view, scratch);
+                            let val = f_ref(u, &view);
                             assert!(slots_ref[u].set(val).is_ok(), "duplicate publication for task {u}");
                             // Atomic Kahn forward-wake: `fetch_sub(1) == 1` immediately pushes caller!
                             let s = crate::must_ok(usize::try_from(dependents_offsets[u]), "fixture value fits usize");
@@ -12557,18 +12481,16 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     /// WITHOUT waiting for `sibling_b`, proving zero batch barrier exists!
     #[test]
     fn sota_kahn_zero_batch_barrier_wakes_dependent_caller_immediately_while_sibling_in_flight() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_leaf_a = crate::must_ok(walk.root::<()>((ItemKey(11_001), b"kahn_nobarrier_leaf_a"), 16), "register LTO row");
         let r_caller_a = crate::must_ok(walk.root::<()>((ItemKey(11_002), b"kahn_nobarrier_caller_a"), 16), "register LTO row");
         let r_sibling_b = crate::must_ok(walk.root::<()>((ItemKey(11_003), b"kahn_nobarrier_sibling_b"), 16), "register LTO row");
         let rows = [r_leaf_a, r_caller_a, r_sibling_b];
         let sym_leaf_a = walk.symbol(r_leaf_a);
 
-        let build_leaf = |k: u128| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_leaf = |k: u128| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -12589,8 +12511,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 c_text: Vec::new(),
             }
         };
-        let build_caller = || -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_caller = || -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let ref_leaf = b.reference(RefKind::Func, 0);
@@ -12636,7 +12558,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, _scratch| {
+            |row, node_by_sym, calls| {
                 calls.clear();
                 if row == r_caller_a {
                     if let Some(&u) = node_by_sym.get(&sym_leaf_a.0) {
@@ -12677,10 +12599,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn sota_kahn_par_dag_bit_identical_to_sequential_and_in_memory_matches_blzlir02() {
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_root = crate::must_ok(walk.root::<()>((ItemKey(12_000), b"det_root"), 16), "register LTO row");
         let r_mid = crate::must_ok(walk.root::<()>((ItemKey(12_001), b"det_mid"), 16), "register LTO row");
         let r_leaf = crate::must_ok(walk.root::<()>((ItemKey(12_002), b"det_leaf"), 16), "register LTO row");
@@ -12695,8 +12615,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let sym_rec_a = walk.symbol(r_rec_a);
         let sym_rec_b = walk.symbol(r_rec_b);
 
-        let build_leaf = |k: u128| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_leaf = |k: u128| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -12717,8 +12637,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 c_text: Vec::new(),
             }
         };
-        let build_single_call = |target: Symbol, addend: u128| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_single_call = |target: Symbol, addend: u128| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let r = b.reference(RefKind::Func, 0);
@@ -12743,8 +12663,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 c_text: Vec::new(),
             }
         };
-        let build_root = || -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_root = || -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let r_m = b.reference(RefKind::Func, 0);
@@ -12770,8 +12690,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 c_text: Vec::new(),
             }
         };
-        let build_rec_member = |peer: Symbol, k: u128| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let build_rec_member = |peer: Symbol, k: u128| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(FnAttrs(0).with_inline(Inline::Never));
@@ -12807,7 +12727,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let make_all_built = || -> [BuiltLir<std::alloc::Global>; 6] {
+        let make_all_built = || -> [BuiltLir; 6] {
             [
                 build_root(),
                 build_single_call(sym_leaf, 3),
@@ -12824,7 +12744,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_bytes: Vec<Vec<u8>>,
             lir_reads: AtomicUsize,
             puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
-            shared: std::alloc::Global,
+
         }
         impl ExportLtoCache for DetCache {
             fn producer_digest(&self) -> Option<LtoProducerId> { Some(LtoProducerId::for_tests(b"par-dag-cache")) }
@@ -12858,7 +12778,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             v
         };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>| {
             calls.clear();
             let targets: &[Symbol] = if row == r_root {
                 &[sym_mid, sym_helper]
@@ -12888,7 +12808,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_bytes: encode_all(),
             lir_reads: AtomicUsize::new(0),
             puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
-            shared,
         };
         let mut builder = UnusedBuilder("all LIRs provided by cache or slab");
         let out_seq = crate::must_ok(optimize_export_all_par_with_calls(
@@ -12910,7 +12829,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_bytes: encode_all(),
             lir_reads: AtomicUsize::new(0),
             puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
-            shared,
         };
         let out_par = crate::must_ok(optimize_export_all_par_with_calls(
             &walk,
@@ -12935,7 +12853,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_bytes: Vec::new(),
             lir_reads: AtomicUsize::new(0),
             puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
-            shared,
         };
         let mut mem_opts = base_opts;
         mem_opts.in_memory_lir = Some(&slab);
@@ -13002,11 +12919,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     ///   (`mid_opt_bodies == 1`).
     #[test]
     fn midopt_default_and_five_percent_pgo_policy_causal_counters() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let make_loop_fn = || -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let make_loop_fn = || -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -13043,8 +12958,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let make_straight = |attrs: FnAttrs, addend: u128, large_slot: bool| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let make_straight = |attrs: FnAttrs, addend: u128, large_slot: bool| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(attrs);
@@ -13070,7 +12985,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_loop = crate::must_ok(walk.root::<()>((ItemKey(8100), b"unprof_loop"), 8), "register LTO row");
         let r_always = crate::must_ok(walk.root::<()>((ItemKey(8101), b"loop_free_always"), 8), "register LTO row");
         let r_large_stack = crate::must_ok(walk.root::<()>((ItemKey(8102), b"large_stack_cold"), 8), "register LTO row");
@@ -13100,7 +13015,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, c, _| c.clear(),
+            |_, _, c| c.clear(),
             &mut UnusedBuilder("in-memory slab must serve all bodies"),
             opts1,
             &SequentialLtoRunner,
@@ -13115,8 +13030,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         //    - ONLY `r_pgo_target` routes to `Opt` (`hot_pgo_opt_bodies == 1`)
         //    - `r_loop` (unprofiled loop under BPG1) stays `MidOpt` (`mid_opt_bodies == 1`, NOT `Opt`!)
         //    - `r_always` and `r_large_stack` stay `ColdFast` (`cold_fast_bodies == 2`)
-        let pgo_tbl = PgoSiteTable::new_in(&[], &[BodyWeight { body: BodyId(sym_pgo_target.0), weight: 500 }], 1, shared);
-        let pgo_bytes = pgo_tbl.encode(shared);
+        let pgo_tbl = PgoSiteTable::new(&[], &[BodyWeight { body: BodyId(sym_pgo_target.0), weight: 500 }], 1);
+        let pgo_bytes = pgo_tbl.encode();
         let slab2 = populate_slab();
         let mut opts2 = opts1;
         opts2.in_memory_lir = Some(&slab2);
@@ -13127,7 +13042,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_, _, c, _| c.clear(),
+            |_, _, c| c.clear(),
             &mut UnusedBuilder("in-memory slab must serve all bodies"),
             opts2,
             &SequentialLtoRunner,
@@ -13147,9 +13062,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         ];
         const TOTAL: usize = PROFILED_BODIES + EXTRA_NAMES.len();
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let mut rows = Vec::with_capacity(TOTAL);
         for i in 0..PROFILED_BODIES {
             let name = [
@@ -13174,7 +13087,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             (row, item)
         });
         let leaf_sym = walk.symbol(hinted_leaf);
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>| {
             if row == cold_caller {
                 if let Some(&node) = node_by_sym.get(&leaf_sym.0) {
                     out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"));
@@ -13184,7 +13097,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let build_slab = |active_rows: &[usize]| {
             let mut slab = InMemoryLirSlab::with_rows_in(TOTAL);
             for &row in active_rows {
-                let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+                let mut b: Builder<Full> = Builder::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
                 b.set_signature(sig);
                 if row == inline_loop || row == hinted_leaf {
@@ -13322,7 +13235,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let explicit = BodyId([1; 32]);
         let site_only = BodyId([2; 32]);
         let explicit_zero = BodyId([3; 32]);
-        let pgo = PgoSiteTable::new_in(
+        let pgo = PgoSiteTable::new(
             &[
                 SiteEntry { caller: site_only, site_inst: 2, weight: 20 },
                 SiteEntry { caller: explicit_zero, site_inst: 1, weight: 1_000 },
@@ -13331,7 +13244,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             ],
             &[BodyWeight { body: explicit, weight: 100 }, BodyWeight { body: explicit_zero, weight: 0 }],
             1,
-            shared,
         );
         assert_eq!(pgo_cumulative_hot_cutoff(&pgo, 0), 0);
         assert_eq!(pgo_cumulative_hot_cutoff(&pgo, 100), 50);
@@ -13349,9 +13261,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 });
             }
             weights.push(BodyWeight { body: BodyId(walk.symbol(executed_loop).0), weight: 1 });
-            let pgo = PgoSiteTable::new_in(&[], weights.as_slice(), 1, shared);
+            let pgo = PgoSiteTable::new(&[], weights.as_slice(), 1);
             assert_eq!(pgo_cumulative_hot_cutoff(&pgo, 100), expected_cutoff);
-            let bytes = pgo.encode(shared);
+            let bytes = pgo.encode();
             let out = export(rows.as_slice(), Some(bytes.as_slice()));
             assert_eq!(out.times.hot_pgo_opt_bodies, expected_opt);
             assert_eq!(out.times.mid_opt_bodies, 1, "the only weighted loop below the cutoff enters MidOpt");
@@ -13380,11 +13292,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     ///    NEVER fold (`pre_emit_lir_dedup_folded == 0`).
     #[test]
     fn pre_emit_lir_content_hash_dedup_folds_identical_skips_emit_and_rejects_diffs() {
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
-        let make_const_leaf = |k: u128, attrs: FnAttrs, static_item: Option<ItemKey>| -> BuiltLir<std::alloc::Global> {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let make_const_leaf = |k: u128, attrs: FnAttrs, static_item: Option<ItemKey>| -> BuiltLir {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             b.set_attrs(attrs);
@@ -13414,8 +13324,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let make_caller = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir<std::alloc::Global>, Vec<DeclaredRow>) {
-            let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, shared);
+        let make_caller = |callee_sym: Symbol, callee_item: ItemKey, callee_name: &[u8]| -> (BuiltLir, Vec<DeclaredRow>) {
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let fref = b.reference(RefKind::Func, 0);
@@ -13458,7 +13368,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         //    - `dup_leaf_a` and `dup_leaf_b`: identical leaves -> 1 Pass-1 fold!
         //    - `dup_caller_a` calls `dup_leaf_a`, `dup_caller_b` calls `dup_leaf_b` -> 1 Pass-2 fold!
         //    - `self_rec_a` and `self_rec_b`: identical self-recursive fns -> 1 Pass-1 self-rec fold!
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_la = crate::must_ok(walk.root::<()>((ItemKey(8200), b"dup_leaf_a"), 16), "register LTO row");
         let r_lb = crate::must_ok(walk.root::<()>((ItemKey(8201), b"dup_leaf_b"), 16), "register LTO row");
         let r_ca = crate::must_ok(walk.root::<()>((ItemKey(8202), b"dup_caller_a"), 16), "register LTO row");
@@ -13492,7 +13402,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, _scratch| {
+            |row, node_by_sym, out| {
                 out.clear();
                 let target = if row == r_ca {
                     Some(sym_la)
@@ -13555,7 +13465,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let targets = edges.map(|(caller, leaf)| (caller, walk.symbol(leaf)));
         let keyed = crate::must_ok(optimize_export_all_par_with_calls(
             &walk, &rows[..4], |_| true, |_| false, |_| true,
-            |row, node_by_sym, out, _scratch| {
+            |row, node_by_sym, out| {
                 for (caller, leaf) in targets {
                     if row == caller {
                         out.push(u32::try_from(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node")).unwrap_or(u32::MAX));
@@ -13577,7 +13487,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         assert_ne!(cached_key(r_la), cached_key(r_lb));
 
         // 3. Negative soundness check: differing constant, callee, static, or FnAttrs MUST NOT fold!
-        let mut walk_diff = Walk::new_in();
+        let mut walk_diff = Walk::new();
         let d_base = crate::must_ok(walk_diff.root::<()>((ItemKey(8300), b"diff_base"), 16), "register LTO row");
         let d_const = crate::must_ok(walk_diff.root::<()>((ItemKey(8301), b"diff_const"), 16), "register LTO row");
         let d_attr = crate::must_ok(walk_diff.root::<()>((ItemKey(8302), b"diff_attr"), 16), "register LTO row");
@@ -13606,7 +13516,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, _scratch| {
+            |row, node_by_sym, out| {
                 out.clear();
                 let target = if row == d_call1 {
                     Some(sym_base)
@@ -13635,13 +13545,11 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     #[test]
     fn direct_isel_live_cold_aot_causal_hits_fallback_and_native_arm64_equivalence() {
-        let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let machine = arm64_machine();
 
         // 1. Supported cold AArch64 scalar body (must hit DirectFastIselSink).
-        let build_scalar_cold = |a: std::alloc::Global| -> BuiltLir<std::alloc::Global> {
-            let mut b = Builder::<std::alloc::Global, Full>::new_in(64, a);
+        let build_scalar_cold = || -> BuiltLir {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -13672,8 +13580,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         // The wide multiply must also hit DirectFastIselSink.
-        let build_i128_cold = |a: std::alloc::Global| -> BuiltLir<std::alloc::Global> {
-            let mut b = Builder::<std::alloc::Global, Full>::new_in(64, a);
+        let build_i128_cold = || -> BuiltLir {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -13704,8 +13612,8 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
 
         // The CRC32C intrinsic takes the general sink path by policy.
-        let build_unsupported = |a: std::alloc::Global| -> BuiltLir<std::alloc::Global> {
-            let mut b = Builder::<std::alloc::Global, Full>::new_in(64, a);
+        let build_unsupported = || -> BuiltLir {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -13733,16 +13641,16 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         };
 
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_scalar = crate::must_ok(walk.root::<&str>((ItemKey(9901), b"direct_isel_aot_scalar"), 64), "root scalar");
         let r_i128 = crate::must_ok(walk.root::<&str>((ItemKey(9902), b"direct_isel_aot_i128"), 64), "root i128");
         let r_unsupported = crate::must_ok(walk.root::<&str>((ItemKey(9903), b"direct_isel_aot_crc32c"), 64), "root CRC32C");
         let rows = [r_scalar, r_i128, r_unsupported];
 
         let mut slab = InMemoryLirSlab::with_rows_in(walk.len());
-        slab.insert(r_scalar, build_scalar_cold(shared), Vec::new());
-        slab.insert(r_i128, build_i128_cold(shared), Vec::new());
-        slab.insert(r_unsupported, build_unsupported(shared), Vec::new());
+        slab.insert(r_scalar, build_scalar_cold(), Vec::new());
+        slab.insert(r_i128, build_i128_cold(), Vec::new());
+        slab.insert(r_unsupported, build_unsupported(), Vec::new());
 
         let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa {
             arch: blaze_emit::Arch::Arm64,
@@ -13758,7 +13666,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             |_| true,
             |_| false,
             |_| true,
-            |_row, _node_by_sym, out, _| out.clear(),
+            |_row, _node_by_sym, out| out.clear(),
             &mut UnusedBuilder("all rows supplied via InMemoryLirSlab"),
             opts,
             &SequentialLtoRunner,
@@ -13778,7 +13686,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
         assert!(!code_record(r_unsupported).code().is_empty(), "CRC32C fallback must emit code");
         let empty_names = InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-        for (row, reference) in [(r_scalar, build_scalar_cold(shared)), (r_i128, build_i128_cold(shared))] {
+        for (row, reference) in [(r_scalar, build_scalar_cold()), (r_i128, build_i128_cold())] {
             let rec_view = code_record(row);
             assert!(!rec_view.code().is_empty());
             let ref_vf = crate::must_ok(blaze_lir::VerifiedFunc::new(reference.func), "verify reference");
@@ -13817,7 +13725,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     /// cross-version `HomeLtoCache` `TwoValues` collisions by construction.
     #[test]
     fn cross_version_lto_producers_derive_disjoint_blzlir_and_blzolt_keys_for_same_lir_body() {
-        let alloc = std::alloc::Global;
 
         let sym = Symbol::of_name("cross_version_body");
         let content_key = [0x42; 32];
@@ -13908,15 +13815,13 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
     fn thin_lto_leaf_edit_preserving_summary_recompiles_only_one_and_hits_cache_for_all_others() {
         use core::cell::RefCell;
 
-        let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
         // 4-function graph:
         //   0: ws_main   -> calls lib_outer
         //   1: lib_outer -> calls lib_leaf (marked #[inline(never)])
         //   2: lib_leaf  -> returns x + addend (#[inline(never)])
         //   3: lib_other -> unrelated leaf
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let r_main = crate::must_ok(walk.root::<()>((ItemKey(910), b"thin_ws_main"), 16), "register LTO row");
         let r_outer = crate::must_ok(walk.root::<()>((ItemKey(920), b"thin_lib_outer"), 16), "register LTO row");
         let r_leaf = crate::must_ok(walk.root::<()>((ItemKey(930), b"thin_lib_leaf"), 16), "register LTO row");
@@ -13934,13 +13839,12 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             leaf_addend,
             leaf_inline_never,
             built_rows: CapVec::new(),
-            shared,
         };
 
         struct ThinMemCache {
             lir_keys: RefCell<[Option<[u8; 32]>; 4]>,
             store: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
-            shared: std::alloc::Global,
+
         }
         impl ExportLtoCache for ThinMemCache {
             fn producer_digest(&self) -> Option<LtoProducerId> {
@@ -13962,7 +13866,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: std::alloc::Global| {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>| {
             out.clear();
             let target = match row {
                 0 => Some(sym_outer),
@@ -13981,7 +13885,6 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let cache = ThinMemCache {
             lir_keys: RefCell::new([Some([1; 32]), Some([2; 32]), Some([3; 32]), Some([4; 32])]),
             store: RefCell::new(Map::with_hasher(FixedState::default())),
-            shared,
         };
         let mut opts_thin = ExportLtoOpts::for_export(blaze_emit::Isa {
             arch: blaze_emit::Arch::Arm64,

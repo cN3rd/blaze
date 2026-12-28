@@ -63,7 +63,6 @@
 use core::cell::{Cell, RefCell};
 use core::fmt;
 use core::hash::Hash;
-use std::alloc::Global;
 
 use blaze_build::data::DataRecord;
 use blaze_build::layout::{ClosureFacts, IntRepr, LayoutFacts, Missing, ReprAttrs, ValidRange};
@@ -333,14 +332,10 @@ pub struct ReadLog {
     /// refused ([`ReadLog::seal`]), never made short.
     stopped: Cell<Option<ReadsError>>,
     plant: ReadPlant,
-    /// The log's allocator: its buffers', and the node stack of each answer it digests
-    /// ([`term`]).
-    alloc: std::alloc::Global,
-}
+    }
 
 impl<'a> ReadLog {
     pub fn new(plant: ReadPlant) -> ReadLog {
-    let alloc = std::alloc::Global;
 
         ReadLog {
             buf: RefCell::new(LogBuf {
@@ -349,7 +344,6 @@ impl<'a> ReadLog {
             }),
             stopped: Cell::new(None),
             plant,
-            alloc,
         }
     }
 
@@ -1038,7 +1032,7 @@ fn ty_answer_ref(kind: ReadKind, answer: Result<PTy, &BuildError>, ground: PTys<
 
 /// A constant's value of `kind` (`Const`, `ConstBlock`, `Promoted`): every allocation's bytes,
 /// alignment, mutability and relocations.
-fn data_answer(kind: ReadKind, value: Option<&DataRecord<Global>>) -> ContentId {
+fn data_answer(kind: ReadKind, value: Option<&DataRecord>) -> ContentId {
     let mut key = KeyWriter::new(&ANSWER);
     key.field(KIND, &kind);
     // No part of a value stops (only a type's walk does, and a value holds none): `Never`.
@@ -1409,7 +1403,7 @@ impl Adts for Recorded<'_> {
         let mut name = CapVec::new();
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
-                { let alloc = self.log.alloc;
+                {
                     if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name) {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
@@ -1471,19 +1465,19 @@ impl Adts for Recorded<'_> {
         answer
     }
 
-    fn const_value(&self, item: ItemKey, args: &[PTy]) -> Option<&DataRecord<Global>> {
+    fn const_value(&self, item: ItemKey, args: &[PTy]) -> Option<&DataRecord> {
         let answer = self.world.const_value(item, args);
         self.log.ask(ReadKind::Const, item, 0, args, Ok(data_answer(ReadKind::Const, answer)));
         answer
     }
 
-    fn const_block_value(&self, owner: ItemKey, block: ExprId, args: &[PTy]) -> Option<&DataRecord<Global>> {
+    fn const_block_value(&self, owner: ItemKey, block: ExprId, args: &[PTy]) -> Option<&DataRecord> {
         let answer = self.world.const_block_value(owner, block, args);
         self.log.ask(ReadKind::ConstBlock, owner, u64::from(block.0), args, Ok(data_answer(ReadKind::ConstBlock, answer)));
         answer
     }
 
-    fn promoted_value(&self, owner: ItemKey, borrow: ExprId, args: &[PTy]) -> Option<&DataRecord<Global>> {
+    fn promoted_value(&self, owner: ItemKey, borrow: ExprId, args: &[PTy]) -> Option<&DataRecord> {
         let answer = self.world.promoted_value(owner, borrow, args);
         self.log.ask(ReadKind::Promoted, owner, u64::from(borrow.0), args, Ok(data_answer(ReadKind::Promoted, answer)));
         answer
@@ -1941,7 +1935,7 @@ pub(crate) fn verify(
 mod tests {
     use super::{
         ANSWER, Abi, Adt, Adts, Answers, Beyond, BuildError, ByHash, ContentId, DataRecord,
-        ExprId, Global, Hash, Instance, IntRepr, ItemKey, KIND, LayoutFacts, List, Mutbl,
+        ExprId, Hash, Instance, IntRepr, ItemKey, KIND, LayoutFacts, List, Mutbl,
         Name, PNode, PTy, PTys, PortableTys, Read, ReadKind, ReadLog, ReadPlant, ReadsError,
         Refusal, Refused, ReprAttrs, ResolveError, StaticItem, Stop, TERM_DAG_V1, TERM_EDGES,
         TERM_END, TERM_NODES, TermOut, VALUE, Verdict, Verified, abi_answer, adt_answer,
@@ -2082,7 +2076,7 @@ mod tests {
             crate::must_ok(term(&mut tape, root, types), "depth 30 fits the DAG budget");
             tape
         };
-        let mut table = PortableTys::new_in();
+        let mut table = PortableTys::new();
         let mut root = crate::must_ok(table.intern(PNode::Bool), "leaf");
         for level in 1..=30 {
             let pair = crate::must_ok(table.intern_list(&[root, root]), "shared children");
@@ -2213,7 +2207,7 @@ mod tests {
             }
         }
 
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let log = ReadLog::new(ReadPlant::None);
         log.ask_foreign_fn(ItemKey(1), Some("malloc"));
         log.ask_foreign_fn(ItemKey(2), Some("free"));
@@ -2276,7 +2270,7 @@ mod tests {
     /// and a question the world cannot answer yet is a need, no digest at all.
     #[test]
     fn refused_answers_digest_apart_from_none_and_no_impl() {
-        let ground = PortableTys::new_in();
+        let ground = PortableTys::new();
         let called = Instance { item: ItemKey(5), args: List::EMPTY };
         let answer_of = |resolved: Result<(ItemKey, List), ResolveError>| {
             let log = ReadLog::new(ReadPlant::None);
@@ -2342,7 +2336,7 @@ mod tests {
     #[test]
     fn distinct_answers_of_one_kind_digest_apart() {
         assert!(blaze_ids::key::refusal_tags_distinct::<Refused>().is_ok(), "each refusal kind has its own tag");
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let bool_ty = crate::must_ok(ground.intern(PNode::Bool), "a table takes bool");
         let char_ty = crate::must_ok(ground.intern(PNode::Char), "a table takes char");
         let mut by_kind: Vec<(ReadKind, Vec<(String, ContentId)>)> = Vec::new();

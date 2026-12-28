@@ -384,21 +384,21 @@ fn object_adts<'a>(w: &'a World, lits: &'a [(ExprId, u128)]) -> ObjectFixture<'a
 }
 
 fn checked_body(w: &World, view: &blaze_typeck::BodyView<'_>) -> blaze_typeck::Checked<'static> {
-    let checked = super::checked_fixture(view, &w.fx, alloc::alloc::Global);
+    let checked = super::checked_fixture(view, &w.fx);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     checked
 }
 
 /// Checks body `b` of `owner` (no generics) and builds it.
-fn try_build(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprId, u128)], ground: &mut PortableTys<'static>) -> Result<Built<Global>, BuildError> {
+fn try_build(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprId, u128)], ground: &mut PortableTys<'static>) -> Result<Built, BuildError> {
     let view = b.view(owner, root);
     let checked = checked_body(w, &view);
     let Some(sig) = w.fx.sig_of(owner) else { panic!("the owner's signature") };
-    let mut subst = Subst { args: &[], ground, scratch: alloc::alloc::Global };
-    crate::build(&view, &checked, &sig, &mut subst, &object_adts(w, lits), Global)
+    let mut subst = Subst { args: &[], ground };
+    crate::build(&view, &checked, &sig, &mut subst, &object_adts(w, lits))
 }
 
-fn build(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprId, u128)], ground: &mut PortableTys<'static>) -> Built<Global> {
+fn build(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprId, u128)], ground: &mut PortableTys<'static>) -> Built {
     let built = try_build(w, b, owner, root, lits, ground)
         .unwrap_or_else(|e| panic!("the build of {owner:?} failed: {e}"));
     super::emits(&built, &[]);
@@ -441,7 +441,7 @@ fn box_dyn(w: &World, b: &mut Bb) -> PTy {
 }
 
 /// The glue of each of `tys` (in order: callees first), as `drop_in_place::<t>`'s instance.
-fn glues(w: &World, ground: &mut PortableTys<'static>, tys: &[PTy]) -> StdVec<(blaze_typeck::List, Built<Global>)> {
+fn glues(w: &World, ground: &mut PortableTys<'static>, tys: &[PTy]) -> StdVec<(blaze_typeck::List, Built)> {
     let bx = &w.boxes;
     let mut gb = Bb::new();
     gb.param("p");
@@ -452,8 +452,8 @@ fn glues(w: &World, ground: &mut PortableTys<'static>, tys: &[PTy]) -> StdVec<(b
     let mut out = StdVec::new();
     for &t in tys {
         let Ok(args) = ground.intern_list(&[t]) else { panic!("the ground table is full") };
-        let mut subst = Subst { args: &[t], ground: &mut *ground, scratch: alloc::alloc::Global };
-        let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &object_adts(w, &[]), Global)
+        let mut subst = Subst { args: &[t], ground: &mut *ground };
+        let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &object_adts(w, &[]))
             .unwrap_or_else(|e| panic!("the glue at {t:?} failed: {e}"));
         super::emits(&built, &[]);
         out.push((args, built));
@@ -474,7 +474,7 @@ fn run_with_glue(
     extra: impl FnOnce(&mut PortableTys<'static>, PTy, PTy, &mut StdVec<PTy>),
     body: impl FnOnce(&mut Bb) -> (ExprId, StdVec<(ExprId, u128)>),
 ) -> u64 {
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let bx = &w.boxes;
     let full = "the ground table is full";
     let conc: StdVec<PTy> = bx.concrete.iter().map(|&(_, c)| ground_of(&w.fx, &mut ground, c)).collect();
@@ -500,7 +500,7 @@ fn run_with_glue(
     let mut b = Bb::new();
     let (root, lits) = body(&mut b);
     let main = build(w, &b, owner, root, &lits, &mut ground);
-    let mut fns: StdVec<(ItemKey, Option<blaze_typeck::List>, &Built<Global>)> = glues.iter().map(|(a, g)| (bx.dip, Some(*a), g)).collect();
+    let mut fns: StdVec<(ItemKey, Option<blaze_typeck::List>, &Built)> = glues.iter().map(|(a, g)| (bx.dip, Some(*a), g)).collect();
     fns.extend(impl_built.iter().map(|(f, b)| (*f, None, b)));
     fns.push((owner, None, &main));
     let impls: StdVec<(ItemKey, PTy, ItemKey)> = w.impls.iter().map(|&(m, c, f, _)| (m, ground_of(&w.fx, &mut ground, c), f)).collect();
@@ -508,7 +508,7 @@ fn run_with_glue(
     let d = Some(bx.dip);
     let sizes = [(gu64, 8, 8, None), (gu8, 1, 1, None), (conc[0], 8, 8, d), (conc[1], 8, 8, d), (conc[2], 0, 1, d)];
     let facts = |t| w.object_trait(t);
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new_in(Global) };
+    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new() };
     LOG.with(|l| l.borrow_mut().clear());
     run_native_vt(&bx.host, &fns, Some(&mut tables))
 }
@@ -749,7 +749,7 @@ struct Records {
 }
 
 fn records(w: &World, obj: ItemKey, method: &str) -> Records {
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let mut b = Bb::new();
     let x = b.bind("x");
     let lit = b.int(None);
@@ -767,17 +767,16 @@ fn records(w: &World, obj: ItemKey, method: &str) -> Records {
     let main_key = record_key_of(w, &b, w.main, root, &[(lit, 5)], &mut ground);
     let gu64 = ground_of(&w.fx, &mut ground, w.u64_);
     let Some(facts) = w.object_trait(obj) else { panic!("the trait's facts") };
-    let alloc = alloc::alloc::Global;
-    let key = match crate::vtable::vtable_key(gu64, obj, &[], facts.shape, &mut ground, alloc) {
+    let key = match crate::vtable::vtable_key(gu64, obj, &[], facts.shape, &mut ground) {
         Ok(value) => value,
         Err(err) => panic!("the key: {err:?}"),
     };
     let adts = object_adts(w, &[]);
-    let shape = match crate::vtable::Shape::of(obj, |t| w.object_trait(t), alloc) {
+    let shape = match crate::vtable::Shape::of(obj, |t| w.object_trait(t)) {
         Ok(value) => value,
         Err(err) => panic!("the shape: {err:?}"),
     };
-    let table = match crate::vtable::Vtable::build(&shape, gu64, &[], 8, 8, None, None, &mut ground, &adts, alloc, Global) {
+    let table = match crate::vtable::Vtable::build(&shape, gu64, &[], 8, 8, None, None, &mut ground, &adts, ) {
         Ok(value) => value,
         Err(err) => panic!("the table: {err:?}"),
     };
@@ -790,13 +789,13 @@ fn record_key_of(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprI
     let view = b.view(owner, root);
     let checked = checked_body(w, &view);
     let code = ContentId::of("objects test code", &owner.0.to_le_bytes());
-    let instance = match crate::instance_key(code, blaze_typeck::List::EMPTY, ground.view(), alloc::alloc::Global) {
+    let instance = match crate::instance_key(code, blaze_typeck::List::EMPTY, ground.view()) {
         Ok(value) => value,
         Err(err) => panic!("an instance key: {err:?}"),
     };
-    let mut subst = Subst { args: &[], ground, scratch: alloc::alloc::Global };
-    let reads = { let alloc = alloc::alloc::Global;
-        let reads = match crate::object_reads(&view, &checked, &mut subst, &object_adts(w, lits), alloc) {
+    let mut subst = Subst { args: &[], ground };
+    let reads = {
+        let reads = match crate::object_reads(&view, &checked, &mut subst, &object_adts(w, lits)) {
             Ok(reads) => reads,
             Err(err) => panic!("the object reads: {err:?}"),
         };
@@ -814,7 +813,7 @@ fn record_key_of(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprI
 fn a_trait_edit_rekeys_exactly_the_callers_whose_slot_moved() {
     let calls = |w: &World| [records(w, w.tr, "m").main_key, records(w, w.sub, "m").main_key, records(w, w.sub, "n").main_key];
     let callee = |w: &World| {
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let Some(&(_, _, f, _)) = w.impls.first() else { panic!("`impl Tr for u64`") };
         let mut b = Bb::new();
         b.param("self");
@@ -847,7 +846,7 @@ fn a_trait_edit_rekeys_exactly_the_callers_whose_slot_moved() {
 
 /// `fn m(&self) -> u64 { <v> }` for `u64`, as LIR text.
 fn impl_text(w: &World, v: u128) -> alloc::string::String {
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let Some(&(_, _, f, _)) = w.impls.first() else { panic!("`impl Tr for u64`") };
     let mut b = Bb::new();
     b.param("self");
@@ -940,7 +939,7 @@ fn a_slotless_method_on_an_object_is_refused_not_called_directly() {
         let call = b.method(re, "m", &[]);
         let root = b.block(&[s0, s1], Some(call));
         let lits = [(lit, 5u128)];
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         match try_build(&w, &b, w.main, root, &lits, &mut ground) {
             Err(crate::BuildError::Unsupported { what, .. }) => {
                 assert!(what.contains("no vtable slot"), "refused for another reason: {what}");

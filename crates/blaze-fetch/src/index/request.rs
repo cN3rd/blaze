@@ -6,7 +6,6 @@
 
 // #![blaze::sans_io]
 
-use alloc::alloc::Global;
 use alloc::string::String;
 use alloc::string::ToString;
 use core::fmt::Write as _;

@@ -137,7 +137,7 @@ fn build_sub_deref_main(dw: &DerefWorld) -> (Bb, ExprId, [(ExprId, u128); 1]) {
 #[test]
 fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
     let mut dw = deref_world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
 
     // Build `impl Deref for Wrap { fn deref(&self) -> &u64 { &self.n } }`.
     let mut ib = Bb::new();
@@ -150,8 +150,8 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
     let ichecked = super::checked_body(&dw.w, &iview);
     let Some(isig) = dw.w.fx.sig_of(dw.wrap_deref_impl) else { panic!("impl sig") };
     let iadts = deref_adts(&dw, &[], false);
-    let mut isubst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let impl_built: Built<Global> = match crate::build(&iview, &ichecked, &isig, &mut isubst, &iadts, Global) {
+    let mut isubst = Subst { args: &[], ground: &mut ground };
+    let impl_built: Built = match crate::build(&iview, &ichecked, &isig, &mut isubst, &iadts) {
         Ok(value) => value,
         Err(err) => panic!("build impl: {err:?}"),
     };
@@ -163,9 +163,9 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
     let Some(sig) = dw.w.fx.sig_of(dw.w.main) else { panic!("main sig") };
     let adts = deref_adts(&dw, &lits, false);
 
-    let mut rsubst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let reads_before = { let alloc = alloc::alloc::Global;
-        let reads = match crate::object_reads(&view, &checked, &mut rsubst, &adts, alloc) {
+    let mut rsubst = Subst { args: &[], ground: &mut ground };
+    let reads_before = {
+        let reads = match crate::object_reads(&view, &checked, &mut rsubst, &adts) {
             Ok(reads) => reads,
             Err(err) => panic!("object_reads before: {err:?}"),
         };
@@ -177,14 +177,14 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
         "overloaded deref on dyn SubDeref must record its vtable slot read"
     );
     let code = ContentId::of("deref_dyn test code", &dw.w.main.0.to_le_bytes());
-    let inst_key = match crate::instance_key(code, blaze_typeck::List::EMPTY, ground.view(), alloc::alloc::Global) {
+    let inst_key = match crate::instance_key(code, blaze_typeck::List::EMPTY, ground.view()) {
         Ok(value) => value,
         Err(err) => panic!("instance key: {err:?}"),
     };
     let key_before = crate::vtable::record_key(inst_key, &reads_before);
 
-    let mut msubst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let main_built = match crate::build(&view, &checked, &sig, &mut msubst, &adts, Global) {
+    let mut msubst = Subst { args: &[], ground: &mut ground };
+    let main_built = match crate::build(&view, &checked, &sig, &mut msubst, &adts) {
         Ok(value) => value,
         Err(err) => panic!("build main: {err:?}"),
     };
@@ -204,9 +204,9 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
     let Some((_, _, methods)) = dw.w.traits.iter_mut().find(|(k, _, _)| *k == dw.deref_tr) else { panic!("Deref") };
     methods.insert(0, ObjectMethod { item: dummy, dispatch: MethodDispatch::Direct });
     let adts_after = deref_adts(&dw, &lits, false);
-    let mut rsubst2 = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let reads_after = { let alloc = alloc::alloc::Global;
-        let reads = match crate::object_reads(&view, &checked, &mut rsubst2, &adts_after, alloc) {
+    let mut rsubst2 = Subst { args: &[], ground: &mut ground };
+    let reads_after = {
+        let reads = match crate::object_reads(&view, &checked, &mut rsubst2, &adts_after) {
             Ok(reads) => reads,
             Err(err) => panic!("object_reads after: {err:?}"),
         };
@@ -227,14 +227,14 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
 #[test]
 fn tracked_dyn_deref_slot_is_refused() {
     let dw = deref_world();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let (b, root, lits) = build_sub_deref_main(&dw);
     let view = b.view(dw.w.main, root);
     let checked = super::checked_body(&dw.w, &view);
     let Some(sig) = dw.w.fx.sig_of(dw.w.main) else { panic!("main sig") };
     let adts = deref_adts(&dw, &lits, true);
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    match crate::build(&view, &checked, &sig, &mut subst, &adts, Global) {
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    match crate::build(&view, &checked, &sig, &mut subst, &adts) {
         Err(BuildError::TrackCaller { item, .. }) => assert_eq!(item, dw.deref_fn),
         Err(other) => panic!("expected BuildError::TrackCaller, got {other}"),
         Ok(_) => panic!("tracked Deref::deref on dyn SubDeref must be refused"),

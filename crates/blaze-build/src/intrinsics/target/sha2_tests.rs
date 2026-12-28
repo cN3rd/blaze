@@ -10,7 +10,6 @@
 //! `sha256_of_abc_is_the_fips_vector` prints "SHA-256(\"abc\") = ba7816bf...";
 //! `sha512_of_abc_is_the_fips_vector` prints "SHA-512(\"abc\") = ddaf35a1...".
 
-use alloc::alloc::Global;
 
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
@@ -32,7 +31,7 @@ impl QuadRoutines for NoRoutines {
 /// `f` of the 16-byte operands `ops` (`Vd` first), built, legalized and evaluated: the
 /// result's two 64-bit words.
 fn eval(f: Sha2Fn, ops: &[[u8; 16]]) -> [u64; 2] {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64), Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -57,16 +56,15 @@ fn eval(f: Sha2Fn, ops: &[[u8; 16]]) -> [u64; 2] {
     let lo = b.load(Ty::I64, Flags::NONE, addr, 0, MemAttrs::aligned(3));
     let hi = b.load(Ty::I64, Flags::NONE, addr, 8, MemAttrs::aligned(3));
     b.ret(&[lo, hi]);
-    let func: Func<Global> = match b.finish_checked() {
+    let func: Func = match b.finish_checked() {
         Ok(func) => func,
         Err(e) => panic!("{}: the built function verifies: {e:?}", f.link_name()),
     };
-    let alloc = alloc::alloc::Global;
-    let mut legal = func.view().to_func_in(alloc);
+    let mut legal = func.view().to_func_in();
     if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: the vector operations legalize: {e:?}", f.link_name());
     }
-    let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {
+    let outcome = match run_in(legal.view(), &[], 1_000_000) {
         Ok(outcome) => outcome,
         Err(err) => panic!("{}: {err:?}", "the evaluator models it"),
     };

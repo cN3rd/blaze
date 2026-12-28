@@ -113,7 +113,7 @@ impl CostWorld {
         self.fx.finish();
         let bv = b.view(owner, root);
         let mut ty = InferCtx::new();
-        let done = match check(&bv, &self.fx, &mut ty, &Needs::new_in()) {
+        let done = match check(&bv, &self.fx, &mut ty, &Needs::new()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("cost test missed: {:?}", n.questions),
             Err(e) => panic!("cost test check failed: {e}"),

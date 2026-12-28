@@ -209,7 +209,7 @@ mod escape_analysis;
 /// A bare LIR view only carries reference indices, so the linear stage cannot
 /// distinguish an allocation from an arbitrary pointer-returning call.
 pub mod escape {
-    use core::alloc::Allocator;
+
 
     use super::SimplifyError;
     pub(crate) use super::escape_analysis::escape_sources;
@@ -221,11 +221,10 @@ pub mod escape {
 
     /// Preserve the emitter's counters. For zeroing allocators or per-reason
     /// refusal counts, use [`super::stack_promo::stack_promo`] directly.
-    pub fn promote_heap_to_stack<A: Allocator + Copy>(
+    pub fn promote_heap_to_stack(
         view: View<'_>,
         classify_ref: impl Fn(u32) -> AllocRole,
-        alloc: A,
-    ) -> Result<EscapeOutput<A>, SimplifyError> {
+    ) -> Result<EscapeOutput, SimplifyError> {
         // Callers can explicitly classify a size-only allocator. The symbol
         // classifier does not grant that role to malloc by name.
         // Reject extra allocator or context arguments for either ABI.
@@ -242,7 +241,7 @@ pub mod escape {
             };
             StackAllocRole::Ordinary(if expected { role } else { AllocRole::EscapingCall })
         };
-        let out = stack_promo(view, classify, alloc)?;
+        let out = stack_promo(view, classify)?;
         Ok(EscapeOutput {
             func: out.func,
             stats: EscapeStats {
@@ -499,8 +498,8 @@ impl SimplifyError {
 }
 
 #[inline]
-pub(super) fn reserve_column<T, A: core::alloc::Allocator>(
-    column: &mut alloc::vec::Vec<T, A>,
+pub(super) fn reserve_column<T>(
+    column: &mut alloc::vec::Vec<T>,
     count: usize,
     inst: usize,
     table: &'static str,

@@ -663,7 +663,6 @@ fn alias_shape<'n, S: NamesSource<'n>>(names: S, mut alias: LibKey) -> Result<Op
 
 /// [`alias_shape`] backed by a reusable cache across rows and crates.
 fn alias_shape_cached<'n, S: NamesSource<'n>>(names: S, alias: LibKey, cache: &mut AliasShapes) -> Result<Option<Shape>, NoCheckerType> {
-    let alloc = std::alloc::Global;
 
     if let Some(&hit) = cache.get(&alias) {
         return hit;
@@ -971,7 +970,7 @@ struct RowNames<'n, 'm> {
     selves: Map<(LibKey, &'n str, Option<blaze_id::CrateItemKey>), SelfAt, foldhash::fast::FixedState>,
     path_buf: CapVec<&'n str>,
     aliases: Option<&'m mut AliasShapes>,
-    alloc: std::alloc::Global,
+
 }
 
 /// Files an impl by its ROW of the items record ([`ImplRow`]: its trait's path and its self
@@ -1097,7 +1096,7 @@ fn row_self<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
                             Ok(_) | Err(_) => SelfAt::Unread,
                         },
                     };
-                    { let _alloc = kept.alloc;
+                    {
                         kept.selves.insert((row.module, written, row.self_root), at);
                     }
                     at
@@ -1213,7 +1212,6 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
     aliases: Option<&mut AliasShapes>,
     each: &mut dyn FnMut(Filing),
 ) -> FileCounts {
-    let alloc = std::alloc::Global;
 
     let mut counts = FileCounts::default();
     let mut kept = RowNames {
@@ -1221,7 +1219,6 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
         selves: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         path_buf: CapVec::new(),
         aliases,
-        alloc,
     };
     let mut impls = CapVec::new();
     for row in rows.iter() {
@@ -1656,7 +1653,6 @@ fn inherent_crates<'s, 'n, S: NamesSource<'n>>(facts: BodyHeadFacts<'_, 's, S>, 
 }
 
 fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>, foldhash::fast::FixedState>, k: K, v: V) {
-    let owner = std::alloc::Global;
     {
         m.entry(k).or_insert_with(|| CapVec::new()).push(v);
     }
@@ -1701,7 +1697,7 @@ struct InherentAnswer {
 /// (between rounds, `&mut Buckets`) reaches the index through [`Buckets::index_get_mut`], which
 /// takes no runtime borrow. No `unsafe`.
 pub struct Buckets {
-    alloc: std::alloc::Global,
+
     /// Each trait question's answer, by the trait, the shape and whose impls it may hold
     /// ([`Seen`]).
     answers: Rows<(ItemKey, Shape, Seen), TraitAnswer>,
@@ -1739,7 +1735,7 @@ pub(super) struct CrateState {
 /// `Recorder` so cache hits in `admit_tables` replay the exact same reads as a fresh `Buckets`
 /// without leaking any per-body allocation into `HEADS_STRETCH_FRAME` (rules 11, 21).
 pub(super) struct BodyReplay {
-    pub(super) alloc: std::alloc::Global,
+
     pub(super) incoherent_recorded: bool,
     pub(super) all_roots_recorded: bool,
     pub(super) unread_recorded: bool,
@@ -1750,10 +1746,8 @@ pub(super) struct BodyReplay {
 
 impl BodyReplay {
     fn new() -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
-            alloc,
             incoherent_recorded: false,
             all_roots_recorded: false,
             unread_recorded: false,
@@ -1785,7 +1779,7 @@ impl BodyReplay {
 /// What [`Buckets`] files impls in and counts: every field but the answers, mutated through
 /// one `RefCell` ([`Buckets`]'s docs).
 pub struct BucketIndex {
-    alloc: std::alloc::Global,
+
     by_shape: Map<(ItemKey, Shape), CapVec<LibKey>, foldhash::fast::FixedState>,
     any: Map<ItemKey, CapVec<LibKey>, foldhash::fast::FixedState>,
     /// Every unread impl ([`Buckets::is_unread`]).
@@ -1858,7 +1852,7 @@ pub struct BucketIndex {
     indexed: asked::Indexed,
     /// The cells already offered to this body, allocated in `work_alloc` on the first lookup
     /// and cleared in `end_body_reuse`.
-    table_reads: Option<BucketReadUnion<std::alloc::Global>>,
+    table_reads: Option<BucketReadUnion>,
     /// Per-body read-replay state when this index is reused across a `StretchStore` stretch,
     /// bound to `work_alloc` in `begin_body_reuse` and cleared to `None` in `end_body_reuse`.
     body_replay: Option<BodyReplay>,
@@ -1872,7 +1866,6 @@ pub struct BucketIndex {
 impl Buckets {
     /// No impl filed, no crate known, no question answered.
     fn of(index: BucketIndex) -> Buckets {
-        let alloc = index.alloc;
         Buckets::from_index_in(index)
     }
 
@@ -1886,10 +1879,8 @@ impl Buckets {
     /// `index.alloc` = `HEADS_STRETCH_FRAME`) with fresh per-body answer tables backed by
     /// `body_alloc` (`BODY_SCRATCH`), leaving `index.alloc` untouched.
     pub(crate) fn from_index_in(index: BucketIndex) -> Buckets {
-    let body_alloc = std::alloc::Global;
 
         Buckets {
-            alloc: body_alloc,
             answers: Rows::new(),
             provisional_answers: OnceCell::new(),
             sights: OnceCell::new(),
@@ -1920,7 +1911,7 @@ impl Buckets {
 
     /// The backing allocator used for this table's admitted rows and sight caches.
     pub(super) fn alloc(&self) -> std::alloc::Global {
-        self.alloc
+        std::alloc::Global
     }
 
     /// Files every impl of `index` by its header as written, backing the bucket tables and
@@ -2196,10 +2187,8 @@ impl Buckets {
 impl BucketIndex {
     /// No impl filed, no crate known, backed by `alloc`.
     fn empty_in() -> BucketIndex {
-    let alloc = std::alloc::Global;
 
         BucketIndex {
-            alloc,
             by_shape: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             any: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             unread: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -2350,7 +2339,6 @@ impl BucketIndex {
             let mut rows = CapVec::new();
             if !self.no_rows && names.each_impl_row(krate, &mut |row| {  rows.push(row) }) {
                 let mut aliases = self.alias_shapes.take();
-                let alloc = self.alloc;
                 let counts = file_rows_in(names, krate, &rows, aliases.as_mut(), &mut |f| self.take(names, krate, f));
                 self.alias_shapes = aliases;
                 self.count(counts);
@@ -2369,7 +2357,6 @@ impl BucketIndex {
 
     /// Files each impl of `impls` by its header as written.
     fn file_all<'n, S: NamesSource<'n>>(&mut self, names: S, impls: &[super::index::ImplAt<'n>]) {
-        let alloc = self.alloc;
         for at in impls.iter() {
             let f = file_text(names, at);
             self.take(names, at.krate, f);
@@ -2431,7 +2418,7 @@ impl BucketIndex {
     /// const argument ([`bare_text`]).
     fn put(&mut self, key: LibKey, filed: Filed, unread_bare: bool) {
         let b = self;
-        { let _alloc = b.alloc;
+        {
             if let Filed::Trait(_, _, true) = filed {
                 b.bare.insert(key);
             }
@@ -2675,7 +2662,7 @@ impl Buckets {
             return Ok(());
         }
         let view = store.tys.view();
-        let _work_alloc = store.work_alloc();
+        let _work_alloc = std::alloc::Global;
         let mut rows = CapVec::new();
         // Both callers supply sorted unique library keys. Filtering this one question in
         // place keeps exact and blanket impls interleaved in checker-key order.
@@ -2731,7 +2718,7 @@ impl Buckets {
         let answer = TraitAnswer { items: got, fingerprints: fps, failed: first_failed };
         self.answers.insert(asked, answer).map_err(Unfilled::Rows)?;
         if home.all == Home::Scoped {
-            { let _alloc = self.alloc;
+            {
                 self.scoped_answers.borrow_mut().insert(asked);
             }
         }

@@ -1373,9 +1373,8 @@ pub fn getter_parts() -> KeyParts {
 /// The thread-local getter's entry: its LIR emitted with its calls named as the C functions
 /// they are, declaring no instance.
 pub fn make_getter_entry<'a>(isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    let alloc = std::alloc::Global;
 
-    let func = tls::index::getter(alloc).map_err(CodeRecordError::Getter)?;
+    let func = tls::index::getter().map_err(CodeRecordError::Getter)?;
     let funcs = tls::index::GETTER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = CapVec::new();
@@ -1767,7 +1766,7 @@ pub struct MemoryStore {
 }
 
 impl<'a> MemoryStore {
-    pub fn new_in() -> MemoryStore {
+    pub fn new() -> MemoryStore {
         MemoryStore {
             rows: CapVec::new(),
             pointers: CapVec::new(),
@@ -2033,8 +2032,7 @@ mod entry_tests {
 
     #[test]
     fn aarch64_vector_predicate_select_uses_the_direct_selector() {
-        let alloc = std::alloc::Global;
-        let mut builder = Builder::new_in(64, alloc);
+        let mut builder = Builder::new(64);
         let sig = builder.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         builder.set_signature(sig);
         let entry = builder.create_block(BlockKind::Normal);

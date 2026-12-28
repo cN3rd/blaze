@@ -391,7 +391,7 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
 
     struct Facts {
         world: crate::fixture::World,
-        shifted: ConstRecord<alloc::alloc::Global>,
+        shifted: ConstRecord,
         raw: ItemKey,
         nonzero: ItemKey,
         nonnull: ItemKey,
@@ -436,7 +436,7 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
         fn code_id(&self, item: ItemKey) -> ContentId { self.world.code_id(item) }
         fn code_signature(&self, item: ItemKey) -> Option<blaze_typeck::FnSig<'_>> { self.world.code_signature(item) }
         fn is_static(&self, item: ItemKey) -> bool { self.world.is_static(item) }
-        fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> {
+        fn record(&self, key: RecordKey) -> Fetch<&ConstRecord> {
             if key == self.shifted.key { Ok(&self.shifted) } else { self.world.record(key) }
         }
         fn explicit_discriminant(&self, item: ItemKey, variant: u32) -> Option<ItemKey> {
@@ -476,10 +476,9 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
     let unknown = w.konst("UNKNOWN", "Bounded", "transmute::<&u8, Bounded>(&1u8)");
     let past = w.konst("PAST", "Bounded", "transmute::<usize, Bounded>(43)");
     w.assert_build();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layouts = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layouts = Layouts::new();
+    let mut codes = Codes::new();
     // Function allocations have size zero, so pointer arithmetic would reject the
     // offset before the load. Supply the bad relocation addend at the record seam.
     let Answer::Done(mut shifted) =

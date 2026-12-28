@@ -4,7 +4,6 @@
 //! `eor3(a, b, c) = a ^ b ^ c`, `bcax(a, b, c) = a ^ (b & !c)`, `rax1(a, b) = a ^ rotl(b, 1)`,
 //! `xar(a, b, imm) = rotr(a ^ b, imm)`.
 
-use alloc::alloc::Global;
 
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
@@ -41,7 +40,7 @@ enum Imm {
 
 /// The 8 bytes at `at` of `call` of the 16-byte operands `ops` and rotate amount `imm`.
 fn word_of(call: Sha3Call, ops: &[[u8; 16]], imm: Imm, at: i32) -> Result<u64, ImmRefused> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -82,16 +81,15 @@ fn word_of(call: Sha3Call, ops: &[[u8; 16]], imm: Imm, at: i32) -> Result<u64, I
     b.store(Flags::NONE, r, addr, 0, MemAttrs::aligned(4));
     let w = b.load(Ty::I64, Flags::NONE, addr, at, MemAttrs::aligned(3));
     b.ret(&[w]);
-    let f: Func<Global> = match b.finish_checked() {
+    let f: Func = match b.finish_checked() {
         Ok(func) => func,
         Err(e) => panic!("{}: the built function verifies: {e:?}", call.link_name()),
     };
-    let alloc = alloc::alloc::Global;
-    let mut legal = f.view().to_func_in(alloc);
+    let mut legal = f.view().to_func_in();
     if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: the vector operations legalize: {e:?}", call.link_name());
     }
-    let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {
+    let outcome = match run_in(legal.view(), &[], 1_000_000) {
         Ok(outcome) => outcome,
         Err(err) => panic!("{}: {err:?}", "the evaluator models it"),
     };

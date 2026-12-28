@@ -8,7 +8,6 @@
 //! Strictly iterative (zero recursion), zero panics/stops, zero integer `as` casts, and
 //! allocator-parametric (`blaze_own` everywhere outside tests).
 
-use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
 use blaze_expand::seen::SeenRoot;
@@ -194,11 +193,11 @@ impl std::error::Error for InspectError {}
 
 /// Mapping from `blaze_typeck::Name` hashes back to identifier text collected from the source
 /// file and body lowering tables.
-pub(crate) struct NameTable<'s, A: Allocator> {
-    by_name: (Map<Name, &'s str, foldhash::fast::FixedState>, A),
+pub(crate) struct NameTable<'s> {
+    by_name: (Map<Name, &'s str, foldhash::fast::FixedState>, ::std::alloc::Global),
 }
 
-impl<'s, A: Allocator> NameTable<'s, A> {
+impl<'s> NameTable<'s> {
     #[cfg(test)]
     /// Inserts an explicit `(Name, &str)` entry.
     pub(crate) fn insert(&mut self, name: Name, text: &'s str) {
@@ -215,12 +214,14 @@ impl<'s, A: Allocator> NameTable<'s, A> {
     }
 }
 
-impl<'s, A: Allocator + Copy> NameTable<'s, A> {
+impl<'s> NameTable<'s> {
     #[cfg(test)]
     /// Scans all identifier tokens in `source` and hashes them into a lookup table so record
     /// field names, struct field names, and generic parameter names resolve even when declared in
     /// another item (type aliases, structs, signatures).
-    pub(crate) fn from_source(source: &'s str, alloc: A) -> Self {
+    pub(crate) fn from_source(source: &'s str) -> Self {
+    let alloc = ::std::alloc::Global;
+
         let by_name = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut table = Self { by_name: (by_name, alloc) };
         let bytes = source.as_bytes();
@@ -270,16 +271,16 @@ impl<'s, A: Allocator + Copy> NameTable<'s, A> {
 
 /// Context passed to [`format_ty_in`] for resolving item names, field spellings, and generic
 /// parameter names.
-pub(crate) struct TypeFmtCx<'a, 'n, S: NamesSource<'n>, A: Allocator> {
+pub(crate) struct TypeFmtCx<'a, 'n, S: NamesSource<'n>> {
     pub(crate) names: S,
     pub(crate) keys: &'a Keys,
     pub(crate) store: &'a Store<'n>,
-    pub(crate) name_table: &'a NameTable<'a, A>,
+    pub(crate) name_table: &'a NameTable<'a>,
     pub(crate) spelling: Option<&'a Spelling<'a>>,
     pub(crate) generic_params: &'a [(Name, u32)],
 }
 
-impl<'a, 'n, S: NamesSource<'n>, A: Allocator> TypeFmtCx<'a, 'n, S, A> {
+impl<'a, 'n, S: NamesSource<'n>> TypeFmtCx<'a, 'n, S> {
     #[cfg(test)]
     fn spell(&self, name: Name) -> Option<&str> {
         if let Some(s) = self.spelling {
@@ -354,16 +355,14 @@ enum FmtOp {
 /// structural records (`{ a: u32, b: bool }`), structural unions (`ErrA | ErrB`), ADTs with
 /// generic arguments (`Result<u32, ErrA | ErrB>`), tuples, references, pointers, slices, arrays,
 /// fn pointers, closures, futures, projections, trait objects, and const values.
-pub(crate) fn format_ty_in<'a, 'n, S, A, B>(
+pub(crate) fn format_ty_in<'a, 'n, S, >(
     tys: PTys<'_>,
     root: PTy,
-    cx: &TypeFmtCx<'a, 'n, S, A>,
+    cx: &TypeFmtCx<'a, 'n, S>,
     out: &mut OwnString,
-    scratch: B,
 ) where
     S: NamesSource<'n>,
-    A: Allocator,
-    B: Allocator + Copy,
+
 {
     {
         format_ty(tys, root, cx, out);
@@ -371,15 +370,15 @@ pub(crate) fn format_ty_in<'a, 'n, S, A, B>(
 }
 
 #[cfg(test)]
-fn format_ty<'a, 'n, S, A>(
+fn format_ty<'a, 'n, S>(
     tys: PTys<'_>,
     root: PTy,
-    cx: &TypeFmtCx<'a, 'n, S, A>,
+    cx: &TypeFmtCx<'a, 'n, S>,
     out: &mut OwnString,
 )
 where
     S: NamesSource<'n>,
-    A: Allocator,
+
 {
     let mut stack = Vec::with_capacity(32);
     let stack = &mut stack;
@@ -819,8 +818,8 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
 
 #[cfg(test)]
 /// Iteratively checks whether `root` in `tys` contains any `PNode::Infer` hole.
-fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Option<bool> {
-    let scratch = std::alloc::Global;
+fn has_infer_hole(tys: PTys<'_>, root: PTy) -> Option<bool> {
+
     let mut stack = {
         let mut stack = Vec::with_capacity(16);
         stack.push(root);
@@ -1100,21 +1099,21 @@ fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool]) {
 #[cfg(test)]
 /// Extracts all inlay hints for one checked function body.
 #[expect(clippy::too_many_arguments, reason = "explicit capability and table inputs without global state")]
-pub(crate) fn collect_body_hints<'a, 'n, S, A>(
+pub(crate) fn collect_body_hints<'a, 'n, S>(
     full_source: &str,
     item_text: &str,
     item_byte_start: usize,
     owner: ItemKey,
     body_view: &BodyView<'_>,
     checked: &Checked<'_>,
-    cx: &TypeFmtCx<'a, 'n, S, A>,
+    cx: &TypeFmtCx<'a, 'n, S>,
     opts: InspectOpts,
-    alloc: A,
 ) -> Vec<Hint>
 where
     S: NamesSource<'n>,
-    A: Allocator + Copy,
+
 {
+
     let lines = LineIndex::new(full_source);
     let mut hints: Vec<Hint> = Vec::new();
     let checked_tys = checked.types.view();
@@ -1142,7 +1141,7 @@ where
             .and_then(|p| usize::try_from(p).ok())
             .unwrap_or_else(|| find_body_brace(item_text));
 
-        let is_result_err_hole = is_result_error_hole(cx.store, owner, alloc);
+        let is_result_err_hole = is_result_error_hole(cx.store, owner);
         let err_ty = if is_result_err_hole {
             cx.store.inferred_error_set(owner)
         } else {
@@ -1156,14 +1155,13 @@ where
         };
         if let Some(rel) = hole_rel {
             let mut label = ("= ").to_owned();
-            format_ty_in(store_tys, err_ty.unwrap_or(ret_ty), cx, &mut label, alloc);
+            format_ty_in(store_tys, err_ty.unwrap_or(ret_ty), cx, &mut label);
             push_hint(&mut hints, item_byte_start + rel, HintKind::InferredReturn, label);
         }
     }
 
     // Track synthetic try-desugaring internal expressions so we avoid noisy hints on generated
     // `Try::branch` / `Try::from_residual` / `ControlFlow` nodes.
-    let scratch = std::alloc::Global;
     let mut synthetic_expr = {
         let mut flags = Vec::new();
         flags.resize(body_view.exprs.len(), false);
@@ -1216,7 +1214,7 @@ where
         if let Some(&err_ty) = ty_arg_slice.get(1) {
             if !matches!(checked_tys.node(err_ty), Ok(PNode::Infer | PNode::Error)) {
                 let mut label = ("? ").to_owned();
-                format_ty_in(checked_tys, err_ty, cx, &mut label, alloc);
+                format_ty_in(checked_tys, err_ty, cx, &mut label);
                 push_hint(&mut hints, item_byte_start + end, HintKind::TryPropagate, label);
             }
         } else if ty_arg_slice.len() == 1 {
@@ -1241,7 +1239,7 @@ where
         // Skip `let pat: ConcreteTy = ...` when the annotation has no `_` hole.
         for stmt in body_view.stmts {
             if let Stmt::Let { pat, ty: Some(ann_ty), .. } = *stmt {
-                if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
+                if has_infer_hole(body_view.types, ann_ty) != Some(true) {
                     {  mark_pat_tree(body_view, pat, skip_pat) };
                 }
             }
@@ -1253,7 +1251,7 @@ where
                     if let Some(t_slice) = body_view.opt_types.get(param_tys.range()) {
                         for (&p, &opt_ty) in p_slice.iter().zip(t_slice.iter()) {
                             if let Some(ann_ty) = opt_ty {
-                                if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
+                                if has_infer_hole(body_view.types, ann_ty) != Some(true) {
                                     {  mark_pat_tree(body_view, p, skip_pat) };
                                 }
                             }
@@ -1270,7 +1268,7 @@ where
             let Pat::Bind { name, sub, ty: written_ty, .. } = *pat else { continue };
             // Skip typed union patterns like `a: ErrA => ...`.
             if let Some(wt) = written_ty {
-                if has_infer_hole(body_view.types, wt, alloc) != Some(true) {
+                if has_infer_hole(body_view.types, wt) != Some(true) {
                     continue;
                 }
             }
@@ -1297,7 +1295,7 @@ where
                 continue;
             }
             let mut label = (": ").to_owned();
-            format_ty_in(checked_tys, ty, cx, &mut label, alloc);
+            format_ty_in(checked_tys, ty, cx, &mut label);
             push_hint(&mut hints, item_byte_start + rel_end, HintKind::Binding, label);
         }
     }
@@ -1340,7 +1338,6 @@ where
                     field_ty,
                     cx,
                     &mut label,
-                    alloc,
                 );
             }
             push_hint(&mut hints, item_byte_start + start + close_rel, HintKind::DefaultFields, label);
@@ -1400,7 +1397,7 @@ where
                 continue;
             }
             let mut label = (prefix).to_owned();
-            format_ty_in(checked_tys, target_ty, cx, &mut label, alloc);
+            format_ty_in(checked_tys, target_ty, cx, &mut label);
             push_hint(&mut hints, item_byte_start + end, HintKind::Coercion, label);
         }
     }
@@ -1437,7 +1434,7 @@ where
                 continue;
             }
             let mut label = (": ").to_owned();
-            format_ty_in(checked_tys, ty, cx, &mut label, alloc);
+            format_ty_in(checked_tys, ty, cx, &mut label);
             push_hint(&mut hints, item_byte_start + end, HintKind::ExprType, label);
         }
     }
@@ -1496,13 +1493,13 @@ fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [
 }
 
 #[cfg(test)]
-fn is_result_error_hole<A: Allocator + Copy>(store: &Store<'_>, owner: ItemKey, alloc: A) -> bool {
+fn is_result_error_hole(store: &Store<'_>, owner: ItemKey) -> bool {
     let Some(head) = store.fns.get(&owner) else { return false };
     let tys = store.tys.view();
     let Ok(PNode::Adt(_, args)) = tys.node(head.output) else { return false };
     let Ok(slice) = tys.list(args) else { return false };
     let (Some(&ok_ty), Some(&err_ty)) = (slice.first(), slice.get(1)) else { return false };
-    slice.len() == 2 && has_infer_hole(tys, ok_ty, alloc) == Some(false) && has_infer_hole(tys, err_ty, alloc) == Some(true)
+    slice.len() == 2 && has_infer_hole(tys, ok_ty) == Some(false) && has_infer_hole(tys, err_ty) == Some(true)
 }
 
 #[cfg(test)]
@@ -1517,19 +1514,18 @@ fn find_fru_ty(fru_indices: &[u32], fru_tys: &[PTy], wanted: u32) -> Option<PTy>
 
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "formats one defaulted field from checked record or ADT metadata")]
-fn write_default_field_entry<'a, 'n, S, A>(
+fn write_default_field_entry<'a, 'n, S>(
     checked: &Checked<'_>,
     checked_tys: PTys<'_>,
     eid: ExprId,
     expr_ty: Option<PTy>,
     field_idx: usize,
     fru_ty: Option<PTy>,
-    cx: &TypeFmtCx<'a, 'n, S, A>,
+    cx: &TypeFmtCx<'a, 'n, S>,
     out: &mut OwnString,
-    alloc: A,
 ) where
     S: NamesSource<'n>,
-    A: Allocator + Copy,
+
 {
     let mut name_written = false;
     let mut fallback_ty: Option<(PTys<'_>, PTy)> = None;
@@ -1584,14 +1580,14 @@ fn write_default_field_entry<'a, 'n, S, A>(
     if let Some(ty) = fru_ty {
         if !matches!(checked_tys.node(ty), Ok(PNode::Error | PNode::Infer)) {
             out.push_str(": ");
-            format_ty_in(checked_tys, ty, cx, out, alloc);
+            format_ty_in(checked_tys, ty, cx, out);
             return;
         }
     }
     if let Some((tys_view, ty)) = fallback_ty {
         if !matches!(tys_view.node(ty), Ok(PNode::Error | PNode::Infer)) {
             out.push_str(": ");
-            format_ty_in(tys_view, ty, cx, out, alloc);
+            format_ty_in(tys_view, ty, cx, out);
         }
     }
 }
@@ -1637,17 +1633,16 @@ fn dedup_hints(hints: &mut Vec<Hint>) {
 
 #[cfg(test)]
 /// Builds the compact resolved signature line `fn name(p: T) -> Ret` for an inspected item.
-fn format_resolved_signature<'a, 'n, S, A>(
+fn format_resolved_signature<'a, 'n, S>(
     fn_name: &str,
     item_text: &str,
     owner: ItemKey,
     body_view: &BodyView<'_>,
-    cx: &TypeFmtCx<'a, 'n, S, A>,
-    alloc: A,
+    cx: &TypeFmtCx<'a, 'n, S>,
 ) -> OwnString
 where
     S: NamesSource<'n>,
-    A: Allocator + Copy,
+
 {
     let mut sig = String::new();
     let trimmed = item_text.trim_start();
@@ -1694,14 +1689,14 @@ where
                 }
             }
             sig.push_str(": ");
-            format_ty_in(store_tys, input_ty, cx, &mut sig, alloc);
+            format_ty_in(store_tys, input_ty, cx, &mut sig);
         }
         sig.push(')');
         if let Some(out_ty) = cx.store.fn_output(owner) {
             let is_unit = matches!(store_tys.node(out_ty), Ok(PNode::Tuple(l)) if l.len == 0);
             if !is_unit {
                 sig.push_str(" -> ");
-                format_ty_in(store_tys, out_ty, cx, &mut sig, alloc);
+                format_ty_in(store_tys, out_ty, cx, &mut sig);
             }
         }
     } else {
@@ -1874,14 +1869,13 @@ pub(super) struct DetailedInspect {
 ///
 /// Uses `front2` directly with zero filesystem I/O. Pass `store_alloc` (e.g. `heap.alloc()`) for
 /// `Store`'s internal tables and `alloc` for the returned [`InspectOutput`].
-pub(crate) fn inspect_source<A: Allocator + Copy>(
+pub(crate) fn inspect_source(
     source: &str,
     edition: PackageEdition,
     filter_item: Option<&str>,
     opts: InspectOpts,
-    alloc: A,
 ) -> Result<InspectOutput, InspectError> {
-    let detailed = inspect_source_detailed(source, edition, filter_item, opts, alloc)?;
+    let detailed = inspect_source_detailed(source, edition, filter_item, opts)?;
     if detailed.output.items.is_empty() {
         if let Some(message) = detailed.first_failure {
             return Err(InspectError::CheckFailed { message });
@@ -1893,12 +1887,11 @@ pub(crate) fn inspect_source<A: Allocator + Copy>(
 #[cfg(test)]
 /// Runs [`inspect_source`] while returning both checked items and explicit failure counts so
 /// callers that render full-file views never hide partial typeck skips.
-pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
+pub(super) fn inspect_source_detailed(
     source: &str,
     edition: PackageEdition,
     filter_item: Option<&str>,
     opts: InspectOpts,
-    alloc: A,
 ) -> Result<DetailedInspect, InspectError> {
     let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
         source,
@@ -1954,9 +1947,9 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
     let mut front = Front2::new(&names, &front_frame, &source_files).map_err(InspectError::Front)?;
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
 
-    let name_table = NameTable::from_source(source, alloc);
+    let name_table = NameTable::from_source(source);
     let line_index = LineIndex::new(source);
 
     // Collect every function and impl method in crate 0, sorted by source offset.
@@ -2141,7 +2134,6 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
             body.owner,
             &body_view,
             &cx,
-            alloc,
         );
         let hints = collect_body_hints(
             source,
@@ -2152,19 +2144,18 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
             &checked,
             &cx,
             opts,
-            alloc,
         );
 
         let store_tys = store.tys.view();
         let inferred_output = store.inferred_return_type(body.owner).map(|ty| {
             let mut s = String::new();
-            format_ty_in(store_tys, ty, &cx, &mut s, alloc);
+            format_ty_in(store_tys, ty, &cx, &mut s);
             s
         });
-        let inferred_error_set = if is_result_error_hole(&store, body.owner, alloc) {
+        let inferred_error_set = if is_result_error_hole(&store, body.owner) {
             store.inferred_error_set(body.owner).map(|ty| {
                 let mut s = String::new();
-                format_ty_in(store_tys, ty, &cx, &mut s, alloc);
+                format_ty_in(store_tys, ty, &cx, &mut s);
                 s
             })
         } else {
@@ -2403,7 +2394,7 @@ fn double(x: u32) -> _ {
 }
 ";
         let out = crate::must_ok(
-            inspect_source(src, RUST_2024, None, InspectOpts::default(), alloc),
+            inspect_source(src, RUST_2024, None, InspectOpts::default()),
             "inspect plain rust",
         );
         assert_eq!(out.items.len(), 1);

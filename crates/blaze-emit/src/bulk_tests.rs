@@ -42,19 +42,19 @@ fn routine(to: RelocTo) -> u64 {
     }
 }
 
-fn emitted_up_to(func: &Func<Global>, most: u64) -> Code<Global> {
-    let mut code = Code::new_in(Global);
+fn emitted_up_to(func: &Func, most: u64) -> Code {
+    let mut code = Code::new();
     must_ok_msg(emit_inline_up_to(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], &crate::RoutinePlaces::NONE, ISA, most, &mut code), "emits");
     code
 }
 
-fn calls_a_routine(code: &Code<Global>) -> bool {
+fn calls_a_routine(code: &Code) -> bool {
     code.relocs.iter().any(|r| matches!(r.to, RelocTo::Routine(_)))
 }
 
 /// `f(dst, src) = op(dst, src, len)`, `len` a constant (or, for `None`, `f(dst, src, len)`).
-pub(crate) fn bulk(op: Op, len: Option<u64>) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+pub(crate) fn bulk(op: Op, len: Option<u64>) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let src_ty = if op == Op::Memset { Ty::I8 } else { Ty::PTR };
     let sig = b.sig(
         Conv::C,
@@ -121,7 +121,7 @@ fn bulk_operations_write_exactly_their_bytes() {
 /// Volatile bulk memory stays refused by name.
 #[test]
 fn volatile_bulk_is_refused() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -132,14 +132,14 @@ fn volatile_bulk_is_refused() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let func = must_ok_msg(b.finish_checked(), "builds");
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     let refused = crate::emit(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], ISA, &mut code).err();
     assert!(matches!(refused, Some(crate::EmitError::Unsupported { op: Op::Memcpy, .. })), "{refused:?}");
 }
 
 /// `f(dst, src, count)`: `count` copies of `n` bytes, `src` to `dst`.
-fn copy_loop(n: u64) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn copy_loop(n: u64) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,

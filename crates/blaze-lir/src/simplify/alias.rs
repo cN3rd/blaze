@@ -955,7 +955,7 @@ pub fn provably_noalias_loop_accesses_with_escape(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{
         BaseObj, Block, Flags, IntCond, LoopExtent, LoopMemAccess, MAX_PTR_HOPS, NONE, Op,
@@ -1001,9 +1001,8 @@ mod tests {
     /// Prepares a LIR function for `blaze_lir::eval`: legalizes vector ops to scalar ops and
     /// clears `NUW` promise flags on `Shl`/`Mul`/`Add` (since `eval::promises` models `PtrAdd
     /// INBOUNDS` only, not integer `NUW`).
-    fn prepare_for_eval(func: &Func<alloc::alloc::Global>) -> Func<alloc::alloc::Global> {
-        let heap = alloc::alloc::Global;
-        let mut f = func.view().to_func_in(heap);
+    fn prepare_for_eval(func: &Func) -> Func {
+        let mut f = func.view().to_func_in();
         for inst in 0..f.ops.len() {
             if matches!(Op::from_byte(f.ops[inst]), Some(Op::Shl | Op::Mul | Op::Add)) {
                 f.flags[inst] = Flags::NONE.0;
@@ -1011,7 +1010,7 @@ mod tests {
         }
         must_ok_msg(legalize(&mut f, &NoRoutines), "legalize succeeds");
         must_ok_msg(verify(f.view()), "legalized fn verifies");
-        f.view().to_func_in(alloc::alloc::Global)
+        f.view().to_func_in()
     }
 
     /// Builds a single-slab `Soa` loop:
@@ -1025,8 +1024,8 @@ mod tests {
         use_inbounds_nuw: bool,
         use_mul: bool,
         col_b_coeff: u64,
-    ) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1092,14 +1091,14 @@ mod tests {
     /// `i32` values in column A and sentinel values in column B, returning the checksum over all
     /// `total_elems` `i32` words of the slab.
     fn run_soa_driver(
-        callee: &Func<alloc::alloc::Global>,
+        callee: &Func,
         len: u64,
         cap: u64,
         total_elems: usize,
         col_b_elem_start: usize,
     ) -> i64 {
         let slab_bytes = must_ok_msg(u32::try_from(total_elems * 4), "slab bytes fit u32");
-        let mut d = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let mut d = Builder::<Full>::new(64);
         let d_sig = d.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         d.set_signature(d_sig);
         let c_sig = d.sig(
@@ -1148,7 +1147,6 @@ mod tests {
                 &[],
                 100_000,
                 &OneCallee { view: eval_callee.view() },
-                alloc::alloc::Global,
             ),
             "eval driver runs",
         );
@@ -1168,7 +1166,7 @@ mod tests {
         // 1. Shift-scaled column B (`slab + (cap << 2)` with `INBOUNDS` + `NUW` + `assume(len <= cap)`):
         let scalar = build_soa_symbolic_loop(true, Some(1024), true, false, 4);
         let out = must_ok_msg(
-            auto_vectorize_loops(scalar.view(), alloc::alloc::Global),
+            auto_vectorize_loops(scalar.view()),
             "vectorize succeeds",
         );
         let v = out.func.view();
@@ -1206,7 +1204,7 @@ mod tests {
         // 2. Non-power-of-two `Mul(NUW, cap, 12)` column prefix (e.g. `{i64, i32, i32}` SoA layout):
         let scalar_mul = build_soa_symbolic_loop(true, Some(1024), true, true, 12);
         let out_mul = must_ok_msg(
-            auto_vectorize_loops(scalar_mul.view(), alloc::alloc::Global),
+            auto_vectorize_loops(scalar_mul.view()),
             "vectorize mul SoA",
         );
         let vm = out_mul.func.view();
@@ -1225,7 +1223,7 @@ mod tests {
         // flags (runs directly in `eval` with ZERO flag modifications!):
         let scalar_bounded = build_soa_symbolic_loop(true, Some(1_000_000), false, false, 4);
         let out_bounded = must_ok_msg(
-            auto_vectorize_loops(scalar_bounded.view(), alloc::alloc::Global),
+            auto_vectorize_loops(scalar_bounded.view()),
             "vectorize bounded SoA",
         );
         let vb = out_bounded.func.view();
@@ -1245,7 +1243,7 @@ mod tests {
         // 4. Negative control A: WITHOUT `Op::Assume(len <= cap)`, alias guard MUST still be emitted!
         let scalar_no_assume = build_soa_symbolic_loop(false, Some(1024), true, false, 4);
         let out_no_assume = must_ok_msg(
-            auto_vectorize_loops(scalar_no_assume.view(), alloc::alloc::Global),
+            auto_vectorize_loops(scalar_no_assume.view()),
             "vectorize no-assume SoA",
         );
         let vn = out_no_assume.func.view();
@@ -1257,7 +1255,7 @@ mod tests {
 
         let negative_delta = build_soa_symbolic_loop(true, None, true, false, 4);
         let guarded = must_ok_msg(
-            auto_vectorize_loops(negative_delta.view(), alloc::alloc::Global),
+            auto_vectorize_loops(negative_delta.view()),
             "vectorize signed delta",
         );
         let vg = guarded.func.view();
@@ -1267,7 +1265,7 @@ mod tests {
         // `cap = 1 << 62` wraps `cap << 2` to `0`, so alias guard MUST still be emitted!
         let scalar_wrap = build_soa_symbolic_loop(true, None, false, false, 4);
         let out_wrap = must_ok_msg(
-            auto_vectorize_loops(scalar_wrap.view(), alloc::alloc::Global),
+            auto_vectorize_loops(scalar_wrap.view()),
             "vectorize wrapping SoA",
         );
         let vw = out_wrap.func.view();
@@ -1280,8 +1278,8 @@ mod tests {
 
     #[test]
     fn soa_slab_constant_offset_columns_vectorize_zero_alias_guards_and_negative_control() {
-        let build = |col_b_byte_off: u64, assumed_max_len: u64| -> Func<alloc::alloc::Global> {
-            let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let build = |col_b_byte_off: u64, assumed_max_len: u64| -> Func {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -1329,7 +1327,7 @@ mod tests {
         // Disjoint: `|64 - 0| >= 16 * 4 = 64` -> 0 Umin guards!
         let f_ok = build(64, 16);
         let out_ok = must_ok_msg(
-            auto_vectorize_loops(f_ok.view(), alloc::alloc::Global),
+            auto_vectorize_loops(f_ok.view()),
             "vectorize const SoA",
         );
         let v_ok = out_ok.func.view();
@@ -1348,7 +1346,7 @@ mod tests {
         // Overlapping: `|64 - 0| < 17 * 4 = 68` -> MUST emit Umin alias guard!
         let f_ov = build(64, 17);
         let out_ov = must_ok_msg(
-            auto_vectorize_loops(f_ov.view(), alloc::alloc::Global),
+            auto_vectorize_loops(f_ov.view()),
             "vectorize overlapping const SoA",
         );
         let v_ov = out_ov.func.view();
@@ -1364,7 +1362,7 @@ mod tests {
         // Negative soundness test: loop-carried RAW dependence on the SAME column:
         //   `for i in 0..len { base[i + 1] = base[i] + 1 }`
         // reading `base + 4 * i + 0` and writing `base + 4 * i + 4`, even WITH `assume(len <= cap)`!
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1407,7 +1405,7 @@ mod tests {
 
         // Direct API check: `provably_noalias_loop_accesses` MUST return `false`!
         let sv = scalar.view();
-        let cfg = CfgAnalysis::build(&sv, alloc::alloc::Global);
+        let cfg = CfgAnalysis::build(&sv);
         let assumes = collect_dominating_assumes(&sv, &cfg, 0);
         assert!(
             !provably_noalias_loop_accesses(
@@ -1436,7 +1434,7 @@ mod tests {
 
         // Vectorizer check 1 (same `base`, inline offset `+4`): statically refused (`loops_vectorized == 0`)!
         let out = must_ok_msg(
-            auto_vectorize_loops(sv, alloc::alloc::Global),
+            auto_vectorize_loops(sv),
             "vectorize overlapping loop",
         );
         let ov = out.func.view();
@@ -1449,7 +1447,7 @@ mod tests {
         // Vectorizer check 2 (derived `col_next = PtrAdd(base, 4)` on the SAME column):
         // distinct SSA base pointers sharing one slab root, overlapping by 4 bytes -> MUST emit
         // runtime `Op::Umin` alias guard so runtime falls back to the scalar loop!
-        let mut b2 = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -1489,7 +1487,7 @@ mod tests {
         let scalar_ptr_shift = must_ok_msg(b2.finish_checked(), "valid shifted same-col loop");
 
         let out_ptr_shift = must_ok_msg(
-            auto_vectorize_loops(scalar_ptr_shift.view(), alloc::alloc::Global),
+            auto_vectorize_loops(scalar_ptr_shift.view()),
             "vectorize shifted same-col loop",
         );
         let ov2 = out_ptr_shift.func.view();
@@ -1524,8 +1522,8 @@ mod tests {
         //   Loop 2: `for j in 0..len { sum += col_b[j] + col_a[j] }`
         // With `Op::Assume(len <= cap)`, `loopnest::fuse_adjacent_loops` forwards `col_b[j]` from
         // Loop 1's store AND proves `col_a[j]` is disjoint from Loop 1's store to `col_b`!
-        let build = |with_assume: bool, protected: bool| -> Func<alloc::alloc::Global> {
-            let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let build = |with_assume: bool, protected: bool| -> Func {
+            let mut b = Builder::<Full>::new(64);
             let slab = Param {
                 facts: if protected {
                     Facts {
@@ -1608,7 +1606,7 @@ mod tests {
 
         let f_assume = build(true, true);
         let out_assume = must_ok_msg(
-            fuse_adjacent_loops(f_assume.view(), alloc::alloc::Global),
+            fuse_adjacent_loops(f_assume.view()),
             "fuse SoA loops",
         );
         must_ok_msg(verify(out_assume.func.view()), "fused SoA loop verifies");
@@ -1620,7 +1618,7 @@ mod tests {
         // Negative control: without `assume(len <= cap)`, fusion MUST NOT occur!
         let f_no_assume = build(false, true);
         let out_no_assume = must_ok_msg(
-            fuse_adjacent_loops(f_no_assume.view(), alloc::alloc::Global),
+            fuse_adjacent_loops(f_no_assume.view()),
             "no-assume fuse",
         );
         assert_eq!(
@@ -1629,7 +1627,7 @@ mod tests {
         );
         let f_unprotected = build(true, false);
         let out_unprotected = must_ok_msg(
-            fuse_adjacent_loops(f_unprotected.view(), alloc::alloc::Global),
+            fuse_adjacent_loops(f_unprotected.view()),
             "unprotected fuse",
         );
         assert_eq!(
@@ -1638,8 +1636,8 @@ mod tests {
         );
 
         // Differential eval check on `len = 7, cap = 10`:
-        let eval_fn = |callee: &Func<alloc::alloc::Global>, len: u64, cap: u64| -> i64 {
-            let mut d = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let eval_fn = |callee: &Func, len: u64, cap: u64| -> i64 {
+            let mut d = Builder::<Full>::new(64);
             let d_sig = d.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             d.set_signature(d_sig);
             let c_sig = d.sig(
@@ -1676,7 +1674,6 @@ mod tests {
                     &[],
                     50_000,
                     &OneCallee { view: eval_callee.view() },
-                    alloc::alloc::Global,
                 ),
                 "eval runs",
             ) {
@@ -1695,7 +1692,7 @@ mod tests {
 
     #[test]
     fn incomplete_walks_and_local_derivations_cannot_exclude_a_slot() {
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1727,7 +1724,7 @@ mod tests {
 
     #[test]
     fn immutable_addresses_alias_by_reference_and_symbol() {
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let r = b.data(&[1], 0, &[]);
@@ -1754,7 +1751,7 @@ mod tests {
 
     #[test]
     fn unified_base_alias_rules_and_chained_slab_decomposition() {
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let mut p_noalias = Param::of(Ty::PTR);
         p_noalias.facts = Facts { bits: ParamFactsRec::NOALIAS, ..Facts::default() };
         let sig = b.sig(

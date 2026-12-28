@@ -26,7 +26,7 @@
 //! program (rustc's E0391): step 3 would re-enter itself, which [`Heads::written_depth`]
 //! counts and [`MOST_NESTED`] bounds with a typed refusal.
 
-use std::{alloc::Global, vec::Vec};
+use std::{vec::Vec};
 
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
@@ -155,7 +155,6 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// `name`; `None` when no written bound declares it; two are the language's ambiguity.
     #[expect(clippy::too_many_arguments, reason = "the path, where it is written, and whose bounds are read")]
     fn written_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, subject: Subject, me: PTy, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<Option<PTy>, Why> {
-        let scratch = std::alloc::Global;
         let mut bounds = CapVec::new();
         {
             written_bounds(v, subject, &mut bounds)?;

@@ -4,7 +4,6 @@
 //! r + 1 fits too and only equality with len can require a reduction.
 //! A zero divisor must never cause a new trap on a speculative entry edge.
 
-use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -28,8 +27,8 @@ pub struct ModIvStats {
 }
 
 #[derive(Debug)]
-pub struct ModIvOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct ModIvOutput {
+    pub func: Func,
     pub stats: ModIvStats,
 }
 
@@ -70,9 +69,9 @@ fn arm_fact(view: &View<'_>, term: usize, ordinal: u32) -> Option<Fact> {
 
 /// Only a unique incoming arm gives a fact. CFG predecessors are deduplicated,
 /// so also rule out a branch with two arms to the same destination.
-fn facts<A: Allocator>(
+fn facts(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     mut block: u32,
     stop: u32,
     proves: impl Fn(Fact) -> bool,
@@ -97,9 +96,9 @@ fn facts<A: Allocator>(
     false
 }
 
-fn nonzero_in<A: Allocator>(
+fn nonzero_in(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     info: &ValueInfo<'_>,
     block: u32,
     len: u32,
@@ -130,16 +129,16 @@ struct Insertion {
 }
 
 impl Insertion {
-    fn emit<A: Allocator>(
+    fn emit(
         self,
         ty: Ty,
         map: &[u32],
-        out: &mut Func<A>,
+        out: &mut Func,
         fixups: &mut crate::GuardedVec<ValFixup>,
     ) -> u32 {
         let len = EmitVal::resolve(map, self.len);
         let select =
-            |out: &mut Func<A>, fixups: &mut crate::GuardedVec<ValFixup>, cond, yes, no| {
+            |out: &mut Func, fixups: &mut crate::GuardedVec<ValFixup>, cond, yes, no| {
                 let start = to_u32(out.extra.len());
                 out.extra.push(cond);
                 out.extra.push(yes);
@@ -204,12 +203,11 @@ impl Plan {
         result
     }
 
-    fn rewrite<A: Allocator + Copy>(
+    fn rewrite(
         mut self,
         view: View<'_>,
-        alloc: A,
-    ) -> Result<Func<A>, SimplifyError> {
-    let scratch = alloc::alloc::Global;
+    ) -> Result<Func, SimplifyError> {
+
 
         // A header containing only params and a terminator may also be a
         // preheader. Its new params must precede all entry computations.
@@ -217,7 +215,7 @@ impl Plan {
             (ins.before, !matches!(ins.kind, Insert::Param), ins.result)
         });
         self.args.sort_unstable_by_key(|arg| (arg.term, arg.ordinal, arg.param));
-        let mut out = view.to_func_in(alloc);
+        let mut out = view.to_func_in();
         dce::clear_code_columns(&mut out);
         out.block_kinds.extend_from_slice(view.block_kinds);
         let slots =
@@ -227,11 +225,11 @@ impl Plan {
                     what: "too many carried remainder values",
                 },
             )?;
-        let mut map = scratch_filled(slots, NONE, scratch);
-        let mut fixups = crate::scratch_vec(0, scratch);
+        let mut map = scratch_filled(slots, NONE);
+        let mut fixups = crate::scratch_vec(0);
         let mut pending = self.insertions.iter().peekable();
         let mut args = self.args.iter().peekable();
-        let mut arms = scratch_vec(0, scratch);
+        let mut arms = scratch_vec(0);
         for b in 0..view.blocks() {
             out.block_starts.push(to_u32(out.ops.len()));
             for i in view.block(Block(to_u32(b))) {
@@ -270,7 +268,7 @@ impl Plan {
             }
         }
         dce::apply_val_fixups(&mut out, &map, &fixups, "unmapped carried remainder operand")?;
-        verify_in(out.view(), alloc).map_err(SimplifyError::Verify)?;
+        verify_in(out.view()).map_err(SimplifyError::Verify)?;
         Ok(out)
     }
 }
@@ -284,17 +282,17 @@ fn unit_step(view: &View<'_>, arg: u32, iv: u32) -> bool {
     (a == iv && constant_of(view, b) == Some(1)) || (b == iv && constant_of(view, a) == Some(1))
 }
 
-struct Analysis<'a, 'id, A: Allocator> {
+struct Analysis<'a, 'id> {
     view: View<'a>,
     owner: &'a [u32],
-    cfg: &'a CfgAnalysis<A>,
+    cfg: &'a CfgAnalysis,
     param_ends: &'a [usize],
     offsets: &'a [u32],
     incoming: &'a [(u32, Edge)],
     info: &'a ValueInfo<'id>,
 }
 
-impl<A: Allocator + Copy> Analysis<'_, '_, A> {
+impl Analysis<'_, '_> {
     fn incoming_for(&self, h: usize) -> Option<&[(u32, Edge)]> {
         let start = *self.offsets.get(h)?;
         let end = *self.offsets.get(h.checked_add(1)?)?;
@@ -303,15 +301,15 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
 
     /// Build all the incoming arguments together. A single unsupported arm
     /// invalidates the recurrence, including all the insertions it requested.
-    fn recurrence(&self, iv: u32, len: u32, plan: &mut Plan, alloc: A) -> Option<u32> {
+    fn recurrence(&self, iv: u32, len: u32, plan: &mut Plan) -> Option<u32> {
         let view = &self.view;
         let cfg = self.cfg;
         let header = *self.owner.get(to_idx(iv))?;
         let h = to_idx(header);
         let pos = to_idx(iv).checked_sub(view.block(Block(header)).start)?;
         let rem = plan.insert(*self.param_ends.get(h)?, len, Insert::Param);
-        let mut steps: Map<u32, u32, FixedState, A> =
-            Map::with_hasher_in(FixedState::default(), alloc);
+        let mut steps: Map<u32, u32, FixedState> =
+            Map::with_hasher(FixedState::default());
         let mut entry = false;
         let mut back = false;
         for &(source, edge) in self.incoming_for(h)? {
@@ -365,19 +363,18 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
 
 /// Reduce `iv % len` where the divisor is invariant, each replaced use
 /// excludes zero, and every advancing edge excludes unsigned IV overflow.
-pub fn reduce_mod_ivs<A: Allocator + Copy>(
+pub fn reduce_mod_ivs(
     view: View<'_>,
-    alloc: A,
-) -> Result<ModIvOutput<A>, SimplifyError> {
-    let unchanged = || ModIvOutput { func: view.to_func_in(alloc), stats: ModIvStats::default() };
+) -> Result<ModIvOutput, SimplifyError> {
+    let alloc = ::alloc::alloc::Global;
+
+    let unchanged = || ModIvOutput { func: view.to_func_in(), stats: ModIvStats::default() };
     // Poll arguments are rebound on resume. A pre-suspend guard or remainder
     // cannot establish a recurrence for the next poll's divisor.
     if !view.ops.contains(&Op::Urem.to_byte()) || view.has_suspend() {
         return Ok(unchanged());
     }
-    let arena = alloc;
-    let scratch = alloc::alloc::Global;
-    let mut candidates = scratch_vec(0, scratch);
+    let mut candidates = scratch_vec(0);
     let entry = view.params(Block(0));
     for i in 0..view.len() {
         if view.op(i) != Op::Urem {
@@ -401,7 +398,7 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     if candidates.is_empty() {
         return Ok(unchanged());
     }
-    let cfg = CfgAnalysis::build(&view, alloc);
+    let cfg = CfgAnalysis::build(&view);
     if !cfg.dom_settled {
         return Ok(unchanged());
     }
@@ -419,12 +416,12 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     }
     // Retain each arm, including parallel edges, once. Rescanning a switch
     // for every target or a full parameter prefix for every IV is quadratic.
-    let mut param_ends = scratch_vec(0, scratch);
+    let mut param_ends = scratch_vec(0);
     for b in 0..view.blocks() {
         param_ends.push(view.params(Block(to_u32(b))).end);
     }
-    let mut offsets = scratch_filled(view.blocks() + 1, 0u32, scratch);
-    let mut incoming = scratch_vec(0, scratch);
+    let mut offsets = scratch_filled(view.blocks() + 1, 0u32);
+    let mut incoming = scratch_vec(0);
     let empty = Edge { block: NONE, args: None, ordinal: NONE };
     if !build_csr::<(u32, Edge), _>(
         &mut offsets,
@@ -447,16 +444,16 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
         });
     }
     let mut plan = Plan {
-        insertions: scratch_vec(0, scratch),
-        args: scratch_vec(0, scratch),
-        replacements: scratch_filled(view.len(), NONE, scratch),
+        insertions: scratch_vec(0),
+        args: scratch_vec(0),
+        replacements: scratch_filled(view.len(), NONE),
     };
     let mut stats = ModIvStats::default();
     candidates.sort_unstable();
     {
         let allocator = alloc;
         (|balloc| {
-            let info = ValueInfo::analyze(view, balloc);
+            let info = ValueInfo::analyze(view);
             let analysis = Analysis {
                 view,
                 owner: &owner,
@@ -507,7 +504,7 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
                 remaining = left;
                 let ins = plan.insertions.len();
                 let args = plan.args.len();
-                let Some(rem) = analysis.recurrence(iv, len, &mut plan, alloc) else {
+                let Some(rem) = analysis.recurrence(iv, len, &mut plan) else {
                     plan.insertions.truncate(ins);
                     plan.args.truncate(args);
                     continue;
@@ -523,5 +520,5 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     if stats.rem_reduced == 0 {
         return Ok(unchanged());
     }
-    Ok(ModIvOutput { func: plan.rewrite(view, alloc)?, stats })
+    Ok(ModIvOutput { func: plan.rewrite(view)?, stats })
 }

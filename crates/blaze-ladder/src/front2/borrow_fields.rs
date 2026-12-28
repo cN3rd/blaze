@@ -1703,7 +1703,7 @@ pub(super) struct InstDropEval<'a, 'f> {
     /// refusal ([`InstDropEval::unread`]). An `Unknown` from a stated bound, a cycle or an
     /// ambiguity is an answer, not this: the uninstantiated summary (`needs_drop`) stands.
     unread: Option<FactUnread>,
-    alloc: std::alloc::Global,
+
 }
 
 /// `result`'s table error kept in `slot` as [`FactUnread::Table`] of `what` (no item: the
@@ -1752,9 +1752,8 @@ pub(super) static NO_DEFAULT_SCANS: core::cell::Cell<usize> = core::cell::Cell::
 
 impl<'a, 'f> InstDropEval<'a, 'f> {
     pub(super) fn new(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>) -> InstDropEval<'a, 'f> {
-        let alloc = std::alloc::Global;
         InstDropEval {
-            tys: tc::PortableTys::new_in(),
+            tys: tc::PortableTys::new(),
             memo: Vec::new(),
             active: Vec::new(),
             active_goals: Vec::new(),
@@ -1771,7 +1770,6 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             impl_no_default: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             alias_memo: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             unread: None,
-            alloc,
         }
     }
 
@@ -1842,7 +1840,6 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let stys = r.store.tys.view();
             let reader = r.store.regions.reader();
             let owner_cregs = reader.clauses(owner).ok();
-            let _alloc = self.alloc;
             let clause_regs = |nth: usize| -> Option<Vec<Region>> {
                 let nth32 = u32::try_from(nth).ok()?;
                 let cv = owner_cregs?.iter().find(|c| c.nth == nth32)?;
@@ -1990,7 +1987,6 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 } else {
                     h.tag(0);
                 }
-                let _alloc = self.alloc;
                 let mut hstack = Vec::new();
                 for (s_nth, sc) in def.supertraits.iter().enumerate() {
                     let s_regs = || -> Option<Vec<Region>> {
@@ -2882,7 +2878,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         }) {
             let res = self.normalize_deep(r, langs, pterm, norm_depth + 1, budget);
             if let (Some(key), Some(val)) = (memo_key, res) {
-                { let _alloc = self.alloc;
+                {
                     self.alias_memo.insert(key, val);
                 }
             }
@@ -2895,7 +2891,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let list = tabled(&mut self.unread, "a fn pointer's inputs and output", self.tys.view().list(l))?;
                     let res = list.last().copied();
                     if let (Some(key), Some(val)) = (memo_key, res) {
-                        { let _alloc = self.alloc;
+                        {
                             self.alias_memo.insert(key, val);
                         }
                     }
@@ -2908,7 +2904,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let inst = self.copy_from_table(stys, out_ty, Some(&fn_args_vec), 0, budget)?;
                     let res = self.normalize_deep(r, langs, inst, norm_depth + 1, budget);
                     if let (Some(key), Some(val)) = (memo_key, res) {
-                        { let _alloc = self.alloc;
+                        {
                             self.alias_memo.insert(key, val);
                         }
                     }
@@ -2946,7 +2942,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         let inst = self.copy_from_table(stys, assoc_ty, Some(&full_subst), 0, budget)?;
         let res = self.normalize_deep(r, langs, inst, norm_depth + 1, budget);
         if let (Some(key), Some(val)) = (memo_key, res) {
-            { let _alloc = self.alloc;
+            {
                 self.alias_memo.insert(key, val);
             }
         }
@@ -2990,7 +2986,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         } else {
             h.tag(0);
         }
-        { let _alloc = self.alloc;
+        {
             self.read_impls.insert(imp.0, (false, h.finish()));
         }
     }
@@ -3139,7 +3135,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         } else {
             h.tag(0);
         }
-        { let _alloc = self.alloc;
+        {
             self.read_impls.insert(imp.0, (true, h.finish()));
         }
     }
@@ -3220,7 +3216,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         let (impls, has_gap) = if let Some(v) = &answered {
             (v.as_slice(), false)
         } else if let Some(got) = r.buckets.as_ref().and_then(|b| b.impls_of(trait_, shape)).filter(|got| !got.is_empty()) {
-            let _alloc = r.store.work_alloc();
+            let _alloc = std::alloc::Global;
             copied = {
                 <[_]>::to_vec(got)
             };
@@ -4010,7 +4006,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             return cached;
         }
         let v = Self::compute_impl_has_no_default(r, imp);
-        { let _alloc = self.alloc;
+        {
             self.impl_no_default.insert(imp, v);
         }
         v
@@ -5804,7 +5800,7 @@ pub(super) struct FieldAliasGuard {
     /// node or list not read): the body's refusal ([`FieldAliasGuard::unread`]). The field is
     /// still suppressed, so nothing is read from a row the guard did not see whole.
     unread: Option<FactUnread>,
-    alloc: std::alloc::Global,
+
 }
 
 const FIELD_ALIAS_TRAIT: &str = "a trait whose projections a field alias may name";
@@ -5819,14 +5815,12 @@ struct FieldAliases {
 
 impl<'a> FieldAliasGuard {
     pub(super) fn new() -> FieldAliasGuard {
-        let alloc = std::alloc::Global;
         FieldAliasGuard {
             owner_projs: None,
             blanket_cache: Vec::new(),
             read_blankets: Vec::new(),
             read_supers: Vec::new(),
             unread: None,
-            alloc,
         }
     }
 
@@ -6568,7 +6562,7 @@ mod field_row_tests {
     /// u8)` (the slot moved to the other parameter), reads `'b`.
     #[test]
     fn a_reference_field_is_its_adts_lifetime() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let r = ref_u8(&mut t);
         assert_eq!(row(&t, r, &[Region::Param(0)], 1), Ok(std::vec![FieldRegion::Lifetime(0)]));
         assert_eq!(row(&t, r, &[Region::Param(1)], 2), Ok(std::vec![FieldRegion::Lifetime(1)]));
@@ -6579,7 +6573,7 @@ mod field_row_tests {
     /// refused by name, never read at a wrong index.
     #[test]
     fn a_column_that_does_not_line_up_is_refused() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let r = ref_u8(&mut t);
         assert!(matches!(row(&t, r, &[Region::Param(1)], 1), Err(Unlaid::Shape(_))));
         assert!(matches!(row(&t, r, &[], 1), Err(Unlaid::Shape(_))));
@@ -6591,7 +6585,7 @@ mod field_row_tests {
     /// `ExTrait` in pre-order matching `RegionCol` / `RegionSlots`, yielding `['a, 'c, 'b]`.
     #[test]
     fn a_trait_objects_position_is_its_own_slot() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let principal = crate::must_ok(t.intern(PNode::ExTrait(TR, List::EMPTY)), "intern principal");
         let d = crate::must_ok(t.dynamic(&[principal]), "intern d");
         let r = crate::must_ok(t.intern(PNode::Ref(Mutbl::Not, d)), "intern r");
@@ -6603,7 +6597,7 @@ mod field_row_tests {
     /// parameter is its argument's positions.
     #[test]
     fn bound_regions_are_numbered_per_binder_variable() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let r = ref_u8(&mut t);
         let unit = crate::must_ok(t.intern_list(&[]), "intern unit");
         let unit = crate::must_ok(t.intern(PNode::Tuple(unit)), "intern unit");
@@ -6622,7 +6616,7 @@ mod field_row_tests {
     /// aliases); per-body normalization is guarded by [`FieldAliasGuard`].
     #[test]
     fn alias_field_lays_own_and_arg_slots() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let p = crate::must_ok(t.intern(PNode::Param(0)), "intern p");
         let args = crate::must_ok(t.intern_list(&[p]), "intern args");
         let alias = crate::must_ok(t.intern(PNode::Alias { trait_: TR, name: tc::Name::of("Maker"), args }), "intern alias");

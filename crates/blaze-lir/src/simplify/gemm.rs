@@ -23,7 +23,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
 use super::{
     SimplifyError,
@@ -125,8 +124,8 @@ pub struct GemmStats {
 
 /// Output of [`optimize_gemm_loops`].
 #[derive(Debug)]
-pub struct GemmOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct GemmOutput {
+    pub func: Func,
     pub stats: GemmStats,
 }
 
@@ -234,18 +233,18 @@ fn is_pure_op(op: Op) -> bool {
 // Low-level LIR emission helpers
 // ---------------------------------------------------------------------------
 
-fn begin_block<A: Allocator>(func: &mut Func<A>, kind: BlockKind) -> u32 {
+fn begin_block(func: &mut Func, kind: BlockKind) -> u32 {
     let b = to_u32(func.block_starts.len());
     func.block_starts.push(to_u32(func.ops.len()));
     func.block_kinds.push(kind.to_byte());
     b
 }
 
-fn push_param<A: Allocator>(func: &mut Func<A>, ty: Ty) -> u32 {
+fn push_param(func: &mut Func, ty: Ty) -> u32 {
     push_inst(func, Op::Param, Flags::NONE, ty, 0, 0)
 }
 
-fn push_zero_scalar<A: Allocator>(func: &mut Func<A>, elem_ty: Ty) -> u32 {
+fn push_zero_scalar(func: &mut Func, elem_ty: Ty) -> u32 {
     if elem_ty == Ty::F32 {
         push_inst(func, Op::Fconst, Flags::NONE, Ty::F32, 0, 0)
     } else if elem_ty == Ty::F64 {
@@ -258,8 +257,8 @@ fn push_zero_scalar<A: Allocator>(func: &mut Func<A>, elem_ty: Ty) -> u32 {
     }
 }
 
-fn push_tern<A: Allocator>(
-    func: &mut Func<A>,
+fn push_tern(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -274,14 +273,14 @@ fn push_tern<A: Allocator>(
     push_inst(func, op, flags, ty, pos, 0)
 }
 
-fn push_load<A: Allocator>(func: &mut Func<A>, ty: Ty, ptr: u32, off: i32) -> u32 {
+fn push_load(func: &mut Func, ty: Ty, ptr: u32, off: i32) -> u32 {
     let pos = to_u32(func.extra.len());
     func.extra.push(ptr);
     func.extra.push(u32::from_le_bytes(off.to_le_bytes()));
     push_inst(func, Op::Load, Flags::NONE, ty, pos, 0)
 }
 
-fn push_store<A: Allocator>(func: &mut Func<A>, val: u32, ptr: u32, off: i32) -> u32 {
+fn push_store(func: &mut Func, val: u32, ptr: u32, off: i32) -> u32 {
     let pos = to_u32(func.extra.len());
     func.extra.push(val);
     func.extra.push(ptr);
@@ -289,7 +288,7 @@ fn push_store<A: Allocator>(func: &mut Func<A>, val: u32, ptr: u32, off: i32) ->
     push_inst(func, Op::Store, Flags::NONE, Ty::NONE, pos, 0)
 }
 
-fn push_jump<A: Allocator>(func: &mut Func<A>, target: u32, args: &[u32]) -> u32 {
+fn push_jump(func: &mut Func, target: u32, args: &[u32]) -> u32 {
     let pos = to_u32(func.extra.len());
     func.extra.push(target);
     func.extra.push(to_u32(args.len()));
@@ -299,8 +298,8 @@ fn push_jump<A: Allocator>(func: &mut Func<A>, target: u32, args: &[u32]) -> u32
     push_inst(func, Op::Jump, Flags::NONE, Ty::NONE, pos, 0)
 }
 
-fn push_target_intrinsic<A: Allocator>(
-    func: &mut Func<A>,
+fn push_target_intrinsic(
+    func: &mut Func,
     intrinsic: IntrinsicId,
     args: &[u32],
 ) -> u32 {
@@ -316,8 +315,8 @@ fn push_target_intrinsic<A: Allocator>(
 /// Ensures an SME2 target intrinsic `name` with void-returning C-ABI signature `expected_tys`
 /// exists in `func.intrinsics`, preserving canonical CSR tiling of `sigs`/`sig_params` and
 /// `intrinsics`/`names`.
-fn ensure_sme2_intrinsic_sig<A: Allocator>(
-    func: &mut Func<A>,
+fn ensure_sme2_intrinsic_sig(
+    func: &mut Func,
     name: &str,
     expected_tys: &[u16],
 ) -> IntrinsicId {
@@ -390,7 +389,7 @@ fn ensure_sme2_intrinsic_sig<A: Allocator>(
 /// Ensures an SME2 GEMM intrinsic (`f32`/`f64`/`i8_i32`/`u8_u32`/`bf16_f32`/`f16_f32`) with
 /// signature `(c: ptr, a: ptr, b: ptr, m: i64, n: i64, k: i64, flags: i64) -> ()` exists in
 /// `func.intrinsics`.
-fn ensure_sme2_intrinsic<A: Allocator>(func: &mut Func<A>, name: &str) -> IntrinsicId {
+fn ensure_sme2_intrinsic(func: &mut Func, name: &str) -> IntrinsicId {
     const GEMM_TYS: [u16; 7] =
         [Ty::PTR.0, Ty::PTR.0, Ty::PTR.0, Ty::I64.0, Ty::I64.0, Ty::I64.0, Ty::I64.0];
     ensure_sme2_intrinsic_sig(func, name, &GEMM_TYS)
@@ -399,7 +398,7 @@ fn ensure_sme2_intrinsic<A: Allocator>(func: &mut Func<A>, name: &str) -> Intrin
 /// Ensures `"blaze.sme2.epilogue_f32_relu"` with signature
 /// `(out: ptr, src: ptr, bias: ptr, len: i64, scale_bits: i32) -> ()` exists in
 /// `func.intrinsics` (matching `blaze_emit::opt::sme2::emit_sme2_epilogue_f32_kernel_words`).
-fn ensure_sme2_epilogue_intrinsic<A: Allocator>(func: &mut Func<A>, name: &str) -> IntrinsicId {
+fn ensure_sme2_epilogue_intrinsic(func: &mut Func, name: &str) -> IntrinsicId {
     const EPILOGUE_TYS: [u16; 5] = [Ty::PTR.0, Ty::PTR.0, Ty::PTR.0, Ty::I64.0, Ty::I32.0];
     ensure_sme2_intrinsic_sig(func, name, &EPILOGUE_TYS)
 }
@@ -408,13 +407,13 @@ fn ensure_sme2_epilogue_intrinsic<A: Allocator>(func: &mut Func<A>, name: &str) 
 /// `old_header` to `(dispatch_blk, [])` while keeping any other arm unchanged, and returns its
 /// emitted instruction index in `func`.
 #[must_use]
-fn copy_redirected_preheader_term<A: Allocator>(
+fn copy_redirected_preheader_term(
     view: &View<'_>,
     term: usize,
     old_header: u32,
     dispatch_blk: u32,
     val_map: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let op = view.op(term);
@@ -615,16 +614,15 @@ fn preheader_guards_positive(
 
 /// Discovers all single-latch, single-preheader counted natural loops `[0, bound)` (step `+1`)
 /// in `view`, supporting both `HeaderBody` and rotated (`SingleBlock` or multi-block) shapes.
-fn discover_counted_loops<'a, A: Allocator + Copy>(
+fn discover_counted_loops<'a>(
     view: &View<'_>,
-    cfg: &CfgInfo<A>,
+    cfg: &CfgInfo,
 ) -> (crate::GuardedVec<CountedLoop>, crate::GuardedVec<(u32, u32)>) {
-    let wave_alloc = alloc::alloc::Global;
 
-    let mut back_latches = super::scratch_vec(0, wave_alloc);
+    let mut back_latches = super::scratch_vec(0);
     let blocks = view.blocks();
-    let mut all_natural_loops = super::scratch_vec(0, wave_alloc);
-    let mut counted = super::scratch_vec(0, wave_alloc);
+    let mut all_natural_loops = super::scratch_vec(0);
+    let mut counted = super::scratch_vec(0);
 
     for h in 1..blocks {
         let header = to_u32(h);
@@ -681,7 +679,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
             // outer loop's header branch after jump-threading collapses forwarding preheaders).
             let skip_args = match pre_br_skip {
                 Some((_, _, skip_blk, sa)) if skip_blk == exit => sa,
-                Some(_) | None => super::scratch_vec(0, wave_alloc),
+                Some(_) | None => super::scratch_vec(0),
             };
 
             // Identify primary IV `0..bound` stepping by `+1`.
@@ -792,7 +790,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
                     if !positive_const_bound(view, bound, is_signed) {
                         continue;
                     }
-                    super::scratch_vec(0, wave_alloc)
+                    super::scratch_vec(0)
                 }
             };
 
@@ -1563,16 +1561,15 @@ struct LoopIndex {
 }
 
 impl<'a> LoopIndex {
-    fn build<A: Allocator + Copy>(
+    fn build(
         view: &View<'_>,
-        cfg: &CfgInfo<A>,
+        cfg: &CfgInfo,
         counted: &[CountedLoop],
         natural: &[(u32, u32)],
     ) -> Self {
-    let wave_alloc = alloc::alloc::Global;
 
-        let mut headers = super::scratch_filled(view.blocks(), None, wave_alloc);
-        let mut back_edges = super::scratch_filled(view.blocks(), 0usize, wave_alloc);
+        let mut headers = super::scratch_filled(view.blocks(), None);
+        let mut back_edges = super::scratch_filled(view.blocks(), 0usize);
         for (idx, lp) in counted.iter().enumerate() {
             set_at(&mut headers, to_idx(lp.header), Some(idx));
         }
@@ -1582,8 +1579,8 @@ impl<'a> LoopIndex {
         }
         // Count all natural back edges, but retain only the three possible
         // nested headers (middle, inner, and optional zeroing sibling).
-        let mut descendants = super::scratch_vec(0, wave_alloc);
-        let mut subtree_edges = super::scratch_filled(view.blocks(), 0usize, wave_alloc);
+        let mut descendants = super::scratch_vec(0);
+        let mut subtree_edges = super::scratch_filled(view.blocks(), 0usize);
         for lp in counted {
             let mut nested: [Option<usize>; 3] = [None; 3];
             let mut edges = 0;
@@ -1602,8 +1599,8 @@ impl<'a> LoopIndex {
             };
             set_at(&mut subtree_edges, to_idx(lp.header), edges);
         }
-        let mut first_use = super::scratch_filled(view.blocks(), None, wave_alloc);
-        let mut uses = super::scratch_vec(0, wave_alloc);
+        let mut first_use = super::scratch_filled(view.blocks(), None);
+        let mut uses = super::scratch_vec(0);
         for inst in 0..view.len() {
             let user = at(&cfg.inst_block, inst);
             for_each_use(view, inst, |v| {
@@ -1656,9 +1653,9 @@ fn same_dim_stride(view: &View<'_>, a: DimStride, b: DimStride) -> bool {
 /// headers/latches/rotated-preheaders of `L0`, `L1`, `L2` (and optional preceding sibling
 /// row-zero-init loop `l_zero`), and that no edge exits `L0` except to `L0.exit` with
 /// outside-defined arguments matching `L0.exit_args`.
-fn verify_nest_cfg<A: Allocator + Copy>(
+fn verify_nest_cfg(
     view: &View<'_>,
-    cfg: &CfgInfo<A>,
+    cfg: &CfgInfo,
     l0: &CountedLoop,
     l1: &CountedLoop,
     l2: &CountedLoop,
@@ -2097,16 +2094,14 @@ fn extract_gemm_input_loads(
 /// Attempts to recognize a triple-nested GEMM kernel rooted at `outer_idx` among `counted` loops
 /// (including an optional preceding sibling row-zero-init loop `for j in 0..N { C[i*ldc+j] = 0 }`
 /// inside `outer`, which turns the nest into an overwrite GEMM `C = A * B` with `flags = 0`).
-fn detect_gemm_nest<'a, A: Allocator + Copy>(
+fn detect_gemm_nest<'a>(
     view: &View<'_>,
-    cfg: &CfgInfo<A>,
+    cfg: &CfgInfo,
     counted: &'a [CountedLoop],
     index: &LoopIndex,
     outer_idx: usize,
-    alloc: A,
 ) -> Option<GemmKernel<'a>> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+
     let l0 = counted.get(outer_idx)?;
 
     // Natural loops are nested or disjoint. A GEMM outer loop has just
@@ -2163,8 +2158,8 @@ fn detect_gemm_nest<'a, A: Allocator + Copy>(
     }
 
     // Scan every instruction in `l0`: collect all loads & stores and reject any other side effect.
-    let mut loads = super::scratch_vec::<u32>(0, wave_alloc);
-    let mut stores = super::scratch_vec::<u32>(0, wave_alloc);
+    let mut loads = super::scratch_vec::<u32>(0);
+    let mut stores = super::scratch_vec::<u32>(0);
     for &b32 in l0.members.iter() {
         for inst in view.block(Block(b32)) {
             let op = view.op(inst);
@@ -2523,7 +2518,7 @@ const fn planned_blocks(emit_sme2: bool, emit_neon: bool, needs_alias: bool) -> 
     }
 }
 
-fn emit_i64_from_val<A: Allocator>(func: &mut Func<A>, val_remapped: u32, ty: Ty) -> u32 {
+fn emit_i64_from_val(func: &mut Func, val_remapped: u32, ty: Ty) -> u32 {
     if ty == Ty::I64 {
         val_remapped
     } else {
@@ -2531,8 +2526,8 @@ fn emit_i64_from_val<A: Allocator>(func: &mut Func<A>, val_remapped: u32, ty: Ty
     }
 }
 
-fn emit_i64_from_dim<A: Allocator>(
-    func: &mut Func<A>,
+fn emit_i64_from_dim(
+    func: &mut Func,
     view: &View<'_>,
     dim: DimVal,
     val_map: &[u32],
@@ -2546,8 +2541,8 @@ fn emit_i64_from_dim<A: Allocator>(
     }
 }
 
-fn emit_ptr_with_const_off<A: Allocator>(
-    func: &mut Func<A>,
+fn emit_ptr_with_const_off(
+    func: &mut Func,
     base_remapped: u32,
     const_off: i64,
 ) -> u32 {
@@ -2561,8 +2556,8 @@ fn emit_ptr_with_const_off<A: Allocator>(
 
 /// Emits one scalar or vector multiply-accumulate `a * b + acc`, preserving strict IEEE 754
 /// separate `Fmul` + `Fadd` rounding when `use_fused_fma` is false.
-fn emit_mac<A: Allocator>(
-    func: &mut Func<A>,
+fn emit_mac(
+    func: &mut Func,
     ty: Ty,
     fma_flags: Flags,
     use_fused_fma: bool,
@@ -2585,17 +2580,15 @@ fn emit_mac<A: Allocator>(
 
 /// Emits the runtime guard block(s), optional Path A (hardware SME2 intrinsic), and optional
 /// Path B (universal 4x16 NEON register-blocked micro-kernel) for a single `GemmKernel`.
-fn emit_gemm_lowered<A: Allocator + Copy>(
+fn emit_gemm_lowered(
     view: &View<'_>,
     kernel: &GemmKernel<'_>,
     opts: GemmOpts,
     plan: LowerPlan,
     val_map: &[u32],
-    func: &mut Func<A>,
-    alloc: A,
+    func: &mut Func,
 ) -> Result<(), SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+
     let elem_ty = kernel.elem.acc_ty();
     let elem_bytes = kernel.elem.acc_bytes();
     let elem_shift = kernel.elem.acc_shift();
@@ -2610,13 +2603,13 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
     let min_sme2 = opts.min_sme2_dim.max(1);
     let needs_alias = plan.check_ca || plan.check_cb;
 
-    let mut pre_args_new = super::scratch_vec::<u32>(kernel.outer_pre_args.len(), wave_alloc);
+    let mut pre_args_new = super::scratch_vec::<u32>(kernel.outer_pre_args.len());
     for &a in kernel.outer_pre_args {
         {
             pre_args_new.push(at(val_map, to_idx(a)))
         };
     }
-    let mut exit_args_new = super::scratch_vec::<u32>(kernel.outer_exit_args.len(), wave_alloc);
+    let mut exit_args_new = super::scratch_vec::<u32>(kernel.outer_exit_args.len());
     for &a in kernel.outer_exit_args {
         {
             exit_args_new.push(at(val_map, to_idx(a)))
@@ -2947,7 +2940,7 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
         let c_j3 = push_param(func, Ty::PTR);
         let c_j_ptrs = [c_j0, c_j1, c_j2, c_j3];
 
-        let mut k_init_args = super::scratch_vec::<u32>(5 + 16, wave_alloc);
+        let mut k_init_args = super::scratch_vec::<u32>(5 + 16);
         {
             k_init_args.push(a_i0)
         };
@@ -3020,7 +3013,7 @@ fn emit_gemm_lowered<A: Allocator + Copy>(
         let pa3_next = push_bin(func, Op::PtrAdd, Flags::NONE, Ty::PTR, pa3, k_elem_bytes);
         let pb_next = push_bin(func, Op::PtrAdd, Flags::NONE, Ty::PTR, pb, ldb_bytes);
 
-        let mut k_back_args = super::scratch_vec::<u32>(5 + 16, wave_alloc);
+        let mut k_back_args = super::scratch_vec::<u32>(5 + 16);
         {
             k_back_args.push(pa0_next)
         };
@@ -3370,14 +3363,14 @@ fn match_f32_relu(view: &View<'_>, val: u32) -> Option<u32> {
 }
 
 /// Attempts to recognize a single-level counted `f32` affine+ReLU epilogue loop at `counted[idx]`.
-fn detect_epilogue_loop<'a, A: Allocator + Copy>(
+fn detect_epilogue_loop<'a>(
     view: &View<'_>,
-    cfg: &CfgInfo<A>,
+    cfg: &CfgInfo,
     counted: &'a [CountedLoop],
     index: &LoopIndex,
     idx: usize,
-    alloc: A,
 ) -> Option<EpilogueKernel<'a>> {
+
     let lp = counted.get(idx)?;
 
     // 1. Canonical single-level loop shape (1 block if rotated, 2 if HeaderBody), no inner loops.
@@ -3435,10 +3428,8 @@ fn detect_epilogue_loop<'a, A: Allocator + Copy>(
     }
 
     // 3. Collect all memory ops inside `lp`: require exactly 2 `f32` loads and 1 `f32` store.
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut loads = super::scratch_vec(0, wave_alloc);
-    let mut stores = super::scratch_vec(0, wave_alloc);
+    let mut loads = super::scratch_vec(0);
+    let mut stores = super::scratch_vec(0);
     for &b32 in lp.members.iter() {
         for inst in view.block(Block(b32)) {
             let op = view.op(inst);
@@ -3591,26 +3582,24 @@ fn detect_epilogue_loop<'a, A: Allocator + Copy>(
 }
 
 /// Emits the runtime guard(s) and guarded `"blaze.sme2.epilogue_f32_relu"` call for an `EpilogueKernel`.
-fn emit_epilogue_lowered<A: Allocator + Copy>(
+fn emit_epilogue_lowered(
     ep: &EpilogueKernel<'_>,
     opts: GemmOpts,
     plan: EpiloguePlan,
     val_map: &[u32],
-    func: &mut Func<A>,
-    alloc: A,
+    func: &mut Func,
 ) -> Result<(), SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+
     let min_len = opts.min_sme2_dim.max(1);
     let needs_alias = plan.check_out_src || plan.check_out_bias;
 
-    let mut pre_args_new = super::scratch_vec::<u32>(ep.pre_args.len(), wave_alloc);
+    let mut pre_args_new = super::scratch_vec::<u32>(ep.pre_args.len());
     for &a in ep.pre_args {
         {
             pre_args_new.push(at(val_map, to_idx(a)))
         };
     }
-    let mut exit_args_new = super::scratch_vec::<u32>(ep.exit_args.len(), wave_alloc);
+    let mut exit_args_new = super::scratch_vec::<u32>(ep.exit_args.len());
     for &a in ep.exit_args {
         {
             exit_args_new.push(at(val_map, to_idx(a)))
@@ -3714,40 +3703,38 @@ fn emit_epilogue_lowered<A: Allocator + Copy>(
 /// and post-GEMM 1D `f32` affine+ReLU epilogue loops, lowering them to guarded hardware SME2
 /// intrinsics (`"blaze.sme2.gemm_*"` / `"blaze.sme2.epilogue_f32_relu"`) and/or a universal 4x16 NEON
 /// register-blocked micro-kernel (`16` 128-bit vector accumulators).
-pub fn optimize_gemm_loops<A: Allocator + Copy>(
+pub fn optimize_gemm_loops(
     view: View<'_>,
     opts: GemmOpts,
-    alloc: A,
-) -> Result<GemmOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<GemmOutput, SimplifyError> {
+
     if view.head.ptr_bits != 64
         || (!opts.enable_sme2 && !opts.enable_neon_4x16)
         || view.blocks() < 2
         || (!opts.enable_sme2 && view.blocks() < 4)
     {
-        return Ok(GemmOutput { func: view.to_func_in(alloc), stats: GemmStats::default() });
+        return Ok(GemmOutput { func: view.to_func_in(), stats: GemmStats::default() });
     }
 
-    let cfg = CfgInfo::build(&view, alloc);
+    let cfg = CfgInfo::build(&view);
     let (counted, all_natural_loops) = discover_counted_loops(&view, &cfg);
     if counted.is_empty() || (!opts.enable_sme2 && counted.len() < 3) {
-        return Ok(GemmOutput { func: view.to_func_in(alloc), stats: GemmStats::default() });
+        return Ok(GemmOutput { func: view.to_func_in(), stats: GemmStats::default() });
     }
 
     // Collect up to `MAX_GEMMS_PER_FUNC` disjoint triple-nested GEMM kernels in deterministic order.
     let blocks = view.blocks();
     let index = LoopIndex::build(&view, &cfg, &counted, &all_natural_loops);
-    let mut claimed_blocks = super::scratch_filled(blocks, false, wave_alloc);
-    let mut claimed_preheaders = super::scratch_filled(blocks, false, wave_alloc);
-    let mut kernels = super::scratch_vec::<GemmKernel<'_>>(0, wave_alloc);
+    let mut claimed_blocks = super::scratch_filled(blocks, false);
+    let mut claimed_preheaders = super::scratch_filled(blocks, false);
+    let mut kernels = super::scratch_vec::<GemmKernel<'_>>(0);
 
     if counted.len() >= 3 {
         for (outer_idx, candidate) in counted.iter().enumerate() {
             if kernels.len() >= MAX_GEMMS_PER_FUNC {
                 break;
             }
-            let Some(k) = detect_gemm_nest(&view, &cfg, &counted, &index, outer_idx, alloc) else {
+            let Some(k) = detect_gemm_nest(&view, &cfg, &counted, &index, outer_idx) else {
                 continue;
             };
             if at(&claimed_preheaders, to_idx(k.outer_preheader)) {
@@ -3768,13 +3755,13 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
     }
 
     // When SME2 is enabled, also collect disjoint 1D `f32` affine+ReLU epilogue loops.
-    let mut epilogues = super::scratch_vec::<EpilogueKernel<'_>>(0, wave_alloc);
+    let mut epilogues = super::scratch_vec::<EpilogueKernel<'_>>(0);
     if opts.enable_sme2 {
         for (idx, candidate) in counted.iter().enumerate() {
             if epilogues.len() >= MAX_GEMMS_PER_FUNC {
                 break;
             }
-            let Some(ep) = detect_epilogue_loop(&view, &cfg, &counted, &index, idx, alloc) else {
+            let Some(ep) = detect_epilogue_loop(&view, &cfg, &counted, &index, idx) else {
                 continue;
             };
             if at(&claimed_preheaders, to_idx(ep.preheader)) {
@@ -3795,16 +3782,16 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
     }
 
     if kernels.is_empty() && epilogues.is_empty() {
-        return Ok(GemmOutput { func: view.to_func_in(alloc), stats: GemmStats::default() });
+        return Ok(GemmOutput { func: view.to_func_in(), stats: GemmStats::default() });
     }
 
     // Plan lowering paths and compute exact appended block indices for every selected GEMM & epilogue.
-    let mut plans = super::scratch_vec::<LowerPlan>(kernels.len(), wave_alloc);
-    let mut ep_plans = super::scratch_vec::<EpiloguePlan>(epilogues.len(), wave_alloc);
+    let mut plans = super::scratch_vec::<LowerPlan>(kernels.len());
+    let mut ep_plans = super::scratch_vec::<EpiloguePlan>(epilogues.len());
     let mut stats = GemmStats::default();
     let mut next_blk = to_u32(blocks);
-    let mut preheader_redirect = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut preheader_old_header = super::scratch_filled(blocks, NONE, wave_alloc);
+    let mut preheader_redirect = super::scratch_filled(blocks, NONE);
+    let mut preheader_old_header = super::scratch_filled(blocks, NONE);
 
     for k in kernels.iter() {
         let compact_strides = k.lda.matches_bound(&view, k.k_dim)
@@ -3870,16 +3857,16 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
     }
 
     if stats.gemms_detected == 0 && epilogues_planned == 0 {
-        return Ok(GemmOutput { func: view.to_func_in(alloc), stats });
+        return Ok(GemmOutput { func: view.to_func_in(), stats });
     }
 
     // Rebuild the function: copy original blocks `0..blocks` (redirecting each GEMM preheader
     // terminator to its `dispatch_blk`), then append all generated dispatch/SME2/NEON blocks.
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     clear_code_columns(&mut func);
 
-    let mut val_map = super::scratch_filled(view.len(), NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = super::scratch_filled(view.len(), NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
     for b in 0..blocks {
         let b32 = to_u32(b);
@@ -3924,18 +3911,18 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
     // Append lowered dispatch, SME2, and 4x16 NEON blocks for each selected GEMM kernel.
     for (k, &plan) in kernels.iter().zip(plans.iter()) {
         if plan.dispatch_blk != NONE {
-            emit_gemm_lowered(&view, k, opts, plan, &val_map, &mut func, alloc)?;
+            emit_gemm_lowered(&view, k, opts, plan, &val_map, &mut func)?;
         }
     }
 
     // Append lowered SME2 multi-vector epilogue blocks for each selected affine+ReLU loop.
     for (ep, &plan) in epilogues.iter().zip(ep_plans.iter()) {
         if plan.dispatch_blk != NONE {
-            emit_epilogue_lowered(ep, opts, plan, &val_map, &mut func, alloc)?;
+            emit_epilogue_lowered(ep, opts, plan, &val_map, &mut func)?;
         }
     }
 
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(GemmOutput { func, stats })
 }
 
@@ -3945,7 +3932,7 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{
         Block, BlockKind, Conv, Flags, FloatCond, Func, GemmOpts, IntCond, IntrinsicId, Narrow, Op,
@@ -3969,9 +3956,9 @@ mod tests {
         add_flags: Flags,
         c_noalias: bool,
         offset_ext: Option<Op>,
-    ) -> Func<alloc::alloc::Global> {
+    ) -> Func {
         let index_ty = if offset_ext.is_some() { Ty::I32 } else { Ty::I64 };
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let mut c_param = Param::of(Ty::PTR);
         if c_noalias {
             c_param.facts = Facts { bits: ParamFactsRec::NOALIAS, ..Facts::default() };
@@ -4079,8 +4066,8 @@ mod tests {
 
     /// Builds rectangular `i-j-k` dot-product GEMM `C[i*N + j] = sum_k A[i*K + k] * B[k*N + j]`
     /// (zero-initialized `acc` -> `is_accumulate_into_c == false`).
-    fn build_ijk_dot_gemm_f32() -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_ijk_dot_gemm_f32() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4202,7 +4189,7 @@ mod tests {
 
         // Path A: SME2 dispatch (with NEON fallback).
         let sme2_out =
-            must_ok(optimize_gemm_loops(func.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(func.view(), GemmOpts::sme2()));
         must_ok(verify(sme2_out.func.view()));
         assert_eq!(sme2_out.stats.gemms_detected, 1);
         assert_eq!(sme2_out.stats.sme2_lowered, 1);
@@ -4215,7 +4202,7 @@ mod tests {
 
         // Path B: Universal 4x16 NEON register-blocked micro-kernel.
         let neon_out =
-            must_ok(optimize_gemm_loops(func.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(func.view(), GemmOpts::neon()));
         must_ok(verify(neon_out.func.view()));
         assert_eq!(neon_out.stats.gemms_detected, 1);
         assert_eq!(neon_out.stats.sme2_lowered, 0);
@@ -4251,7 +4238,7 @@ mod tests {
         let func = build_ijk_dot_gemm_f32();
 
         let sme2_out =
-            must_ok(optimize_gemm_loops(func.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(func.view(), GemmOpts::sme2()));
         must_ok(verify(sme2_out.func.view()));
         assert_eq!(sme2_out.stats.gemms_detected, 1);
         assert_eq!(sme2_out.stats.sme2_lowered, 1);
@@ -4263,7 +4250,7 @@ mod tests {
         assert_eq!(Narrow.const_u64(&sme2_out.func.view(), to_idx(args[6])), Some(0));
 
         let neon_out =
-            must_ok(optimize_gemm_loops(func.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(func.view(), GemmOpts::neon()));
         must_ok(verify(neon_out.func.view()));
         assert_eq!(neon_out.stats.gemms_detected, 1);
         assert_eq!(neon_out.stats.sme2_lowered, 0);
@@ -4279,13 +4266,13 @@ mod tests {
         // f64 GEMM -> SME2 f64 intrinsic + 4x8 (`<2 x f64>`) NEON micro-kernel.
         let f64_fn = build_ikj_gemm(Ty::F64, true, Flags::NONE, false, None);
         let sme2_f64 =
-            must_ok(optimize_gemm_loops(f64_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(f64_fn.view(), GemmOpts::sme2()));
         must_ok(verify(sme2_f64.func.view()));
         assert_eq!(sme2_f64.stats.sme2_lowered, 1);
         assert!(find_intrinsic_call(sme2_f64.func.view(), SME2_GEMM_F64_INTRINSIC).is_some());
 
         let neon_f64 =
-            must_ok(optimize_gemm_loops(f64_fn.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(f64_fn.view(), GemmOpts::neon()));
         must_ok(verify(neon_f64.func.view()));
         let Some(v2f64) = Ty::vector(crate::Scalar::F64, 2) else {
             panic!("invalid vector type");
@@ -4295,7 +4282,7 @@ mod tests {
         // i32 GEMM -> even under `GemmOpts::sme2()`, skips SME2 and emits 4x16 `<4 x i32>` NEON!
         let i32_fn = build_ikj_gemm(Ty::I32, false, Flags::NONE, false, None);
         let i32_out =
-            must_ok(optimize_gemm_loops(i32_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(i32_fn.view(), GemmOpts::sme2()));
         must_ok(verify(i32_out.func.view()));
         assert_eq!(i32_out.stats.gemms_detected, 1);
         assert_eq!(i32_out.stats.sme2_lowered, 0);
@@ -4319,7 +4306,7 @@ mod tests {
     fn rotated_single_block_and_hoisted_row_ptrs_detected() {
         // Post-`aegraph_optimize` / `rotate_loops` shape: hoisted `a_row`/`c_row`/`b_row`
         // and rotated `SingleBlock` inner `j` loop with `Slt` bounds.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4393,7 +4380,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
 
         let sme2_out =
-            must_ok(optimize_gemm_loops(func.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(func.view(), GemmOpts::sme2()));
         must_ok(verify(sme2_out.func.view()));
         assert_eq!(sme2_out.stats.gemms_detected, 1);
         assert_eq!(sme2_out.stats.sme2_lowered, 1);
@@ -4406,7 +4393,7 @@ mod tests {
         for ext in [Op::Zext, Op::Sext] {
             let input = build_ikj_gemm(Ty::F32, true, Flags::NONE, true, Some(ext));
             let out =
-                must_ok(optimize_gemm_loops(input.view(), GemmOpts::sme2(), alloc::alloc::Global));
+                must_ok(optimize_gemm_loops(input.view(), GemmOpts::sme2()));
             assert_eq!(out.stats.gemms_detected, 0);
         }
     }
@@ -4417,7 +4404,7 @@ mod tests {
         //    SME2 `FMOPA` or `Op::Fma`, but lowers to bit-exact 4x16 NEON using separate `Fmul`+`Fadd`.
         let strict_fn = build_ikj_gemm(Ty::F32, false, Flags::NONE, false, None);
         let strict_out =
-            must_ok(optimize_gemm_loops(strict_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(strict_fn.view(), GemmOpts::sme2()));
         must_ok(verify(strict_out.func.view()));
         assert_eq!(strict_out.stats.gemms_detected, 1);
         assert_eq!(strict_out.stats.sme2_lowered, 0);
@@ -4429,14 +4416,14 @@ mod tests {
         // 2. `C` with `ParamFactsRec::NOALIAS` skips runtime `Op::Umin` alias checks.
         let noalias_fn = build_ikj_gemm(Ty::F32, true, Flags::NONE, true, None);
         let noalias_out =
-            must_ok(optimize_gemm_loops(noalias_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(noalias_fn.view(), GemmOpts::sme2()));
         must_ok(verify(noalias_out.func.view()));
         assert_eq!(noalias_out.stats.gemms_detected, 1);
         let v = noalias_out.func.view();
         assert_eq!((0..v.len()).filter(|&i| v.op(i) == Op::Umin).count(), 0);
 
         // 3. Aliased & tiny runtime execution on an `i32` GEMM falls back cleanly and stays bit-exact.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4527,7 +4514,7 @@ mod tests {
         let aliased_fn = must_ok(b.finish_checked());
 
         let opt_out =
-            must_ok(optimize_gemm_loops(aliased_fn.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(aliased_fn.view(), GemmOpts::neon()));
         must_ok(verify(opt_out.func.view()));
         assert_eq!(opt_out.stats.gemms_detected, 1);
         let opt_v = opt_out.func.view();
@@ -4540,12 +4527,12 @@ mod tests {
         for &(nv, al) in &[(0u128, 0u128), (1, 0), (3, 0), (4, 0), (3, 1), (4, 1)] {
             let args = [Val::Int(nv), Val::Int(al)];
             let Outcome::Returned(orig) =
-                must_ok(eval::run_in(aliased_fn.view(), &args, 100_000, alloc::alloc::Global))
+                must_ok(eval::run_in(aliased_fn.view(), &args, 100_000))
             else {
                 panic!("orig eval failed");
             };
             let Outcome::Returned(got) =
-                must_ok(eval::run_in(opt_out.func.view(), &args, 100_000, alloc::alloc::Global))
+                must_ok(eval::run_in(opt_out.func.view(), &args, 100_000))
             else {
                 panic!("opt eval failed");
             };
@@ -4553,7 +4540,7 @@ mod tests {
         }
 
         // 4. Non-GEMM triple loop (`C[i*n+j] += A[i*n+k] + B[k*n+j]`, add instead of mul) stays untouched.
-        let mut nb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut nb = Builder::<Full>::new(64);
         let nsig = nb.sig(
             Conv::C,
             Variadic::No,
@@ -4617,7 +4604,6 @@ mod tests {
         let ng_out = must_ok(optimize_gemm_loops(
             non_gemm_fn.view(),
             GemmOpts::sme2(),
-            alloc::alloc::Global,
         ));
         must_ok(verify(ng_out.func.view()));
         assert_eq!(ng_out.stats.gemms_detected, 0);
@@ -4625,8 +4611,8 @@ mod tests {
 
     /// Builds `i-k-j` widening `i8/u8 -> i32` GEMM `C[i*n + j] += ext(A[i*n + k]) * ext(B[k*n + j])`
     /// with 1-byte strides on `A` and `B` and 4-byte stride on `C`.
-    fn build_ikj_byte_gemm(ext_a: Op, ext_b: Op, c_noalias: bool) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_ikj_byte_gemm(ext_a: Op, ext_b: Op, c_noalias: bool) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let mut c_param = Param::of(Ty::PTR);
         if c_noalias {
             c_param.facts = Facts { bits: ParamFactsRec::NOALIAS, ..Facts::default() };
@@ -4710,8 +4696,8 @@ mod tests {
 
     /// Builds rectangular `i-j-k` dot-product widening `i8/u8 -> i32` GEMM
     /// `C[i*N + j] = sum_k ext(A[i*K + k]) * ext(B[k*N + j])` (overwrite mode, `flags = 0`).
-    fn build_ijk_dot_byte_gemm(ext_op: Op) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_ijk_dot_byte_gemm(ext_op: Op) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4806,8 +4792,8 @@ mod tests {
     fn build_sibling_zero_init_ikj_gemm(
         is_i8: bool,
         zero_after_k: bool,
-    ) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4943,7 +4929,7 @@ mod tests {
         // 1. i-k-j accumulate (`flags = 1`) with runtime alias check.
         let ikj_fn = build_ikj_byte_gemm(Op::Sext, Op::Sext, false);
         let out =
-            must_ok(optimize_gemm_loops(ikj_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(ikj_fn.view(), GemmOpts::sme2()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.gemms_detected, 1);
         assert_eq!(out.stats.sme2_lowered, 1);
@@ -4961,7 +4947,7 @@ mod tests {
         // 2. NOALIAS C skips runtime alias checks.
         let noalias_fn = build_ikj_byte_gemm(Op::Sext, Op::Sext, true);
         let noalias_out =
-            must_ok(optimize_gemm_loops(noalias_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(noalias_fn.view(), GemmOpts::sme2()));
         must_ok(verify(noalias_out.func.view()));
         assert_eq!(noalias_out.stats.sme2_lowered, 1);
         assert_eq!(
@@ -4974,7 +4960,7 @@ mod tests {
         // 3. Rectangular i-j-k dot-product overwrite (`flags = 0`).
         let ijk_fn = build_ijk_dot_byte_gemm(Op::Sext);
         let ijk_out =
-            must_ok(optimize_gemm_loops(ijk_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(ijk_fn.view(), GemmOpts::sme2()));
         must_ok(verify(ijk_out.func.view()));
         assert_eq!(ijk_out.stats.sme2_lowered, 1);
         let Some(ijk_args) = find_intrinsic_call(ijk_out.func.view(), SME2_GEMM_I8_I32_INTRINSIC)
@@ -4985,11 +4971,11 @@ mod tests {
 
         // 4. Without SME2 (`GemmOpts::neon()`), widening i8->i32 stays untouched; mixed Sext/Zext is rejected.
         let neon_only =
-            must_ok(optimize_gemm_loops(ikj_fn.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(ikj_fn.view(), GemmOpts::neon()));
         assert_eq!(neon_only.stats.gemms_detected, 0);
         let mixed_fn = build_ikj_byte_gemm(Op::Sext, Op::Zext, true);
         let mixed_out =
-            must_ok(optimize_gemm_loops(mixed_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(mixed_fn.view(), GemmOpts::sme2()));
         assert_eq!(mixed_out.stats.gemms_detected, 0);
     }
 
@@ -4997,7 +4983,7 @@ mod tests {
     fn unsigned_u8_gemm_lowers_to_sme2_umopa() {
         let ikj_fn = build_ikj_byte_gemm(Op::Zext, Op::Zext, true);
         let out =
-            must_ok(optimize_gemm_loops(ikj_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(ikj_fn.view(), GemmOpts::sme2()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.gemms_detected, 1);
         assert_eq!(out.stats.sme2_lowered, 1);
@@ -5009,7 +4995,7 @@ mod tests {
 
         let ijk_fn = build_ijk_dot_byte_gemm(Op::Zext);
         let ijk_out =
-            must_ok(optimize_gemm_loops(ijk_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(ijk_fn.view(), GemmOpts::sme2()));
         must_ok(verify(ijk_out.func.view()));
         assert_eq!(ijk_out.stats.sme2_lowered, 1);
         let Some(ijk_args) = find_intrinsic_call(ijk_out.func.view(), SME2_GEMM_U8_U32_INTRINSIC)
@@ -5024,7 +5010,7 @@ mod tests {
         // 1. Idiomatic f32: `for i { for j { c[i,j] = 0.0 }; for k { for j { c[i,j] += a*b } } }`
         let f32_fn = build_sibling_zero_init_ikj_gemm(false, false);
         let f32_sme2 =
-            must_ok(optimize_gemm_loops(f32_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(f32_fn.view(), GemmOpts::sme2()));
         must_ok(verify(f32_sme2.func.view()));
         assert_eq!(f32_sme2.stats.gemms_detected, 1);
         assert_eq!(f32_sme2.stats.sme2_lowered, 1);
@@ -5041,7 +5027,7 @@ mod tests {
 
         // Verify NEON 4x16 path also uses overwrite mode (zero-splat instead of loading C).
         let f32_neon =
-            must_ok(optimize_gemm_loops(f32_fn.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(f32_fn.view(), GemmOpts::neon()));
         must_ok(verify(f32_neon.func.view()));
         let Some(v4f32) = Ty::vector(crate::Scalar::F32, 4) else {
             panic!("invalid vector type");
@@ -5051,7 +5037,7 @@ mod tests {
         // 2. Idiomatic i8->i32: `for i { for j { c[i,j] = 0 }; for k { for j { c[i,j] += i32::from(a)*i32::from(b) } } }`
         let i8_fn = build_sibling_zero_init_ikj_gemm(true, false);
         let i8_sme2 =
-            must_ok(optimize_gemm_loops(i8_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(i8_fn.view(), GemmOpts::sme2()));
         must_ok(verify(i8_sme2.func.view()));
         assert_eq!(i8_sme2.stats.gemms_detected, 1);
         assert_eq!(i8_sme2.stats.sme2_lowered, 1);
@@ -5068,7 +5054,7 @@ mod tests {
         // 3. Negative control: zero-init loop AFTER the k-j loop must NOT be recognized as overwrite GEMM!
         let bad_order = build_sibling_zero_init_ikj_gemm(false, true);
         let bad_out =
-            must_ok(optimize_gemm_loops(bad_order.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(bad_order.view(), GemmOpts::sme2()));
         must_ok(verify(bad_out.func.view()));
         assert_eq!(bad_out.stats.gemms_detected, 0);
     }
@@ -5080,8 +5066,8 @@ mod tests {
         // - `z_hdr` exits directly to `k_hdr(0)`,
         // - `k_hdr` exits directly back to `i_hdr(i+1)` (`l0.latch == k_hdr` with `Op::Br`!),
         // - `j_hdr` exits directly back to `k_hdr(k+1)` (`l1.latch == j_hdr` with `Op::Br`!).
-        let build_collapsed = |mode: u8| -> Func<alloc::alloc::Global> {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let build_collapsed = |mode: u8| -> Func {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5188,7 +5174,6 @@ mod tests {
         let i8_out = must_ok(optimize_gemm_loops(
             build_collapsed(0).view(),
             GemmOpts::sme2(),
-            alloc::alloc::Global,
         ));
         must_ok(verify(i8_out.func.view()));
         assert_eq!(i8_out.stats.sme2_lowered, 1);
@@ -5202,7 +5187,6 @@ mod tests {
         let strict_out = must_ok(optimize_gemm_loops(
             build_collapsed(1).view(),
             GemmOpts::sme2(),
-            alloc::alloc::Global,
         ));
         must_ok(verify(strict_out.func.view()));
         assert_eq!(strict_out.stats.sme2_lowered, 0);
@@ -5213,7 +5197,6 @@ mod tests {
         let fma_out = must_ok(optimize_gemm_loops(
             build_collapsed(2).view(),
             GemmOpts::sme2(),
-            alloc::alloc::Global,
         ));
         must_ok(verify(fma_out.func.view()));
         assert_eq!(fma_out.stats.sme2_lowered, 1);
@@ -5227,8 +5210,8 @@ mod tests {
     /// Builds `fn gemm_bf16_f32(c: *mut f32, a: *const u16, b: *const u16, m: u64, n: u64, k: u64)`
     /// computing `C[i*n + j] += bf16_to_f32(A[i*k + kk]) * bf16_to_f32(B[kk*n + j])` where
     /// `bf16_to_f32(u) = f32::from_bits(u32::from(u) << 16)`.
-    fn build_ikj_bf16_f32_gemm(c_noalias: bool, flags: Flags) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_ikj_bf16_f32_gemm(c_noalias: bool, flags: Flags) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let mut c_param = Param::of(Ty::PTR);
         if c_noalias {
             c_param.facts = Facts { bits: ParamFactsRec::NOALIAS, ..Facts::default() };
@@ -5337,8 +5320,8 @@ mod tests {
     /// Builds `fn gemm_f16_f32(c: *mut f32, a: *const f16, b: *const f16, m: u64, n: u64, k: u64)`
     /// computing `C[i*n + j] += fpext(A[i*k + kk]) * fpext(B[kk*n + j])` (via direct `Load(F16)`
     /// or `Bitcast(F16, Load(I16))`).
-    fn build_ikj_f16_f32_gemm(bitcast_u16: bool, flags: Flags) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_ikj_f16_f32_gemm(bitcast_u16: bool, flags: Flags) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let mut c_param = Param::of(Ty::PTR);
         c_param.facts = Facts { bits: ParamFactsRec::NOALIAS, ..Facts::default() };
         let sig = b.sig(
@@ -5453,8 +5436,8 @@ mod tests {
         relu_op: Op,
         noalias: bool,
         flags: Flags,
-    ) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let mut out_param = Param::of(Ty::PTR);
         if noalias {
             out_param.facts = Facts { bits: ParamFactsRec::NOALIAS, ..Facts::default() };
@@ -5534,12 +5517,12 @@ mod tests {
         //    lowers to `"blaze.sme2.gemm_bf16_f32"` with 7 C-ABI args `(c, a, b, m, n, k, flags)`.
         let ordered = build_ikj_bf16_f32_gemm(false, Flags::CONTRACT);
         let strict =
-            must_ok(optimize_gemm_loops(ordered.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(ordered.view(), GemmOpts::sme2()));
         assert_eq!(strict.stats.sme2_lowered, 0);
         let flags = Flags::CONTRACT | Flags::REASSOC;
         let bf16_fn = build_ikj_bf16_f32_gemm(false, flags);
         let out =
-            must_ok(optimize_gemm_loops(bf16_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(bf16_fn.view(), GemmOpts::sme2()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.gemms_detected, 1);
         assert_eq!(out.stats.sme2_lowered, 1);
@@ -5557,7 +5540,7 @@ mod tests {
         // 2. NOALIAS C skips runtime alias guards.
         let noalias_fn = build_ikj_bf16_f32_gemm(true, flags);
         let noalias_out =
-            must_ok(optimize_gemm_loops(noalias_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(noalias_fn.view(), GemmOpts::sme2()));
         must_ok(verify(noalias_out.func.view()));
         assert_eq!(noalias_out.stats.sme2_lowered, 1);
         assert_eq!(
@@ -5569,7 +5552,7 @@ mod tests {
 
         // 3. Without SME2 (`GemmOpts::neon()`), widening bf16->f32 stays untouched.
         let neon_only =
-            must_ok(optimize_gemm_loops(bf16_fn.view(), GemmOpts::neon(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(bf16_fn.view(), GemmOpts::neon()));
         assert_eq!(neon_only.stats.gemms_detected, 0);
     }
 
@@ -5580,12 +5563,11 @@ mod tests {
             let strict = must_ok(optimize_gemm_loops(
                 ordered.view(),
                 GemmOpts::sme2(),
-                alloc::alloc::Global,
             ));
             assert_eq!(strict.stats.sme2_lowered, 0);
             let f16_fn = build_ikj_f16_f32_gemm(bitcast_u16, Flags::REASSOC);
             let out =
-                must_ok(optimize_gemm_loops(f16_fn.view(), GemmOpts::sme2(), alloc::alloc::Global));
+                must_ok(optimize_gemm_loops(f16_fn.view(), GemmOpts::sme2()));
             must_ok(verify(out.func.view()));
             assert_eq!(out.stats.gemms_detected, 1);
             assert_eq!(out.stats.sme2_lowered, 1);
@@ -5611,14 +5593,13 @@ mod tests {
         ] {
             let strict = build_f32_epilogue(true, op, false, flags);
             let out =
-                must_ok(optimize_gemm_loops(strict.view(), GemmOpts::sme2(), alloc::alloc::Global));
+                must_ok(optimize_gemm_loops(strict.view(), GemmOpts::sme2()));
             assert_eq!(out.stats.sme2_lowered, 0);
         }
         let inplace_fmax = build_f32_epilogue(true, Op::FmaxNum, false, relaxed);
         let out1 = must_ok(optimize_gemm_loops(
             inplace_fmax.view(),
             GemmOpts::sme2(),
-            alloc::alloc::Global,
         ));
         must_ok(verify(out1.func.view()));
         assert_eq!(out1.stats.sme2_lowered, 1);
@@ -5638,7 +5619,7 @@ mod tests {
         // 2. Out-of-place `out[i] = if (src[i] * scale + bias[i]) > 0.0 { ... } else { 0.0 }` (`Fcmp + Select`).
         let oop_select = build_f32_epilogue(false, Op::Select, false, relaxed);
         let out2 =
-            must_ok(optimize_gemm_loops(oop_select.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(oop_select.view(), GemmOpts::sme2()));
         must_ok(verify(out2.func.view()));
         assert_eq!(out2.stats.sme2_lowered, 1);
         let Some(args2) = find_intrinsic_call(out2.func.view(), SME2_EPILOGUE_F32_RELU_INTRINSIC)
@@ -5656,7 +5637,7 @@ mod tests {
         // 3. NOALIAS out skips runtime alias guards; NEON-only opts leaves epilogue untouched.
         let noalias_ep = build_f32_epilogue(true, Op::Fmaximum, true, Flags::CONTRACT);
         let out3 =
-            must_ok(optimize_gemm_loops(noalias_ep.view(), GemmOpts::sme2(), alloc::alloc::Global));
+            must_ok(optimize_gemm_loops(noalias_ep.view(), GemmOpts::sme2()));
         must_ok(verify(out3.func.view()));
         assert_eq!(out3.stats.sme2_lowered, 1);
         assert_eq!(
@@ -5666,7 +5647,6 @@ mod tests {
         let neon_only = must_ok(optimize_gemm_loops(
             inplace_fmax.view(),
             GemmOpts::neon(),
-            alloc::alloc::Global,
         ));
         assert_eq!(neon_only.stats.sme2_lowered, 0);
         assert!(

@@ -615,7 +615,7 @@ mod tests {
 
     #[test]
     fn structural_planes_follow_flags_and_aggregate_semantics() {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         for i in 0..Ty::PRESET {
             let ty = Ty(i);
             assert_eq!(t.is_primitive(ty), ty != Ty::ERROR);
@@ -651,7 +651,7 @@ mod tests {
 
     #[test]
     fn readable_refs_follow_late_inhabitation_only() {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         let def = t.def(ItemKey(ContentId([8; 32])));
         let x = t.adt(def, List::EMPTY);
         let shared = t.reference(Region::ERASED, x, Mutability::Not);
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn late_adt_answers_converge_and_conflicts_are_atomic() {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         let def = t.def(ItemKey(ContentId([7; 32])));
         let x = t.adt(def, List::EMPTY);
         let pair = t.tuple_of(&[x, x]);
@@ -694,7 +694,7 @@ mod tests {
 
     #[test]
     fn wide_list_tracks_distinct_unresolved_children_and_undo() {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         let mut fields = [Ty::BOOL; 256];
         for i in 0..128u32 {
             fields[ix(i)] = t.param(i);
@@ -720,7 +720,7 @@ mod tests {
     fn late_facts_match_eager_products_in_both_orders() {
         for mask in 0u8..16 {
             for reverse in [false, true] {
-                let mut t = Tys::new_in();
+                let mut t = Tys::new();
                 let x = t.param(0);
                 let y = t.param(1);
                 let product = t.tuple_of(&[x, y, x]);

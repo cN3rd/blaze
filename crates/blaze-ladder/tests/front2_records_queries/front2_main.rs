@@ -94,7 +94,7 @@ fn shared_records_hold_no_body_type() {
     let sized = front.index.lang("sized");
     // Each fn of `order` lowered and checked in turn over one store; the outcomes by fn.
     let mut run = |order: &[blaze_id::ItemKey]| -> Vec<(blaze_id::ItemKey, String)> {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
+        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new());
         let mut got = Vec::new();
         for &k in order {
             let body = lower_fn(&names, prepared, &mut front.keys, &mut store, k).unwrap_or_else(|e| panic!("lowering {k:x}: {e}"));
@@ -149,7 +149,7 @@ fn a_macro_written_member_checks() {
     let view = body.lowered.view();
     let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `most`: {e:?}"));
     let scope = body.scope(&spell);
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
     let checked = check_body(&mut records, &body, &scope);
     let line = format!("u32::MAX through front2: {}", outcome(&checked));
@@ -279,7 +279,7 @@ impl<'n> WalkHooks<'n> for HisMain<'n> {
             let view_r = body_r.lowered.view();
             let spell_r = Spelling::of(&view_r).unwrap_or_else(|e| panic!("spelling his main's names again: {e:?}"));
             let scope_r = body_r.scope(&spell_r);
-            let mut consts_r = Consts::new_in();
+            let mut consts_r = Consts::new();
             let mut records_r = Records { names, keys: &mut front_r.keys, index: &front_r.index, store: &mut store_r, buckets: &mut buckets_r, order: BuildOrder::Reversed, consts: Some((&mut consts_r, prepared)) };
             let again = outcome(&check_body(&mut records_r, &body_r, &scope_r));
             assert_eq!(first, again, "his main's check depends on the order its records were made in");

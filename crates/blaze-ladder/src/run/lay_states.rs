@@ -36,7 +36,7 @@ use std::vec::Vec as CapVec;
 use blaze_typeck::BodyView;
 
 use super::make_one::{CachedFront, QueryCache};
-use super::{Adts, BackLangs, Bodies, BuildError, BuiltParts, CheckedExecBody, ContentId, DataRecord, FrontAdts, FrontEnd, Global, ItemKey, LayoutFacts, List, Mutbl, Named, PNode, PTy, PTys, PortableTys, RunError, Set, Subst, missing_row, published_exec, with_name};
+use super::{Adts, BackLangs, Bodies, BuildError, BuiltParts, CheckedExecBody, ContentId, DataRecord, FrontAdts, FrontEnd, ItemKey, LayoutFacts, List, Mutbl, Named, PNode, PTy, PTys, PortableTys, RunError, Set, Subst, missing_row, published_exec, with_name};
 use crate::code_records::reads::{ReadLog, ReadPlant, Recorded, laid_answer};
 use crate::front2::coroutine_needs::{HOLDS_ITSELF, OrderError, held_coroutines, layout_order, referenced_coroutines};
 use crate::sorted::dedup_sorted;
@@ -190,7 +190,7 @@ fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf) -> Result<CapVec<PTy>, 
     Ok(<[_]>::to_vec(list))
 }
 
-type Consts<'a> = &'a [(ItemKey, DataRecord<Global>)];
+type Consts<'a> = &'a [(ItemKey, DataRecord)];
 
 enum BuildScope<'a> {
     All(&'a [CoroutineOf]),
@@ -231,14 +231,14 @@ fn body_uses<'a, P: FrontEnd>(
 /// 2. LAY each in that order, the state recorded (`States::record`).
 /// 3. BUILD each into its laid state.
 #[expect(clippy::too_many_arguments, reason = "run.rs's own per-instance tables, borrowed apart")]
-pub(super) fn lay_and_build<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+pub(super) fn lay_and_build<'a, P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
     query_cache: &RefCell<QueryCache>,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
     stash: &mut Vec<BuiltParts>,
     asking: usize,
     roots: &[CoroutineOf],
@@ -252,14 +252,14 @@ pub(super) fn lay_and_build<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
 /// body (types only, never building child coroutines' LIR), then pulls constants and builds LIR
 /// for **only `of`** into `stash`. Child coroutines are built lazily on their own first call.
 #[expect(clippy::too_many_arguments, reason = "run/make_one's per-instance tables, borrowed apart")]
-pub(super) fn lay_and_build_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+pub(super) fn lay_and_build_one<'a, P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
     query_cache: &RefCell<QueryCache>,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
     stash: &mut Vec<BuiltParts>,
     asking: usize,
     of: CoroutineOf,
@@ -269,14 +269,14 @@ pub(super) fn lay_and_build_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clo
 }
 
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-fn build_states<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+fn build_states<'a, P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
     query_cache: &RefCell<QueryCache>,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
     stash: &mut Vec<BuiltParts>,
     asking: usize,
     scope: BuildScope<'_>,
@@ -359,13 +359,13 @@ pub(super) enum Relaid {
 /// a part was built into) and digested. Nothing is built: the build's lay is the one that
 /// builds. Cost: one lay per state the rows name and per state those hold, types only.
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-pub(super) fn relay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+pub(super) fn relay<'a, P: FrontEnd>(
     program: &P,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
     query_cache: &RefCell<QueryCache>,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
     asking: usize,
     roots: &[CoroutineOf],
 ) -> Result<Relaid, RunError> {
@@ -410,14 +410,14 @@ pub(super) enum LaidOnly {
 /// constant evaluation (`const_at::pull`: `<{coroutine} as SizedTypeProperties>::LAYOUT` under
 /// `Box::new` / `Box::pin`) using the exact same `order_and_lay` / `lay_one` as the build.
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-pub(super) fn lay_only<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+pub(super) fn lay_only<'a, P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
     query_cache: &RefCell<QueryCache>,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
     asking: usize,
     roots: &[CoroutineOf],
 ) -> Result<LaidOnly, RunError> {
@@ -455,14 +455,14 @@ use crate::front2::coroutine_needs::MOST_HELD;
 /// Phases 1 (ORDER) and 2 (LAY) of [`lay_and_build`]. A lay that stops forgets the states it
 /// recorded: one left recorded would be taken as made by the next lay, never built.
 #[expect(clippy::too_many_arguments, reason = "lay_and_build's tables, borrowed apart")]
-fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+fn order_and_lay<'a, P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
     query_cache: &RefCell<QueryCache>,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
     asking: usize,
     roots: &[CoroutineOf],
     include_uses: bool,
@@ -606,8 +606,6 @@ fn build_laid<'a, P: FrontEnd>(
     laid_all: &[LaidRows<'a>],
     pull_plain: bool,
 ) -> Result<Lay, RunError> {
-    let kept = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     // Ensure every coroutine owner's constants (promoted borrows, const blocks, generic consts,
     // and plain constants when `pull_plain`) are in `bodies.const_at` before `build_laid` walks
@@ -677,8 +675,8 @@ fn build_laid<'a, P: FrontEnd>(
         let reads = ReadLog::new(ReadPlant::None);
         let built = {
             let recorded = Recorded::new(&adts, &reads);
-            let mut subst = Subst { args: &args, ground: &mut *ground, scratch: alloc };
-            blaze_build::build_coroutine(&exec.body(), exec.checked(), c.ordinal, &mut subst, &recorded, Some(plan), Global)
+            let mut subst = Subst { args: &args, ground: &mut *ground };
+            blaze_build::build_coroutine(&exec.body(), exec.checked(), c.ordinal, &mut subst, &recorded, Some(plan))
         };
         let built = match built {
             Ok(built) => built,
@@ -743,16 +741,15 @@ fn held_types<'a, P: FrontEnd>(
 /// already laid: the order says so) and its drop flags, with its saved locals' table by
 /// identity (blaze-typeck `borrow_air::identity`: what the build names its slots by), sorted.
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
+fn lay_one<'a, P: FrontEnd>(
     program: &P,
     bodies: &Bodies<'_>,
     adts: &dyn Adts,
     ci: usize,
     c: CoroutineOf,
     ground: &mut PortableTys<'_>,
-    layouts: &mut Layouts<L>,
+    layouts: &mut Layouts,
 ) -> Result<LaidRows<'a>, BuildError> {
-    let alloc = std::alloc::Global;
 
     let types = held_types(program, bodies, adts, ci, c, &mut *ground)?;
     let recipe = match program.coroutine_recipe(c.owner, c.ordinal) {
@@ -781,7 +778,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     };
     let mut sizes = { CapVec::with_capacity(types.len()) };
     for &t in types.iter() {
-        let mut cx = LayoutCx { ground: &mut *ground, facts: adts.facts(), scratch: alloc };
+        let mut cx = LayoutCx { ground: &mut *ground, facts: adts.facts() };
         let id = layouts.of(t, &mut cx).map_err(refused)?;
         let row = layouts.get(id);
         sizes.push((row.size, row.align));
@@ -885,7 +882,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
         needs_rest.push(want);
     }
     let conflicts = (!recipe.conflicts.is_empty()).then_some(recipe.conflicts.as_slice());
-    let laid = lay_state_with_conflicts(env, saved, conflicts, &flags, &needs_rest, &upvar_has_flag, &upvar_has_rest, points, alloc)?;
+    let laid = lay_state_with_conflicts(env, saved, conflicts, &flags, &needs_rest, &upvar_has_flag, &upvar_has_rest, points)?;
     // Every size fits a u32: the state does (`lay_state` refused past 4 GiB).
     let mut rows = { CapVec::with_capacity(saved.len() + upvar_ids.len()) };
     for (s, (&offset, (&(size, _), (&flag, &rest)))) in recipe

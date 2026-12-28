@@ -41,8 +41,8 @@ impl Depths {
 #[test]
 #[should_panic(expected = "index out of bounds")]
 fn remap_cannot_read_the_first_region_as_a_type() {
-    let src = Tys::new_in();
-    let mut target = Tys::new_in();
+    let src = Tys::new();
+    let mut target = Tys::new();
     let Ok(map) = src.merge_into(&mut target) else { panic!("empty arenas disagree") };
     let first_extra_type = target.param(0);
     map.ty(first_extra_type);
@@ -262,7 +262,7 @@ impl Tys {
     /// Freeze worker-local numbering into a single partition-independent arena.
     /// Existing worker handles can be translated by merging into this arena again.
     pub fn merge_partitions_in(workers: &[&Tys]) -> Result<Tys, PropConflict> {
-        let mut union = Tys::new_in();
+        let mut union = Tys::new();
         for worker in workers {
             worker.merge_into(&mut union)?;
         }

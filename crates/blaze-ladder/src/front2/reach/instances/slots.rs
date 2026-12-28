@@ -35,7 +35,7 @@
 //! name where it is made (program.rs `object_tables`, `Front2Refusal::ObjectTrait`), so the
 //! program never holds a table this walk did not fill.
 
-use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
+use super::{Coerced, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
 use hashbrown::HashMap as Map;
 use std::string::String;
 use std::vec::Vec as CapVec;

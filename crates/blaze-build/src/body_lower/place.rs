@@ -1,6 +1,5 @@
 //! Canonical place-expression classifier and `Def::Static` / `UnsafeCell` no-stack-copy invariant.
 
-use core::alloc::Allocator;
 
 use alloc::vec::Vec;
 use blaze_typeck::{CaptureKind, Def, Expr, ExprId, ItemKey, Mutbl, PNode, PTy, PTys, PortableTys, UnOp};
@@ -71,30 +70,27 @@ pub(super) fn classify_place(expr: Expr, def: Option<Def>) -> Option<PlaceKind> 
 
 /// Iterative structural Copy classification. The callback supplies trait facts for nominal
 /// types, closures and generic parameters.
-pub(crate) fn is_copy_pty<A: Allocator + Copy>(
+pub(crate) fn is_copy_pty(
     tys: PTys<'_>,
     ty: PTy,
     adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
-    alloc: A,
 ) -> Result<bool, BuildError> {
-    all_fields_trivial(tys, ty, false, adt_is_copy, alloc)
+    all_fields_trivial(tys, ty, false, adt_is_copy)
 }
 
 /// Structural no-drop check for symbolic AIR. Mutable references fail Copy but have no drop glue.
-pub(crate) fn symbolic_needs_drop<A: Allocator + Copy>(
+pub(crate) fn symbolic_needs_drop(
     tys: PTys<'_>,
     ty: PTy,
-    alloc: A,
 ) -> Result<bool, BuildError> {
-    Ok(!all_fields_trivial(tys, ty, true, None, alloc)?)
+    Ok(!all_fields_trivial(tys, ty, true, None)?)
 }
 
-fn all_fields_trivial<A: Allocator + Copy>(
+fn all_fields_trivial(
     tys: PTys<'_>,
     ty: PTy,
     no_drop: bool,
     adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
-    alloc: A,
 ) -> Result<bool, BuildError> {
     {
         trivial_fields(tys, ty, no_drop, adt_is_copy)
@@ -107,10 +103,9 @@ fn trivial_fields(
     no_drop: bool,
     mut adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
 ) -> Result<bool, BuildError> {
-    let alloc = alloc::alloc::Global;
 
     let mut work = Vec::new();
-    let mut visited = PtyMap::new_in(alloc);
+    let mut visited = PtyMap::new();
     let mut next = Some(ty);
     while let Some(ty) = next.take().or_else(|| work.pop()) {
         let node = tys.node(ty).map_err(BuildError::Erasure)?;
@@ -184,12 +179,12 @@ enum ProductShape {
 
 // A product can occur both outside a closure and under a different provider
 // inside it. Keep separate plans for each provider of that ground type.
-struct Products<'p, A: Allocator> {
-    heads: PtyMap<usize, A>,
+struct Products<'p> {
+    heads: PtyMap<usize>,
     rows: &'p mut Vec<(Option<PTy>, ProductShape, Option<usize>)>,
 }
 
-impl<A: Allocator> Products<'_, A> {
+impl Products<'_> {
     fn get(&self, ty: PTy, provider: Option<PTy>) -> Option<ProductShape> {
         let mut next = self.heads.get(ty);
         while let Some(index) = next {
@@ -203,7 +198,7 @@ impl<A: Allocator> Products<'_, A> {
     }
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     // Discover products before creating any projections. A tuple or struct
     // with only ordinary glue keeps its single, possibly partial DropPlace.
     pub(super) fn product_drop(
@@ -230,7 +225,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         let provider = binding.map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
         {
             let mut rows = Vec::new();
-            let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
+            let mut products = Products { heads: PtyMap::new(), rows: &mut rows };
             self.product_shape(ty, provider, &mut products, 0)?;
             let mut remaining = crate::drop_facts::SEEN_CAP;
             self.project_drop_fields(place, drop, scope, &products, 0, &mut remaining)
@@ -241,13 +236,13 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         let provider = self.active_alloc().map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
         {
             let mut rows = Vec::new();
-            let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
+            let mut products = Products { heads: PtyMap::new(), rows: &mut rows };
             self.contextual_field(ty, provider, &mut products, 0)
         }
     }
 
     fn contextual_field(
-        &mut self, field: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
+        &mut self, field: PTy, provider: Option<PTy>, products: &mut Products<'_>, depth: u32,
     ) -> Result<bool, BuildError> {
         use crate::body_layout::{ContextualDrop, contextual_drop};
 
@@ -258,7 +253,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     // Memoize by ground type within this provider's scope. Only expand
     // products that have a contextual descendant and no whole destructor.
     fn product_shape(
-        &mut self, ty: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
+        &mut self, ty: PTy, provider: Option<PTy>, products: &mut Products<'_>, depth: u32,
     ) -> Result<bool, BuildError> {
         use blaze_typeck::{AdtKind, LangItem};
 
@@ -382,7 +377,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     // the same plan for assignments, without adding lexical storage entries.
     fn project_drop_fields(
         &mut self, place: PlaceId, drop: DropAction, scope: Option<AllocScope>,
-        products: &Products<'_, A>, depth: u32, remaining: &mut usize,
+        products: &Products<'_>, depth: u32, remaining: &mut usize,
     ) -> Result<DropAction, BuildError> {
 
         let ty = self.place_row(place)?.ty;
@@ -512,15 +507,13 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     }
 
     fn check_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {
-    let alloc = alloc::alloc::Global;
 
-        let scratch = self.subst.scratch;
         // Keep field instantiation local to this query. The overlay preserves the ground ids.
         let mut types = PortableTys::over(self.subst.ground)
             .map_err(BuildError::Erasure)?;
         let facts = self.adts.facts();
         let mut work = Vec::new();
-        let mut visited = PtyMap::new_in(alloc);
+        let mut visited = PtyMap::new();
         work.push(ty);
         while let Some(ty) = work.pop() {
             if visited.get(ty).is_some() {
@@ -595,7 +588,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         if kind == PlaceKind::Static {
             return Err(malformed("a stack temporary copy of a static place for a borrow"));
         }
-        if !is_copy_pty(self.subst.ground.view(), ty, None, self.backing)?
+        if !is_copy_pty(self.subst.ground.view(), ty, None)?
             && self.contains_interior_mut(ty)?
         {
             return Err(malformed("a stack temporary copy of an interior-mutable place for a borrow"));
@@ -644,7 +637,6 @@ mod tests {
 
     #[test]
     fn copy_and_symbolic_drop_walk_deep_types_and_cycles() -> Result<(), BuildError> {
-        let alloc = alloc::alloc::Global;
         let mut nodes = [PNode::Bool; 301];
         let mut fields = [PTy(0); 300];
         for (start, (field, node)) in (0u32..).zip(fields.iter_mut().zip(nodes.iter_mut().skip(1))) {
@@ -653,24 +645,24 @@ mod tests {
         }
         let root = PTy(300);
         let view = PTys::flat(&nodes, &fields);
-        assert!(is_copy_pty(view, root, None, alloc)?);
-        assert!(!symbolic_needs_drop(view, root, alloc)?);
+        assert!(is_copy_pty(view, root, None)?);
+        assert!(!symbolic_needs_drop(view, root)?);
 
         nodes[0] = PNode::Ref(Mutbl::Mut, PTy(0));
         let view = PTys::flat(&nodes, &fields);
-        assert!(!is_copy_pty(view, root, None, alloc)?);
-        assert!(!symbolic_needs_drop(view, root, alloc)?);
+        assert!(!is_copy_pty(view, root, None)?);
+        assert!(!symbolic_needs_drop(view, root)?);
 
         nodes[0] = PNode::Param(0);
         let view = PTys::flat(&nodes, &fields);
-        assert!(!is_copy_pty(view, root, None, alloc)?);
-        assert!(is_copy_pty(view, root, Some(&mut |ty| ty == PTy(0)), alloc)?);
-        assert!(symbolic_needs_drop(view, root, alloc)?);
+        assert!(!is_copy_pty(view, root, None)?);
+        assert!(is_copy_pty(view, root, Some(&mut |ty| ty == PTy(0)))?);
+        assert!(symbolic_needs_drop(view, root)?);
 
         fields[0] = root;
         let view = PTys::flat(&nodes, &fields);
-        assert!(is_copy_pty(view, root, None, alloc)?);
-        assert!(!symbolic_needs_drop(view, root, alloc)?);
+        assert!(is_copy_pty(view, root, None)?);
+        assert!(!symbolic_needs_drop(view, root)?);
         Ok(())
     }
 
@@ -682,7 +674,6 @@ mod tests {
 
     #[test]
     fn static_cell_borrows_project_the_static_address() {
-        let alloc = alloc::alloc::Global;
         let mut world = Fx::new();
         let byte = world.u8();
         let cell = world.strukt("UnsafeCell", 0, &[("value", byte)]);
@@ -717,7 +708,7 @@ mod tests {
         let root = body.block(&[word_let], Some(tail));
         let body = body.view(owner, root);
         let mut infer = InferCtx::new();
-        let checked = match blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()) {
+        let checked = match blaze_typeck::check(&body, &world, &mut infer, &Needs::new()) {
             Ok(Outcome::Done(checked)) => checked,
             Ok(Outcome::Need(_)) => panic!("fixture needs additional facts"),
             Err(err) => panic!("type check: {err:?}"),
@@ -738,9 +729,9 @@ mod tests {
             ..Fixture::new(CellStorage { world: &world, cell, statics: [storage, word_storage] })
         };
         let Some(sig) = world.sig_of(owner) else { panic!("missing static borrow fixture signature") };
-        let mut ground = PortableTys::new_in();
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-        let air = match crate::lower_checked_to_air(&body, &checked, &sig, &mut subst, &facts, alloc) {
+        let mut ground = PortableTys::new();
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        let air = match crate::lower_checked_to_air(&body, &checked, &sig, &mut subst, &facts) {
             Ok(air) => air,
             Err(err) => panic!("lower static borrow fixture: {err:?}"),
         };
@@ -781,7 +772,7 @@ mod tests {
                 Ok(PNode::Adt(item, _)) if item == cell)
         }));
 
-        let mut lower = Lower::new(&body, &checked, &mut subst, &facts, alloc);
+        let mut lower = Lower::new(&body, &checked, &mut subst, &facts);
         let Ok(receiver_ty) = lower.raw_ty(receiver) else { panic!("missing receiver type") };
         let Ok(cell_ty) = lower.ground_type(receiver_ty) else { panic!("cannot ground receiver type") };
         let Ok(bool_ty) = lower.subst.ground.intern(PNode::Bool) else { panic!("cannot intern bool") };

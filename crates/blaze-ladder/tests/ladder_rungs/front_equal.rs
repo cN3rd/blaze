@@ -66,12 +66,12 @@ const WRITES: &str = "a line writes into the test's frame";
 /// record walk takes `Alloc<'static>`; tests/front2_cast_infer.rs makes it so).
 struct World {
     frame: &'static blaze_ladder::front2::locals::LocalSources,
-    a: std::alloc::Global,
+
 }
 
 fn world() -> World {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    World { frame, a: std::alloc::Global }
+    World { frame }
 }
 
 fn builder(overflow: OverflowChecks) -> Builder {
@@ -294,7 +294,6 @@ fn compare_bytes(program: &str, ww: &Walk, sw: &MemoryStore, wl: &Walk, sl: &Mem
 
 /// One program solved once, made by both front ends, both walked; its line printed.
 fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str, overflow: OverflowChecks, plant: Plant) -> Outcome {
-    let a = w.a;
     let mut out = Outcome::default();
     let tc = Toolchain::none();
     let new = NewFront { package: rungs::x::PACKAGE, edition, shelf: None, overflow };
@@ -352,7 +351,7 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
     }
     let b = builder(overflow);
     let mut whole = Over::new(Asked::new(whole, None), &b);
-    let mut whole_store = MemoryStore::new_in();
+    let mut whole_store = MemoryStore::new();
     let whole_walk = walk_records(entry, &EveryItem, &mut whole_store, &b, &producer(), &mut whole);
     let planted = match plant {
         Plant::No => None,
@@ -365,7 +364,7 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
     }
     out.planted = planted;
     let mut lazy = Over::new(Asked::new(lazy, planted), &b);
-    let mut lazy_store = MemoryStore::new_in();
+    let mut lazy_store = MemoryStore::new();
     let lazy_walk = walk_records(entry, &EveryItem, &mut lazy_store, &b, &producer(), &mut lazy);
 
     let mut want = String::new();

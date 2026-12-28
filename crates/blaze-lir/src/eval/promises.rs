@@ -29,7 +29,6 @@
 //! optimization hints. It refuses all other flags, including `ptr_add nuw` (its promise
 //! is about the absolute address, which the evaluator does not hold).
 
-use core::alloc::Allocator;
 
 use super::{EvalError, Outcome};
 use crate::{
@@ -43,9 +42,9 @@ pub(super) const FLOAT_RANGE: &str = "a float-to-integer conversion outside its 
 
 /// A scalar operation or one vector lane. Strict overflow traps are a simulator
 /// option, never part of the reference semantics.
-pub(super) fn integer<A: Allocator>(
+pub(super) fn integer(
     inst: usize, op: Op, flags: Flags, a: u128, b: Option<u128>, width: u32,
-) -> Result<Result<u128, Outcome<A>>, EvalError> {
+) -> Result<Result<u128, Outcome>, EvalError> {
     let value = match b {
         Some(b) => int_bin(op, flags, a, b, width, false),
         None => int_unary(op, flags, a, width, false),

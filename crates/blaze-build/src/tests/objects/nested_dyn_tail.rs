@@ -109,7 +109,7 @@ fn bin(b: &mut Bb, op: blaze_typeck::BinOp, lhs: ExprId, rhs: ExprId) -> ExprId 
 #[test]
 fn a_dyn_tail_two_structs_deep_is_rounded_at_each_level() {
     let (w, a) = world_nested_dyn();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
 
     let mut ib = Bb::new();
     let s = ib.param("self");
@@ -204,7 +204,7 @@ fn a_dyn_tail_two_structs_deep_is_rounded_at_each_level() {
     let impls = [(a.get, gu128, a.get_u128)];
     let sizes = [(gu128, 16, 16, None)];
     let facts = |t| w.object_trait(t);
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new_in(Global) };
-    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built<Global>); 2] = [(a.get_u128, None, &impl_built), (w.main, None, &main)];
+    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new() };
+    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built); 2] = [(a.get_u128, None, &impl_built), (w.main, None, &main)];
     assert_eq!(run_native_vt(&[], &fns, Some(&mut tables)), 304_816);
 }

@@ -39,7 +39,6 @@
 //! static, each fn its initializer queued); an entry's own body names its statics from
 //! [`super::AMBIENT`] (the entries' bodies are not tabled by key here: a superset, named).
 
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_scope::body_macros::Prepares;

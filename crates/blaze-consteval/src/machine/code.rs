@@ -12,7 +12,6 @@
 //! evaluation that asks for it compiles that body again (machine/late.rs).
 //! The compiler is an explicit work stack, as the run is: no recursion on the input.
 
-use core::alloc::Allocator;
 use core::cell::Cell;
 
 use hashbrown::HashMap;
@@ -421,11 +420,11 @@ impl EnumFacts {
 
 /// The compiled bodies of a unit, separated from `Work` so `Machine` can borrow `&mut Work`
 /// and `&mut CodeTable` simultaneously with zero moves.
-pub(super) struct CodeTable<A: Allocator + Copy> {
+pub(super) struct CodeTable {
     pub(super) list: alloc::vec::Vec<Code>,
-    pub(super) by: HashMap<MonoKeyId, u32, foldhash::fast::FixedState, A>,
+    pub(super) by: HashMap<MonoKeyId, u32, foldhash::fast::FixedState>,
     pub(super) pool: InternPool,
-    imports: Imports<A>,
+    imports: Imports<::alloc::alloc::Global>,
 
     /// Compiled operations embed the target's pointer width.
     pub(super) target: Option<TargetLayout>,
@@ -437,26 +436,28 @@ pub(super) struct CodeTable<A: Allocator + Copy> {
 /// The code of a unit's bodies, by item and ground arguments: compiled once, run by every
 /// evaluation in the unit. It lives as long as the unit's ground table and layouts, whose ids
 /// it holds.
-pub struct Codes<A: Allocator + Copy> {
-    pub(super) table: CodeTable<A>,
+pub struct Codes {
+    pub(super) table: CodeTable,
     /// The machine's working vectors, kept for the next evaluation of the unit and borrowed
     /// in place (`&mut Work`) with zero struct moves.
-    pub(super) work: Work<A>,
+    pub(super) work: Work,
 }
 
-impl<A: Allocator + Copy> Codes<A> {
-    pub fn new_in(alloc: A) -> Codes<A> {
+impl Codes {
+    pub fn new() -> Codes {
+    let alloc = ::alloc::alloc::Global;
+
         Codes {
             table: CodeTable {
                 list: alloc::vec::Vec::new(),
-                by: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+                by: HashMap::with_hasher(foldhash::fast::FixedState::default()),
                 pool: InternPool::new(),
                 imports: Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
 
                 target: None,
                 evaluation: 0,
             },
-            work: Work::new_in(alloc),
+            work: Work::new(),
         }
     }
 
@@ -616,7 +617,7 @@ trait Constants {
     fn intern(&mut self, tys: PTys<'_>, t: PTy, value: Constant<'_>) -> Result<ConstValId, Refusal>;
 }
 
-impl<A: Allocator + Copy> Constants for CodeTable<A> {
+impl Constants for CodeTable {
     fn intern(&mut self, tys: PTys<'_>, t: PTy, value: Constant<'_>) -> Result<ConstValId, Refusal> {
         let ty = intern_portable_ty(&mut self.pool, tys, t, &mut self.imports)?;
         let node = node(tys, t)?;
@@ -656,9 +657,8 @@ mod pooled_tests {
 
     #[test]
     fn immutable_values_share_rows_and_retain_exact_bits() -> Result<(), alloc::string::String> {
-        let alloc = alloc::alloc::Global;
-        let mut codes = Codes::new_in(alloc);
-        let mut ground = PortableTys::new_in();
+        let mut codes = Codes::new();
+        let mut ground = PortableTys::new();
         let setup = |err: blaze_typeck::CheckError| alloc::format!("{err:?}");
         let refusal = |err: Refusal| alloc::format!("{err:?}");
         let int = ground.intern(PNode::Uint(UintTy::U128)).map_err(setup)?;
@@ -884,9 +884,9 @@ impl Refusal {
     }
 }
 
-impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk, W, L> {
     /// The code of `item` at ground arguments `args`: the unit's, or compiled now.
-    pub(super) fn code<A: Allocator + Copy>(&mut self, codes: &mut CodeTable<A>, item: ItemKey, args: List, param_tys: &[PTy]) -> R<u32> {
+    pub(super) fn code(&mut self, codes: &mut CodeTable, item: ItemKey, args: List, param_tys: &[PTy]) -> R<u32> {
         let key = intern_portable_args(&mut codes.pool, self.ground.view(), item, args, &mut codes.imports)?;
         let old = codes.by.get(&key).copied();
         if let Some(i) = old {
@@ -905,7 +905,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             return Err(malformed("checked body columns have different lengths"));
         }
         let params = u32::try_from(typed.body.params.len()).ok().ok_or(malformed("too many parameters"))?;
-        let alloc = self.alloc;
+        let alloc = alloc::alloc::Global;
         let addressed = { crate::machine::filled(false, typed.body.pats.len()) }?;
         let mut addressed = addressed;
         // Grounding can move the table. Keep one snapshot across all restarts.
@@ -1697,7 +1697,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         let PNode::Union(dst_l) = self.node(dst_ty)? else {
             return Err(malformed("a union remap to a type that is not a structural union"));
         };
-        let alloc = self.alloc;
         let view = self.ground.view();
         let src = type_list(view, src_l).ok_or(malformed("a source union's members past the ground table"))?;
         let dst = type_list(view, dst_l).ok_or(malformed("a target union's members past the ground table"))?;
@@ -2208,7 +2207,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         let value = if complete {
             // The pool reserves u32::MAX, so every slot must be filled exactly once.
             let vacant = ConstValId::from_raw(u32::MAX);
-            let alloc = self.alloc;
             let ids = { crate::machine::filled(vacant, parts.len()) }?;
             let mut ids = ids;
             // Scatter from the original registers, so named fields can occur in
@@ -3472,7 +3470,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                     };
                     let all = type_list(self.ground.view(), sig).ok_or(malformed("a list past the ground table"))?;
                     let (_, ins) = all.split_last().ok_or(malformed("a fn pointer type without its output"))?;
-                    let alloc = self.alloc;
                     let inputs = { { let source = ins; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }?;
                     let inputs = inputs;
                     let list = self.ground.intern_list(inputs.as_slice()).map_err(super::ground_failure)?;
@@ -3533,7 +3530,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                             dst
                         } else {
                             let src_pl = self.as_place(cc, code, out, ty)?;
-                            let alloc = self.alloc;
                             let src_names = self.record_names_c(cc, src_schema)?;
                             let dst_names = self.record_names_c(cc, dst_schema)?;
                             let mut parts = alloc::vec::Vec::<(u32, Reg, PTy)>::new();

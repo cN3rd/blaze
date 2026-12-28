@@ -627,7 +627,7 @@ pub(crate) fn layout_cells(
 fn block_rpo(view: View<'_>) -> alloc::vec::Vec<u32>
 {
     let blocks = view.blocks();
-    let cfg = CfgAnalysis::build(&view, ::alloc::alloc::Global);
+    let cfg = CfgAnalysis::build(&view);
     let mut rpo = alloc::vec::Vec::with_capacity(blocks);
     rpo.extend_from_slice(&cfg.rpo);
     // Append any unreachable blocks in deterministic order so all blocks are processed.
@@ -1381,7 +1381,7 @@ mod tests {
 
     #[test]
     fn float_compound_requires_a_single_width() {
-        let mut b = blaze_lir::Builder::<::alloc::alloc::Global, blaze_lir::Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = blaze_lir::Builder::<blaze_lir::Full>::new(64);
         let mixed = b.compound(&[super::Ty::F64, super::Ty::F128]);
         let same_stride = b.compound(&[super::Ty::F32, super::Ty::F64]);
         let doubles = b.compound(&[super::Ty::F64; 2]);
@@ -1418,7 +1418,7 @@ mod slot_escape_tests {
     #[test]
     fn many_disjoint_slots_reuse_a_bounded_prefix_and_respect_live_storage() {
         const COUNT: usize = 65_536;
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1455,7 +1455,7 @@ mod slot_escape_tests {
             (2, true, false, false),
             (2, false, true, false),
         ] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let mut arg = Param::of(Ty::PTR);
@@ -1500,7 +1500,7 @@ mod slot_escape_tests {
 
     #[test]
     fn back_edge_origin_reaches_escaping_header_use() {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1547,7 +1547,7 @@ mod slot_escape_tests {
         // 1. `Store(val = &s0, addr = &holder)` escapes `s0` (value operand 0); even after
         //    `SlotDead(s0)`, `s1` MUST NOT share stack bytes with `s0`.
         let store_escape = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1587,7 +1587,7 @@ mod slot_escape_tests {
         // 2. `Call(callee, [&s0])` escapes `s0` (e.g. `Option::as_ref(&tmp)` returning a derived
         //    pointer whose SSA provenance is untracked); `s1` MUST NOT overlap `s0`.
         let call_escape = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
@@ -1620,7 +1620,7 @@ mod slot_escape_tests {
 
         // 3. `Expose(&s0)` escapes `s0`; `s1` MUST NOT overlap `s0`.
         let expose_escape = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1653,7 +1653,7 @@ mod slot_escape_tests {
         // 4. Causal control: non-escaping `Store(const, &s0)` (destination address operand 1)
         //    followed by `SlotDead(s0)` MUST still pack `s0` and `s1` onto the same offset.
         let non_escape = {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);

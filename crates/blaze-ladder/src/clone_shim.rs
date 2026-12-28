@@ -481,7 +481,6 @@ impl Clones {
         shim: CloneShim,
         ground: &mut PortableTys<'_>,
     ) -> Result<(), NoteError> {
-    let alloc = std::alloc::Global;
 
         if self.copies.borrow().contains_key(&shim.me) {
             return Ok(());
@@ -675,7 +674,7 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
         }
     }
 
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let param = crate::must_ok(types.intern(PNode::Param(0)), "intern param");
     let flag = crate::must_ok(types.intern(PNode::Bool), "intern flag");
     let fields = crate::must_ok(types.intern_list(&[flag, param]), "intern fields");
@@ -690,7 +689,7 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
     let byte_env = crate::must_ok(types.intern(PNode::Tuple(byte_fields)), "intern byte env");
     let wide_env = crate::must_ok(types.intern(PNode::Tuple(wide_fields)), "intern wide env");
     let facts = Facts(ClosureFacts { types: types.view(), kind: blaze_build::FnTrait::Fn, sig, env });
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let ch = crate::must_ok(ground.intern(PNode::Char), "intern ch");
     let args = crate::must_ok(ground.intern_list(&[ch]), "intern args");
     let clone = ItemKey(1);

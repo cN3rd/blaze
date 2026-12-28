@@ -5,7 +5,7 @@
 //! out of a field of other than a temporary or a local with field flags (behind a pointer ..)".
 
 use super::super::{
-    BinOp, BodyBuf, Expr, FieldInit, Global, List, Name, Pat, Stmt, TestWorld, UNIT, g_lit, g_world,
+    BinOp, BodyBuf, Expr, FieldInit, List, Name, Pat, Stmt, TestWorld, UNIT, g_lit, g_world,
 };
 use super::{drops_of, match_on, plain_bind, ref_bind};
 

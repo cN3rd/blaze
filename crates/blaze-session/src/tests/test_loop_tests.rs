@@ -145,13 +145,12 @@ struct World {
 
 impl World {
     fn new() -> World {
-        let g = std::alloc::Global;
         World {
             versions: [1; FNS],
             seen: [1; FNS],
             head: None,
             postings: None,
-            store: {  Vec::new() },
+            store: Vec::new(),
             fail: None,
             hang: None,
             unbuilt: None,
@@ -211,7 +210,6 @@ fn sorted(values: &[usize]) -> Vec<usize> {
 /// One `blaze test` request against `world`, every answer and every run's end in an order the
 /// tape draws, at a width it draws.
 fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> {
-    let g = std::alloc::Global;
     let storage = blaze_scope::resolve::ScopeStorage::default();
     let tests = tests_record(&storage);
     let ids: [TestId; TESTS] = core::array::from_fn(id);
@@ -230,24 +228,24 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
     let postings = world.postings.take();
     let (mut new_head, mut new_postings) = (None, None);
     let mut seen = Seen {
-        runs: {  Vec::new() },
-        ended: {  Vec::new() },
-        killed: {  Vec::new() },
-        not_run: {  Vec::new() },
-        flaky: {  Vec::new() },
-        text: {  Vec::new() },
+        runs: Vec::new(),
+        ended: Vec::new(),
+        killed: Vec::new(),
+        not_run: Vec::new(),
+        flaky: Vec::new(),
+        text: Vec::new(),
         status: Status { execution: Default::default(), passed: 0, failed: 0, ignored: 0, not_run: 0, check_errors: 0, matched_none: false },
     };
     let mut status = None;
     {
         let mut machine = TestLoop::new(config).map_err(harness)?;
         machine.plant = plant;
-        let mut out: Vec<Effect> = {  Vec::new() };
+        let mut out: Vec<Effect> = Vec::new();
         machine.begin(&mut out).map_err(harness)?;
-        let mut inbox = {  Vec::new() };
+        let mut inbox = Vec::new();
         {  inbox.push(Pending::Checked) };
         // (test, started, ends; `None`: it never ends by itself)
-        let mut running = {  Vec::new() };
+        let mut running = Vec::new();
         let mut now = Nanos(0);
         let mut steps = 0;
         loop {
@@ -255,7 +253,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             if steps > 10_000 {
                 return Err(Broke::Harness("the request did not end in 10,000 steps".into()));
             }
-            let mut effects = core::mem::replace(&mut out, {  Vec::new() });
+            let mut effects = core::mem::replace(&mut out, Vec::new());
             effects.reverse();
             while let Some(effect) = effects.pop() {
                 match effect {
@@ -316,7 +314,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         machine.step(event, now, &mut out).map_err(harness)?;
                     }
                     Pending::Moved => {
-                        let mut moved = {  Vec::new() };
+                        let mut moved = Vec::new();
                         for f in 0..FNS {
                             if world.versions[f] != world.seen[f] {
                                 {  moved.push(Ask::Fn(function(f))) };
@@ -482,7 +480,7 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     if fifth.killed.as_slice() != [hung] {
         return Err(Broke::Oracle(format!("the deadline: want m::t{hung} killed alone, got {:?}", fifth.killed.as_slice())));
     }
-    let mut others = {  Vec::new() };
+    let mut others = Vec::new();
     for i in moved.iter() {
         if *i != hung {
             {  others.push(*i) };

@@ -143,7 +143,7 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
                 b.plant_whole_program_sight();
             }
         }
-        let mut consts = Consts::new_in();
+        let mut consts = Consts::new();
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = checker_of(front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)"));

@@ -1,6 +1,5 @@
 //! Project typed AIR into move analysis for drops and linear consumption.
 
-use core::alloc::Allocator;
 
 use crate::lower_lir::{
     DropField, DropFlags, DropPlan, DropProjection, DropState, DropStep, NeedsDrop, StageBError, VariantDrop,
@@ -39,8 +38,8 @@ pub(super) fn elides_bump_drop(stmt: StmtKind, layout: NeedsDrop) -> bool {
 
 /// Projection and code generation must agree on the existence of an unwind
 /// edge. Share the same ground layout query and cache.
-pub(super) fn ground_needs_drop<A: Allocator + Copy>(
-    ty: PTy, cx: &mut LayoutCx<'_, '_>, adts: &dyn Adts, answers: &mut PtyMap<bool, A>,
+pub(super) fn ground_needs_drop(
+    ty: PTy, cx: &mut LayoutCx<'_, '_>, adts: &dyn Adts, answers: &mut PtyMap<bool>,
 ) -> Result<bool, BuildError> {
     if matches!(cx.ground.view().node(ty), Ok(PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_))) {
         return Ok(false);
@@ -104,8 +103,8 @@ struct Variant {
 impl Variant {
     // Keep one slot per source variant for downcast indices. An absent or
     // uninhabited variant can never contribute a discriminant to the switch.
-    fn inhabited<A: Allocator + Copy>(
-        layouts: &Layouts<A>, id: LayoutId, index: u32, fields: usize,
+    fn inhabited(
+        layouts: &Layouts, id: LayoutId, index: u32, fields: usize,
     ) -> Result<Option<Self>, &'static str> {
         if let Variants::Single { index: present } = layouts.get(id).variants
             && index != present
@@ -121,8 +120,8 @@ impl Variant {
     }
 }
 
-pub(crate) struct DropAnalysis<A: Allocator> {
-    alloc: A,
+pub(crate) struct DropAnalysis {
+
     states: Vec<State>,
     obligations: Vec<LinearObligation>,
     linear_violations: Vec<LinearViolation>,
@@ -132,7 +131,7 @@ pub(crate) struct DropAnalysis<A: Allocator> {
     affected: Vec<Range>,
 }
 
-impl<A: Allocator> Drop for DropAnalysis<A> {
+impl Drop for DropAnalysis {
     fn drop(&mut self) {
         { 
             self.states.clear(); self.states.shrink_to_fit();
@@ -146,7 +145,7 @@ impl<A: Allocator> Drop for DropAnalysis<A> {
     }
 }
 
-impl<A: Allocator> DropAnalysis<A> {
+impl DropAnalysis {
     pub(crate) fn state(&self, statement: u32) -> Result<DropState<'_>, StageBError> {
         let index = self.obligation_index(statement)
             .ok_or(StageBError::MissingDropState { statement })?;
@@ -204,15 +203,15 @@ impl<A: Allocator> DropAnalysis<A> {
 
 /// A moved-out binding needs no teardown. Defer this question until
 /// the lexical exits and their unwind edges are in logical statement order.
-pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    view: LoweringView<'_>, missing: impl Iterator<Item = PlaceId>, coroutine: Option<(Local, Block)>, alloc: A,
+pub(super) fn live_unresolved_drop(
+    view: LoweringView<'_>, missing: impl Iterator<Item = PlaceId>, coroutine: Option<(Local, Block)>
 ) -> Result<Option<PlaceId>, BuildError> {
     let coroutine_state = coroutine.map(|(state, _)| state);
     let projection = Projection::new(view, coroutine_state)?;
     // The early diagnostic pass has no layout proof. Keep all unwind edges.
     let Projection { builder, places, obligations, mut ambiguous, .. } =
         projection.run(&[], coroutine.map(|(_, entry)| entry), |_| Ok(NeedsDrop::MaybePoly))?;
-    let (flow, inits) = move_facts(view, builder, &obligations, alloc)?;
+    let (flow, inits) = move_facts(view, builder, &obligations)?;
     // Projection is complete. Reuse its per-place bit column for membership.
     let candidates = ambiguous.as_mut_slice();
     candidates.fill(false);
@@ -242,8 +241,8 @@ pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorC
     Ok(None)
 }
 
-fn move_facts<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    view: LoweringView<'_>, builder: FlowBuilder, obligations: &[ObligationRow], alloc: A,
+fn move_facts(
+    view: LoweringView<'_>, builder: FlowBuilder, obligations: &[ObligationRow]
 ) -> Result<(Flow, Inits), BuildError> {
     let error = |what| BuildError::AirDrop { statement: 0, what };
     let flow = builder.finish().map_err(|cause| match cause {
@@ -273,21 +272,20 @@ fn move_facts<A: Allocator + Copy + core::alloc::AllocatorClone>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "explicit drop-analysis inputs avoid ambient state")]
-pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn analyze_with_coroutine(
     body: VerifiedLowering<'_>,
     ground_types: &[PTy],
-    layouts: &mut Layouts<A>,
+    layouts: &mut Layouts,
     layout_cx: &mut LayoutCx<'_, '_>,
     adts: &dyn Adts,
     linear_locals: &[Local],
     coroutine: Option<(Local, Block)>,
     has_drop: Option<bool>,
-    drop_answers: &mut PtyMap<bool, A>,
-    alloc: A,
-) -> Result<DropAnalysis<A>, BuildError> {
+    drop_answers: &mut PtyMap<bool>,
+) -> Result<DropAnalysis, BuildError> {
+
     let view = body.view();
     let mut analysis = DropAnalysis {
-        alloc,
         states: Vec::new(),
         obligations: Vec::new(),
         linear_violations: Vec::new(),
@@ -303,7 +301,6 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::Allocato
     }) {
         return Ok(analysis);
     }
-    let cx = alloc::alloc::Global;
     let coroutine_state = coroutine.map(|(state, _)| state);
     let projection = Projection::new(view, coroutine_state)?;
     let Projection { builder, places, mut obligations, uncertain, changed, env_local, .. } =
@@ -322,7 +319,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::Allocato
     let uncertain = uncertain.as_slice();
     let obligations = obligations.as_mut_slice();
     let error = |what| BuildError::AirDrop { statement: 0, what };
-    let (flow, inits) = move_facts(view, builder, obligations, alloc)?;
+    let (flow, inits) = move_facts(view, builder, obligations)?;
     let mut children = Vec::new();
     for (index, row) in view.places.iter().enumerate() {
         let pid = PlaceId(u32::try_from(index).map_err(|_| error("drop place index exceeds u32"))?);
@@ -605,12 +602,12 @@ impl DropAt<'_> {
         Ok((moves::drop_kind(self.flow, self.inits, self.stmt, path), path, whole))
     }
 
-    fn plan_obligation<A: Allocator + Copy>(
+    fn plan_obligation(
         &self,
         statement: u32,
         place: PlaceId,
         kind: ObligationKind,
-        analysis: &mut DropAnalysis<A>,
+        analysis: &mut DropAnalysis,
     ) -> Result<State, &'static str> {
         let (drop_kind, path, whole) = self.kind(place, kind)?;
         let fully_consumed = || !self.inits.drop_may_run(self.flow, self.stmt, path);
@@ -659,17 +656,17 @@ impl DropAt<'_> {
         })
     }
 
-    fn save_steps<A: Allocator>(analysis: &mut DropAnalysis<A>, steps: &[DropStep]) -> Result<Range, &'static str> {
+    fn save_steps(analysis: &mut DropAnalysis, steps: &[DropStep]) -> Result<Range, &'static str> {
         let start = analysis.steps.len();
         analysis.steps.extend_from_slice(steps);
         table_range(start, analysis.steps.len())
     }
 
-    fn collect<A: Allocator + Copy>(
+    fn collect(
         &self,
         place: PlaceId,
         steps: &mut Vec<DropStep>,
-        analysis: &mut DropAnalysis<A>,
+        analysis: &mut DropAnalysis,
     ) -> Result<(), &'static str> {
         let (kind, path, whole) = self.kind(place, ObligationKind::DropGlue)?;
         match kind {
@@ -684,12 +681,12 @@ impl DropAt<'_> {
         Ok(())
     }
 
-    fn collect_open<A: Allocator + Copy>(
+    fn collect_open(
         &self,
         place: PlaceId,
         kind: DropKind,
         steps: &mut Vec<DropStep>,
-        analysis: &mut DropAnalysis<A>,
+        analysis: &mut DropAnalysis,
     ) -> Result<(), &'static str> {
         let ty = self.view.places.get(place.index()).ok_or("missing open drop place")?.ty;
         let path = *self.places.get(place.index()).ok_or("missing open drop path")?;
@@ -787,12 +784,12 @@ impl DropAt<'_> {
         if let FlowProj::Field(index) = proj { Some(index) } else { None }
     }
 
-    fn collect_fields<A: Allocator + Copy>(
+    fn collect_fields(
         &self,
         owner: DropField,
         initialized: bool,
         steps: &mut Vec<DropStep>,
-        analysis: &mut DropAnalysis<A>,
+        analysis: &mut DropAnalysis,
     ) -> Result<(), &'static str> {
         let ty = self.view.places.get(owner.place.index()).ok_or("missing drop owner")?.ty;
         let incomplete = "partial drop requires a complete field tree without a custom destructor";
@@ -823,14 +820,14 @@ impl DropAt<'_> {
         }
     }
 
-    fn collect_children<A: Allocator + Copy>(
+    fn collect_children(
         &self,
         owner: DropField,
         variant: Option<u32>,
         initialized: bool,
         types: impl ExactSizeIterator<Item = Option<AirTy>>,
         steps: &mut Vec<DropStep>,
-        analysis: &mut DropAnalysis<A>,
+        analysis: &mut DropAnalysis,
         index: impl Fn(FlowProj) -> Option<u32>,
     ) -> Result<(), &'static str> {
 
@@ -1403,7 +1400,7 @@ impl<'a> Projection<'a> {
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use blaze_typeck::typed_body::{
         AirBodyBuilder, AirTy, Block, BlockDecl, BlockKind, DropContext, Local, LocalDecl, LocalKind,
@@ -1451,7 +1448,6 @@ mod tests {
         drop_state: DropState<'static>,
         violation: Option<(bool, &'static str)>,
     ) {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -1512,22 +1508,22 @@ mod tests {
             };
             // The same DropPlace models a pending allocator diagnostic.
             // A conditional move still needs a context on the other branch.
-            let missing = match live_unresolved_drop(body.as_lowering().view(), core::iter::once(glue), None, Global) {
+            let missing = match live_unresolved_drop(body.as_lowering().view(), core::iter::once(glue), None) {
                 Ok(place) => place,
                 Err(error) => panic!("allocator move analysis failed: {error:?}"),
             };
             assert_eq!(missing, (drop_state != DropState::Uninit).then_some(glue));
             let adts = Fixture::missing(());
-            let mut ground = GroundTys::new_in();
+            let mut ground = GroundTys::new();
             let int = match ground.intern(PNode::Int(IntTy::I32)) {
                 Ok(int) => int,
                 Err(err) => panic!("failed to intern i32: {err:?}"),
             };
             let Ok(out) = ground.intern(PNode::OutRef(int)) else { panic!("failed to intern &out i32") };
-            let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc };
+            let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts };
             let analysis = match analyze_with_coroutine(
-                body.as_lowering(), &[int, out], &mut Layouts::new_in(Global), &mut layout_cx, &adts,
-                &[linear_local], None, None, &mut PtyMap::new_in(Global), Global,
+                body.as_lowering(), &[int, out], &mut Layouts::new(), &mut layout_cx, &adts,
+                &[linear_local], None, None, &mut PtyMap::new()
             ) {
                 Ok(analysis) => analysis,
                 Err(err) => panic!("drop analysis failed: {err:?}"),
@@ -1586,10 +1582,9 @@ mod tests {
 
     #[test]
     fn contextual_drop_rejects_a_different_binding_before_elision() -> Result<(), BuildError> {
-        let alloc = alloc::alloc::Global;
         {
             let adts = Fixture::missing(());
-            let mut ground = GroundTys::new_in();
+            let mut ground = GroundTys::new();
             let i32_ty = ground.intern(PNode::Int(IntTy::I32)).map_err(BuildError::Erasure)?;
             for is_bump_alloc in [false, true] {
                 let mut types = PortableTys::new();
@@ -1611,10 +1606,10 @@ mod tests {
                 ]);
                 let body = body.finish();
                 let body = body.verify().map_err(BuildError::AirBody)?;
-                let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc };
+                let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts };
                 let result = analyze_with_coroutine(
-                    body.as_lowering(), &[i32_ty], &mut Layouts::new_in(Global), &mut layout_cx,
-                    &adts, &[], None, None, &mut PtyMap::new_in(Global), Global,
+                    body.as_lowering(), &[i32_ty], &mut Layouts::new(), &mut layout_cx,
+                    &adts, &[], None, None, &mut PtyMap::new()
                 );
                 assert!(matches!(result, Err(BuildError::AirDrop {
                     statement: 0,
@@ -1627,7 +1622,6 @@ mod tests {
 
     #[test]
     fn unresumed_cancellation_reaches_every_contextual_drop() -> Result<(), BuildError> {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -1650,13 +1644,13 @@ mod tests {
             let body = body.finish();
             let Ok(body) = body.verify() else { panic!("invalid cancellation fixture") };
             let adts = Fixture::missing(());
-            let mut ground = GroundTys::new_in();
+            let mut ground = GroundTys::new();
             let int = ground.intern(PNode::Int(IntTy::I32)).map_err(BuildError::Erasure)?;
-            let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc };
+            let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts };
             for (entry, expected) in [(None, DropState::Uninit), (Some((Local(1), Block(1))), DropState::Init)] {
                 let analysis = analyze_with_coroutine(
-                    body.as_lowering(), &[int], &mut Layouts::new_in(Global), &mut layout_cx,
-                    &adts, &[], entry, None, &mut PtyMap::new_in(Global), Global,
+                    body.as_lowering(), &[int], &mut Layouts::new(), &mut layout_cx,
+                    &adts, &[], entry, None, &mut PtyMap::new()
                 )?;
                 for statement in [2, 3] {
                     assert_eq!(analysis.state(statement).map_err(BuildError::AirStageB)?, expected);
@@ -1668,10 +1662,9 @@ mod tests {
 
     #[test]
     fn contextual_receiver_requires_all_fields() -> Result<(), BuildError> {
-        let alloc = alloc::alloc::Global;
         {
             let adts = Fixture::missing(());
-            let mut ground = GroundTys::new_in();
+            let mut ground = GroundTys::new();
             let i32_ty = ground.intern(PNode::Int(IntTy::I32)).map_err(BuildError::Erasure)?;
             let elems = ground.intern_list(&[i32_ty, i32_ty]).map_err(BuildError::Erasure)?;
             let pair_ty = ground.intern(PNode::Tuple(elems)).map_err(BuildError::Erasure)?;
@@ -1701,10 +1694,10 @@ mod tests {
                 add_block(&mut body, &[StmtKind::Return]);
                 let body = body.finish();
                 let Ok(body) = body.verify() else { panic!("invalid contextual receiver fixture") };
-                let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc };
+                let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts };
                 let analysis = analyze_with_coroutine(
-                    body.as_lowering(), &[i32_ty, pair_ty], &mut Layouts::new_in(Global), &mut layout_cx,
-                    &adts, &[], None, None, &mut PtyMap::new_in(Global), Global,
+                    body.as_lowering(), &[i32_ty, pair_ty], &mut Layouts::new(), &mut layout_cx,
+                    &adts, &[], None, None, &mut PtyMap::new()
                 )?;
                 if moved {
                     assert!(matches!(analysis.state(1), Err(StageBError::Unsupported {

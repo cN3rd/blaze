@@ -90,9 +90,9 @@ struct Run {
 /// `order`'s cells, each asked twice through one source and one owned recorder, under `plant`.
 fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], plant: FailPlant) -> Result<Run, Broke> {
     let g = a();
-    let rec = OwnedRecorder::new(OwnedRecorderOpts { alloc: g, owning: Owning::Each });
+    let rec = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: None, known: None, owners: Some(&rec) });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: Some(&rec) });
     source.plant_failures(plant);
     // (cell, first answer, answer asked again)
     let mut answers = Vec::new();

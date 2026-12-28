@@ -100,7 +100,7 @@ fn bisect_statics() {
         let lib = path_key(&names, Namespace::Values, &[name]).unwrap_or_else(|| panic!("`{name}` from the crate root"));
         let k = front.keys.item(lib).unwrap_or_else(|e| panic!("{name}'s key: {e:?}"));
         let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-        let mut consts = Consts::new_in();
+        let mut consts = Consts::new();
         match consts.value(&mut records, prepared, k) {
             Ok(rec) => note(&format!("{name}: ok, {} allocs", rec.data.allocs.len())),
             Err(e) => {
@@ -151,7 +151,7 @@ fn manifest_body_questions() {
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("MANIFEST's spelling");
     let scope = body.scope(&spell);
-    let mut asked = Asked::new_in();
+    let mut asked = Asked::new();
     match check_body_asked(&mut records, &body, &scope, None, Some(&mut asked)) {
         Ok(_) => note("MANIFEST body: clean"),
         Err(e) => {

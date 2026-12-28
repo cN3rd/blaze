@@ -40,7 +40,6 @@
 
 use core::cmp::Reverse;
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use blaze_lir::{Block, BlockKind, Flags, Op, View, cfg::CfgAnalysis};
 
@@ -669,7 +668,7 @@ fn analyze_cfg(view: &View<'_>) -> CfgInfo {
     let blocks = view.blocks();
 
     // 1. Canonical flat CSR CFG, iterative-DFS RPO, and reachability (entry `0` first; unreachable appended).
-    let cfg = CfgAnalysis::build(view, Global);
+    let cfg = CfgAnalysis::build(view);
     let mut rpo = Vec::with_capacity(blocks);
     for &b in cfg.rpo.iter() {
         rpo.push(to_idx(b));
@@ -776,7 +775,7 @@ fn analyze_cfg(view: &View<'_>) -> CfgInfo {
         }
 
         // 3. Exact natural loop headers & depths via `CfgAnalysis::loops` (coarse fallback above 4096).
-        let loops = cfg.loops(Global);
+        let loops = cfg.loops();
         for b in 0..blocks {
             let b_u32 = u32_or_max(b);
             let direct_exit = has_flag(flags, b, CFG_IS_DIRECT_EXIT);
@@ -2082,7 +2081,7 @@ mod tests {
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv},
     };
-    use alloc::alloc::Global;
+
 
     use super::{block_size_bytes, compute_block_layout, compute_block_layout_with_pgo};
 
@@ -2122,7 +2121,7 @@ mod tests {
 
     #[test]
     fn fast_and_full_layout_agree_on_simple_cfg() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2146,7 +2145,6 @@ mod tests {
 
     #[test]
     fn ext_tsp_keeps_outer_spine_over_conditional_inner_loop() {
-        let alloc = Global;
         // Mirrors `hot_loop_layout_prefers_outer_spine_over_conditional_inner_loop`:
         //   entry -> br(is_empty, exit, outer_hdr)
         //   outer_hdr -> br(is_long, inner_pre, outer_latch)
@@ -2154,7 +2152,7 @@ mod tests {
         //   inner_hdr -> br(k_done, outer_latch, inner_hdr)
         //   outer_latch -> br(seq_done, exit, outer_hdr)
         //   exit -> ret
-        let mut b = Builder::<Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2242,7 +2240,6 @@ mod tests {
 
     #[test]
     fn ext_tsp_colocates_inner_scan_hit_checks_before_sibling_inner_loops() {
-        let alloc = Global;
         // Models `lz77_scan_default_leaf`:
         //   entry -> outer_hdr (d=1)
         //   outer_hdr -> br(done, exit, inner_scan_hdr)
@@ -2253,7 +2250,7 @@ mod tests {
         //   match_ext (d=2, sibling inner loop) -> br(more, match_ext, outer_latch)
         //   outer_latch (d=1) -> jump(outer_hdr)
         //   exit (d=0) -> ret
-        let mut b = Builder::<Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2370,10 +2367,9 @@ mod tests {
 
     #[test]
     fn ext_tsp_rotates_multi_arm_latch_before_loop_header() {
-        let alloc = Global;
         // Models `decode_exec_leaf_single`:
         //   preheader -> header -> switch across 4 arms -> tiny countdown `Op::Br` latch -> header / exit
-        let mut b = Builder::<Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2473,14 +2469,13 @@ mod tests {
 
     #[test]
     fn ext_tsp_sinks_cold_blocks_and_honors_pgo_weights() {
-        let alloc = Global;
         // Diamond with a cold trap off `branch_a`:
         //   entry -> br(cond, branch_a, branch_b)
         //   branch_a -> br(err, cold_trap, merge)
         //   branch_b -> jump(merge)
         //   cold_trap (BlockKind::Cold) -> trap
         //   merge -> ret
-        let mut b = Builder::<Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2604,12 +2599,11 @@ mod tests {
 
     #[test]
     fn ext_tsp_never_inverts_large_non_rotatable_loop() {
-        let alloc = Global;
         // 1. Straight-line large non-rotatable loop (body > EXT_TSP_BWD_LIMIT = 640 B):
         //    entry -> hdr -> b1 -> b2 -> b3 -> b4 -> b5 -> latch -> (hdr | exit)
         //    `latch` has 1 predecessor (`non-rotatable`); entry must fall straight into `hdr`.
         {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2738,7 +2732,7 @@ mod tests {
         //    `[entry, arm_b, tail1, tail2, outer_latch, outer_hdr, ...]`. Scoring them at `0`
         //    preserves `entry -> outer_hdr` fallthrough.
         {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2876,7 +2870,7 @@ mod tests {
         //    Non-rotatable back-edges must earn `0` for ALL `pos_v > pos_u` (not only
         //    `pos_v == pos_u + 1`) so forward short-jump credit never inverts the loop.
         {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3053,7 +3047,6 @@ mod tests {
 
     #[test]
     fn ext_tsp_falls_through_in_loop_guard_over_early_continue() {
-        let alloc = Global;
         // Models `lz77_scan_default_leaf`'s `long_hit` / `check_match` early-`continue` guards:
         //   entry -> outer_hdr (d=1)
         //   outer_hdr -> br(done, exit_blk, inner_scan)
@@ -3064,7 +3057,7 @@ mod tests {
         //   exit_blk (d=0) -> ret
         // Both polarities (`check_match` as `then` and `emit_blk` as `else`) must favor the
         // forward in-loop continuation over the early-`continue` back-edge to `outer_hdr`.
-        let mut b = Builder::<Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3157,13 +3150,12 @@ mod tests {
 
     #[test]
     fn ext_tsp_falls_through_compact_fast_path_diamond() {
-        let alloc = Global;
         // Models `fse_pack_sequences_leaf`'s `if ml < 128 { 2-inst fast path } else { 7-inst
         // slow path }` in both branch polarities (`fast_arm` as `then` AND `fast_arm` as `else`),
         // verifying the compact fast-path arm (`8 B <= 24 B` vs `28 B >= 8 + 8 B`) always
         // outweighs the slow arm and immediately follows `hdr` in `layout.order`.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3252,14 +3244,13 @@ mod tests {
 
     #[test]
     fn ext_tsp_entry_depth_ignores_terminal_exit_inside_loop() {
-        let alloc = Global;
         // Models `if lit_len <= 32 { fast } else { if lit_len > rem { return Err; } while_loop }`:
         // `err_exit` is a normal (non-cold) terminal return block (`is_terminal_exit == true`,
         // `is_cold == false`). Inside the loop, `entry_depth` ignores `is_terminal_exit`
         // successors so `bounds_check` inherits `entry_depth = 2` from `while_hdr`, keeping
         // `fast_copy -> outer_latch` as the outer-loop spine fallthrough.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3368,13 +3359,12 @@ mod tests {
 
     #[test]
     fn ext_tsp_one_hop_inner_loop_guard_keeps_fast_bypass() {
-        let alloc = Global;
         // Models `if lit_len <= 16 { goto join } else { if 16 < lit_len { while_loop } goto join }`:
         // `guard` itself has `entry_depth == 1` because it can bypass straight to `join`, so
         // 1-hop `guard_bypass`/`guard_deep_depth` metadata tells Step 7 that `guard` guards a
         // depth-2 inner loop and keeps `outer_hdr -> join` as the outer-loop spine fallthrough.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3470,13 +3460,12 @@ mod tests {
 
     #[test]
     fn ext_tsp_one_hop_continue_stub_and_step7_precedence() {
-        let alloc = Global;
 
         // 1. 1-hop `continue;` stub: `valid_dist -> (match_check, cont_stub -> jump outer_hdr)`.
         //    In both branch polarities, `match_check` must be placed as fallthrough over the
         //    1-hop `continue;` stub.
         for check_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3569,7 +3558,7 @@ mod tests {
         //    Even though `fast` ends with `jump outer_hdr` (`is_continue_stub == true`), Step 7
         //    fires BEFORE Step 5b and keeps `fast` as fallthrough over the conditional inner loop.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3658,7 +3647,6 @@ mod tests {
 
     #[test]
     fn ext_tsp_fast_lut_diamond_vs_slow_clz_post_isel_size() {
-        let alloc = Global;
         // Models `if ml < 128 { fast_lut } else { slow_clz }` in both polarities:
         // - `fast_lut` has 9 LIR ops (`Zext + Shl(const 2) + PtrAdd + Load + Lshr(const 16) +
         //   Sub + Lshr(const 8) + And + Jump`) which fold to 3 post-isel insts (`12 B`).
@@ -3667,7 +3655,7 @@ mod tests {
         // Step 8b (`740` vs `284`) must lay out `hdr -> fast_lut -> merge` contiguously with
         // `slow_clz` moved out-of-line.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3785,14 +3773,13 @@ mod tests {
 
     #[test]
     fn ext_tsp_compact_fast_path_does_not_misfire_on_else_if_cascade() {
-        let alloc = Global;
         // Models `decode_exec_leaf_single`'s `if/else if` cascade:
         //   if offset >= 32 { fast_32b (5 insts = 20 B); jump latch }
         //   else { if offset >= 16 { mid_16b; jump latch } else { small_lt16; jump latch } }
         // `else_if` is only 2 insts (`8 B`: `icmp + br`) vs `fast_32b`'s 5 insts (`20 B`).
         // Because `else_if` terminates in `Op::Br` rather than `Op::Jump` to `latch`, they do
         // NOT form a true diamond, so Step 8b must NOT fire and starve `fast_32b` below `else_if`.
-        let mut b = Builder::<Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3885,7 +3872,6 @@ mod tests {
 
     #[test]
     fn ext_tsp_entry_depth_dist_cap_prevents_far_inner_loop_starving_match_body() {
-        let alloc = Global;
         // Models `lz77_scan_default_leaf`:
         //   outer_hdr -> match_verify -> (
         //     match_check -> rbit -> lazy -> emit_seq -> while_back_ext -> post_ext -> jump outer_hdr,
@@ -3897,7 +3883,7 @@ mod tests {
         // does not mistake the hot match-emission body for a rare inner-loop guard and Step 5b
         // keeps `match_check` as the fallthrough over `cont_stub` in both branch polarities.
         for check_is_then in [true, false] {
-            let mut b = Builder::<Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,

@@ -34,7 +34,7 @@ fn a_const_parameter_is_the_instances_argument() {
     let one_ = b.int(1, None);
     let root = b.bin(BinOp::Add, n, one_);
     for (arg, want) in [(41u128, 42u128), (6, 7)] {
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let ty = fixture_ok(ground.intern(U32), "a type interns");
         let value = fixture_ok(ground.intern(PNode::ConstValue { ty, bits: arg }), "a value interns");
         let built = build_instance(&w, &b, MAIN, root, &[value], &mut ground).unwrap_or_else(|e| panic!("{e}"));

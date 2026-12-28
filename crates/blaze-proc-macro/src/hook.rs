@@ -221,7 +221,7 @@ impl MacroCrate {
     }
 }
 
-/// Lock-free Treiber stack allocated in `SharedAlloc<'static>` for single-direction reporting
+/// Lock-free Treiber stack for single-direction reporting
 /// (`push` + `take_all`). Requires only `T: Send` (never dereferences `&T` concurrently).
 struct AtomicStack<T> {
     head: AtomicPtr<AtomicNode<T>>,
@@ -271,7 +271,7 @@ impl<T> Drop for AtomicStack<T> {
     }
 }
 
-/// Lock-free append-only list allocated in `SharedAlloc<'static>`, supporting wait-free lookup
+/// Lock-free append-only list supporting wait-free lookup
 /// and iteration, and deduplicated concurrent insert (one home shared across `hook`, `host`, and
 /// `probe_clang`, Rule 30).
 struct AtomicNode<T> {
@@ -566,14 +566,14 @@ impl<'r> ProcMacros<'r> {
         let mut kept = KeptAll::default();
         // Group once instead of scanning all packages again for every table.
         let no_room = |base, cause| RecordError::NoRoom { base, cause };
-        let mut slots = { Vec::new() };
+        let mut slots = Vec::new();
         for slot in self.slots.iter() {
             slots.push(slot);
         }
         // Visit tables by crate identity so the first write failure is independent
         // of allocation addresses and which worker registered its package first.
         slots.as_mut_slice().sort_unstable_by_key(|slot| slot.results.krate().0);
-        let mut verdicts = { Vec::new() };
+        let mut verdicts = Vec::new();
         let mut remaining = slots.as_slice().iter().peekable();
         while let Some(first) = remaining.next() {
             let results = &first.results;
@@ -701,7 +701,7 @@ impl<'r> ProcMacros<'r> {
 
     /// The findings so far, taken, with the compiled records the runtime refused.
     pub fn take_findings(&self) -> Vec<Finding> {
-        let mut findings = { Vec::new() };
+        let mut findings = Vec::new();
         let keyed = |finding: Finding| (finding.to_string(), finding);
         self.findings.drain_into(|finding| { findings.push(keyed(finding)) });
         for finding in self.runtime.take_findings() {

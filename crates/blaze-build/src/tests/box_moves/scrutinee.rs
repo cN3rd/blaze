@@ -46,7 +46,7 @@ fn s_world() -> TestWorld {
 fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
     assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
@@ -57,7 +57,7 @@ fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let sg = fixture_ok(ground.intern(PNode::Adt(S, List::EMPTY)), "intern");
     // Callees before their callers: G's glue, P's, the box's, S's.
     let glues = [glue(w, &mut ground, gg), glue(w, &mut ground, pg), glue(w, &mut ground, bp), glue(w, &mut ground, sg)];
-    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
+    let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
     }
@@ -276,7 +276,7 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
     let y = b.bind("y");
     stmts.push(Stmt::Let { pat: y, ty: None, init: Some(m), else_: None });
     let root = b.block(&stmts, None);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
         panic!("a move out of `*r.bx` behind a shared reference must be refused (E0507)")
     };
@@ -380,7 +380,7 @@ fn temp_box_world() -> TestWorld {
 fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
     assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
@@ -405,7 +405,7 @@ fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32
         glue(w, &mut ground, sg),
         glue(w, &mut ground, dg),
     ];
-    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
+    let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
     }
@@ -684,7 +684,7 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
         let then = b.block(&[u_stmt], None);
         let iff = b.e(Expr::If { cond, then, else_: None });
         let root = b.block(&[Stmt::Expr { expr: iff, semi: true }], None);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
             panic!("a move out of `*mk_ref()` behind a shared reference must be refused (E0507)")
         };
@@ -720,7 +720,7 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
     {
         let mut b = BodyBuf::new();
         let root = d_scrutinee(false)(&mut b);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
             panic!("a move out of `*(D {{ bx: .. }}.bx)` through a `Drop` struct must be refused (E0509)")
         };
@@ -750,13 +750,13 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
         let then = b.block(&[Stmt::Expr { expr: f_call, semi: true }], None);
         let iff = b.e(Expr::If { cond, then, else_: None });
         let root = b.block(&[Stmt::Expr { expr: iff, semi: true }], None);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let view = b.view(MAIN, root);
-        let checked = crate::tests::checked_fixture(&view, &uw, alloc::alloc::Global);
+        let checked = crate::tests::checked_fixture(&view, &uw);
         assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
         let Some(sig) = uw.sig(MAIN) else { panic!("a signature") };
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-        let main = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&uw, &b), Global)
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        let main = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&uw, &b))
             .unwrap_or_else(|e| panic!("the build of main: {e}"));
         blaze_lir::verify(main.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
         let pg = fixture_ok(ground.intern(PNode::Adt(P, List::EMPTY)), "intern");

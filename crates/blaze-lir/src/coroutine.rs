@@ -71,8 +71,6 @@
 //! plus an offset"), so the outputs drop them.
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
-use core::alloc::Allocator;
 use core::fmt;
 
 use crate::{
@@ -419,13 +417,13 @@ pub(crate) fn canonical_view_digest(view: &View<'_>) -> blaze_ids::ContentId {
 }
 
 /// What [`split`] makes of a body.
-pub struct Split<A: Allocator> {
-    poll: Func<A>,
-    drop: Func<A>,
-    layout: OwnedLayout<A>,
+pub struct Split {
+    poll: Func,
+    drop: Func,
+    layout: OwnedLayout,
 }
 
-impl<A: Allocator> fmt::Debug for Split<A> {
+impl fmt::Debug for Split {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Split")
             .field("poll", &self.poll.view())
@@ -436,29 +434,29 @@ impl<A: Allocator> fmt::Debug for Split<A> {
 }
 
 /// Keeps the layout paired with its allocator when verification consumes both functions.
-pub struct OwnedLayout<A: Allocator> {
+pub struct OwnedLayout {
     layout: StateLayout,
-    alloc: A,
+
 }
 
-impl<A: Allocator> fmt::Debug for OwnedLayout<A> {
+impl fmt::Debug for OwnedLayout {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&self.layout, f)
     }
 }
 
-impl<A: Allocator> OwnedLayout<A> {
+impl OwnedLayout {
     pub fn layout(&self) -> &StateLayout {
         &self.layout
     }
 }
 
-impl<A: Allocator> Split<A> {
-    pub fn poll(&self) -> &Func<A> {
+impl Split {
+    pub fn poll(&self) -> &Func {
         &self.poll
     }
 
-    pub fn drop_fn(&self) -> &Func<A> {
+    pub fn drop_fn(&self) -> &Func {
         &self.drop
     }
 
@@ -475,17 +473,17 @@ impl<A: Allocator> Split<A> {
         &mut self.layout.layout
     }
 
-    pub fn into_parts(self) -> (Func<A>, Func<A>, OwnedLayout<A>) {
+    pub fn into_parts(self) -> (Func, Func, OwnedLayout) {
         (self.poll, self.drop, self.layout)
     }
 }
 
-impl<A: Allocator + Copy> Split<A> {
-    pub(super) fn take_parts(&mut self) -> (Func<A>, Func<A>, OwnedLayout<A>) {
+impl Split {
+    pub(super) fn take_parts(&mut self) -> (Func, Func, OwnedLayout) {
         let empty = Self {
-            poll: Func::new_in(self.poll.head, *self.poll.allocator()),
-            drop: Func::new_in(self.drop.head, *self.drop.allocator()),
-            layout: OwnedLayout { layout: self.layout.layout.empty(), alloc: self.layout.alloc },
+            poll: Func::new(self.poll.head),
+            drop: Func::new(self.drop.head),
+            layout: OwnedLayout { layout: self.layout.layout.empty() },
         };
         core::mem::replace(self, empty).into_parts()
     }
@@ -685,49 +683,45 @@ impl core::error::Error for CoroutineError {}
 
 /// Splits the coroutine body `view` into its `poll`, its state's `drop` and the state's
 /// layout, every buffer in `alloc`.
-pub fn split<A: Allocator + Clone>(
+pub fn split(
     view: View<'_>,
     shape: Shape,
-    alloc: A,
-) -> Result<Split<A>, CoroutineError> {
-    split_with(view, shape, Panics::NONE, alloc)
+) -> Result<Split, CoroutineError> {
+    split_with(view, shape, Panics::NONE)
 }
 
 /// [`split`] with a planted bug, which only test builds act on.
-pub fn split_planted<A: Allocator + Clone>(
+pub fn split_planted(
     view: View<'_>,
     shape: Shape,
     plant: Plant,
-    alloc: A,
-) -> Result<Split<A>, CoroutineError> {
-    split_planted_with(view, shape, Panics::NONE, plant, alloc)
+) -> Result<Split, CoroutineError> {
+    split_planted_with(view, shape, Panics::NONE, plant)
 }
 
 /// [`split_with`] with a planted bug, which only test builds act on.
-pub fn split_planted_with<A: Allocator + Clone>(
+pub fn split_planted_with(
     view: View<'_>,
     shape: Shape,
     panics: Panics,
     plant: Plant,
-    alloc: A,
-) -> Result<Split<A>, CoroutineError> {
-    split_inner(view, shape, panics, plant, None, alloc)
+) -> Result<Split, CoroutineError> {
+    split_inner(view, shape, panics, plant, None)
 }
 
 /// The one split: [`split_planted_with`] (the pass lays the state), and with `region`
 /// [`split_in`] (the caller laid it from types and named the slots that are saved locals;
 /// coroutine_region.rs).
-fn split_inner<A: Allocator + Clone>(
+fn split_inner(
     view: View<'_>,
     shape: Shape,
     panics: Panics,
     plant: Plant,
     region: Option<(Region, &[SlotName])>,
-    alloc: A,
-) -> Result<Split<A>, CoroutineError> {
-    verify::verify_in(view, &alloc).map_err(CoroutineError::Verify)?;
+) -> Result<Split, CoroutineError> {
+
+    verify::verify_in(view).map_err(CoroutineError::Verify)?;
     let (poll, drop, layout) = {
-        let arena = &alloc;
         let body = read(view, shape, panics)?;
         let live = overlap::addressed(&body)?;
         let lir_kept = kept_slots(&body, &live, plant)?;
@@ -755,11 +749,11 @@ fn split_inner<A: Allocator + Clone>(
         )?;
         let mut plan = plan;
         plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view))?;
-        let poll = emit(&body, &plan, Which::Poll, plant, alloc.clone())?;
-        let drop = emit(&body, &plan, Which::Drop, plant, alloc.clone())?;
+        let poll = emit(&body, &plan, Which::Poll, plant)?;
+        let drop = emit(&body, &plan, Which::Drop, plant)?;
         (poll, drop, plan.layout)
     };
-    Ok(Split { poll, drop, layout: OwnedLayout { layout, alloc } })
+    Ok(Split { poll, drop, layout: OwnedLayout { layout } })
 }
 
 /// A reachable suspend.
@@ -807,7 +801,6 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
 pub(super) fn try_scratch_vec<'s, T>(
     len: usize,
 ) -> Result<GuardedVec<T>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let buffer = ({
         {
@@ -817,7 +810,7 @@ pub(super) fn try_scratch_vec<'s, T>(
     })
     .map_err(alloc::collections::TryReserveError::from)
     .map_err(CoroutineError::Allocation)?;
-    Ok(guard_vec(buffer, alloc))
+    Ok(guard_vec(buffer))
 }
 
 fn zero_words<'s>(
@@ -831,7 +824,6 @@ pub(super) fn try_filled<'s, T: Clone>(
     len: usize,
     item: T,
 ) -> Result<GuardedVec<T>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let buffer = ({
         {
@@ -845,7 +837,7 @@ pub(super) fn try_filled<'s, T: Clone>(
         }
     })
     .map_err(CoroutineError::Allocation)?;
-    Ok(guard_vec(buffer, alloc))
+    Ok(guard_vec(buffer))
 }
 
 /// Calls `f` with each block the terminator `at` leads to, and whether the edge is a
@@ -913,7 +905,6 @@ fn read<'a, 's>(
     shape: Shape,
     panics: Panics,
 ) -> Result<Body<'a>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
     let entry_params = view.params(Block(0)).len();
@@ -953,7 +944,7 @@ fn read<'a, 's>(
     // `poll` holds what the entry and the finished-state blocks reach.
     let (roots, n) = unwind::poll_roots(panics);
     let in_poll = reach(&view, roots.get(..n).ok_or(CoroutineError::TooLarge)?, false)?;
-    let mut suspends = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut suspends = guard_vec(alloc::vec::Vec::new());
     for b in 0..blocks {
         if !*in_poll.get(b).ok_or(CoroutineError::TooLarge)? {
             continue;
@@ -1038,7 +1029,6 @@ fn kept_slots<'s>(
 fn crossing_values<'s>(
     body: &Body<'_>,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let view = &body.view;
     let blocks = view.blocks();
@@ -1103,7 +1093,7 @@ fn crossing_values<'s>(
     };
     // Each use of a value in another block than the one that makes it, once per block. An
     // entry parameter is each poll's own and is never kept.
-    let mut uses: GuardedVec<(u32, u32)> = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut uses: GuardedVec<(u32, u32)> = guard_vec(alloc::vec::Vec::new());
     for b in (0..blocks).filter(|&b| held(b)) {
         let block = index_word(b)?;
         for at in view.block(Block(block)) {
@@ -1167,7 +1157,6 @@ fn check_poll_stack<'p, 's>(
     crossing: &[bool],
     predecessors: impl Fn(usize) -> Result<&'p [u32], CoroutineError>,
 ) -> Result<(), CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let view = &body.view;
     if body.suspends.is_empty()
@@ -1196,7 +1185,7 @@ fn check_poll_stack<'p, 's>(
 
     // Index forwarding edges by source, including loop-carried arguments.
     let mut heads = try_filled(view.len(), usize::MAX)?;
-    let mut links = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut links = guard_vec(alloc::vec::Vec::new());
     let mut linked = Ok(());
     let mut link = |src: usize, dst: usize| {
         if linked.is_err() {
@@ -1212,7 +1201,7 @@ fn check_poll_stack<'p, 's>(
         }
     };
     let mut escapes = try_filled(view.len(), false)?;
-    let mut work = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut work = guard_vec(alloc::vec::Vec::new());
     for b in 0..view.blocks() {
         if !*may_suspend.get(b).ok_or(CoroutineError::TooLarge)? {
             continue;
@@ -1479,15 +1468,14 @@ fn plan<'s>(
     region: Option<(Region, &[u32])>,
     plant: Plant,
 ) -> Result<Plan, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let view = &body.view;
     let ptr_bits = view.head.ptr_bits;
     let mut slot_offset = try_filled(kept.len(), NONE)?;
     let mut slot_row = try_filled(kept.len(), NONE)?;
     let mut home = try_filled(view.len(), DIRECT)?;
-    let mut fields = guard_vec(alloc::vec::Vec::new(), alloc);
-    let mut sizes = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut fields = guard_vec(alloc::vec::Vec::new());
+    let mut sizes = guard_vec(alloc::vec::Vec::new());
     let mut rows = 0u32;
     for (slot, &keep) in kept.iter().enumerate() {
         let rec = *view.slots.get(slot).ok_or(CoroutineError::TooLarge)?;
@@ -1703,12 +1691,12 @@ fn plan<'s>(
 }
 
 /// One output being made.
-struct Emit<'p, 'a, A: Allocator> {
+struct Emit<'p, 'a> {
     body: &'p Body<'a>,
     plan: &'p Plan,
     which: Which,
     plant: Plant,
-    func: Func<A>,
+    func: Func,
     /// Per value of the body: its value here, [`NONE`] if nothing here makes it.
     map: GuardedVec<u32>,
     /// Per block of the body: its block here, [`NONE`] if this output has it not.
@@ -1728,7 +1716,7 @@ struct Emit<'p, 'a, A: Allocator> {
     ptr_int: Ty,
 }
 
-impl<A: Allocator> Emit<'_, '_, A> {
+impl Emit<'_, '_> {
     fn begin(&mut self, kind: BlockKind) -> Result<(), CoroutineError> {
         self.func.block_starts.push(index_word(self.func.ops.len())?);
         self.func.block_kinds.push(kind.to_byte());
@@ -2076,7 +2064,7 @@ impl RewriteError {
     }
 }
 
-impl<A: Allocator> RewriteSink for Emit<'_, '_, A> {
+impl RewriteSink for Emit<'_, '_> {
     type Error = RewriteError;
 
     /// Appends, to `extra`, the word that stands for the body's `value` in the current block.
@@ -2133,19 +2121,17 @@ impl<A: Allocator> RewriteSink for Emit<'_, '_, A> {
 }
 
 /// Makes `which` of the two functions.
-fn emit<'s, A: Allocator + Clone>(
+fn emit<'s>(
     body: &Body<'_>,
     plan: &Plan,
     which: Which,
     plant: Plant,
-    out_alloc: A,
-) -> Result<Func<A>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
+) -> Result<Func, CoroutineError> {
 
     let view = body.view;
     let blocks = view.blocks();
     // The body's tables; the instructions and blocks are made below.
-    let mut func = view.to_func_in(out_alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -2230,7 +2216,7 @@ fn emit<'s, A: Allocator + Clone>(
         current: NONE,
         fetched: try_filled(view.len(), NONE)?,
         fetched_in: try_filled(view.len(), NONE)?,
-        fixups: guard_vec(alloc::vec::Vec::new(), alloc),
+        fixups: guard_vec(alloc::vec::Vec::new()),
         ptr_int,
     };
     // The head: the parameters, the tag, the switch.
@@ -2372,7 +2358,7 @@ fn emit<'s, A: Allocator + Clone>(
     }
     // As the builder does: the output is checked in debug builds.
     if cfg!(debug_assertions) {
-        verify::verify_in(func.view(), func.allocator())
+        verify::verify_in(func.view())
             .map_err(|error| CoroutineError::Output(which, error))?;
     }
     Ok(func)
@@ -2394,8 +2380,8 @@ mod frame_tests {
     const SHAPE: Shape =
         Shape { state_param: 0, prefix_size: 0, prefix_align: 0, unresumed: Block(3) };
 
-    fn body(carry: Option<Op>) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn body(carry: Option<Op>) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -2430,7 +2416,7 @@ mod frame_tests {
         for expected in [Op::DynAlloca, Op::StackSave] {
             let func = body(Some(expected));
             assert!(matches!(
-                split(func.view(), SHAPE, alloc::alloc::Global),
+                split(func.view(), SHAPE),
                 Err(CoroutineError::Refused { op, .. }) if op == expected
             ));
         }
@@ -2439,7 +2425,7 @@ mod frame_tests {
     #[test]
     fn poll_stack_cannot_escape_through_a_store_before_suspend() {
         for expected in [Op::DynAlloca, Op::StackSave] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let [entry, store, pending, resume, cancel, unresumed] =
@@ -2470,7 +2456,7 @@ mod frame_tests {
             let func = must_ok_msg(b.finish_checked(), "valid coroutine input");
             let shape = Shape { unresumed, prefix_size: 8, ..SHAPE };
             assert!(matches!(
-                split(func.view(), shape, alloc::alloc::Global),
+                split(func.view(), shape),
                 Err(CoroutineError::Refused { op, .. }) if op == expected
             ));
         }
@@ -2480,7 +2466,7 @@ mod frame_tests {
     fn oversized_stamp_table_reports_refusal_and_clears_stale_ids() {
         let func = body(None);
         let mut owner =
-            must_ok_msg(split(func.view(), SHAPE, alloc::alloc::Global), "local stack use");
+            must_ok_msg(split(func.view(), SHAPE), "local stack use");
         owner.test_layout_mut().points = u32::MAX;
         assert_eq!(
             format!("{:?}", owner.restamp(canonical_view_digest(&func.view()))),
@@ -2492,14 +2478,14 @@ mod frame_tests {
     #[test]
     fn sparse_point_uses_one_tag_and_local_stack_dies_before_suspend() {
         let func = body(None);
-        let owner = must_ok_msg(split(func.view(), SHAPE, alloc::alloc::Global), "local stack use");
+        let owner = must_ok_msg(split(func.view(), SHAPE), "local stack use");
         let layout = owner.layout();
         assert_eq!((layout.points, layout.tag_ty, layout.suspend_point_ids.len()), (1, Ty::I8, 1));
         let region = Region { start: 0, end: 8, tag_offset: 8, tag_ty: Ty::I8, size: 9, align: 0 };
         for tag_offset in [7, 9, u32::MAX] {
             let bad = Region { tag_offset, ..region };
             assert!(matches!(
-                split_in(func.view(), SHAPE, Panics::NONE, bad, &[], alloc::alloc::Global),
+                split_in(func.view(), SHAPE, Panics::NONE, bad, &[]),
                 Err(CoroutineError::RegionTag { points: 1 })
             ));
         }

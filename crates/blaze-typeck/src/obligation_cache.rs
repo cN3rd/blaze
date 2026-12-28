@@ -32,7 +32,7 @@ struct Table<K, V> {
 }
 
 impl<K: Copy + Eq, V: Copy> Table<K, V> {
-    fn new_in() -> Self {
+    fn new() -> Self {
         let mut slots = Vec::with_capacity(usize::from(SLOTS));
         for _ in 0..SLOTS {
             slots.push(Mutex::new(None));
@@ -67,10 +67,10 @@ pub struct SharedObligationCache {
 impl SharedObligationCache {
     pub fn new() -> Self {
         Self {
-            selections: Table::new_in(),
-            structural: Table::new_in(),
-            analysis: Table::new_in(),
-            drops: Table::new_in(),
+            selections: Table::new(),
+            structural: Table::new(),
+            analysis: Table::new(),
+            drops: Table::new(),
         }
     }
 }

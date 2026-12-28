@@ -203,7 +203,7 @@ impl<'c> LinkProgress<'c> {
 /// with zero `unsafe` and bit-for-bit deterministic output (Rule 25).
 pub(super) struct CliExportRunner<'c> {
     pub(super) workers: core::num::NonZeroU32,
-    pub(super) shared: std::alloc::Global,
+
     pub(super) phases: &'c Phases,
     pub(super) began: std::time::Instant,
     pub(super) progress: Option<LinkProgress<'c>>,
@@ -452,7 +452,6 @@ pub(super) fn link_export_program<'a>(
     );
     let export_runner = CliExportRunner {
         workers,
-        shared: std::alloc::Global,
         phases,
         began: link_began,
         progress: Some(link_progress),
@@ -490,7 +489,6 @@ pub(super) fn link_export_program<'a>(
             encoded_slots,
         ),
         IncrementalPatchAttempt::NeedFullLink { reason } => {
-            let alloc = std::alloc::Global;
             let export = |sink: &mut HostSliceOutputSink<'_>| {
                 blaze_export::export_records_par_into_slices_with_slots(
                     program_in,
@@ -503,7 +501,6 @@ pub(super) fn link_export_program<'a>(
             };
             let mut sink = HostSliceOutputSink {
                 output_path,
-                shared: std::alloc::Global,
                 stamp: FileStamp::default(),
             };
             let result = export(&mut sink);
@@ -610,7 +607,7 @@ impl OutputLock {
 
 struct HostSliceOutputSink<'a> {
     output_path: &'a str,
-    shared: std::alloc::Global,
+
     stamp: FileStamp,
 }
 
@@ -632,7 +629,7 @@ fn posix_slice_backend() -> BulkIoBackend {
 struct PosixNativeSliceWriter<'a> {
     fd: &'a std::os::fd::OwnedFd,
     path: &'a str,
-    shared: std::alloc::Global,
+
 }
 
 #[cfg(any(
@@ -650,7 +647,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
                 executable_io(sink.output_path, "size executable", errno)
             })?;
         }
-        Ok(Self { fd, path: sink.output_path, shared: sink.shared })
+        Ok(Self { fd, path: sink.output_path })
     }
 
     fn sync_full(&mut self) -> Result<(), OutputIoWorkerError> {
@@ -735,7 +732,6 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
         use rustix::fs::{AtFlags, CWD, Mode, OFlags, fchmod, openat, renameat, unlinkat};
 
         let output = self.output_path;
-        let shared = self.shared;
         let stage = executable_stage_path(
             output,
             u32::from_ne_bytes(rustix::process::getpid().as_raw_pid().to_ne_bytes()),
@@ -776,10 +772,8 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
 }
 
 #[cfg(windows)]
-struct WindowsHostSliceWriter<'a> {
+struct WindowsHostSliceWriter {
     writer: std::fs::File,
-    path: &'a str,
-    shared: std::alloc::Global,
 }
 
 #[cfg(windows)]
@@ -788,7 +782,7 @@ fn windows_output_error(what: &'static str, error: std::io::Error) -> OutputIoWo
 }
 
 #[cfg(windows)]
-impl BulkSliceWriter for WindowsHostSliceWriter<'_> {
+impl BulkSliceWriter for WindowsHostSliceWriter {
     type Error = OutputIoWorkerError;
 
     fn backend(&self) -> BulkIoBackend {
@@ -836,7 +830,7 @@ impl BulkSliceWriter for WindowsHostSliceWriter<'_> {
 impl SliceOutputSink for HostSliceOutputSink<'_> {
     type Error = OutputIoWorkerError;
     type Writer<'w>
-        = WindowsHostSliceWriter<'w>
+        = WindowsHostSliceWriter
     where
         Self: 'w;
 
@@ -856,8 +850,6 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
                 .create_new(true)
                 .open(stage)
                 .map_err(|error| windows_output_error("create executable", error))?,
-            path: output,
-            shared,
         };
         let result = (move || {
             writer
@@ -1615,12 +1607,11 @@ fn patch_opened_executable(
     mark_executable: bool,
     flush: impl FnOnce(&PosixNativeSliceWriter<'_>) -> Result<(), OutputIoWorkerError>,
 ) -> Result<FileStamp, OutputIoWorkerError> {
-    let shared = std::alloc::Global;
 
     use rustix::fs::{Mode, fchmod, fstat};
 
     let error = |what, errno| executable_io(path, what, errno);
-    let sink = HostSliceOutputSink { output_path: path, shared, stamp: FileStamp::default() };
+    let sink = HostSliceOutputSink { output_path: path, stamp: FileStamp::default() };
     let mut writer = PosixNativeSliceWriter::new(&fd, &sink, None)?;
     flush(&writer)?;
     if mark_executable {

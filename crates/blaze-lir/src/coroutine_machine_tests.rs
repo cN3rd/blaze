@@ -6,7 +6,6 @@
 use crate::tests::{must_err_msg, must_ok_msg, must_some_msg};
 use core::fmt::Write as _;
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use arrayvec::ArrayString;
 
@@ -28,7 +27,7 @@ const PENDING: u64 = 0;
 const READY: u64 = 1;
 
 /// `(state: ptr, cx: i64) -> (i64, i64)`: matches the standard coroutine poll/step signature.
-fn set_machine_sig(b: &mut Builder<alloc::alloc::Global, Full>) {
+fn set_machine_sig(b: &mut Builder<Full>) {
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -41,10 +40,9 @@ fn set_machine_sig(b: &mut Builder<alloc::alloc::Global, Full>) {
 /// Builds a valid two-suspend `.do` body with an SSA value live across both suspends and zero
 /// stack-slot addresses escaping across any suspend.
 fn build_two_suspend_body<'a>(
-) -> (Func<alloc::alloc::Global>, MachineShape) {
-    let alloc = alloc::alloc::Global;
+) -> (Func, MachineShape) {
 
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     set_machine_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -94,10 +92,9 @@ fn build_two_suspend_body<'a>(
 /// Builds a body where a local stack slot's address IS live across `Op::Suspend` (violating
 /// zero-`Pin`).
 fn build_escaping_slot_body<'a>(
-) -> (Func<alloc::alloc::Global>, MachineShape, SlotId) {
-    let alloc = alloc::alloc::Global;
+) -> (Func, MachineShape, SlotId) {
 
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     set_machine_sig(&mut b);
     let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
     let slot = b.slot(8, 3, SlotKind::Named);
@@ -139,9 +136,8 @@ fn tag_stores<'a>(
     view: View<'_>,
     tag_offset: u32,
 ) -> crate::GuardedVec<u32> {
-    let alloc = alloc::alloc::Global;
 
-    let mut stored = crate::guard_vec(Vec::new(), alloc);
+    let mut stored = crate::guard_vec(Vec::new());
     for inst in 0..view.len() {
         if view.op(inst) != Op::Store {
             continue;
@@ -162,14 +158,13 @@ fn tag_stores<'a>(
 fn entry_switch_cases<'a>(
     view: View<'_>,
 ) -> crate::GuardedVec<(u32, Block)> {
-    let alloc = alloc::alloc::Global;
 
     let term = view.terminator(Block(0));
     assert_eq!(view.op(term), Op::Switch, "step entry must dispatch on state tag");
     let mut o = view.operands(term);
     let scrutinee = o.value();
     let _default = o.target();
-    let mut cases = crate::guard_vec(Vec::new(), alloc);
+    let mut cases = crate::guard_vec(Vec::new());
     for (words, target) in o.cases(scrutinee) {
         if let Some(&tag) = words.first() {
             cases.push((tag, target.block));
@@ -180,10 +175,9 @@ fn entry_switch_cases<'a>(
 
 #[test]
 fn valid_multi_suspend_machine_lowers_with_zero_pin_and_exact_graph() {
-    let alloc = alloc::alloc::Global;
     let (func, shape) = build_two_suspend_body();
     let split =
-        must_ok_msg(split_machine(func.view(), shape, alloc), "valid two-suspend machine lowers");
+        must_ok_msg(split_machine(func.view(), shape), "valid two-suspend machine lowers");
 
     assert!(split.graph().zero_pin_proven);
     assert_eq!(split.graph().points, 2);
@@ -192,11 +186,11 @@ fn valid_multi_suspend_machine_lowers_with_zero_pin_and_exact_graph() {
 
     // Both lowered functions must pass full LIR verification.
     must_ok_msg(
-        verify::verify_in(split.step().view(), alloc),
+        verify::verify_in(split.step().view()),
         "lowered step function is valid LIR",
     );
     must_ok_msg(
-        verify::verify_in(split.on_cancel().view(), alloc),
+        verify::verify_in(split.on_cancel().view()),
         "lowered on_cancel function is valid LIR",
     );
 
@@ -225,8 +219,7 @@ fn valid_multi_suspend_machine_lowers_with_zero_pin_and_exact_graph() {
 
 #[test]
 fn slot_killed_before_suspend_is_allowed_and_zero_pin_proven() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     set_machine_sig(&mut b);
     let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
     let tmp = b.slot(8, 3, SlotKind::Temp);
@@ -263,13 +256,13 @@ fn slot_killed_before_suspend_is_allowed_and_zero_pin_proven() {
     };
 
     let split = must_ok_msg(
-        split_machine(func.view(), shape, alloc),
+        split_machine(func.view(), shape),
         "slot killed with SlotDead before Suspend must be allowed",
     );
     assert!(split.graph().zero_pin_proven);
     assert_eq!(split.graph().points, 1);
-    must_ok_msg(verify::verify_in(split.step().view(), alloc), "step is valid LIR");
-    must_ok_msg(verify::verify_in(split.on_cancel().view(), alloc), "on_cancel is valid LIR");
+    must_ok_msg(verify::verify_in(split.step().view()), "step is valid LIR");
+    must_ok_msg(verify::verify_in(split.on_cancel().view()), "on_cancel is valid LIR");
     assert!(
         split.layout().fields.iter().all(|f| f.what != Saved::Slot(tmp)),
         "dead temp slot must not be kept in state layout"
@@ -278,10 +271,9 @@ fn slot_killed_before_suspend_is_allowed_and_zero_pin_proven() {
 
 #[test]
 fn live_slot_addr_across_suspend_is_rejected() {
-    let alloc = alloc::alloc::Global;
     let (func, shape, slot) = build_escaping_slot_body();
     let err = must_err_msg(
-        split_machine(func.view(), shape, alloc),
+        split_machine(func.view(), shape),
         "live SlotAddr across Suspend must be rejected",
     );
     let MachineError::LocalSlotAddrAcrossSuspend { slot: found, point, inst } = err else {
@@ -295,8 +287,7 @@ fn live_slot_addr_across_suspend_is_rejected() {
 
 #[test]
 fn partial_path_slot_addr_across_suspend_is_rejected() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     set_machine_sig(&mut b);
     let [entry, killed_branch, live_branch, merge, resume, cancel, unresumed] =
         [(); 7].map(|_| b.create_block(BlockKind::Normal));
@@ -344,7 +335,7 @@ fn partial_path_slot_addr_across_suspend_is_rejected() {
     };
 
     let err = must_err_msg(
-        split_machine(func.view(), shape, alloc),
+        split_machine(func.view(), shape),
         "slot live on one path into Suspend must be rejected",
     );
     assert!(
@@ -355,10 +346,9 @@ fn partial_path_slot_addr_across_suspend_is_rejected() {
 
 #[test]
 fn control_allow_escaped_slot_addr_plant_bypasses_zero_pin_check() {
-    let alloc = alloc::alloc::Global;
     let (func, shape, slot) = build_escaping_slot_body();
     let split = must_ok_msg(
-        split_machine_with_plant(func.view(), shape, MachinePlant::AllowEscapedSlotAddr, alloc),
+        split_machine_with_plant(func.view(), shape, MachinePlant::AllowEscapedSlotAddr),
         "AllowEscapedSlotAddr plant must let escaping-slot body pass",
     );
 
@@ -371,20 +361,19 @@ fn control_allow_escaped_slot_addr_plant_bypasses_zero_pin_check() {
 
 #[test]
 fn control_skip_tag_store_and_wrong_resume_target_diverge_in_emitted_lir() {
-    let alloc = alloc::alloc::Global;
     let (func, shape) = build_two_suspend_body();
     let clean = must_ok_msg(
-        split_machine_with_plant(func.view(), shape, MachinePlant::None, alloc),
+        split_machine_with_plant(func.view(), shape, MachinePlant::None),
         "clean two-suspend machine lowers",
     );
 
     // Control 1: SkipTagStore omits the FIRST_POINT + k tag stores before returning on Suspend.
     let skip_tag = must_ok_msg(
-        split_machine_with_plant(func.view(), shape, MachinePlant::SkipTagStore, alloc),
+        split_machine_with_plant(func.view(), shape, MachinePlant::SkipTagStore),
         "SkipTagStore plant lowers",
     );
     must_ok_msg(
-        verify::verify_in(skip_tag.step().view(), alloc),
+        verify::verify_in(skip_tag.step().view()),
         "SkipTagStore step is still structurally valid LIR",
     );
 
@@ -404,11 +393,11 @@ fn control_skip_tag_store_and_wrong_resume_target_diverge_in_emitted_lir() {
     // Control 2: WrongResumeTarget swaps the entry Switch targets for tags FIRST_POINT and
     // FIRST_POINT + 1.
     let wrong_resume = must_ok_msg(
-        split_machine_with_plant(func.view(), shape, MachinePlant::WrongResumeTarget, alloc),
+        split_machine_with_plant(func.view(), shape, MachinePlant::WrongResumeTarget),
         "WrongResumeTarget plant lowers",
     );
     must_ok_msg(
-        verify::verify_in(wrong_resume.step().view(), alloc),
+        verify::verify_in(wrong_resume.step().view()),
         "WrongResumeTarget step is still structurally valid LIR",
     );
 
@@ -431,8 +420,7 @@ fn control_skip_tag_store_and_wrong_resume_target_diverge_in_emitted_lir() {
 
 #[test]
 fn unreachable_suspend_block_reports_unreachable_resume() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     set_machine_sig(&mut b);
     let [entry, dead_suspend, dead_resume, dead_cancel, unresumed] =
         [(); 5].map(|_| b.create_block(BlockKind::Normal));
@@ -466,7 +454,7 @@ fn unreachable_suspend_block_reports_unreachable_resume() {
     };
 
     let err = must_err_msg(
-        split_machine(func.view(), shape, alloc),
+        split_machine(func.view(), shape),
         "unreachable suspend must be rejected",
     );
     assert_eq!(format!("{:?}", err), format!("{:?}", MachineError::UnreachableResume { point: 9 }));
@@ -474,7 +462,6 @@ fn unreachable_suspend_block_reports_unreachable_resume() {
 
 #[test]
 fn state_size_budget_accepts_compact_machine_and_rejects_oversized_state() {
-    let alloc = alloc::alloc::Global;
     let (func, shape) = build_two_suspend_body();
 
     // Tight 8-byte cap must reject the two-suspend machine whose prefix + live SSA values exceed 8 bytes.
@@ -484,7 +471,6 @@ fn state_size_budget_accepts_compact_machine_and_rejects_oversized_state() {
             shape,
             MachineBudget::max_bytes(8),
             MachinePlant::None,
-            alloc,
         ),
         "oversized suspended state must be rejected by tight MachineBudget",
     );
@@ -518,7 +504,6 @@ fn state_size_budget_accepts_compact_machine_and_rejects_oversized_state() {
             shape,
             MachineBudget::max_bytes(actual),
             MachinePlant::None,
-            alloc,
         ),
         "exact MachineBudget::max_bytes(actual) must succeed",
     );
@@ -537,7 +522,6 @@ fn state_size_budget_accepts_compact_machine_and_rejects_oversized_state() {
                 shape,
                 MachineBudget::UNBOUNDED,
                 MachinePlant::None,
-                alloc,
             ),
             "MachineBudget::UNBOUNDED must succeed",
         );
@@ -551,7 +535,6 @@ fn state_size_budget_accepts_compact_machine_and_rejects_oversized_state() {
 
 #[test]
 fn control_skip_state_size_check_plant_bypasses_budget() {
-    let alloc = alloc::alloc::Global;
     let (func, shape) = build_two_suspend_body();
 
     // Planted-bug control: the same oversized body slips past the 8-byte budget when
@@ -562,7 +545,6 @@ fn control_skip_state_size_check_plant_bypasses_budget() {
             shape,
             MachineBudget::max_bytes(8),
             MachinePlant::SkipStateSizeCheck,
-            alloc,
         ),
         "SkipStateSizeCheck plant must bypass tight MachineBudget",
     );
@@ -570,9 +552,9 @@ fn control_skip_state_size_check_plant_bypasses_budget() {
     assert!(split.layout().size > 8);
     assert!(split.graph().reaches_return());
     assert!(split.graph().has_cancel_edge(0));
-    must_ok_msg(verify::verify_in(split.step().view(), alloc), "lowered step is valid LIR");
+    must_ok_msg(verify::verify_in(split.step().view()), "lowered step is valid LIR");
     must_ok_msg(
-        verify::verify_in(split.on_cancel().view(), alloc),
+        verify::verify_in(split.on_cancel().view()),
         "lowered on_cancel is valid LIR",
     );
 }
@@ -585,7 +567,6 @@ fn durable_suspend_point_ids_are_deterministic_and_frame_verifies() {
         split_machine_stamped,
     };
 
-    let alloc = alloc::alloc::Global;
     let (func_a, shape_a) = build_two_suspend_body();
     let (func_b, shape_b) = build_two_suspend_body();
     let fn_id = blaze_ids::ContentId::of("test fn id", b"tenant::order_workflow");
@@ -597,7 +578,6 @@ fn durable_suspend_point_ids_are_deterministic_and_frame_verifies() {
             MachineBudget::UNBOUNDED,
             fn_id,
             MachinePlant::None,
-            alloc,
         ),
         "first split",
     );
@@ -608,7 +588,6 @@ fn durable_suspend_point_ids_are_deterministic_and_frame_verifies() {
             MachineBudget::UNBOUNDED,
             fn_id,
             MachinePlant::None,
-            alloc,
         ),
         "second split",
     );
@@ -627,7 +606,6 @@ fn durable_suspend_point_ids_are_deterministic_and_frame_verifies() {
             MachineBudget::UNBOUNDED,
             other_id,
             MachinePlant::None,
-            alloc,
         ),
         "other split",
     );
@@ -686,7 +664,6 @@ fn durable_suspend_point_ids_are_deterministic_and_frame_verifies() {
 fn check_durable_frame_rejects_pinned_slot_and_raw_pointer_across_suspend() {
     use crate::coroutine_machine::{DurableViolation, check_durable_frame};
 
-    let alloc = alloc::alloc::Global;
 
     // 1. Pinned slot (via AllowEscapedSlotAddr plant) is caught by check_durable_frame.
     let (escaping_fn, escaping_shape, slot) = build_escaping_slot_body();
@@ -695,7 +672,6 @@ fn check_durable_frame_rejects_pinned_slot_and_raw_pointer_across_suspend() {
             escaping_fn.view(),
             escaping_shape,
             MachinePlant::AllowEscapedSlotAddr,
-            alloc,
         ),
         "plant bypasses zero-pin",
     );
@@ -706,7 +682,7 @@ fn check_durable_frame_rejects_pinned_slot_and_raw_pointer_across_suspend() {
     assert_eq!(found, slot);
 
     // 2. Raw pointer (`Ty::PTR`) loaded from state and kept live across `Op::Suspend` is caught.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     set_machine_sig(&mut b);
     let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
@@ -734,7 +710,7 @@ fn check_durable_frame_rejects_pinned_slot_and_raw_pointer_across_suspend() {
         grace_max_steps: 1,
     };
     let ptr_split =
-        must_ok_msg(split_machine(ptr_fn.view(), ptr_shape, alloc), "splits with spilled ptr");
+        must_ok_msg(split_machine(ptr_fn.view(), ptr_shape), "splits with spilled ptr");
     let checked = check_durable_frame(ptr_split.layout());
     let Err(DurableViolation::RawPointerAcrossSuspend { ty, .. }) = checked else {
         panic!("expected RawPointerAcrossSuspend(ptr), got {checked:?}");

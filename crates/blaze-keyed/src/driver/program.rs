@@ -104,7 +104,6 @@
 //! unit's manifest root and its file's chunk, once a request.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use blaze_format::Aligned;
 use blaze_ids::{ContentId, Hasher};
@@ -274,7 +273,7 @@ enum SState {
 }
 
 /// One span table the program's rows name.
-struct Span<A: Allocator> {
+struct Span {
     anchor: ContentId,
     key: Key<SpanTable>,
     owner: StableId,
@@ -284,7 +283,7 @@ struct Span<A: Allocator> {
     kept: Option<KeptSpan>,
     state: SState,
     /// The files it read, with the digests now, sorted by id.
-    reads: Vec<Fact, A>,
+    reads: Vec<Fact>,
     node: Key<Shape>,
     address: Key<SpanTable>,
     /// Its record's result digest: what the link step sees of it.
@@ -296,13 +295,13 @@ struct Span<A: Allocator> {
 }
 
 /// One owner whose span task runs in this request: once, for all its tables.
-struct SpanOwner<A: Allocator> {
+struct SpanOwner {
     owner: StableId,
     unit: u32,
     ran: bool,
-    reads: Vec<Fact, A>,
+    reads: Vec<Fact>,
     /// Its tables by anchor, sorted, each once.
-    tables: Vec<(ContentId, Aligned), A>,
+    tables: Vec<(ContentId, Aligned)>,
 }
 
 /// A unit record read for bodies' addresses.
@@ -311,7 +310,7 @@ enum Holding {
     Held(Aligned),
 }
 
-struct Inst<A: Allocator> {
+struct Inst {
     /// Its plan's name.
     key: Key<PlanRecord>,
     /// The unit of its body's item; [`NO_UNIT`] for an instance with no body, or a kept row of
@@ -320,7 +319,7 @@ struct Inst<A: Allocator> {
     /// The item whose body its plan reads, by its fact subject; `None`: no body.
     item: Option<StableId>,
     /// The front end's ask its plan task is given.
-    ask: Vec<u8, A>,
+    ask: Vec<u8>,
     /// Asked by the walk: its `ask` is the walk's.
     walked: bool,
     /// Its row of the kept manifest.
@@ -329,70 +328,70 @@ struct Inst<A: Allocator> {
     state: IState,
     after: After,
     probing: Probing,
-    old: Vec<ContentId, A>,
-    probe: Vec<ContentId, A>,
-    host_asks: Vec<ContentId, A>,
+    old: Vec<ContentId>,
+    probe: Vec<ContentId>,
+    host_asks: Vec<ContentId>,
     /// The probe's answers, in probe order: bodies filled by the driver, the rest by the host.
-    now: Vec<ContentId, A>,
+    now: Vec<ContentId>,
     asked: ContentId,
     node: Option<Key<Shape>>,
     depth: u32,
     /// The bodies of other items its plan read and asked for ([`TaskFailed::NoBody`]), in the
     /// order asked: each given to its next run beside its own.
-    also: Vec<StableId, A>,
+    also: Vec<StableId>,
     /// The body records its plan task is given, sorted by item: made by [`Driver::plan_run`].
-    given: Vec<BodyAt, A>,
+    given: Vec<BodyAt>,
     address: ContentId,
     result: ContentId,
-    reads: Vec<Fact, A>,
+    reads: Vec<Fact>,
     bytes: Option<Aligned>,
     node_bytes: Option<Aligned>,
     audit: Option<Aligned>,
     /// What its code ask named, each sorted, each once: the instances it calls and the statics
     /// it reads, whose plans its code task reads; its row's targets, apart.
-    callees: Vec<Key<PlanRecord>, A>,
-    statics: Vec<Key<PlanRecord>, A>,
+    callees: Vec<Key<PlanRecord>>,
+    statics: Vec<Key<PlanRecord>>,
     /// Its code ask's tier: its kept row's.
     tier: u32,
     /// The span tables its code ask named, sorted by anchor, each once.
-    spans: Vec<SpanAt, A>,
+    spans: Vec<SpanAt>,
     /// Where each plan of `callees` and `statics` is filed, sorted by instance, each once: the
     /// code task's reads.
-    callee_plans: Vec<PlanAt, A>,
+    callee_plans: Vec<PlanAt>,
     /// The walker's plan asks this instance answers, not yet answered.
-    asks: Vec<u32, A>,
+    asks: Vec<u32>,
     code_ask: Option<u32>,
     code: Key<CodeRecord>,
     code_state: CState,
     code_bytes: Option<Aligned>,
 }
 
-struct Prog<A: Allocator> {
+struct Prog {
     plan: ProgramPlan,
     state: PState,
     /// The kept manifest's payload, owned and 16-aligned, checked once read.
     kept: Option<(ContentId, Aligned)>,
     /// The dictionary ordinals answered by the host, and their ids.
-    rows_ord: Vec<u32, A>,
-    rows_ids: Vec<ContentId, A>,
+    rows_ord: Vec<u32>,
+    rows_ids: Vec<ContentId>,
     rows_out: bool,
-    changed: Vec<bool, A>,
-    insts: Vec<Inst<A>, A>,
+    changed: Vec<bool>,
+    insts: Vec<Inst>,
     /// Instance key to index, sorted.
-    index: Vec<(ContentId, u32), A>,
+    index: Vec<(ContentId, u32)>,
     ended: bool,
-    rows: Vec<Row, A>,
-    gone: Vec<Key<PlanRecord>, A>,
-    changes: Vec<RowChange, A>,
+    rows: Vec<Row>,
+    gone: Vec<Key<PlanRecord>>,
+    changes: Vec<RowChange>,
     /// The plans the link step reads, sorted by instance: each changed row's that came or
     /// moved, and each of its callees'.
-    link_plans: Vec<PlanAt, A>,
+    link_plans: Vec<PlanAt>,
     /// The span tables the final rows name, sorted by anchor, each once.
-    spans: Vec<Span<A>, A>,
+    spans: Vec<Span>,
     /// The owners whose span task ran in this request, in the order asked.
-    owners: Vec<SpanOwner<A>, A>,
+    owners: Vec<SpanOwner>,
     /// The span tables the link step is given: those that came or moved, sorted by anchor.
-    link_spans: Vec<SpanRecordAt, A>,
+    link_spans: Vec<SpanRecordAt>,
     /// The kept manifest this request names: the one read, or the one filed, or the one the
     /// certificate found names. The program's image is named by it.
     key: Option<Key<ProgramManifest>>,
@@ -401,38 +400,38 @@ struct Prog<A: Allocator> {
     patched: bool,
 }
 
-pub(super) struct Progs<A: Allocator> {
-    list: Vec<Prog<A>, A>,
+pub(super) struct Progs {
+    list: Vec<Prog>,
     /// Every unit's own table, sorted by owner: what a plan reads.
-    every: Vec<TableRef, A>,
+    every: Vec<TableRef>,
     /// Owner to unit, sorted.
-    owners: Vec<(Owner, u32), A>,
-    roots: Vec<(u32, Holding), A>,
-    chunks: Vec<((u32, u32), Key<UnitChunk>, Holding), A>,
+    owners: Vec<(Owner, u32)>,
+    roots: Vec<(u32, Holding)>,
+    chunks: Vec<((u32, u32), Key<UnitChunk>, Holding)>,
 }
 
-impl<A: Allocator + Copy> Progs<A> {
-    pub(super) fn new(programs: &[ProgramPlan], alloc: A) -> Progs<A> {
-        let mut list = Vec::with_capacity_in(programs.len(), alloc);
+impl Progs {
+    pub(super) fn new(programs: &[ProgramPlan]) -> Progs {
+        let mut list = Vec::with_capacity(programs.len());
         for plan in programs {
             list.push(Prog {
                 plan: *plan,
                 state: PState::Waiting,
                 kept: None,
-                rows_ord: Vec::new_in(alloc),
-                rows_ids: Vec::new_in(alloc),
+                rows_ord: Vec::new(),
+                rows_ids: Vec::new(),
                 rows_out: false,
-                changed: Vec::new_in(alloc),
-                insts: Vec::new_in(alloc),
-                index: Vec::new_in(alloc),
+                changed: Vec::new(),
+                insts: Vec::new(),
+                index: Vec::new(),
                 ended: false,
-                rows: Vec::new_in(alloc),
-                gone: Vec::new_in(alloc),
-                changes: Vec::new_in(alloc),
-                link_plans: Vec::new_in(alloc),
-                spans: Vec::new_in(alloc),
-                owners: Vec::new_in(alloc),
-                link_spans: Vec::new_in(alloc),
+                rows: Vec::new(),
+                gone: Vec::new(),
+                changes: Vec::new(),
+                link_plans: Vec::new(),
+                spans: Vec::new(),
+                owners: Vec::new(),
+                link_spans: Vec::new(),
                 key: None,
                 out: None,
                 patched: false,
@@ -440,15 +439,15 @@ impl<A: Allocator + Copy> Progs<A> {
         }
         Progs {
             list,
-            every: Vec::new_in(alloc),
-            owners: Vec::new_in(alloc),
-            roots: Vec::new_in(alloc),
-            chunks: Vec::new_in(alloc),
+            every: Vec::new(),
+            owners: Vec::new(),
+            roots: Vec::new(),
+            chunks: Vec::new(),
         }
     }
 }
 
-impl<A: Allocator> Progs<A> {
+impl Progs {
     pub(super) fn is_empty(&self) -> bool {
         self.list.is_empty()
     }
@@ -501,8 +500,8 @@ fn plan_fact(id: &ContentId) -> bool {
         && matches!(record::route(id), Ok(Route::Surface(_) | Route::Made(_)))
 }
 
-impl<A: Allocator> Prog<A> {
-    fn instance(&self, key: ContentId) -> Option<(u32, &Inst<A>)> {
+impl Prog {
+    fn instance(&self, key: ContentId) -> Option<(u32, &Inst)> {
         let at = self.index.binary_search_by_key(&key, |(id, _)| *id).ok()?;
         let &(_, i) = self.index.get(at)?;
         Some((i, self.insts.get(index(i))?))
@@ -566,7 +565,7 @@ enum Text {
     Is(StableId),
 }
 
-impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm, M, X, A, W> {
+impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     /// A run of the phase starts: counted in [`super::Ran`].
     pub(super) fn counted(&mut self, step: Step) {
         match step {
@@ -582,9 +581,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Every unit is complete: each program starts from its kept manifest, or walks from none.
     pub(super) fn programs_start(&mut self) {
-        let alloc = self.alloc;
-        let mut every = Vec::with_capacity_in(self.units.len(), alloc);
-        let mut owners = Vec::with_capacity_in(self.units.len(), alloc);
+        let mut every = Vec::with_capacity(self.units.len());
+        let mut owners = Vec::with_capacity(self.units.len());
         for (u, unit) in self.units.iter().enumerate() {
             if let Some(own) = unit.closure.iter().find(|table| table.owner == unit.owner) {
                 every.push(*own);
@@ -646,7 +644,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         Ok(Key::from_id(file.chunk))
     }
 
-    pub(super) fn program_effect<'a>(progs: &'a Progs<A>, demanded: &'a [Fact], step: Step, ticket: Ticket) -> Result<Effect<'a>, Failure> {
+    pub(super) fn program_effect<'a>(progs: &'a Progs, demanded: &'a [Fact], step: Step, ticket: Ticket) -> Result<Effect<'a>, Failure> {
         let invalid = || Failure::Misused("a program effect names an invalid index");
         Ok(match step {
             Step::Rows(p) => {
@@ -954,12 +952,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if wanted != key {
             return self.walk_begin(p);
         }
-        let alloc = self.alloc;
         let prog = &mut self.progs.list[index(p)];
         prog.key = Some(key);
         prog.state = PState::Rows;
         let count = parts.dictionary.len();
-        prog.changed = Vec::with_capacity_in(count, alloc);
+        prog.changed = Vec::with_capacity(count);
         prog.changed.resize(count, false);
         for (ord, fact) in parts.dictionary.iter().enumerate() {
             // A body is answered by the driver (rows_bodies).
@@ -1054,7 +1051,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// `examine` (one slot's record against its read list): a kept row is an instance whose
     /// plan is looked up again at its address, which a unit slot has no notion of.
     fn examine_kept_rows(&mut self, p: u32) {
-        let alloc = self.alloc;
         let prog = &mut self.progs.list[index(p)];
         prog.state = PState::Examining;
         let parts = match kept_parts(&prog.kept) {
@@ -1062,7 +1058,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             Ok(None) => return self.fail(Failure::Misused("examining rows without a kept manifest")),
             Err(why) => return self.fail(why),
         };
-        let mut rows = Vec::new_in(alloc);
+        let mut rows = Vec::new();
         for (ord, &moved) in prog.changed.iter().enumerate() {
             if moved {
                 let Some(&[start, end]) = parts.posting_at.get(ord..).and_then(|tail| tail.get(..2)) else {
@@ -1076,7 +1072,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         }
         rows.sort_unstable();
         rows.dedup();
-        let mut fresh = Vec::with_capacity_in(rows.len(), alloc);
+        let mut fresh = Vec::with_capacity(rows.len());
         for &r in rows.iter() {
             let Some(&row) = parts.rows.get(index(r)) else {
                 return self.fail(Failure::Misused("invalid posted program row"));
@@ -1084,7 +1080,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             let Some(ords) = parts.shape(&row) else {
                 return self.fail(Failure::Misused("invalid posted shape range"));
             };
-            let mut old = Vec::with_capacity_in(ords.len(), alloc);
+            let mut old = Vec::with_capacity(ords.len());
             for &ord in ords {
                 let Some(fact) = parts.dictionary.get(index(ord)) else {
                     return self.fail(Failure::Misused("invalid posted dictionary ordinal"));
@@ -1119,10 +1115,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     // ---- the walk ----
 
     fn walk_begin(&mut self, p: u32) {
-        let alloc = self.alloc;
         let prog = &mut self.progs.list[index(p)];
         prog.state = PState::Walking;
-        let mut moved = Vec::new_in(alloc);
+        let mut moved = Vec::new();
         let kept = match kept_parts(&prog.kept) {
             Ok(parts) => parts,
             Err(why) => return self.fail(why),
@@ -1187,12 +1182,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             let ask = match self.walker.ask(p) {
                 None => break,
                 Some(WalkAsk::Plan { ask, instance, bytes, body }) => {
-                    Ok((ask, instance, bytes.map(|bytes| copy_in(bytes, self.alloc)), body))
+                    Ok((ask, instance, bytes.map(|bytes| copy_in(bytes)), body))
                 }
                 Some(WalkAsk::Code { ask, instance, key, tier, callees, statics, spans }) => {
                     let code = CodeAsk { ask, instance, key, tier };
-                    let alloc = self.alloc;
-                    Err((code, copy_in(callees, alloc), copy_in(statics, alloc), copy_in(spans, alloc)))
+                    Err((code, copy_in(callees), copy_in(statics), copy_in(spans)))
                 }
             };
             match ask {
@@ -1208,7 +1202,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         }
     }
 
-    fn ask_plan(&mut self, p: u32, ask: u32, item: Option<StableId>, key: Key<PlanRecord>, bytes: Option<Vec<u8, A>>) {
+    fn ask_plan(&mut self, p: u32, ask: u32, item: Option<StableId>, key: Key<PlanRecord>, bytes: Option<Vec<u8>>) {
         // No bytes: the kept row's ask (crate::program, `WalkAsk::Plan`), else a refusal.
         let bytes = match bytes {
             Some(bytes) => bytes,
@@ -1223,7 +1217,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                         let Some(ask) = kept.ask_of(row) else {
                             return self.fail(Failure::Misused("a kept ask is out of range"));
                         };
-                        copy_in(ask, self.alloc)
+                        copy_in(ask)
                     }
                     None => {
                         let failed = TaskFailed::Refused { what: "a plan asked with no ask bytes of an instance no kept row holds" };
@@ -1293,7 +1287,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         }
     }
 
-    fn ask_code(&mut self, p: u32, code: CodeAsk, mut callees: Vec<Key<PlanRecord>, A>, mut statics: Vec<Key<PlanRecord>, A>, spans: Vec<SpanAt, A>) {
+    fn ask_code(&mut self, p: u32, code: CodeAsk, mut callees: Vec<Key<PlanRecord>>, mut statics: Vec<Key<PlanRecord>>, spans: Vec<SpanAt>) {
         let CodeAsk { ask, instance, key, tier } = code;
         if adjacent(&spans).any(|(a, b)| a.anchor >= b.anchor) {
             let failed = TaskFailed::Refused { what: "a code ask whose span tables are not sorted by anchor, each once" };
@@ -1313,7 +1307,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         statics.sort_unstable_by_key(|key| key.id());
         statics.dedup();
         // The plans the code task reads: of both, sorted by instance, each once.
-        let mut read = Vec::with_capacity_in(callees.len() + statics.len(), self.alloc);
+        let mut read = Vec::with_capacity(callees.len() + statics.len());
         read.extend_from_slice(&callees);
         read.extend_from_slice(&statics);
         read.sort_unstable_by_key(|key| key.id());
@@ -1322,7 +1316,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             Ok(parts) => parts,
             Err(why) => return self.fail(why),
         };
-        let Some(callee_plans) = Self::plans_at(prog, parts, &read, self.alloc) else {
+        let Some(callee_plans) = Self::plans_at(prog, parts, &read) else {
             let failed = TaskFailed::Refused { what: "code asked naming a callee whose plan is not in yet (not answered in this walk, nor a kept row unmoved)" };
             return self.program_failed(p, Failure::Task { tag: CodeRecord::TAG, unit, failed });
         };
@@ -1346,8 +1340,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// Where each of `instances` (sorted, each once) has its plan filed now: an instance of this
     /// walk at the address it settled at, else a kept row not examined at its kept address.
     /// `None` when one is neither (asked and not answered yet, or examined and moved).
-    fn plans_at(prog: &Prog<A>, parts: Option<KeptParts<'_>>, instances: &[Key<PlanRecord>], alloc: A) -> Option<Vec<PlanAt, A>> {
-        let mut out = Vec::with_capacity_in(instances.len(), alloc);
+    fn plans_at(prog: &Prog, parts: Option<KeptParts<'_>>, instances: &[Key<PlanRecord>]) -> Option<Vec<PlanAt>> {
+        let mut out = Vec::with_capacity(instances.len());
         for instance in instances {
             let inst = prog.instance(instance.id()).map(|(_, inst)| inst);
             let address = match inst {
@@ -1369,9 +1363,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return;
         }
         self.progs.list[index(p)].ended = true;
-        let alloc = self.alloc;
         let (rows, gone) = match self.walker.end(p) {
-            Ok(end) => (copy_in(end.rows, alloc), copy_in(end.gone, alloc)),
+            Ok(end) => (copy_in(end.rows), copy_in(end.gone)),
             Err(failed) => return self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed }),
         };
         if adjacent(&rows).any(|(a, b)| a.instance.id() >= b.instance.id()) || adjacent(&gone).any(|(a, b)| a.id() >= b.id()) {
@@ -1385,7 +1378,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if let Err(failed) = prog.validate_walk(kept, &rows, &gone) {
             return self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed });
         }
-        let mut out = Vec::new_in(alloc);
+        let mut out = Vec::new();
         changes(kept_of(kept), &rows, &gone, &mut out);
         prog.rows = rows;
         prog.gone = gone;
@@ -1396,12 +1389,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// Every span table settled: the link step, if a row or a table moved; else the kept
     /// manifest filed again, if a plan's or a table's address moved; else it stands.
     fn spans_end(&mut self, p: u32) {
-        let alloc = self.alloc;
         let prog = &mut self.progs.list[index(p)];
         // The tables the link step is given: each that came, or whose bytes moved. One whose
         // reads moved and whose bytes did not (a table above a comment) is not: its address
         // moves, which a refiled kept manifest records.
-        let mut link_spans = Vec::new_in(alloc);
+        let mut link_spans = Vec::new();
         let mut span_moved = false;
         for span in prog.spans.iter() {
             match span.kept {
@@ -1438,11 +1430,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 return;
             }
             // No link step: the image is the kept one's, cloned under the new manifest's key.
-            let linker = copy_in(parts.linker, alloc);
+            let linker = copy_in(parts.linker);
             return self.linked(p, &linker, false);
         }
         // The plans the link step reads: each row that came or moved, and its callees'.
-        let mut wanted = Vec::new_in(alloc);
+        let mut wanted = Vec::new();
         for change in prog.changes.iter().filter(|change| change.now.is_some()) {
             wanted.push(change.instance);
             if let Ok(at) = prog.index.binary_search_by_key(&change.instance.id(), |(id, _)| *id) {
@@ -1455,7 +1447,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         }
         wanted.sort_unstable_by_key(|key| key.id());
         wanted.dedup();
-        let Some(plans) = Self::plans_at(prog, kept, &wanted, alloc) else {
+        let Some(plans) = Self::plans_at(prog, kept, &wanted) else {
             return self.fail(Failure::Misused("a link step of a row or callee whose plan is not filed"));
         };
         let prog = &mut self.progs.list[index(p)];
@@ -1477,12 +1469,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn try_linked(&mut self, p: u32, linker: &[u8], wrote: bool) -> Result<(), Failure> {
-        let alloc = self.alloc;
         let prog = self.progs.list.get(index(p)).ok_or(Failure::Misused("invalid program index"))?;
         let kept = kept_parts(&prog.kept)?;
         // Each new row with the facts its plan read, what it refers to (its callees, then its
         // statics: `row.call_len` says where they part) and its ask.
-        let mut rows: Vec<(KeptRow, Vec<Fact, A>, Vec<ContentId, A>, Vec<u8, A>), A> = Vec::new_in(alloc);
+        let mut rows: Vec<(KeptRow, Vec<Fact>, Vec<ContentId>, Vec<u8>)> = Vec::new();
         if let Some(parts) = kept {
             for row in parts.rows {
                 let walked = prog.rows.binary_search_by(|walked| walked.instance.id().cmp(&row.instance)).is_ok();
@@ -1493,7 +1484,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 // An examined plan whose result stood is still this row, at the address and with
                 // the reads it has now.
                 let examined = prog.instance(row.instance).map(|(_, inst)| inst);
-                let mut reads = Vec::new_in(alloc);
+                let mut reads = Vec::new();
                 let mut kept = *row;
                 match examined.filter(|inst| inst.state == IState::Settled) {
                     Some(inst) => {
@@ -1511,7 +1502,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 let view = Kept::of(&parts);
                 let targets = view.targets_of(row).ok_or(Failure::Misused("invalid kept targets"))?;
                 let ask = view.ask_of(row).ok_or(Failure::Misused("invalid kept ask"))?;
-                rows.push((kept, reads, copy_in(targets, alloc), copy_in(ask, alloc)));
+                rows.push((kept, reads, copy_in(targets), copy_in(ask)));
             }
         }
         for walked in prog.rows.iter() {
@@ -1521,7 +1512,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             if inst.state != IState::Settled {
                 return Err(Failure::Misused("a walk's row of an instance whose plan was not answered"));
             }
-            let mut targets = Vec::with_capacity_in(inst.callees.len() + inst.statics.len(), alloc);
+            let mut targets = Vec::with_capacity(inst.callees.len() + inst.statics.len());
             targets.extend(inst.callees.iter().chain(inst.statics.iter()).map(|key| key.id()));
             let row = KeptRow {
                 instance: inst.key.id(),
@@ -1538,11 +1529,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 ask_at: 0,
                 ask_len: 0,
             };
-            rows.push((row, copy_in(&inst.reads, alloc), targets, copy_in(&inst.ask, alloc)));
+            rows.push((row, copy_in(&inst.reads), targets, copy_in(&inst.ask)));
         }
         rows.sort_unstable_by_key(|(row, _, _, _)| row.instance);
         // The dictionary: every fact a row's plan read, with the digest it saw.
-        let mut dictionary = Vec::new_in(alloc);
+        let mut dictionary = Vec::new();
         for (_, reads, _, _) in rows.iter() {
             dictionary.extend_from_slice(reads);
         }
@@ -1551,9 +1542,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return Err(Failure::TwoDigests { unit: NO_UNIT, id: fact.id });
         }
         dictionary.dedup_by_key(|fact| fact.id);
-        let mut out_rows = Vec::with_capacity_in(rows.len(), alloc);
-        let (mut targets, mut shapes, mut asks) = (Vec::new_in(alloc), Vec::new_in(alloc), Vec::new_in(alloc));
-        let mut posted: Vec<(u32, u32), A> = Vec::new_in(alloc);
+        let mut out_rows = Vec::with_capacity(rows.len());
+        let (mut targets, mut shapes, mut asks) = (Vec::new(), Vec::new(), Vec::new());
+        let mut posted: Vec<(u32, u32)> = Vec::new();
         for (r, (row, reads, row_targets, ask)) in rows.iter().enumerate() {
             if !fits_offset(shapes.len(), reads.len()) || !fits_offset(targets.len(), row_targets.len()) || !fits_offset(asks.len(), ask.len()) {
                 return Err(Failure::Misused("a program's shapes, targets or asks exceed the kept manifest's offset range"));
@@ -1578,8 +1569,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             out_rows.push(row);
         }
         posted.sort_unstable();
-        let mut postings = Vec::with_capacity_in(posted.len(), alloc);
-        let mut posting_at = Vec::with_capacity_in(dictionary.len() + 1, alloc);
+        let mut postings = Vec::with_capacity(posted.len());
+        let mut posting_at = Vec::with_capacity(dictionary.len() + 1);
         let mut posting = posted.iter().peekable();
         for ord in 0..ordinal(dictionary.len())? {
             posting_at.push(ordinal(postings.len())?);
@@ -1590,12 +1581,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         posting_at.push(ordinal(postings.len())?);
         // The span tables, as settled this request (every one the rows name), their reads
         // shared by the tables of one owner that read the same files.
-        let mut by_owner = Vec::with_capacity_in(prog.spans.len(), self.alloc);
+        let mut by_owner = Vec::with_capacity(prog.spans.len());
         by_owner.extend(prog.spans.iter().enumerate().map(|(s, span)| (span.owner, s)));
         by_owner.sort_unstable();
-        let mut ranges = Vec::with_capacity_in(prog.spans.len(), self.alloc);
+        let mut ranges = Vec::with_capacity(prog.spans.len());
         ranges.resize(prog.spans.len(), (0u32, 0u32));
-        let mut span_reads: Vec<Fact, A> = Vec::new_in(self.alloc);
+        let mut span_reads: Vec<Fact> = Vec::new();
         let mut last: Option<(StableId, usize)> = None;
         for &(owner, s) in by_owner.iter() {
             let reads = &prog.spans.get(s).ok_or(Failure::Misused("invalid span index"))?.reads;
@@ -1614,7 +1605,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             };
             *ranges.get_mut(s).ok_or(Failure::Misused("invalid span range"))? = range;
         }
-        let mut spans = Vec::with_capacity_in(prog.spans.len(), self.alloc);
+        let mut spans = Vec::with_capacity(prog.spans.len());
         for (span, &(read_at, read_len)) in prog.spans.iter().zip(ranges.iter()) {
             spans.push(KeptSpan {
                 anchor: span.anchor,
@@ -1628,13 +1619,13 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         }
         // Each row's tables, as ordinals into `spans`: a walked row's from its code ask, a kept
         // row's from the kept manifest.
-        let (mut row_spans, mut row_span_at) = (Vec::new_in(self.alloc), Vec::with_capacity_in(out_rows.len() + 1, self.alloc));
+        let (mut row_spans, mut row_span_at) = (Vec::new(), Vec::with_capacity(out_rows.len() + 1));
         for row in out_rows.iter() {
             row_span_at.push(ordinal(row_spans.len())?);
             let start = row_spans.len();
             let walked = prog.rows.binary_search_by(|walked| walked.instance.id().cmp(&row.instance)).is_ok();
             let inst = prog.instance(row.instance).map(|(_, inst)| inst);
-            let mut anchors = Vec::new_in(self.alloc);
+            let mut anchors = Vec::new();
             match (walked, inst, kept.as_ref()) {
                 (true, Some(inst), _) => anchors.extend(inst.spans.iter().map(|span| span.anchor)),
                 (false, _, Some(parts)) => {
@@ -1661,7 +1652,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         row_span_at.push(ordinal(row_spans.len())?);
         // The unit manifests every body read was answered against now: each unit's, as this
         // request settled or marked it (every unit is complete in this phase).
-        let mut manifests = Vec::with_capacity_in(self.units.len(), self.alloc);
+        let mut manifests = Vec::with_capacity(self.units.len());
         manifests.extend(self.units.iter().filter_map(|unit| unit.manifest.map(|key| key.id())));
         manifests.sort_unstable();
         manifests.dedup();
@@ -1681,9 +1672,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             row_spans: &row_spans,
             row_span_at: &row_span_at,
             linker,
-        }, self.alloc);
+        });
         let key = manifest_key(&prog.plan, &payload);
-        let bytes = record::write_opaque(&key, &payload, self.alloc);
+        let bytes = record::write_opaque(&key, &payload);
         let prog = self.progs.list.get_mut(index(p)).ok_or(Failure::Misused("invalid program index"))?;
         prog.key = Some(key);
         prog.out = Some(Aligned::copy_from(&bytes));
@@ -1699,13 +1690,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// The walk ended: every span table the final rows name is found or made. A walked row names
     /// its code ask's; a kept row neither walked nor gone the kept manifest's.
     fn spans_begin(&mut self, p: u32) {
-        let alloc = self.alloc;
         let prog = &self.progs.list[index(p)];
         let parts = match kept_parts(&prog.kept) {
             Ok(parts) => parts,
             Err(why) => return self.fail(why),
         };
-        let mut wanted: Vec<SpanAt, A> = Vec::new_in(alloc);
+        let mut wanted: Vec<SpanAt> = Vec::new();
         for row in prog.rows.iter() {
             if let Ok(at) = prog.index.binary_search_by_key(&row.instance.id(), |(id, _)| *id) {
                 let Some(inst) = prog.index.get(at).and_then(|&(_, i)| prog.insts.get(index(i))) else {
@@ -1738,7 +1728,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             let failed = TaskFailed::Refused { what: "one span anchor named under two keys or two owners (rule keys-cover-every-input)" };
             return self.program_failed(p, Failure::Task { tag: SpanTable::TAG, unit: NO_UNIT, failed });
         }
-        let mut spans = Vec::with_capacity_in(wanted.len(), alloc);
+        let mut spans = Vec::with_capacity(wanted.len());
         for at in wanted.iter() {
             let Some(unit) = self.unit_of_item(&at.owner) else {
                 let failed = TaskFailed::Refused { what: "a span table whose owner no unit of the request owns" };
@@ -1753,7 +1743,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 unit,
                 kept: kept.copied(),
                 state: SState::Getting,
-                reads: Vec::new_in(alloc),
+                reads: Vec::new(),
                 node: record::shape_root::<SpanTable>(at.key),
                 address: Key::from_id(ZERO),
                 digest: ZERO,
@@ -1798,8 +1788,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     /// Each of `ids` with its digest now; `None` if one is not a [`FactKind::SpanFile`] fact.
-    fn span_reads_now(&self, ids: impl Iterator<Item = ContentId>) -> Option<Vec<Fact, A>> {
-        let mut now = Vec::new_in(self.alloc);
+    fn span_reads_now(&self, ids: impl Iterator<Item = ContentId>) -> Option<Vec<Fact>> {
+        let mut now = Vec::new();
         for id in ids {
             now.push(Fact { id, digest: self.span_file_now(&id)? });
         }
@@ -1908,7 +1898,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Span table `s` is not found: its owner's task makes it, run once a request per owner.
     fn span_needs_owner(&mut self, p: u32, s: u32) {
-        let alloc = self.alloc;
         let prog = &mut self.progs.list[index(p)];
         let (owner, unit) = (prog.spans[index(s)].owner, prog.spans[index(s)].unit);
         prog.spans[index(s)].state = SState::Owner;
@@ -1922,7 +1911,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 let Ok(o) = u32::try_from(prog.owners.len()) else {
                     return self.fail(Failure::Misused("span owner index exceeds u32"));
                 };
-                prog.owners.push(SpanOwner { owner, unit, ran: false, reads: Vec::new_in(alloc), tables: Vec::new_in(alloc) });
+                prog.owners.push(SpanOwner { owner, unit, ran: false, reads: Vec::new(), tables: Vec::new() });
                 self.runs.push_back(Work::Program(Step::SpanRun(p, o)));
             }
         }
@@ -1932,7 +1921,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// answer now (the front end hashed the file as the driver does, or the record would be
     /// filed at an address no lookup makes), and every table waiting for it is filed.
     fn span_owner_ran(&mut self, p: u32, o: u32, reads: &[Fact], tables: &[(ContentId, &[u8])]) {
-        let alloc = self.alloc;
         let unit = self.progs.list[index(p)].owners[index(o)].unit;
         let refuse = |what| Failure::Task { tag: SpanTable::TAG, unit, failed: TaskFailed::Refused { what } };
         if adjacent(reads).any(|(a, b)| a.id >= b.id) || adjacent(tables).any(|(a, b)| a.0 >= b.0) {
@@ -1941,11 +1929,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if reads.iter().any(|read| self.span_file_now(&read.id) != Some(read.digest)) {
             return self.program_failed(p, refuse("a span task read a file other than as the driver answers it now (its printed name or its image key)"));
         }
-        let mut held = Vec::with_capacity_in(tables.len(), alloc);
+        let mut held = Vec::with_capacity(tables.len());
         held.extend(tables.iter().map(|(anchor, bytes)| (*anchor, Aligned::copy_from(bytes))));
         let owner = &mut self.progs.list[index(p)].owners[index(o)];
         owner.ran = true;
-        owner.reads = copy_in(reads, alloc);
+        owner.reads = copy_in(reads);
         owner.tables = held;
         let who = owner.owner;
         let Ok(count) = u32::try_from(self.progs.list[index(p)].spans.len()) else {
@@ -1974,12 +1962,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         let Some((_, table)) = owner.tables.get(at) else {
             return self.fail(Failure::Misused("invalid owner table"));
         };
-        let (address, bytes) = record::write_read::<SpanTable, _>(span.key, &owner.reads, &[], table, self.alloc);
+        let (address, bytes) = record::write_read::<SpanTable>(span.key, &owner.reads, &[], table);
         let digest = record::result_of(&[], table);
-        let mut ids = Vec::with_capacity_in(owner.reads.len(), self.alloc);
+        let mut ids = Vec::with_capacity(owner.reads.len());
         ids.extend(owner.reads.iter().map(|read| read.id));
-        let node = record::write_shape(&span.node, &ids, self.alloc);
-        let reads = copy_in(&owner.reads, self.alloc);
+        let node = record::write_shape(&span.node, &ids);
+        let reads = copy_in(&owner.reads);
         let span = &mut self.progs.list[index(p)].spans[index(s)];
         if let Some(found) = span.audit.take() {
             if *found != *bytes {
@@ -1999,7 +1987,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     // ---- an instance's plan ----
 
     fn new_inst(&mut self, p: u32, key: Key<PlanRecord>, unit: u32, item: Option<StableId>, ask: &[u8], kept: Option<u32>) -> Result<u32, Failure> {
-        let alloc = self.alloc;
         let prog = self.progs.list.get_mut(index(p)).ok_or(Failure::Misused("invalid program index"))?;
         let i = ordinal(prog.insts.len())?;
         if i == ROWS {
@@ -2009,34 +1996,34 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             key,
             unit,
             item,
-            ask: copy_in(ask, alloc),
+            ask: copy_in(ask),
             walked: false,
             kept,
             examined: false,
             state: IState::Idle,
             after: After::Probe,
             probing: Probing::Old,
-            old: Vec::new_in(alloc),
-            probe: Vec::new_in(alloc),
-            host_asks: Vec::new_in(alloc),
-            now: Vec::new_in(alloc),
+            old: Vec::new(),
+            probe: Vec::new(),
+            host_asks: Vec::new(),
+            now: Vec::new(),
             asked: ZERO,
             node: None,
             depth: 0,
-            also: Vec::new_in(alloc),
-            given: Vec::new_in(alloc),
+            also: Vec::new(),
+            given: Vec::new(),
             address: ZERO,
             result: ZERO,
-            reads: Vec::new_in(alloc),
+            reads: Vec::new(),
             bytes: None,
             node_bytes: None,
             audit: None,
-            callees: Vec::new_in(alloc),
-            statics: Vec::new_in(alloc),
+            callees: Vec::new(),
+            statics: Vec::new(),
             tier: 0,
-            spans: Vec::new_in(alloc),
-            callee_plans: Vec::new_in(alloc),
-            asks: Vec::new_in(alloc),
+            spans: Vec::new(),
+            callee_plans: Vec::new(),
+            asks: Vec::new(),
             code_ask: None,
             code: Key::from_id(ZERO),
             code_state: CState::None,
@@ -2056,12 +2043,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Starts an instance's lookup: its kept shape, else its key's shape trie.
     fn try_plan(&mut self, p: u32, i: u32) {
-        let alloc = self.alloc;
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
         if inst.old.is_empty() {
             return self.plan_root(p, i);
         }
-        inst.probe = core::mem::replace(&mut inst.old, Vec::new_in(alloc));
+        inst.probe = core::mem::replace(&mut inst.old, Vec::new());
         inst.probing = Probing::Old;
         self.plan_probe(p, i);
     }
@@ -2076,10 +2062,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Answers the instance's candidate shape: its bodies here, the rest by the host.
     fn plan_probe(&mut self, p: u32, i: u32) {
-        let alloc = self.alloc;
-        let probe = copy_in(&self.progs.list[index(p)].insts[index(i)].probe, alloc);
-        let mut now = Vec::with_capacity_in(probe.len(), alloc);
-        let mut host = Vec::new_in(alloc);
+        let probe = copy_in(&self.progs.list[index(p)].insts[index(i)].probe);
+        let mut now = Vec::with_capacity(probe.len());
+        let mut host = Vec::new();
         for id in probe.iter() {
             if !plan_fact(id) {
                 let failed = TaskFailed::Refused { what: "a plan's shape reads outside the crate tables and MIR" };
@@ -2112,13 +2097,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn plan_probed(&mut self, p: u32, i: u32, answers: &[ContentId]) {
-        let alloc = self.alloc;
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
         if answers.len() != inst.host_asks.len() || inst.probe.len() != inst.now.len() {
             return self.fail(Failure::Misused("a plan's shape answered with another number of facts than asked"));
         }
         let mut host = answers.iter();
-        let mut facts = Vec::with_capacity_in(inst.probe.len(), alloc);
+        let mut facts = Vec::with_capacity(inst.probe.len());
         for (id, now) in inst.probe.iter().zip(inst.now.iter()) {
             let digest = match record::kind_of(id) == Some(FactKind::Mir) {
                 true => *now,
@@ -2182,7 +2166,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn plan_got_node(&mut self, p: u32, i: u32, record: Option<&[u8]>) {
-        let alloc = self.alloc;
         let Some(node) = self.progs.list[index(p)].insts[index(i)].node else {
             return self.fail(Failure::Misused("a plan's shape node read with no node asked"));
         };
@@ -2200,7 +2183,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if inst.depth > 0 {
             self.ran.walked += 1;
         }
-        inst.probe = copy_in(ids, alloc);
+        inst.probe = copy_in(ids);
         inst.probing = Probing::Node;
         self.plan_probe(p, i);
     }
@@ -2232,13 +2215,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// The body records instance `i` is given, sorted by item, each once: its own item's and
     /// each in `also`, each where [`Driver::mir_now`] finds it. `None` while one is pending (the
     /// instance is woken by [`Driver::plan_resumed`]) or once the request failed.
-    fn bodies_given(&mut self, p: u32, i: u32) -> Option<Vec<BodyAt, A>> {
-        let alloc = self.alloc;
+    fn bodies_given(&mut self, p: u32, i: u32) -> Option<Vec<BodyAt>> {
         let inst = self.progs.list.get(index(p))?.insts.get(index(i))?;
-        let mut items = Vec::with_capacity_in(inst.also.len() + 1, alloc);
+        let mut items = Vec::with_capacity(inst.also.len() + 1);
         items.extend(inst.item);
         items.extend_from_slice(&inst.also);
-        let mut given = Vec::with_capacity_in(items.len(), alloc);
+        let mut given = Vec::with_capacity(items.len());
         for item in items.iter() {
             let id = record::mir_id(item);
             // A plan may be offered bodies it never reads. Don't demand them
@@ -2324,7 +2306,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn plan_ran(&mut self, p: u32, i: u32, record: &[u8]) {
-        let alloc = self.alloc;
         // The `Copy` fields a failure names are copied out first: `inst` borrows `self.progs`,
         // and `fail` takes all of `self`.
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
@@ -2357,9 +2338,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         inst.state = IState::Putting;
         match inst.node.filter(|_| !same) {
             Some(node) => {
-                let mut ids = Vec::with_capacity_in(reads.len(), alloc);
+                let mut ids = Vec::with_capacity(reads.len());
                 ids.extend(reads.iter().map(|read| read.id));
-                inst.node_bytes = Some(Aligned::copy_from(&record::write_shape(&node, &ids, alloc)));
+                inst.node_bytes = Some(Aligned::copy_from(&record::write_shape(&node, &ids)));
                 self.ready.push_back(Work::Program(Step::PutNode(p, i)));
             }
             None => self.ready.push_back(Work::Program(Step::PutPlan(p, i))),
@@ -2394,7 +2375,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// The instance holds the plan at `address`: its reads and result. Its payload is the
     /// front end's, handed to the walker unread.
     fn plan_settle(&mut self, p: u32, i: u32, address: ContentId, bytes: &[u8]) {
-        let alloc = self.alloc;
         let root = match blaze_format::open::<Traced>(bytes) {
             Ok(root) => root,
             Err(error) => return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why: RecordError::Format(error) }),
@@ -2410,7 +2390,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
         inst.address = address;
         inst.result = result;
-        inst.reads = copy_in(reads, alloc);
+        inst.reads = copy_in(reads);
         inst.bytes = Some(Aligned::copy_from(bytes));
         inst.state = IState::Settled;
         self.answer_plan(p, i);
@@ -2418,7 +2398,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Gives the walker the plan for each of its asks this instance answers.
     fn answer_plan(&mut self, p: u32, i: u32) {
-        let asks = core::mem::replace(&mut self.progs.list[index(p)].insts[index(i)].asks, Vec::new_in(self.alloc));
+        let asks = core::mem::replace(&mut self.progs.list[index(p)].insts[index(i)].asks, Vec::new());
         let mut failed = None;
         {
             // `inst` borrows `self.progs` and the walker `self.walker`: disjoint fields, so the
@@ -2591,7 +2571,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         let MakerRows::Read(rows) = &self.units[index(u)].maker_rows else { return absent };
         let Ok(at) = rows.binary_search_by(|fact| fact.id.cmp(&row)) else { return absent };
         let text = StableId(rows[at].digest);
-        let found = self.demands.iter().find(|demand: &&Demand<A>| demand.unit == u && demand.item == text);
+        let found = self.demands.iter().find(|demand: &&Demand| demand.unit == u && demand.item == text);
         match found {
             Some(demand) => {
                 let slot = &self.units[index(u)].slots[index(demand.slot)];
@@ -2717,7 +2697,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
     use blaze_format::Aligned;
 
     use crate::index;
@@ -2752,7 +2732,7 @@ mod tests {
                 deps: &[], last: None, namespace: Namespace::LOCAL, owner, bodies: super::Bodies::NotAsked,
             }];
             let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None, Global).unwrap();
+            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
             driver.units[0].state = super::super::UnitState::Complete;
             driver.units[0].marked = true;
             driver.units[0].manifest = Some(Key::from_id(ZERO));
@@ -2761,7 +2741,7 @@ mod tests {
                 program: ZERO, manifests: &[ZERO], rows: &[], targets: &[], asks: &[], shapes: &[],
                 dictionary: &[], postings: &[], posting_at: &[0], spans: &[], span_reads: &[],
                 row_spans: &[], row_span_at: &[0], linker: &[],
-            }, Global);
+            });
             driver.progs.list[0].kept = Some((ZERO, Aligned::copy_from(&kept)));
             assert_eq!(driver.answered_against(0, 0), Ok(true));
             assert!(matches!(driver.mir_now(0, super::ROWS, &id, true), super::MirNow::Pending));
@@ -2770,7 +2750,7 @@ mod tests {
 
     #[test]
     fn a_program_key_is_public_only_after_filing_or_certification() {
-        let mut progs = Progs::new(&[program()], Global);
+        let mut progs = Progs::new(&[program()]);
         let key = Key::from_id(record::digest(b"pending"));
         progs.list[0].key = Some(key);
         progs.list[0].state = super::PState::Filing;
@@ -2805,7 +2785,7 @@ mod tests {
 
     #[test]
     fn walk_cannot_link_a_row_it_never_asked_for() {
-        let progs = Progs::new(&[program()], Global);
+        let progs = Progs::new(&[program()]);
         let row = Row { instance: Key::from_id(ZERO), code: Key::from_id(ZERO) };
         assert!(progs.list[0].validate_walk(None, &[row], &[]).is_err());
     }
@@ -2815,7 +2795,7 @@ mod tests {
         proof::scope(|snap| {
             let mut memo = Audit;
             let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None, Global).unwrap();
+            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
             let failed = super::TaskFailed::Refused { what: "unexpected answer" };
             driver.program_give(Step::GetKept(0), super::Input::Ran { ticket: super::Ticket(0), outcome: Err(failed) });
             assert_eq!(driver.running, 0);
@@ -2828,7 +2808,7 @@ mod tests {
         proof::scope(|snap| {
             let mut memo = Audit;
             let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None, Global).unwrap();
+            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
             let id = record::digest(b"shared");
             for digest in [record::digest(b"first"), record::digest(b"second")] {
                 let instance = Key::from_id(digest);
@@ -2848,14 +2828,14 @@ mod tests {
         proof::scope(|snap| {
             let mut memo = Audit;
             let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None, Global).unwrap();
+            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
             let i = driver.new_inst(0, Key::from_id(ZERO), NO_UNIT, None, &[], None).expect("test instance");
             let code = Key::<CodeRecord>::from_id(record::digest(b"template"));
             driver.progs.list[0].insts[index(i)].code = code;
-            let found = Aligned::copy_from(&record::write_opaque(&code, b"old", Global));
+            let found = Aligned::copy_from(&record::write_opaque(&code, b"old"));
             driver.program_got(Step::GetCode(0, i), Some(&found));
             assert_eq!(driver.progs.list[0].insts[index(i)].code_state, CState::Running);
-            let made = Aligned::copy_from(&record::write_opaque(&code, b"new", Global));
+            let made = Aligned::copy_from(&record::write_opaque(&code, b"new"));
             driver.code_ran(0, i, &made);
             assert!(matches!(driver.phase, Phase::Done(Outcome::Failed { why: Failure::Audit { tag, address, .. }, .. })
                 if tag == CodeRecord::TAG && address == code.id()));

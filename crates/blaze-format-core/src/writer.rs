@@ -1,7 +1,7 @@
 //! Writing a buffer: [`Writer`], made by [`Writer::new`] from [`WriterOpts`]; [`Persist`], the
 //! trait a kept value writes and reads itself by; and [`AlignedIn`], owned aligned bytes.
 //!
-//! [`Own`] names the global `Vec<u8>` buffer. The `alloc` feature also accepts `Global`.
+//! [`Own`] names the `Vec<u8>` buffer.
 //!
 //! Nothing here allocates but the writer's own buffer and [`AlignedIn::copy_from`].
 //! The read side ([`Persist::read`],
@@ -11,14 +11,9 @@
 use alloc::vec::Vec;
 use core::mem::{align_of, size_of};
 
-// The `alloc` feature's two names, each once: the feature goes whole when its callers are ported
-// (tools/switches.txt).
-#[cfg(feature = "alloc")]
-use alloc::alloc::Global;
-
 use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 
-/// Selects the buffer type for a [`Writer`]. [`Own`] and (with `alloc`) `Global` use `Vec<u8>`.
+/// Selects the buffer type for a [`Writer`]. [`Own`] uses `Vec<u8>`.
 pub trait WriterIn: Sized {
     type Buffer: WriteBuffer;
     /// An empty buffer in this place. The initial capacity is a hint.
@@ -83,15 +78,6 @@ pub struct Writer<P: WriterIn> {
 #[cfg(feature = "alloc")]
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(size_of::<Writer<Own>>() == 24);
-
-/// The legacy `Global` writer selects the same `Vec<u8>` buffer as [`Own`].
-#[cfg(feature = "alloc")]
-impl WriterIn for Global {
-    type Buffer = Vec<u8>;
-    fn buffer(self, capacity: usize) -> Vec<u8> {
-        Vec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY))
-    }
-}
 
 /// The room a writer's buffer is made with when its opts say `capacity: None`: what every writer
 /// was made with before the opts existed. It changes no byte written, only when the buffer grows.

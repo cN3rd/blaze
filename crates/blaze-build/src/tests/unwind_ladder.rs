@@ -11,7 +11,7 @@
 //! the unwind drops them.
 
 use super::{
-    BodyBuf, DROP_IN_PLACE, Global, H_DROP, ItemKey, List, MAIN, PNode,
+    BodyBuf, DROP_IN_PLACE, H_DROP, ItemKey, List, MAIN, PNode,
     PortableTys, Stmt, String, Subst, test_adts, TestWorld, UNIT, format, g_lit, g_world,
 };
 
@@ -88,9 +88,9 @@ fn two_locals(panic: crate::Panic) -> String {
     let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     blaze_lir::print(built.func.view())
@@ -151,11 +151,11 @@ fn glue_of_p(panic: crate::Panic, own_drop: bool) -> String {
     let root = b.block(&[], None);
     let view = b.view(DROP_IN_PLACE, root);
     let checked = crate::tests::checked_fixture(&view, &w);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let Ok(pt) = ground.intern(PNode::Adt(ItemKey(10), List::EMPTY)) else { panic!("intern") };
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
-    let mut subst = Subst { args: &[pt], ground: &mut ground, scratch: alloc::alloc::Global };
-    let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+    let mut subst = Subst { args: &[pt], ground: &mut ground };
+    let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
         .unwrap_or_else(|e| panic!("{e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     blaze_lir::print(built.func.view())

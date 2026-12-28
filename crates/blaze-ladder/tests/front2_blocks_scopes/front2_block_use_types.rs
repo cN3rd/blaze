@@ -428,7 +428,7 @@ fn written_types_through_block_imports_check_over_records() {
         let f = fixture(frame, text.as_str());
         let main = fn_named(reader(frame, &f).records, "main");
         let names = reader(frame, &f);
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut maker = Maker::new(names, Some(main), &b);
         let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker);
         let errors = names.records.errors();
@@ -478,7 +478,7 @@ fn f() -> i32 {
     let names = reader(frame, &fixture);
     let main = fn_named(names.records, "main");
     let builder = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(names, Some(main), &builder);
     walk_records(main, &EveryItem, &mut store, &builder, &producer(), &mut maker)
         .unwrap_or_else(|e| panic!("the record walk failed: {e}"));
@@ -498,7 +498,7 @@ fn a_local_fn_signature_naming_an_unimported_type_is_refused() {
     let f = fixture(frame, text.as_str());
     let main = fn_named(reader(frame, &f).records, "main");
     let names = reader(frame, &f);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(names, Some(main), &b);
     let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker);
     let mut said = match walked {

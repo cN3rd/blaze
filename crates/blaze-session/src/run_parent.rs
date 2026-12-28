@@ -51,7 +51,6 @@
 //! while serving it, and is a [`ParentError`], which `blaze run` ends with `program::NOT_RUN`
 //! (125), never a status the program could have returned.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_code::record::{Space, Symbol as CodeSymbol};
@@ -930,7 +929,7 @@ pub(crate) struct PrefetchContext<'h> {
     pub(crate) shared_front: blaze_ladder::front2::program::lazy::SharedLazyFrontHandle,
     pub backing_heads: Option<blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
     pub impl_shelf: Option<&'h dyn blaze_ladder::front2::buckets::ShelfSource>,
-    pub(crate) heap: std::alloc::Global,
+
 }
 
 const _: fn() = || {
@@ -970,8 +969,8 @@ pub(crate) struct CommandFront<'h, 'c> {
     typed: crate::engine_body_record::TypedFrom<'h>,
     kept: Option<(NamesRecords<'h>, crate::run_names::RunCrates<'h>)>,
     builder: Builder,
-    heap: std::alloc::Global,
-    alloc: std::alloc::Global,
+
+
     watch: &'c dyn Watch,
     /// The Rust fns the program's C calls (engine_native.rs `NativeSend::items`): roots of the
     /// walk (blaze-ladder run/special.rs `run_roots`).
@@ -1022,8 +1021,6 @@ impl<'h, 'c, 'r> CommandFront<'h, 'c> {
         backing_poly_code: Option<blaze_ladder::front2::program::lazy::BackingPolyCodeHandle>,
         impl_shelf: Option<&'h dyn blaze_ladder::front2::buckets::ShelfSource>,
     ) -> CommandFront<'h, 'c> {
-    let heap = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
         CommandFront {
             world: None,
@@ -1033,8 +1030,6 @@ impl<'h, 'c, 'r> CommandFront<'h, 'c> {
             typed,
             kept: None,
             builder,
-            heap,
-            alloc,
             watch,
             exports,
             make_watch,
@@ -1136,13 +1131,13 @@ impl<'h> VerifiedRunMaker<'h> {
     /// Lowers `(tabled, name)` on demand into a verified, libm-prepared `BLZLIR03` payload
     /// (with full reached `declared` rows, byte-identical to `export_lto::encode_built_lir`)
     /// and appends the encoded bytes into `out`.
-    pub(crate) fn build_blzlir<A: Allocator>(
+    pub(crate) fn build_blzlir(
         &mut self,
         grant: &Runnable,
         tabled: ItemKey,
         name: &[u8],
         machine: blaze_ladder::run::make_one::export_lto::ExportLtoMachine,
-        out: &mut Vec<u8, A>,
+        out: &mut Vec<u8>,
     ) -> bool {
         self.flush_pending_local();
         self.inner.capture_blzlir_in(grant, tabled, name, machine, out)
@@ -1250,7 +1245,7 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
     fn set_witness_specializations(&mut self, builder: Builder, selected: &[blaze_ladder::run::make_one::CallContextKey]) {
         self.builder = builder;
         self.shared_front = Some(std::sync::Arc::new(
-            blaze_ladder::front2::program::lazy::SharedLazyFront::new_in()
+            blaze_ladder::front2::program::lazy::SharedLazyFront::new()
                 .with_backing_heads(self.backing_heads.clone())
                 .with_backing_poly_code(self.backing_poly_code.clone())
                 .with_witness_profiling()
@@ -1274,7 +1269,7 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
             .shared_front
             .get_or_insert_with(|| {
                 std::sync::Arc::new(
-                    blaze_ladder::front2::program::lazy::SharedLazyFront::new_in()
+                    blaze_ladder::front2::program::lazy::SharedLazyFront::new()
                         .with_backing_heads(self.backing_heads.clone())
                         .with_backing_poly_code(self.backing_poly_code.clone())
                 )
@@ -1307,7 +1302,6 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
             shared_front,
             backing_heads: self.backing_heads.clone(),
             impl_shelf: self.impl_shelf,
-            heap: self.heap,
         };
         Ok(VerifiedRunMaker {
             inner,
@@ -1458,12 +1452,10 @@ impl Publication for CommandFront<'_, '_> {
     fn for_verified_publication(
         &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut CapVec<u8>,
     ) -> Result<bool, ParentError> {
-        let alloc = self.alloc;
         verified_publication(symbol, record, no_personality, values, || self.names())
     }
 
     fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
-        let alloc = self.alloc;
         record_publication(symbol, record, no_personality, values, || self.names())
     }
 }
@@ -1895,7 +1887,7 @@ pub(crate) struct Lazy<'r, F: Front, D: Folder> {
     folder: D,
     store: &'r mut dyn CodeStore,
     builder: Builder,
-    alloc: std::alloc::Global,
+
     started: Option<Started<F::Start, F::Ids, F::Maker>>,
     /// The symbols placed from today's start list, sorted, each with the list's proof that it
     /// may run (run_ids.rs `Runnable::listed`): their records are published, and the walk steps
@@ -2140,13 +2132,11 @@ fn begin_walk_for_pool<'w, 'a, F: Front>(
     maker: &mut F::Maker,
     scratch: &mut body_ids::Scratch,
 ) -> Result<(body_ids::Begun<'w>, crate::code_pool::WorkerVerify), body_ids::WalkError<RunError>> {
-    let shared = std::alloc::Global;
 
     if let Some((verified, shared_front)) = front.deferred_verify_parts(maker) {
         let mut verify_maker = crate::build::walk_cache::DeferredVerifyMaker {
             verified,
             shared: shared_front,
-            alloc: shared,
             deferred: None,
         };
         let begun = walk.begin(
@@ -2313,14 +2303,12 @@ enum Served {
 impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
     /// Nothing of `front` is made here.
     pub(crate) fn new(front: F, folder: D, store: &'r mut dyn CodeStore, builder: Builder) -> Lazy<'r, F, D> {
-    let alloc = std::alloc::Global;
 
         Lazy {
             front,
             folder,
             store,
             builder,
-            alloc,
             started: None,
             placed: CapVec::new(),
             declares: CapVec::new(),
@@ -2486,7 +2474,6 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
             front,
             store,
             builder,
-            alloc,
             started,
             placed,
             ahead,
@@ -2838,14 +2825,14 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         let cold_max_bytes = if parent_depth == 0 { COLD_SPEC_MAX_TEXT_BYTES } else { COLD_DEPTH2_MAX_TEXT_BYTES };
         let next_depth = parent_depth.saturating_add(1);
 
-        let mut expand_queue = { let alloc = self.alloc; std::vec::Vec::new() };
+        let mut expand_queue = {  std::vec::Vec::new() };
         { 
             expand_queue.push(row);
         }
         let mut eq_idx = 0usize;
         let mut cached_steps = 0usize;
         let mut cold_begun = 0usize;
-        let mut callees = { let alloc = self.alloc; std::vec::Vec::new() };
+        let mut callees = {  std::vec::Vec::new() };
 
         while eq_idx < expand_queue.len() {
             if out_callees.len() >= spec_limit || !self.can_prefetch(spec_limit, active_cap) {
@@ -3384,7 +3371,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         if symbols.is_empty() {
             return Ok(out);
         }
-        let Lazy { front, folder, store, builder, alloc: lazy_alloc, started, ahead, tally, held_errors, .. } = self;
+        let Lazy { front, folder, store, builder, started, ahead, tally, held_errors, .. } = self;
         let started = ensure(started, front)?;
         let personality = started.start.head().personality;
         let builder = *builder;
@@ -3884,7 +3871,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
 
     /// Appends the CAS key of every currently-placed code row (`self.placed`) into `out` so
     /// `keep_program` and `keep_warm_boot_image_with_placed` keep them reachable under GC.
-    pub(crate) fn collect_placed_code_keys<A: Allocator>(&self, out: &mut std::vec::Vec<blaze_cas::Key, A>) {
+    pub(crate) fn collect_placed_code_keys(&self, out: &mut std::vec::Vec<blaze_cas::Key>) {
         for &(_, _, key) in self.placed.iter() {
             out.push(blaze_cas::Key(key.0));
         }
@@ -4015,11 +4002,11 @@ fn ensure<'s, 'a, F: Front>(slot: &'s mut Option<Started<F::Start, F::Ids, F::Ma
         Some(started) => started,
         None => {
             let start = front.start()?;
-            let mut walk = Walk::new_in();
+            let mut walk = Walk::new();
             for i in 0..start.root_count() {
                 walk.root::<RunError>(start.root_row(i), MOST_WALKED).map_err(|why| ParentError::Walk { symbol: start.head().line.symbol.0, why })?;
             }
-            Started { start, walk, scratch: Scratch::new_in(), list: DeclaredList::new_in(), heavy: None }
+            Started { start, walk, scratch: Scratch::new(), list: DeclaredList::new(), heavy: None }
         }
     };
     Ok(slot.insert(started))
@@ -4058,7 +4045,7 @@ fn record_compile_sizes<F: Front>(
             let Some(shared) = front.top_compile_alloc() else {
                 return;
             };
-            slot.insert(crate::compile_stats::CompileTopStats::new_in())
+            slot.insert(crate::compile_stats::CompileTopStats::new())
         }
     };
     stats.record_make_sizes(sizes.function.path.as_ref(), sizes);
@@ -4442,7 +4429,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
     }
 
     fn publication(&mut self, symbol: &Symbol, values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError> {
-        let Lazy { front, folder, store, builder, alloc, started, placed, declares, ahead, told, data, statics, named, tally, built, codes, in_flight, next_flight_seq, unknown_probes, settled_unknown, last_asked, held_errors, walked, readying, opt_buf, last_start_record, last_start_values, last_start_named, top_compile, last_served_row, speculative_begun: _, executed_speculative: _ } = self;
+        let Lazy { front, folder, store, builder, started, placed, declares, ahead, told, data, statics, named, tally, built, codes, in_flight, next_flight_seq, unknown_probes, settled_unknown, last_asked, held_errors, walked, readying, opt_buf, last_start_record, last_start_values, last_start_named, top_compile, last_served_row, speculative_begun: _, executed_speculative: _ } = self;
         *last_start_record = None;
         last_start_values.clear();
         last_start_named.clear();
@@ -4751,7 +4738,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
         // `HomeCodeStore` hit). NEVER begin new `How::Making` work, NEVER mutate `last_asked`,
         // and NEVER surface speculative errors.
         {
-            let Lazy { front, store, builder, alloc: _, started, ahead, told, readying, .. } = self;
+            let Lazy { front, store, builder, started, ahead, told, readying, .. } = self;
             let Some(started) = started.as_mut() else {
                 return Ok(Resolved::Waiting);
             };
@@ -4952,7 +4939,7 @@ fn place_groups<'b, F: Front, D: Folder>(
     out: &mut std::vec::Vec<u8>,
 ) -> Result<(), ParentError> {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
-    let alloc = lazy.alloc;
+    let alloc = std::alloc::Global;
     let mut admitted: ByHash<[u8; 32], CodeKey, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut data_at: ByHash<[u8; 32], usize, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let first = kept.len();
@@ -5218,7 +5205,7 @@ pub(crate) struct Needs<'a> {
     group_named: CapVec<Symbol>,
     /// The placed groups' slots, in the list's order ([`Needs::place_ahead`]), reused.
     group_slots: CapVec<Slot>,
-    alloc: std::alloc::Global,
+
     /// The start list's count ([`StartTally`]): code rows and datum rows placed, first answers,
     /// symbols asked of the resolver.
     placed: usize,
@@ -5262,7 +5249,7 @@ impl<'a> Needs<'a> {
         let executed = self.demand_order.iter().filter(|s| self.is_executed(s)).copied();
         let inherited = self.first.groups().take(self.placed).map(|g| g.code.symbol.0)
             .filter(|s| !self.demand_seen.contains_key(s));
-        { let alloc = self.alloc;
+        {
             let mut order = std::vec::Vec::new();
             order.extend(executed.chain(inherited).take(DEMAND_LIMIT));
             order
@@ -5270,7 +5257,6 @@ impl<'a> Needs<'a> {
     }
 
     pub(crate) fn new() -> Needs<'a> {
-    let alloc = std::alloc::Global;
 
         Needs {
             replay: None,
@@ -5279,7 +5265,7 @@ impl<'a> Needs<'a> {
             met: ByHash::with_hasher(foldhash::fast::FixedState::default()),
             slots: CapVec::new(),
             pairs: CapVec::new(),
-            first: start_list::Rows::new_in(),
+            first: start_list::Rows::new(),
             sent: Set::with_hasher(BuildKeyHasher::default()),
             first_sent: Set::with_hasher(BuildKeyHasher::default()),
             spec_batches: CapVec::new(),
@@ -5294,7 +5280,6 @@ impl<'a> Needs<'a> {
             group_data: CapVec::new(),
             group_named: CapVec::new(),
             group_slots: CapVec::new(),
-            alloc,
             placed: 0,
             placed_data: 0,
             placed_positioned: 0,
@@ -5671,7 +5656,7 @@ impl<'a> Needs<'a> {
         }
         let mut pull_batches: CapVec<usize> = CapVec::new();
         if !self.spec_datum_batch.is_empty() {
-            let mut visited = Set::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+            let mut visited = Set::with_hasher(foldhash::fast::FixedState::default());
             let mut work: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
             {  work.extend_from_slice(direct_named) };
             let mut wi = 0usize;
@@ -5719,7 +5704,7 @@ impl<'a> Needs<'a> {
         }
         let mut combined_data: CapVec<Datum> = CapVec::new();
         let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher> =
-            Set::with_hasher_in(BuildKeyHasher::default(), self.alloc);
+            Set::with_hasher(BuildKeyHasher::default());
         let mut combined_named: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
         {  combined_named.extend_from_slice(direct_named) };
         for &batch_idx in pull_batches.iter() {
@@ -5806,7 +5791,7 @@ impl<'a> Needs<'a> {
         out: &mut WireOut,
     ) -> Result<(), ParentError> {
         self.declare(out)?;
-        let mut all = { let alloc = self.alloc; std::vec::Vec::with_capacity(words.len()) };
+        let mut all = {  std::vec::Vec::with_capacity(words.len()) };
         for &symbol in words {
             let slot = self.slot_of(symbol)?;
             { 
@@ -6249,10 +6234,9 @@ fn find_osr_header_block(
     view: blaze_lir::View<'_>,
     header_idx: usize,
 ) -> Option<blaze_lir::Block> {
-    let alloc = std::alloc::Global;
 
-    let cfg = blaze_lir::cfg::CfgAnalysis::build(&view, alloc);
-    let loops = cfg.loops(alloc);
+    let cfg = blaze_lir::cfg::CfgAnalysis::build(&view);
+    let loops = cfg.loops();
     let mut seen = 0usize;
     for &b in cfg.rpo.iter() {
         if b == 0 {
@@ -6283,7 +6267,6 @@ pub(crate) fn compile_osr_variant_in<'a>(
     header: u32,
     machine: blaze_ladder::run::make_one::export_lto::ExportLtoMachine,
 ) -> Option<([u8; 32], blaze_ladder::code_records::EncodedRecord<'a>)> {
-    let alloc = std::alloc::Global;
 
     use blaze_ladder::code_records::{Callee, ForeignStatic, InstanceNames, emit_code_record_for_machine};
     use blaze_ladder::front2::builtins_shim::Routines;
@@ -6305,12 +6288,12 @@ pub(crate) fn compile_osr_variant_in<'a>(
 
     let mut built = crate::code_pool::decode_built_lir_in(blzlir_bytes)?;
     prepare_built_lir_in_place(&mut built, machine).ok()?;
-    let verified_base = blaze_lir::verify::verify_in(built.func.view(), alloc).ok()?;
+    let verified_base = blaze_lir::verify::verify_in(built.func.view()).ok()?;
     let hdr_block = find_osr_header_block(verified_base.view(), hdr_idx)?;
 
     // Build the OSR entry variant through the ONE canonical home (`blaze_lir::loop_entry::entry_variant`).
-    let variant_func = entry_variant(verified_base.view(), hdr_block, live_keys.as_slice(), alloc).ok()?;
-    let verified_variant = blaze_lir::verify::verify_in(variant_func.view(), alloc).ok()?;
+    let variant_func = entry_variant(verified_base.view(), hdr_block, live_keys.as_slice()).ok()?;
+    let verified_variant = blaze_lir::verify::verify_in(variant_func.view()).ok()?;
 
     let mut funcs: CapVec<Callee<'_>> = { CapVec::with_capacity(built.funcs.len()) };
     for callee in built.funcs.iter() {
@@ -6408,7 +6391,7 @@ fn opt_publication_requires_walk_rows_for_every_function_target() {
     }
     let bytes = encoded(&seal(record).expect("both function targets have declared instance metadata"));
 
-    let mut walk = Walk::new_in();
+    let mut walk = Walk::new();
     walk.root::<RunError>((ItemKey(1), &names[0]), MOST_WALKED).expect("root the first target");
     let proof = blaze_tier::record::read(bytes.as_slice()).expect("sealed record").verified_bytes();
     assert!(walk.row_of(&targets[0]).is_some());
@@ -6433,7 +6416,7 @@ fn wave_budget_needs_progress_even_when_all_compiles_are_finished() {
     use blaze_ladder::code_records::MemoryStore;
     use tests::{HUB, ToyFolder, ToyFront, builder};
 
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
@@ -6459,8 +6442,7 @@ fn pooled_demand_walks_past_a_cas_miss_without_compiling_it() {
     use blaze_ladder::code_records::MemoryStore;
     use tests::{ECHO, HUB, LEAF, SHOUT, ToyFolder, ToyFront, builder, symbol_of};
 
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
     let leaf = symbol_of(LEAF);

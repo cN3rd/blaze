@@ -7,7 +7,6 @@
 //! is Nearest at V4F32"; `a_barrier_stays_a_barrier` prints "isb stays a barrier;
 //! llvm.roundeven.f16 refused: `llvm.roundeven.f16` is not a target intrinsic blaze knows".
 
-use alloc::alloc::Global;
 
 use blaze_lir::func::BlockKind;
 use blaze_lir::{Builder, Full, Op, Ty};
@@ -61,7 +60,7 @@ fn a_barrier_stays_a_barrier() {
     assert!(named("llvm.roundeven.v4f33").is_err());
     assert!(named("llvm.cos.f64").is_err(), "`cos` is no LIR op: refused, never guessed");
 
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(blaze_lir::func::Conv::C, blaze_lir::builder::Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);

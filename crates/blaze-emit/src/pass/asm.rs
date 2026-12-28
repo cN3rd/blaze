@@ -33,7 +33,6 @@
 //! and the prologue saved the incoming link register. A literal `bl name` still needs the
 //! function reference place to which the call site will be bound.
 
-use core::alloc::Allocator;
 
 use blaze_lir::{
     Op, Ty, Value,
@@ -178,7 +177,7 @@ fn bits_of(pass_width: Option<u32>, ty: Ty) -> Result<Option<u32>, &'static str>
     }
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// `asm` instruction `inst` (see the module's comment).
     pub(super) fn asm(&mut self, inst: usize, op: Op) -> Result<(), EmitError> {
         let view = self.view;

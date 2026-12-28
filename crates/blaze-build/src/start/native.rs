@@ -1,7 +1,6 @@
 //! Native entry wrappers. The driver resolves host adapters in the same reference table
 //! as the user's function. No symbol names or process addresses enter the LIR.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, Ext, RefId, SlotKind};
@@ -237,8 +236,8 @@ const MAX_CAPS: usize = 34;
 /// consumes a non-null exception, and returns the final status. For tests it
 /// releases this test's grants and leaves the harness itself alive. All host
 /// hooks, including outcome reporters, must be non-unwinding.
-pub fn build<'a, A: Allocator + Clone>(
-    b: &mut Builder<A, Full>,
+pub fn build<'a>(
+    b: &mut Builder<Full>,
     entry: HostEntry,
     user: RefId,
     outcome: EntryReturn,
@@ -262,8 +261,8 @@ pub fn build<'a, A: Allocator + Clone>(
 
 /// Emit an entry with typed bindings in parameter order. Map each parameter
 /// through `EntryBinding::checked` so adapters can distinguish e.g. out and err.
-pub fn build_resolved<'a, A: Allocator + Clone>(
-    b: &mut Builder<A, Full>,
+pub fn build_resolved<'a>(
+    b: &mut Builder<Full>,
     entry: HostEntry,
     user: RefId,
     outcome: EntryReturn,
@@ -409,14 +408,14 @@ mod tests {
     use crate::layout::{Layouts, ReprAttrs};
     use blaze_lir::func::{RefKind, SigId};
     use blaze_typeck::ItemKey;
-    use std::alloc::Global;
+
 
     fn check_wrapper(
         main: bool,
         names: &[&str],
         expected: &[HostCapability],
     ) -> Result<(), BuildError> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let user = b.reference(RefKind::Func, 0);
         let finish = b.reference(RefKind::Func, 1);
         let entry = if main {
@@ -475,7 +474,7 @@ mod tests {
     #[test]
     fn native_resolver_distinguishes_borrows_from_indirect_values() -> Result<(), BuildError> {
         use ParamPassing::{ByVal, MutRef, SharedRef};
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let user = b.reference(RefKind::Func, 0);
         let finish = b.reference(RefKind::Func, 1);
         let refs = [2, 3, 4].map(|place| b.reference(RefKind::Func, place));
@@ -517,7 +516,7 @@ mod tests {
 
     #[test]
     fn duplicate_grants_normalize_raw_names_and_whitespace() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let user = b.reference(RefKind::Func, 0);
         let finish = b.reference(RefKind::Func, 1);
         let bind = b.reference(RefKind::Func, 2);
@@ -530,7 +529,7 @@ mod tests {
     #[test]
     fn borrowed_grants_reject_indirect_value_passes() {
         for name in ["&bstd::Out", "&mut bstd::Out"] {
-            let mut b = Builder::<Global, Full>::new_in(64, Global);
+            let mut b = Builder::<Full>::new(64);
             let user = b.reference(RefKind::Func, 0);
             let finish = b.reference(RefKind::Func, 1);
             let bind = b.reference(RefKind::Func, 2);
@@ -560,8 +559,8 @@ mod tests {
             }
         };
         let mut g = G::new();
-        let mut ls = Layouts::new_in(alloc::alloc::Global);
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut ls = Layouts::new();
+        let mut b = Builder::<Full>::new(64);
         let user = b.reference(RefKind::Func, 0);
         let finish = b.reference(RefKind::Func, 1);
         let refs = [2, 3, 4].map(|place| b.reference(RefKind::Func, place));
@@ -606,7 +605,7 @@ mod tests {
         let mut w = World::default();
         let wrapper = w.strukt(0, &[F::Leaf(PNode::Uint(UintTy::U8))], ReprAttrs::RUST);
         let mut g = G::new();
-        let mut ls = Layouts::new_in(alloc::alloc::Global);
+        let mut ls = Layouts::new();
         let byte = g.n(PNode::Uint(UintTy::U8));
         let status = g.n(PNode::Int(IntTy::I32));
         let aggregate = g.adt(wrapper, &[]);
@@ -626,7 +625,7 @@ mod tests {
                 EntryReturn::ResultScalar { report: RefId(2), scalar: STATUS },
                 EntryReturn::ResultIndirect { report: RefId(2), size: 24, align: 3 },
             ] {
-                let mut b = Builder::<Global, Full>::new_in(bits, Global);
+                let mut b = Builder::<Full>::new(bits);
                 let user = b.reference(RefKind::Func, 0);
                 let finish = b.reference(RefKind::Func, 1);
                 assert_eq!(b.reference(RefKind::Func, 2), RefId(2));

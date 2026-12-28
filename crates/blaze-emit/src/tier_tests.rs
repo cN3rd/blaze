@@ -212,7 +212,7 @@ fn reason(error: RecordEmitError) -> String {
 
 /// The evaluator's answer on `args`, or why the program is not compared.
 fn evaluated(view: View<'_>, args: &[Val]) -> Result<u64, String> {
-    match eval::run_in(view, args, FUEL, ::alloc::alloc::Global) {
+    match eval::run_in(view, args, FUEL) {
         Err(why) => Err(format!("refused: {why}")),
         Ok(Outcome::Returned(values)) => match values.first() {
             Some(Val::Int(it)) => Ok(low_u64(*it)),
@@ -230,7 +230,7 @@ fn evaluated(view: View<'_>, args: &[Val]) -> Result<u64, String> {
 /// evaluator: equal returns, or the case is broken. What it could not compare goes to `tally`.
 #[cfg(target_arch = "aarch64")]
 fn tiers_agree(tape: &Tape, machine: Machine, tally: &RefCell<Tally>) -> Result<(), Broke> {
-    let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE, std::alloc::Global)
+    let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE)
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = program.func().view();
     let args = program.args();

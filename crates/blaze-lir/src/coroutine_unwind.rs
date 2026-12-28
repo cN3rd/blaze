@@ -31,8 +31,6 @@
 //! been shown to split right).
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
-use core::alloc::Allocator;
 
 use super::{
     CoroutineError, DIRECT, Emit, PANICKED, Plant, REMADE, Shape, Split, split_planted_with,
@@ -56,13 +54,12 @@ pub struct Panics {
 
 /// [`super::split`] of a body that may unwind, `poll` going to `panics`' blocks on a finished
 /// state.
-pub fn split_with<A: Allocator + Clone>(
+pub fn split_with(
     view: View<'_>,
     shape: Shape,
     panics: Panics,
-    alloc: A,
-) -> Result<Split<A>, CoroutineError> {
-    split_planted_with(view, shape, panics, Plant::None, alloc)
+) -> Result<Split, CoroutineError> {
+    split_planted_with(view, shape, panics, Plant::None)
 }
 
 impl Panics {
@@ -92,10 +89,9 @@ pub(super) fn unwinds<'s>(
     view: &View<'_>,
     defined_in: &mut [u32],
 ) -> Result<Unwinds, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
-    let mut landings = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut landings = guard_vec(alloc::vec::Vec::new());
     let mut invoked = try_filled(blocks, NONE)?;
     for b in 0..blocks {
         let at = view.terminator(Block(super::index_word(b)?));
@@ -164,7 +160,7 @@ pub(super) fn no_suspend_in_cleanup(
     Ok(())
 }
 
-impl<A: Allocator> Emit<'_, '_, A> {
+impl Emit<'_, '_> {
     /// Stores the body's `invoke` value `invoke` to its field, if it has one, at the head of
     /// the invoke's normal block (the current one). The stored word names the body's value
     /// and is fixed up once every block is copied: the normal block may come before the

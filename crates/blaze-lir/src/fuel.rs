@@ -16,10 +16,9 @@
 //! Every instrumented output is checked by [`crate::verify::verify_in`] before replacing the
 //! input function, and is verified graph-theoretically by [`crate::tenant_cert::verify_fuel_coverage`].
 
-use core::{alloc::Allocator, fmt};
+use core::{fmt};
 
 use crate::{GuardedVec, guard_filled, guard_vec};
-use alloc::alloc::Global;
 
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, Value, View,
@@ -264,19 +263,18 @@ pub fn block_weighted_cost(view: &View<'_>, block: u32) -> u64 {
 /// This coalesces straight-line and acyclic diamond regions into a single conservative charge
 /// at superblock entry (`max_acyclic[0]`) and a single charge per loop backedge targeting `dst`
 /// (`max_acyclic[dst]`), eliminating per-basic-block fuel checks inside acyclic code.
-fn compute_superblock_weights<'s, A: Allocator + Copy>(
+fn compute_superblock_weights<'s>(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     backedges: &[(u32, u32)],
 ) -> Result<GuardedVec<u64>, FuelError> {
-    let scratch = alloc::alloc::Global;
 
     let blocks = view.blocks();
-    let mut own_cost = crate::scratch_vec(blocks, scratch);
+    let mut own_cost = crate::scratch_vec(blocks);
     for b in 0..blocks {
         own_cost.push(block_weighted_cost(view, to_u32(b)?));
     }
-    let mut max_path = guard_vec({ <[_]>::to_vec(&own_cost) }, scratch);
+    let mut max_path = guard_vec({ <[_]>::to_vec(&own_cost) });
 
     // Traverse reachable blocks in reverse RPO (topological order of the DAG with backedges
     // removed; bounded fixpoint guarantees convergence even on non-tree cross-edges).
@@ -553,42 +551,40 @@ impl core::error::Error for FuelError {}
 /// - When `policy == FuelPolicy::Enabled(cfg)`, verifies the input LIR, inserts an entry fuel
 ///   check and a fuel check on every DFS cycle-closing backedge, verifies the resulting LIR with
 ///   [`verify::verify_in`], and atomically replaces `*func`.
-pub fn instrument_fuel<A: Allocator + Copy>(
-    func: &mut Func<A>,
+pub fn instrument_fuel(
+    func: &mut Func,
     policy: FuelPolicy,
 ) -> Result<FuelReport, FuelError> {
     let FuelPolicy::Enabled(config) = policy else {
         return Ok(FuelReport::DISABLED);
     };
     let alloc = *func.allocator();
-    let (rebuilt, report) = instrument_fuel_view(func.view(), config, alloc)?;
+    let (rebuilt, report) = instrument_fuel_view(func.view(), config)?;
     *func = rebuilt;
     Ok(report)
 }
 
 /// Functional (pure) entry point: returns a newly allocated, verified, fuel-instrumented
 /// [`Func`] from `view` in `alloc` without mutating the input.
-pub fn instrument_fuel_view<A: Allocator + Copy>(
+pub fn instrument_fuel_view(
     view: View<'_>,
     config: FuelConfig,
-    alloc: A,
-) -> Result<(Func<A>, FuelReport), FuelError> {
+) -> Result<(Func, FuelReport), FuelError> {
+
     if view.blocks() == 0 {
         return Err(FuelError::EmptyFunction);
     }
-    verify::verify_in(view, alloc).map_err(FuelError::InputVerify)?;
+    verify::verify_in(view).map_err(FuelError::InputVerify)?;
     validate_config(&view, config)?;
 
     let orig_blocks = view.blocks();
     let orig_insts = view.len();
 
-    let arena = alloc;
-    let scratch = alloc::alloc::Global;
     // 1. Identify all DFS cycle-closing backedges `(src -> dst)` in the reachable CFG.
     //    By the White-Path Theorem, every directed cycle in ANY CFG (reducible or irreducible)
     //    traverses at least one edge targeting a Gray ancestor on the DFS stack.
     let (backedges, superblock_weights) = {
-        let cfg = CfgAnalysis::build(&view, alloc);
+        let cfg = CfgAnalysis::build(&view);
         // An incomplete CFG could hide a cycle or underestimate the cost of a path.
         if !cfg.dom_settled {
             return Err(FuelError::TooLarge);
@@ -601,12 +597,12 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
     // 2. Partition backedges into:
     //    - Plain (`Jump`/`Br`/`Switch`) target slots -> split via edge trampoline blocks.
     //    - Non-plain (`Invoke`/`AsmBr`/`Suspend`) edges -> split at target block head after params.
-    let mut header_check = guard_filled(orig_blocks, false, scratch);
-    let mut trampolines = guard_vec(alloc::vec::Vec::<TrampolineSpec<'_>>::new(), scratch);
+    let mut header_check = guard_filled(orig_blocks, false);
+    let mut trampolines = guard_vec(alloc::vec::Vec::<TrampolineSpec<'_>>::new());
     // Index the contiguous targets of each source block. Within each slice the
     // rewrite consumes split edges in operand order, including duplicate destinations.
     let mut starts =
-        crate::scratch_vec(orig_blocks.checked_add(1).ok_or(FuelError::TooLarge)?, scratch);
+        crate::scratch_vec(orig_blocks.checked_add(1).ok_or(FuelError::TooLarge)?);
     for b in 0..orig_blocks {
         starts.push(trampolines.len());
         let src = to_u32(b)?;
@@ -671,10 +667,10 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
     let entry_exhausted_blk = alloc_blk(&mut next_blk)?;
     let entry_body_blk = alloc_blk(&mut next_blk)?;
 
-    let mut blk_map = guard_filled(orig_blocks, NONE, scratch);
-    let mut hdr_debit = guard_filled(orig_blocks, NONE, scratch);
-    let mut hdr_exhausted = guard_filled(orig_blocks, NONE, scratch);
-    let mut hdr_body = guard_filled(orig_blocks, NONE, scratch);
+    let mut blk_map = guard_filled(orig_blocks, NONE);
+    let mut hdr_debit = guard_filled(orig_blocks, NONE);
+    let mut hdr_exhausted = guard_filled(orig_blocks, NONE);
+    let mut hdr_body = guard_filled(orig_blocks, NONE);
     *blk_map.first_mut().ok_or(FuelError::EmptyFunction)? = entry_check_blk;
 
     for b in 1..orig_blocks {
@@ -699,7 +695,7 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
     };
 
     // 4. Clone function metadata tables and prepare any added signature rows.
-    let mut out = copy_tables_empty_code(&view, alloc);
+    let mut out = copy_tables_empty_code(&view);
     let fuel_param_idx = match config.source {
         FuelSource::Param(p) => Some(p),
         FuelSource::AppendHiddenParam => {
@@ -761,8 +757,8 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
         }
     };
 
-    let mut val_map = guard_filled(orig_insts, NONE, scratch);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, scratch);
+    let mut val_map = guard_filled(orig_insts, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
     let mut min_charge = u64::MAX;
 
     // 5. Emit output block 0 (entry params + entry fuel guard), entry_debit, entry_exhausted,
@@ -886,7 +882,7 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
     }
 
     // 7. Emit trampoline blocks for every split plain backedge.
-    let mut mapped_args = guard_vec(alloc::vec::Vec::<u32>::new(), scratch);
+    let mut mapped_args = guard_vec(alloc::vec::Vec::<u32>::new());
     for t in trampolines.iter() {
         if t.cost == 0 {
             return Err(FuelError::ZeroFuelCost);
@@ -933,7 +929,7 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
     }
 
     // 9. Verify the instrumented LIR before returning (Rule 74: never emit unchecked LIR).
-    verify::verify_in(out.view(), alloc).map_err(FuelError::OutputVerify)?;
+    verify::verify_in(out.view()).map_err(FuelError::OutputVerify)?;
 
     let report = FuelReport {
         instrumented: true,
@@ -1013,10 +1009,9 @@ fn to_u32(v: usize) -> Result<u32, FuelError> {
 /// Iterative 3-color DFS from entry block `0` collecting all cycle-closing backedges `(src, dst)`.
 ///
 /// Deterministic, zero recursion, bounded to `O(V + E)` work (rule 18 `bounded-progress`).
-fn find_dfs_backedges<'s, A: Allocator + Copy>(
-    cfg: &CfgAnalysis<A>,
+fn find_dfs_backedges<'s>(
+    cfg: &CfgAnalysis,
 ) -> Result<GuardedVec<(u32, u32)>, FuelError> {
-    let scratch = alloc::alloc::Global;
 
     #[derive(Clone, Copy)]
     enum Color {
@@ -1026,9 +1021,9 @@ fn find_dfs_backedges<'s, A: Allocator + Copy>(
     }
 
     let blocks = cfg.blocks;
-    let mut color = guard_filled(blocks, Color::White, scratch);
-    let mut stack = crate::scratch_vec::<(u32, usize)>(blocks, scratch);
-    let mut backedges = guard_vec(alloc::vec::Vec::<(u32, u32)>::new(), scratch);
+    let mut color = guard_filled(blocks, Color::White);
+    let mut stack = crate::scratch_vec::<(u32, usize)>(blocks);
+    let mut backedges = guard_vec(alloc::vec::Vec::<(u32, u32)>::new());
 
     if let Some(first) = color.first_mut() {
         *first = Color::Gray;
@@ -1126,8 +1121,8 @@ impl<'a> View<'a> {
 }
 
 /// Copies all non-instruction metadata tables from `view` into a fresh `Func` with empty code.
-fn copy_tables_empty_code<A: Allocator + Copy>(view: &View<'_>, alloc: A) -> Func<A> {
-    let mut out = Func::new_in(view.head, alloc);
+fn copy_tables_empty_code(view: &View<'_>) -> Func {
+    let mut out = Func::new(view.head);
     out.compounds.extend_from_slice(view.compounds);
     out.compound_tys.extend_from_slice(view.compound_tys);
     out.sigs.extend_from_slice(view.sigs);
@@ -1157,7 +1152,7 @@ fn copy_tables_empty_code<A: Allocator + Copy>(view: &View<'_>, alloc: A) -> Fun
     out
 }
 
-fn begin_block<A: Allocator>(out: &mut Func<A>, kind: BlockKind) -> Result<u32, FuelError> {
+fn begin_block(out: &mut Func, kind: BlockKind) -> Result<u32, FuelError> {
     let start = to_u32(out.ops.len())?;
     let id = to_u32(out.block_starts.len())?;
     out.block_starts.push(start);
@@ -1165,8 +1160,8 @@ fn begin_block<A: Allocator>(out: &mut Func<A>, kind: BlockKind) -> Result<u32, 
     Ok(id)
 }
 
-fn push_inst<A: Allocator>(
-    out: &mut Func<A>,
+fn push_inst(
+    out: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -1182,15 +1177,15 @@ fn push_inst<A: Allocator>(
     Ok(id)
 }
 
-fn emit_param<A: Allocator>(out: &mut Func<A>, ty: Ty) -> Result<u32, FuelError> {
+fn emit_param(out: &mut Func, ty: Ty) -> Result<u32, FuelError> {
     push_inst(out, Op::Param, Flags::NONE, ty, 0)
 }
 
-fn emit_data_addr<A: Allocator>(out: &mut Func<A>, ref_id: RefId) -> Result<u32, FuelError> {
+fn emit_data_addr(out: &mut Func, ref_id: RefId) -> Result<u32, FuelError> {
     push_inst(out, Op::DataAddr, Flags::NONE, Ty::PTR, ref_id.0)
 }
 
-fn emit_iconst_i64<A: Allocator>(out: &mut Func<A>, val: u64) -> Result<u32, FuelError> {
+fn emit_iconst_i64(out: &mut Func, val: u64) -> Result<u32, FuelError> {
     let [a, b, c, d, e, f, g, h] = val.to_le_bytes();
     let low = u32::from_le_bytes([a, b, c, d]);
     if i32::try_from(i64::from_ne_bytes(val.to_ne_bytes())).is_ok() {
@@ -1203,14 +1198,14 @@ fn emit_iconst_i64<A: Allocator>(out: &mut Func<A>, val: u64) -> Result<u32, Fue
     }
 }
 
-fn emit_load_i64<A: Allocator>(out: &mut Func<A>, ptr: u32) -> Result<u32, FuelError> {
+fn emit_load_i64(out: &mut Func, ptr: u32) -> Result<u32, FuelError> {
     let extra = to_u32(out.extra.len())?;
     out.extra.push(ptr);
     out.extra.push(0); // byte offset 0
     push_inst(out, Op::Load, Flags::NONE, Ty::I64, extra)
 }
 
-fn emit_store<A: Allocator>(out: &mut Func<A>, val: u32, ptr: u32) -> Result<u32, FuelError> {
+fn emit_store(out: &mut Func, val: u32, ptr: u32) -> Result<u32, FuelError> {
     let extra = to_u32(out.extra.len())?;
     out.extra.push(val);
     out.extra.push(ptr);
@@ -1218,14 +1213,14 @@ fn emit_store<A: Allocator>(out: &mut Func<A>, val: u32, ptr: u32) -> Result<u32
     push_inst(out, Op::Store, Flags::NONE, Ty::NONE, extra)
 }
 
-fn emit_sub_i64<A: Allocator>(out: &mut Func<A>, lhs: u32, rhs: u32) -> Result<u32, FuelError> {
+fn emit_sub_i64(out: &mut Func, lhs: u32, rhs: u32) -> Result<u32, FuelError> {
     let extra = to_u32(out.extra.len())?;
     out.extra.push(lhs);
     out.extra.push(rhs);
     push_inst(out, Op::Sub, Flags::NONE, Ty::I64, extra)
 }
 
-fn emit_icmp_ult<A: Allocator>(out: &mut Func<A>, lhs: u32, rhs: u32) -> Result<u32, FuelError> {
+fn emit_icmp_ult(out: &mut Func, lhs: u32, rhs: u32) -> Result<u32, FuelError> {
     let extra = to_u32(out.extra.len())?;
     out.extra.push(IntCond::Ult.word());
     out.extra.push(lhs);
@@ -1233,8 +1228,8 @@ fn emit_icmp_ult<A: Allocator>(out: &mut Func<A>, lhs: u32, rhs: u32) -> Result<
     push_inst(out, Op::Icmp, Flags::NONE, Ty::I1, extra)
 }
 
-fn emit_br_no_args<A: Allocator>(
-    out: &mut Func<A>,
+fn emit_br_no_args(
+    out: &mut Func,
     cond: u32,
     then_blk: u32,
     else_blk: u32,
@@ -1248,8 +1243,8 @@ fn emit_br_no_args<A: Allocator>(
     push_inst(out, Op::Br, Flags::EXPECT_FALSE, Ty::NONE, extra)
 }
 
-fn emit_jump<A: Allocator>(
-    out: &mut Func<A>,
+fn emit_jump(
+    out: &mut Func,
     target_blk: u32,
     args: &[u32],
 ) -> Result<u32, FuelError> {
@@ -1260,8 +1255,8 @@ fn emit_jump<A: Allocator>(
     push_inst(out, Op::Jump, Flags::NONE, Ty::NONE, extra)
 }
 
-fn emit_call_hook<A: Allocator>(
-    out: &mut Func<A>,
+fn emit_call_hook(
+    out: &mut Func,
     callee: RefId,
     sig: SigId,
     fuel_ptr: u32,
@@ -1274,14 +1269,14 @@ fn emit_call_hook<A: Allocator>(
     push_inst(out, Op::Call, Flags::COLD, Ty::NONE, extra)
 }
 
-fn emit_trap<A: Allocator>(out: &mut Func<A>, code: u32) -> Result<u32, FuelError> {
+fn emit_trap(out: &mut Func, code: u32) -> Result<u32, FuelError> {
     push_inst(out, Op::Trap, Flags::NONE, Ty::NONE, code)
 }
 
 /// Emits the hot-path fuel check: `cur = *fuel_ptr; if cur < cost { goto exhausted } else { goto debit }`.
 /// Returns `(v_cur, v_cost)` so `debit_blk` can compute `sub v_cur, v_cost` without reloading.
-fn emit_guard_check<A: Allocator>(
-    out: &mut Func<A>,
+fn emit_guard_check(
+    out: &mut Func,
     fuel_ptr: u32,
     cost: u64,
     exhausted_blk: u32,
@@ -1295,8 +1290,8 @@ fn emit_guard_check<A: Allocator>(
 }
 
 /// Emits the fast-path fuel debit: `*fuel_ptr = v_cur - v_cost; jump target(args...)`.
-fn emit_guard_debit<A: Allocator>(
-    out: &mut Func<A>,
+fn emit_guard_debit(
+    out: &mut Func,
     fuel_ptr: u32,
     v_cur: u32,
     v_cost: u32,
@@ -1310,8 +1305,8 @@ fn emit_guard_debit<A: Allocator>(
 }
 
 /// Emits the cold fuel-exhausted path: `*fuel_ptr = 0; trap` or `call hook(fuel_ptr)`.
-fn emit_guard_exhausted<A: Allocator>(
-    out: &mut Func<A>,
+fn emit_guard_exhausted(
+    out: &mut Func,
     fuel_ptr: u32,
     action: FuelExhaustedAction,
     hook_sig: Option<SigId>,
@@ -1338,16 +1333,16 @@ fn emit_guard_exhausted<A: Allocator>(
 }
 
 /// Remaps one plain branch, consuming its split edges in increasing target order.
-struct TrampolineSink<'a, 'v, A: Allocator> {
+struct TrampolineSink<'a, 'v> {
     remaining: &'a [TrampolineSpec<'v>],
     ordinal: usize,
     val_map: &'a [u32],
     blk_map: &'a [u32],
-    out: &'a mut Func<A>,
+    out: &'a mut Func,
     fixups: &'a mut crate::GuardedVec<ValFixup>,
 }
 
-impl<A: Allocator> RewriteSink for TrampolineSink<'_, '_, A> {
+impl RewriteSink for TrampolineSink<'_, '_> {
     type Error = FuelError;
 
     fn put_value(&mut self, value: u32) -> Result<(), FuelError> {
@@ -1394,13 +1389,13 @@ impl<A: Allocator> RewriteSink for TrampolineSink<'_, '_, A> {
 }
 
 /// Copy a block, redirecting split targets to their argument-free checks.
-fn emit_block_body<A: Allocator>(
+fn emit_block_body(
     view: &View<'_>,
     range: core::ops::Range<usize>,
     splits: &[TrampolineSpec<'_>],
     val_map: &mut [u32],
     blk_map: &[u32],
-    out: &mut Func<A>,
+    out: &mut Func,
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> Result<(), FuelError> {
     let mut body = range;
@@ -1457,10 +1452,9 @@ mod tests {
     };
 
     /// Builds an acyclic function `f(fuel_ptr: ptr, x: i64) -> i64 { return x + 7 }`.
-    fn build_acyclic() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_acyclic() -> Func {
 
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1479,10 +1473,9 @@ mod tests {
     }
 
     /// Builds a counted loop `sum_to(fuel_ptr: ptr, n: i64) -> i64 { sum = 0..n }`.
-    fn build_counted_loop() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_counted_loop() -> Func {
 
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1520,10 +1513,9 @@ mod tests {
     }
 
     /// Builds an infinite loop `spin(fuel_ptr: ptr) -> i64 { loop {} }`.
-    fn build_infinite_loop() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_infinite_loop() -> Func {
 
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1540,10 +1532,9 @@ mod tests {
     }
 
     /// Builds an irreducible two-entry loop (`entry -> br -> A | B`, `A -> B`, `B -> A`).
-    fn build_irreducible_loop() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_irreducible_loop() -> Func {
 
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1574,10 +1565,9 @@ mod tests {
     /// and returns `(callee_result, remaining_fuel)`.
     fn build_eval_harness(
         has_extra_arg: bool,
-    ) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    ) -> Func {
 
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let callee_ref = b.reference(RefKind::Func, 0);
         let (harness_params, callee_params) = if has_extra_arg {
             (
@@ -1639,7 +1629,6 @@ mod tests {
 
     #[test]
     fn acyclic_fn_gets_single_entry_check_and_charges_exact_fuel() {
-        let alloc = alloc::alloc::Global;
         let mut func = build_acyclic();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
@@ -1654,7 +1643,7 @@ mod tests {
         assert_eq!(report.backedge_checks, 0);
         assert_eq!(report.header_checks, 0);
         assert_eq!(report.min_charge, 5);
-        must_ok_msg(verify::verify_in(func.view(), alloc), "verified acyclic");
+        must_ok_msg(verify::verify_in(func.view()), "verified acyclic");
 
         // Execute with sufficient fuel (12 -> 7 remaining, result 42 + 7 = 49).
         let harness = build_eval_harness(true);
@@ -1666,7 +1655,6 @@ mod tests {
                 &[Val::Int(12), Val::Int(42)],
                 10_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
@@ -1685,19 +1673,17 @@ mod tests {
                 &[Val::Int(4), Val::Int(42)],
                 10_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
         assert_eq!(
             trapped,
-            Outcome::<alloc::alloc::Global>::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
+            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
         );
     }
 
     #[test]
     fn counted_loop_instruments_backedge_and_enforces_exact_budget() {
-        let alloc = alloc::alloc::Global;
         let mut func = build_counted_loop();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
@@ -1708,7 +1694,7 @@ mod tests {
             must_ok_msg(instrument_fuel(&mut func, FuelPolicy::Enabled(cfg)), "instrument loop");
         assert_eq!(report.entry_checks, 1);
         assert_eq!(report.backedge_checks, 1);
-        must_ok_msg(verify::verify_in(func.view(), alloc), "verified loop");
+        must_ok_msg(verify::verify_in(func.view()), "verified loop");
 
         let harness = build_eval_harness(true);
         let bodies = OneCallee { target_id: BodyId([2; 32]), target: func.view() };
@@ -1721,7 +1707,6 @@ mod tests {
                 &[Val::Int(11), Val::Int(10)],
                 100_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
@@ -1740,19 +1725,17 @@ mod tests {
                 &[Val::Int(10), Val::Int(10)],
                 100_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
         assert_eq!(
             trapped,
-            Outcome::<alloc::alloc::Global>::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
+            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
         );
     }
 
     #[test]
     fn infinite_loop_is_statically_guaranteed_to_trap_on_fuel_exhaustion() {
-        let alloc = alloc::alloc::Global;
         let mut func = build_infinite_loop();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
@@ -1765,7 +1748,7 @@ mod tests {
         );
         assert_eq!(report.entry_checks, 1);
         assert_eq!(report.backedge_checks, 1);
-        must_ok_msg(verify::verify_in(func.view(), alloc), "verified infinite loop");
+        must_ok_msg(verify::verify_in(func.view()), "verified infinite loop");
 
         let harness = build_eval_harness(false);
         let bodies = OneCallee { target_id: BodyId([3; 32]), target: func.view() };
@@ -1778,19 +1761,17 @@ mod tests {
                 &[Val::Int(5)],
                 100_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
         assert_eq!(
             trapped,
-            Outcome::<alloc::alloc::Global>::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
+            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
         );
     }
 
     #[test]
     fn irreducible_loop_is_caught_by_dfs_backedge_and_traps() {
-        let alloc = alloc::alloc::Global;
         let mut func = build_irreducible_loop();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
@@ -1803,10 +1784,10 @@ mod tests {
         );
         assert_eq!(report.entry_checks, 1);
         assert!(report.backedge_checks >= 1);
-        must_ok_msg(verify::verify_in(func.view(), alloc), "verified irreducible");
+        must_ok_msg(verify::verify_in(func.view()), "verified irreducible");
 
         // Build harness for `(ptr, i1) -> i64`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let callee_ref = b.reference(RefKind::Func, 0);
         let h_sig = b.sig(
             Conv::C,
@@ -1841,21 +1822,19 @@ mod tests {
                     &[Val::Int(7), Val::Int(enter_a)],
                     100_000,
                     &bodies,
-                    alloc,
                 ),
                 "eval runs",
             );
             assert_eq!(
                 out,
-                Outcome::<alloc::alloc::Global>::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
+                Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
             );
         }
     }
 
     #[test]
     fn append_hidden_param_and_call_hook_pass_verifier() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let hook_ref = b.reference(RefKind::Func, 99);
@@ -1896,7 +1875,7 @@ mod tests {
         let v = func.view();
         assert_eq!(v.params(Block(0)).len(), 2);
         assert_eq!(v.ty(Value(1)), Ty::PTR);
-        must_ok_msg(verify::verify_in(v, alloc), "verified hidden param + hook");
+        must_ok_msg(verify::verify_in(v), "verified hidden param + hook");
     }
 
     #[test]
@@ -1906,7 +1885,7 @@ mod tests {
         for (name, expected) in
             [("blaze.a64.crc32b", OpCost::SIMD), ("unknown.intrinsic", OpCost::CALL)]
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -1928,7 +1907,6 @@ mod tests {
 
     #[test]
     fn weighted_superblock_fuel_matches_exact_static_op_cost_sum() {
-        let alloc = alloc::alloc::Global;
 
         // Verify individual OpCost weights directly: ALU=1, SIMD=2, MEM=3, MUL_DIV=4, CALL=5.
         assert_eq!(op_cost(Op::Param, Ty::I64), OpCost::ZERO);
@@ -1946,7 +1924,7 @@ mod tests {
         //   light:  add(1) + jump(1) = 2
         //   merge:  ret(1) = 1
         // Coalesced superblock entry charge MUST equal 3 + max(12, 2) + 1 = 16 in ONE check!
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1994,7 +1972,7 @@ mod tests {
         assert_eq!(report.entry_checks, 1);
         assert_eq!(report.backedge_checks, 0);
         assert_eq!(report.min_charge, 16);
-        must_ok_msg(verify::verify_in(func.view(), alloc), "verified weighted superblock");
+        must_ok_msg(verify::verify_in(func.view()), "verified weighted superblock");
 
         // Evaluate via harness: initial fuel 20 -> 4 remaining (exact 16 debited), result 6*6 = 36.
         let harness = build_eval_harness(true);
@@ -2006,7 +1984,6 @@ mod tests {
                 &[Val::Int(20), Val::Int(6)],
                 10_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
@@ -2025,13 +2002,12 @@ mod tests {
                 &[Val::Int(15), Val::Int(6)],
                 10_000,
                 &bodies,
-                alloc,
             ),
             "eval runs",
         );
         assert_eq!(
             trapped,
-            Outcome::<alloc::alloc::Global>::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
+            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
         );
     }
 }

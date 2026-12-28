@@ -1,4 +1,3 @@
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     AggregateKind, AirTy, AssertKind, BinOp, Block, BlockKind, BorrowKind, Callee, CalleeId,
@@ -80,11 +79,10 @@ impl StructField {
         Self { name, value: None, spread: None, next_winner: None }
     }
 
-    fn index<A: Allocator>(
+    fn index(
         fields: &[Self],
-        backing: A,
-    ) -> Result<IndexSlots<A>, BuildError> {
-        let mut slots = IndexSlots::new_in(backing);
+    ) -> Result<IndexSlots, BuildError> {
+        let mut slots = IndexSlots::new();
         for (i, field) in fields.iter().enumerate() {
             let prefix = fields.get(..=i).ok_or(malformed("struct field index prefix"))?;
             slots.record_push(prefix, i, field.name.0, |slot| slot.name.0);
@@ -144,7 +142,7 @@ impl ExprScratch {
     }
 }
 
-impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_, '_, '_, A> {
+impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
 {
         let expr = self.unadjusted_parens(expr)?;
@@ -211,7 +209,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
         let ty = self.place_row(place)?.ty;
         // Checked AIR has no trait-level Copy answer for a grounded nominal type.
         let copy = is_copy_pty(
-            self.subst.ground.view(), self.ground_row(ty)?, None, self.backing,
+            self.subst.ground.view(), self.ground_row(ty)?, None
         )?;
         Ok(if copy { Operand::Copy(place) } else { Operand::Move(place) })
     }
@@ -438,7 +436,6 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
         transfer: UnionTransfer,
         span: Span,
     ) -> Result<(), BuildError> {
-    let alloc = alloc::alloc::Global;
 
         let src_ty = self.place_row(src_place)?.ty;
         let target = self.place_row(dest)?.ty;
@@ -456,7 +453,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
         // Grounding preserves variant order, not PTy index order. Index the
         // destination slice directly so its row numbers remain the ABI tags.
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
-        let destinations = IndexSlots::try_for_slice(dst_members, alloc, |ty| u64::from(ty.0))
+        let destinations = IndexSlots::try_for_slice(dst_members, |ty| u64::from(ty.0))
             .map_err(scratch_error)?;
         let mut remap = crate::reserve::exact(src_members.len().min(dst_members.len())).map_err(scratch_error)?;
         for (src_idx, &member) in src_members.iter().enumerate() {
@@ -2022,7 +2019,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
             return self.lower_into(field.expr, target);
         }
         let targets = self.expr_scratch.fields.get(mark..).ok_or(malformed("struct fields"))?;
-        let names = StructField::index(targets, self.backing)?;
+        let names = StructField::index(targets)?;
         for field in fields {
             let targets = self.expr_scratch.fields.get(mark..).ok_or(malformed("struct fields"))?;
             let index = names.find_by(targets, field.name.0, |slot| slot.name == field.name)
@@ -2897,7 +2894,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
         let mut ty = owner;
         let steps = self.body.segments.get(super::list_range(fields)?)
             .filter(|steps| !steps.is_empty()).ok_or(malformed("an offset_of field path"))?;
-        let mut layouts = Layouts::with_target_layout_in(adts.target_layout(), self.backing);
+        let mut layouts = Layouts::with_target_layout_in(adts.target_layout());
         let mut total = 0u64;
         let start = ix(self.air.data.len())?;
         for step in steps {
@@ -2925,7 +2922,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
             } else {
                 let ground = self.ground_row(ty)?;
                 let layout = layouts.of(ground, &mut LayoutCx {
-                    ground: self.subst.ground, facts: adts.facts(), scratch: self.subst.scratch,
+                    ground: self.subst.ground, facts: adts.facts()
                 }).map_err(layout_error)?;
                 let offset = layouts.field_offset(layout, index)
                     .ok_or(malformed("an offset_of field without a layout offset"))?;
@@ -3959,7 +3956,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, '_, '_, '_
 }
 
 #[cfg(feature = "regex")]
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     // Single-pass byte-DFA regex match lowering.
 
     /// Pure type-only check (emits zero AIR) verifying `scrutinee` peels through `<= 256`
@@ -4413,12 +4410,11 @@ mod record_multi_spread_tests {
 
     #[test]
     fn field_index_preserves_declaration_order_across_growth() -> Result<(), BuildError> {
-        let alloc = alloc::alloc::Global;
         let mut fields = CapVec::new();
         for i in (0..65).rev() {
             fields.push(StructField::new(blaze_typeck::Name::of_index(i)));
         }
-        let names = StructField::index(&fields, alloc)?;
+        let names = StructField::index(&fields)?;
         for (i, field) in fields.iter().enumerate() {
             assert_eq!(names.find_by(&fields, field.name.0, |f| f.name == field.name), Some(i));
         }
@@ -4437,7 +4433,6 @@ mod record_multi_spread_tests {
 
     #[test]
     fn multi_spread_lowers_to_verified_air_evaluating_each_base_once_left_to_right() {
-        let alloc = alloc::alloc::Global;
         let mut world = Fx::new();
         let i32_t = world.ty(PNode::Int(IntTy::I32));
         let u8_t = world.u8();
@@ -4480,7 +4475,7 @@ mod record_multi_spread_tests {
             view.record_expr_schemas = &schemas;
 
             let mut infer = InferCtx::new();
-            let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in()) {
+            let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new()) {
                 Ok(Outcome::Done(checked)) => checked,
                 Ok(Outcome::Need(_)) => panic!("check needs facts"),
                 Err(err) => panic!("type check: {err:?}"),
@@ -4489,9 +4484,9 @@ mod record_multi_spread_tests {
 
             let facts = record_facts(&world);
             let Some(sig) = world.sig_of(owner) else { panic!("missing record fixture signature") };
-            let mut ground = PortableTys::new_in();
-            let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-            let air = match crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &facts, alloc) {
+            let mut ground = PortableTys::new();
+            let mut subst = Subst { args: &[], ground: &mut ground };
+            let air = match crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &facts) {
                 Ok(air) => air,
                 Err(err) => panic!("lower record fixture: {err:?}"),
             };
@@ -4551,7 +4546,7 @@ mod record_multi_spread_tests {
             view.record_expr_schemas = &schemas;
 
             let mut infer = InferCtx::new();
-            let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in()) {
+            let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new()) {
                 Ok(Outcome::Done(checked)) => checked,
                 Ok(Outcome::Need(_)) => panic!("check needs facts"),
                 Err(err) => panic!("type check: {err:?}"),
@@ -4560,9 +4555,9 @@ mod record_multi_spread_tests {
 
             let facts = record_facts(&world);
             let Some(sig) = world.sig_of(owner_overridden) else { panic!("missing record fixture signature") };
-            let mut ground = PortableTys::new_in();
-            let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-            let air = match crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &facts, alloc) {
+            let mut ground = PortableTys::new();
+            let mut subst = Subst { args: &[], ground: &mut ground };
+            let air = match crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &facts) {
                 Ok(air) => air,
                 Err(err) => panic!("lower record fixture: {err:?}"),
             };

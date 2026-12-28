@@ -211,7 +211,7 @@ fn const_set_subset_checks_in_portable_and_infer() {
     let v9_9_9 = semver_digest(9, 9, 9);
 
     // 1. Portable table (`PortableTys::pattern_const_set` + `PTys::const_set_is_subset`).
-    let mut pt = PortableTys::new_in();
+    let mut pt = PortableTys::new();
     let empty_list = pt.intern_list(&[]).expect("interns");
     let semver_p = pt.intern(PNode::Adt(ItemKey(0x5345_4d56_4552_0001), empty_list)).expect("interns");
     let other_p = pt.intern(PNode::Adt(ItemKey(0x5345_4d56_4552_0002), empty_list)).expect("interns");

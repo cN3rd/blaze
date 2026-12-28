@@ -20,7 +20,6 @@
 //!   of `b` inserted into `a`'s bits by LSR and BFI (the cell holds an `f32`'s bits
 //!   zero-extended, so bit 31 is its sign; an `f64`'s is bit 63).
 
-use core::alloc::Allocator;
 
 use super::super::{EmitError, FloatMathOp, Pass};
 use crate::enc::{self, Reg, X9, X10};
@@ -63,7 +62,7 @@ enum Encoding {
     CopySign,
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// Emits a float function from the module doc's list.
     pub(super) fn float_math(&mut self, inst: usize, kind: FloatMathOp) -> Result<(), EmitError> {
         let view = self.view;

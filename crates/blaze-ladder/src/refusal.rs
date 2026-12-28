@@ -3,7 +3,6 @@
 //! each syntax node a refusal names ([`syntax_name`]). The front end ([`crate::front2`]) makes
 //! the refusals; blaze-cli's findings path and the runner read the same ones (one home).
 
-use std::alloc::Global;
 use std::boxed::Box;
 
 use parser::SyntaxKind;

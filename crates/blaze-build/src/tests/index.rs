@@ -3,7 +3,7 @@
 //! place's address. Built from a body the checker types, then run natively.
 
 use super::{
-    BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, Global, IntSuffix, ItemKey, List, Mutbl, Name, PNode, Pat, PatId,
+    BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, IntSuffix, ItemKey, List, Mutbl, Name, PNode, Pat, PatId,
     ReprAttrs, ScopeId, Stmt, TestWorld, USIZE, UintTy, build,
 };
 #[cfg(target_arch = "aarch64")]
@@ -409,7 +409,7 @@ fn tally(b: &mut BodyBuf, wp: PatId, a: PatId) -> ExprId {
 
 /// Runs `built` with the rows host fns (and `host_bump` as fn 15).
 #[cfg(target_arch = "aarch64")]
-fn run_rows(built: &Built<Global>) -> u64 {
+fn run_rows(built: &Built) -> u64 {
     let host = [
         (ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds)),
         (INDEX_FN, crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_row)),

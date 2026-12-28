@@ -297,7 +297,7 @@ fn run(case: &Case, w: &ToyWorld, hints: &Needs, plant: Plant) -> Result<Outcome
 }
 
 fn done(case: &Case, w: &ToyWorld, plant: Plant) -> Result<Checked<'static>, Broke> {
-    match run(case, w, &Needs::new_in(), plant) {
+    match run(case, w, &Needs::new(), plant) {
         Ok(Outcome::Done(c)) => Ok(c),
         Ok(Outcome::Need(n)) => Err(Broke::Harness(format!("a full world was missing {:?}", n.questions))),
         Err(e) => Err(Broke::Oracle(format!("the check failed: {e}"))),
@@ -421,7 +421,7 @@ fn reentry_property(tape: &Tape, plant: HolePlant) -> Result<(), Broke> {
                 w.missing.push(q);
             }
         }
-        let mut hints = Needs::new_in();
+        let mut hints = Needs::new();
         // Each stop fetches at least the question it missed.
         for _ in 0..=full.reads.questions().len() + 1 {
             match run_holes(&case, &w, &hints, plant) {
@@ -482,7 +482,7 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
     let clock = Ticks(core::cell::Cell::new(0));
     let view = case.body.view(w0.owner, case.root);
     let mut ty = InferCtx::new();
-    let (o, log) = match crate::check_logged(&view, &w0, &mut ty, &Needs::new_in(), &clock) {
+    let (o, log) = match crate::check_logged(&view, &w0, &mut ty, &Needs::new(), &clock) {
         Ok(v) => v,
         Err(e) => return Err(Broke::Oracle(format!("the logged check failed: {e}"))),
     };
@@ -498,7 +498,7 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
     for &q in full.reads.questions() {
         w.missing.push(q);
     }
-    let mut hints = Needs::new_in();
+    let mut hints = Needs::new();
     // Room for the control's lost rounds (at most the prediction, itself at most this).
     let bound = 2 * (ordinal(full.reads.questions().len()) + 2);
     for entries in 1..=bound {
@@ -663,7 +663,7 @@ fn deep(depth: u32, wrap: impl Fn(&mut BodyBuf, ExprId) -> ExprId) -> Result<(),
     let structs = Vec::new();
     let case = Case { structs, params: Vec::new(), body, root: e };
     let w = world(&case);
-    match run(&case, &w, &Needs::new_in(), Plant::None) {
+    match run(&case, &w, &Needs::new(), Plant::None) {
         Ok(Outcome::Done(c)) if c.diags.is_empty() => Ok(()),
         Ok(Outcome::Done(c)) => Err(format!("unexpected diagnostics: {:?}", c.diags)),
         Ok(Outcome::Need(n)) => Err(format!("needed {:?}", n.questions)),
@@ -726,7 +726,7 @@ fn five_withheld(case: &Case) -> ToyWorld {
 
 /// Runs `case` over `w` until it is done, fetching each round's missing records; the rounds.
 fn rounds_to_done(case: &Case, w: &mut ToyWorld, plant: Plant) -> Result<(Checked<'static>, u32), String> {
-    let mut hints = Needs::new_in();
+    let mut hints = Needs::new();
     for round in 1..=8u32 {
         match run(case, w, &hints, plant) {
             Ok(Outcome::Done(c)) => return Ok((c, round)),
@@ -748,7 +748,7 @@ fn rounds_to_done(case: &Case, w: &mut ToyWorld, plant: Plant) -> Result<(Checke
 fn five_missing_records_come_back_in_one_round() {
     let case = five_fields();
     let w = five_withheld(&case);
-    let n = match run(&case, &w, &Needs::new_in(), Plant::None) {
+    let n = match run(&case, &w, &Needs::new(), Plant::None) {
         Ok(Outcome::Need(n)) => n,
         Ok(Outcome::Done(c)) => panic!("a check over a world missing five records made a result: {c:?}"),
         Err(e) => panic!("the first round failed: {e}"),
@@ -776,7 +776,7 @@ fn five_missing_records_come_back_in_one_round() {
 fn a_hole_never_makes_a_diagnostic() {
     let case = five_fields();
     let w = five_withheld(&case);
-    let first = |plant| run_holes(&case, &w, &Needs::new_in(), plant);
+    let first = |plant| run_holes(&case, &w, &Needs::new(), plant);
     match first(HolePlant::None) {
         Ok(Outcome::Need(n)) => assert_eq!(n.missing.len(), 5),
         Ok(Outcome::Done(c)) => panic!("a holed run made a result: {c:?}"),
@@ -883,7 +883,7 @@ pub(crate) fn nominal_world<'a>(
     owner: ItemKey,
     alias: crate::comptime_types::ComptimeAlias<'a>,
 ) -> impl crate::world::World + 'a {
-    let mut types = crate::portable::PortableTys::new_in();
+    let mut types = crate::portable::PortableTys::new();
     let output = types.intern(crate::portable::PNode::Bool).unwrap();
     let mut world = SigWorld::new(owner, types, &[], output);
     world.nominal = Some(alias);
@@ -979,7 +979,7 @@ impl crate::world::World for SigWorld<'_> {
 
 fn run_sig_check<'a>(body: &BodyView<'_>, world: &SigWorld<'_>) -> Checked<'a> {
     let mut cx = InferCtx::new();
-    let hints = Needs::new_in();
+    let hints = Needs::new();
     match crate::check(body, world, &mut cx, &hints).expect("check ok") {
         Outcome::Done(c) => c,
         Outcome::Need(n) => panic!("unexpected need: {:?}", n.questions),
@@ -1057,7 +1057,7 @@ fn union_injection_coercion_and_rejection() {
     use crate::portable::{PNode, PortableTys};
 
     let owner = ItemKey(1001);
-    let mut tys = PortableTys::new_in();
+    let mut tys = PortableTys::new();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let union_l = tys.intern_list(&[i32_t, u8_t]).expect("list");
@@ -1103,7 +1103,7 @@ fn union_widening_coercion_and_rejection() {
     use crate::portable::{PNode, PortableTys};
 
     let owner = ItemKey(1002);
-    let mut tys = PortableTys::new_in();
+    let mut tys = PortableTys::new();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let bool_t = tys.intern(PNode::Bool).expect("bool");
@@ -1155,7 +1155,7 @@ fn typed_union_pattern_and_residual_narrowing() {
     let owner = ItemKey(1003);
 
     // Part A: `fn f(u: i32 | u8 | bool) -> u8 | bool { match u { a: i32 => 0u8, rest => rest } }`
-    let mut tys = PortableTys::new_in();
+    let mut tys = PortableTys::new();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let bool_t = tys.intern(PNode::Bool).expect("bool");
@@ -1164,7 +1164,7 @@ fn typed_union_pattern_and_residual_narrowing() {
     let u2_l = tys.intern_list(&[u8_t, bool_t]).expect("u2");
     let u2 = tys.intern(PNode::Union(u2_l)).expect("u8 | bool");
 
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     let body_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("body i32");
 
     let world = SigWorld::new(owner, tys.fork_in().expect("fork"), &[u3], u2);
@@ -1271,7 +1271,7 @@ fn structural_records_literal_field_update_and_destructure() {
     use crate::portable::{PNode, PortableTys};
 
     let owner = ItemKey(1004);
-    let mut tys = PortableTys::new_in();
+    let mut tys = PortableTys::new();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let sorted_names = [Name::of("a"), Name::of("b")];
@@ -1288,7 +1288,7 @@ fn structural_records_literal_field_update_and_destructure() {
     //   let { a, .. } = r;
     //   { a: a, ..r }
     // }
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     body_tys.register_record_schema(schema, &sorted_names).expect("register body schema");
     let world = SigWorld::new(owner, tys, &[], rec_t);
 
@@ -1403,13 +1403,13 @@ fn union_match_exhaustiveness_and_redundant_arms() {
     use crate::portable::{PNode, PortableTys};
 
     let owner = ItemKey(1005);
-    let mut tys = PortableTys::new_in();
+    let mut tys = PortableTys::new();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let ab_l = tys.intern_list(&[i32_t, u8_t]).expect("ab");
     let ab = tys.intern(PNode::Union(ab_l)).expect("i32 | u8");
 
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     let b_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("b i32");
     let b_u8 = body_tys.intern(PNode::Uint(UintTy::U8)).expect("b u8");
 
@@ -1533,13 +1533,13 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
     //    on `bool | i32` must report `NonExhaustiveMatch` naming `bool` (false is uncovered!).
     {
         let owner = ItemKey(1005);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let bool_t = tys.intern(PNode::Bool).expect("bool");
         let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
         let u_l = tys.intern_list(&[bool_t, i32_t]).expect("u list");
         let u_ty = tys.intern(PNode::Union(u_l)).expect("bool | i32");
 
-        let mut body_tys = PortableTys::new_in();
+        let mut body_tys = PortableTys::new();
         let b_bool = body_tys.intern(PNode::Bool).expect("b bool");
         let b_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("b i32");
 
@@ -1619,7 +1619,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
     //    Missing `(b: u8, false)` must be rejected by `match_exhaust.rs`; covering all 4 cells passes.
     {
         let owner = ItemKey(1006);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
         let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
         let bool_t = tys.intern(PNode::Bool).expect("bool");
@@ -1628,7 +1628,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         let pair_l = tys.intern_list(&[ab_ty, bool_t]).expect("pair");
         let pair_ty = tys.intern(PNode::Tuple(pair_l)).expect("(i32 | u8, bool)");
 
-        let mut body_tys = PortableTys::new_in();
+        let mut body_tys = PortableTys::new();
         let b_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("b i32");
         let b_u8 = body_tys.intern(PNode::Uint(UintTy::U8)).expect("b u8");
 
@@ -1862,7 +1862,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let body_ok = b.block(&[s1, s2, s3, s4, s5, s6, s7], Some(root_ok));
         let view_ok = b.view(owner_ok, body_ok);
         let mut ctx_ok = crate::InferCtx::new();
-        let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in()).expect("check ok") {
+        let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new()).expect("check ok") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1889,7 +1889,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let root_u = b_u.block(&[s_u], None);
         let view_u = b_u.view(owner_unconstrained, root_u);
         let mut ctx_u = crate::InferCtx::new();
-        let checked_u = match crate::check(&view_u, &fx, &mut ctx_u, &crate::Needs::new_in()).expect("check unconstrained") {
+        let checked_u = match crate::check(&view_u, &fx, &mut ctx_u, &crate::Needs::new()).expect("check unconstrained") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1904,7 +1904,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let e_n = b_n.inferred_variant("Precompiled");
         let view_n = b_n.view(owner_not_enum, e_n);
         let mut ctx_n = crate::InferCtx::new();
-        let checked_n = match crate::check(&view_n, &fx, &mut ctx_n, &crate::Needs::new_in()).expect("check not enum") {
+        let checked_n = match crate::check(&view_n, &fx, &mut ctx_n, &crate::Needs::new()).expect("check not enum") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1919,7 +1919,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let e_k = b_k.inferred_variant("Bogus");
         let view_k = b_k.view(owner_unknown, e_k);
         let mut ctx_k = crate::InferCtx::new();
-        let checked_k = match crate::check(&view_k, &fx, &mut ctx_k, &crate::Needs::new_in()).expect("check unknown variant") {
+        let checked_k = match crate::check(&view_k, &fx, &mut ctx_k, &crate::Needs::new()).expect("check unknown variant") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1968,7 +1968,7 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let root_ok = b_ok.block(&[s_assign], Some(e_ver));
     let view_ok = b_ok.view(fn_ok, root_ok);
     let mut ctx_ok = crate::InferCtx::new();
-    let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in()).expect("check ok") {
+    let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new()).expect("check ok") {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };
@@ -1982,7 +1982,7 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let e_ref = b_bad.borrow(Mutbl::Not, e_dscp);
     let view_bad = b_bad.view(fn_bad, e_ref);
     let mut ctx_bad = crate::InferCtx::new();
-    let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new_in()).expect("check bad") {
+    let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new()).expect("check bad") {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };
@@ -2033,7 +2033,7 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
         bv.arms = arms;
         bv.asm_text = asm_text;
         let mut ctx = crate::InferCtx::new();
-        match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in()).expect("check") {
+        match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new()).expect("check") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }
@@ -2242,7 +2242,7 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
 
     // 2. End-to-end `blaze_typeck::check` completes cleanly with exact types and closure ordinals.
     let mut ctx = crate::InferCtx::new();
-    let checked = match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in())? {
+    let checked = match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new())? {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };

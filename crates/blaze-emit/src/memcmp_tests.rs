@@ -28,8 +28,8 @@ unsafe extern "C" {
 }
 
 /// `f(a, b, len) = memcmp(a, b, n)`, `n` the constant `known` or else the parameter `len`.
-fn compare(known: Option<u64>) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn compare(known: Option<u64>) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
     let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -46,7 +46,7 @@ fn compare(known: Option<u64>) -> Func<Global> {
 }
 
 /// Whether the emitted code calls `memcmp`, and the placed code.
-fn placed(func: &Func<Global>) -> (bool, blaze_launch_rt::exec::Executable) {
+fn placed(func: &Func) -> (bool, blaze_launch_rt::exec::Executable) {
     let code = emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     let calls = code.relocs.iter().any(|it| it.to == RelocTo::Routine(Routine::Memcmp));
     let exec = run::place_all(

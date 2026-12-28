@@ -62,7 +62,7 @@ pub(super) struct TiesTable {
 }
 
 impl<'a> TiesTable {
-    pub(super) fn new_in() -> TiesTable {
+    pub(super) fn new() -> TiesTable {
         TiesTable {
             index: Vec::new(),
             ties: Vec::new(),
@@ -324,7 +324,7 @@ mod tests {
     /// clause column holds `own` as its own slots (laid over `&T`, a node with one own slot,
     /// or over `T` for none), with `Tr` declaring `tr_count` lifetimes (`None`: unread).
     fn row(own: Option<&[Region]>, tr_count: Option<u32>) -> (Tie, std::vec::Vec<Region>) {
-        let mut tys = tc::PortableTys::new_in();
+        let mut tys = tc::PortableTys::new();
         let p0 = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern T");
         let args = crate::must_ok(tys.intern_list(&[p0]), "intern trait arguments");
         let clauses = [tc::PClause::Trait { trait_: TR, args }];
@@ -335,7 +335,7 @@ mod tests {
         let views: std::vec::Vec<ClauseView<'_>> = laid.iter().map(|col| ClauseView { nth: 0, binders: 0, col: ColView::of(col), outlives: None }).collect();
         let params = tr_count.map(|n| LifetimeParams::new_in(n));
         let facts = Facts { clauses: &views, tr: params.as_ref() };
-        let mut table = TiesTable::new_in();
+        let mut table = TiesTable::new();
         { 
             table.rows(F, None, &clauses, tys.view(), &facts);
         }
@@ -372,13 +372,13 @@ mod tests {
     /// A trait with no lifetimes has no row (nothing to tie).
     #[test]
     fn a_trait_without_lifetimes_has_no_row() {
-        let mut tys = tc::PortableTys::new_in();
+        let mut tys = tc::PortableTys::new();
         let p0 = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern T");
         let args = crate::must_ok(tys.intern_list(&[p0]), "intern trait arguments");
         let clauses = [tc::PClause::Trait { trait_: TR, args }];
         let params = LifetimeParams::new_in(0);
         let facts = Facts { clauses: &[], tr: Some(&params) };
-        let mut table = TiesTable::new_in();
+        let mut table = TiesTable::new();
         { 
             table.rows(F, None, &clauses, tys.view(), &facts);
         }

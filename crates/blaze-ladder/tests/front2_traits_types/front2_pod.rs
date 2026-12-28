@@ -155,7 +155,6 @@ pub fn use_bad_zero_enum(_e: BadZeroEnum) {}
 
 #[test]
 fn pod_and_zeroable_end_to_end_and_head_record_roundtrip() {
-    let alloc: std::alloc::Global = std::alloc::Global;
     let files = [(String::from("/pod-test/src/lib.rs"), String::from(TEXT))];
     let edition = edition::PackageEdition::of_manifest("2024").must("edition 2024");
     let user = UserCrate {
@@ -204,7 +203,7 @@ fn pod_and_zeroable_end_to_end_and_head_record_roundtrip() {
         assert_eq!(row.zeroable, want_zeroable, "{name}: zeroable flag mismatch");
 
         let bytes = encode(head, store.tys.view()).unwrap_or_else(|e| panic!("{name}: encode: {e}"));
-        let decoded = decode(&bytes, head.text(), &store.tys, alloc).unwrap_or_else(|e| panic!("{name}: decode: {e}"));
+        let decoded = decode(&bytes, head.text(), &store.tys).unwrap_or_else(|e| panic!("{name}: decode: {e}"));
         let HeadRef::Adt { row: dec_row, .. } = decoded.as_ref() else { panic!("{name}: decoded not Adt") };
         assert_eq!(dec_row.pod, want_pod, "{name}: round-tripped pod mismatch");
         assert_eq!(dec_row.zeroable, want_zeroable, "{name}: round-tripped zeroable mismatch");

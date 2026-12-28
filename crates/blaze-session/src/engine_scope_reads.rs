@@ -32,7 +32,6 @@ use blaze_drive::Name;
 use blaze_drive::cells::Cell;
 use blaze_engine::CellId;
 use blaze_ids::ContentId;
-use std::alloc::Global;
 
 /// The cells one Heads job's tasks define, each task's (its name, and what it defines; `None`
 /// for one that failed), sorted by cell: what a head's read of a sibling head of its crate is
@@ -379,7 +378,6 @@ impl<'a> ReadGrains {
     /// read seam (`blaze_engine::CellDigests`): the phase engine's `View`, or the `Ready` host's
     /// (D187), the same answers either way.
     pub(crate) fn new<V: ?Sized + blaze_engine::CellDigests>(list: blaze_world::crate_list::CrateList<'_>, graph: CellId, view: &V, from: GrainsIn<'_>) -> MadeGrains {
-    let alloc = std::alloc::Global;
 
         use blaze_drive::key::{ABSENT, crate_scope_name};
         use blaze_world::{PackOrigin, Side};
@@ -887,8 +885,8 @@ pub(crate) fn module_interface_cell(own_prefix: [u8; 8], module: blaze_id::ItemK
 
 /// Deterministically sorts and merges duplicate `(CellId, Name, ModBloom)` edges by bitwise-ORing
 /// their 128-bit Bloom masks (Rule 25, Rule 30: one home shared by `Names`, `Heads`, and `Bodies`).
-pub(crate) fn union_reader_blooms<A: core::alloc::Allocator>(
-    blooms: &mut std::vec::Vec<(CellId, Name, blaze_engine::ModBloom), A>,
+pub(crate) fn union_reader_blooms(
+    blooms: &mut std::vec::Vec<(CellId, Name, blaze_engine::ModBloom)>,
 ) {
     if blooms.len() <= 1 {
         return;

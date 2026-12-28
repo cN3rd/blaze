@@ -115,7 +115,7 @@ pub struct Table {
 
 impl Table {
     /// No leaf asked yet; the entries in `alloc` (the store's, `Maps::new_in`).
-    pub(crate) fn new_in() -> Table {
+    pub(crate) fn new() -> Table {
         Table { entries: Vec::new(), refusals: None }
     }
 
@@ -605,7 +605,6 @@ fn find<'n, S: NamesSource<'n>>(
     }
     // Fall back to associated constants of in-scope traits implemented for `e.adt` (and the
     // enclosing trait impl's trait when `Self::NAME` is written inside a trait impl).
-    let alloc = r.store.work_alloc();
     let Ok(traits) = r.names.traits_in_scope(e.module) else {
         return Ok(None);
     };
@@ -647,7 +646,7 @@ fn find<'n, S: NamesSource<'n>>(
             }
             continue;
         }
-        let mut ground = tc::PortableTys::new_in();
+        let mut ground = tc::PortableTys::new();
         let Ok(self_arg) = ground.intern(self_node) else { continue };
         let Ok(args) = ground.intern_list(&[self_arg]) else { continue };
         match super::const_select::select_made(r, declared, tr_ck, args, &mut ground) {
@@ -792,7 +791,7 @@ fn file<'n, S: NamesSource<'n>>(
         Ok(None) => State::NotLeaf,
         Err(e) => {
             // Kept typed, in the allocator of the store's type table (the store's own).
-            let _alloc = r.store.work_alloc();
+            let _alloc = std::alloc::Global;
             let mut t = r.store.maps.inherents.borrow_mut();
             t.refusals.get_or_insert_with(|| Vec::new()).push((need, e));
             State::Refused
@@ -974,7 +973,7 @@ mod tests {
         let key = LibKey(ContentId([2; 32]));
         let adt = checker_of(key);
         let need = need_key(adt, module, None, "N");
-        let mut maps = Maps::new_in();
+        let mut maps = Maps::new();
         maps.file_bits(need, 1);
         assert!(maps.inherents.get_mut().ask(Entry {
             need, adt, lib: Some(key), module, impl_trait: None, name: Name::of("N"),
@@ -1087,8 +1086,6 @@ pub fn six() -> [Row; 6] { Row::FROM_SOURCE }
             sized,
             pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP,
             frame,
-            scratch: a(),
-            alloc: a(),
             consts: Some(&mut store_consts),
             known: None,
             owners: None,
@@ -1129,8 +1126,6 @@ impl Bad {
             sized,
             pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP,
             frame,
-            scratch: a(),
-            alloc: a(),
             consts: Some(&mut store_consts),
             known: None,
             owners: None,

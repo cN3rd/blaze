@@ -214,7 +214,7 @@ mod tests {
 
         let mut cx = InferCtx::post_analysis_in();
         let mut reads = Reads::new_in(&fx);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let param = ground.intern(PNode::Param(0))?;
         // In the restricted impl's body both candidates hold. Its T: Bound is irrelevant
         // when deciding whether the blanket implies the restricted impl for all T.

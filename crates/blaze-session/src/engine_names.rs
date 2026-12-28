@@ -25,7 +25,6 @@ use blaze_ids::ContentId;
 use core::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::vec::Vec;
-use std::alloc::Global;
 use blaze_scope::crate_env::EnvLent;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, ScopeStorage, SourceTexts, aligned_ref};
@@ -531,7 +530,7 @@ fn read_api_summary(generation: Key, bytes: &[u8]) -> Result<CrateApiSummary, Cl
 
 struct NamesSidecars {
     /// A dependent can run before the producer's records are flushed.
-    pending: BTreeMap<Key, CrateShardSplit<Global>>,
+    pending: BTreeMap<Key, CrateShardSplit>,
     /// Records written or reused in this request, pinned beside the answer.
     keys: Vec<Key>,
 }
@@ -1071,11 +1070,9 @@ impl<'f> NamesStage<'f> {
         buffer: &mut Buffer,
         times: &mut crate::engine_times::Times,
     ) -> Result<(), CliError> {
-    let alloc = std::alloc::Global;
 
         let scope = ScopeStorage::default();
         let storage = NamesWaveStorage::new(&scope);
-        let wave = std::alloc::Global;
         let dag = self.plan.get();
         let names = self.names.as_ref().ok_or_else(|| CliError::Text { what: "the names world is gone (engine_names.rs `run_phase`)" })?;
         // A names task runs: the world is made now if no task made it yet (one a request, under
@@ -1097,7 +1094,6 @@ impl<'f> NamesStage<'f> {
         let home_root = handles.env.home_root();
         let board = handles.board;
         let workers = handles.workers;
-        let kept = std::alloc::Global;
         let preparsed = engine_outlines::PreparsedOutlines::new();
         let mut target_crates = Vec::new();
         target_crates.reserve(tasks.len());
@@ -1329,7 +1325,7 @@ impl<'f> NamesStage<'f> {
                                     }
                                 }
                             }
-                            let job = Job { at, crates, all, deps: &deps, uncommitted_snap: None, prev_scope_key, prev_snap, script: script_bytes, macro_module, home_root, env, packs, corrected, procs, kept, shared_prepares: job_prepares, workers, oracle, clock, board, serve, unsafe_policy };
+                            let job = Job { at, crates, all, deps: &deps, uncommitted_snap: None, prev_scope_key, prev_snap, script: script_bytes, macro_module, home_root, env, packs, corrected, procs, shared_prepares: job_prepares, workers, oracle, clock, board, serve, unsafe_policy };
                             job.run(root, task, outlined, probe)
                         });
                         shown.end(board.now(clock));
@@ -2282,7 +2278,7 @@ struct WaitingName<'j> {
     clock: &'j std::time::Instant,
     board: &'j crate::engine_status::Board<'j>,
     outlined: &'j [Outlined],
-    alloc: std::alloc::Global,
+
     /// When it was admitted, ns since the clock's start ([`TimedName::submitted`]).
     submitted: u64,
 }
@@ -2314,7 +2310,7 @@ impl Ord for WaitingName<'_> {
 
 impl<'j> WaitingName<'j> {
     fn start(self) -> Result<RunningName<'j>, CliError> {
-        let Self { task, prio: _, job, probe, script, blocked, root, clock, board, outlined, alloc, submitted } = self;
+        let Self { task, prio: _, job, probe, script, blocked, root, clock, board, outlined, submitted } = self;
         let name = task.planned.name;
         #[cfg(test)]
         let end_tick = crate::engine_scripts::runner_clock().map(|sim| sim.names_admitted(name, job.crates[job.at].input.name)).filter(|tick| *tick > 0);
@@ -2503,7 +2499,6 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
         handles: &Handles<'j, 'f>, task: EngineTask,
         runnable_scripts: usize,
     ) -> Result<(), CliError> {
-    let alloc = std::alloc::Global;
 
         let name = task.planned.name;
         stage.admissions.admit(name)?;
@@ -2821,13 +2816,13 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
             .unwrap_or_else(|| u64::from(prio));
         let dispatch_prio = rank | (height.min(u64::from(u32::MAX >> 1)) << 32);
         let job = Job { at, crates: crates, all, deps, uncommitted_snap, prev_scope_key, prev_snap, script: script_bytes, macro_module, home_root: handles.env.home_root(), env, packs: columns.packs,
-            corrected: columns.corrected, procs: gate.as_ref().ok().copied().flatten(), kept: std::alloc::Global,
+            corrected: columns.corrected, procs: gate.as_ref().ok().copied().flatten(),
             shared_prepares: self.shared_prepares.as_ref().map(crate::names::SharedPrepares::share),
             workers, oracle: handles.oracle, clock: handles.clock, board: handles.board, serve: handles.serve(),
             unsafe_policy: handles.unsafe_policy };
         self.order.insert((!feeds_names, core::cmp::Reverse(prio), task.planned.phase.wave, name), task);
         self.waiting.push(Reverse(WaitingName { task, prio: dispatch_prio, job, probe, script, blocked: gate.err(), root: handles.root, clock: handles.clock,
-            board: handles.board, outlined: handles.outlined, alloc, submitted: crate::engine_times::ns(handles.clock.elapsed()) }));
+            board: handles.board, outlined: handles.outlined, submitted: crate::engine_times::ns(handles.clock.elapsed()) }));
         Ok(())
     }
 
@@ -3027,7 +3022,7 @@ struct Job<'j, 'd> {
     packs: crate::job_texts::SyncPacks<'j>,
     corrected: &'j [(u32, &'j str, &'j str)],
     procs: Option<&'j crate::proc_runner::ProcRunner<'static>>,
-    kept: std::alloc::Global,
+
     shared_prepares: Option<crate::names::SharedPrepares>,
     workers: core::num::NonZeroU32,
     /// `--names-oracle` ([`NamesOracle`]) and the clock its check is timed by (rule 75).
@@ -3053,7 +3048,7 @@ struct Finished<R> {
     unresolved: u32,
     key: Key,
     exports_id: ContentId,
-    split: Option<CrateShardSplit<Global>>,
+    split: Option<CrateShardSplit>,
     head: SVec<u8>,
     /// The crate's oracle comparison, under `--names-oracle` when its check reported.
     oracle: Option<OracleCrate>,
@@ -3365,7 +3360,7 @@ impl Job<'_, '_> {
             blaze_scope::surface::BlockScopes::Modules
         };
         let monotonic = blaze_core::wait::Monotonic::since(*self.clock);
-        let job = ScopeJob { workers: self.workers, kept: self.kept, at: self.at, member: krate.member, input: CrateInput { deps: &own_deps, ..input }, deps: &exports, sysroot, packs: self.packs.into(), outlined: Some(outlined), corrected: self.corrected, env, procs: self.procs, oracle: self.oracle, clock: &monotonic, board: Some(self.board), block_scopes };
+        let job = ScopeJob { workers: self.workers, at: self.at, member: krate.member, input: CrateInput { deps: &own_deps, ..input }, deps: &exports, sysroot, packs: self.packs.into(), outlined: Some(outlined), corrected: self.corrected, env, procs: self.procs, oracle: self.oracle, clock: &monotonic, board: Some(self.board), block_scopes };
         let resolution = match probe.resolved {
             Some(resolved) => Resolution::Record { resolved: *resolved, ok: true, unresolved: 0, oracle: None, d189: None },
             None => crate::names::resolve_with_prepares(root, &job, self.shared_prepares.as_ref()),
@@ -3561,7 +3556,6 @@ fn unseen_file(task: Name, read: Name, krate: &str, path: &str) -> EngineCheckEr
 
 #[expect(clippy::too_many_arguments, reason = "one resolved crate and the inputs it was handed")]
 fn finish(pool: NamesPool, task: &EngineTask, krate: &str, shown_from: &str, resolved: Resolved, ok: bool, unresolved: u32, oracle: Option<OracleCrate>, d189: Option<D189Sidecar>, deps: &[Dependency<'_>], dep_exports: &[Verified<'_>], snap: Option<&crate::store::StoreSnapshot>, prev_names_info: Option<(Key, &crate::store::StoreSnapshot)>, script: Option<Input>, macro_module: Option<(Input, bool)>, outlined: &[Outlined], found: FoundBy, ) -> Result<WorkerAnswer, WorkerError> {
-    let alloc = std::alloc::Global;
 
     let name = task.planned.name;
     // A file this crate found and its worker outlined (which may upgrade a walk `DATA_FILE` to a
@@ -3709,7 +3703,7 @@ fn finish(pool: NamesPool, task: &EngineTask, krate: &str, shown_from: &str, res
     }
     let cell_masks = compute_names_cell_masks(name, prev_names_info, parts.names);
     let semantic_deps = resolved.used_dep_prefixes().map(|prefixes| {
-        let bsd1_bytes = crate::unused_deps::encode_semantic_deps(prefixes, std::alloc::Global);
+        let bsd1_bytes = crate::unused_deps::encode_semantic_deps(prefixes);
         let bsd1_key = crate::unused_deps::semantic_deps_key(&bsd1_bytes);
         (bsd1_key, bsd1_bytes)
     });
@@ -4405,7 +4399,7 @@ fn entry_in_shadowed_outlines(
 /// items with `body_holds_items == true` (`shadowed_expr`, optionally narrowed to items whose
 /// outline index or enclosing item appears in `expr_outlines`). Each matching entry is recorded once.
 #[expect(clippy::too_many_arguments, reason = "file identity, shadow flags/filter, and output read lists")]
-fn record_shadowed_definition_reads<A: core::alloc::Allocator>(
+fn record_shadowed_definition_reads(
     pool: NamesPool,
     file_name: Name,
     file_path: &[u8],
@@ -4413,7 +4407,7 @@ fn record_shadowed_definition_reads<A: core::alloc::Allocator>(
     shadowed_test: bool,
     shadowed_expr: bool,
     expr_outlines: Option<&[blaze_surface::ItemIndex]>,
-    record_reads: &mut Vec<(Name, ContentId), A>,
+    record_reads: &mut Vec<(Name, ContentId)>,
     reads: &mut SVec<(CellId, ContentId)>,
 ) {
     let sig_file = crate::signature::SignatureFile::new(file_path);
@@ -4463,11 +4457,11 @@ fn record_shadowed_definition_reads<A: core::alloc::Allocator>(
 /// Records `definition_cell(entry_name)` reads for every function in `view` carrying an
 /// `AttrKind::Other` attribute (which includes bare `#[test]` and `#[bench]`).
 #[cfg(test)]
-fn record_attr_fn_definition_reads<A: core::alloc::Allocator>(
+fn record_attr_fn_definition_reads(
     file_name: Name,
     file_path: &[u8],
     view: blaze_surface::FileItemsView<'_>,
-    record_reads: &mut Vec<(Name, ContentId), A>,
+    record_reads: &mut Vec<(Name, ContentId)>,
     reads: &mut SVec<(CellId, ContentId)>,
 ) {
     record_shadowed_definition_reads(NamesPool(None), file_name, file_path, view, true, false, None, record_reads, reads);
@@ -4484,7 +4478,7 @@ fn order_completions<T>(answers: &mut [(usize, T)]) {
 pub(crate) mod schedule_test {
     use super::{
         Admissions, BTreeMap, CHECKED, Cell, CellId, ContentId, Done, EngineCheckError,
-        BinaryHeap, EngineTask, Failure, Global, Key, Kind, LazyExports, Name, Reverse,
+        BinaryHeap, EngineTask, Failure, Key, Kind, LazyExports, Name, Reverse,
         NamesPool, SVec, ScopeStorage, ShadowedItemsMap, Sysroot, TaskFailure, Vec, Verified,
         build_names_dag, exports_digest, has_shadowed_expr_macro, has_shadowed_test_attr,
         record_attr_fn_definition_reads, record_shadowed_definition_reads, shadowed_in_names, work,
@@ -5229,7 +5223,7 @@ impl WaveInputs<'_, '_> {
 mod proc_macro_reads_tests {
     use super::{
         API_SHARD, BTreeMap, BodiesPar, Cell, CellId, CliError, ContentId, Dependency, EXPORTS,
-        EngineCheckError, ExportRef, Global, Input, Key, Kind, LazyExports, LazyUncommitted,
+        EngineCheckError, ExportRef, Input, Key, Kind, LazyExports, LazyUncommitted,
         Locate, Name, NamesSidecars, Part, SVec, ScopeStorage, Sysroot, Vec, WHOLE, api_summary_bytes,
         cells_of, d189_body_cell, d189_effect_items_cell, dep_input_cell, diff_names_cell_masks,
         effect_items_part_name, encode_d189_sidecar, failure_reads, global, held_bodies_part_name,

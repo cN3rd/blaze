@@ -25,7 +25,6 @@
 // #![blaze::sans_io]
 
 use alloc::vec::Vec;
-use alloc::alloc::Global;
 use alloc::collections::BTreeMap;
 use core::any::TypeId;
 
@@ -246,7 +245,7 @@ mod tests {
     fn sparse_arenas_allocate_only_live_tables() {
         let key = Key::<Mark>::from_id(ContentId([1; 32]));
         let bytes = Aligned::copy_from(&record::write_mark(
-            &key, ContentId([2; 32]), ContentId([3; 32]), ContentId([4; 32]), Global,
+            &key, ContentId([2; 32]), ContentId([3; 32]), ContentId([4; 32])
         ));
         let len = crate::wide(bytes.len());
         let mut memo = Resident::new(2 * len);

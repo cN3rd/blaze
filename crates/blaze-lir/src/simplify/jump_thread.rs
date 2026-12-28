@@ -29,7 +29,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
-use core::alloc::Allocator;
 
 use super::{
     SimplifyError,
@@ -123,8 +122,8 @@ struct InEdge {
 }
 
 /// Compact CFG, dominators, incoming plain edges, and instruction owners for one round.
-struct Cfg<A: Allocator> {
-    inner: CfgAnalysis<A>,
+struct Cfg {
+    inner: CfgAnalysis,
     plain_only: crate::GuardedVec<bool>,
     /// `NONE` = 0 reachable preds; `p` = sole reachable pred `p`; `MULTI_PRED` = 2+ distinct preds.
     unique_pred: crate::GuardedVec<u32>,
@@ -133,16 +132,15 @@ struct Cfg<A: Allocator> {
     owner: crate::GuardedVec<u32>,
 }
 
-impl<'a, A: Allocator + Copy> Cfg<A> {
+impl<'a> Cfg {
     fn build(
         view: &View<'_>,
-        alloc: A,
     ) -> Result<Self, SimplifyError> {
-    let wave_alloc = alloc::alloc::Global;
+
 
         let blocks = view.blocks();
         let owner = scratch_owners(view);
-        let inner = CfgAnalysis::build(view, alloc);
+        let inner = CfgAnalysis::build(view);
         if !inner.dom_settled {
             return Err(SimplifyError::Refused {
                 inst: 0,
@@ -152,7 +150,7 @@ impl<'a, A: Allocator + Copy> Cfg<A> {
 
         // Collect `plain_only` across ALL blocks (including unreachable ones, since `verify` checks
         // non-plain edges on every block), and reachable incoming plain edge lists.
-        let mut plain_only = crate::simplify::scratch_filled(blocks, true, wave_alloc);
+        let mut plain_only = crate::simplify::scratch_filled(blocks, true);
         set_at(&mut plain_only, 0, false);
         for b in 0..blocks {
             let term = view.terminator(Block(to_u32(b)));
@@ -163,7 +161,7 @@ impl<'a, A: Allocator + Copy> Cfg<A> {
             });
         }
 
-        let mut unique_pred = crate::simplify::scratch_filled(blocks, NONE, wave_alloc);
+        let mut unique_pred = crate::simplify::scratch_filled(blocks, NONE);
         for b in 0..blocks {
             let ps = inner.preds(to_u32(b));
             let val = match ps {
@@ -174,8 +172,8 @@ impl<'a, A: Allocator + Copy> Cfg<A> {
             set_at(&mut unique_pred, b, val);
         }
 
-        let mut in_start = crate::simplify::scratch_filled(blocks + 1, 0u32, wave_alloc);
-        let mut in_edges = super::scratch_vec(0, wave_alloc);
+        let mut in_start = crate::simplify::scratch_filled(blocks + 1, 0u32);
+        let mut in_edges = super::scratch_vec(0);
         let dummy = InEdge { pred: 0, ordinal: NONE, args_start: 0, args_len: 0 };
         if !build_csr::<InEdge, _>(
             &mut in_start,
@@ -231,14 +229,13 @@ struct CrossUses {
 }
 
 impl<'a> CrossUses {
-    fn build<A: Allocator + Copy>(
+    fn build(
         view: &View<'_>,
-        cfg: &Cfg<A>,
+        cfg: &Cfg,
     ) -> Self {
-    let wave_alloc = alloc::alloc::Global;
 
         let len = view.len();
-        let mut pairs = super::scratch_vec(0, wave_alloc);
+        let mut pairs = super::scratch_vec(0);
         for &b in cfg.inner.rpo.iter() {
             for inst in view.block(Block(b)) {
                 for_each_use(view, inst, |v| {
@@ -252,7 +249,7 @@ impl<'a> CrossUses {
         }
         pairs.sort_unstable();
         pairs.dedup();
-        let mut start = crate::simplify::scratch_filled(len + 1, 0u32, wave_alloc);
+        let mut start = crate::simplify::scratch_filled(len + 1, 0u32);
         for &(v, _) in pairs.iter() {
             if let Some(c) = start.get_mut(to_idx(v) + 1) {
                 *c += 1;
@@ -264,7 +261,7 @@ impl<'a> CrossUses {
                 *cur += prev;
             }
         }
-        let mut blocks = super::scratch_vec(pairs.len(), wave_alloc);
+        let mut blocks = super::scratch_vec(pairs.len());
         for &(_, b) in pairs.iter() {
             {
                 blocks.push(b)
@@ -1101,9 +1098,9 @@ fn derive_edge_facts(view: &View<'_>, edge: InEdge, global_vals: &[EvalVal], out
 /// Walks up to 6 dominators from `cur`, collecting branch facts from every unique-incoming-edge
 /// block that dominates `cur`. Sound because every path from entry (and from each refined SSA
 /// value's definition) to `cur` must traverse each such unique incoming edge.
-fn collect_dom_edge_facts<A: Allocator + Copy>(
+fn collect_dom_edge_facts(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     mut cur: u32,
     global_vals: &[EvalVal],
     out: &mut EdgeFacts,
@@ -1548,9 +1545,9 @@ fn is_nonneg_int(view: &View<'_>, inst: usize) -> bool {
 
 /// The bound must be fixed across backedges. INBOUNDS permits negative
 /// offsets, so inequality alone needs an independent forward-order proof.
-fn fixed_forward_end<A: Allocator + Copy>(
+fn fixed_forward_end(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     hdr: u32,
     end: usize,
     off: usize,
@@ -2039,9 +2036,9 @@ fn match_nonzero_len_guard(
 /// Checks whether backedge `edge` (`edge.pred -> hdr`) passing `arg` is guarded by `arg != end_v`
 /// or `arg < end_v` (unsigned), either directly on `edge` or on a unique-incoming-edge dominator
 /// strictly dominated by `hdr`.
-fn find_backedge_ptr_end_guard<A: Allocator + Copy>(
+fn find_backedge_ptr_end_guard(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     edge: InEdge,
     arg: u32,
     hdr: u32,
@@ -2077,9 +2074,9 @@ fn find_backedge_ptr_end_guard<A: Allocator + Copy>(
 /// Checks whether entry edge `edge` (`edge.pred -> hdr`) is guarded (directly or via a dominating
 /// unique-incoming-edge ancestor) by `entry_base != end_v`, `entry_base < end_v` (unsigned), or
 /// `end_off != 0`. Returns `Some(is_ult)` when guarded.
-fn find_entry_ptr_end_guard<A: Allocator + Copy>(
+fn find_entry_ptr_end_guard(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     edge: InEdge,
     entry_base: u32,
     end_v: u32,
@@ -2127,9 +2124,9 @@ fn find_entry_ptr_end_guard<A: Allocator + Copy>(
 
 /// Returns whether `arg` is provably `PtrNonNull` along incoming edge `edge`, either globally in
 /// `vals` or via dominating branch guards (`p != null` / `ptr_addr(p) >u 0`) along `edge.pred`.
-fn is_edge_arg_nonnull<A: Allocator + Copy>(
+fn is_edge_arg_nonnull(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     vals: &[EvalVal],
     edge: InEdge,
     arg: u32,
@@ -2157,9 +2154,9 @@ struct LoopPtrStep {
 
 /// Top-tested loop case: `hdr(p, ...)` ends in `Op::Br(p != end | p < end, body_blk, exit)` and
 /// `inst = PtrAdd(p, step)` is dominated by `body_blk`.
-fn is_top_tested_loop_bounded_nonnull_ptr_add<A: Allocator + Copy>(
+fn is_top_tested_loop_bounded_nonnull_ptr_add(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     vals: &[EvalVal],
     induction: LoopPtrStep,
 ) -> bool {
@@ -2263,9 +2260,9 @@ fn is_top_tested_loop_bounded_nonnull_ptr_add<A: Allocator + Copy>(
 /// where `end_off` is a non-negative multiple of `step`). Thus every execution of `hdr(p)` has
 /// `p in [entry_base, end)` aligned to `step`, so `inst = PtrAdd(p, step)` is in `(entry_base, end]`
 /// and cannot wrap through address 0.
-fn is_bottom_tested_loop_bounded_nonnull_ptr_add<A: Allocator + Copy>(
+fn is_bottom_tested_loop_bounded_nonnull_ptr_add(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     vals: &[EvalVal],
     induction: LoopPtrStep,
 ) -> bool {
@@ -2381,9 +2378,9 @@ fn is_bottom_tested_loop_bounded_nonnull_ptr_add<A: Allocator + Copy>(
 /// where `byte_len` is a non-negative multiple of `step > 0`. Under these conditions `p` stays
 /// strictly in `[entry_base, end)` and `p + step <= end` inside the inbounds allocation, so `inst`
 /// cannot wrap through address 0.
-fn is_loop_bounded_nonnull_ptr_add<A: Allocator + Copy>(
+fn is_loop_bounded_nonnull_ptr_add(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     vals: &[EvalVal],
     inst: usize,
     inst_block: u32,
@@ -2445,9 +2442,9 @@ fn value_call_sig(view: &View<'_>, inst: usize) -> Option<SigId> {
     }
 }
 
-fn eval_global_inst<A: Allocator + Copy>(
+fn eval_global_inst(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     vals: &[EvalVal],
     inst: usize,
     block: u32,
@@ -2518,14 +2515,13 @@ fn eval_global_inst<A: Allocator + Copy>(
 /// Computes sound global static facts (integer constants, `null`, and provably non-null pointers,
 /// including loop-inductive `ptr_add` pointers from `slice::Iter::next`, plus `icmp`/`select`/
 /// bitwise folding over those facts).
-fn compute_global_vals<'a, A: Allocator + Copy>(
+fn compute_global_vals<'a>(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
 ) -> crate::GuardedVec<EvalVal> {
-    let wave_alloc = alloc::alloc::Global;
 
     let len = view.len();
-    let mut vals = crate::simplify::scratch_filled(len, EvalVal::Unknown, wave_alloc);
+    let mut vals = crate::simplify::scratch_filled(len, EvalVal::Unknown);
 
     // Entry parameters carrying `nonnull` or non-nullable `dereferenceable` facts.
     if view.blocks() > 0 {
@@ -2841,9 +2837,9 @@ fn target_by_ordinal(view: &View<'_>, term_inst: usize, want_ordinal: u32) -> Op
 
 /// Evaluates `b`'s `Op::Br` or `Op::Switch` terminator under `global_vals` and any dominating
 /// single-edge branch facts, returning the resolved target ordinal if statically decided.
-fn eval_block_terminator<A: Allocator + Copy>(
+fn eval_block_terminator(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     b: u32,
     global_vals: &[EvalVal],
     local_buf: &mut alloc::vec::Vec<EvalVal>,
@@ -2909,23 +2905,22 @@ fn eval_block_terminator<A: Allocator + Copy>(
 
 /// Rewrites every terminator marked in `jump` into an unconditional `Op::Jump` and drops any
 /// blocks made unreachable, returning verified LIR.
-fn fold_terminators<A: Allocator + Copy>(
+fn fold_terminators(
     view: View<'_>,
     jump: crate::GuardedVec<u32>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
+
 
     let blocks = view.blocks();
     let len = view.len();
     let reached = reachable(&view, &jump);
-    let mut stands = super::scratch_vec(len, wave_alloc);
+    let mut stands = super::scratch_vec(len);
     for v in 0..len {
         {
             stands.push(to_u32(v))
         };
     }
-    let mut inst_kept = crate::simplify::scratch_filled(len, false, wave_alloc);
+    let mut inst_kept = crate::simplify::scratch_filled(len, false);
     for b in 0..blocks {
         if at(&reached, b, false) {
             for inst in view.block(Block(to_u32(b))) {
@@ -2937,14 +2932,14 @@ fn fold_terminators<A: Allocator + Copy>(
         block_kept: reached,
         inst_kept,
         stands,
-        constant: crate::simplify::scratch_filled(len, None, wave_alloc),
+        constant: crate::simplify::scratch_filled(len, None),
         jump,
-        devirt: crate::simplify::scratch_filled(len, NONE, wave_alloc),
-        merge_next: crate::simplify::scratch_filled(blocks, NONE, wave_alloc),
-        fma_fuse: crate::simplify::scratch_filled(len, None, wave_alloc),
-        flags_and: crate::simplify::scratch_filled(len, u8::MAX, wave_alloc),
+        devirt: crate::simplify::scratch_filled(len, NONE),
+        merge_next: crate::simplify::scratch_filled(blocks, NONE),
+        fma_fuse: crate::simplify::scratch_filled(len, None),
+        flags_and: crate::simplify::scratch_filled(len, u8::MAX),
     };
-    rebuild(view, &edit, alloc)
+    rebuild(view, &edit)
 }
 
 /// A planned rewrite of a 2-valued `Op::Switch` terminator into `Op::Br` (or `Op::Jump` when
@@ -3098,7 +3093,7 @@ fn plan_two_valued_switch_rewrite(view: &View<'_>, term: usize) -> Option<Switch
     Some(SwitchRewrite { cond, target_t, target_f, is_jump })
 }
 
-fn push_target_slice<A: Allocator>(view: &View<'_>, target: TargetSlice, func: &mut Func<A>) {
+fn push_target_slice(view: &View<'_>, target: TargetSlice, func: &mut Func) {
     func.extra.push(target.block);
     func.extra.push(to_u32(target.args_len));
     if let Some(args) =
@@ -3111,13 +3106,12 @@ fn push_target_slice<A: Allocator>(view: &View<'_>, target: TargetSlice, func: &
 /// Rewrites every `Op::Switch` listed in `rewrites` (sorted by instruction index) into
 /// `Op::Br(Flags::NONE, cond, target_t, target_f)` or `Op::Jump(target_t)`, preserving all
 /// instruction indices, block ranges, and target block arguments, returning verified LIR.
-fn rewrite_two_valued_switches<A: Allocator + Copy>(
+fn rewrite_two_valued_switches(
     view: &View<'_>,
     rewrites: &[(usize, SwitchRewrite)],
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
+) -> Result<Func, SimplifyError> {
     let len = view.len();
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -3187,16 +3181,16 @@ fn rewrite_two_valued_switches<A: Allocator + Copy>(
         });
     }
     if cfg!(debug_assertions) {
-        verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     }
     Ok(func)
 }
 
 /// Evaluates `M`'s pure body and terminator for one incoming edge `edge`, returning the resolved
 /// successor target if `M`'s control flow is statically decided for `edge`.
-fn eval_block_for_edge<A: Allocator + Copy>(
+fn eval_block_for_edge(
     view: &View<'_>,
-    cfg: &Cfg<A>,
+    cfg: &Cfg,
     m_block: u32,
     edge: InEdge,
     global_vals: &[EvalVal],
@@ -3301,12 +3295,11 @@ struct PostScratch {
 
 impl<'a> PostScratch {
     fn new(blocks: usize) -> Self {
-    let wave_alloc = alloc::alloc::Global;
 
         Self {
-            block_to_local: crate::simplify::scratch_filled(blocks, NONE, wave_alloc),
-            local_to_block: super::scratch_vec(0, wave_alloc),
-            dom_stack: super::scratch_vec(0, wave_alloc),
+            block_to_local: crate::simplify::scratch_filled(blocks, NONE),
+            local_to_block: super::scratch_vec(0),
+            dom_stack: super::scratch_vec(0),
         }
     }
 
@@ -3325,25 +3318,24 @@ impl<'a> PostScratch {
 /// Because every block outside `D` remains reachable in `G'` without entering `D`, reachability,
 /// immediate dominators inside `D`, and dominance frontiers restricted to `D` in `Q` are 100%
 /// isomorphic to the full-function post-threading CFG `G'`, computed in `O(|D| + |E(D)| + |T|)`.
-struct PostCfg<A: Allocator> {
-    cfg: CfgAnalysis<A>,
+struct PostCfg {
+    cfg: CfgAnalysis,
     in_start: crate::GuardedVec<u32>,
     in_edges: crate::GuardedVec<PostInEdge>,
 }
 
-impl<'a, A: Allocator + Copy> PostCfg<A> {
+impl<'a> PostCfg {
     /// Builds `Q` on `D = OldDom(m_block)` (pre-populated in `scratch`), with `threaded` sorted by
     /// `(pred, ordinal)` for `O(log |threaded|)` lookup. Dominance frontiers are computed lazily
     /// only when a parameter of `m_block` actually requires SSA promotion.
     fn build_dom_subgraph(
         view: &View<'_>,
-        cfg: &Cfg<A>,
+        cfg: &Cfg,
         m_block: u32,
         threaded: &[ThreadedEdge],
         scratch: &PostScratch,
-        alloc: A,
     ) -> Option<Self> {
-    let wave_alloc = alloc::alloc::Global;
+
 
         let q_nodes = scratch.local_to_block.len();
         let offsets = q_nodes.checked_add(1)?;
@@ -3441,15 +3433,14 @@ impl<'a, A: Allocator + Copy> PostCfg<A> {
                     }
                 }
             },
-            alloc,
         );
         if !post_cfg.dom_settled {
             return None;
         }
 
         // Tagged reachable incoming edge CSR on `Q` (preserving parallel threaded + normal edges).
-        let mut in_start = crate::simplify::scratch_filled(q_nodes + 1, 0u32, wave_alloc);
-        let mut in_edges = super::scratch_vec(0, wave_alloc);
+        let mut in_start = crate::simplify::scratch_filled(q_nodes + 1, 0u32);
+        let mut in_edges = super::scratch_vec(0);
         let dummy = PostInEdge { pred: 0, is_threaded: false };
         if !build_csr::<PostInEdge, _>(
             &mut in_start,
@@ -3501,27 +3492,26 @@ struct LiveDefs {
 
 impl<'a> LiveDefs {
     fn new(nodes: usize) -> Self {
-    let wave_alloc = alloc::alloc::Global;
 
         Self {
-            heads: crate::simplify::scratch_filled(nodes, NONE, wave_alloc),
-            next: crate::simplify::scratch_filled(nodes, NONE, wave_alloc),
-            owner: crate::simplify::scratch_filled(nodes, NONE, wave_alloc),
-            stack: super::scratch_vec(0, wave_alloc),
-            phis: super::scratch_vec(0, wave_alloc),
+            heads: crate::simplify::scratch_filled(nodes, NONE),
+            next: crate::simplify::scratch_filled(nodes, NONE),
+            owner: crate::simplify::scratch_filled(nodes, NONE),
+            stack: super::scratch_vec(0),
+            phis: super::scratch_vec(0),
         }
     }
 
-    fn seed<A: Allocator + Copy>(&mut self, cfg: &CfgAnalysis<A>, block: u32) {
+    fn seed(&mut self, cfg: &CfgAnalysis, block: u32) {
         let depth = to_idx(cfg.dom_level(block));
         set_at(&mut self.next, to_idx(block), at(&self.heads, depth, NONE));
         set_at(&mut self.heads, depth, block);
         set_at(&mut self.owner, to_idx(block), block);
     }
 
-    fn place<A: Allocator + Copy>(
+    fn place(
         &mut self,
-        post: &PostCfg<A>,
+        post: &PostCfg,
         live: &[bool],
         needed: &[u32],
         m: u32,
@@ -3617,9 +3607,9 @@ struct Rename {
     definition: u32,
 }
 
-struct ThreadAnalysis<'a, 'v, A: Allocator> {
+struct ThreadAnalysis<'a, 'v> {
     view: &'a View<'v>,
-    cfg: &'a Cfg<A>,
+    cfg: &'a Cfg,
     cross: &'a CrossUses,
     global_vals: &'a [EvalVal],
 }
@@ -3631,15 +3621,13 @@ struct ThreadAnalysis<'a, 'v, A: Allocator> {
 /// When `allow_promotions` is `false` (another block already contributed edges to the current
 /// round), any block that requires hoisting or cross-block SSA reconstruction is skipped
 /// immediately without building `PostCfg`.
-fn plan_block_threading<'a, A: Allocator + Copy>(
-    analysis: &ThreadAnalysis<'_, '_, A>,
+fn plan_block_threading<'a>(
+    analysis: &ThreadAnalysis<'_, '_>,
     m_block: u32,
     allow_promotions: bool,
     local_buf: &mut alloc::vec::Vec<EvalVal>,
     post_scratch: &mut PostScratch,
-    cfg_alloc: A,
 ) -> Option<BlockPlan> {
-    let alloc = alloc::alloc::Global;
 
     let (view, cfg, cross, global_vals) =
         (analysis.view, analysis.cfg, analysis.cross, analysis.global_vals);
@@ -3679,8 +3667,8 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
         }
     }
 
-    let mut threaded = super::scratch_vec(0, alloc);
-    let mut hoisted = super::scratch_vec(0, alloc);
+    let mut threaded = super::scratch_vec(0);
+    let mut hoisted = super::scratch_vec(0);
 
     for &edge in in_edges {
         if edge.pred == m_block {
@@ -3752,9 +3740,9 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
         return Some(BlockPlan {
             m_block,
             edges: threaded,
-            promotions: super::scratch_vec(0, alloc),
+            promotions: super::scratch_vec(0),
             hoisted,
-            renames: super::scratch_vec(0, alloc),
+            renames: super::scratch_vec(0),
         });
     }
 
@@ -3768,14 +3756,14 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
     // A threaded entry into s bypasses M for every use in s's dominator
     // subtree. Index the union of these subtrees in DFS order, separately
     // for parameters (only targets that cannot accept a promoted value).
-    let mut targets = super::scratch_vec(0, alloc);
+    let mut targets = super::scratch_vec(0);
     for te in threaded.iter() {
         if cfg.is_dom(te.target.block, m_block) && !cfg.is_dom(te.pred, m_block) {
             targets.push(te.target.block);
         }
     }
     targets.sort_unstable_by_key(|&s| cfg.inner.dom_tin(s));
-    let mut roots = super::scratch_vec(0, alloc);
+    let mut roots = super::scratch_vec(0);
     for (is_param, defs) in [(false, params.end..term), (true, params.clone())] {
         roots.clear();
         for &s in targets.iter() {
@@ -3830,7 +3818,6 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
         threaded,
         hoisted,
         post_scratch,
-        cfg_alloc,
     );
     post_scratch.clear_locals();
     plan
@@ -3838,33 +3825,32 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
 
 /// Completes SSA reconstruction for candidate `m_block` using the local quotient CFG `Q` over
 /// `D = OldDom(m_block)` stored in `scratch`.
-fn plan_block_with_dom_post<'a, A: Allocator + Copy>(
-    analysis: &ThreadAnalysis<'_, '_, A>,
+fn plan_block_with_dom_post<'a>(
+    analysis: &ThreadAnalysis<'_, '_>,
     m_block: u32,
     threaded: crate::GuardedVec<ThreadedEdge>,
     mut hoisted: crate::GuardedVec<u32>,
     scratch: &PostScratch,
-    alloc: A,
 ) -> Option<BlockPlan> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let (view, cfg, cross) = (analysis.view, analysis.cfg, analysis.cross);
     let params = view.params(Block(m_block));
     let term = view.terminator(Block(m_block));
     let post =
-        PostCfg::build_dom_subgraph(view, cfg, m_block, &threaded, scratch, alloc)?;
+        PostCfg::build_dom_subgraph(view, cfg, m_block, &threaded, scratch)?;
     let q_nodes = scratch.local_to_block.len();
     let m_local: u32 = 1;
 
-    let mut in_need = crate::simplify::scratch_filled(q_nodes, false, wave_alloc);
-    let mut need_list = super::scratch_vec(0, wave_alloc);
-    let mut renames = super::scratch_vec(0, wave_alloc);
-    let mut promotions = super::scratch_vec(0, wave_alloc);
+    let mut in_need = crate::simplify::scratch_filled(q_nodes, false);
+    let mut need_list = super::scratch_vec(0);
+    let mut renames = super::scratch_vec(0);
+    let mut promotions = super::scratch_vec(0);
 
     // Helper closure for computing `Need(inst)` in local `Q` indices and checking whether any
     // reachable threaded edge enters `Need(inst)`.
     let collect_need = |ext_blocks: &[u32],
-                        post: &PostCfg<A>,
+                        post: &PostCfg,
                         in_need: &mut [bool],
                         need_list: &mut alloc::vec::Vec<u32>|
      -> bool {
@@ -4017,11 +4003,11 @@ impl Round<'_> {
 }
 
 /// Applies one round's non-interfering edges, promotions and hoisted constants.
-fn apply_round<A: Allocator + Copy>(
+fn apply_round(
     view: &View<'_>,
     round: &Round<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
+) -> Result<Func, SimplifyError> {
+
     let promotions = round.promotions;
     let hoisted = round.hoisted;
     let len = view.len();
@@ -4034,7 +4020,7 @@ fn apply_round<A: Allocator + Copy>(
         });
     }
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -4052,10 +4038,8 @@ fn apply_round<A: Allocator + Copy>(
     func.locs.reserve(total_virtual);
 
     // Virtual value map: `[0..len]` for original instructions, `[len..len + promotions.len()]` for promoted params.
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut full_map = crate::simplify::scratch_filled(total_virtual, NONE, wave_alloc);
-    let mut fixups = super::scratch_vec(len, wave_alloc);
+    let mut full_map = crate::simplify::scratch_filled(total_virtual, NONE);
+    let mut fixups = super::scratch_vec(len);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -4289,7 +4273,7 @@ fn apply_round<A: Allocator + Copy>(
         });
     }
     if cfg!(debug_assertions) {
-        verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     }
     Ok(func)
 }
@@ -4297,13 +4281,13 @@ fn apply_round<A: Allocator + Copy>(
 /// Emit one target and return the next input word. A parameter binds one
 /// value per incoming argument, including when the same argument is later
 /// forwarded both as an explicit operand and as a promoted SSA value.
-fn emit_target<A: Allocator>(
+fn emit_target(
     view: &View<'_>,
     round: &Round<'_>,
     pred: u32,
     ordinal: u32,
     start: usize,
-    func: &mut Func<A>,
+    func: &mut Func,
     fixups: &mut alloc::vec::Vec<Fixup>,
 ) -> usize {
     let original = TargetSlice {
@@ -4384,44 +4368,42 @@ fn has_uninit_args(view: &View<'_>) -> bool {
 /// Threads phi-discriminant branches (`br`/`switch` on integer tags or niche `null`/non-null
 /// pointers), collapses trivial forwarding blocks, and merges single-predecessor `jump` chains
 /// over `view` in `alloc`, returning verified LIR.
-pub fn thread_jumps<A: Allocator + Copy>(
+pub fn thread_jumps(
     view: View<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
+
     if view.blocks() == 0 {
         return Err(SimplifyError::Refused { inst: 0, what: "a function with no blocks" });
     }
     // A dominating branch can constrain a poll parameter only until Suspend
     // rebinds it. Thread the split coroutine once those definitions are explicit.
     if view.has_suspend() {
-        verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-        return Ok(view.to_func_in(alloc));
+        verify::verify_in(view).map_err(SimplifyError::Verify)?;
+        return Ok(view.to_func_in());
     }
     let oversized = view.blocks() > MAX_THREAD_BLOCKS || view.len() > MAX_THREAD_INSTS;
     let mut cur = if has_uninit_args(&view) {
-        apply_round(&view, &Round::default(), alloc)?
+        apply_round(&view, &Round::default())?
     } else if oversized {
-        return coalesce_cfg(view, alloc);
+        return coalesce_cfg(view);
     } else {
-        view.to_func_in(alloc)
+        view.to_func_in()
     };
     if oversized || cur.ops.len() > MAX_THREAD_INSTS {
-        return coalesce_cfg(cur.view(), alloc);
+        return coalesce_cfg(cur.view());
     }
     let mut any_coalesced = false;
 
     for _round in 0..MAX_ROUNDS {
         let v = cur.view();
         let blocks = v.blocks();
-        let cfg = Cfg::build(&v, alloc)?;
+        let cfg = Cfg::build(&v)?;
         let global_vals = compute_global_vals(&v, &cfg);
         let mut local_buf = { alloc::vec::Vec::new() };
 
         // Phase 1: direct terminator folding for any reachable block whose `Br` or `Switch`
         // outcome is statically decided by `global_vals` or dominating single-edge branch facts.
-        let mut fold_jumps = crate::simplify::scratch_filled(v.len(), NONE, wave_alloc);
+        let mut fold_jumps = crate::simplify::scratch_filled(v.len(), NONE);
         let mut any_fold = false;
         for &b in cfg.inner.rpo.iter() {
             let term = v.terminator(Block(b));
@@ -4435,9 +4417,9 @@ pub fn thread_jumps<A: Allocator + Copy>(
             }
         }
         if any_fold {
-            let folded = fold_terminators(v, fold_jumps, alloc)?;
-            let cleaned = dead(folded.view(), alloc)?;
-            cur = coalesce_cfg(cleaned.view(), alloc)?;
+            let folded = fold_terminators(v, fold_jumps)?;
+            let cleaned = dead(folded.view())?;
+            cur = coalesce_cfg(cleaned.view())?;
             any_coalesced = true;
             continue;
         }
@@ -4460,9 +4442,9 @@ pub fn thread_jumps<A: Allocator + Copy>(
         }
         if !switch_rewrites.is_empty() {
             switch_rewrites.sort_unstable_by_key(|&(inst, _)| inst);
-            let lowered = rewrite_two_valued_switches(&v, &switch_rewrites, alloc)?;
-            let cleaned = dead(lowered.view(), alloc)?;
-            cur = coalesce_cfg(cleaned.view(), alloc)?;
+            let lowered = rewrite_two_valued_switches(&v, &switch_rewrites)?;
+            let cleaned = dead(lowered.view())?;
+            cur = coalesce_cfg(cleaned.view())?;
             any_coalesced = true;
             continue;
         }
@@ -4473,11 +4455,11 @@ pub fn thread_jumps<A: Allocator + Copy>(
         let mut round_edges = { alloc::vec::Vec::new() };
         let mut round_promos = { alloc::vec::Vec::new() };
         let mut round_hoisted = { alloc::vec::Vec::new() };
-        let mut round_renames = super::scratch_vec(0, wave_alloc);
+        let mut round_renames = super::scratch_vec(0);
         let analysis =
             ThreadAnalysis { view: &v, cfg: &cfg, cross: &cross, global_vals: &global_vals };
-        let mut claimed_m = crate::simplify::scratch_filled(blocks, false, wave_alloc);
-        let mut claimed_ep = crate::simplify::scratch_filled(blocks, false, wave_alloc);
+        let mut claimed_m = crate::simplify::scratch_filled(blocks, false);
+        let mut claimed_ep = crate::simplify::scratch_filled(blocks, false);
 
         // Bottom-up walk so nested multi-level Switch chains (B0 -> B1 -> Body) thread inner B1
         // before outer B0, collapsing cross-block payload uses cleanly in consecutive rounds.
@@ -4486,7 +4468,6 @@ pub fn thread_jumps<A: Allocator + Copy>(
                 continue;
             }
             let allow_promotions = round_edges.is_empty();
-            let cfg_alloc = alloc;
             let plan = {
                 plan_block_threading(
                     &analysis,
@@ -4494,7 +4475,6 @@ pub fn thread_jumps<A: Allocator + Copy>(
                     allow_promotions,
                     &mut local_buf,
                     &mut post_scratch,
-                    cfg_alloc,
                 )
             };
             let Some(plan) = plan else {
@@ -4543,7 +4523,7 @@ pub fn thread_jumps<A: Allocator + Copy>(
 
         if round_edges.is_empty() {
             if !any_coalesced {
-                cur = coalesce_cfg(cur.view(), alloc)?;
+                cur = coalesce_cfg(cur.view())?;
             }
             break;
         }
@@ -4555,12 +4535,12 @@ pub fn thread_jumps<A: Allocator + Copy>(
             renames: &round_renames,
             hoisted: &round_hoisted,
         };
-        let threaded_func = apply_round(&v, &round, alloc)?;
-        cur = coalesce_cfg(threaded_func.view(), alloc)?;
+        let threaded_func = apply_round(&v, &round)?;
+        cur = coalesce_cfg(threaded_func.view())?;
         any_coalesced = true;
     }
 
-    verify::verify_in(cur.view(), cur.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(cur.view()).map_err(SimplifyError::Verify)?;
     Ok(cur)
 }
 
@@ -4590,8 +4570,7 @@ mod tests {
 
     #[test]
     fn forwarding_binds_one_uninit_choice_per_incoming_argument() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, middle, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -4611,7 +4590,7 @@ mod tests {
         b.ret(&[result]);
 
         let input = must_ok_msg(b.finish_checked(), "valid forwarding chain");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread forwarding chain");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread forwarding chain");
         let v = out.view();
         assert_eq!(count_op(v, Op::Freeze), 2);
         let Some(xor) = (0..v.len()).find(|&i| v.op(i) == Op::Xor) else {
@@ -4640,8 +4619,7 @@ mod tests {
     /// - exact evaluator equivalence across `n in [0, 1, 2, 5, 10, 50]`.
     #[test]
     fn inlined_range_next_collapses_to_canonical_counted_loop() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -4706,11 +4684,11 @@ mod tests {
 
         let input = must_ok_msg(b.finish_checked(), "valid input LIR");
 
-        let s1 = must_ok_msg(scalar_replace(input.view(), alloc), "sroa");
-        let s2 = must_ok_msg(propagate(s1.view(), alloc), "propagate 1");
-        let s3 = must_ok_msg(thread_jumps(s2.view(), alloc), "thread_jumps");
-        let s4 = must_ok_msg(propagate(s3.view(), alloc), "propagate 2");
-        let out = must_ok_msg(dead(s4.view(), alloc), "dead");
+        let s1 = must_ok_msg(scalar_replace(input.view()), "sroa");
+        let s2 = must_ok_msg(propagate(s1.view()), "propagate 1");
+        let s3 = must_ok_msg(thread_jumps(s2.view()), "thread_jumps");
+        let s4 = must_ok_msg(propagate(s3.view()), "propagate 2");
+        let out = must_ok_msg(dead(s4.view()), "dead");
         must_ok_msg(verify(out.view()), "final output verifies");
 
         let v = out.view();
@@ -4726,8 +4704,8 @@ mod tests {
         for n_val in [0u128, 1, 2, 5, 10, 50] {
             let expected = n_val * n_val.saturating_sub(1) / 2;
             let before =
-                must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &[Val::Int(n_val)], FUEL, alloc), "eval output");
+                must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &[Val::Int(n_val)], FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
                 matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected)]),
@@ -4745,8 +4723,7 @@ mod tests {
     /// - exact evaluator equivalence across `len in [0, 1, 2, 3, 4]`.
     #[test]
     fn inlined_slice_iter_next_collapses_niche_option_loop() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -4820,11 +4797,11 @@ mod tests {
 
         let input = must_ok_msg(b.finish_checked(), "valid slice iter input");
 
-        let s1 = must_ok_msg(scalar_replace(input.view(), alloc), "sroa");
-        let s2 = must_ok_msg(propagate(s1.view(), alloc), "propagate 1");
-        let s3 = must_ok_msg(thread_jumps(s2.view(), alloc), "thread_jumps");
-        let s4 = must_ok_msg(propagate(s3.view(), alloc), "propagate 2");
-        let out = must_ok_msg(dead(s4.view(), alloc), "dead");
+        let s1 = must_ok_msg(scalar_replace(input.view()), "sroa");
+        let s2 = must_ok_msg(propagate(s1.view()), "propagate 1");
+        let s3 = must_ok_msg(thread_jumps(s2.view()), "thread_jumps");
+        let s4 = must_ok_msg(propagate(s3.view()), "propagate 2");
+        let out = must_ok_msg(dead(s4.view()), "dead");
         must_ok_msg(verify(out.view()), "final output verifies");
 
         let v = out.view();
@@ -4835,8 +4812,8 @@ mod tests {
 
         for (len_val, expected) in [(0u128, 0u128), (1, 10), (2, 30), (3, 60), (4, 100)] {
             let before =
-                must_ok_msg(run_in(input.view(), &[Val::Int(len_val)], FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &[Val::Int(len_val)], FUEL, alloc), "eval output");
+                must_ok_msg(run_in(input.view(), &[Val::Int(len_val)], FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &[Val::Int(len_val)], FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for len={len_val}");
             assert!(
                 matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected)]),
@@ -4849,8 +4826,7 @@ mod tests {
     /// loop collapse, confirming 0 stack slots and 0 null niche checks remain.
     #[test]
     fn nonnull_param_slice_iter_collapses_to_canonical_loop() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let mut ptr_param = Param::of(Ty::PTR);
         ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
         let sig =
@@ -4912,11 +4888,11 @@ mod tests {
         b.ret(&[acc]);
 
         let input = must_ok_msg(b.finish_checked(), "valid nonnull slice iter input");
-        let s1 = must_ok_msg(scalar_replace(input.view(), alloc), "sroa");
-        let s2 = must_ok_msg(propagate(s1.view(), alloc), "propagate 1");
-        let s3 = must_ok_msg(thread_jumps(s2.view(), alloc), "thread_jumps");
-        let s4 = must_ok_msg(propagate(s3.view(), alloc), "propagate 2");
-        let out = must_ok_msg(dead(s4.view(), alloc), "dead");
+        let s1 = must_ok_msg(scalar_replace(input.view()), "sroa");
+        let s2 = must_ok_msg(propagate(s1.view()), "propagate 1");
+        let s3 = must_ok_msg(thread_jumps(s2.view()), "thread_jumps");
+        let s4 = must_ok_msg(propagate(s3.view()), "propagate 2");
+        let out = must_ok_msg(dead(s4.view()), "dead");
         must_ok_msg(verify(out.view()), "final output verifies");
 
         let v = out.view();
@@ -4930,8 +4906,7 @@ mod tests {
     /// and Pattern C (single-predecessor merge) standalone via `thread_jumps`.
     #[test]
     fn threads_icmp_br_forwarding_chain_and_single_pred_merge() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4987,7 +4962,7 @@ mod tests {
         b.ret(&[out_val]);
 
         let input = must_ok_msg(b.finish_checked(), "valid input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         assert_eq!(
@@ -5005,8 +4980,8 @@ mod tests {
 
         for args in [[5u128, 7], [0, 7]] {
             let vals = args.map(Val::Int);
-            let before = must_ok_msg(run_in(input.view(), &vals, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(out.view(), &vals, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &vals, FUEL), "eval input");
+            let after = must_ok_msg(run_in(out.view(), &vals, FUEL), "eval output");
             assert_eq!(before, after, "mismatch for {args:?}");
         }
     }
@@ -5017,8 +4992,7 @@ mod tests {
     /// 0 `PtrAddr`, and exact evaluator equivalence via `run_in`.
     #[test]
     fn threads_niche_ptr_to_int_select_ule_zero_loop() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let mut ptr_param = Param::of(Ty::PTR);
         ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
         let sig = b.sig(
@@ -5073,7 +5047,7 @@ mod tests {
         b.ret(&[acc, last_ptr]);
 
         let input = must_ok_msg(b.finish_checked(), "valid niche ptr_addr/select input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -5088,8 +5062,8 @@ mod tests {
             let expected_sum = n_val * n_val.saturating_sub(1) / 2;
             let expected_ptr = if n_val == 0 { p_null } else { p0 };
             let args = [p0, Val::Int(n_val)];
-            let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
                 matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected_sum), expected_ptr]),
@@ -5104,8 +5078,7 @@ mod tests {
     /// Verifies `thread_jumps` collapses BOTH `Switch`es completely in one call via bottom-up threading.
     #[test]
     fn threads_nested_double_switch_with_cross_block_payload() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -5167,7 +5140,7 @@ mod tests {
         b.ret(&[acc]);
 
         let input = must_ok_msg(b.finish_checked(), "valid nested double switch input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -5179,8 +5152,8 @@ mod tests {
         for n_val in [0u128, 1, 2, 5, 10] {
             let expected = n_val * (n_val + 9);
             let before =
-                must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &[Val::Int(n_val)], FUEL, alloc), "eval output");
+                must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &[Val::Int(n_val)], FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
                 matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected)]),
@@ -5191,7 +5164,6 @@ mod tests {
 
     #[test]
     fn stride_three_null_check_needs_a_nonwrapping_length() {
-        let alloc = alloc::alloc::Global;
         // With wrapping multiplication, 0x5555_5555_5555_5556 * 3 gives 2.
         // With signed multiplication, -1 * 3 puts the end before the base.
         for (flags, end_flags, len_ty, expected_branches) in [
@@ -5202,7 +5174,7 @@ mod tests {
             // Even a NUW product can be a negative signed byte offset.
             (Flags::NUW, Flags::INBOUNDS, Ty::I64, 2),
         ] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let mut ptr = Param::of(Ty::PTR);
             ptr.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
             let sig =
@@ -5243,7 +5215,7 @@ mod tests {
             b.ret(&[zero]);
 
             let input = must_ok_msg(b.finish_checked(), "valid stride-three loop");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             let v = out.view();
             must_ok_msg(verify(v), "output verifies");
             assert_eq!(
@@ -5264,10 +5236,9 @@ mod tests {
     /// a single exit (`icmp ne p, end`), plus evaluator equivalence via `run_in`.
     #[test]
     fn folds_slice_iter_nonnull_double_niche_branch_and_trap() {
-        let alloc = alloc::alloc::Global;
 
         for step_flags in [Flags::INBOUNDS, Flags::NONE] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let mut ptr_param = Param::of(Ty::PTR);
             ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
             let sig = b.sig(
@@ -5324,7 +5295,7 @@ mod tests {
             b.ret(&[res]);
 
             let input = must_ok_msg(b.finish_checked(), "valid slice iter niche branch input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -5361,7 +5332,7 @@ mod tests {
         }
 
         // Runtime-evaluated equivalence check on the same double-niche-branch + trap pattern.
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let mut ptr_param = Param::of(Ty::PTR);
         ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
         let sig =
@@ -5411,7 +5382,7 @@ mod tests {
         b.ret(&[res]);
 
         let input = must_ok_msg(b.finish_checked(), "valid eval double-niche input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -5425,8 +5396,8 @@ mod tests {
         for n_val in [0u128, 1, 2, 5, 10] {
             let expected = n_val * n_val.saturating_sub(1) / 2;
             let args = [p0, Val::Int(n_val)];
-            let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
                 matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected)]),
@@ -5440,11 +5411,10 @@ mod tests {
     /// while preserving exact runtime semantics.
     #[test]
     fn folds_slice_iter_nonnull_switch_niche_tag() {
-        let alloc = alloc::alloc::Global;
 
         // Real slice::Iter loop with `PtrAdd[INBOUNDS](p, 8)` + `Load` + `Switch` on niche tag.
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let mut ptr_param = Param::of(Ty::PTR);
             ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
             let sig = b.sig(
@@ -5496,7 +5466,7 @@ mod tests {
             b.ret(&[res]);
 
             let input = must_ok_msg(b.finish_checked(), "valid slice iter switch input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -5509,7 +5479,7 @@ mod tests {
         }
 
         // Runtime-evaluated equivalence check for `Op::Switch` on niche tag.
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let mut ptr_param = Param::of(Ty::PTR);
         ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
         let sig =
@@ -5554,7 +5524,7 @@ mod tests {
         b.ret(&[res]);
 
         let input = must_ok_msg(b.finish_checked(), "valid eval switch niche input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -5569,8 +5539,8 @@ mod tests {
         for n_val in [0u128, 1, 2, 5, 10] {
             let expected = n_val * n_val.saturating_sub(1) / 2;
             let args = [p0, Val::Int(n_val)];
-            let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
                 matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected)]),
@@ -5589,11 +5559,10 @@ mod tests {
     ///    non-null so `tag == 0` is preserved.
     #[test]
     fn preserves_niche_zero_branch_for_nullable_raw_ptr() {
-        let alloc = alloc::alloc::Global;
 
         // Control 1: nullable raw pointer (no `ParamFactsRec::NONNULL`).
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5647,7 +5616,7 @@ mod tests {
             b.ret(&[res]);
 
             let input = must_ok_msg(b.finish_checked(), "valid nullable raw ptr input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -5671,8 +5640,8 @@ mod tests {
                 (-8, 4, 1),            // wraps through 0 on iteration 2 -> exits with 1
             ] {
                 let args = [Val::Ptr { slot: Val::NO_SLOT, offset }, Val::Int(n_val)];
-                let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-                let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+                let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+                let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
                 assert_eq!(before, after, "semantics diverged for offset={offset}, n={n_val}");
                 assert!(
                     matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(expected)]),
@@ -5683,7 +5652,7 @@ mod tests {
 
         // Control 2: negative `end` offset with non-INBOUNDS `p_next` MUST NOT assume non-null.
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let mut ptr_param = Param::of(Ty::PTR);
             ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
             let sig = b.sig(Conv::C, Variadic::No, &[ptr_param], &[Param::of(Ty::I64)]);
@@ -5732,7 +5701,7 @@ mod tests {
             b.ret(&[res]);
 
             let input = must_ok_msg(b.finish_checked(), "valid negative-end control input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -5763,8 +5732,7 @@ mod tests {
     /// mid-loop-None trajectories.
     #[test]
     fn threads_option_merge_diamond_with_post_merge_exit_uses() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5839,7 +5807,7 @@ mod tests {
         b.ret(&[out_acc, m_cur, out_bits]);
 
         let input = must_ok_msg(b.finish_checked(), "valid option merge diamond input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -5863,8 +5831,8 @@ mod tests {
             ([11, 10, 16, 5], [9, 9, 10]),
         ] {
             let vals = args.map(Val::Int);
-            let before = must_ok_msg(run_in(input.view(), &vals, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &vals, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &vals, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &vals, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for {args:?}");
             assert!(
                 matches!(after, Outcome::Returned(ref got) if got[..] == expected.map(Val::Int)),
@@ -5878,8 +5846,7 @@ mod tests {
     /// local `iconst 0` as an edge argument to `arm_b`.
     #[test]
     fn threads_merge_with_shared_post_merge_and_hoisted_const() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5941,7 +5908,7 @@ mod tests {
         b.ret(&[state]);
 
         let input = must_ok_msg(b.finish_checked(), "valid shared post-merge input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -5954,8 +5921,8 @@ mod tests {
 
         for (args, expected) in [([1u128, 5, 7], 21u128), ([0, 5, 7], 34)] {
             let vals = args.map(Val::Int);
-            let before = must_ok_msg(run_in(input.view(), &vals, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &vals, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &vals, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &vals, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for {args:?}");
             assert!(
                 matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(expected)]),
@@ -5968,8 +5935,7 @@ mod tests {
     /// remains on `merge`) and a shared `post_merge` block using `merge`'s `state` param directly.
     #[test]
     fn partial_threading_with_post_merge_preserves_semantics() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -6024,7 +5990,7 @@ mod tests {
         b.ret(&[res]);
 
         let input = must_ok_msg(b.finish_checked(), "valid partial threading input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
@@ -6032,8 +5998,8 @@ mod tests {
             [([1u128, 0, 100], 111u128), ([0, 0, 100], 122), ([2, 0, 100], 123), ([2, 1, 100], 113)]
         {
             let vals = args.map(Val::Int);
-            let before = must_ok_msg(run_in(input.view(), &vals, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &vals, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &vals, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &vals, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for {args:?}");
             assert!(
                 matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(expected)]),
@@ -6048,8 +6014,7 @@ mod tests {
     /// and `acc` so iterations `>= 2` read the updated backedge values instead of `0`.
     #[test]
     fn loop_header_self_bypass_threads_soundly() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -6092,14 +6057,14 @@ mod tests {
         b.ret(&[out_acc]);
 
         let input = must_ok_msg(b.finish_checked(), "valid loop header bypass input");
-        let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+        let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
         must_ok_msg(verify(out.view()), "output verifies");
 
         let v = out.view();
         for (args, expected) in [([0u128, 5], 0u128), ([1, 1], 1), ([1, 5], 15)] {
             let vals = args.map(Val::Int);
-            let before = must_ok_msg(run_in(input.view(), &vals, FUEL, alloc), "eval input");
-            let after = must_ok_msg(run_in(v, &vals, FUEL, alloc), "eval output");
+            let before = must_ok_msg(run_in(input.view(), &vals, FUEL), "eval input");
+            let after = must_ok_msg(run_in(v, &vals, FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for {args:?}");
             assert!(
                 matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(expected)]),
@@ -6120,11 +6085,10 @@ mod tests {
     ///    preserving the null check (`PtrAddr == 1`, `Br == 2`) while lowering `Switch -> Br`.
     #[test]
     fn folds_rotated_slice_iter_nonnull_switch_niche_tag() {
-        let alloc = alloc::alloc::Global;
 
         // 1. Direct rotated `slice::fill` loop on `&mut [u16]` (step = 2).
         for step_flags in [Flags::INBOUNDS, Flags::NONE] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let mut ptr_param = Param::of(Ty::PTR);
             ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
             let sig = b.sig(
@@ -6171,7 +6135,7 @@ mod tests {
             b.ret(&[]);
 
             let input = must_ok_msg(b.finish_checked(), "valid rotated slice fill input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -6216,7 +6180,7 @@ mod tests {
         // 2. Rotated sub-slice fill `&mut buf[start..end]` with a preheader and `Op::Sub` of two
         //    `Shl` byte offsets, evaluated via `run_in` on a real stack slot `[u16; 8]`.
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -6279,7 +6243,7 @@ mod tests {
             b.ret(&[sum]);
 
             let input = must_ok_msg(b.finish_checked(), "valid rotated sub-slice fill input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -6296,7 +6260,7 @@ mod tests {
                 // Input uses `PtrAddr` on a stack slot (refused by the abstract evaluator);
                 // after folding away the niche `PtrAddr`/`Switch`, the optimized loop runs
                 // directly on the slot and must produce the exact filled sum.
-                let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+                let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
                 assert!(
                     matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(expected)]),
                     "unexpected result for [{start_v}..{end_v}] = {val}: {after:?}"
@@ -6308,7 +6272,7 @@ mod tests {
         //    MUST NOT assume `p_next` is non-null (preserves `PtrAddr` null check while lowering
         //    the 2-valued `Switch` to `Op::Br`).
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let mut ptr_param = Param::of(Ty::PTR);
             ptr_param.facts = Facts { bits: ParamFactsRec::NONNULL, ..Facts::default() };
             let sig = b.sig(Conv::C, Variadic::No, &[ptr_param, Param::of(Ty::I64)], &[]);
@@ -6347,7 +6311,7 @@ mod tests {
             b.ret(&[]);
 
             let input = must_ok_msg(b.finish_checked(), "valid unguarded rotated control input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -6390,12 +6354,11 @@ mod tests {
     /// preserving block arguments and exact `p == null` / `p != null` semantics.
     #[test]
     fn lowers_two_valued_niche_select_switch_to_br() {
-        let alloc = alloc::alloc::Global;
 
         // 1. Primary niche form: `Select(Icmp(Ule, PtrAddr(p), 0), addr, 1)` -> `Switch` with
         //    block arguments on `none_blk` and `some_blk`.
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -6436,7 +6399,7 @@ mod tests {
             b.ret(&[res]);
 
             let input = must_ok_msg(b.finish_checked(), "valid nullable niche switch input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -6447,8 +6410,8 @@ mod tests {
 
             for (offset, expected) in [(0i128, 7u128), (0x1000, 52u128)] {
                 let args = [Val::Ptr { slot: Val::NO_SLOT, offset }, Val::Int(7), Val::Int(42)];
-                let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-                let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+                let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+                let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
                 assert_eq!(before, after, "semantics diverged for offset={offset}");
                 assert!(
                     matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(expected)]),
@@ -6460,7 +6423,7 @@ mod tests {
         // 2. Reversed `Ugt` / false-arm `addr` form with default-arm fallback:
         //    `Select(Icmp(Ugt, PtrAddr(p), 0), 1, addr)` -> `Switch(tag, default=some_blk, [0=>none_blk])`.
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
@@ -6484,7 +6447,7 @@ mod tests {
             b.ret(&[r1]);
 
             let input = must_ok_msg(b.finish_checked(), "valid reversed niche switch input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -6494,8 +6457,8 @@ mod tests {
 
             for (offset, expected) in [(0i128, 100u128), (0x2000, 200u128)] {
                 let args = [Val::Ptr { slot: Val::NO_SLOT, offset }];
-                let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-                let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+                let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+                let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
                 assert_eq!(before, after, "semantics diverged for offset={offset}");
                 assert!(
                     matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(expected)]),
@@ -6507,7 +6470,7 @@ mod tests {
         // 3. Same-target collapse: both resolved cases match `(join, &[x])`, so `Op::Switch`
         //    lowers straight to `Op::Jump` and coalesces into a single block.
         {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -6536,7 +6499,7 @@ mod tests {
             b.ret(&[out_x]);
 
             let input = must_ok_msg(b.finish_checked(), "valid same-target niche switch input");
-            let out = must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps");
             must_ok_msg(verify(out.view()), "output verifies");
 
             let v = out.view();
@@ -6549,8 +6512,8 @@ mod tests {
 
             for offset in [0i128, 0x1000] {
                 let args = [Val::Ptr { slot: Val::NO_SLOT, offset }, Val::Int(99)];
-                let before = must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input");
-                let after = must_ok_msg(run_in(v, &args, FUEL, alloc), "eval output");
+                let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input");
+                let after = must_ok_msg(run_in(v, &args, FUEL), "eval output");
                 assert_eq!(before, after, "semantics diverged for offset={offset}");
                 assert!(
                     matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(99)]),
@@ -6562,18 +6525,16 @@ mod tests {
 
     #[test]
     fn mega_function_5000_blocks_chain_and_tree_hit_bound_cleanly() {
-        let alloc = alloc::alloc::Global;
 
         // 1. 5,000-block single-predecessor jump chain (> MAX_THREAD_BLOCKS = 4096):
         //    hits the mega-function bound and collapses cleanly to 1 block via `coalesce_cfg`.
         {
             const CHAIN_BLOCKS: usize = 5000;
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
-            let wave_alloc = alloc::alloc::Global;
-            let mut blks = crate::simplify::scratch_vec(CHAIN_BLOCKS, wave_alloc);
+            let mut blks = crate::simplify::scratch_vec(CHAIN_BLOCKS);
             for _ in 0..CHAIN_BLOCKS {
                 {
                     blks.push(b.create_block(BlockKind::Normal))
@@ -6594,12 +6555,12 @@ mod tests {
             assert_eq!(input.view().blocks(), CHAIN_BLOCKS);
 
             let out =
-                must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps on 5,000-block chain");
+                must_ok_msg(thread_jumps(input.view()), "thread_jumps on 5,000-block chain");
             must_ok_msg(verify(out.view()), "coalesced chain verifies");
             assert_eq!(out.view().blocks(), 1, "5,000-block chain must coalesce to 1 block");
 
             let args = [Val::Int(12345)];
-            let after = must_ok_msg(run_in(out.view(), &args, FUEL, alloc), "eval coalesced chain");
+            let after = must_ok_msg(run_in(out.view(), &args, FUEL), "eval coalesced chain");
             assert!(
                 matches!(after, Outcome::Returned(ref got) if got[..] == [Val::Int(12345)]),
                 "unexpected chain return: {after:?}"
@@ -6612,12 +6573,11 @@ mod tests {
         {
             const INTERNAL_NODES: usize = 2500;
             const TOTAL_NODES: usize = INTERNAL_NODES * 2 + 1;
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
-            let wave_alloc = alloc::alloc::Global;
-            let mut blks = crate::simplify::scratch_vec(TOTAL_NODES, wave_alloc);
+            let mut blks = crate::simplify::scratch_vec(TOTAL_NODES);
             for _ in 0..TOTAL_NODES {
                 {
                     blks.push(b.create_block(BlockKind::Normal))
@@ -6657,15 +6617,15 @@ mod tests {
             assert_eq!(input.view().blocks(), TOTAL_NODES);
 
             let out =
-                must_ok_msg(thread_jumps(input.view(), alloc), "thread_jumps on 5,001-block tree");
+                must_ok_msg(thread_jumps(input.view()), "thread_jumps on 5,001-block tree");
             must_ok_msg(verify(out.view()), "mega-tree output verifies");
             assert_eq!(out.view().blocks(), TOTAL_NODES);
 
             for sample in [0u128, 1, 0x5555_5555, 0x1234_5678_9abc_def0] {
                 let args = [Val::Int(sample)];
                 let before =
-                    must_ok_msg(run_in(input.view(), &args, FUEL, alloc), "eval input tree");
-                let after = must_ok_msg(run_in(out.view(), &args, FUEL, alloc), "eval output tree");
+                    must_ok_msg(run_in(input.view(), &args, FUEL), "eval input tree");
+                let after = must_ok_msg(run_in(out.view(), &args, FUEL), "eval output tree");
                 assert_eq!(before, after, "tree semantics diverged for sample={sample:#x}");
             }
         }
@@ -6676,8 +6636,7 @@ mod tests {
 
     #[test]
     fn threads_large_cfg_with_cross_block_uses_and_deferred_promotions() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -6821,7 +6780,7 @@ mod tests {
         let Ok(input) = b.finish_checked() else {
             panic!("valid mixed promotion/zero-promotion CFG");
         };
-        let Ok(out) = thread_jumps(input.view(), alloc) else {
+        let Ok(out) = thread_jumps(input.view()) else {
             panic!("thread_jumps failed on mixed large CFG");
         };
         if let Err(err) = verify(out.view()) {
@@ -6836,10 +6795,10 @@ mod tests {
 
         for sample in [0u128, 1, 0x3f, 0x000f_ffff, 0x00ff_ffff_ffff] {
             let args = [Val::Int(sample)];
-            let Ok(before) = run_in(input.view(), &args, FUEL, alloc) else {
+            let Ok(before) = run_in(input.view(), &args, FUEL) else {
                 panic!("eval input failed for sample={sample:#x}");
             };
-            let Ok(after) = run_in(out.view(), &args, FUEL, alloc) else {
+            let Ok(after) = run_in(out.view(), &args, FUEL) else {
                 panic!("eval output failed for sample={sample:#x}");
             };
             assert_eq!(before, after, "semantics diverged for sample={sample:#x}");

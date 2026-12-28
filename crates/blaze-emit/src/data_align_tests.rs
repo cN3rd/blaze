@@ -42,7 +42,7 @@ const ROW: [u8; 64] = {
 
 /// `f(_) -> &ROW`, `ROW` a row aligned to `2^align`, after a 5-byte row the code reaches too
 /// (so the aligned one is not first by luck).
-fn returns_row(align: u32) -> blaze_lir::Func<impl core::alloc::Allocator + Clone> {
+fn returns_row(align: u32) -> blaze_lir::Func {
     one(&[Ty::I64], Ty::PTR, |b, v| {
         let small = b.data(&[1, 2, 3, 4, 5], 0, &[]);
         let aligned = b.data(&ROW, align, &[]);

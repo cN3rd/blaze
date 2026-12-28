@@ -238,7 +238,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
     let froot = fb.block(&fstmts, None);
     let call = mb.call("f", &args);
     let mroot = mb.block(&[Stmt::Expr { expr: call, semi: true }], None);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let f = build_instance(&w, &fb, F, froot, &[], &mut ground)?;
     let main = build_instance(&w, &mb, MAIN, mroot, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
@@ -255,7 +255,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::check_fixture(&view, &w, alloc::alloc::Global)?;
+        let checked = crate::tests::check_fixture(&view, &w)?;
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         // The nodes of the ground table (the world's `pair` and `nested` name its own lists):
         // `G`'s first, then `(G, G)`, then `((G, G), G)`, each glue placed after its callees'.
@@ -267,12 +267,12 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
         let Ok(nested_fields) = ground.intern_list(&[pt, gt]) else { panic!("intern") };
         let nested = PNode::Tuple(nested_fields);
         let types = [g, pair, nested];
-        let mut glues: Vec<(List, Built<Global>)> = Vec::new();
+        let mut glues: Vec<(List, Built)> = Vec::new();
         for &t in types.iter() {
             let Ok(ty) = ground.intern(t) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
-            let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
+            let mut subst = Subst { args: &[ty], ground: &mut ground };
+            let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
                 .map_err(|e| format!("the glue: {e}"))?;
             glues.push((args, built));
         }
@@ -288,7 +288,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
                 }
             }
         }
-        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
+        let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
         for (args, built) in glues.iter() {
             fns.push((DROP_IN_PLACE, Some(*args), built));
         }
@@ -631,7 +631,6 @@ fn drop_with_impl(
 /// type table contains Alloc and Plain has no contextual destructor.
 #[test]
 fn plain_adt_lowers_without_an_alloc_type() {
-    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     let plain = ItemKey(520);
     world.strukt(plain.0, "Plain", &[("0", U32)]);
@@ -647,17 +646,17 @@ fn plain_adt_lowers_without_an_alloc_type() {
     let view = body.view(F, root);
     let mut infer = InferCtx::new();
     let Outcome::Done(checked) = fixture_ok(
-        blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in(alloc), alloc), "check Plain",
+        blaze_typeck::check(&view, &world, &mut infer, &Needs::new()), "check Plain",
     ) else { panic!("missing fixture facts") };
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
     let Some(sig) = world.sig(F) else { panic!("missing fixture signature") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
     let adts = context_adts(test_adts(&world, &body), None);
-    let result = crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts, alloc);
+    let result = crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts);
     let air = fixture_ok(result, "lower Plain without Alloc");
     let stage = fixture_ok(
-        crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, alloc), "lower Plain to LIR",
+        crate::build_air_stage_b(&air, &mut subst, &adts, None, ), "lower Plain to LIR",
     );
     assert!(stage.refs.is_empty());
 }
@@ -678,7 +677,6 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
     use blaze_typeck::typed_body::{Proj, Unwind};
     use blaze_typeck::{UsingCap, UsingParam};
 
-    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     let move_out = matches!(usage, ContextUse::Return | ContextUse::ReturnArray);
     let partial = usage == ContextUse::ReturnFirst;
@@ -737,7 +735,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
     let view = body.view(F, root);
     let mut infer = InferCtx::new();
     let Outcome::Done(checked) = fixture_ok(
-        blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in(alloc), alloc), "check buffer binding",
+        blaze_typeck::check(&view, &world, &mut infer, &Needs::new()), "check buffer binding",
     ) else { panic!("missing fixture facts") };
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
     assert!(checked.local_region_owners.is_empty());
@@ -748,11 +746,11 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
     if provider.is_some() {
         sig.using_params = &using;
     }
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     fixture_ok(ground.intern(PNode::Adt(HEAP, List::EMPTY)), "world Alloc type");
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
+    let mut subst = Subst { args: &[], ground: &mut ground };
     let adts = context_adts(test_adts(&world, &body), None);
-    let result = crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts, alloc);
+    let result = crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts);
     if matches!(usage, ContextUse::LiveArray | ContextUse::LiveEnum) {
         let Err(BuildError::UnsupportedSig { what }) = result else {
             panic!("live contextual owners require element or variant teardown")
@@ -805,7 +803,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
         assert_eq!(drops.count(), count);
     }
     let stage = fixture_ok(
-        crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, alloc), "contextual drop lowers",
+        crate::build_air_stage_b(&air, &mut subst, &adts, None, ), "contextual drop lowers",
     );
     let lir = stage.lir.view();
     let calls = (0..lir.len()).filter(|&i| matches!(lir.op(i), blaze_lir::Op::Call | blaze_lir::Op::Invoke));
@@ -937,7 +935,6 @@ fn region_drops(
 ) -> Result<Vec<RegionDrop>, BuildError> {
     use blaze_typeck::{UsingCap, UsingParam};
 
-    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     let key = if exit == RegionExit::ElideBump { BITS } else { BUFFER };
     if exit == RegionExit::Unwind {
@@ -1063,7 +1060,7 @@ fn region_drops(
     let view = BodyView { with_stmts: &bindings, with_blocks: blocks, ..body.view(F, root) };
     let mut infer = InferCtx::new();
     let Outcome::Done(mut checked) = fixture_ok(
-        blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in(alloc), alloc), "check with alloc",
+        blaze_typeck::check(&view, &world, &mut infer, &Needs::new()), "check with alloc",
     ) else { panic!("missing lexical capability facts") };
     if matches!(exit, RegionExit::UsingTail { .. } | RegionExit::UsingTailPair { .. }) {
         // As in become_refusals, exercise lowering despite the fixture's
@@ -1102,20 +1099,20 @@ fn region_drops(
     if !matches!(exit, RegionExit::Constructor | RegionExit::DropParam | RegionExit::UsingFromParam { .. }) {
         sig.using_params = &caps;
     }
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-    let mut table = PortableTys::new_in();
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let mut table = PortableTys::new();
     let closure = if checked.closures.len() == 0 {
         None
     } else {
-        let (kind, sig, env) = crate::layout::closure_facts(&view, &checked, 0, 0, &mut table, alloc)?;
+        let (kind, sig, env) = crate::layout::closure_facts(&view, &checked, 0, 0, &mut table)?;
         Some(crate::layout::ClosureFacts { types: table.view(), kind, sig, env })
     };
     let adts = context_adts(test_adts(&world, body), closure);
     let air = if let RegionExit::FnMut(expr) = exit {
-        crate::lower_closure_to_air(&view, &checked, expr, crate::FnTrait::FnMut, &mut subst, &adts, alloc)?
+        crate::lower_closure_to_air(&view, &checked, expr, crate::FnTrait::FnMut, &mut subst, &adts)?
     } else {
-        crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts, alloc)?
+        crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts)?
     };
     let rows = fixture_ok(air.body.verify(), "verified lexical capability AIR").view();
     let mut drops = Vec::new();
@@ -1131,7 +1128,7 @@ fn region_drops(
         }
     }
     if exit == RegionExit::Reinitialize {
-        let stage = crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, alloc)?;
+        let stage = crate::build_air_stage_b(&air, &mut subst, &adts, None, )?;
         assert!(stage.refs.iter().any(|r| r.item == RELEASE));
     }
     Ok(drops)

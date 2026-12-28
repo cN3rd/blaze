@@ -19,10 +19,8 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 use core::cmp::Reverse;
 
-use alloc::alloc::Global;
 
 use super::{
     at_u16, at_u32,
@@ -151,9 +149,9 @@ fn def_block_of(view: &View<'_>, block_of: &[u32], v: usize) -> u32 {
 /// Process buckets deepest first. The first predecessor to reach a block
 /// supplies its best depth, capped by the block's own depth. Each block
 /// enters one bucket at most once, including in irreducible loops.
-fn suspend_depths<'a, A: Allocator + Copy>(
+fn suspend_depths<'a>(
     view: &View<'_>,
-    dom: &CfgAnalysis<A>,
+    dom: &CfgAnalysis,
 ) -> Result<crate::GuardedVec<u32>, CoroutineError> {
     let mut depth = try_filled(dom.blocks, 0u32)?;
     let mut heads = try_filled(dom.blocks, NONE)?;
@@ -235,14 +233,13 @@ fn set_conflict(conflicts: &mut [u64], rw: usize, a: usize, b: usize) {
 )]
 fn color_saved_values<'a>(
     view: &View<'_>,
-    dom: &CfgAnalysis<alloc::alloc::Global>,
+    dom: &CfgAnalysis,
     block_of: &[u32],
     saved_insts: &[u32],
     prefix_bytes: u32,
     prefix_align: u32,
     can_sync_complete: bool,
 ) -> Result<CoroFramePlan, CoroutineError> {
-    let wave_alloc = alloc::alloc::Global;
 
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
@@ -279,7 +276,7 @@ fn color_saved_values<'a>(
             });
         };
         return Ok(CoroFramePlan {
-            slots: crate::guard_vec(alloc::vec::Vec::new(), wave_alloc),
+            slots: crate::guard_vec(alloc::vec::Vec::new()),
             total_bytes: total,
             total_align: base_align,
             stats: CoroFrameStats {
@@ -434,7 +431,7 @@ fn color_saved_values<'a>(
 
     // 2. Same-block def-before-first-use conflicts and non-defining use-block collection.
     let mut seen_blk = try_filled(n, NONE)?;
-    let mut use_pairs = crate::guard_vec(alloc::vec::Vec::new(), wave_alloc);
+    let mut use_pairs = crate::guard_vec(alloc::vec::Vec::new());
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         if !dom.is_reachable(b_u32) {
@@ -575,10 +572,9 @@ fn color_saved_values<'a>(
 
 fn frame_cfg<'a>(
     view: &View<'_>,
-) -> Result<(CfgAnalysis<alloc::alloc::Global>, crate::GuardedVec<u32>), CoroutineError> {
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<(CfgAnalysis, crate::GuardedVec<u32>), CoroutineError> {
 
-    let dom = CfgAnalysis::build(view, wave_alloc);
+    let dom = CfgAnalysis::build(view);
     // An incomplete graph would hide uses and let interfering spills share a slot.
     if !dom.dom_settled {
         return Err(CoroutineError::FramePacking {
@@ -608,7 +604,6 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
     prefix_bytes: u32,
     prefix_align: u32,
 ) -> Result<CoroFramePlan, CoroutineError> {
-    let wave_alloc = alloc::alloc::Global;
 
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
@@ -625,7 +620,7 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
             });
         };
         return Ok(CoroFramePlan {
-            slots: crate::guard_vec(alloc::vec::Vec::new(), wave_alloc),
+            slots: crate::guard_vec(alloc::vec::Vec::new()),
             total_bytes: total,
             total_align: base_align,
             stats: CoroFrameStats {
@@ -657,7 +652,6 @@ pub fn pack_coroutine_frame_colored<'a>(
     prefix_bytes: u32,
     prefix_align: u32,
 ) -> Result<CoroFramePlan, CoroutineError> {
-    let wave_alloc = alloc::alloc::Global;
 
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
@@ -667,7 +661,7 @@ pub fn pack_coroutine_frame_colored<'a>(
     }
     // CFG construction skips out-of-range edges and the use walk assumes valid SSA.
     // Only the internal lowering entry point already verified its input.
-    let view = crate::verify_in(view, wave_alloc).map_err(CoroutineError::Verify)?.view();
+    let view = crate::verify_in(view).map_err(CoroutineError::Verify)?.view();
     let blocks = view.blocks();
     let len = view.len();
     let (dom, block_of) = frame_cfg(&view)?;
@@ -723,7 +717,7 @@ pub fn pack_coroutine_frame_colored<'a>(
     }
 
     // 3. Number saved values deterministically in ascending instruction order and color.
-    let mut saved_insts = crate::guard_vec(alloc::vec::Vec::new(), wave_alloc);
+    let mut saved_insts = crate::guard_vec(alloc::vec::Vec::new());
     for (v, &keep) in is_saved.iter().enumerate() {
         if keep {
             saved_insts.try_push(to_u32(v)).map_err(|e| CoroutineError::Allocation(e))?;
@@ -754,7 +748,7 @@ mod tests {
 
     #[test]
     fn frame_rejects_missing_blocks_bad_suspend_edges_and_bad_uses() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -796,7 +790,7 @@ mod tests {
         //      phase 2: v2 = v1 + 3; suspend 2 -> phase 3
         //      phase 3: v3 = v2 + 4; suspend 3 -> done
         //      done:    return v3
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -869,7 +863,7 @@ mod tests {
         }
 
         // 2. Sync-capable coroutine: fast path returns directly without visiting `Op::Suspend`.
-        let mut sb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut sb = Builder::<Full>::new(64);
         let ssig = sb.sig(
             Conv::C,
             Variadic::No,
@@ -915,7 +909,7 @@ mod tests {
         // Case 1: `v0` and `v1` are BOTH defined in entry before branching to disjoint suspends.
         // Even though no single suspend has both live, `entry` spills `v1` right after `v0` before
         // the branch, so `v0` and `v1` MUST NOT alias the same offset.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -961,7 +955,7 @@ mod tests {
         // Case 2: `v0` is live across suspend 0; in resume 0, `v1` is defined BEFORE `v0`'s first
         // use in resume 0 and lives across suspend 1. Because `spill(v1)` executes before
         // `fetch(v0)`, `v0` and `v1` MUST NOT alias the same offset.
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,

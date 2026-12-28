@@ -3,7 +3,6 @@
 //! commit its gitlink pins.
 
 use crate::Oid;
-use alloc::alloc::Global;
 
 use crate::pack::{Builder, Kind, Limits, Mode, PackView};
 use crate::plan::Unit;

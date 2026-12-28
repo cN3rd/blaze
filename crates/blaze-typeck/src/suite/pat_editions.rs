@@ -326,7 +326,7 @@ fn slice_rest_must_name_an_element_before_counting_fixed_patterns() {
     let root = b.block(&[stmt], None);
     for owner in [arrays, slices] {
         let mut cx = super::InferCtx::new();
-        let result = super::check_with(&b.view(owner, root), &fx, &mut cx, &super::Needs::new_in(), Plant::None);
+        let result = super::check_with(&b.view(owner, root), &fx, &mut cx, &super::Needs::new(), Plant::None);
         assert!(matches!(result, Err(crate::CheckError::Malformed(crate::Malformed::Pat(p))) if p == pat));
     }
 }

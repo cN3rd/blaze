@@ -199,16 +199,15 @@ impl std::error::Error for TypedGap {}
 /// typed record will hold, until the check keeps one (the module doc).
 pub struct Rechecked<'n, S: PositionSource<'n>> {
     program: LazyProgram<'n, S>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'n, S: PositionSource<'n>> Rechecked<'n, S> {
     /// The double over `program`: a lazy program no body was checked in yet, its start decided
     /// as the run's is. Each body's record is written and read back in `alloc`.
     pub(crate) fn new(program: LazyProgram<'n, S>) -> Rechecked<'n, S> {
-    let alloc = std::alloc::Global;
 
-        Rechecked { program, alloc }
+        Rechecked { program }
     }
 }
 
@@ -245,8 +244,7 @@ use crate::seam::FrontEnd;
 struct Frozen(std::boxed::Box<Checked<'static>>);
 
 // SAFETY: copy_in and decode build standalone Owned PortableTys (no overlay,
-// Stable storage or borrowed columns). All vectors, indexes and their box
-// use the same thread-safe SharedAlloc, including on final drop.
+// Stable storage or borrowed columns). The owned data can be dropped on any thread.
 unsafe impl Send for Frozen {}
 // SAFETY: copy_in, encode and the prefetch probe only read the private
 // Owned columns or interner. No access to a mutable table escapes.
@@ -274,7 +272,7 @@ fn malformed_world_row_is_decoded_only_once() {
 
 #[test]
 fn prefetch_does_not_decode_or_count_a_staged_read() {
-    let shared = SharedLazyFront::new_in();
+    let shared = SharedLazyFront::new();
     let key = ItemKey(27);
     assert!(shared.put_typed_bytes(key, &[1; 129]));
     let before = shared.stats();
@@ -316,7 +314,6 @@ impl Slot {
     }
 
     pub(super) fn live(body: &Checked<'_>) -> Result<Self, CheckedRecordError> {
-    let shared = std::alloc::Global;
 
         let mut copy = body.copy_in().map_err(CheckedRecordError::Types)?;
         // Match CheckedRecord::checked_in: analysis-only columns are not
@@ -354,7 +351,7 @@ impl Drop for Claim<'_> {
 
 #[test]
 fn failed_producer_releases_the_slot_before_a_sibling_retries() {
-    let shared = SharedLazyFront::new_in();
+    let shared = SharedLazyFront::new();
     for (key, unwind) in [(ItemKey(31), false), (ItemKey(32), true)] {
         let (hit, claimed) = shared.claim_slot(key);
         assert!(claimed && hit.is_none());
@@ -383,7 +380,7 @@ pub struct TileTyping<'n, K> {
     index: Option<&'n crate::front2::index::IndexIn>,
     pub kept: K,
     shared: super::SharedLazyFrontHandle,
-    alloc: std::alloc::Global,
+
     counts: TypingCounts,
 }
 
@@ -395,9 +392,8 @@ impl<'n, K> TileTyping<'n, K> {
     }
 
     pub fn new(kept: K, shared: &super::SharedLazyFrontHandle) -> Self {
-    let alloc = std::alloc::Global;
 
-        Self { index: None, kept, shared: shared.clone(), alloc, counts: TypingCounts::default() }
+        Self { index: None, kept, shared: shared.clone(), counts: TypingCounts::default() }
     }
 }
 

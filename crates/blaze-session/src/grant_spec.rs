@@ -2216,7 +2216,7 @@ fn parse_grants_reader(
     reader: &mut impl std::io::Read,
     source: &str,
 ) -> Result<GrantSpec, GrantSpecError> {
-    let mut buf = { Vec::new() };
+    let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
         let n = reader.read(&mut chunk).map_err(|err| io_error(source, &err))?;

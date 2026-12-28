@@ -89,7 +89,7 @@ pub struct BodyFrame<'n> {
     /// The frame a body's lowering keeps its local items and expansions in.
     pub frame: &'n crate::front2::locals::LocalSources,
     /// Where the body's world and its result live.
-    pub alloc: std::alloc::Global,
+
     /// PLANTED BUG, tests only: the recorder drops every read of this cell.
     #[doc(hidden)]
     pub plant_drop: Option<NameCell>,
@@ -565,9 +565,8 @@ pub struct StretchFront {
 
 impl StretchFront {
     pub fn new(tables: Tables<'_, '_>, ) -> Result<Self, TaskError> {
-    let scratch = std::alloc::Global;
 
-        let mut recorder = Recorder::new(RecorderOpts { alloc: scratch });
+        let mut recorder = Recorder::new(RecorderOpts {  });
         let view = tables.reading_into(&recorder);
         let lang_crates = view.lang_crates();
         let index = super::super::index::IndexIn::from_source_in(view, lang_crates).map_err(TaskError::Lang)?;
@@ -748,7 +747,7 @@ struct StretchStoreInner<'n> {
     facts: blaze_typeck::infer::FactCache,
     facts_crate: Option<usize>,
     bucket_index: Option<super::super::buckets::BucketIndex>,
-    heads_alloc: std::alloc::Global,
+
 }
 
 /// Stretch-scoped reusable [`super::super::heads::Store`] and [`Keys`] across consecutive
@@ -781,12 +780,11 @@ impl<'n> StretchStore<'n> {
         if let Some(inner) = self.inner.take() {
             return inner;
         }
-        let heads_alloc = std::alloc::Global;
         let mut store = super::super::heads::Store::new(sized, body_frame);
         store.pointers = pointers;
         let keys = Keys::new_in();
         let facts = blaze_typeck::infer::FactCache::new();
-        StretchStoreInner { store, keys, facts, facts_crate: None, bucket_index: None, heads_alloc }
+        StretchStoreInner { store, keys, facts, facts_crate: None, bucket_index: None }
     }
 
     #[inline(never)]
@@ -905,7 +903,7 @@ struct ObservedReads<'r, 'a, 't, 'n, 'k> {
     keyer: Option<&'k dyn ReadKeyer>,
     item_keyer: Option<&'k dyn ReadKeyer>,
     error: RefCell<Option<TaskError>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
@@ -915,7 +913,6 @@ impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
         keyer: Option<&'k dyn ReadKeyer>,
         item_keyer: Option<&'k dyn ReadKeyer>,
     ) -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
             recorder,
@@ -923,7 +920,6 @@ impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
             keyer,
             item_keyer,
             error: RefCell::new(None),
-            alloc,
         }
     }
 
@@ -1183,11 +1179,10 @@ impl BodyChecked {
     /// as they are (no widening), one block of their length; its one define the verdict cell
     /// unless it failed.
     pub(crate) fn done_in<'r>(&self, task: &Task, name: Name) -> Done {
-    let alloc = std::alloc::Global;
 
-        let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity_in(self.cells.len(), alloc);
+        let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity(self.cells.len());
         reads.extend_from_slice(&self.cells);
-        let mut defines: SVec<(Cell, ContentId)> = SVec::with_capacity_in(usize::from(!self.failed), alloc);
+        let mut defines: SVec<(Cell, ContentId)> = SVec::with_capacity(usize::from(!self.failed));
         if !self.failed {
             defines.push((VERDICT_CELL, self.out));
         }
@@ -1309,10 +1304,9 @@ pub fn check_body_item<'n, 'w>(
 
 /// The one check behind [`check_body`], [`check_body_in`] and [`check_body_split`].
 fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, coverage: Coverage) -> Result<BodyChecked, TaskError> {
-    let out = std::alloc::Global;
 
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, coverage, true)?;
-    let mut made = SVec::new_in(out);
+    let mut made = SVec::new();
     let mut cells = {  CapVec::with_capacity(reads.len()) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
@@ -1326,9 +1320,8 @@ fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFram
 }
 
 fn record_body<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, coverage: Coverage, sorted_report: bool) -> Result<BodyReads, TaskError> {
-    let work = std::alloc::Global;
 
-    let mut recorder = Recorder::new(RecorderOpts { alloc: work });
+    let mut recorder = Recorder::new(RecorderOpts {  });
     let report = if sorted_report { ReadReport::Sorted } else { ReadReport::Distinct };
     record_body_observed(tables, task, frame, &mut recorder, None, coverage, report, None)
 }
@@ -1468,12 +1461,11 @@ fn asks_agree(a: &BodyReads, o: &BodyReads) -> bool {
 /// difference). `plant` is the control's (`AsksPlant::RefuseMade` must differ on a seeded body
 /// that imports a head).
 pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: super::super::asks::AsksPlant) -> Result<(), AsksDiffer> {
-    let work = std::alloc::Global;
 
     use super::super::asks::AsksMet;
     let run = |met: AsksMet, heads: Option<Heads<'n>>| {
-        let shadow = BodyFrame { frame: frame.frame, alloc: frame.alloc, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads, sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
-        let mut recorder = Recorder::new(RecorderOpts { alloc: work });
+        let shadow = BodyFrame { frame: frame.frame, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads, sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
+        let mut recorder = Recorder::new(RecorderOpts {  });
         record_body_as(tables, task, &shadow, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
     };
     // An unseeded body (a lowering store, where `Once` would meet its heads as `Again` does)
@@ -1547,7 +1539,7 @@ fn oracle_heads<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> super::hea
             }
         });
     }
-    super::head::SeededHeads::new(super::head::SeededHeadsOpts { names, sized, pointers: super::super::receiver::Pointers::NOT_LOOKED_UP, frame: frame.frame, scratch: frame.alloc, alloc: frame.alloc, consts: None, known: None, owners: None })
+    super::head::SeededHeads::new(super::head::SeededHeadsOpts { names, sized, pointers: super::super::receiver::Pointers::NOT_LOOKED_UP, frame: frame.frame, consts: None, known: None, owners: None })
 }
 
 /// The enter-once cost test's entry (front2 tables/enter_once_tests.rs): `task`'s body on one
@@ -1555,9 +1547,8 @@ fn oracle_heads<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> super::hea
 /// [`compare_asks`] drops), a fresh recorder and its read list sorted.
 #[cfg(test)]
 pub(crate) fn record_body_met<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, met: super::super::asks::AsksMet) -> Result<BodyReads, TaskError> {
-    let work = std::alloc::Global;
 
-    let mut recorder = Recorder::new(RecorderOpts { alloc: work });
+    let mut recorder = Recorder::new(RecorderOpts {  });
     record_body_as(tables, task, frame, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
 }
 
@@ -1686,12 +1677,11 @@ impl core::fmt::Debug for RepeatsDiffer {
 /// ([`RepeatsPlant::DropFirst`] must differ on any body that reads a names cell). Equal: the
 /// two sides' tallies, `Offer`'s then `Quiet`'s (zero for two equal refusals).
 pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: RepeatsPlant) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer> {
-    let work = std::alloc::Global;
 
     use super::recorder::Repeats;
-    let shadow = BodyFrame { frame: frame.frame, alloc: frame.alloc, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads: frame.heads.clone(), sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
+    let shadow = BodyFrame { frame: frame.frame, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads: frame.heads.clone(), sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
     let run = |repeats: Repeats, drop: Option<NameCell>| {
-        let mut recorder = Recorder::new(RecorderOpts { alloc: work });
+        let mut recorder = Recorder::new(RecorderOpts {  });
         recorder.set_repeats(repeats);
         if let Some(cell) = drop {
             recorder.plant_drop(cell);
@@ -1733,7 +1723,7 @@ pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &Body
 /// discard their store and per-body state.
 struct ReuseHold<'n, 's> {
     ss: &'s mut StretchStore<'n>,
-    heads_alloc: std::alloc::Global,
+
     snapshot: super::super::heads::ReuseSnapshot,
     facts_crate: Option<usize>,
     reuse_buckets: bool,
@@ -1775,7 +1765,6 @@ impl<'v, 'n, 's> BodyWorldGuard<'v, 'n, 's> {
                     facts,
                     facts_crate: hold.facts_crate,
                     bucket_index,
-                    heads_alloc: hold.heads_alloc,
                 },
                 status,
             );
@@ -1792,7 +1781,7 @@ fn detach_reuse<'v, 'n>(
     world: std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>>,
     hold: ReuseHold<'n, '_>,
 ) {
-    let ReuseHold { heads_alloc, snapshot, reuse_buckets, .. } = hold;
+    let ReuseHold { snapshot, reuse_buckets, .. } = hold;
     let (mut store, mut keys, mut bucket_index) = std::boxed::Box::into_inner(world).into_store_and_keys();
     if reuse_buckets {
         if let Some(ix) = bucket_index.as_mut() {
@@ -1839,7 +1828,6 @@ fn body_world<'v, 'n, 's>(
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&'s mut StretchStore<'n>>,
 ) -> Result<BodyWorldGuard<'v, 'n, 's>, TaskError> {
-    let alloc = std::alloc::Global;
 
     let (index, pointers) = match frame.front {
         Some(sf) => {
@@ -1867,7 +1855,7 @@ fn body_world<'v, 'n, 's>(
             // Always resolve receiver pointers when `front` is `None` so read lists match a fresh
             // world even without a precomputed `StretchFront` (rule 21).
             let resolved_pointers = pointers.unwrap_or_else(|| super::super::receiver::Pointers::find(&index, crate::resolve::Paths { names: view }));
-            let StretchStoreInner { mut store, mut keys, mut facts, mut facts_crate, bucket_index, heads_alloc } =
+            let StretchStoreInner { mut store, mut keys, mut facts, mut facts_crate, bucket_index } =
                 ss.take_or_init(index.lang("sized"), resolved_pointers, frame.frame);
             // Impl visibility (`Seen::of_checked_body`) is a function of the body's crate:
             // never share cached `ImplsOf` answers across bodies from different crates.
@@ -1899,7 +1887,7 @@ fn body_world<'v, 'n, 's>(
             let world = std::boxed::Box::new(ProjectWorld::over_with_store(front, store, buckets, frame.prepared));
             BodyWorldGuard {
                 world: Some(world),
-                reuse: Some(ReuseHold { ss, heads_alloc, snapshot, facts_crate, reuse_buckets }),
+                reuse: Some(ReuseHold { ss, snapshot, facts_crate, reuse_buckets }),
             }
         }
         (None, _) | (Some(_), false) => {
@@ -1939,7 +1927,6 @@ fn record_body_as<'n, 'w>(
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads, TaskError> {
-    let work = std::alloc::Global;
 
     let name = task.planned.name;
     let setup = Cost::enter(frame.cost, Part::Setup);
@@ -2693,11 +2680,11 @@ mod read_id_tests {
         use super::super::head_tests::cells;
 
         let (records, _, frame) = world_of("#![no_std]\npub fn base() -> u8 { 1u8 }\npub fn left() -> u8 { base() }\npub fn right() -> u16 { base() }");
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let frame = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let heads = cells(records);
-        let mut entry = Recorder::new(RecorderOpts { alloc: a() });
+        let mut entry = Recorder::new(RecorderOpts {  });
         let mut encoding = CapString::new();
         let mut union = std::collections::BTreeSet::new();
         for label in ["left", "right"] {
@@ -2735,7 +2722,7 @@ mod read_id_tests {
     #[test]
     fn resetting_the_stretch_memo_preserves_cell_identity() {
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
-        let recorder = Recorder::new(RecorderOpts { alloc: a() });
+        let recorder = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
         let read = TableRead::Names(NameCell::Lang { krate: crate::must_some(records.crate_key(CORE_AT), "fixture core").prefix() });
         let expected = crate::must_some(crate::must_ok(cell_id(tables, read), "core belongs to this scope"), "core's lang cell");
@@ -2755,7 +2742,7 @@ mod read_id_tests {
     #[test]
     fn impls_and_root_reads_bypass_and_do_not_evict_the_ids_table() {
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
-        let recorder = Recorder::new(RecorderOpts { alloc: a() });
+        let recorder = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
         let Some(core_key) = records.crate_key(CORE_AT) else {
             assert!(false, "fixture core key");
@@ -2825,9 +2812,9 @@ pub fn gamma_err() -> u16 {
     base(p)
 }";
         let (records, _, body_frame) = world_of(src);
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let heads = cells(records);
         let names = ["base", "alpha", "beta_with_local", "gamma_err"];
@@ -2851,8 +2838,7 @@ pub fn gamma_err() -> u16 {
             reuse: Option<&mut StretchStore<'n>>,
         ) -> (ContentId, bool, u32, Vec<TableRead>, Vec<ItemKey>, Option<Vec<u8>>) {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: unused });
-            let w = std::alloc::Global;
-            let mut rec = Recorder::new(RecorderOpts { alloc: w });
+            let mut rec = Recorder::new(RecorderOpts {  });
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, &mut rec, None, &mut enc, reuse) {
                 Ok(got) => got,
@@ -2864,7 +2850,7 @@ pub fn gamma_err() -> u16 {
             let typed = got.typed.as_ref().map(|b| <[_]>::to_vec(b.as_slice()));
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
 
         let mut scratch = crate::front2::locals::LocalSources::default();
         let mut fresh_results = Vec::new();
@@ -2900,9 +2886,8 @@ pub fn gamma_err() -> u16 {
         assert_eq!(reverse_store.rollovers(), 0, "reversed reuse must not taint stretch store");
 
         // Combined StretchStore + GoalTable(ReplayMode::SameScope) in forward and reversed order.
-        let goals: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::goals::GoalTable::new_in(
+        let goals: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::goals::GoalTable::new(
             super::super::goals::GoalTableOpts { share: super::super::goals::share_opts_same_scope(), most: super::super::goals::MOST_GOALS },
-            std::alloc::Global,
         )));
         let shared_frame = BodyFrame { goals: Some(goals), ..frame };
         let mut shared_fwd = StretchStore::new();
@@ -3009,9 +2994,9 @@ pub fn body_diag() -> u16 {
     via_sub(&w)
 }";
         let (records, _, body_frame) = world_of(src);
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let table_set = fixture_impl_tables(records, body_frame);
         let heads = cells(records);
@@ -3047,10 +3032,9 @@ pub fn body_diag() -> u16 {
             shared_bindings: Option<&SharedBindingKeys>,
         ) -> RunOneOut {
             let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: unused });
-            let w = std::alloc::Global;
             let mut rec = match shared_bindings {
-                Some(shared) => Recorder::with_shared_bindings(RecorderOpts { alloc: w }, shared),
-                None => Recorder::new(RecorderOpts { alloc: w }),
+                Some(shared) => Recorder::with_shared_bindings(RecorderOpts {  }, shared),
+                None => Recorder::new(RecorderOpts {  }),
             };
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, &mut rec, None, &mut enc, reuse) {
@@ -3064,7 +3048,7 @@ pub fn body_diag() -> u16 {
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
 
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let mut scratch = crate::front2::locals::LocalSources::default();
 
         fn assert_reads_sound_and_equal(
@@ -3232,9 +3216,9 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
     r.combine(4u16).wrapping_add(c)
 }";
         let (records, _, body_frame) = world_of(src);
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let table_set = fixture_impl_tables(records, body_frame);
         let heads = cells(records);
@@ -3283,8 +3267,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             reuse: Option<&mut StretchStore<'n>>,
         ) -> RunItemOut {
             let tables = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: unused });
-            let w = std::alloc::Global;
-            let mut rec = Recorder::new(RecorderOpts { alloc: w });
+            let mut rec = Recorder::new(RecorderOpts {  });
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, &mut rec, None, &mut enc, reuse) {
                 Ok(got) => got,
@@ -3306,10 +3289,9 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             scratch: &mut crate::front2::locals::LocalSources,
             reused_ix: Option<(&mut Option<crate::front2::buckets::BucketIndex>, std::alloc::Global)>,
         ) -> Vec<(u128, u64, Option<u64>)> {
-            let w = std::alloc::Global;
             // SAFETY: every allocation using `world_alloc` is dropped before `scratch.reset()`
             // and before this function returns.
-            let rec = Recorder::new(RecorderOpts { alloc: w });
+            let rec = Recorder::new(RecorderOpts {  });
             let view = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: &rec });
             let index = match Index::from_source(view, &[CORE_AT]) {
                 Ok(index) => index,
@@ -3357,7 +3339,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             out
         }
 
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let mut scratch = crate::front2::locals::LocalSources::default();
 
         let mut fresh_items = Vec::new();
@@ -3428,7 +3410,7 @@ pub fn entry(x: u8) -> u8 {
     x.val()
 }";
         let (records, _, body_frame) = world_of(src);
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0, CORE_AT], reads: &unused });
 
         let fresh = crate::must_ok(StretchFront::new(tables, ), "fresh StretchFront");
@@ -3462,8 +3444,8 @@ pub fn entry(x: u8) -> u8 {
         let decoded_ref: &'static StretchFront = &*std::boxed::Box::leak(std::boxed::Box::new(decoded));
         let mut results = Vec::with_capacity(3);
         for front in [None, Some(fresh_ref), Some(decoded_ref)] {
-            let bf = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front, body_scopes: None };
-            let mut rec = Recorder::new(RecorderOpts { alloc: a() });
+            let bf = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front, body_scopes: None };
+            let mut rec = Recorder::new(RecorderOpts {  });
             let mut enc = CapString::new();
             let got = crate::must_ok(check_body_item(tables, &task, &bf, &mut rec, None, &mut enc, None), "check entry");
             let mut reads = <[_]>::to_vec(got.reads.as_slice());
@@ -3624,7 +3606,7 @@ pub fn entry(x: u8) -> u8 {
         }
 
         let (records, _, frame) = world_of("#![no_std]\n#[rustc_builtin_macro]\nmacro_rules! line { () => {} }\npub fn line_user() -> u32 { line!() }");
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let user_key = crate::must_some(records.crate_key(0), "user crate key");
         let user_prefix = user_key.prefix();
@@ -3642,7 +3624,7 @@ pub fn entry(x: u8) -> u8 {
             planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
             key: Key(ABSENT),
         };
-        let body_frame = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let checked = crate::must_ok(check_body_split(tables, &task, &body_frame, &StubMake, ), "check_body_split");
         assert!(
             checked.reads.iter().any(|r| matches!(r, TableRead::File { krate, file: 0 } if *krate == user_prefix)),
@@ -3812,7 +3794,7 @@ pub mod inner {
         assert!(cfg_out_m_key.is_none(), "cfg(any()) trait member is stripped by blaze-scope");
 
         let ensure_impl = |records: &'static Records<'static>, sized: Option<ItemKey>, frame: &'static crate::front2::locals::LocalSources, want: Want| {
-            let rec = Recorder::new(RecorderOpts { alloc: a() });
+            let rec = Recorder::new(RecorderOpts {  });
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &rec });
             let mut store = Store::new(sized, frame);
             let mut keys = Keys::new_in();
@@ -3858,7 +3840,7 @@ pub mod inner {
         // Verify `trait_head` (`Want::Head`) independently records `TableRead::Signature` for both
         // required and defaulted fn members.
         let trait_head_reads = {
-            let rec = Recorder::new(RecorderOpts { alloc: a() });
+            let rec = Recorder::new(RecorderOpts {  });
             let tables = Tables::new(TablesOpts { records: rec_priv, impls: None, lang_crates: &[CORE_AT], reads: &rec });
             let mut store = Store::new(sized_priv, frame_priv);
             let mut keys = Keys::new_in();
@@ -3880,7 +3862,7 @@ pub mod inner {
             let mut store = Store::new(sized_priv, frame_priv);
             let mut keys = Keys::new_in();
             crate::must_ok(store.ensure(rec_priv, &mut keys, Want::Head(trait_key)), "pre-make trait_head");
-            let rec = Recorder::new(RecorderOpts { alloc: a() });
+            let rec = Recorder::new(RecorderOpts {  });
             let tables = Tables::new(TablesOpts { records: rec_priv, impls: None, lang_crates: &[CORE_AT], reads: &rec });
             crate::must_ok(store.ensure(tables, &mut keys, Want::Members(trait_key)), "ensure trait_members");
             crate::must_ok(rec.finish(), "within cap")
@@ -3947,9 +3929,9 @@ pub fn body_4(x: u8) -> u8 {
     shared_pick(inner(x), mac_fn(S))
 }";
         let (records, _, body_frame) = world_of(src);
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let heads = cells(records);
         let labels = ["body_1", "body_2", "body_3", "body_4"];
@@ -3961,13 +3943,12 @@ pub fn body_4(x: u8) -> u8 {
                 Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
             ));
         }
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let mut scratch = crate::front2::locals::LocalSources::default();
 
         let run_one = |task: &Task, scratch: &mut crate::front2::locals::LocalSources, reuse: Option<&mut StretchStore<'static>>| {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-            let w = std::alloc::Global;
-            let mut rec = Recorder::new(RecorderOpts { alloc: w });
+            let mut rec = Recorder::new(RecorderOpts {  });
             let mut enc = CapString::new();
             let got = crate::must_ok(check_body_item(tables, task, &frame, &mut rec, None, &mut enc, reuse), "body check");
             let mut reads = <[_]>::to_vec(got.reads.as_slice());
@@ -4016,10 +3997,10 @@ pub fn body_4(x: u8) -> u8 {
         }
 
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let keyer = Certified(PlacedCell { kind: 1, subject: [4; 32], cell: [0; 16] });
-        let rec = Recorder::new(RecorderOpts { alloc: a() });
+        let rec = Recorder::new(RecorderOpts {  });
         rec.set_repeats(Repeats::Quiet);
         let obs = ObservedReads::new(&rec, tables, Some(&keyer), Some(&keyer));
         let module = ItemKey(ContentId([4; 32]));
@@ -4065,7 +4046,7 @@ pub fn body_4(x: u8) -> u8 {
         use super::super::recorder::Repeats;
 
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
 
         let err_key = ItemKey(ContentId([0xee; 32]));
@@ -4118,8 +4099,8 @@ pub fn body_4(x: u8) -> u8 {
         // 1. Exact read-set parity across inline (<= 16) AND overflow + L0 direct-mapped
         //    modes, including all-zero ItemKey and all-zero Impls keys.
         let keyer = CountingKeyer { err_key, placements: Cell::new(0) };
-        let rec_cached = Recorder::new(RecorderOpts { alloc: a() });
-        let rec_plain = Recorder::new(RecorderOpts { alloc: a() });
+        let rec_cached = Recorder::new(RecorderOpts {  });
+        let rec_plain = Recorder::new(RecorderOpts {  });
         let obs = ObservedReads::new(&rec_cached, tables, Some(&keyer), None);
 
         let mut item_keys = Vec::new();
@@ -4173,7 +4154,7 @@ pub fn body_4(x: u8) -> u8 {
         //    so `Repeats::Offer` and `Repeats::Quiet` keep identical read sets and `quiet.offered
         //    + quiet.memo == offer.offered`.
         let run_repeat = |mode: Repeats| {
-            let rec = Recorder::new(RecorderOpts { alloc: a() });
+            let rec = Recorder::new(RecorderOpts {  });
             rec.set_repeats(mode);
             let k = CountingKeyer { err_key, placements: Cell::new(0) };
             let o = ObservedReads::new(&rec, tables, Some(&k), None);
@@ -4203,7 +4184,7 @@ pub fn body_4(x: u8) -> u8 {
         assert_eq!(quiet_tally.offered + quiet_tally.memo, offer_tally.offered, "quiet.offered + quiet.memo == offer.offered");
 
         // 3. `plant_drop` bypasses the Item cache so the planted cell is dropped as expected.
-        let rec_drop = Recorder::new(RecorderOpts { alloc: a() });
+        let rec_drop = Recorder::new(RecorderOpts {  });
         let k_drop = ItemKey(ContentId([0x77; 32]));
         let k_keep = ItemKey(ContentId([0x88; 32]));
         rec_drop.plant_drop(NameCell::Item { key: k_drop });
@@ -4216,7 +4197,7 @@ pub fn body_4(x: u8) -> u8 {
 
         // 4. Placement errors are never cached in `ObservedReads`.
         let err_keyer = CountingKeyer { err_key, placements: Cell::new(0) };
-        let rec_err = Recorder::new(RecorderOpts { alloc: a() });
+        let rec_err = Recorder::new(RecorderOpts {  });
         let obs_err = ObservedReads::new(&rec_err, tables, Some(&err_keyer), None);
         obs_err.read(TableRead::Names(NameCell::Item { key: err_key }));
         obs_err.read(TableRead::Names(NameCell::Item { key: err_key }));
@@ -4228,8 +4209,8 @@ pub fn body_4(x: u8) -> u8 {
         //    `ObservedReads` sharing one `Recorder`, keep bit-identical reads & `ModBloom` masks,
         //    and re-populate `ModBloom` after `clear_mod_blooms`.
         let shared = super::super::recorder::SharedBindingKeys::new();
-        let mut rec_ext = Recorder::with_shared_bindings(RecorderOpts { alloc: a() }, &shared);
-        let rec_ref = Recorder::new(RecorderOpts { alloc: a() });
+        let mut rec_ext = Recorder::with_shared_bindings(RecorderOpts {  }, &shared);
+        let rec_ref = Recorder::new(RecorderOpts {  });
         let keyer_ext = CountingKeyer { err_key, placements: Cell::new(0) };
         let k1 = ItemKey(ContentId([0x31; 32]));
         let k2 = ItemKey(ContentId([0x32; 32]));
@@ -4328,16 +4309,15 @@ pub fn body_4(x: u8) -> u8 {
             pub fn require_sized<T>() {}
             pub fn first() { require_sized::<u8>(); }
             pub fn second() { require_sized::<u8>(); }");
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
+        let unused = Recorder::new(RecorderOpts {  });
         let impls = Some(fixture_impl_tables(records, frame));
         let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: &unused });
         let front = || -> &'static StretchFront {
             std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(StretchFront::new(tables, ), "group front")))
         };
         let group_goals = || -> &'static dyn GoalShare {
-            std::boxed::Box::leak(std::boxed::Box::new(GoalTable::new_in(
+            std::boxed::Box::leak(std::boxed::Box::new(GoalTable::new(
                 GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS },
-                std::alloc::Global,
             )))
         };
         let heads = cells(records);
@@ -4349,7 +4329,7 @@ pub fn body_4(x: u8) -> u8 {
             };
             let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&Still)));
             let mut body = BodyFrame {
-                frame, alloc: a(), plant_drop: None, cost: Some(cost), needs: NeedsMet::First, heads: None,
+                frame, plant_drop: None, cost: Some(cost), needs: NeedsMet::First, heads: None,
                 sources: None, goals: Some(goals), prepared: None, front: Some(shared), body_scopes: None,
             };
             let seed = oracle_seed(tables, &body);

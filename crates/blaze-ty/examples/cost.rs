@@ -40,7 +40,7 @@ fn chain(tys: &mut Tys, bottom: Ty, depth: usize) -> Ty {
 /// findings are in `src/tys.rs` and `src/index.rs`, and the module is gone.)
 fn hot_hit() {
     use std::hint::black_box;
-    let mut hot = Tys::new_in();
+    let mut hot = Tys::new();
     let mut t = Ty::BOOL;
     for _ in 0..1000 {
         t = hot.slice(t);
@@ -61,7 +61,7 @@ fn main() {
     let i32_ = Ty::int(IntTy::I32);
 
     // Intern miss: a million new types (each a slice of the last).
-    let mut tys = Tys::new_in();
+    let mut tys = Tys::new();
     let start = Instant::now();
     let mut t = Ty::BOOL;
     for _ in 0..N {
@@ -82,7 +82,7 @@ fn main() {
     hot_hit();
 
     for n in [10_000usize, 1_000_000] {
-        let mut tys = Tys::new_in();
+        let mut tys = Tys::new();
         let mut t = Ty::BOOL;
         for _ in 0..n {
             t = tys.slice(t);

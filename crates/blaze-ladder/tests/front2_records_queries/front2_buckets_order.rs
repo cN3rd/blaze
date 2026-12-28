@@ -599,7 +599,7 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
         let chunk_size = (rows.len() / 3).max(1);
         let mut chunks = CapVec::new();
         for slice in rows.chunks(chunk_size) {
-            let chunk = blaze_ladder::front2::buckets::file_impl_rows_chunk(records, krate, slice, g).unwrap_or_else(|e| panic!("crate {krate} chunk: {e}"));
+            let chunk = blaze_ladder::front2::buckets::file_impl_rows_chunk(records, krate, slice).unwrap_or_else(|e| panic!("crate {krate} chunk: {e}"));
             {  chunks.push(chunk); }
         }
         let chunked = blaze_ladder::front2::buckets::finish_impl_tables(written.krate, &chunks).unwrap_or_else(|e| panic!("crate {krate} finish: {e}"));

@@ -363,7 +363,7 @@ pub(super) fn check_body_by(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant
     cx.stop_for_facts = stop;
     cx.facts.first_impl_only = ip == InferPlant::FirstImpl;
     cx.facts.drop_const_clauses = ip == InferPlant::DropConstClauses;
-    match check_with(&b.view(owner, root), fx, &mut cx, &Needs::new_in(), plant) {
+    match check_with(&b.view(owner, root), fx, &mut cx, &Needs::new(), plant) {
         Ok(Outcome::Done(c)) => (c, cx.need_rounds),
         Ok(Outcome::Need(n)) => panic!("`{}`: the world missed {:?}", fx.name_of(owner), n.questions),
         Err(e) => panic!("`{}`: {e:?}", fx.name_of(owner)),
@@ -710,7 +710,7 @@ fn blanket_impl_against_concrete() {
             diags: &[],
         },
     );
-    let mut ground = crate::portable::PortableTys::new_in();
+    let mut ground = crate::portable::PortableTys::new();
     for (self_, want_fn, want_impl) in [(it.a, it.kind_a_fn, it.kind_for_a), (it.foo, it.kind_blanket_fn, it.kind_blanket)] {
         let t = ground.intern(PNode::Adt(self_, crate::ids::List::EMPTY)).expect("intern");
         let args = ground.intern_list(&[t]).expect("intern");

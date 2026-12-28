@@ -135,7 +135,7 @@ impl ConstWorld for OneBodyWorld<'_> {
         false
     }
 
-    fn record(&self, _: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> {
+    fn record(&self, _: RecordKey) -> Fetch<&ConstRecord> {
         Err(blaze_typeck::Missing)
     }
 
@@ -147,7 +147,7 @@ impl ConstWorld for OneBodyWorld<'_> {
 fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str, lit_exprs: (&[ExprId], &[Range])) -> u32 {
     let alloc = heap();
     let mut cx = InferCtx::new();
-    let checked: Checked<'static> = match check(bv, fx, &mut cx, &Needs::new_in()) {
+    let checked: Checked<'static> = match check(bv, fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "check diagnostics: {:?}", c.diags);
             c
@@ -158,9 +158,9 @@ fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str
     let lits = Lits { text: lit_text, exprs: lit_exprs, pats: (&[], &[]) };
     let typed = Typed::new(*bv, &checked, lit_text, lits, ContentId::of("test-body", lit_text.as_bytes()));
     let world = OneBodyWorld { item: owner, typed, fx: None, intrinsics: &[] };
-    let mut ground = PortableTys::new_in();
-    let mut layouts = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layouts = Layouts::new();
+    let mut codes = Codes::new();
     let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT) {
         Ok(Answer::Done(r)) => r,
         Ok(Answer::Need(n)) => panic!("unexpected need: {n:?}"),
@@ -202,7 +202,7 @@ fn record_literal_field_update_and_destructure() -> Result<(), CheckError> {
     let owner = fx.func("C", 0, &[], u32_t, Default::default());
     fx.finish();
 
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     let b_u32 = body_tys.intern(PNode::Uint(UintTy::U32))?;
     let sorted = [Name::of("a"), Name::of("b")];
     let schema = RecordSchema::of_sorted_names(&sorted);
@@ -285,7 +285,7 @@ fn record_width_subtyping_projection() -> Result<(), CheckError> {
     let owner = fx.func("C", 0, &[], u32_t, Default::default());
     fx.finish();
 
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     let b_u8 = body_tys.intern(PNode::Uint(UintTy::U8))?;
     let b_u16 = body_tys.intern(PNode::Uint(UintTy::U16))?;
     let b_u32 = body_tys.intern(PNode::Uint(UintTy::U32))?;
@@ -361,7 +361,7 @@ fn union_inject_widen_and_match_direct_tagged() -> Result<(), CheckError> {
         let owner = fx.func("C", 0, &[], u32_t, Default::default());
         fx.finish();
 
-        let mut body_tys = PortableTys::new_in();
+        let mut body_tys = PortableTys::new();
         let b_u32 = body_tys.intern(PNode::Uint(UintTy::U32))?;
         let b_bool = body_tys.intern(PNode::Bool)?;
         let b_u16 = body_tys.intern(PNode::Uint(UintTy::U16))?;
@@ -445,7 +445,7 @@ fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
         let owner = fx.func("C", 0, &[], u32_t, Default::default());
         fx.finish();
 
-        let mut body_tys = PortableTys::new_in();
+        let mut body_tys = PortableTys::new();
         let b_u32 = body_tys.intern(PNode::Uint(UintTy::U32))?;
         let b_ref_u32 = body_tys.intern(PNode::Ref(Mutbl::Not, b_u32))?;
         let b_unit = body_tys.intern(PNode::Tuple(List::EMPTY))?;
@@ -541,7 +541,7 @@ fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
     let u32_t = fx.u32();
     let owner = fx.func("SINGLE", 0, &[], u32_t, Default::default());
     fx.finish();
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     let b_u32 = body_tys.intern(PNode::Uint(UintTy::U32))?;
     let u1_l = body_tys.intern_list(&[b_u32])?;
     let u1_ty = body_tys.intern(PNode::Union(u1_l))?;
@@ -607,7 +607,7 @@ fn eval_reflect_call(
     bv.expr_ranges = &expr_ranges;
 
     let mut cx = InferCtx::new();
-    let checked: Checked<'static> = match check(&bv, fx, &mut cx, &Needs::new_in()) {
+    let checked: Checked<'static> = match check(&bv, fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "check diagnostics for `{fn_name}`: {:?}", c.diags);
             c
@@ -618,9 +618,9 @@ fn eval_reflect_call(
     let lits = Lits { text: "", exprs: (&[], &[]), pats: (&[], &[]) };
     let typed = Typed::new(bv, &checked, "", lits, ContentId::of("test-reflect", fn_name.as_bytes()));
     let world = OneBodyWorld { item: owner, typed, fx: Some(fx), intrinsics };
-    let mut ground = PortableTys::new_in();
-    let mut layouts = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layouts = Layouts::new();
+    let mut codes = Codes::new();
     let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT) {
         Ok(Answer::Done(r)) => r,
         Ok(Answer::Need(n)) => panic!("unexpected need: {n:?}"),
@@ -669,7 +669,7 @@ fn structural_record_reflection_intrinsics_in_consteval() -> Result<(), CheckErr
         (k_schema_id, Intrinsic::BlazeRecordSchemaId),
     ];
 
-    let mut body_tys = PortableTys::new_in();
+    let mut body_tys = PortableTys::new();
     let b_u8 = body_tys.intern(PNode::Uint(UintTy::U8))?;
     let b_u16 = body_tys.intern(PNode::Uint(UintTy::U16))?;
     let b_u32 = body_tys.intern(PNode::Uint(UintTy::U32))?;

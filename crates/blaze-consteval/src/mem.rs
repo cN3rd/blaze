@@ -306,7 +306,9 @@ impl Memory {
 
     /// Bit zero belongs to byte zero of the allocation, regardless of its heap position.
     /// Called after `bytes` has checked that this is a live allocation.
-    pub(crate) fn init_mask<B: Allocator>(&self, id: AllocId, alloc: B) -> Result<alloc::vec::Vec<u64, B>, Refusal> {
+    pub(crate) fn init_mask(&self, id: AllocId) -> Result<alloc::vec::Vec<u64>, Refusal> {
+    let alloc = ::alloc::alloc::Global;
+
         let a = self.get(id)?;
         let words = words_for(heap_index(a.len)?);
         let mut mask = alloc::vec::Vec::try_with_capacity_in(words, alloc)
@@ -1216,7 +1218,6 @@ mod tests {
 
     #[test]
     fn record_mask_preserves_pointer_fragments_and_cross_word_slots() -> Result<(), Refusal> {
-        let alloc = alloc::alloc::Global;
         let mut mem = Memory::new(4096);
         let target = mem.allocate(3, 0, false, Origin::Data)?;
         let src = mem.allocate(69, 0, true, Origin::Data)?;
@@ -1225,7 +1226,7 @@ mod tests {
         mem.write(base, PTR, value)?;
         mem.write(base, 1, Scalar::Int(42))?;
         mem.write(base.at(60), PTR, value)?;
-        let mask = mem.init_mask(src, alloc)?;
+        let mask = mem.init_mask(src)?;
         assert_eq!(mask.as_slice(), &[1 | (15u64 << 60), 15]);
         let mut bytes = [0; 69];
         bytes.copy_from_slice(mem.bytes(src)?);
@@ -1244,14 +1245,13 @@ mod tests {
 
     #[test]
     fn record_mask_distinguishes_empty_unwritten_and_zero() -> Result<(), Refusal> {
-        let alloc = alloc::alloc::Global;
         let mut mem = Memory::new(4096);
         let empty = mem.allocate(0, 0, false, Origin::Data)?;
-        assert!(mem.init_mask(empty, alloc)?.is_empty());
+        assert!(mem.init_mask(empty)?.is_empty());
         mem.fill_masked(empty, &[], &[], &[])?;
         let id = mem.allocate(64, 0, false, Origin::Data)?;
         let p = Pointer { alloc: id, offset: 0 };
-        let mask = mem.init_mask(id, alloc)?;
+        let mask = mem.init_mask(id)?;
         mem.fill_masked(id, &[0; 64], &[], &[u64::MAX])?;
         assert_eq!(mem.read(p, 1), Ok(Scalar::Int(0)));
         mem.fill_masked(id, &[0; 64], &[], &mask)?;

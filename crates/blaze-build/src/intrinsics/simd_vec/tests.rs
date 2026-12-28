@@ -39,9 +39,8 @@ impl QuadRoutines for NoRoutines {
 fn reduce_and_saturate() {
     let mut w = World::default();
     let vector = w.strukt(1, &[F::P(0)], SIMD);
-    let alloc = alloc::alloc::Global;
     let mut g = G::new();
-    let mut ls = Layouts::new_in(alloc);
+    let mut ls = Layouts::new();
     let u8_ = g.n(U8);
     let lanes16 = g.array(u8_, 16);
     // `uint8x16_t`: `#[repr(simd)] struct Simd<[u8; 16]>`.
@@ -50,7 +49,7 @@ fn reduce_and_saturate() {
     let xs: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 200];
     let ys: [u8; 16] = [5; 16];
 
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -67,7 +66,7 @@ fn reduce_and_saturate() {
         addrs[k] = addr;
     }
     let max = {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx { layouts: &mut ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
         // `vqsubq_u8(x, y)`
@@ -91,7 +90,7 @@ fn reduce_and_saturate() {
     };
     let wide = b.convert(Op::Zext, Flags::NONE, Ty::I64, max);
     b.ret(&[wide]);
-    let f: Func<_> = match b.finish_checked() {
+    let f: Func = match b.finish_checked() {
         Ok(f) => f,
         Err(err) => panic!("the built function verifies: {err:?}"),
     };
@@ -104,7 +103,7 @@ fn reduce_and_saturate() {
     assert_eq!(count(Op::ReduceSmax), 0, "`u8` lanes are compared unsigned");
 
     // As the Reference and Fast tiers take it: scalar lanes.
-    let mut legal = f.view().to_func_in(alloc);
+    let mut legal = f.view().to_func_in();
     let made = match legalize(&mut legal, &NoRoutines) {
         Ok(made) => made,
         Err(err) => panic!("the vector operations legalize: {err:?}"),
@@ -116,7 +115,7 @@ fn reduce_and_saturate() {
         assert!(!legal_view.ty(Value(index)).is_vector(), "no vector value is left");
     }
 
-    let got = match run_in(legal.view(), &[], 100_000, alloc) {
+    let got = match run_in(legal.view(), &[], 100_000) {
         Ok(Outcome::Returned(v)) => match v.first() {
             Some(Val::Int(i)) => *i,
             other => panic!("a non-integer result {other:?}"),
@@ -135,9 +134,8 @@ fn reduce_and_saturate() {
 fn wide_cast_and_reduce_sum() {
     let mut w = World::default();
     let vector = w.strukt(1, &[F::P(0)], SIMD);
-    let alloc = alloc::alloc::Global;
     let mut g = G::new();
-    let mut ls = Layouts::new_in(alloc);
+    let mut ls = Layouts::new();
     let u16_ = g.n(PNode::Uint(UintTy::U16));
     let u32_ = g.n(PNode::Uint(UintTy::U32));
     let lanes_u16 = g.array(u16_, 32);
@@ -145,7 +143,7 @@ fn wide_cast_and_reduce_sum() {
     let u16x32: PTy = g.adt(vector, &[lanes_u16]);
     let u32x32: PTy = g.adt(vector, &[lanes_u32]);
 
-    let mut b = Builder::<_, Full>::new_in(64, alloc);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -159,7 +157,7 @@ fn wide_cast_and_reduce_sum() {
     }
     let init = b.iconst(Ty::I32, 100);
     let sum = {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx { layouts: &mut ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
         let cast_generics = [GenericArg::Ty(u16x32), GenericArg::Ty(u32x32)];
@@ -181,11 +179,11 @@ fn wide_cast_and_reduce_sum() {
     };
     let wide = b.convert(Op::Zext, Flags::NONE, Ty::I64, sum);
     b.ret(&[wide]);
-    let f: Func<_> = match b.finish_checked() {
+    let f: Func = match b.finish_checked() {
         Ok(f) => f,
         Err(err) => panic!("the built function verifies: {err:?}"),
     };
-    let got = match run_in(f.view(), &[], 100_000, alloc) {
+    let got = match run_in(f.view(), &[], 100_000) {
         Ok(Outcome::Returned(v)) => match v.first() {
             Some(Val::Int(i)) => *i,
             other => panic!("a non-integer result {other:?}"),

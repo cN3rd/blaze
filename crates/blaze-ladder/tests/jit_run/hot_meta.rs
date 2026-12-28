@@ -15,10 +15,9 @@ use blaze_lir::{
 
 #[test]
 fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
-    let a = std::alloc::Global;
     let sym = Symbol::of_name("app::tick");
 
-    let mut b1 = Builder::<_, Full>::new_in(64, a);
+    let mut b1 = Builder::<Full>::new(64);
     let s1 = b1.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b1.set_signature(s1);
     let e1 = b1.create_block(BlockKind::Normal);
@@ -30,7 +29,7 @@ fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
     let f1 = b1.finish().must("finish function");
 
     // Body-only edit: +1 -> *3
-    let mut b2 = Builder::<_, Full>::new_in(64, a);
+    let mut b2 = Builder::<Full>::new(64);
     let s2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b2.set_signature(s2);
     let e2 = b2.create_block(BlockKind::Normal);
@@ -42,7 +41,7 @@ fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
     let f2 = b2.finish().must("finish function");
 
     // Signature edit: i32 -> i64 param
-    let mut b3 = Builder::<_, Full>::new_in(64, a);
+    let mut b3 = Builder::<Full>::new(64);
     let s3 = b3.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
     b3.set_signature(s3);
     let e3 = b3.create_block(BlockKind::Normal);
@@ -52,9 +51,9 @@ fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
     b3.ret(&[z]);
     let f3 = b3.finish().must("finish function");
 
-    let m1 = CompiledHotMeta::from_lir(sym, verify_in(f1.view(), a).must("verify LIR"), ContentId([1; 32]), 64).must("compiled metadata");
-    let m2 = CompiledHotMeta::from_lir(sym, verify_in(f2.view(), a).must("verify LIR"), ContentId([2; 32]), 72).must("compiled metadata");
-    let m3 = CompiledHotMeta::from_lir(sym, verify_in(f3.view(), a).must("verify LIR"), ContentId([3; 32]), 48).must("compiled metadata");
+    let m1 = CompiledHotMeta::from_lir(sym, verify_in(f1.view()).must("verify LIR"), ContentId([1; 32]), 64).must("compiled metadata");
+    let m2 = CompiledHotMeta::from_lir(sym, verify_in(f2.view()).must("verify LIR"), ContentId([2; 32]), 72).must("compiled metadata");
+    let m3 = CompiledHotMeta::from_lir(sym, verify_in(f3.view()).must("verify LIR"), ContentId([3; 32]), 48).must("compiled metadata");
 
     assert_eq!(m1.can_hot_swap_to(&m1), HotSwapVerdict::Unchanged);
     assert_eq!(m1.can_hot_swap_to(&m2), HotSwapVerdict::HotSwapCodeOnly);

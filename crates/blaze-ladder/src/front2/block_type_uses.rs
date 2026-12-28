@@ -61,7 +61,7 @@ pub(crate) struct BodyScope<'e> {
     pub(crate) locals: &'e Locals<'e>,
     pub(crate) owner: ItemKey,
     pub(crate) module: LibKey,
-    pub(crate) alloc: std::alloc::Global,
+
 }
 
 /// Whether two rows are the one kept row (a `use` tree of several leaves is several rows at

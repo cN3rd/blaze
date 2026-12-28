@@ -96,7 +96,7 @@ where
         return Ok(());
     }
     watch.see(blaze_cli_core::status::Step::Says);
-    let crate_names = build_crate_name_map(list, std::alloc::Global);
+    let crate_names = build_crate_name_map(list);
     let spellings = elsa::FrozenVec::new();
     let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&str>, FixedState> =
@@ -410,7 +410,7 @@ mod window_tests {
             let alloc = *lent.alloc();
             std::vec::Vec::new()
         };
-        let world = InRamShardWorld::new_in(&[1, 1], 2, std::alloc::Global).expect("world");
+        let world = InRamShardWorld::new(&[1, 1], 2).expect("world");
         let driver = AsyncShardFlusher::new(world, WalkShardSink { lent: &lent, keys: &mut keys });
         let mut driver = driver;
         let item = LocalItemIdx(0);
@@ -432,7 +432,7 @@ mod window_tests {
         let mut disk = lent.into_store().into_driver();
         disk.crash();
         let lent = open(disk, config_for(2), std::alloc::Global).expect("reopen shard store");
-        let mut mounted = InRamShardWorld::new_in(&[1, 1], 2, std::alloc::Global).expect("reader");
+        let mut mounted = InRamShardWorld::new(&[1, 1], 2).expect("reader");
         for (key, krate) in keys.iter().zip([CrateIdx(1), CrateIdx(0)]) {
             let CommittedLend::Found(frame) = lent.get_committed(key).expect("committed read")
             else {
@@ -458,7 +458,7 @@ mod window_tests {
         use blaze_ladder::code_records::{CodeClass, CodeStore, MemoryStore};
         let key = content_key(b"instance");
         for under in [key, content_key(b"record")] {
-            let mut store = MemoryStore::new_in();
+            let mut store = MemoryStore::new();
             store.put(CodeClass::Program, under, b"record").expect("record");
             if key != under {
                 store.point(CodeClass::Program, key, under).expect("pointer");
@@ -520,8 +520,7 @@ mod window_tests {
 
     #[test]
     fn dispatch_bounds_groups_and_orders_bodies_then_weight_then_row() {
-        let alloc = std::alloc::Global;
-        let mut single = crate::engine_check::BodyEmitScheduler::new(7, 1, alloc);
+        let mut single = crate::engine_check::BodyEmitScheduler::new(7, 1);
         assert!(single.admit(7, 7).is_empty());
         assert!(single.dispatch().is_none());
         assert_eq!(single.admit(7, 9), 7..8);
@@ -529,7 +528,7 @@ mod window_tests {
         assert_eq!(single.dispatch(), Some(7));
         assert_eq!(single.admit(8, 9), 8..9);
 
-        let mut wide = crate::engine_check::BodyEmitScheduler::new(0, 64, alloc);
+        let mut wide = crate::engine_check::BodyEmitScheduler::new(0, 64);
         let rows = wide.admit(0, 17);
         assert_eq!(rows, 0..16);
         for row in rows {
@@ -549,13 +548,12 @@ mod window_tests {
 
     #[test]
     fn ready_emit_runs_while_deferred_body_request_is_outstanding() {
-        let alloc = std::alloc::Global;
         let isa = blaze_emit::Isa {
             arch: blaze_emit::Arch::X86_64,
             os: blaze_emit::Os::Linux,
             lse: false,
         };
-        let mut dispatch = crate::engine_check::BodyEmitScheduler::new(0, 4, alloc);
+        let mut dispatch = crate::engine_check::BodyEmitScheduler::new(0, 4);
         let mut window = WalkWindow::new(0);
         for row in dispatch.admit(0, 5) {
             if row == 1 {
@@ -780,7 +778,7 @@ fn index_instances(
     Ok(counts)
 }
 
-type WalkFlusher<'a, D> = AsyncShardFlusher<'a, std::alloc::Global, WalkShardSink<'a, D>>;
+type WalkFlusher<'a, D> = AsyncShardFlusher<'a, WalkShardSink<'a, D>>;
 
 struct GuardedShards<'a, D: blaze_core::Driver>(Option<WalkFlusher<'a, D>>);
 
@@ -808,7 +806,7 @@ fn instance_flusher<'r, D: blaze_core::Driver>(
 ) -> Result<GuardedShards<'r, D>, CliError> {
     // Each crate has at most one shard per row. Reserve the bounded
     // window before accepting any input, so insertion cannot block.
-    let world = InRamShardWorld::new_in(counts, ready.len(), std::alloc::Global).map_err(|why| {
+    let world = InRamShardWorld::new(counts, ready.len()).map_err(|why| {
         box_err(
             ExportCliError::Walk {
                 symbol: [0; 32],
@@ -941,7 +939,7 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
     top_stats: Option<&'h mut CompileTopStats>,
     lto_lir_capture: Option<(ExportLtoMachine, LtoProducerId, EmitMode)>,
     put_flusher: ExportPutFlusher,
-    heap: std::alloc::Global,
+
 }
 
 impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, D> {
@@ -1139,7 +1137,7 @@ impl<D: blaze_core::Driver>
                 }
                 if !adopted_handoff && kind == RowKind::Instance {
                     match self.dep_air_pool.keep(self.ids.lookup(), self.snapshot, tabled, || {
-                        self.maker.encode_air_in(tabled, std::alloc::Global)
+                        self.maker.encode_air_in(tabled)
                     }) {
                         Some(DepBodyIrWriteback::Root(key)) => {
                             self.dep_typed_program.push(key);
@@ -1522,7 +1520,6 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, D> {
         let mut verify_maker = DeferredVerifyMaker {
             verified: self.verified,
             shared: self.shared_front,
-            alloc: std::alloc::Global,
             deferred: None,
         };
         let lir_only_instance = kind == RowKind::Instance
@@ -2238,7 +2235,6 @@ pub(super) fn walk_remaining_parallel<'a, 'n, D: blaze_core::Driver>(
     watch: &dyn blaze_cli_core::status::Watch,
     bin_label: &str,
 ) -> Result<(), CliError> {
-    let heap = std::alloc::Global;
 
     // Cold streaming AIR has no portable LIR. Preserve the selected lowering
     // mode and populate the Lower column only when the walk captures LIR.
@@ -2320,7 +2316,6 @@ pub(super) fn walk_remaining_parallel<'a, 'n, D: blaze_core::Driver>(
         dispatch: crate::engine_check::BodyEmitScheduler::new(
             start_row,
             worker_count,
-            std::alloc::Global,
         ),
         worker_verify_ns: 0,
         worker_make_ns: 0,
@@ -2335,7 +2330,6 @@ pub(super) fn walk_remaining_parallel<'a, 'n, D: blaze_core::Driver>(
         top_stats,
         lto_lir_capture,
         put_flusher: ExportPutFlusher::new(EXPORT_PUT_FLUSH_BATCH),
-        heap,
     };
 
     let walk_par_started = std::time::Instant::now();
@@ -2498,7 +2492,7 @@ pub(super) struct WalkInputs<'r, 'n, 's> {
     pub(super) err: &'r mut (dyn Write + Send),
     pub(super) watch: &'r dyn blaze_cli_core::status::Watch,
     pub(super) bin_label: &'r str,
-    pub(super) heap: std::alloc::Global,
+
 }
 
 /// Mutable walk tables and store handles threaded through [`run_export_walk_phase`].
@@ -2776,7 +2770,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                             ids.lookup(),
                             inputs.crates.snapshot(),
                             tabled,
-                            || state.maker.encode_air_in(tabled, std::alloc::Global),
+                            || state.maker.encode_air_in(tabled),
                         ) {
                             Some(DepBodyIrWriteback::Root(key)) => {
                                 state.dep_typed_program.push(key);
@@ -3012,7 +3006,7 @@ pub(super) fn seed_export_walk_roots(
     roots: &Roots,
     inits: &[(blaze_id::ItemKey, Option<u32>)],
 ) -> Result<(Walk, std::vec::Vec<InitStatic>), CliError> {
-    let mut walk = Walk::new_in();
+    let mut walk = Walk::new();
     let mut root_order = {
         let mut order = std::vec::Vec::with_capacity(roots.len());
         order.extend(0..roots.len());

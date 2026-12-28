@@ -19,7 +19,7 @@ impl Names for NoNames {
 
 #[test]
 fn instruction_meter_charges_emitted_loop_before_executing_it() {
-    let mut builder: Builder<_, Full> = Builder::new_in(64, ::alloc::alloc::Global);
+    let mut builder: Builder<Full> = Builder::new(64);
     let signature = builder.sig(Conv::C, Variadic::No, &[], &[]);
     builder.set_signature(signature);
     let entry = builder.create_block(BlockKind::Normal);

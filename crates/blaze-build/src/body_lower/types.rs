@@ -1,4 +1,3 @@
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     AirTy, Callee, ConstKind, ItemId, PortableTy, Range, RefEntry, ref_kind,
@@ -16,7 +15,7 @@ pub(super) enum PendingType {
     Const { ty: AirTy, ground: PTy },
 }
 
-impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn air_type(&mut self, ground: PTy) -> Result<AirTy, BuildError>
     {
         self.convert_type(ground, 0)

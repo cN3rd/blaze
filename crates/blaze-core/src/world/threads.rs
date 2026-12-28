@@ -80,7 +80,6 @@
 //! [`wait_until`], [`wake`], [`clock`], [`now`] and [`time`] refuse to run at all.
 
 use std::{
-    alloc::Global,
     any::Any,
     cell::{Cell, RefCell},
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
@@ -391,7 +390,7 @@ thread_local! {
 
     /// The script [`clock`] installed for this thread's next run of [`two`], the next reading
     /// last; `None`: none was, and that run's script is empty. The run takes it.
-    static SCRIPT: RefCell<Option<Vec<u128, Global>>> = const { RefCell::new(None) };
+    static SCRIPT: RefCell<Option<Vec<u128>>> = const { RefCell::new(None) };
 
     /// The clock, in nanoseconds, as this thread's last run of [`two`] left it; 0 before any.
     /// What [`time`] answers off a run's threads.

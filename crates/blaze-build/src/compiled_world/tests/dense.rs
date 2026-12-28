@@ -1,4 +1,3 @@
-use alloc::alloc::Global;
 
 use blaze_ids::ContentId;
 use blaze_ids::extent::{ExtentManifestMode, ManifestHeader, ManifestRole, UnifiedExtentManifest};
@@ -51,7 +50,7 @@ const PHASES: [ShardPhase; 4] = [Heads, Bodies, Lower, Code];
 
 #[test]
 fn live_world_borrows_function_phases_by_item_ordinal() {
-    let mut builder = CompiledWorldBuilder::new_in(Global);
+    let mut builder = CompiledWorldBuilder::new();
     for i in 0..2 {
         if let Err(err) = builder.push_outline(super::outline(u128::from(i))) {
             panic!("push outline: {err:?}");
@@ -76,7 +75,7 @@ fn live_world_borrows_function_phases_by_item_ordinal() {
         Ok(view) => view,
         Err(err) => panic!("build world view: {err:?}"),
     };
-    let mut world = match InRamShardWorld::new_in(&[2], 1, Global) {
+    let mut world = match InRamShardWorld::new(&[2], 1) {
         Ok(world) => world,
         Err(err) => panic!("create shard world: {err:?}"),
     };
@@ -116,7 +115,7 @@ fn interleaved_phase_completion_preserves_wire_bytes_and_borrows() {
     let mut ordered = Sim::default();
     let mut interleaved = Sim::default();
     for (sink, reverse) in [(&mut ordered, false), (&mut interleaved, true)] {
-        let world = match InRamShardWorld::new_in(&[257, 1], 3, Global) {
+        let world = match InRamShardWorld::new(&[257, 1], 3) {
             Ok(world) => world,
             Err(err) => panic!("create shard world: {err:?}"),
         };
@@ -154,7 +153,7 @@ fn interleaved_phase_completion_preserves_wire_bytes_and_borrows() {
     interleaved.writes.sort_unstable_by_key(|entry| entry.0);
     assert_eq!(ordered.writes, interleaved.writes);
 
-    let mut warm = match InRamShardWorld::new_in(&[257, 1], 1, Global) {
+    let mut warm = match InRamShardWorld::new(&[257, 1], 1) {
         Ok(world) => world,
         Err(err) => panic!("create warm world: {err:?}"),
     };
@@ -186,7 +185,7 @@ fn interleaved_phase_completion_preserves_wire_bytes_and_borrows() {
     assert!(clean.writes.is_empty());
 
     // Reuse both shards of the first crate while replacing only the second.
-    let mut mixed = match InRamShardWorld::new_in(&[257, 1], 1, Global) {
+    let mut mixed = match InRamShardWorld::new(&[257, 1], 1) {
         Ok(world) => world,
         Err(err) => panic!("create mixed world: {err:?}"),
     };
@@ -242,7 +241,7 @@ fn dense_directory_is_checked_even_under_a_valid_manifest_root() {
         };
         let mut frame = header.to_vec();
         frame.extend_from_slice(&body);
-        let mut world = match InRamShardWorld::new_in(&[0, 1], 1, Global) {
+        let mut world = match InRamShardWorld::new(&[0, 1], 1) {
             Ok(world) => world,
             Err(err) => panic!("create shard world: {err:?}"),
         };
@@ -270,7 +269,7 @@ fn dense_directory_is_checked_even_under_a_valid_manifest_root() {
 #[test]
 fn queue_pressure_retries_only_the_unpublished_slot() {
     let mut sink = Sim::default();
-    let world = match InRamShardWorld::new_in(&[1, 1], 1, Global) {
+    let world = match InRamShardWorld::new(&[1, 1], 1) {
         Ok(world) => world,
         Err(err) => panic!("create shard world: {err:?}"),
     };
@@ -293,7 +292,7 @@ fn queue_pressure_retries_only_the_unpublished_slot() {
     let mut corrupt = image.clone();
     let Some(last) = corrupt.last_mut() else { panic!("empty shard image") };
     *last ^= 1;
-    let mut warm = match InRamShardWorld::new_in(&[1], 1, Global) {
+    let mut warm = match InRamShardWorld::new(&[1], 1) {
         Ok(world) => world,
         Err(err) => panic!("create warm world: {err:?}"),
     };
@@ -316,7 +315,7 @@ fn interleaved_writes_wrap_the_ring_and_sync_only_after_the_last_submission() {
         let mut order = [0u32, 1, 2, 3, 4, 5, 6, 7, 8];
         tape.shuffle(&mut order, "shard completion order");
         let mut sink = Sim::default();
-        let world = match InRamShardWorld::new_in(&[1; 9], capacity, Global) {
+        let world = match InRamShardWorld::new(&[1; 9], capacity) {
             Ok(world) => world,
             Err(err) => panic!("create shard world: {err:?}"),
         };
@@ -355,7 +354,7 @@ fn interleaved_writes_wrap_the_ring_and_sync_only_after_the_last_submission() {
 fn finish_reports_the_exact_failed_write_even_after_a_background_step() {
     for fault in 0..=3 {
         let mut sink = Sim { fail_write: Some(fault), fail_sync: fault == 0 || fault == 3, ..Sim::default() };
-        let world = match InRamShardWorld::new_in(&[1, 1, 1], 3, Global) {
+        let world = match InRamShardWorld::new(&[1, 1, 1], 3) {
             Ok(world) => world,
             Err(err) => panic!("create shard world: {err:?}"),
         };
@@ -393,7 +392,7 @@ fn finish_reports_the_exact_failed_write_even_after_a_background_step() {
         }
     }
     let mut sink = Sim::default();
-    let world = match InRamShardWorld::new_in(&[1], 1, Global) {
+    let world = match InRamShardWorld::new(&[1], 1) {
         Ok(world) => world,
         Err(err) => panic!("create shard world: {err:?}"),
     };

@@ -3475,7 +3475,7 @@ mod fingerprint_tests {
             fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::Known(2) }
         }
 
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let scalar = t.intern(PNode::Bool)?;
         let no_slots = t.intern_list(&[scalar])?;
         let first = t.intern(PNode::FnPtr(no_slots, FnPtrHeader::RUST))?;
@@ -3807,7 +3807,7 @@ mod fingerprint_tests {
 
     #[test]
     fn fingerprint_portable_impl_matches_converted_portable() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let Ok(bool_ty) = t.intern(PNode::Bool) else { panic!("intern bool failed") };
         let Ok(u32_ty) = t.intern(PNode::Uint(UintTy::U32)) else { panic!("intern u32 failed") };
         let Ok(i64_ty) = t.intern(PNode::Int(IntTy::I64)) else { panic!("intern i64 failed") };

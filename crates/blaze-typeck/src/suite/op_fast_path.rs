@@ -77,7 +77,7 @@ fn solver_calls(b_is_ref: bool, body: impl Fn(&mut Bb, PatId, PatId) -> ExprId) 
     let mut cx = InferCtx::new();
     let mut tally = Tally::default();
     let clock = Ticks(core::cell::Cell::new(0));
-    let out = check_counted(&bb.view(owner, root), &fx, &mut cx, &Needs::new_in(), &mut tally, &clock);
+    let out = check_counted(&bb.view(owner, root), &fx, &mut cx, &Needs::new(), &mut tally, &clock);
     let c = match out {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),

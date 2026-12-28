@@ -30,7 +30,6 @@
 //! `$CARGO_MANIFEST_DIR/abi/x.json` (`sol!`) finds the member's file. The crate's values pass
 //! through unchanged; `Package::new` refuses one that differs from the row (never overwritten).
 
-use std::alloc::Global;
 use std::string::String;
 use std::sync::Arc;
 use std::vec::Vec;
@@ -138,7 +137,7 @@ mod tests {
     //! Control: a planted copy of the old routing (callers by `shown_from`, the package's one
     //! folder, `binary_search`) hands both crates ONE package, so both read the same name.
 
-    use std::alloc::Global;
+
     use std::string::String;
     use std::sync::Arc;
     use std::vec::Vec;

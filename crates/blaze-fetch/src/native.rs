@@ -314,7 +314,6 @@ pub fn record_in<'a, S: Sink>(
     limits: &Limits,
     out: S,
 ) -> Result<(S, Made), NativeError> {
-    let alloc = Global;
 
     let bytes = verified.bytes;
     // The caller can supply a different pin or tighter limits after verification.

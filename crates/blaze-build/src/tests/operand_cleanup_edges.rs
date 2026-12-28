@@ -28,7 +28,7 @@ use blaze_lir::func::{RefId, RefKind};
 use blaze_lir::{Block, BlockKind, Op, Value, View};
 
 use super::{
-    BodyBuf, BuildError, Built, CtorKind, DROP_IN_PLACE, Expr, ExprId, FieldInit, Global, H_DROP, I32,
+    BodyBuf, BuildError, Built, CtorKind, DROP_IN_PLACE, Expr, ExprId, FieldInit, H_DROP, I32,
     Instance, ItemKey, List, MAIN, Mutbl, Name, PNode, PortableTys, Stmt, String, Subst,
     test_adts, TestWorld, UNIT, format, g_lit, g_world,
 };
@@ -85,20 +85,20 @@ impl Edges {
 }
 
 /// Checks `body` as `main` in `w` and builds it.
-fn build_main(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>, BuildError> {
-    let mut ground = PortableTys::new_in();
+fn build_main(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built, BuildError> {
+    let mut ground = PortableTys::new();
     build_main_in(w, b, root, &mut ground)
 }
 
 /// [`build_main`] over the ground table `ground`, kept so a test can name a drop's type: the
 /// argument list of `drop_in_place::<T>` for a `T` interned again is the one the build made.
-fn build_main_in(w: &TestWorld, b: &BodyBuf, root: ExprId, ground: &mut PortableTys<'static>) -> Result<Built<Global>, BuildError> {
+fn build_main_in(w: &TestWorld, b: &BodyBuf, root: ExprId, ground: &mut PortableTys<'static>) -> Result<Built, BuildError> {
     let view = b.view(MAIN, root);
     let checked = crate::tests::checked_fixture(&view, w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut subst = Subst { args: &[], ground, scratch: alloc::alloc::Global };
-    crate::build(&view, &checked, &sig, &mut subst, &test_adts(w, b), Global)
+    let mut subst = Subst { args: &[], ground };
+    crate::build(&view, &checked, &sig, &mut subst, &test_adts(w, b))
 }
 
 /// The argument list of `drop_in_place::<t>` in `ground`.
@@ -111,21 +111,21 @@ fn glue_args(ground: &mut PortableTys<'static>, t: PNode) -> List {
 }
 
 /// [`build_main`], which must build and verify.
-fn built(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Built<Global> {
+fn built(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Built {
     let built = build_main(w, b, root).unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     built
 }
 
 /// The instance a function reference `r` names, through `Built::refs`.
-fn instance(built: &Built<Global>, view: &View<'_>, r: RefId, text: &str) -> Instance {
+fn instance(built: &Built, view: &View<'_>, r: RefId, text: &str) -> Instance {
     let rec = view.reference(r);
     assert!(matches!(RefKind::from_word(rec.kind), Some(RefKind::Func)), "{r} is not a function reference:\n{text}");
     *built.refs.get(crate::u32_to_usize(rec.place)).unwrap_or_else(|| panic!("{r} names place {} past `Built::refs`:\n{text}", rec.place))
 }
 
 /// The item a function reference `r` names, through `Built::refs`.
-fn callee(built: &Built<Global>, view: &View<'_>, r: RefId, text: &str) -> ItemKey {
+fn callee(built: &Built, view: &View<'_>, r: RefId, text: &str) -> ItemKey {
     instance(built, view, r, text).item
 }
 
@@ -165,11 +165,11 @@ struct PartDrop {
 /// The drop-analysis tests own flag-value proofs; here every structural branch is
 /// checked and the source-order oracle selects the path for initialized fields.
 fn cleanup_paths(
-    built: &Built<Global>, view: &View<'_>, pad: Block, text: &str,
+    built: &Built, view: &View<'_>, pad: Block, text: &str,
     from_cleanup: &mut [bool],
 ) -> Vec<Vec<PartDrop>> {
     let mut pending = Vec::new();
-    pending.push((pad, Vec::<PartDrop, Global>::new(), Vec::<Block, Global>::new()));
+    pending.push((pad, Vec::<PartDrop>::new(), Vec::<Block>::new()));
     let mut paths = Vec::new();
     while let Some((block, mut parts, mut visited)) = pending.pop() {
         assert!(paths.len() + pending.len() < 1024, "cleanup path enumeration exceeded 1024 states:\n{text}");
@@ -234,7 +234,7 @@ fn cleanup_paths(
 }
 
 /// Read calls and invoked landing blocks; ignore source-emitted but unreachable pads.
-fn edges(built: &Built<Global>) -> Edges {
+fn edges(built: &Built) -> Edges {
     let view = built.func.view();
     let text = blaze_lir::print(view);
     let mut landings: Vec<Landing> = Vec::new();
@@ -303,7 +303,7 @@ fn edges(built: &Built<Global>) -> Edges {
 }
 
 /// Whether `built` has any unwind edge: an invoke or a landing block.
-fn lands(built: &Built<Global>) -> bool {
+fn lands(built: &Built) -> bool {
     let view = built.func.view();
     let invokes = (0..view.len()).any(|at| matches!(view.op(at), Op::Invoke | Op::InvokeIndirect));
     let pads = (0..view.blocks()).any(|n| {
@@ -314,7 +314,7 @@ fn lands(built: &Built<Global>) -> bool {
 }
 
 /// `fn main() { take(G { x: 1 }, f()); }` under `panic`, `take: fn(G, i32)`, `f: fn() -> i32`.
-fn one_waiting_operand(panic: crate::Panic) -> Built<Global> {
+fn one_waiting_operand(panic: crate::Panic) -> Built {
     let mut w = TestWorld::new();
     w.panic = panic;
     w.func(1, "main", &[], UNIT);
@@ -503,8 +503,8 @@ fn struct_lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)], base: Opti
 }
 
 /// `main` from `root` in `w`, built and verified, with the ground table it built over.
-fn built_from(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<(Built<Global>, PortableTys<'static>), BuildError> {
-    let mut ground = PortableTys::new_in();
+fn built_from(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<(Built, PortableTys<'static>), BuildError> {
+    let mut ground = PortableTys::new();
     let built = build_main_in(w, b, root, &mut ground)?;
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     Ok((built, ground))
@@ -535,7 +535,7 @@ enum LitForm {
 }
 
 /// `fn main() { let x = <form>; }` built under `panic`, with its ground table.
-fn half_built(form: LitForm, panic: crate::Panic) -> Result<(Built<Global>, PortableTys<'static>, PNode, PNode), BuildError> {
+fn half_built(form: LitForm, panic: crate::Panic) -> Result<(Built, PortableTys<'static>, PNode, PNode), BuildError> {
     let (w, g, k) = literal_world(panic);
     let mut b = BodyBuf::new();
     let x = b.bind("x");

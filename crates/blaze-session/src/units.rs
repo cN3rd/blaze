@@ -427,7 +427,7 @@ pub(crate) fn lay_with_manifest<'f>(
     // its text ("" when none is there) and whether one is.
     let mut paths = sweep::CapTexts::new();
     let mut texts = sweep::CapTexts::new();
-    let mut present: Vec<bool> = { Vec::new() };
+    let mut present: Vec<bool> = Vec::new();
     let laid = (|| -> Result<Result<layout::Units, LayoutError>, CliError> {
         // The workspace's own members read their test, example and bench targets, and the
         // workspace's root `[patch.*]` and excluded/transitive path packages are discovered too;
@@ -709,7 +709,7 @@ fn reachable_for_selected_packages<'a>(
     root_members.resize(units.members.len(), false);
 
     // `(is_path, idx, is_root)`
-    let mut stack: Vec<(bool, usize, bool)> = { Vec::new() };
+    let mut stack: Vec<(bool, usize, bool)> = Vec::new();
     let mut root_count = 0usize;
     for (idx, m) in units.members.iter().enumerate() {
         if selected.iter().any(|sel| package_selector_matches(sel, m.name.as_str())) {
@@ -726,9 +726,9 @@ fn reachable_for_selected_packages<'a>(
         return None;
     }
 
-    let mut dir_of_lock: Vec<Option<&'a str>> = { Vec::new() };
-    let mut seen_lock: Vec<bool> = { Vec::new() };
-    let mut lock_stack: Vec<blaze_manifest::lock::LockId> = { Vec::new() };
+    let mut dir_of_lock: Vec<Option<&'a str>> = Vec::new();
+    let mut seen_lock: Vec<bool> = Vec::new();
+    let mut lock_stack: Vec<blaze_manifest::lock::LockId> = Vec::new();
     if let (Some(lockfile), Some(parts)) = (lock, parts) {
         let pkg_count = lockfile.lock.packages.len();
         dir_of_lock.resize(pkg_count, None);
@@ -832,7 +832,7 @@ fn emit_macro_files<'a>(
     let path_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.paths.get(idx).copied().unwrap_or(false));
 
     let mut whole_dirs: std::collections::BTreeSet<&'a str> = std::collections::BTreeSet::new();
-    let mut dep_stack: Vec<(bool, usize)> = { Vec::new() };
+    let mut dep_stack: Vec<(bool, usize)> = Vec::new();
     let mut seen_pkgs: std::collections::BTreeSet<(bool, usize)> = std::collections::BTreeSet::new();
     let push_pkg = |is_path: bool, idx: usize, seen: &mut std::collections::BTreeSet<(bool, usize)>, stack: &mut Vec<(bool, usize)>| {
         if seen.insert((is_path, idx)) {
@@ -910,7 +910,7 @@ fn emit_macro_files<'a>(
         }
         let mut seen_lock: Vec<bool> = { Vec::with_capacity(pkg_count) };
         seen_lock.resize(pkg_count, false);
-        let mut lock_stack: Vec<blaze_manifest::lock::LockId> = { Vec::new() };
+        let mut lock_stack: Vec<blaze_manifest::lock::LockId> = Vec::new();
         let push_lock = |id: blaze_manifest::lock::LockId, seen: &mut [bool], stack: &mut Vec<blaze_manifest::lock::LockId>| {
             if let Some(slot) = seen.get_mut(id.index()).filter(|slot| !**slot) {
                 *slot = true;
@@ -956,7 +956,7 @@ fn emit_macro_files<'a>(
         // (rule 60).
         let mut build_seen: Vec<bool> = { Vec::with_capacity(pkg_count) };
         build_seen.resize(pkg_count, false);
-        let mut build_lock_stack: Vec<blaze_manifest::lock::LockId> = { Vec::new() };
+        let mut build_lock_stack: Vec<blaze_manifest::lock::LockId> = Vec::new();
         let scoped_pkgs = units
             .members
             .iter()
@@ -1470,7 +1470,7 @@ fn deps_first(members: &[layout::Member]) -> Result<Vec<usize>, CliError> {
     let mut state: Vec<u8> = { Vec::with_capacity(members.len()) };
     state.extend(members.iter().map(|_| 0u8));
     // Each member being walked, with how many of its dependencies were looked at.
-    let mut stack: Vec<(usize, usize)> = { Vec::new() };
+    let mut stack: Vec<(usize, usize)> = Vec::new();
     for start in 0..members.len() {
         let slot = state.get_mut(start).ok_or_else(invalid)?;
         if *slot != 0 {

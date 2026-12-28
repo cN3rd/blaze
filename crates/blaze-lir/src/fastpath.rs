@@ -2,10 +2,8 @@
 //! every non-cold path to a leaf return. Only exits pay for a tail call.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use crate::{GuardedVec, guard_filled, guard_vec};
-use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -81,26 +79,26 @@ pub struct FastpathSplitRecord {
     pub slow_ref: RefId,
 }
 
-pub struct FastpathSplit<A: Allocator> {
-    pub fast: Func<A>,
-    pub slow: Func<A>,
+pub struct FastpathSplit {
+    pub fast: Func,
+    pub slow: Func,
     pub slow_ref: RefId,
     pub stats: FastpathStats,
 }
 
-pub struct FastpathModuleResult<A: Allocator> {
+pub struct FastpathModuleResult {
     splits: alloc::vec::Vec<FastpathSplitRecord>,
-    arena: A,
+
     pub stats: FastpathStats,
 }
 
-impl<A: Allocator> FastpathModuleResult<A> {
+impl FastpathModuleResult {
     pub fn splits(&self) -> &[FastpathSplitRecord] {
         self.splits.as_slice()
     }
 }
 
-impl<A: Allocator> Drop for FastpathModuleResult<A> {
+impl Drop for FastpathModuleResult {
     fn drop(&mut self) {
         {
             self.splits.clear();
@@ -338,15 +336,14 @@ fn root(v: View<'_>, mut i: usize) -> usize {
     i
 }
 
-fn flood<A: Allocator + Copy>(
-    cfg: &CfgAnalysis<A>,
+fn flood(
+    cfg: &CfgAnalysis,
     seen: &mut [bool],
     allowed: &[bool],
     reverse: bool,
 ) -> Option<()> {
-    let scratch = alloc::alloc::Global;
 
-    let mut work = guard_vec(alloc::vec::Vec::new(), scratch);
+    let mut work = guard_vec(alloc::vec::Vec::new());
     for (i, &seed) in seen.iter().enumerate() {
         if seed {
             work.push(u32::try_from(i).ok()?);
@@ -375,14 +372,13 @@ struct Partition {
 
 // A trivial guard can already avoid a prologue by machine shrink-wrapping.
 // Count stores only on the return side, excluding setup shared with the call.
-fn trivial_exit<A: Allocator + Copy>(
+fn trivial_exit(
     v: View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     p: &Partition,
 ) -> Option<bool> {
-    let scratch = alloc::alloc::Global;
 
-    let mut to_rest = guard_filled(v.blocks(), false, scratch);
+    let mut to_rest = guard_filled(v.blocks(), false);
     for &t in p.targets.iter() {
         *to_rest.get_mut(t)? = true;
     }
@@ -434,8 +430,8 @@ fn trivial_exit<A: Allocator + Copy>(
         return Some(true);
     }
     // The small-store exception applies only to an acyclic suffix.
-    let mut degree = guard_filled(v.blocks(), 0usize, scratch);
-    let mut work = guard_vec(alloc::vec::Vec::new(), scratch);
+    let mut degree = guard_filled(v.blocks(), 0usize);
+    let mut work = guard_vec(alloc::vec::Vec::new());
     for b in 0..v.blocks() {
         if *p.rest.get(b)? {
             let d = degree.get_mut(b)?;
@@ -461,22 +457,21 @@ fn trivial_exit<A: Allocator + Copy>(
     Some(degree.iter().any(|&d| d != 0))
 }
 
-fn partition<'a, A: Allocator + Copy>(
+fn partition<'a>(
     v: View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     opts: FastpathOpts,
 ) -> Option<Partition> {
-    let scratch = alloc::alloc::Global;
 
     let n = v.blocks();
-    let mut clean = guard_filled(n, false, scratch);
-    let mut frame = guard_filled(n, false, scratch);
+    let mut clean = guard_filled(n, false);
+    let mut frame = guard_filled(n, false);
     for b in 0..n {
         let block = Block(u32::try_from(b).ok()?);
         *frame.get_mut(b)? = v.block(block).any(|i| needs_frame(v, i));
         *clean.get_mut(b)? = !*frame.get(b)? && v.block_kind(block) == BlockKind::Normal;
     }
-    let mut keep = guard_filled(n, false, scratch);
+    let mut keep = guard_filled(n, false);
     for round in 0..4 {
         if !*clean.first()? {
             return None;
@@ -484,7 +479,7 @@ fn partition<'a, A: Allocator + Copy>(
         keep.fill(false);
         *keep.first_mut()? = true;
         flood(cfg, &mut keep, &clean, false)?;
-        let reachable = guard_vec({ <[_]>::to_vec(&keep) }, scratch);
+        let reachable = guard_vec({ <[_]>::to_vec(&keep) });
         for b in 0..n {
             *keep.get_mut(b)? &= v.op(v.terminator(Block(u32::try_from(b).ok()?))) == Op::Return;
         }
@@ -517,8 +512,8 @@ fn partition<'a, A: Allocator + Copy>(
             return None;
         }
     }
-    let mut targets = guard_vec(alloc::vec::Vec::new(), scratch);
-    let mut rest = guard_filled(n, false, scratch);
+    let mut targets = guard_vec(alloc::vec::Vec::new());
+    let mut rest = guard_filled(n, false);
     let mut stats = FastpathStats { splits: 1, ..FastpathStats::default() };
     for b in 0..n {
         let block = Block(u32::try_from(b).ok()?);
@@ -613,15 +608,14 @@ fn fits(params: &[ParamRec], selector: bool, opts: FastpathOpts) -> bool {
     ints <= opts.max_int_regs && fps <= opts.max_fp_regs && (!opts.win64 || ints <= 4)
 }
 
-fn layout<'a, A: Allocator + Copy>(
+fn layout<'a>(
     v: View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     p: &Partition,
     opts: FastpathOpts,
 ) -> Option<Layout> {
-    let scratch = alloc::alloc::Global;
 
-    let mut home = guard_filled(v.len(), NONE, scratch);
+    let mut home = guard_filled(v.len(), NONE);
     for b in 0..v.blocks() {
         if *p.keep.get(b)? {
             let id = u32::try_from(b).ok()?;
@@ -630,11 +624,11 @@ fn layout<'a, A: Allocator + Copy>(
     }
     // At most 64 distinct candidates, including loop definitions. Stop
     // liveness at a redefinition in the copy, even for a block parameter.
-    let mut candidates = guard_vec(alloc::vec::Vec::new(), scratch);
-    let mut rematerialize = guard_vec(alloc::vec::Vec::new(), scratch);
-    let mut index = guard_filled(v.len(), NONE, scratch);
-    let mut live = guard_filled(v.blocks(), 0u64, scratch);
-    let mut kill = guard_filled(v.blocks(), 0u64, scratch);
+    let mut candidates = guard_vec(alloc::vec::Vec::new());
+    let mut rematerialize = guard_vec(alloc::vec::Vec::new());
+    let mut index = guard_filled(v.len(), NONE);
+    let mut live = guard_filled(v.blocks(), 0u64);
+    let mut kill = guard_filled(v.blocks(), 0u64);
     for b in 0..v.blocks() {
         if !*p.rest.get(b)? {
             continue;
@@ -674,7 +668,7 @@ fn layout<'a, A: Allocator + Copy>(
             }
         }
     }
-    let mut work = guard_vec(alloc::vec::Vec::new(), scratch);
+    let mut work = guard_vec(alloc::vec::Vec::new());
     for b in 0..v.blocks() {
         if *live.get(b)? != 0 {
             work.push(b);
@@ -694,12 +688,12 @@ fn layout<'a, A: Allocator + Copy>(
     }
 
     let own = v.sig(SigId(v.head.sig)).params;
-    let mut params = guard_vec({ <[_]>::to_vec(own) }, scratch);
-    let mut ways = guard_vec(alloc::vec::Vec::new(), scratch);
-    let mut bound = guard_filled(own.len(), false, scratch);
+    let mut params = guard_vec({ <[_]>::to_vec(own) });
+    let mut ways = guard_vec(alloc::vec::Vec::new());
+    let mut bound = guard_filled(own.len(), false);
     for &block in p.targets.iter() {
-        let mut used = guard_filled(params.len(), false, scratch);
-        let mut args = guard_vec(alloc::vec::Vec::new(), scratch);
+        let mut used = guard_filled(params.len(), false);
+        let mut args = guard_vec(alloc::vec::Vec::new());
         let mask = *live.get(block)?;
         let mine = candidates
             .iter()
@@ -748,8 +742,8 @@ fn layout<'a, A: Allocator + Copy>(
     }
     let selector = ways.len() > 1;
     if !fits(&params, selector, opts) {
-        let mut renumber = guard_filled(params.len(), 0usize, scratch);
-        let mut kept = guard_vec(alloc::vec::Vec::new(), scratch);
+        let mut renumber = guard_filled(params.len(), 0usize);
+        let mut kept = guard_vec(alloc::vec::Vec::new());
         for (j, &param) in params.iter().enumerate() {
             if *bound.get(j)? {
                 *renumber.get_mut(j)? = kept.len();
@@ -787,11 +781,10 @@ fn column_index(index: usize) -> Result<u32, SimplifyError> {
 
 // Preserve table indices (including self calls with the original signature),
 // but rebuild all instruction columns and the packed extra stream together.
-fn shell<A: Allocator + Copy>(
+fn shell(
     v: View<'_>,
     layout: &Layout,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
+) -> Result<Func, SimplifyError> {
     let mut f = View {
         ops: &[],
         flags: &[],
@@ -804,7 +797,7 @@ fn shell<A: Allocator + Copy>(
         block_kinds: &[],
         ..v
     }
-    .to_func_in(alloc);
+    .to_func_in();
     let sig = *v.sigs.get(crate::index(v.head.sig)).ok_or(INVALID_LAYOUT)?;
     let Ok(params) = u16::try_from(layout.params.len()) else { return Err(INVALID_LAYOUT) };
     f.sigs.push(SigRec { first: column_index(f.sig_params.len())?, params, ..sig });
@@ -813,13 +806,13 @@ fn shell<A: Allocator + Copy>(
     Ok(f)
 }
 
-fn begin<A: Allocator>(f: &mut Func<A>, kind: BlockKind) -> Result<(), SimplifyError> {
+fn begin(f: &mut Func, kind: BlockKind) -> Result<(), SimplifyError> {
     f.block_starts.push(column_index(f.ops.len())?);
     f.block_kinds.push(kind.to_byte());
     Ok(())
 }
 
-fn emit<A: Allocator>(f: &mut Func<A>, op: Op, ty: Ty, data: u32) -> Result<u32, SimplifyError> {
+fn emit(f: &mut Func, op: Op, ty: Ty, data: u32) -> Result<u32, SimplifyError> {
     let i = column_index(f.ops.len())?;
     f.ops.push(op.to_byte());
     f.flags.push(Flags::NONE.0);
@@ -830,8 +823,8 @@ fn emit<A: Allocator>(f: &mut Func<A>, op: Op, ty: Ty, data: u32) -> Result<u32,
     Ok(i)
 }
 
-fn extra<A: Allocator>(
-    f: &mut Func<A>,
+fn extra(
+    f: &mut Func,
     op: Op,
     ty: Ty,
     words: &[u32],
@@ -841,7 +834,7 @@ fn extra<A: Allocator>(
     emit(f, op, ty, start)
 }
 
-fn zero<A: Allocator>(f: &mut Func<A>, ty: Ty) -> Result<u32, SimplifyError> {
+fn zero(f: &mut Func, ty: Ty) -> Result<u32, SimplifyError> {
     if ty.is_vector() || ty == Ty::F64 {
         let op = if ty.is_vector() { Op::Vconst } else { Op::FconstWide };
         extra(f, op, ty, [0; 4].get(..crate::index(ty.const_words())).ok_or(INVALID_LAYOUT)?)
@@ -857,20 +850,18 @@ fn zero<A: Allocator>(f: &mut Func<A>, ty: Ty) -> Result<u32, SimplifyError> {
     }
 }
 
-fn fast_half<A: Allocator + Copy>(
+fn fast_half(
     v: View<'_>,
     p: &Partition,
     layout: &Layout,
     sym: u32,
-    alloc: A,
-) -> Result<(Func<A>, RefId), SimplifyError> {
-    let arena = &alloc;
-    let scratch = alloc::alloc::Global;
-    let mut f = shell(v, layout, alloc)?;
+) -> Result<(Func, RefId), SimplifyError> {
+
+    let mut f = shell(v, layout)?;
     let slow_ref = RefId(column_index(f.refs.len())?);
     f.refs.push(RefRec { place: sym, kind: RefKind::Func.to_word() });
     let sig = column_index(v.sigs.len())?;
-    let mut blocks = guard_filled(v.blocks(), NONE, scratch);
+    let mut blocks = guard_filled(v.blocks(), NONE);
     let mut next = 0u32;
     for b in 0..v.blocks() {
         if *p.keep.get(b).ok_or(INVALID_LAYOUT)? || p.targets.binary_search(&b).is_ok() {
@@ -878,8 +869,8 @@ fn fast_half<A: Allocator + Copy>(
             next = next.checked_add(1).ok_or(INVALID_LAYOUT)?;
         }
     }
-    let mut values = guard_filled(v.len(), NONE, scratch);
-    let mut fixups = crate::scratch_vec(0, scratch);
+    let mut values = guard_filled(v.len(), NONE);
+    let mut fixups = crate::scratch_vec(0);
     for b in 0..v.blocks() {
         if *blocks.get(b).ok_or(INVALID_LAYOUT)? == NONE {
             continue;
@@ -910,7 +901,7 @@ fn fast_half<A: Allocator + Copy>(
         })?;
         // Values can be defined later in layout order. Defer those
         // operands until the final map is complete, just like copied edges.
-        let mut args = guard_vec(alloc::vec::Vec::new(), scratch);
+        let mut args = guard_vec(alloc::vec::Vec::new());
         let own = v.sig(SigId(v.head.sig)).params;
         for (j, &param) in layout.params.iter().enumerate() {
             let arg = if layout.ways.len() > 1 && j + 1 == layout.params.len() {
@@ -935,12 +926,12 @@ fn fast_half<A: Allocator + Copy>(
     f.variables.clear();
     f.slots.clear();
     // dead requires valid input and verifies its compacted output.
-    verify_in(f.view(), alloc).map_err(SimplifyError::Verify)?;
-    let fast = dead(f.view(), alloc)?;
+    verify_in(f.view()).map_err(SimplifyError::Verify)?;
+    let fast = dead(f.view())?;
     Ok((fast, slow_ref))
 }
 
-fn target<A: Allocator>(f: &mut Func<A>, way: &Way, blocks: &[u32]) -> Result<(), SimplifyError> {
+fn target(f: &mut Func, way: &Way, blocks: &[u32]) -> Result<(), SimplifyError> {
     f.extra.push(*blocks.get(way.block).ok_or(INVALID_LAYOUT)?);
     let args = way.args.get(way.live..).ok_or(INVALID_LAYOUT)?;
     f.extra.push(column_index(args.len())?);
@@ -950,14 +941,14 @@ fn target<A: Allocator>(f: &mut Func<A>, way: &Way, blocks: &[u32]) -> Result<()
     Ok(())
 }
 
-fn dispatch<A: Allocator>(
-    f: &mut Func<A>,
+fn dispatch(
+    f: &mut Func,
     layout: &Layout,
     blocks: &[u32],
     pads: bool,
 ) -> Result<(), SimplifyError> {
     let n = layout.ways.len();
-    let dest = |f: &mut Func<A>, i: usize| -> Result<(), SimplifyError> {
+    let dest = |f: &mut Func, i: usize| -> Result<(), SimplifyError> {
         if pads {
             f.extra.extend_from_slice(&[column_index(i)?.checked_add(1).ok_or(INVALID_LAYOUT)?, 0]);
         } else {
@@ -996,23 +987,21 @@ fn dispatch<A: Allocator>(
     Ok(())
 }
 
-fn slow_half<A: Allocator + Copy>(
+fn slow_half(
     v: View<'_>,
     p: &Partition,
     layout: &Layout,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let arena = &alloc;
-    let scratch = alloc::alloc::Global;
-    let mut f = shell(v, layout, alloc)?;
+) -> Result<Func, SimplifyError> {
+
+    let mut f = shell(v, layout)?;
     f.head.sig = column_index(v.sigs.len())?;
     f.head.attrs = FnAttrs(v.head.attrs).with_inline(Inline::Never).0;
     begin(&mut f, BlockKind::Normal)?;
     for param in layout.params.iter() {
         emit(&mut f, Op::Param, Ty(param.ty), 0)?;
     }
-    let mut values = guard_filled(v.len(), NONE, scratch);
-    let mut fixups = crate::scratch_vec(0, scratch);
+    let mut values = guard_filled(v.len(), NONE);
+    let mut fixups = crate::scratch_vec(0);
     for &x in layout.rematerialize.iter() {
         let mapped = copy_remapped_with_fixups(&v, x, &values, None, &mut f, &mut fixups);
         *values.get_mut(x).ok_or(INVALID_LAYOUT)? = mapped;
@@ -1021,7 +1010,7 @@ fn slow_half<A: Allocator + Copy>(
     // Direct substitution works unless a loop redefines the value or two
     // ways pack it differently. In those cases use a private slot, subsequently
     // promoted to SSA by scalar_replace.
-    let mut addr = guard_filled(v.len(), NONE, scratch);
+    let mut addr = guard_filled(v.len(), NONE);
     let mut spills = false;
     for way in layout.ways.iter() {
         for &(x, j) in way.args.get(..way.live).ok_or(INVALID_LAYOUT)? {
@@ -1055,7 +1044,7 @@ fn slow_half<A: Allocator + Copy>(
     } else {
         1
     };
-    let mut blocks = guard_filled(v.blocks(), NONE, scratch);
+    let mut blocks = guard_filled(v.blocks(), NONE);
     for b in 0..v.blocks() {
         if *p.rest.get(b).ok_or(INVALID_LAYOUT)? {
             *blocks.get_mut(b).ok_or(INVALID_LAYOUT)? = next;
@@ -1153,21 +1142,21 @@ fn slow_half<A: Allocator + Copy>(
         }
     }
     apply_val_fixups(&mut f, &values, &fixups, "slow path uses an unbound live-in")?;
-    verify_in(f.view(), alloc).map_err(SimplifyError::Verify)?;
+    verify_in(f.view()).map_err(SimplifyError::Verify)?;
     if spills {
-        f = scalar_replace(f.view(), alloc)?;
+        f = scalar_replace(f.view())?;
     }
-    dead(f.view(), alloc)
+    dead(f.view())
 }
 
 /// Split a verified function. The caller assigns the new function's symbol
 /// and resolves the returned reference in the fast half to the slow half.
-pub fn split_leaf_fastpath<A: Allocator + Copy>(
+pub fn split_leaf_fastpath(
     view: View<'_>,
     slow_ref_sym: u32,
     mut opts: FastpathOpts,
-    alloc: A,
-) -> Result<Option<FastpathSplit<A>>, SimplifyError> {
+) -> Result<Option<FastpathSplit>, SimplifyError> {
+
     let excluded =
         FnAttrs::COLD | FnAttrs::NORETURN | FnAttrs::OPT_SIZE | FnAttrs::NAKED | FnAttrs::OPT_NONE;
     if view.blocks() < 3 || view.head.attrs & excluded != 0 {
@@ -1175,7 +1164,7 @@ pub fn split_leaf_fastpath<A: Allocator + Copy>(
     }
     // The public input is a raw view. The CFG and dense value maps below
     // require valid edges, operand indices and matching entry parameters.
-    let view = verify_in(view, alloc).map_err(SimplifyError::Verify)?.view();
+    let view = verify_in(view).map_err(SimplifyError::Verify)?.view();
     if view.refs.len() >= crate::index(NONE) || view.sigs.len() >= crate::index(NONE) {
         return Ok(None);
     }
@@ -1212,26 +1201,25 @@ pub fn split_leaf_fastpath<A: Allocator + Copy>(
     if !local_data_stays_private(view) {
         return Ok(None);
     }
-    let cfg = CfgAnalysis::build(&view, alloc);
+    let cfg = CfgAnalysis::build(&view);
     if !cfg.dom_settled {
         return Err(SimplifyError::Refused {
             inst: 0,
             what: "incomplete fast path dominator analysis",
         });
     }
-    let arena = &alloc;
     let Some(p) = partition(view, &cfg, opts) else { return Ok(None) };
     let Some(layout) = layout(view, &cfg, &p, opts) else { return Ok(None) };
-    let (fast, slow_ref) = fast_half(view, &p, &layout, slow_ref_sym, alloc)?;
-    let slow = slow_half(view, &p, &layout, alloc)?;
+    let (fast, slow_ref) = fast_half(view, &p, &layout, slow_ref_sym)?;
+    let slow = slow_half(view, &p, &layout)?;
     Ok(Some(FastpathSplit { fast, slow, slow_ref, stats: p.stats }))
 }
 
 // Domain-separate the parent's opaque identity, then probe the whole
 // 256-bit space. The set includes earlier splits as well as all originals.
-fn slow_identity<A: Allocator + Copy>(
+fn slow_identity(
     parent: BodyId,
-    ids: &mut Set<BodyId, FixedState, A>,
+    ids: &mut Set<BodyId, FixedState>,
 ) -> BodyId {
     let mut h = blaze_ids::Hasher::new("blaze v2 lir fastpath slow 1");
     h.update(&parent.0);
@@ -1251,16 +1239,14 @@ fn slow_identity<A: Allocator + Copy>(
 /// Outline once, in input order. Existing reference numbers stay local to
 /// their parent, so the copy forwards their origins through ImportedRef.
 /// On error no bodies or imports are published. Reserved capacity may grow.
-pub fn split_leaf_fastpaths<A: Allocator + Copy>(
-    module: &mut ModuleLto<A>,
+pub fn split_leaf_fastpaths(
+    module: &mut ModuleLto,
     opts: FastpathOpts,
-    alloc: A,
-) -> Result<FastpathModuleResult<A>, SimplifyError> {
+) -> Result<FastpathModuleResult, SimplifyError> {
+
     let bodies = &mut module.bodies;
-    let arena = &alloc;
-    let scratch = alloc::alloc::Global;
     let orig_len = bodies.len();
-    let mut ids = Set::with_capacity_and_hasher_in(orig_len, FixedState::default(), alloc);
+    let mut ids = Set::with_capacity_and_hasher(orig_len, FixedState::default());
     for body in bodies.iter() {
         if !ids.insert(body.id) {
             return Err(SimplifyError::Refused { inst: 0, what: "duplicate LTO body identity" });
@@ -1268,8 +1254,8 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
     }
     // A later malformed body or refused allocation must not leave a tail call
     // behind without the corresponding split record. Stage only actual splits.
-    let mut pending = guard_vec(alloc::vec::Vec::new(), scratch);
-    let mut splits = guard_vec(alloc::vec::Vec::new(), scratch);
+    let mut pending = guard_vec(alloc::vec::Vec::new());
+    let mut splits = guard_vec(alloc::vec::Vec::new());
     let mut stats = FastpathStats::default();
     for i in 0..orig_len {
         let parent = bodies.get_mut(i).ok_or(INVALID_LAYOUT)?;
@@ -1296,7 +1282,6 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
                     }
                 })
                 .map_err(|cause| SimplifyError::allocation(i, "occupied symbol numbers", cause))?,
-                scratch,
             );
             for rec in v.refs {
                 if let Some(bit) = used.get_mut(crate::index(rec.place)) {
@@ -1307,7 +1292,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
             let Ok(place) = u32::try_from(free) else { continue };
             sym = place;
         }
-        let Some(split) = split_leaf_fastpath(v, sym, opts, alloc)? else { continue };
+        let Some(split) = split_leaf_fastpath(v, sym, opts)? else { continue };
         let parent_id = parent.id;
         ids.try_reserve(1).map_err(|_| SimplifyError::Refused {
             inst: i,
@@ -1315,7 +1300,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
         })?;
         let slow_id = slow_identity(parent_id, &mut ids);
         let slow_ref = split.slow_ref;
-        let mut imported_refs = Vec::new_in(alloc);
+        let mut imported_refs = Vec::new();
         crate::simplify::reserve_column(
             &mut imported_refs,
             v.refs.len(),
@@ -1333,9 +1318,9 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
                 });
             }
         }
-        let summary = FnSummary::try_compute(split.slow.view(), &alloc)?;
-        let fast_summary = FnSummary::try_compute(split.fast.view(), &alloc)?;
-        let mut read = Vec::new_in(alloc);
+        let summary = FnSummary::try_compute(split.slow.view())?;
+        let fast_summary = FnSummary::try_compute(split.fast.view())?;
+        let mut read = Vec::new();
         crate::simplify::reserve_column(&mut read, parent.read.len(), i, "slow path dependencies")?;
         read.extend_from_slice(&parent.read);
         let slow = OptimizedBody {
@@ -1387,12 +1372,12 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
         parent.summary_changed = summary.summary_hash != parent.prev_summary.summary_hash;
         bodies.push(slow);
     }
-    Ok(FastpathModuleResult { splits: splits.into_inner(), arena: alloc, stats })
+    Ok(FastpathModuleResult { splits: splits.into_inner(), stats })
 }
 
 #[cfg(test)]
 mod tests {
-    use core::alloc::Allocator;
+
 
     use super::{FastpathOpts, split_leaf_fastpath};
     use crate::tests::{must_ok, must_ok_msg, must_some};
@@ -1427,8 +1412,8 @@ mod tests {
     }
 
     // Each tag carries a block argument. The slow path also needs an entry constant.
-    fn tagged<const N: usize, A: Allocator + Copy>(alloc: A) -> Func<A> {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+    fn tagged<const N: usize>() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let p = [Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &p, &p);
         b.set_signature(sig);
@@ -1455,8 +1440,8 @@ mod tests {
         must_ok(b.finish_checked())
     }
 
-    fn doubling<A: Allocator + Copy>(alloc: A) -> Func<A> {
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+    fn doubling() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let p = [Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &p, &p);
         b.set_signature(sig);
@@ -1469,10 +1454,9 @@ mod tests {
     }
 
     fn check_tags<const N: usize>(dispatch: Op, cost_budget: usize) {
-        let alloc = alloc::alloc::Global;
-        let input = tagged::<N, _>(alloc);
+        let input = tagged::<N>();
         let opts = FastpathOpts { cost_budget, ..FastpathOpts::default() };
-        let split = must_some(must_ok(split_leaf_fastpath(input.view(), 1, opts, alloc)));
+        let split = must_some(must_ok(split_leaf_fastpath(input.view(), 1, opts)));
         let fast = must_ok(verify(split.fast.view())).view();
         let slow = must_ok(verify(split.slow.view())).view();
         assert_eq!(FnAttrs(slow.head.attrs).inline(), Inline::Never);
@@ -1487,13 +1471,13 @@ mod tests {
         }
         assert_eq!(tails, N);
 
-        let double = doubling(alloc);
+        let double = doubling();
         let bank = Bank { slow_ref: split.slow_ref, slow, double: double.view() };
         // The evaluator rejects TailCall. Only paths reaching one need its Call + Return form.
-        let expanded = for_eval(fast, alloc);
+        let expanded = for_eval(fast);
         for tag in 0..=u128::from(crate::size64(N)) {
             let args = [Val::Int(tag)];
-            let before = must_ok(eval::run_calls_in(input.view(), ROOT, &args, 1000, &bank, alloc));
+            let before = must_ok(eval::run_calls_in(input.view(), ROOT, &args, 1000, &bank));
             let hit = tag == u128::from(crate::size64(N));
             let after = must_ok(eval::run_calls_in(
                 if hit { fast } else { expanded.view() },
@@ -1501,7 +1485,6 @@ mod tests {
                 &args,
                 1000,
                 &bank,
-                alloc,
             ));
             let expected = if hit { tag + 10 } else { 3 * tag + 30 };
             assert!(matches!(&before, Outcome::Returned(v) if v[..] == [Val::Int(expected)]));
@@ -1511,12 +1494,11 @@ mod tests {
 
     #[test]
     fn later_invalid_body_does_not_publish_an_earlier_split() {
-        let alloc = alloc::alloc::Global;
-        let original = tagged::<1, _>(alloc);
-        let summary = super::FnSummary::compute(original.view(), &alloc);
+        let original = tagged::<1>();
+        let summary = super::FnSummary::compute(original.view());
         let mut bodies = alloc::vec::Vec::new();
         for id in [ROOT, DOUBLE] {
-            let mut func = original.view().to_func_in(alloc);
+            let mut func = original.view().to_func_in();
             if id == DOUBLE {
                 func.flags.clear();
             }
@@ -1538,7 +1520,7 @@ mod tests {
             simplify_stats: crate::lto::LtoSimplifyStats::default(),
         };
         assert!(matches!(
-            super::split_leaf_fastpaths(&mut module, FastpathOpts::default(), alloc),
+            super::split_leaf_fastpaths(&mut module, FastpathOpts::default()),
             Err(super::SimplifyError::Verify(_))
         ));
         assert_eq!(module.bodies.len(), 2);
@@ -1549,8 +1531,7 @@ mod tests {
 
     #[test]
     fn carry_survives_the_outlined_tail_transfer() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let mut cold = Param::of(Ty::PTR);
         cold.facts.deref = 65536;
         let flag = Param::of(Ty::I1);
@@ -1574,7 +1555,7 @@ mod tests {
         b.ret(&[set]);
         let f = must_ok(b.finish_checked());
         for opts in [FastpathOpts::aarch64(), FastpathOpts::x86_64_sysv()] {
-            let split = must_some(must_ok(split_leaf_fastpath(f.view(), 1, opts, alloc)));
+            let split = must_some(must_ok(split_leaf_fastpath(f.view(), 1, opts)));
             let fast = split.fast.view();
             let slow = split.slow.view();
             assert!(fast.sig(SigId(fast.head.sig)).is_blaze_result());
@@ -1586,8 +1567,7 @@ mod tests {
 
     #[test]
     fn both_exits_must_return_the_same_local_address() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let hook_sig = b.sig(Conv::C, Variadic::No, &[], &[]);
@@ -1606,7 +1586,7 @@ mod tests {
         b.ret(&[slow]);
         let body = must_ok_msg(b.finish_checked(), "local data return builds");
         let opts = FastpathOpts { target_shrink_wrap: false, ..FastpathOpts::default() };
-        assert!(must_ok(split_leaf_fastpath(body.view(), 1, opts, alloc)).is_none());
+        assert!(must_ok(split_leaf_fastpath(body.view(), 1, opts)).is_none());
     }
 
     #[test]
@@ -1617,34 +1597,31 @@ mod tests {
 
     #[test]
     fn shrink_wrap_keeps_a_trivial_guard_unless_the_exit_is_cold() {
-        let alloc = alloc::alloc::Global;
-        let mut f = tagged::<1, _>(alloc);
+        let mut f = tagged::<1>();
         let ret = f.view().terminator(Block(1));
         f.extra[crate::index(f.data[ret]) + 1] = 0; // Return the unchanged tag.
         must_ok(verify(f.view()));
         let opts = FastpathOpts::default();
-        assert!(must_ok(split_leaf_fastpath(f.view(), 1, opts, alloc)).is_none());
+        assert!(must_ok(split_leaf_fastpath(f.view(), 1, opts)).is_none());
         let off = FastpathOpts { target_shrink_wrap: false, ..opts };
-        assert!(must_ok(split_leaf_fastpath(f.view(), 1, off, alloc)).is_some());
+        assert!(must_ok(split_leaf_fastpath(f.view(), 1, off)).is_some());
         f.block_kinds[2] = BlockKind::Cold.to_byte();
-        assert!(must_ok(split_leaf_fastpath(f.view(), 1, opts, alloc)).is_some());
+        assert!(must_ok(split_leaf_fastpath(f.view(), 1, opts)).is_some());
     }
 
     #[test]
     fn selector_distinguishes_all_entries_within_budget() {
         check_tags::<2>(Op::Br, 8);
-        let alloc = alloc::alloc::Global;
-        let three = tagged::<3, _>(alloc);
+        let three = tagged::<3>();
         assert!(
-            must_ok(split_leaf_fastpath(three.view(), 1, FastpathOpts::default(), alloc)).is_none()
+            must_ok(split_leaf_fastpath(three.view(), 1, FastpathOpts::default())).is_none()
         );
         check_tags::<3>(Op::Switch, 9);
     }
 
     #[test]
     fn shared_loop_refreshes_the_value_passed_at_the_first_miss() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let p = [Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &p, &p);
         b.set_signature(sig);
@@ -1666,28 +1643,27 @@ mod tests {
         b.jump((header, &[next]));
         let original = must_ok(b.finish_checked());
         let opts = FastpathOpts::default();
-        assert!(must_ok(split_leaf_fastpath(original.view(), 1, opts, alloc)).is_none());
+        assert!(must_ok(split_leaf_fastpath(original.view(), 1, opts)).is_none());
         let opts = FastpathOpts { shared_budget: 5, ..opts };
-        let split = must_some(must_ok(split_leaf_fastpath(original.view(), 1, opts, alloc)));
+        let split = must_some(must_ok(split_leaf_fastpath(original.view(), 1, opts)));
         assert_eq!(split.stats.shared_insts, 5);
-        let double = doubling(alloc);
+        let double = doubling();
         let bank =
             Bank { slow_ref: split.slow_ref, slow: split.slow.view(), double: double.view() };
-        let fast = for_eval(split.fast.view(), alloc);
+        let fast = for_eval(split.fast.view());
         for x in [1, 3, 8] {
             let args = [Val::Int(x)];
             let before =
-                must_ok(eval::run_calls_in(original.view(), ROOT, &args, 1000, &bank, alloc));
-            let after = must_ok(eval::run_calls_in(fast.view(), ROOT, &args, 1000, &bank, alloc));
+                must_ok(eval::run_calls_in(original.view(), ROOT, &args, 1000, &bank));
+            let after = must_ok(eval::run_calls_in(fast.view(), ROOT, &args, 1000, &bank));
             assert_eq!(before, after);
         }
     }
 
     #[test]
     fn trim_dead_arguments_before_enforcing_register_limits() {
-        let alloc = alloc::alloc::Global;
         for live in 4..=9 {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let p = [Param::of(Ty::I64); 9];
             let sig = b.sig(Conv::C, Variadic::No, &p, &p[..1]);
             let callee = b.sig(Conv::C, Variadic::No, &p[..live], &p[..1]);
@@ -1710,7 +1686,7 @@ mod tests {
                 (FastpathOpts::x86_64_sysv(), 6),
                 (FastpathOpts::win64(), 4),
             ] {
-                let split = must_ok(split_leaf_fastpath(f.view(), 1, opts, alloc));
+                let split = must_ok(split_leaf_fastpath(f.view(), 1, opts));
                 assert_eq!(split.is_some(), live <= cap, "{live} live, cap {cap}");
                 if let Some(parts) = split {
                     assert_eq!(parts.slow.view().params(Block(0)).len(), live);
@@ -1721,8 +1697,7 @@ mod tests {
 
     #[test]
     fn byval_forwards_the_existing_copy_and_preserves_sret() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let ptr = Param::of(Ty::PTR);
         let mut out = Param { kind: ParamKind::Sret, ..ptr };
         out.facts.size = 8;
@@ -1748,7 +1723,7 @@ mod tests {
         b.ret(&[]);
         let f = must_ok(b.finish_checked());
         let split =
-            must_some(must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default(), alloc)));
+            must_some(must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default())));
         let slow = split.slow.view();
         let params = slow.sig(SigId(slow.head.sig)).params;
         assert_eq!(params.len(), 2);
@@ -1758,13 +1733,12 @@ mod tests {
 
     #[test]
     fn refuse_all_calling_variadic_and_stack_dependent_paths() {
-        let alloc = alloc::alloc::Global;
         for (variadic, calls, stack) in [
             (Variadic::No, true, false),
             (Variadic::Yes, false, false),
             (Variadic::No, false, true),
         ] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let p = [Param::of(Ty::I64)];
             let sig = b.sig(Conv::C, variadic, &p, &p);
             let callee = b.sig(Conv::C, Variadic::No, &p, &p);
@@ -1793,7 +1767,7 @@ mod tests {
             b.ret(&[z]);
             let f = must_ok(b.finish_checked());
             assert!(
-                must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default(), alloc)).is_none()
+                must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default())).is_none()
             );
         }
     }

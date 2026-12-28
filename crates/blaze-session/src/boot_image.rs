@@ -744,7 +744,7 @@ fn image_rows<'a, T: Copy + Send>(
         let target = par.workers().saturating_mul(4);
         let grain = (count / target + usize::from(count % target != 0)).max(1);
         let chunks = par.map_range(count, grain, alloc, |lo, hi| {
-            let mut scratch = {  Vec::new() };
+            let mut scratch = Vec::new();
             // Only the shared allocator may cross the worker boundary.
             let shared = *heap;
             let mut chunk = { 
@@ -762,7 +762,7 @@ fn image_rows<'a, T: Copy + Send>(
             rows.extend_from_slice(chunk.as_slice());
         }
     } else {
-        let mut scratch = { Vec::new() };
+        let mut scratch = Vec::new();
         for i in 0..count {
             rows.push(row(i, &mut scratch)?);
         }
@@ -828,7 +828,7 @@ fn build_image_with_cx(
         }))
     })?;
     let mut code_views = { Vec::with_capacity(groups.len()) };
-    let mut unique = { Vec::new() };
+    let mut unique = Vec::new();
     let mut datum_seen = Map::<[u8; 32], (), _>::with_hasher(BuildKeyHasher::default());
     let mut has_tls = false;
     let mut code_error = None;
@@ -912,7 +912,7 @@ fn build_image_with_cx(
             }
         }
     }
-    let mut tls_symbols = { Vec::new() };
+    let mut tls_symbols = Vec::new();
     for view in code_views {
         for t in 0..view.targets() {
             let target = view.target(t);
@@ -959,7 +959,7 @@ fn build_image_with_cx(
     let mut static_map = Map::<[u8; 32], u32, _>::with_hasher(BuildKeyHasher::default());
 
     // 4a. Read-only and initialized writable statics first.
-    let mut zeroed_indices = { Vec::new() };
+    let mut zeroed_indices = Vec::new();
     for (di, &(sym, dview)) in all_datums.iter().enumerate() {
         let idx = u32::try_from(static_list.len()).map_err(|_| BootImageError::Overflow { what: "static index" })?;
         let align_usize = usize::try_from(dview.align()).map_err(|_| BootImageError::Overflow { what: "static align" })?;
@@ -1366,7 +1366,7 @@ fn build_image_with_cx(
     drop(destinations);
 
     // 6. Encode the boot contract and inline sections, then seal the manifest.
-    let mut opt_entries = { Vec::new() };
+    let mut opt_entries = Vec::new();
     for s in slot_list.iter() {
         if s.code_off != NONE_U32 && (s.flags & SLOT_FLAG_OPT) != 0 {
             opt_entries.push((s.symbol, s.record_id));
@@ -1577,17 +1577,16 @@ fn place_rows<T: Send>(
     workers: Option<&Workers<'_>>,
     place: impl Fn(usize, &mut T, &mut Vec<u8>) -> Result<(), BootImageError> + Sync,
 ) -> Result<(), BootImageError> {
-    let alloc = std::alloc::Global;
 
-    let run = |start: usize, chunk: &mut [T], local: std::alloc::Global| {
-        let mut scratch = {  Vec::new() };
+    let run = |start: usize, chunk: &mut [T]| {
+        let mut scratch = Vec::new();
         for (i, row) in chunk.iter_mut().enumerate() {
             place(start + i, row, &mut scratch)?;
         }
         Ok(())
     };
     let Some((par, heap)) = workers else {
-        return run(0, rows, alloc);
+        return run(0, rows);
     };
     let width = par.workers();
     let grain = (rows.len() / width + usize::from(rows.len() % width != 0)).max(1);
@@ -1604,7 +1603,7 @@ fn place_rows<T: Send>(
         par.for_each_mut_chunks(jobs.as_mut_slice(), 1, |start, batch| {
             for (i, (chunk, (slot, duplicate))) in batch.iter_mut().enumerate() {
                 if slot.is_none() {
-                    *slot = Some(run((start + i) * grain, chunk, std::alloc::Global));
+                    *slot = Some(run((start + i) * grain, chunk));
                 } else {
                     *duplicate = true;
                 }
@@ -1919,7 +1918,7 @@ pub(crate) fn filter_standing_groups<'b, 'a>(
     groups: impl Iterator<Item = TodayGroup<'b>>,
 ) -> Vec<TodayGroup<'b>> {
     let mut available = Set::with_hasher(BuildKeyHasher::default());
-    let mut kept = { Vec::new() };
+    let mut kept = Vec::new();
     for group in groups {
         let view = group.view();
         if standing(|sym| available.contains(sym), view.data(), view.named()) {
@@ -2001,7 +2000,7 @@ where
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let mut available = ByHash::with_hasher(foldhash::fast::FixedState::default());
     let mut symbols = Map::with_hasher(BuildKeyHasher::default());
-    let mut staged = { Vec::new() };
+    let mut staged = Vec::new();
     let mut result = BootImageBuild::default();
     let mut vtables = crate::run_bytes::VtableCache::new();
     for (code, data, mut named, chunks) in groups {
@@ -2040,7 +2039,7 @@ where
             available.insert(*symbol, ());
         }
         { symbols.insert(code.symbol.0, code); }
-        let mut values = { Vec::new() };
+        let mut values = Vec::new();
         for chunk in chunks {
             values.extend_from_slice(chunk);
         }
@@ -2066,7 +2065,7 @@ where
         return Ok(result);
     }
 
-    let mut flat_datums = { Vec::new() };
+    let mut flat_datums = Vec::new();
     let mut datum_spans = { Vec::with_capacity(staged.len()) };
     for sg in staged.iter() {
         let from = flat_datums.len();
@@ -2611,7 +2610,7 @@ mod tests {
                 }
             }
         }
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         d.seal().expect("sealed datum").encode(&mut out);
         out
     }
@@ -2662,7 +2661,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let build = || {
-            let mut image = { Vec::new() };
+            let mut image = Vec::new();
             build_image(head, &groups, geom, false, &mut image).expect("build image");
             image
         };
@@ -2708,7 +2707,7 @@ mod tests {
             personality: None,
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
-        let mut image = { Vec::new() };
+        let mut image = Vec::new();
         build_image(head, &groups, geom, false, &mut image).expect("build image");
         let view = ImageView::verify(&image).expect("verify inline data image");
         assert_eq!(view.header.code_exec_len, 64);
@@ -2739,7 +2738,7 @@ mod tests {
             personality: None,
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
-        let mut image = { Vec::new() };
+        let mut image = Vec::new();
         match build_image(head, &groups, geom, false, &mut image).unwrap_err() {
             BootImageError::DecodeDatum { symbol, .. } => assert_eq!(symbol, datums[0].symbol),
             other => panic!("expected a bad datum, got {other:?}"),
@@ -2751,7 +2750,6 @@ mod tests {
     fn parallel_image_matches_serial_placement_and_outside_order() {
         use blaze_cas::plain::Par as _;
 
-        let alloc = std::alloc::Global;
         let entry = [1; 32];
         let rw = [2; 32];
         let code = inline_rodata_record();
@@ -2767,7 +2765,7 @@ mod tests {
             let target = ro.weak_outside("write");
             ro.words.push(Word { at: 0, target, addend: 0 });
         }
-        let mut readonly = { Vec::new() };
+        let mut readonly = Vec::new();
         ro.seal().expect("seal weak datum").encode(&mut readonly);
         let datums = [
             DatumInput { symbol: rw, bytes: &writable },
@@ -2784,7 +2782,7 @@ mod tests {
             personality: Some(CodeSymbol([7; 32])),
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
-        let mut serial = { Vec::new() };
+        let mut serial = Vec::new();
         build_image(head, &groups, geom, false, &mut serial).expect("serial image");
         let view = ImageView::verify(&serial).expect("verify serial image");
         assert_eq!(view.static_count(), 3);
@@ -2817,11 +2815,11 @@ mod tests {
                     other => panic!("unexpected placement failure: {other:?}"),
                 }
                 assert_eq!(attempted, [true, width >= 4, width >= 2, width >= 4]);
-                let mut parallel = {  Vec::new() };
+                let mut parallel = Vec::new();
                 build_image_par(head, &groups, geom, false, &mut parallel).expect("parallel image");
                 assert_eq!(parallel.as_slice(), serial.as_slice(), "{width} workers");
                 for subset in [&groups[..0], &groups[..1], &zeroed_only[..]] {
-                    let mut expected = { Vec::new() };
+                    let mut expected = Vec::new();
                     build_image(head, subset, geom, true, &mut expected).expect("serial prefix");
                     parallel.clear();
                     build_image_par(head, subset, geom, true, &mut parallel).expect("parallel prefix");
@@ -2850,7 +2848,7 @@ mod tests {
             personality: None,
         };
         let geom = Geometry::for_page_size(16_384).expect("geometry");
-        let mut image = { Vec::new() };
+        let mut image = Vec::new();
         build_image(head, &[group], geom, false, &mut image).expect("build Abs64 image");
         let view = ImageView::verify(&image).expect("verify Abs64 image");
         assert_eq!(view.fix_count(), 3);
@@ -2905,9 +2903,9 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
 
-        let mut img_a = { Vec::new() };
+        let mut img_a = Vec::new();
         build_image(head, &groups, geom, false, &mut img_a).expect("build A");
-        let mut img_b = { Vec::new() };
+        let mut img_b = Vec::new();
         img_b.extend_from_slice(b"prefix");
         build_image(head, &groups, geom, false, &mut img_b).expect("build B");
         let (before, appended) = img_b.as_slice().split_at(b"prefix".len());
@@ -3005,7 +3003,7 @@ mod tests {
             personality: None,
         };
         let geom = Geometry::for_page_size(4096).expect("4K geometry");
-        let mut img = { Vec::new() };
+        let mut img = Vec::new();
         build_image(head, &groups, geom, true, &mut img).expect("closed prefix image");
         let view = ImageView::verify(&img).expect("verified");
         assert_ne!(view.header.flags & FLAG_CLOSED_PREFIX, 0);
@@ -3041,7 +3039,7 @@ mod tests {
 
         let mut tpl = CodeDatum::new(DatumPlace::ReadOnly, 3);
         tpl.bytes.extend_from_slice(&42u64.to_le_bytes());
-        let mut tpl_bytes = { Vec::new() };
+        let mut tpl_bytes = Vec::new();
         tpl.seal().expect("sealed tpl").encode(&mut tpl_bytes);
 
         let datums = [DatumInput { symbol: tls_sym, bytes: &tpl_bytes }];
@@ -3060,7 +3058,7 @@ mod tests {
             personality: None,
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
-        let mut img = { Vec::new() };
+        let mut img = Vec::new();
         build_image(head, &groups, geom, false, &mut img).expect("tls image");
         let view = ImageView::verify(&img).expect("verified tls image");
         assert_ne!(view.header.flags & FLAG_HAS_TLS, 0);
@@ -3149,7 +3147,7 @@ mod tests {
         let o0_cold_bytes = return_constant(1);
         let o0_cold_id = *blake3::hash(o0_cold_bytes.as_slice()).as_bytes();
 
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let key_hot = CodeKey(ContentId([0xA1; 32]));
         let key_cold = CodeKey(ContentId([0xA2; 32]));
         store.put(CodeClass::Program, key_hot, o0_hot_bytes.as_slice()).expect("put hot");
@@ -3181,7 +3179,7 @@ mod tests {
             ),
         );
 
-        let mut img = { Vec::new() };
+        let mut img = Vec::new();
         let built = build_from_groups_with_opt(
             head,
             groups.iter().copied(),
@@ -3222,7 +3220,7 @@ mod tests {
         use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let code = inline_rodata_record();
         let live = Row { symbol: Symbol([1; 32]), key: CodeKey(ContentId([2; 32])), record: RecordId(*blake3::hash(code.as_slice()).as_bytes()) };
         let stale = Row { symbol: Symbol([3; 32]), key: CodeKey(ContentId([4; 32])), record: RecordId([5; 32]) };
@@ -3232,7 +3230,7 @@ mod tests {
         let geom = Geometry::for_page_size(16_384).expect("geometry");
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs };
         store.put(CodeClass::Program, live.key, code.as_slice()).expect("put baseline");
-        let mut refused = { Vec::new() };
+        let mut refused = Vec::new();
         let empty = build_from_groups_with_opt(
             head, core::iter::empty(), &DummyFront, &store, None, None, geom, false, &mut refused,
         ).expect("empty admission");
@@ -3248,7 +3246,7 @@ mod tests {
         }
         assert!(refused.is_empty());
         let check = |source: &dyn CodeStore, bad: Group<'_>, reason| {
-            let mut image = { Vec::new() };
+            let mut image = Vec::new();
             let built = build_from_groups_with_opt(
                 head, [bad, good].into_iter(), &DummyFront, source, None, None, geom, false, &mut image,
             ).expect("admit good sibling");
@@ -3272,7 +3270,7 @@ mod tests {
             overrides.insert(live.symbol.0, OptOverride::new(
                 live, &[], read_record(promoted.as_slice()).expect("promoted code").verified_bytes(), &[],
             ));
-            let mut baseline = { Vec::new() };
+            let mut baseline = Vec::new();
             let built = build_from_groups_with_opt(
                 head, [missing, good].into_iter(), &DummyFront, &store, Some(&overrides), None,
                 geom, false, &mut baseline,
@@ -3296,7 +3294,7 @@ mod tests {
 
         // A sibling requiring the omitted datum must not inherit its uncommitted data.
         let dependent = Group { code: Row { symbol: Symbol([8; 32]), ..live }, data: &[], ..with_data };
-        let mut partial = { Vec::new() };
+        let mut partial = Vec::new();
         let result = build_from_groups_with_opt(
             head, [with_data, dependent, good].into_iter(), &DummyFront, &store, None, None, geom, false, &mut partial,
         ).expect("dependent omission");
@@ -3316,7 +3314,7 @@ mod tests {
         let mut lent = reopen(1);
         let cert = Certificate::for_tests([9; 32]);
         let name = start_list::ListName::of(&ContentId([10; 32]));
-        let mut bytes = { Vec::new() };
+        let mut bytes = Vec::new();
         ({ start_list::encode(&cert, head, &[missing, good], &mut bytes) }).expect("encode");
         start_list::write(&lent, &name, None, &bytes).expect("write list");
         let key = ImageKey::full(&cert, head, &bytes, geom, isa, None);
@@ -3397,7 +3395,7 @@ mod tests {
                 names_tls_desc: false,
                 slot_flags,
             };
-            let mut image = { Vec::new() };
+            let mut image = Vec::new();
             build_image(head, &[group], geom, false, &mut image).expect("build image");
             let saved = save_cas(&lent, key, &image).expect("save CAS revision");
             let (selected, _) = find_and_materialize(&records, &lent, key)
@@ -3581,7 +3579,7 @@ mod tests {
             names_tls_desc: false,
             slot_flags: 0,
         };
-        let mut img = { Vec::new() };
+        let mut img = Vec::new();
         build_image(head, &[group], geom, false, alloc, &mut img).expect("build BZEX01");
 
         let mut opts = blaze_launch_rt::EmbedOpts::new(std::alloc::Global);

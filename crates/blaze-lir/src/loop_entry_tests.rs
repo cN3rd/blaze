@@ -7,7 +7,6 @@
 //! it), never by a run of another compiler (LANE-RULES rule 9). Words are the convention's
 //! (loop_entry.rs "The convention"): integers zero-extended, an `f64` by its bits.
 
-use alloc::alloc::Global;
 
 use crate::{
     Block, Func, Op, Ty,
@@ -24,7 +23,7 @@ const FUEL: u64 = 1_000_000;
 
 /// A built function, the header to enter, and its loop map's keys (sorted).
 struct Case {
-    func: Func<alloc::alloc::Global>,
+    func: Func,
     header: Block,
     keys: alloc::vec::Vec<LiveKey>,
 }
@@ -40,7 +39,7 @@ struct Case {
 ///
 /// Live at block1: `n`, `i`, `s`. After `k` iterations: `i = k`, `s = k(k-1)/2`.
 fn sum_loop() -> Case {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -83,7 +82,7 @@ fn sum_loop() -> Case {
 /// DEMOTES it (loop_entry.rs), and a variant that does not store its new value
 /// ([`Plant::NoSpill`]) keeps the entry's bound for every later outer iteration.
 fn nested_loops() -> Case {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, outer, pre, inner, body, latch, exit] =
@@ -143,7 +142,7 @@ fn nested_loops() -> Case {
 /// Live at block1: `n`, `i`, `x`. After `k` iterations: `i = k`, `x = 1.5 k` (exact in `f64`
 /// for the grid's `k`).
 fn float_loop() -> Case {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::F64)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -180,7 +179,7 @@ fn agrees(
     words: &[Val],
 ) -> Result<(), alloc::string::String> {
     let whole = must_ok_msg(
-        run_in(case.func.view(), args, FUEL, alloc::alloc::Global),
+        run_in(case.func.view(), args, FUEL),
         "the function runs",
     );
     let variant = must_ok_msg(
@@ -189,12 +188,11 @@ fn agrees(
             case.header,
             &case.keys,
             plant,
-            alloc::alloc::Global,
         ),
         "the variant is made",
     );
     let entered =
-        must_ok_msg(run_in(variant.view(), words, FUEL, alloc::alloc::Global), "the variant runs");
+        must_ok_msg(run_in(variant.view(), words, FUEL), "the variant runs");
     match whole == entered {
         true => Ok(()),
         false => Err(format!(
@@ -285,11 +283,11 @@ fn a_value_missing_from_the_loop_map_is_refused() {
     let n = sum.keys[0];
     let without: alloc::vec::Vec<LiveKey> = sum.keys[1..].to_vec();
     let refused =
-        entry_variant(sum.func.view(), sum.header, &without, alloc::alloc::Global).map(|_| ());
+        entry_variant(sum.func.view(), sum.header, &without).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::NotInMap { value: n.0 }));
     let unsorted = [sum.keys[1], sum.keys[0], sum.keys[2]];
     let refused =
-        entry_variant(sum.func.view(), sum.header, &unsorted, alloc::alloc::Global).map(|_| ());
+        entry_variant(sum.func.view(), sum.header, &unsorted).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::Unsorted { key: sum.keys[0].0 }));
     println!("loop entry: a missing value and an unsorted map refused");
 }

@@ -179,7 +179,7 @@ const CHAIN_SHOWN: usize = 10;
 
 pub(crate) struct Times {
     pub(crate) workers: WorkerBounds,
-    alloc: std::alloc::Global,
+
     rows: SVec<(Name, u64)>,
     /// This phase's task intervals, by task.
     intervals: SVec<(Name, Interval)>,
@@ -206,8 +206,7 @@ pub(crate) struct Times {
 
 impl<'a> Times {
     pub(crate) fn new() -> Self {
-        let alloc = std::alloc::Global;
-        Self { workers: WorkerBounds { first: AtomicU64::new(u64::MAX), last: AtomicU64::new(0) }, alloc,
+        Self { workers: WorkerBounds { first: AtomicU64::new(u64::MAX), last: AtomicU64::new(0) },
             rows: SVec::new(), intervals: SVec::new(), queued: SVec::new(), scripts: SVec::new(),
             names: SVec::new(), coordinator: SVec::new(), admitted: SVec::new(), edges: SVec::new(),
             jobs: SVec::new(), all_jobs: SVec::new(), names_width: 0, folded: 0 }
@@ -379,7 +378,6 @@ impl<'a> Times {
     /// tasks' intervals, admissions and producers ([`NamesPath`]); `None`: no Names task ran.
     fn names_path(&self) -> Option<NamesPath> {
         let window = self.names.iter().map(|one| one.1).reduce(Interval::cover)?;
-        let alloc = self.alloc;
         let mut admitted: SVec<(Name, u64)> = SVec::with_capacity(self.admitted.len());
         admitted.extend_from_slice(&self.admitted);
         admitted.sort_unstable();

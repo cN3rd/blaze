@@ -21,7 +21,7 @@ use crate::fixture::World;
 /// The hash of `u8`, `u32` and `(u8, u32)` from a table of their own: the one function's value,
 /// independent of the table (and so of the world) the type is interned in.
 fn expected() -> Result<[u128; 3], alloc::string::String> {
-    let mut t = PortableTys::new_in();
+    let mut t = PortableTys::new();
     let filler = t.intern(PNode::Bool).map_err(|e| alloc::format!("{e:?}"))?;
     let u32_ = t.intern(PNode::Uint(UintTy::U32)).map_err(|e| alloc::format!("{e:?}"))?;
     let u8_ = t.intern(PNode::Uint(UintTy::U8)).map_err(|e| alloc::format!("{e:?}"))?;

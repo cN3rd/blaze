@@ -284,8 +284,7 @@ fn main() {}
 type Verdict = (Vec<(&'static str, &'static str)>, Option<String>);
 
 /// Each named body of `SOURCE` handed to `each` with the one world they are checked in.
-fn world_rows<T>(names_wanted: &[&str], mut each: impl for<'n, 'a> FnMut(&str, &mut ProjectWorld<'n>, BodyRef<'n>, std::alloc::Global) -> T) -> Vec<(String, T)> {
-    let alloc = std::alloc::Global;
+fn world_rows<T>(names_wanted: &[&str], mut each: impl for<'n, 'a> FnMut(&str, &mut ProjectWorld<'n>, BodyRef<'n>) -> T) -> Vec<(String, T)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/closure_linear/src/main.rs";
@@ -307,13 +306,13 @@ fn world_rows<T>(names_wanted: &[&str], mut each: impl for<'n, 'a> FnMut(&str, &
     let mut out = Vec::new();
     for &name in names_wanted {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
-        out.push((name.to_owned(), each(name, &mut world, BodyRef::Free(key), alloc)));
+        out.push((name.to_owned(), each(name, &mut world, BodyRef::Free(key))));
     }
     out
 }
 
 fn verdicts(names_wanted: &[&str]) -> Vec<(String, Verdict)> {
-    world_rows(names_wanted, |name, world, body, alloc| {
+    world_rows(names_wanted, |name, world, body| {
         let (types, borrows) = world.check_borrows(body);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<(&'static str, &'static str)> = borrows.findings.iter().map(|d| (d.code, d.text)).collect();
@@ -434,7 +433,7 @@ fn nested_closures_and_returns() {
 /// still holding a value. `map_err_wild`'s closure keeps its parameter's `M` to its return.
 #[test]
 fn the_rows_dump_shows_each_statement() {
-    let rows = world_rows(&["map_err_wild"], |name, world, body, alloc| {
+    let rows = world_rows(&["map_err_wild"], |name, world, body| {
         let mut shown = String::new();
         let (types, _) = world.check_borrows_shown(body, &mut shown);
         assert!(types.is_clean(), "{name}'s types: {types:?}");

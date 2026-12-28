@@ -446,7 +446,7 @@ fn cost_contracts_survive_head_record_round_trip() {
         assert_eq!(fn_head.cost, want, "`{n}`'s made head cost");
         let bytes = encode(head, store.tys.view()).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
         let text = head.text();
-        let decoded = decode(&bytes, text, &store.tys, std::alloc::Global).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
+        let decoded = decode(&bytes, text, &store.tys).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
         let HeadRef::Fn { head: decoded_fn, .. } = decoded.as_ref() else { panic!("`{n}` decoded as no fn head") };
         assert_eq!(decoded_fn.cost, want, "`{n}`'s head cost after round trip");
     }

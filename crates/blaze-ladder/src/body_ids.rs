@@ -521,7 +521,7 @@ pub(super) fn slice_range<T>(buf: &[T], range: (u32, u32)) -> Option<&[T]> {
 
 impl<'a> WalkEdgeCache {
     /// Creates an empty edge cache backed by `alloc`.
-    pub fn new_in() -> WalkEdgeCache {
+    pub fn new() -> WalkEdgeCache {
         WalkEdgeCache {
             entries: CapVec::new(),
             callee_rows: CapVec::new(),
@@ -758,7 +758,7 @@ impl<'a> WalkEdgeCache {
             return Err(EntryError::Form { found: form });
         }
         let entry_count = c.len("BLZCEG01 entry count")?;
-        let mut cache = WalkEdgeCache::new_in();
+        let mut cache = WalkEdgeCache::new();
         let mut last_key: Option<([u8; 32], [u8; 32])> = None;
 
         for _ in 0..entry_count {
@@ -1061,7 +1061,7 @@ pub struct DeclaredList {
 }
 
 impl<'a> DeclaredList {
-    pub fn new_in() -> DeclaredList {
+    pub fn new() -> DeclaredList {
         DeclaredList {
             rows: CapVec::new(),
             text: CapVec::new(),
@@ -1637,7 +1637,7 @@ struct WalkRow {
 /// The record walk's table (the module doc, "The table"): columns, row `n` the `n`th instance
 /// reached.
 pub struct Walk {
-    alloc: std::alloc::Global,
+
     rows: Vec<WalkRow>,
     depth_nodes: CapVec<DepthNode>,
     arena: CapVec<u8>,
@@ -1692,13 +1692,13 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    pub fn new_in() -> Scratch {
+    pub fn new() -> Scratch {
         Scratch {
             name: CapVec::new(),
             made: EntryBuffer::new(),
             facts: CapVec::new(),
             items: CapVec::new(),
-            declared: DeclaredList::new_in(),
+            declared: DeclaredList::new(),
         }
     }
 
@@ -1739,11 +1739,9 @@ pub struct One<'w> {
 }
 
 impl<'a> Walk {
-    pub fn new_in() -> Walk {
-    let alloc = std::alloc::Global;
+    pub fn new() -> Walk {
 
         Walk {
-            alloc,
             rows: Vec::new(),
             depth_nodes: CapVec::new(),
             arena: CapVec::new(),
@@ -2081,7 +2079,7 @@ impl<'a> Walk {
         most: usize,
     ) -> Result<(), WalkError<M::Error>> {
         let mut at = self.root(entry, most)?;
-        let mut scratch = Scratch::new_in();
+        let mut scratch = Scratch::new();
         let grant = Fixture(());
         while at < self.len() {
             if self.rows.get(at).map(|row| &row.how).copied() == Some(How::Waiting) {
@@ -2950,7 +2948,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
     /// The maker: counts its calls (the model's `check_body` counter).
     struct Model {
-        alloc: std::alloc::Global,
+
         calls: usize,
     }
 
@@ -3060,10 +3058,10 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn a_static_is_a_row_keyed_from_its_initializer() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk model").get::<CodeBuilder>();
         let run = |ids: &StaticIds, store: &mut MemoryStore| {
-            let mut walk = Walk::new_in();
+            let mut walk = Walk::new();
             let mut model = StaticModel { fns: 0, statics: CapVec::new() };
             let entry = name_of(MAIN, None);
             crate::must_ok(walk.run((ItemKey(MAIN), &entry), ids, store, &builder(), &producer, &mut model, &Toy, 64), "the statics model walks");
@@ -3177,10 +3175,9 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
     /// One run of the model program over `store`: its counts and the maker's calls.
     fn run_once(ids: &Ids, store: &mut MemoryStore) -> (Counts, usize) {
-    let alloc = std::alloc::Global;
 
-        let mut walk = Walk::new_in();
-        let mut model = Model { alloc, calls: 0 };
+        let mut walk = Walk::new();
+        let mut model = Model { calls: 0 };
         let entry = name_of(MAIN, None);
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk model").get::<CodeBuilder>();
         crate::must_ok(walk.run((ItemKey(MAIN), &entry), ids, store, &builder(), &producer, &mut model, &Toy, 64), "the model program walks");
@@ -3195,7 +3192,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn a_second_run_finds_every_record_and_checks_no_body() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let (first, first_calls) = run_once(&ids, &mut store);
         let (second, second_calls) = run_once(&ids, &mut store);
@@ -3230,7 +3227,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn an_edited_body_is_the_one_instance_made_again() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut ids = Ids::new([0, 0]);
         run_once(&ids, &mut store);
         ids.text[4].1 = 1;
@@ -3251,7 +3248,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn a_stale_body_check_is_made_and_never_put() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         run_once(&Ids::new([0, 0]), &mut store);
         let before = store.puts;
         let old = Ids::new([0, 0]);
@@ -3286,7 +3283,6 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn synthetic_name_keys_require_no_crate_fact() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = blaze_ids::producer::Producers::for_tests(b"synthetic name keys").get::<CodeBuilder>();
@@ -3324,7 +3320,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         assert!(key(real_foreign.as_slice()).is_none(), "a real foreign type still requires its crate fact");
 
         // Encode the same layout-only bound used by witness-erased collections.
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let erased = crate::must_ok(ground.intern(blaze_typeck::PNode::Foreign(blaze_build::synthetic_item::witness_byval_foreign_key(0))), "intern erased witness parameter");
         let erased_args = crate::must_ok(ground.intern_list(&[erased]), "intern erased witness arguments");
         let bound = blaze_build::vtable::PolyWitnessBound {
@@ -3336,9 +3332,9 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         let mut encoded = CapVec::new();
         crate::must_ok(crate::symbols::encode_instance_into(witness.item, witness.args, ground.view(), &mut encoded), "encode witness body");
         assert!(key(encoded.as_slice()).is_some(), "could not key a layout-only witness body");
-        let mut walk = Walk::new_in();
-        let mut store = MemoryStore::new_in();
-        let mut model = Model { alloc, calls: 0 };
+        let mut walk = Walk::new();
+        let mut store = MemoryStore::new();
+        let mut model = Model { calls: 0 };
         crate::must_ok(walk.run((tabled, encoded.as_slice()), &ids, &mut store, &builder, &producer, &mut model, &Toy, 64), "a layout-only witness body walks without a crate fact for its principal");
     }
 
@@ -3367,7 +3363,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn recursion_depth_tracks_each_item_across_deep_chains_and_siblings() {
         let frame = crate::front2::locals::LocalSources::default();
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let mut by = NO_ROW;
         // Each repeated item is 4096 declarers away. The first pair differs
         // only at bit 127, so later insertions must also split above old roots.
@@ -3397,7 +3393,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
     /// The model's maker: `r` at depth `d` declares `r` at `d + 1`, while `d + 1 < stop`.
     struct RecModel {
-        alloc: std::alloc::Global,
+
         stop: u32,
     }
 
@@ -3436,16 +3432,15 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn polymorphic_recursion_stops_at_the_recursion_limit() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let ids = StaticIds { text: [(R, 0), (S, 0), (T, 0)] };
         let producer = model_producer();
         let walk_to = |limit: Option<u32>, stop: u32| {
-            let mut store = MemoryStore::new_in();
-            let mut walk = Walk::new_in();
+            let mut store = MemoryStore::new();
+            let mut walk = Walk::new();
             if let Some(limit) = limit {
                 walk.set_recursion_limit(limit);
             }
-            let mut model = RecModel { alloc, stop };
+            let mut model = RecModel { stop };
             let mut root = CapVec::new();
             r_name(0, &mut root);
             let ran = walk.run((ItemKey(R), &root), &ids, &mut store, &builder(), &producer, &mut model, &Toy, 1 << 16);
@@ -3487,15 +3482,14 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn one_step_makes_its_row_and_nothing_ahead() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
-        let mut model = Model { alloc, calls: 0 };
+        let mut model = Model { calls: 0 };
         let entry = name_of(MAIN, None);
-        let mut walk = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut walk = Walk::new();
+        let mut scratch = Scratch::new();
         let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
         assert_eq!((root, walk.len(), walk.how(root), model.calls, store.puts), (0, 1, How::Waiting, 0, 0), "a root is a row and nothing else");
         let one = crate::must_ok(walk.one(root, &ids, &mut store, &builder, &producer, &mut model, &GRANT, &Toy, 64, &mut scratch), "main is made");
@@ -3525,7 +3519,6 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn split_steps_equal_one() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None);
@@ -3534,15 +3527,15 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
             let mut ids = Ids::new([0, 0]);
             ids.recorded = recorded;
 
-            let mut serial_store = MemoryStore::new_in();
-            let mut serial_model = Model { alloc, calls: 0 };
-            let mut serial = Walk::new_in();
+            let mut serial_store = MemoryStore::new();
+            let mut serial_model = Model { calls: 0 };
+            let mut serial = Walk::new();
             crate::must_ok(serial.run((ItemKey(MAIN), &entry), &ids, &mut serial_store, &builder, &producer, &mut serial_model, &Toy, 64), "the serial walk");
 
-            let mut split_store = MemoryStore::new_in();
-            let mut split_model = Model { alloc, calls: 0 };
-            let mut split = Walk::new_in();
-            let mut scratch = Scratch::new_in();
+            let mut split_store = MemoryStore::new();
+            let mut split_model = Model { calls: 0 };
+            let mut split = Walk::new();
+            let mut scratch = Scratch::new();
             crate::must_ok(split.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
             loop {
                 let mut wave = CapVec::new();
@@ -3588,9 +3581,9 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
             // Control: a pending of another walk's row is refused here, and this walk is
             // unchanged by it.
-            let mut stranger = Walk::new_in();
+            let mut stranger = Walk::new();
             crate::must_ok(stranger.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
-            let mut empty = MemoryStore::new_in();
+            let mut empty = MemoryStore::new();
             let Begun::Make(foreign) = crate::must_ok(stranger.begin(0, &ids, &mut empty, &builder, &producer, &mut split_model, &Toy, 64, &mut scratch), "begun") else {
                 panic!("an empty store found main");
             };
@@ -3605,15 +3598,13 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
     #[test]
     fn canonical_publication_failure_leaves_the_row_retryable() {
-        let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
-        let mut store = MemoryStore::new_in();
-        let mut model = Model { alloc, calls: 0 };
-        let mut walk = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut store = MemoryStore::new();
+        let mut model = Model { calls: 0 };
+        let mut walk = Walk::new();
+        let mut scratch = Scratch::new();
         let entry = name_of(MAIN, None);
         let row = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
         let poly_key = CodeKey(ContentId::of("walk test", b"poly pointer"));
@@ -3657,22 +3648,21 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn rows_asked_in_any_order_end_where_run_ends() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
         let main = name_of(MAIN, None);
         let plain = name_of(PLAIN, None);
 
-        let mut eager_store = MemoryStore::new_in();
-        let mut eager_model = Model { alloc, calls: 0 };
-        let mut eager = Walk::new_in();
+        let mut eager_store = MemoryStore::new();
+        let mut eager_model = Model { calls: 0 };
+        let mut eager = Walk::new();
         crate::must_ok(eager.run((ItemKey(MAIN), &main), &ids, &mut eager_store, &builder, &producer, &mut eager_model, &Toy, 64), "the model program walks");
 
-        let mut lazy_store = MemoryStore::new_in();
-        let mut lazy_model = Model { alloc, calls: 0 };
-        let mut lazy = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut lazy_store = MemoryStore::new();
+        let mut lazy_model = Model { calls: 0 };
+        let mut lazy = Walk::new();
+        let mut scratch = Scratch::new();
         assert_eq!(crate::must_ok(lazy.root::<NameError>((ItemKey(PLAIN), &plain), 64), "plain is reached"), 0);
         let main_row = crate::must_ok(lazy.root::<NameError>((ItemKey(MAIN), &main), 64), "main is reached");
         assert_eq!(main_row, 1);
@@ -3707,15 +3697,14 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn a_row_asked_twice_is_made_once() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
-        let mut model = Model { alloc, calls: 0 };
+        let mut model = Model { calls: 0 };
         let entry = name_of(MAIN, None);
-        let mut walk = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut walk = Walk::new();
+        let mut scratch = Scratch::new();
         let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
         let first = crate::must_ok(walk.one(root, &ids, &mut store, &builder, &producer, &mut model, &GRANT, &Toy, 64, &mut scratch), "main is made");
         let first = (first.stepped, crate::must_ok(<[u32; 3]>::try_from(first.declared), "three callees"));
@@ -3735,17 +3724,16 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn rows_over_a_full_store_make_nothing() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let (filled, _) = run_once(&ids, &mut store);
         assert_eq!((filled.made, store.puts), (5, 5));
         let builder = builder();
         let producer = model_producer();
-        let mut model = Model { alloc, calls: 0 };
+        let mut model = Model { calls: 0 };
         let entry = name_of(MAIN, None);
-        let mut walk = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut walk = Walk::new();
+        let mut scratch = Scratch::new();
         crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
         let mut asked = 0;
         while let Some(row) = last_waiting(&walk) {
@@ -3766,20 +3754,19 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn an_unkeyed_instance_is_served_from_the_scratch() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None);
         let mut expected = EntryBuffer::new();
-        crate::must_ok(Model { alloc, calls: 0 }.make(&Fixture(()), ItemKey(MAIN), &entry, &mut expected), "main's entry");
+        crate::must_ok(Model { calls: 0 }.make(&Fixture(()), ItemKey(MAIN), &entry, &mut expected), "main's entry");
         assert!(!expected.is_empty(), "main's entry declares its callees");
 
         let mut dropped = Ids::new([0, 0]);
         dropped.recorded = false;
-        let mut store = MemoryStore::new_in();
-        let mut model = Model { alloc, calls: 0 };
-        let mut walk = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut store = MemoryStore::new();
+        let mut model = Model { calls: 0 };
+        let mut walk = Walk::new();
+        let mut scratch = Scratch::new();
         let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
         let one = crate::must_ok(walk.one(root, &dropped, &mut store, &builder, &producer, &mut model, &GRANT, &Toy, 64, &mut scratch), "main is made");
         assert_eq!((one.stepped, one.stepped.key(), one.declared.len()), (Stepped::Unkeyed(Unkeyed::NoRecord), None, 3));
@@ -3787,8 +3774,8 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         assert_eq!((store.len(), store.puts, model.calls), (0, 0, 1));
 
         let ids = Ids::new([0, 0]);
-        let mut keyed_store = MemoryStore::new_in();
-        let mut keyed = Walk::new_in();
+        let mut keyed_store = MemoryStore::new();
+        let mut keyed = Walk::new();
         let root = crate::must_ok(keyed.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
         let one = crate::must_ok(keyed.one(root, &ids, &mut keyed_store, &builder, &producer, &mut model, &GRANT, &Toy, 64, &mut scratch), "main is made");
         let Stepped::Made(key) = one.stepped else { panic!("main was not made under a key: {:?}", one.stepped) };
@@ -3847,7 +3834,6 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         }
 
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let builder = builder();
         let producer = model_producer();
 
@@ -3856,13 +3842,13 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         let ids_mixed = ClassIds { inner: Ids::new([0, 0]), toolchain_prefix: 0xA0 };
         let entry = name_of(MAIN, None);
         let mut store = RecordingStore {
-            inner: MemoryStore::new_in(),
+            inner: MemoryStore::new(),
             put_classes: CapVec::new(),
             point_classes: CapVec::new(),
         };
-        let mut model = Model { alloc, calls: 0 };
-        let mut walk = Walk::new_in();
-        let mut scratch = Scratch::new_in();
+        let mut model = Model { calls: 0 };
+        let mut walk = Walk::new();
+        let mut scratch = Scratch::new();
         let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "main reached");
         crate::must_ok(walk.one(root, &ids_mixed, &mut store, &builder, &producer, &mut model, &GRANT, &Toy, 64, &mut scratch), "main made");
         assert_eq!(store.put_classes.len(), 1);
@@ -3874,11 +3860,11 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         let ids_tool = ClassIds { inner: Ids::new([0, 0]), toolchain_prefix: 0xB0 };
         let plain_name = name_of(PLAIN, None);
         let mut tool_store = RecordingStore {
-            inner: MemoryStore::new_in(),
+            inner: MemoryStore::new(),
             put_classes: CapVec::new(),
             point_classes: CapVec::new(),
         };
-        let mut walk_tool = Walk::new_in();
+        let mut walk_tool = Walk::new();
         let plain_root = crate::must_ok(walk_tool.root::<NameError>((ItemKey(PLAIN), &plain_name), 64), "plain reached");
         let Begun::Make(pending) = crate::must_ok(walk_tool.begin(plain_root, &ids_tool, &mut tool_store, &builder, &producer, &mut model, &Toy, 64, &mut scratch), "plain begun")
         else {
@@ -3911,7 +3897,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
             ),
             (0, 0, 0, 0)
         );
-        let mut form_out = DeclaredList::new_in();
+        let mut form_out = DeclaredList::new();
         crate::must_ok(EntryForm.declared(empty_bytes.as_slice(), &mut form_out), "EntryForm::declared empty");
         assert!(form_out.is_empty());
         assert_eq!(crate::must_ok(EntryForm.reads(empty_bytes.as_slice()), "EntryForm::reads empty"), 0);
@@ -3955,7 +3941,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         let log = ReadLog::new(ReadPlant::None);
         log.ask_foreign_fn(ItemKey(0x99), Some("puts"));
         log.ask_foreign_static(ItemKey(0x88), None);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let read_list = crate::must_ok(log.seal(&mut ground), "seal read list");
 
         let stub = crate::must_ok(make_lir_stub_entry(
@@ -4087,12 +4073,11 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     fn walk_edge_cache_expands_unchanged_rows_without_decoding_or_verify_and_round_trips() {
 
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk edge cache").get::<CodeBuilder>();
         let bld = builder();
 
         // 1. Canonical sort/dedup + encode/decode round-trip + corruption rejection.
-        let mut raw_cache = WalkEdgeCache::new_in();
+        let mut raw_cache = WalkEdgeCache::new();
         let sym_a = Symbol([0x11; 32]);
         let dig_a = [0xAA; 32];
         let vt_b = Symbol([0x99; 32]);
@@ -4138,17 +4123,17 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         // 2. End-to-end incremental walk proving zero `store.get`, zero `Form::declared`, and zero
         //    `Make::verify_keyed` on cached rows, and single-row rebuild on 1-body edit!
 
-        let mut store = CountingStore { inner: MemoryStore::new_in(), gets: Cell::new(0) };
+        let mut store = CountingStore { inner: MemoryStore::new(), gets: Cell::new(0) };
         let mut ids = Ids::new([0, 0]);
         let entry = name_of(MAIN, None);
 
         // Cold run: make all 5 instances and record their canonical outgoing edges.
-        let mut edge_cache = WalkEdgeCache::new_in();
+        let mut edge_cache = WalkEdgeCache::new();
         {
-            let mut walk = Walk::new_in();
-            let mut model = VerifyingModel { inner: Model { alloc, calls: 0 }, verify_calls: 0 };
+            let mut walk = Walk::new();
+            let mut model = VerifyingModel { inner: Model { calls: 0 }, verify_calls: 0 };
             let form = VerifyingToy { declared_calls: Cell::new(0) };
-            let mut scratch = Scratch::new_in();
+            let mut scratch = Scratch::new();
             let mut made = EntryBuffer::new();
             let mut at = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             while at < walk.len() {
@@ -4177,10 +4162,10 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         // Warm walk: 0 store.get, 0 Form::declared, 0 verify_keyed, 0 make calls, 5 edge_cache_hits!
         store.gets.set(0);
         {
-            let mut walk = Walk::new_in();
-            let mut model = VerifyingModel { inner: Model { alloc, calls: 0 }, verify_calls: 0 };
+            let mut walk = Walk::new();
+            let mut model = VerifyingModel { inner: Model { calls: 0 }, verify_calls: 0 };
             let form = VerifyingToy { declared_calls: Cell::new(0) };
-            let mut scratch = Scratch::new_in();
+            let mut scratch = Scratch::new();
             let mut at = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             while at < walk.len() {
                 if walk.how(at) == How::Waiting {
@@ -4204,10 +4189,10 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         ids.text[4].1 = 1;
         store.gets.set(0);
         {
-            let mut walk = Walk::new_in();
-            let mut model = VerifyingModel { inner: Model { alloc, calls: 0 }, verify_calls: 0 };
+            let mut walk = Walk::new();
+            let mut model = VerifyingModel { inner: Model { calls: 0 }, verify_calls: 0 };
             let form = VerifyingToy { declared_calls: Cell::new(0) };
-            let mut scratch = Scratch::new_in();
+            let mut scratch = Scratch::new();
             let mut made = EntryBuffer::new();
             let mut at = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             while at < walk.len() {
@@ -4278,18 +4263,17 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         }
 
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let producer = blaze_ids::producer::Producers::for_tests(b"step_placed eviction recovery").get::<CodeBuilder>();
         let bld = builder();
         let ids = Ids::new([0, 0]);
         let entry = name_of(MAIN, None);
 
-        let mut store = EvictableStore { inner: MemoryStore::new_in(), evicted: None };
+        let mut store = EvictableStore { inner: MemoryStore::new(), evicted: None };
 
         // 1. Cold run populates `store` and captures `MAIN`'s verified content key.
         let main_content_key = {
-            let mut walk = Walk::new_in();
-            let mut model = Model { alloc, calls: 0 };
+            let mut walk = Walk::new();
+            let mut model = Model { calls: 0 };
             crate::must_ok(walk.run((ItemKey(MAIN), &entry), &ids, &mut store, &bld, &producer, &mut model, &Toy, 64), "cold walk");
             assert_eq!(walk.len(), 5);
             crate::must_some(walk.key(0), "MAIN has a verified content key")
@@ -4297,8 +4281,8 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
         // 2. Control: with `main_content_key` present, `step_placed` expands `MAIN`'s callees.
         {
-            let mut walk = Walk::new_in();
-            let mut scratch = Scratch::new_in();
+            let mut walk = Walk::new();
+            let mut scratch = Scratch::new();
             let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             let outcome = crate::must_ok(walk.step_placed::<NameError>(root, main_content_key, &store, &Toy, 64, &mut scratch), "step_placed hit");
             assert_eq!(outcome, PlacedStep::Stepped(Stepped::Found(main_content_key)));
@@ -4309,9 +4293,9 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         // 3. Evict `main_content_key` from `store` (simulating disk-cap GC).
         store.evicted = Some(main_content_key);
         {
-            let mut walk = Walk::new_in();
-            let mut model = Model { alloc, calls: 0 };
-            let mut scratch = Scratch::new_in();
+            let mut walk = Walk::new();
+            let mut model = Model { calls: 0 };
+            let mut scratch = Scratch::new();
             let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             let outcome = crate::must_ok(walk.step_placed::<NameError>(root, main_content_key, &store, &Toy, 64, &mut scratch), "evicted placed key must NOT abort with WalkError::Store");
             assert_eq!(outcome, PlacedStep::Evicted { key: main_content_key });
@@ -4337,8 +4321,8 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
         // 5. Next run: `main_content_key` is restored in `store`, so `step_placed` hits again!
         {
-            let mut walk = Walk::new_in();
-            let mut scratch = Scratch::new_in();
+            let mut walk = Walk::new();
+            let mut scratch = Scratch::new();
             let root = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             let outcome = crate::must_ok(walk.step_placed::<NameError>(root, main_content_key, &store, &Toy, 64, &mut scratch), "step_placed hits restored key");
             assert_eq!(outcome, PlacedStep::Stepped(Stepped::Found(main_content_key)));

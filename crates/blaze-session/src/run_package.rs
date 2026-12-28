@@ -2284,7 +2284,7 @@ fn write_workspace_index(
         {  guard_stamps.push(stamp); }
     }
 
-    let mut strings = { Vec::new() };
+    let mut strings = Vec::new();
     let mut member_rows = { CapVec::with_capacity(snapshot.members.len() * PKG_INDEX_MEMBER_ROW) };
     let total_bins: usize = snapshot.members.iter().map(|m| m.bins.len()).sum();
     let mut bin_rows = { CapVec::with_capacity(total_bins * PKG_INDEX_BIN_ROW) };

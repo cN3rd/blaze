@@ -21,7 +21,7 @@
 //! - **Bounded** (rule 18): more than [`MOST_ENTRIES`] entries or [`MOST_NAME_BYTES`] bytes of
 //!   names fails the listing, naming the directory, before anything past the cap is held.
 
-use std::{alloc::Global, fmt};
+use std::{fmt};
 
 use crate::{DirName, FileName, Stamp};
 

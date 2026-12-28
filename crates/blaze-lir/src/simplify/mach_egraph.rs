@@ -24,10 +24,8 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), bounded
 //! (Rule 18), explicit allocation only.
 
-use core::alloc::Allocator;
 use core::fmt;
 
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use blaze_ids::Hasher as Blake3Hasher;
@@ -494,8 +492,8 @@ pub struct MachEGraphStats {
 
 /// Output of [`optimize_mach_egraph`]: verified LIR function plus telemetry.
 #[derive(Debug)]
-pub struct MachEGraphOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct MachEGraphOutput {
+    pub func: Func,
     pub stats: MachEGraphStats,
 }
 
@@ -726,14 +724,14 @@ impl core::error::Error for CacheDecodeError {}
 /// Persistent, content-addressed BLAKE3 cache mapping canonical DAG digests (`[u8; 32]`) to
 /// synthesis results. Neither the public insertion API nor the integrity seal proves equivalence.
 #[derive(Debug)]
-pub struct SuperoptCache<A: Allocator> {
-    entries: Map<[u8; 32], CachedRewrite, BuildKeyHasher, A>,
+pub struct SuperoptCache {
+    entries: Map<[u8; 32], CachedRewrite, BuildKeyHasher>,
 }
 
-impl<A: Allocator + Copy> SuperoptCache<A> {
+impl SuperoptCache {
     /// Creates an empty persistent superoptimizer cache in `alloc`.
-    pub fn new_in(alloc: A) -> Self {
-        Self { entries: Map::with_hasher_in(BuildKeyHasher::default(), alloc) }
+    pub fn new() -> Self {
+        Self { entries: Map::with_hasher(BuildKeyHasher::default()) }
     }
 
     /// Number of cached DAG digests.
@@ -764,19 +762,18 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
     /// BLAKE3 integrity seal (Rule 25: sorted by digest so output bytes never depend on map order).
     /// Release the returned bytes with the same allocator.
     pub fn encode_bytes(&self) -> Result<Vec<u8>, CacheEncodeError> {
-    let scratch = alloc::alloc::Global;
 
         let len = self.entries.len();
         if len > MAX_CACHE_ENTRIES {
             return Err(CacheEncodeError::TooManyEntries(len));
         }
-        let mut items = crate::guard_vec(Vec::new(), scratch);
+        let mut items = crate::guard_vec(Vec::new());
         {
             items.extend(self.entries.iter().map(|(&key, &value)| (key, value)));
         }
         items.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
-        let mut out = crate::guard_vec(Vec::new(), scratch);
+        let mut out = crate::guard_vec(Vec::new());
         out.try_reserve_exact(44 + len * 48)?;
         {
             out.try_extend_from_slice(&CACHE_MAGIC)?;
@@ -821,7 +818,7 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
     ///
     /// Verifies magic, BLAKE3 integrity seal, version, entry count bound, and every entry's
     /// internal DAG invariants before accepting the cache.
-    pub fn decode_bytes(bytes: &[u8], alloc: A) -> Result<Self, CacheDecodeError> {
+    pub fn decode_bytes(bytes: &[u8]) -> Result<Self, CacheDecodeError> {
         if bytes.len() < 44 {
             return Err(CacheDecodeError::Truncated);
         }
@@ -857,7 +854,7 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
         if count > payload.len().saturating_sub(pos) / 33 {
             return Err(CacheDecodeError::Truncated);
         }
-        let mut entries = Map::with_capacity_and_hasher_in(count, BuildKeyHasher::default(), alloc);
+        let mut entries = Map::with_capacity_and_hasher(count, BuildKeyHasher::default());
 
         for _ in 0..count {
             let digest = read_digest(payload, &mut pos).ok_or(CacheDecodeError::Truncated)?;
@@ -1088,10 +1085,9 @@ pub(super) struct UnionFind {
 
 impl<'a> UnionFind {
     pub(super) fn new(cap: usize) -> Self {
-    let alloc = alloc::alloc::Global;
 
         let cap = cap.min(usize::MAX / 2 / core::mem::size_of::<EId>());
-        Self { parent: scratch_vec(cap, alloc), size: scratch_vec(cap, alloc) }
+        Self { parent: scratch_vec(cap), size: scratch_vec(cap) }
     }
 
     #[inline]
@@ -1155,10 +1151,10 @@ pub(super) struct EClass<N> {
 /// The owner of a stored node is always resolved through union-find.
 /// Rebuild the index after operand classes change. Each distinct typed
 /// node survives once, and every discarded copy implies an exact union.
-pub(super) fn reindex<N: Copy + Eq + core::hash::Hash, A: Allocator>(
+pub(super) fn reindex<N: Copy + Eq + core::hash::Hash>(
     uf: &mut UnionFind,
     classes: &mut [EClass<N>],
-    owners: &mut Map<(Ty, N), EId, FixedState, A>,
+    owners: &mut Map<(Ty, N), EId, FixedState>,
     merges: &mut GuardedVec<(EId, EId)>,
     canonicalize: impl Fn(N, &mut UnionFind) -> N,
 ) {
@@ -1182,22 +1178,22 @@ pub(super) fn reindex<N: Copy + Eq + core::hash::Hash, A: Allocator>(
     }
 }
 
-struct MachEGraph<A: Allocator> {
+struct MachEGraph {
     uf: UnionFind,
     classes: GuardedVec<EClass<MachENode>>,
-    owners: Map<(Ty, MachENode), EId, FixedState, A>,
+    owners: Map<(Ty, MachENode), EId, FixedState>,
     total_nodes: u32,
     max_nodes: u32,
 }
 
-impl<'a, A: Allocator + Copy> MachEGraph<A> {
-    fn new(max_nodes: u32, alloc: A) -> Self {
-    let scratch = alloc::alloc::Global;
+impl<'a> MachEGraph {
+    fn new(max_nodes: u32) -> Self {
+
 
         Self {
             uf: UnionFind::new(64),
-            classes: scratch_vec(64, scratch),
-            owners: Map::with_capacity_and_hasher_in(64, FixedState::default(), alloc),
+            classes: scratch_vec(64),
+            owners: Map::with_capacity_and_hasher(64, FixedState::default()),
             total_nodes: 0,
             max_nodes,
         }
@@ -1229,7 +1225,7 @@ impl<'a, A: Allocator + Copy> MachEGraph<A> {
             return None;
         }
         let id = self.uf.make_set();
-        let mut nodes = scratch_vec(4, alloc::alloc::Global);
+        let mut nodes = scratch_vec(4);
         nodes.push(canon);
         let _ = self.owners.insert((ty, canon), id);
         let const_val = match canon {
@@ -1263,7 +1259,7 @@ impl<'a, A: Allocator + Copy> MachEGraph<A> {
         if let Some(kc) = self.classes.get_mut(to_idx(keep)) {
             kc.const_val = kc.const_val.or(drop_const);
         }
-        let mut moved = scratch_vec(0, alloc::alloc::Global);
+        let mut moved = scratch_vec(0);
         if let Some(dc) = self.classes.get_mut(to_idx(drop)) {
             core::mem::swap(&mut moved, &mut dc.nodes);
         }
@@ -1280,7 +1276,7 @@ impl<'a, A: Allocator + Copy> MachEGraph<A> {
     }
 
     fn rebuild(&mut self) {
-        let mut merges = scratch_vec(0, alloc::alloc::Global);
+        let mut merges = scratch_vec(0);
         for _ in 0..64 {
             reindex(
                 &mut self.uf,
@@ -1355,8 +1351,8 @@ fn try_update_choice(
 
 /// Evaluates the minimum Apple M5 port cost of realizing `node` in e-class `cid`, considering all
 /// AArch64 single-instruction fused patterns available across its child e-classes.
-fn evaluate_m5_node<A: Allocator + Copy>(
-    eg: &MachEGraph<A>,
+fn evaluate_m5_node(
+    eg: &MachEGraph,
     cid: EId,
     node: MachENode,
     bits: u32,
@@ -1856,15 +1852,14 @@ fn evaluate_m5_node<A: Allocator + Copy>(
 }
 
 /// Computes minimum M5-port-cost [`BestChoice`] for every active e-class via bounded Bellman-Ford.
-fn extract_best<'a, A: Allocator + Copy>(
-    eg: &MachEGraph<A>,
+fn extract_best<'a>(
+    eg: &MachEGraph,
     limit_classes: usize,
     model: &AppleM5PortModel,
 ) -> GuardedVec<Option<BestChoice>> {
-    let wave_alloc = alloc::alloc::Global;
 
     let n = limit_classes.min(eg.classes.len());
-    let mut best = scratch_filled(n, None, wave_alloc);
+    let mut best = scratch_filled(n, None);
 
     for _ in 0..16 {
         let mut changed = false;
@@ -1929,20 +1924,20 @@ fn child_candidates(nodes: &[MachENode]) -> &[MachENode] {
 }
 
 /// Runs one deterministic round of AArch64-aware equality saturation rules over `eg`.
-fn saturate_round<A: Allocator + Copy>(eg: &mut MachEGraph<A>) -> u32 {
+fn saturate_round(eg: &mut MachEGraph) -> u32 {
     if eg.at_budget() {
         return 0;
     }
-    let mut unions = scratch_vec(0, alloc::alloc::Global);
+    let mut unions = scratch_vec(0);
     let num_classes = eg.classes.len();
 
     // Unions are deferred until the round ends. Newly added classes cannot
     // be children of existing nodes, so share one immutable snapshot.
     let node_cap = to_idx(eg.total_nodes).min(usize::MAX / 2 / core::mem::size_of::<MachENode>());
-    let mut nodes = scratch_vec(node_cap, alloc::alloc::Global);
+    let mut nodes = scratch_vec(node_cap);
     let offset_cap =
         num_classes.saturating_add(1).min(usize::MAX / 2 / core::mem::size_of::<usize>());
-    let mut offsets = scratch_vec(offset_cap, alloc::alloc::Global);
+    let mut offsets = scratch_vec(offset_cap);
     offsets.push(0usize);
     for class in eg.classes.as_slice() {
         {
@@ -3162,7 +3157,7 @@ fn saturate_round<A: Allocator + Copy>(eg: &mut MachEGraph<A>) -> u32 {
 }
 
 #[inline]
-fn has_const_shift_or_rot<A: Allocator + Copy>(eg: &MachEGraph<A>, cid: EId, outer: Op) -> bool {
+fn has_const_shift_or_rot(eg: &MachEGraph, cid: EId, outer: Op) -> bool {
     let root = eg.uf.find_ro(cid);
     let Some(cls) = eg.classes.get(to_idx(root)) else {
         return false;
@@ -3191,8 +3186,8 @@ fn has_const_shift_or_rot<A: Allocator + Copy>(eg: &MachEGraph<A>, cid: EId, out
     false
 }
 
-fn factor_add_sub<A: Allocator + Copy>(
-    eg: &mut MachEGraph<A>,
+fn factor_add_sub(
+    eg: &mut MachEGraph,
     cid_e: EId,
     op: Op,
     a_nodes: &[MachENode],
@@ -3505,12 +3500,12 @@ enum Frame {
 
 /// Iterative post-order extraction of a small canonical pure bitvector DAG rooted at `root_cid`.
 /// Returns `None` if the DAG exceeds `MAX_DAG_OPS` ops or `MAX_DAG_INPUTS` inputs, or is trivial.
-fn extract_canonical_dag<A: Allocator + Copy>(
-    eg: &MachEGraph<A>,
+fn extract_canonical_dag(
+    eg: &MachEGraph,
     best: &[Option<BestChoice>],
     root_cid: EId,
-    alloc: A,
 ) -> Option<CanonicalDag> {
+
     let (root_ty, bits) = eg.class_ty_bits(root_cid)?;
     if root_ty != Ty::I32 && root_ty != Ty::I64 {
         return None;
@@ -4448,8 +4443,8 @@ fn synthesize_dag(
 
 /// Injects a verified [`SynthProg`] into `eg`, binding `v0..` to `leaf_eids`, and returns the root
 /// `EId` of the synthesized expression.
-fn inject_synth_prog<A: Allocator + Copy>(
-    eg: &mut MachEGraph<A>,
+fn inject_synth_prog(
+    eg: &mut MachEGraph,
     prog: &SynthProg,
     leaf_eids: &[EId; MAX_DAG_INPUTS],
     ty: Ty,
@@ -4641,8 +4636,8 @@ fn is_egraph_op(op: Op, ty: Ty, flags: Flags, ptr_bits: u32) -> Option<u32> {
     }
 }
 
-fn push_const<A: Allocator + Copy>(
-    func: &mut Func<A>,
+fn push_const(
+    func: &mut Func,
     ty: Ty,
     ptr_bits: u32,
     raw_value: u64,
@@ -4696,23 +4691,21 @@ enum MatFrame {
 
 /// Iteratively materializes the optimal extracted [`BestChoice`] (including fused inline children)
 /// for e-class `cid` into `func`, memoizing non-inline e-classes in `class_emitted`.
-fn materialize_class<A: Allocator + Copy>(
+fn materialize_class(
     cid: EId,
-    eg: &mut MachEGraph<A>,
+    eg: &mut MachEGraph,
     best: &[Option<BestChoice>],
     class_emitted: &mut [u32],
     visiting: &mut [bool],
     val_map: &[u32],
-    func: &mut Func<A>,
+    func: &mut Func,
     ptr_bits: u32,
     loc: u32,
-    alloc: A,
 ) -> Option<u32> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut frames = scratch_vec(32, wave_alloc);
+
+    let mut frames = scratch_vec(32);
     let mut results = { alloc::vec::Vec::with_capacity(32) };
-    let mut active = scratch_vec(32, wave_alloc);
+    let mut active = scratch_vec(32);
 
     let cleanup = |visiting: &mut [bool], active: &[EId]| {
         for &v in active {
@@ -4750,7 +4743,7 @@ fn materialize_class<A: Allocator + Copy>(
                     |slot: u8,
                      child_id: EId,
                      fused: FusedPattern,
-                     eg: &MachEGraph<A>,
+                     eg: &MachEGraph,
                      frames: &mut GuardedVec<MatFrame>| {
                         match fused {
                             FusedPattern::One { slot: fs, node: fnode } if fs == slot => {
@@ -5004,33 +4997,30 @@ fn materialize_class<A: Allocator + Copy>(
 /// Rewrites are only emitted when they strictly lower execution-port cost under
 /// [`AppleM5PortModel::apple_m5`], and the output is verified with [`verify`] and cleaned with
 /// dead-code elimination before returning.
-pub fn optimize_mach_egraph<A: Allocator + Copy>(
+pub fn optimize_mach_egraph(
     view: View<'_>,
     opts: MachEGraphOpts,
-    cache: Option<&mut SuperoptCache<A>>,
-    alloc: A,
-) -> Result<MachEGraphOutput<A>, SimplifyError> {
-    optimize_mach_egraph_hot(view, opts, cache, |_| true, alloc)
+    cache: Option<&mut SuperoptCache>,
+) -> Result<MachEGraphOutput, SimplifyError> {
+    optimize_mach_egraph_hot(view, opts, cache, |_| true)
 }
 
 /// Runs joint AArch64 machine-op equality saturation + bounded enumerative bitvector
 /// superoptimization over `view`, restricting optimization to blocks selected by `is_hot(block_idx)`
 /// whenever `opts.hot_only` is `true` (e.g. loop blocks or PGO-hot blocks).
-pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
+pub fn optimize_mach_egraph_hot(
     view: View<'_>,
     opts: MachEGraphOpts,
-    mut cache: Option<&mut SuperoptCache<A>>,
+    mut cache: Option<&mut SuperoptCache>,
     mut is_hot: impl FnMut(u32) -> bool,
-    alloc: A,
-) -> Result<MachEGraphOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<MachEGraphOutput, SimplifyError> {
+
     let len = view.len();
     let ptr_bits = view.head.ptr_bits;
     // Hash-consing and extraction require repeated uses of a value to agree.
     if view.blocks() == 0 || super::aegraph::unstable_values(&view) {
         return Ok(MachEGraphOutput {
-            func: view.to_func_in(alloc),
+            func: view.to_func_in(),
             stats: MachEGraphStats::default(),
         });
     }
@@ -5052,14 +5042,14 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         }
         if !any_hot {
             return Ok(MachEGraphOutput {
-                func: view.to_func_in(alloc),
+                func: view.to_func_in(),
                 stats: MachEGraphStats::default(),
             });
         }
     }
 
     let model = AppleM5PortModel::apple_m5();
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -5070,8 +5060,8 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut fixups = scratch_vec(0, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut fixups = scratch_vec(0);
     let mut stats = MachEGraphStats::default();
     let mut any_rewritten = false;
 
@@ -5112,10 +5102,10 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         stats.blocks_optimized = stats.blocks_optimized.saturating_add(1);
 
         // 1. Build bounded machine-aware E-Graph for all pure scalar integer/cmp/select ops.
-        let mut eg = MachEGraph::new(opts.max_enodes.max(64), alloc);
-        let mut inst_eid = scratch_filled(range.len(), NONE, wave_alloc);
+        let mut eg = MachEGraph::new(opts.max_enodes.max(64));
+        let mut inst_eid = scratch_filled(range.len(), NONE);
 
-        let resolve_operand = |eg: &mut MachEGraph<A>,
+        let resolve_operand = |eg: &mut MachEGraph,
                                inst_eid: &[u32],
                                v: u32,
                                expected_ty: Ty,
@@ -5299,7 +5289,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         //    on multi-op pure integer sub-DAGs (`<= 6` ops, `<= 3` inputs, `i32`/`i64`).
         //    Skipped completely when synthesis is disabled and no cache is attached.
         if opts.enable_synth || cache.is_some() {
-            let mut synth_unions = scratch_vec(0, wave_alloc);
+            let mut synth_unions = scratch_vec(0);
             let check_classes = eg.classes.len();
             for cid in 0..check_classes {
                 if eg.at_budget() {
@@ -5318,7 +5308,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
                 let Some((ty, bits)) = eg.class_ty_bits(cid_e) else {
                     continue;
                 };
-                let Some(dag) = extract_canonical_dag(&eg, best.as_slice(), cid_e, alloc) else {
+                let Some(dag) = extract_canonical_dag(&eg, best.as_slice(), cid_e) else {
                     continue;
                 };
                 let digest = dag.digest(cur_choice.cost);
@@ -5375,8 +5365,8 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
 
         // 5. Materialize strictly lower-M5-cost roots; memoize per e-class so shared DAG nodes emit once.
         let n_classes = eg.classes.len();
-        let mut class_emitted = scratch_filled(n_classes, NONE, wave_alloc);
-        let mut visiting = scratch_filled(n_classes, false, wave_alloc);
+        let mut class_emitted = scratch_filled(n_classes, NONE);
+        let mut visiting = scratch_filled(n_classes, false);
 
         for inst in range.start..range.end {
             let rel = inst - range.start;
@@ -5401,7 +5391,6 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
                         &mut func,
                         ptr_bits,
                         at(view.locs, inst),
-                        alloc,
                     ) {
                         set_at(&mut val_map, inst, new_val);
                         stats.cost_before = stats.cost_before.saturating_add(u64::from(before));
@@ -5425,10 +5414,10 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
 
     apply_source_fixups(&mut func, &val_map, &fixups, "unmapped operand in mach_egraph")?;
     if !any_rewritten {
-        return Ok(MachEGraphOutput { func: view.to_func_in(alloc), stats });
+        return Ok(MachEGraphOutput { func: view.to_func_in(), stats });
     }
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    let cleaned = dead(func.view(), alloc)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+    let cleaned = dead(func.view())?;
     Ok(MachEGraphOutput { func: cleaned, stats })
 }
 
@@ -5452,9 +5441,8 @@ mod tests {
     };
 
     fn collect_ops<'a>(view: View<'_>) -> GuardedVec<Op> {
-    let alloc = alloc::alloc::Global;
 
-        let mut ops = scratch_vec(view.len(), alloc);
+        let mut ops = scratch_vec(view.len());
         for i in 0..view.len() {
             ops.push(view.op(i));
         }
@@ -5463,7 +5451,6 @@ mod tests {
 
     #[test]
     fn mach_egraph_discovers_cssc_smin_smax_umin_umax() {
-        let alloc = alloc::alloc::Global;
         let cases: [(IntCond, bool, Op); 4] = [
             (IntCond::Slt, true, Op::Smin),
             (IntCond::Sge, true, Op::Smax),
@@ -5472,7 +5459,7 @@ mod tests {
         ];
 
         for &(cond, direct, expect_op) in &cases {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5494,7 +5481,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
+                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
 
             assert!(
                 out.stats.cost_after < out.stats.cost_before,
@@ -5530,8 +5517,8 @@ mod tests {
                 (42, 42),
             ] {
                 let args = [Val::Int(x.into()), Val::Int(y.into())];
-                let r_before = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-                let r_after = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+                let r_before = must_ok(eval::run_in(func.view(), &args, 10_000));
+                let r_after = must_ok(eval::run_in(out.func.view(), &args, 10_000));
                 assert_eq!(r_before, r_after, "min/max diverged on ({x:#x}, {y:#x}) for {cond:?}");
             }
         }
@@ -5539,11 +5526,10 @@ mod tests {
 
     #[test]
     fn mach_egraph_discovers_rotr_bic_and_shift_add_mul9() {
-        let alloc = alloc::alloc::Global;
 
         // 1. `(x >> 13) | (x << 51)` -> `Rotr(x, 13)`
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -5558,7 +5544,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
+                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
             let ops = collect_ops(out.func.view());
             assert!(
@@ -5569,8 +5555,8 @@ mod tests {
 
             for &xv in &[0u64, 1, u64::MAX, 0x0123_4567_89AB_CDEF, 0x8000_0000_0000_0001] {
                 let args = [Val::Int(xv.into())];
-                let r0 = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-                let r1 = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+                let r0 = must_ok(eval::run_in(func.view(), &args, 10_000));
+                let r1 = must_ok(eval::run_in(out.func.view(), &args, 10_000));
                 assert_eq!(r0, r1, "rotr diverged on {xv:#x}");
                 match r1 {
                     Outcome::Returned(vals) => {
@@ -5583,7 +5569,7 @@ mod tests {
 
         // 2. `a & (b ^ -1)` -> `And(a, Not(b))` (fused AArch64 `bic`)
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5602,7 +5588,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
+                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
             let ops = collect_ops(out.func.view());
             assert!(
@@ -5623,15 +5609,15 @@ mod tests {
 
             for &(av, bval) in &[(0u64, 0u64), (u64::MAX, 0x0F0F), (0xCAFE_BABE, 0xDEAD_BEEF)] {
                 let args = [Val::Int(av.into()), Val::Int(bval.into())];
-                let r0 = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-                let r1 = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+                let r0 = must_ok(eval::run_in(func.view(), &args, 10_000));
+                let r1 = must_ok(eval::run_in(out.func.view(), &args, 10_000));
                 assert_eq!(r0, r1, "bic diverged on ({av:#x}, {bval:#x})");
             }
         }
 
         // 3. `x * 9` -> `Add(x, Shl(x, 3))` (fused AArch64 `add x, x, x, lsl #3` = 100 units!)
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -5643,7 +5629,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
+                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
             let ops = collect_ops(out.func.view());
             assert!(
@@ -5656,8 +5642,8 @@ mod tests {
 
             for &xv in &[0u64, 1, 7, 123_456_789, u64::MAX] {
                 let args = [Val::Int(xv.into())];
-                let r0 = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-                let r1 = must_ok(eval::run_in(out.func.view(), &args, 10_000, alloc));
+                let r0 = must_ok(eval::run_in(func.view(), &args, 10_000));
+                let r1 = must_ok(eval::run_in(out.func.view(), &args, 10_000));
                 assert_eq!(r0, r1, "mul9 diverged on {xv}");
             }
         }
@@ -5665,12 +5651,11 @@ mod tests {
 
     #[test]
     fn enumerative_synthesizer_discovers_bitvector_identities_and_populates_cache() {
-        let alloc = alloc::alloc::Global;
-        let mut cache = SuperoptCache::new_in(alloc);
+        let mut cache = SuperoptCache::new();
 
         // 1. `(x | y) - (x & y)` -> synthesized to `Xor(x, y)` (300 -> 100)!
         let build_or_minus_and = || {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5694,12 +5679,10 @@ mod tests {
             f1.view(),
             MachEGraphOpts::apple_m5(),
             Some(&mut cache),
-            alloc,
         ));
         assert!(out1.stats.synth_wins >= 1, "expected synthesizer win: {:?}", out1.stats);
         assert_eq!(out1.stats.cache_hits, 0);
         assert!(out1.stats.cost_after < out1.stats.cost_before, "{:?}", out1.stats);
-        let heap = alloc;
         let ops1 = collect_ops(out1.func.view());
         assert!(
             ops1.as_slice().contains(&Op::Xor),
@@ -5718,7 +5701,6 @@ mod tests {
             f1_again.view(),
             MachEGraphOpts::apple_m5(),
             Some(&mut cache),
-            alloc,
         ));
         assert!(out2.stats.cache_hits >= 1, "expected O(1) cache hit: {:?}", out2.stats);
         assert_eq!(out2.stats.synth_wins, 0, "should not re-synthesize on cache hit");
@@ -5731,15 +5713,15 @@ mod tests {
             (0xDEAD_BEEF_CAFE_BABE, 0x0123_4567_89AB_CDEF),
         ] {
             let args = [Val::Int(xv.into()), Val::Int(yv.into())];
-            let r0 = must_ok(eval::run_in(f1.view(), &args, 10_000, alloc));
-            let r1 = must_ok(eval::run_in(out1.func.view(), &args, 10_000, alloc));
-            let r2 = must_ok(eval::run_in(out2.func.view(), &args, 10_000, alloc));
+            let r0 = must_ok(eval::run_in(f1.view(), &args, 10_000));
+            let r1 = must_ok(eval::run_in(out1.func.view(), &args, 10_000));
+            let r2 = must_ok(eval::run_in(out2.func.view(), &args, 10_000));
             assert_eq!(r0, r1);
             assert_eq!(r0, r2);
         }
 
         // 2. `(x & y) + (x | y)` -> synthesized to `Add(x, y)` (300 -> 100)!
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5761,7 +5743,6 @@ mod tests {
             f_add.view(),
             MachEGraphOpts::apple_m5(),
             Some(&mut cache),
-            alloc,
         ));
         assert!(out_add.stats.synth_wins >= 1, "expected Add synthesis win: {:?}", out_add.stats);
         let ops_add = collect_ops(out_add.func.view());
@@ -5781,19 +5762,18 @@ mod tests {
             &[(0u32, 0u32), (1, u32::MAX), (0x1234_5678, 0x9ABC_DEF0), (u32::MAX, u32::MAX)]
         {
             let args = [Val::Int(u128::from(xv)), Val::Int(u128::from(yv))];
-            let r0 = must_ok(eval::run_in(f_add.view(), &args, 10_000, alloc));
-            let r1 = must_ok(eval::run_in(out_add.func.view(), &args, 10_000, alloc));
+            let r0 = must_ok(eval::run_in(f_add.view(), &args, 10_000));
+            let r1 = must_ok(eval::run_in(out_add.func.view(), &args, 10_000));
             assert_eq!(r0, r1);
         }
     }
 
     #[test]
     fn superopt_cache_round_trips_byte_for_byte_and_rejects_corruption() {
-        let alloc = alloc::alloc::Global;
-        let mut cache = SuperoptCache::new_in(alloc);
+        let mut cache = SuperoptCache::new();
 
         // Populate cache via real synthesis + negative cache entry.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5815,17 +5795,15 @@ mod tests {
             func.view(),
             MachEGraphOpts::apple_m5(),
             Some(&mut cache),
-            alloc,
         ));
         cache.insert([0x42u8; 32], CachedRewrite::NoImprovement);
         assert!(cache.len() >= 2);
 
         // Encode -> Decode -> Re-encode must be byte-for-byte identical (Rule 26).
-        let scratch = alloc::alloc::Global;
-        let bytes1 = crate::guard_vec(must_ok(cache.encode_bytes()), scratch);
-        let mut decoded = must_ok(SuperoptCache::decode_bytes(bytes1.as_slice(), alloc));
+        let bytes1 = crate::guard_vec(must_ok(cache.encode_bytes()));
+        let mut decoded = must_ok(SuperoptCache::decode_bytes(bytes1.as_slice()));
         assert_eq!(decoded.len(), cache.len());
-        let bytes2 = crate::guard_vec(must_ok(decoded.encode_bytes()), scratch);
+        let bytes2 = crate::guard_vec(must_ok(decoded.encode_bytes()));
         assert_eq!(
             bytes1.as_slice(),
             bytes2.as_slice(),
@@ -5835,39 +5813,39 @@ mod tests {
         // Decoded cache must serve O(1) cache hit with synthesis disabled.
         let opts_cache_only = MachEGraphOpts { enable_synth: false, ..MachEGraphOpts::apple_m5() };
         let out =
-            must_ok(optimize_mach_egraph(func.view(), opts_cache_only, Some(&mut decoded), alloc));
+            must_ok(optimize_mach_egraph(func.view(), opts_cache_only, Some(&mut decoded)));
         assert!(out.stats.cache_hits >= 1, "decoded cache should hit: {:?}", out.stats);
         assert!(out.stats.cost_after < out.stats.cost_before);
 
         // Reject corrupted magic.
-        let mut bad_magic = crate::guard_vec({ bytes1.clone() }, scratch);
+        let mut bad_magic = crate::guard_vec({ bytes1.clone() });
         bad_magic.as_mut_slice()[0] = b'X';
         assert_eq!(
-            format!("{:?}", must_err(SuperoptCache::decode_bytes(bad_magic.as_slice(), alloc))),
+            format!("{:?}", must_err(SuperoptCache::decode_bytes(bad_magic.as_slice()))),
             format!("{:?}", CacheDecodeError::BadMagic)
         );
 
         // Reject corrupted payload (BLAKE3 integrity seal mismatch).
-        let mut bad_payload = crate::guard_vec({ bytes1.clone() }, scratch);
+        let mut bad_payload = crate::guard_vec({ bytes1.clone() });
         let mid = bad_payload.len() / 2;
         bad_payload.as_mut_slice()[mid] ^= 0x01;
         assert_eq!(
-            format!("{:?}", must_err(SuperoptCache::decode_bytes(bad_payload.as_slice(), alloc))),
+            format!("{:?}", must_err(SuperoptCache::decode_bytes(bad_payload.as_slice()))),
             format!("{:?}", CacheDecodeError::BadDigest)
         );
 
         // Reject corrupted digest byte.
-        let mut bad_digest = crate::guard_vec({ bytes1.clone() }, scratch);
+        let mut bad_digest = crate::guard_vec({ bytes1.clone() });
         let last = bad_digest.len() - 1;
         bad_digest.as_mut_slice()[last] ^= 0x80;
         assert_eq!(
-            format!("{:?}", must_err(SuperoptCache::decode_bytes(bad_digest.as_slice(), alloc))),
+            format!("{:?}", must_err(SuperoptCache::decode_bytes(bad_digest.as_slice()))),
             format!("{:?}", CacheDecodeError::BadDigest)
         );
 
         // Reject truncated buffer.
         assert_eq!(
-            format!("{:?}", must_err(SuperoptCache::decode_bytes(&bytes1.as_slice()[..16], alloc))),
+            format!("{:?}", must_err(SuperoptCache::decode_bytes(&bytes1.as_slice()[..16]))),
             format!("{:?}", CacheDecodeError::Truncated)
         );
 
@@ -5882,7 +5860,7 @@ mod tests {
                 insts: [SynthInst::NOP; MAX_SYNTH_LEN],
             }),
         );
-        let encoded = cache.encode_bytes().map(|bytes| crate::guard_vec(bytes, scratch));
+        let encoded = cache.encode_bytes().map(|bytes| crate::guard_vec(bytes));
         assert!(matches!(encoded, Err(CacheEncodeError::InvalidEntry)));
     }
 }

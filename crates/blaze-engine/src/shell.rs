@@ -223,7 +223,7 @@ fn panicked_out() -> ContentId {
 /// next request that reaches it), defining nothing, reading nothing, one finding. The
 /// simulations' single-threaded reference answers a planted panic with this same value.
 pub(crate) fn fault() -> (Ran, Out) {
-    let mut out = Out::new_in();
+    let mut out = Out::new();
     out.set_findings(1);
     (Ran::Done(Outcome::fault(panicked_out())), out)
 }
@@ -350,7 +350,7 @@ fn run_one<'a, S, L, R, C>(
 {
     let name = job.task.planned.name;
     let host = Host::new(facts);
-    let mut out = Out::new_in();
+    let mut out = Out::new();
     let ran = match kinds.get(name.kind) {
         Some(kind) => {
             let src = host.recorded(name);

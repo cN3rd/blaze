@@ -112,7 +112,7 @@ fn box_world(contents_is_p: bool) -> (TestWorld, PNode) {
 }
 
 /// The drop glue of ground type `t`: `drop_in_place::<t>`'s body and its argument list.
-fn glue(w: &TestWorld, ground: &mut PortableTys<'static>, t: PTy) -> (List, Built<Global>) {
+fn glue(w: &TestWorld, ground: &mut PortableTys<'static>, t: PTy) -> (List, Built) {
     let mut gb = BodyBuf::new();
     let p = gb.bind("to_drop");
     {
@@ -120,11 +120,11 @@ fn glue(w: &TestWorld, ground: &mut PortableTys<'static>, t: PTy) -> (List, Buil
     }
     let groot = gb.block(&[], None);
     let view = gb.view(DROP_IN_PLACE, groot);
-    let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, w);
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
     let args = fixture_ok(ground.intern_list(&[t]), "intern");
-    let mut subst = Subst { args: &[t], ground: &mut *ground, scratch: alloc::alloc::Global };
-    let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
+    let mut subst = Subst { args: &[t], ground: &mut *ground };
+    let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
         .unwrap_or_else(|e| panic!("the glue of {t:?}: {e}"));
     (args, built)
 }
@@ -134,7 +134,7 @@ fn glue(w: &TestWorld, ground: &mut PortableTys<'static>, t: PTy) -> (List, Buil
 fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
     assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
@@ -146,7 +146,7 @@ fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let bp = fixture_ok(ground.intern(PNode::Adt(BOX, lp)), "intern");
     // Callees before their callers: G's glue, P's (calls G's), the boxes' (call theirs).
     let glues = [glue(w, &mut ground, gg), glue(w, &mut ground, pg), glue(w, &mut ground, bg), glue(w, &mut ground, bp)];
-    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
+    let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
     }
@@ -437,7 +437,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
     let run_nested = |body: fn(&mut BodyBuf) -> ExprId| -> Vec<i32> {
         let mut b = BodyBuf::new();
         let root = body(&mut b);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let main = build_instance(&nw, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("nested box build: {e}"));
         let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");
         let pg = fixture_ok(ground.intern(PNode::Adt(P, List::EMPTY)), "intern");
@@ -451,7 +451,7 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
             glue(&nw, &mut ground, bp),
             glue(&nw, &mut ground, bbp),
         ];
-        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
+        let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
         for (args, built) in glues.iter() {
             fns.push((DROP_IN_PLACE, Some(*args), built));
         }
@@ -566,15 +566,15 @@ fn a_call_that_unwinds_after_a_box_move_frees_the_box_alone() {
         let call = b.call("f", &[]);
         stmts.push(Stmt::Expr { expr: call, semi: true });
         let root = b.block(&stmts, None);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         // Built as tests/unwind.rs builds (not `build_instance`): the baseline tier's
         // literal-word form refuses unwinding, so this one is not emitted.
         let view = b.view(MAIN, root);
-        let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+        let checked = crate::tests::checked_fixture(&view, &w);
         assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
         let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-        let main = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        let main = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
             .unwrap_or_else(|e| panic!("the build of main: {e}"));
         blaze_lir::verify(main.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
         let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");

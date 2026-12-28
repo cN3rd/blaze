@@ -399,7 +399,7 @@ pub struct Out {
 }
 
 impl Out {
-    pub fn new_in() -> Out {
+    pub fn new() -> Out {
         Out { findings: 0, made: CapVec::new() }
     }
 

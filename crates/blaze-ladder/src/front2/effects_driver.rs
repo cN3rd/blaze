@@ -486,7 +486,7 @@ pub(crate) enum Callback {
 pub(crate) struct EffectAir<'a> {
     /// The defining body's target travels with its AIR, including cached callees.
     pub(crate) layout: blaze_ty::TargetLayout,
-    pub(crate) air: blaze_build::LoweredAir<std::alloc::Global>,
+    pub(crate) air: blaze_build::LoweredAir,
     pub(crate) ground: blaze_typeck::PortableTys<'a>,
     pub(crate) calls: CapVec<(Range, List)>,
     pub(crate) callbacks: CapVec<(AirTy, Callback)>,
@@ -1942,7 +1942,7 @@ mod unmarked_tests {
             builder.statements.push(Statement { kind: StmtKind::Return, span: SITE });
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
             let body = builder.finish();
-            let mut ground = blaze_typeck::PortableTys::new_in();
+            let mut ground = blaze_typeck::PortableTys::new();
             let ground_types = [
                 PNode::Tuple(List::EMPTY), PNode::Int(IntTy::Isize),
                 PNode::Uint(UintTy::Usize), PNode::Uint(UintTy::U64),
@@ -2016,7 +2016,7 @@ mod param_unwrap_tests {
 
     #[test]
     fn arg_bound_fails_closed_at_unwrap_cap_and_on_missing_node() {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let p0 = crate::must_ok(tys.intern(PNode::Param(0)), "Param(0)");
         let bool_ty = crate::must_ok(tys.intern(PNode::Bool), "bool");
 

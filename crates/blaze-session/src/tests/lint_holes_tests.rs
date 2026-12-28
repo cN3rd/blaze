@@ -13,7 +13,6 @@ use super::engine_check_tests::{self, TestWorld, write};
 use blaze_drive::Locate;
 use blaze_ids::ContentId;
 use blaze_lint::{Rule, RuleSet, Step};
-use std::alloc::Global;
 
 use crate::lints::{AskedUnit, Batched, ByOffsets, LintCounts, Serial, Split, Structural, UnitKey};
 

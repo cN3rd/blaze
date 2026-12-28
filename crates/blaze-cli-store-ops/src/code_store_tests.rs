@@ -191,8 +191,8 @@ fn a_second_walk_over_the_home_store_emits_nothing() -> TestResult<()> {
     let kept = HomeCodeStore::new(&lent);
     let made = make_getter_entry(builder().isa)?;
     assert_eq!(kept.get(code_key(&getter_parts(), &builder()))?, Some(&made[..]), "the kept getter entry is not the bytes a fresh emission writes");
-    let control_first = walk(&mut MemoryStore::new_in())?;
-    let control = walk(&mut MemoryStore::new_in())?;
+    let control_first = walk(&mut MemoryStore::new())?;
+    let control = walk(&mut MemoryStore::new())?;
     println!(
         "code store walk: first made {} found {}; second made {} found {}; control (memory store) second made {} found {}",
         first.0, first.1, second.0, second.1, control.0, control.1

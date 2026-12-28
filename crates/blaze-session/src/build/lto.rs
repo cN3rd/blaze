@@ -427,13 +427,13 @@ fn run_lto_par_map_worker<T: Send, F>(
     f: &F,
 ) -> Result<Vec<(usize, T)>, &'static str>
 where
-    F: Fn(usize, std::alloc::Global) -> T + Sync,
+    F: Fn(usize) -> T + Sync,
 {
     let mut local: Vec<(usize, T)> =
         Vec::with_capacity(est_per_worker);
     while let Some((start, end)) = steal_next_lpt_batch(next, single_prefix, batch, count) {
         for idx in start..end {
-            local.push((idx, f(idx, std::alloc::Global)));
+            local.push((idx, f(idx)));
         }
     }
     Ok(local)
@@ -454,7 +454,7 @@ fn run_lto_par_dag_worker<T: Send + Sync, F>(
     f: &F,
 ) -> Result<(), &'static str>
 where
-    F: Fn(usize, &dyn ExportLtoDagOutputs<T>, std::alloc::Global) -> T + Sync,
+    F: Fn(usize, &dyn ExportLtoDagOutputs<T>) -> T + Sync,
 {
     use core::sync::atomic::Ordering;
 
@@ -511,7 +511,7 @@ where
             state.abort();
             return Err("export LTO DAG task id out of range");
         };
-        let val = f(u, &dag_view, std::alloc::Global);
+        let val = f(u, &dag_view);
         let Some(slot) = outputs.get(u) else {
             state.abort();
             return Err("export LTO DAG output slot out of range");
@@ -613,7 +613,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
     >
     where
-        F: Fn(usize, std::alloc::Global) -> T + Sync,
+        F: Fn(usize) -> T + Sync,
     {
         use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
@@ -624,7 +624,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         let active_workers = self.max_workers();
         if count < EXPORT_LTO_PAR_MIN || active_workers <= 1 {
             for idx in 0..count {
-                out.push(f(idx, std::alloc::Global));
+                out.push(f(idx));
             }
             return Ok(out);
         }
@@ -694,7 +694,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
     >
     where
-        F: Fn(usize, &dyn ExportLtoDagOutputs<T>, std::alloc::Global) -> T + Sync,
+        F: Fn(usize, &dyn ExportLtoDagOutputs<T>) -> T + Sync,
     {
         use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
@@ -1056,7 +1056,7 @@ impl LtoProgressSink for CliLtoProgress<'_> {
 struct HomeLtoSyncReader {
     snapshot: blaze_cas::plain::Snapshot<std::alloc::Global>,
     // ErrorText owns a thread-local Alloc. Send the first diagnostic through the shared heap.
-    shared: std::alloc::Global,
+
     fault: parking_lot::Mutex<Option<([u8; 32], String)>>,
     began: std::time::Instant,
 }
@@ -1143,7 +1143,6 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D: blaze_core::Driver>
             Ok(()) => match lent.snapshot_in(std::alloc::Global) {
                 Ok(snapshot) => Some(HomeLtoSyncReader {
                     snapshot,
-                    shared: std::alloc::Global,
                     fault: parking_lot::Mutex::new(None),
                     began,
                 }),
@@ -1417,7 +1416,7 @@ fn resolve_export_bound_routines<'n>(
 ) -> Result<builtins_shim::Bound, blaze_ladder::symbols::SymbolError> {
     let roots = if records.crate_count() > 0 { &[0usize][..] } else { &[][..] };
     let found = builtins_shim::find(records, roots);
-    let ground = blaze_typeck::PortableTys::new_in();
+    let ground = blaze_typeck::PortableTys::new();
     builtins_shim::Bound::new(found, &ground)
 }
 
@@ -1438,7 +1437,7 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
     ) -> Result<
         Vec<
             (
-                blaze_ladder::run::make_one::BuiltLir<std::alloc::Global>,
+                blaze_ladder::run::make_one::BuiltLir,
                 Vec<(ItemKey, Vec<u8>)>,
             )>,
         blaze_ladder::run::make_one::export_lto::ExportLtoError,
@@ -1664,7 +1663,6 @@ pub(super) fn run_export_lto_phase<'a, 'n, D: blaze_core::Driver>(
         lto_hint,
         0,
     );
-    let alloc = std::alloc::Global;
     let mut eligible_rows = { std::vec::Vec::with_capacity(outcomes.len()) };
     let mut row_call_sources = { std::vec::Vec::with_capacity(outcomes.len()) };
     for (row, outcome) in outcomes.iter().enumerate() {
@@ -1731,7 +1729,7 @@ pub(super) fn run_export_lto_phase<'a, 'n, D: blaze_core::Driver>(
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Workspace),
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Toolchain),
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
-            |row, node_by_sym, out, _scratch| match row_sources_slice
+            |row, node_by_sym, out| match row_sources_slice
                 .get(row)
                 .and_then(Option::as_ref)
             {
@@ -2127,7 +2125,7 @@ mod tests {
         let phases = Phases::new();
         let workers = core::num::NonZeroU32::MIN;
         {
-            let walk = Walk::new_in();
+            let walk = Walk::new();
             let ids = crate::run_ids::RunIds::empty_for_tests();
             let machine = export_lto_machine(blaze_emit::Isa {
                 arch: blaze_emit::Arch::Arm64,
@@ -2162,7 +2160,6 @@ mod tests {
     }
 
     fn encoded_leaf(addend: u128) -> Vec<u8> {
-    let shared = std::alloc::Global;
 
         use blaze_ladder::run::make_one::{BuiltLir, export_lto::encode_built_lir};
         use blaze_lir::{
@@ -2171,7 +2168,7 @@ mod tests {
             func::Conv,
         };
 
-        let mut b: Builder<_, Full> = Builder::new_in(64, shared);
+        let mut b: Builder<Full> = Builder::new(64);
         let params = [Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &params);
         b.set_signature(sig);
@@ -2201,7 +2198,7 @@ mod tests {
         // Both SCC and Thin summary probes switch to the parallel snapshot at 16 nodes.
         // Distinct constants keep Full LTO from folding the leaves together.
         const N: usize = 16;
-        let mut walk = Walk::new_in();
+        let mut walk = Walk::new();
         let mut rows = [0usize; N];
         let mut keys = [None; N];
         let mut outcomes = Vec::with_capacity(N);
@@ -2259,7 +2256,7 @@ mod tests {
                         |_| true,
                         |_| false,
                         |_| true,
-                        |_, _, calls, _| calls.clear(),
+                        |_, _, calls| calls.clear(),
                         &mut builder,
                         opts,
                         &runner,
@@ -2360,7 +2357,7 @@ mod tests {
                     &offsets,
                     &dependents,
                     &priorities,
-                    |idx, prev, _alloc| {
+                    |idx, prev| {
                         let _order = started.fetch_add(1, Ordering::Relaxed);
                         match idx {
                             0 => 10u64,
@@ -2389,7 +2386,7 @@ mod tests {
                     &[0, 1, 1],
                     &[edge],
                     &[1, 1],
-                    |idx, _, _| idx,
+                    |idx, _| idx,
                 );
                 assert!(result.is_err());
             }
@@ -2406,7 +2403,7 @@ mod tests {
                     &cyc_offsets,
                     &cyc_dependents,
                     &cyc_prios,
-                    |idx, _, _| idx,
+                    |idx, _| idx,
                 )
                 .expect_err("cycle must fail cleanly");
             assert!(matches!(

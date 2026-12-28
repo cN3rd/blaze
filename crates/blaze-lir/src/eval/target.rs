@@ -8,7 +8,6 @@
 //! the evaluator in observable results, and none of the four changes a value or a byte of
 //! memory. So each runs as no effect. Any other name is refused, never guessed.
 
-use core::alloc::Allocator;
 
 use super::{EvalError, Outcome, Run, Val};
 use crate::Op;
@@ -39,14 +38,14 @@ fn crc32_step(mut acc: u32, data: u64, bits: u32, poly: u32) -> u32 {
     acc
 }
 
-impl<A: Allocator + Clone> Run<'_, A> {
+impl Run<'_> {
     /// Target intrinsic `inst`: one of [`NO_EFFECT`] does nothing and gives no value;
     /// AArch64 `FEAT_CRC32` intrinsics (`blaze.a64.crc32{,c}{b,x}`) execute exact ARM ARM
     /// reflected CRC-32 semantics; any other name is refused.
     pub(super) fn target_intrinsic(
         &mut self,
         inst: usize,
-    ) -> Result<Result<Option<Val>, Outcome<A>>, EvalError> {
+    ) -> Result<Result<Option<Val>, Outcome>, EvalError> {
         let mut o = self.view.operands(inst);
         let name = self.view.intrinsic_name(o.intrinsic());
         if NO_EFFECT.contains(&name) {

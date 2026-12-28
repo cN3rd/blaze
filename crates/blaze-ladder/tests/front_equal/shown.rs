@@ -8,7 +8,6 @@
 //!
 //! The caller owns the guarded string in the test's frame.
 
-use core::alloc::Allocator;
 use core::fmt::{Result, Write};
 
 use blaze_build::data::DataRecord;
@@ -248,7 +247,7 @@ pub(super) fn adt(o: &mut impl Write, a: Option<Adt<'_>>) -> Result {
 }
 
 /// A constant's or a static's value: each allocation's bytes and what its words point to.
-pub(super) fn data<A: Allocator>(o: &mut impl Write, r: &DataRecord<A>) -> Result {
+pub(super) fn data(o: &mut impl Write, r: &DataRecord) -> Result {
     for (n, alloc) in r.allocs.iter().enumerate() {
         write!(o, "alloc {n} align 2^{} mutable {} bytes {:?} relocs {:?}; ", alloc.align, alloc.mutable, alloc.bytes.as_slice(), alloc.relocs.as_slice())?;
     }

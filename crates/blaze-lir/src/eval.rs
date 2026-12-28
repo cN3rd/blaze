@@ -25,7 +25,6 @@
 //! with one. Fuel bounds every run.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 pub use crate::arith::Trap;
 use crate::{
@@ -80,8 +79,8 @@ pub enum Val {
 
 /// How a run ended.
 #[derive(Debug)]
-pub enum Outcome<A: Allocator> {
-    Returned(Vec<Val, A>),
+pub enum Outcome {
+    Returned(Vec<Val>),
     Trapped(Trap),
     /// Undefined behaviour at instruction `inst`: what any backend may do anything for.
     Undefined {
@@ -92,8 +91,8 @@ pub enum Outcome<A: Allocator> {
     OutOfFuel,
 }
 
-impl<A: Allocator, B: Allocator> PartialEq<Outcome<B>> for Outcome<A> {
-    fn eq(&self, other: &Outcome<B>) -> bool {
+impl PartialEq<Outcome> for Outcome {
+    fn eq(&self, other: &Outcome) -> bool {
         match (self, other) {
             (Outcome::Returned(a), Outcome::Returned(b)) => a.as_slice() == b.as_slice(),
             (Outcome::Trapped(a), Outcome::Trapped(b)) => a == b,
@@ -187,17 +186,17 @@ impl core::error::Error for EvalError {
 
 /// One run of a function and the functions it calls: the running body's view and values,
 /// every frame's slots, and the callers waiting on a call.
-struct Run<'a, A: Allocator + Clone> {
+struct Run<'a> {
     view: View<'a>,
     values: crate::GuardedVec<Option<Val>>,
     /// Every open frame's stack slots (eval/memory.rs).
-    memory: Memory<A>,
+    memory: Memory,
     /// The id of the running frame's slot 0 in `memory`.
     base: u32,
     /// The values of the calls that returned several, which a `Val::Tuple` names; kept for
     /// the run, bounded by its fuel.
     tuples: crate::GuardedVec<Val>,
-    alloc: A,
+
     /// The running body, as `bodies` names it.
     body: BodyId,
     /// Cache the proof with the exact immutable view it covers.
@@ -211,16 +210,15 @@ struct Run<'a, A: Allocator + Clone> {
 /// Runs `view` from its entry block with `args` for its parameters, at most `fuel`
 /// instructions, every buffer in `alloc`. The evaluator verifies `view` before execution. It
 /// follows no call: [`run_calls_in`] with bodies that give none.
-pub fn run_in<A: Allocator + Clone>(
+pub fn run_in(
     view: View<'_>,
     args: &[Val],
     fuel: u64,
-    alloc: A,
-) -> Result<Outcome<A>, EvalError> {
-    run_calls_in(view, BodyId([0; 32]), args, fuel, &calls::NoBodies, alloc)
+) -> Result<Outcome, EvalError> {
+    run_calls_in(view, BodyId([0; 32]), args, fuel, &calls::NoBodies)
 }
 
-impl<A: Allocator + Clone> Run<'_, A> {
+impl Run<'_> {
     fn result_ty(&self, inst: usize) -> Result<crate::Ty, EvalError> {
         self.view
             .tys
@@ -280,7 +278,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
     /// Runs from `block` of the running body until the root returns or the run ends. One
     /// cursor, `inst`, moves through the running body: a direct `call` moves it into the
     /// callee (its caller waits in `frames`), a callee's `return` back after the call.
-    fn go(&mut self, block: Block, mut fuel: u64) -> Result<Outcome<A>, EvalError> {
+    fn go(&mut self, block: Block, mut fuel: u64) -> Result<Outcome, EvalError> {
         let params = self.view.params(block);
         let mut inst = params.end;
         loop {
@@ -299,7 +297,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
     }
 
     /// Run one instruction, recording its value if any, and choose the next instruction.
-    fn step(&mut self, inst: usize, op: Op) -> Result<Resume<A>, EvalError> {
+    fn step(&mut self, inst: usize, op: Op) -> Result<Resume, EvalError> {
         let mut o = self.view.operands(inst);
         let undefined = |why| Ok(Resume::Done(Outcome::Undefined { inst, why }));
         // A vector of at most 128 bits, or a lane-wise operation on one (eval/vector.rs); every
@@ -602,7 +600,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
             }
             Op::Return => {
                 let values = o.values();
-                let mut out = Vec::new_in(self.alloc.clone());
+                let mut out = Vec::new();
                 out.try_reserve_exact(values.len()).map_err(|cause| EvalError::Allocation {
                     inst,
                     op,
@@ -679,7 +677,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
     }
 
     /// The target's parameters take its arguments, all read before any is written.
-    fn enter(&mut self, inst: usize, to: Target<'_>) -> Result<Resume<A>, EvalError> {
+    fn enter(&mut self, inst: usize, to: Target<'_>) -> Result<Resume, EvalError> {
         let params = self.view.params(to.block);
         if params.len() != to.args.len() {
             return Err(EvalError::Unsupported {
@@ -688,7 +686,7 @@ impl<A: Allocator + Clone> Run<'_, A> {
                 what: "a target given another number of arguments than its parameters",
             });
         }
-        let mut args = crate::guard_vec(alloc::vec::Vec::new(), self.memory.grant);
+        let mut args = crate::guard_vec(alloc::vec::Vec::new());
         args.try_reserve_exact(to.args.len()).map_err(|cause| EvalError::Allocation {
             inst,
             op: self.view.op(inst),
@@ -712,10 +710,10 @@ fn from_exposed_cannot_restore_an_empty_stack() {
         builder::{Builder, Full, Variadic},
         func::Conv,
     };
-    use alloc::alloc::Global;
+
 
     for with_save in [false, true] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -729,7 +727,7 @@ fn from_exposed_cannot_restore_an_empty_stack() {
         b.ret(&[]);
         let f = crate::tests::must_ok_msg(b.finish_checked(), "stack restore builds");
         let outcome = crate::tests::must_ok_msg(
-            run_in(f.view(), &[], 16, alloc::alloc::Global),
+            run_in(f.view(), &[], 16),
             "stack restore runs",
         );
         assert!(matches!(outcome, Outcome::Undefined { .. }));
@@ -738,7 +736,7 @@ fn from_exposed_cannot_restore_an_empty_stack() {
 
 #[test]
 fn stack_restore_keeps_only_active_saves_of_the_current_frame() {
-    let mut memory = Memory::new_in(alloc::alloc::Global);
+    let mut memory = Memory::new();
     let root = memory.next;
     let guessed = Val::Ptr { slot: root, offset: 0 };
     assert_eq!(memory.reserve_inputs(&[guessed]), Some(()));

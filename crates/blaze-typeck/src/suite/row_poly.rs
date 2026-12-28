@@ -37,7 +37,7 @@ fn open_record_pattern_requires_rest_dots() {
         let st = b.let_(rec_pat, None, init);
         let root = b.block(&[st], None);
         let mut cx = InferCtx::new();
-        let Outcome::Done(c) = check(&b.view(f, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
+        let Outcome::Done(c) = check(&b.view(f, root), &fx, &mut cx, &Needs::new()).expect("check") else {
             panic!("unexpected need");
         };
         assert!(c.diags.is_empty(), "open record pattern with `..` should pass, got {:?}", c.diags);
@@ -53,7 +53,7 @@ fn open_record_pattern_requires_rest_dots() {
         let st = b.let_(rec_pat, None, init);
         let root = b.block(&[st], None);
         let mut cx = InferCtx::new();
-        let Outcome::Done(c) = check(&b.view(f, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
+        let Outcome::Done(c) = check(&b.view(f, root), &fx, &mut cx, &Needs::new()).expect("check") else {
             panic!("unexpected need");
         };
         assert!(
@@ -96,7 +96,7 @@ fn transitive_lacks_forwarding_requires_caller_bound() {
     {
         let (b, root) = make_call_body();
         let mut cx = InferCtx::new();
-        let Outcome::Done(c) = check(&b.view(ok_fwd, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
+        let Outcome::Done(c) = check(&b.view(ok_fwd, root), &fx, &mut cx, &Needs::new()).expect("check") else {
             panic!("unexpected need");
         };
         assert!(c.diags.is_empty(), "ok_fwd should pass, got {:?}", c.diags);
@@ -106,7 +106,7 @@ fn transitive_lacks_forwarding_requires_caller_bound() {
     {
         let (b, root) = make_call_body();
         let mut cx = InferCtx::new();
-        let Outcome::Done(c) = check(&b.view(bad_fwd, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
+        let Outcome::Done(c) = check(&b.view(bad_fwd, root), &fx, &mut cx, &Needs::new()).expect("check") else {
             panic!("unexpected need");
         };
         assert!(
@@ -165,7 +165,7 @@ fn open_to_open_disjoint_unification_joins_tails_cleanly() {
     let root = b.block(&[s1, s2, s3], None);
 
     let mut cx = InferCtx::new();
-    let Outcome::Done(c) = check(&b.view(caller, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
+    let Outcome::Done(c) = check(&b.view(caller, root), &fx, &mut cx, &Needs::new()).expect("check") else {
         panic!("unexpected need");
     };
     assert!(c.diags.is_empty(), "open-to-open and mut->shared reborrow should pass, got {:?}", c.diags);

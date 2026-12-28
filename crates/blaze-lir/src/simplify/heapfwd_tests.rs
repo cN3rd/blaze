@@ -1,6 +1,5 @@
 //! Read-only clone forwarding must account for every pointer use and every path to a read.
 
-use alloc::alloc::Global;
 
 use super::{HeapFwdCallRole, dce::constant_of, forward_readonly_heap_clones};
 use crate::tests::{must_ok, must_some};
@@ -42,8 +41,8 @@ enum Case {
     EarlyRead,
 }
 
-fn program(case: Case) -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
+fn program(case: Case) -> Func {
+    let mut b = Builder::new(64);
     let result = if case == Case::EscapeReturn { PTR } else { INT };
     let mut source = PTR;
     source.facts.deref = if case == Case::ShortSource { 7 } else { 8 };
@@ -227,7 +226,7 @@ fn program(case: Case) -> Func<alloc::alloc::Global> {
     must_ok(b.finish_checked())
 }
 
-fn rewrite(case: Case, expected: u32) -> Func<alloc::alloc::Global> {
+fn rewrite(case: Case, expected: u32) -> Func {
     let input = program(case);
     let view = input.view();
     let classify = |id, argc| match (view.reference(RefId(id)).place, argc) {
@@ -238,8 +237,8 @@ fn rewrite(case: Case, expected: u32) -> Func<alloc::alloc::Global> {
         (4, 1) => HeapFwdCallRole::ClobberingCall,
         unexpected => panic!("unexpected test call {unexpected:?}"),
     };
-    let out = must_ok(forward_readonly_heap_clones(view, classify, alloc::alloc::Global));
-    must_ok(verify_in(out.func.view(), alloc::alloc::Global));
+    let out = must_ok(forward_readonly_heap_clones(view, classify));
+    must_ok(verify_in(out.func.view()));
     assert_eq!(out.stats.clones_forwarded, expected, "{case:?}");
     if expected == 0 {
         assert_eq!(out.func.view(), view, "{case:?}");

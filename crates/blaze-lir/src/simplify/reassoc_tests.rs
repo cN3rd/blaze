@@ -1,6 +1,5 @@
 //! Check both the dependency path and the result of the rewritten expression.
 
-use alloc::alloc::Global;
 use blaze_ids::ContentId;
 
 use super::{
@@ -19,12 +18,12 @@ use crate::{
     print, verify,
 };
 
-fn entry() -> (Builder<alloc::alloc::Global, Full>, [Value; 4]) {
+fn entry() -> (Builder<Full>, [Value; 4]) {
     entry_with(Param::of(Ty::I64))
 }
 
-fn entry_with(i: Param) -> (Builder<alloc::alloc::Global, Full>, [Value; 4]) {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn entry_with(i: Param) -> (Builder<Full>, [Value; 4]) {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[i; 4], &[i]);
     b.set_signature(sig);
     let start = b.create_block(BlockKind::Normal);
@@ -33,7 +32,7 @@ fn entry_with(i: Param) -> (Builder<alloc::alloc::Global, Full>, [Value; 4]) {
     (b, args)
 }
 
-fn chain(op: Op, flags: Flags, immediate: bool) -> Func<alloc::alloc::Global> {
+fn chain(op: Op, flags: Flags, immediate: bool) -> Func {
     let (mut b, [e, a, f, w]) = entry();
     let five = b.iconst(Ty::I64, 5);
     let late = b.binary(Op::Rotl, Flags::NONE, a, five);
@@ -48,14 +47,13 @@ fn chain(op: Op, flags: Flags, immediate: bool) -> Func<alloc::alloc::Global> {
     must_ok(b.finish_checked())
 }
 
-fn rewrite(before: &Func<alloc::alloc::Global>) -> Func<alloc::alloc::Global> {
-    let after = must_ok(reassociate(before.view(), alloc::alloc::Global));
+fn rewrite(before: &Func) -> Func {
+    let after = must_ok(reassociate(before.view()));
     must_ok(verify(after.view()));
     let report = crate::simplify::validate::test_report(validate_equivalence(
         before.view(),
         after.view(),
         ValidationOpts::default_fast(),
-        alloc::alloc::Global,
     ));
     assert!(report.is_valid(), "{:?}", &report);
     after
@@ -156,7 +154,7 @@ fn unreachable_self_reference_is_not_a_tree() {
     b.ret(&[root]);
     let before = must_ok(b.finish_checked());
     assert!(
-        must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none()
+        must_ok(super::reassoc::try_reassociate(before.view())).is_none()
     );
 }
 
@@ -167,7 +165,7 @@ fn integer_promises_prevent_reassociation() {
     for (op, flags) in [(Op::Add, Flags::NSW), (Op::Add, Flags::NUW), (Op::Or, Flags::DISJOINT)] {
         let before = chain(op, flags, false);
         assert!(
-            must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none()
+            must_ok(super::reassoc::try_reassociate(before.view())).is_none()
         );
     }
 }
@@ -227,7 +225,7 @@ fn carried_leaf_guard_refuses_forcing_param_after_dependent_leaf() {
     b.ret(&[sum]);
     let before = must_ok(b.finish_checked());
     assert!(
-        must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none(),
+        must_ok(super::reassoc::try_reassociate(before.view())).is_none(),
         "must not regress `((p + k) + e) + final_round(p)`"
     );
 }
@@ -309,7 +307,7 @@ fn duplicate_carried_param_is_not_forced_last() {
     b.ret(&[sum]);
     let before = must_ok(b.finish_checked());
     assert!(
-        must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none()
+        must_ok(super::reassoc::try_reassociate(before.view())).is_none()
     );
 }
 
@@ -362,7 +360,7 @@ fn ambiguous_call_evidence_never_grants_a_law() {
 }
 
 fn binary_call(
-    b: &mut Builder<alloc::alloc::Global, Full>,
+    b: &mut Builder<Full>,
     flags: Flags,
     args: [Value; 2],
 ) -> Value {
@@ -385,7 +383,7 @@ fn call_args(view: View<'_>, value: Value, flags: Flags) -> [Value; 2] {
     [args.get(0), args.get(1)]
 }
 
-fn call_chain(flags: Flags) -> Func<alloc::alloc::Global> {
+fn call_chain(flags: Flags) -> Func {
     let (mut b, [a, b_arg, c, d]) = entry_with(defined_param(Ty::I64));
     let first = binary_call(&mut b, flags, [d, b_arg]);
     let second = binary_call(&mut b, flags, [first, c]);
@@ -412,7 +410,6 @@ fn associative_calls_balance_but_only_commutative_chains_sort() {
         let after = must_ok(reassociate_with_laws(
             before.view(),
             bound(before.view(), &specs),
-            alloc::alloc::Global,
         ));
         assert_eq!(balanced_leaves(after.view()), order.map(Value));
     }
@@ -422,7 +419,6 @@ fn associative_calls_balance_but_only_commutative_chains_sort() {
         let after = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &specs),
-            alloc::alloc::Global,
         ));
         assert_eq!(print(input.view()), print(after.view()));
     }
@@ -449,7 +445,6 @@ fn associative_tree_stops_at_an_impure_child_or_different_callee() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         assert_eq!(print(input.view()), print(out.view()));
     }
@@ -457,7 +452,6 @@ fn associative_tree_stops_at_an_impure_child_or_different_callee() {
 
 #[test]
 fn binary_folds_require_the_verified_side_and_constant() {
-    let alloc = alloc::alloc::Global;
     let left = AlgebraicLaws::LEFT_IDENTITY;
     let right = AlgebraicLaws::RIGHT_IDENTITY;
     let idem = AlgebraicLaws::IDEMPOTENT;
@@ -488,7 +482,6 @@ fn binary_folds_require_the_verified_side_and_constant() {
         let direct = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &specs),
-            alloc::alloc::Global,
         ));
         let direct_view = direct.view();
         must_ok(verify(direct_view));
@@ -536,7 +529,6 @@ fn idempotence_follows_aliases_without_regrouping() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         let view = out.view();
         must_ok(verify(view));
@@ -565,7 +557,6 @@ fn idempotence_follows_a_predecessor_alias() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         let view = out.view();
         must_ok(verify(view));
@@ -601,7 +592,6 @@ fn reverse_layout_preserves_predecessor_aliases_and_tree_operands() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         let view = out.view();
         must_ok(verify(view));
@@ -675,7 +665,6 @@ fn simplify_uses_the_callers_laws_for_external_calls() {
         &External,
         TRIVIAL,
         AlgebraicLawTable::new(&specs),
-        alloc::alloc::Global,
     ));
     assert_eq!(balanced_leaves(out.func().view()), [0, 1, 2, 3].map(Value));
 }
@@ -686,10 +675,10 @@ fn identical_reference_slots_in_different_bodies_do_not_share_laws() {
     let second = call_chain(Flags::PURE);
     let rows = [call_spec(AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::COMMUTATIVE)];
     let table = bound(first.view(), &rows);
-    let optimized = must_ok(reassociate_with_laws(first.view(), table, alloc::alloc::Global));
+    let optimized = must_ok(reassociate_with_laws(first.view(), table));
     assert_eq!(balanced_leaves(optimized.view()), [0, 1, 2, 3].map(Value));
     for view in [second.view(), View { refs: first.view().refs, ..second.view() }] {
-        let unchanged = must_ok(reassociate_with_laws(view, table, alloc::alloc::Global));
+        let unchanged = must_ok(reassociate_with_laws(view, table));
         assert_eq!(print(view), print(unchanged.view()));
     }
     // Even byte-identical LIR can have different targets in the two roots.
@@ -699,7 +688,6 @@ fn identical_reference_slots_in_different_bodies_do_not_share_laws() {
         &External,
         TRIVIAL,
         table,
-        alloc::alloc::Global,
     ));
     assert_eq!(print(first.view()), print(out.func().view()));
 }
@@ -724,7 +712,6 @@ fn simplify_folds_verified_call_and_preserves_unverified_duplicates() {
         &External,
         TRIVIAL,
         AlgebraicLawTable::new(&rows),
-        alloc::alloc::Global,
     ));
     let view = out.func().view();
     must_ok(verify(view));
@@ -757,7 +744,6 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         let view = out.view();
         must_ok(verify(view));
@@ -868,7 +854,6 @@ fn associative_identity_removal_respects_the_unverified_end() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         let view = out.view();
         must_ok(verify(view));
@@ -896,7 +881,6 @@ fn internal_identity_exposes_duplicate_leaves_and_eliminates_the_root() {
         let out = must_ok(reassociate_with_laws(
             input.view(),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         let view = out.view();
         must_ok(verify(view));
@@ -917,13 +901,12 @@ fn balanced_call_trees_are_fixed_points() {
             let rows = [call_spec(laws)];
             let view = input.view();
             let first =
-                must_ok(reassociate_with_laws(view, bound(view, &rows), alloc::alloc::Global));
+                must_ok(reassociate_with_laws(view, bound(view, &rows)));
             assert_ne!(print(view), print(first.view()));
             assert!(
                 must_ok(super::reassoc::try_reassociate_with_laws(
                     first.view(),
                     bound(first.view(), &rows),
-                    alloc::alloc::Global,
                 ))
                 .is_none()
             );

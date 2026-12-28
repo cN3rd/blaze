@@ -11,7 +11,6 @@
 //! 17, 17, 17, 17, 17, 17, 17, 25]; ushl.v2i64 by -1 and 4 = 0x4000000000000000 0xff000; by 64 and
 //! -64 = 0 0; sshl.v2i64 by -1 and -100 = 0xc000000000000000 0xffffffffffffffff".
 
-use alloc::alloc::Global;
 
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
@@ -71,7 +70,7 @@ fn run(call: NeonCall, a: [u8; 16], x: [u8; 16]) -> [u8; 16] {
 
 /// The 8 bytes at `at` of the result of `call` of `ops` with immediate `imm`.
 fn word_of_ops(call: NeonCall, ops: &[[u8; 16]], imm: u32, at: i32) -> u64 {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -96,17 +95,16 @@ fn word_of_ops(call: NeonCall, ops: &[[u8; 16]], imm: u32, at: i32) -> u64 {
     b.store(Flags::NONE, r, addr, 0, MemAttrs::aligned(4));
     let w = b.load(Ty::I64, Flags::NONE, addr, at, MemAttrs::aligned(3));
     b.ret(&[w]);
-    let f: Func<Global> = match b.finish_checked() {
+    let f: Func = match b.finish_checked() {
         Ok(func) => func,
         Err(e) => panic!("{}: the built function verifies: {e:?}", call.link_name()),
     };
 
-    let alloc = alloc::alloc::Global;
-    let mut legal = f.view().to_func_in(alloc);
+    let mut legal = f.view().to_func_in();
     if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: the vector operations legalize: {e:?}", call.link_name());
     }
-    let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {
+    let outcome = match run_in(legal.view(), &[], 1_000_000) {
         Ok(outcome) => outcome,
         Err(err) => panic!("{}: {err:?}", "the evaluator models it"),
     };
@@ -124,7 +122,7 @@ fn word_of_ops(call: NeonCall, ops: &[[u8; 16]], imm: u32, at: i32) -> u64 {
 
 /// Runs a scalar `.i32` NEON narrowing-shift call on 64-bit input `a` with immediate `imm`.
 fn run_scalar_i32(call: NeonCall, a: u64, imm: u32) -> u32 {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -134,16 +132,15 @@ fn run_scalar_i32(call: NeonCall, a: u64, imm: u32) -> u32 {
         panic!("scalar narrowing shift builds");
     };
     b.ret(&[r]);
-    let f: Func<Global> = match b.finish_checked() {
+    let f: Func = match b.finish_checked() {
         Ok(func) => func,
         Err(e) => panic!("{}: verifies: {e:?}", call.link_name()),
     };
-    let alloc = alloc::alloc::Global;
-    let mut legal = f.view().to_func_in(alloc);
+    let mut legal = f.view().to_func_in();
     if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: legalizes: {e:?}", call.link_name());
     }
-    let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {
+    let outcome = match run_in(legal.view(), &[], 1_000_000) {
         Ok(outcome) => outcome,
         Err(err) => panic!("{}: {err:?}", "the evaluator models it"),
     };
@@ -292,7 +289,7 @@ fn table_lookup_and_register_shifts() {
     assert_eq!(bytes[4], 0, "0x80 << 7 is truncated to the lane");
 
     // The op count: `tbl1.v16i8` is one `swizzle`.
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -305,7 +302,7 @@ fn table_lookup_and_register_shifts() {
     };
     b.store(Flags::NONE, r, addr, 0, MemAttrs::aligned(4));
     b.ret(&[]);
-    let f: Func<Global> = match b.finish_checked() {
+    let f: Func = match b.finish_checked() {
         Ok(value) => value,
         Err(err) => panic!("{}: {err:?}", "the built function verifies"),
     };
@@ -620,7 +617,7 @@ fn narrowing_shifts_match_arm_saturation_and_rounding() {
 /// wrong-type, or non-constant values are refused cleanly.
 #[test]
 fn narrowing_shift_immediate_validation() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -655,7 +652,7 @@ fn narrowing_shift_immediate_validation() {
     assert!(super::neon::build(&mut b, sqshrun, &[v], 1).is_some());
     assert!(super::neon::build(&mut b, sqshrun, &[v], 16).is_some());
     b.ret(&[]);
-    let _: Func<Global> = match b.finish_checked() {
+    let _: Func = match b.finish_checked() {
         Ok(value) => value,
         Err(err) => panic!("{}: {err:?}", "validation builder function verifies"),
     };

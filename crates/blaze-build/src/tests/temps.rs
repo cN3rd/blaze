@@ -145,7 +145,7 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
         ],
         None,
     );
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     // An extended temporary (`let r = &G { x: 6 };`) is built now: see the next test.
@@ -159,12 +159,12 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+        let checked = crate::tests::checked_fixture(&view, &w);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
-        let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
+        let mut subst = Subst { args: &[ty], ground: &mut ground };
+        let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(
@@ -297,7 +297,7 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
         ],
         None,
     );
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     #[cfg(target_arch = "aarch64")]
@@ -309,12 +309,12 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+        let checked = crate::tests::checked_fixture(&view, &w);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
-        let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
+        let mut subst = Subst { args: &[ty], ground: &mut ground };
+        let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(

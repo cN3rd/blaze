@@ -35,7 +35,7 @@
 //! closes them. A function's allocation has no bytes: an access through it is undefined.
 //!
 
-use core::{alloc::Allocator, ops::Range};
+use core::{ops::Range};
 
 use super::{
     EvalError, Run, Val,
@@ -87,8 +87,8 @@ const _: () = assert!(core::mem::size_of::<Alloc>() == 24);
 
 /// The slots of every frame of a run, the innermost frame's last, and the data and functions
 /// the run placed (eval/data.rs), whose bytes come first.
-pub(super) struct Memory<A: Allocator> {
-    pub(super) grant: alloc::alloc::Global,
+pub(super) struct Memory {
+
     /// The stack slots, by id ascending.
     pub(super) allocs: crate::GuardedVec<Alloc>,
     pub(super) bytes: crate::GuardedVec<Byte>,
@@ -99,10 +99,10 @@ pub(super) struct Memory<A: Allocator> {
     /// Public `Val::Ptr` arguments may name arbitrary ids. Never issue those ids.
     input_slots: crate::GuardedVec<u32>,
     /// The data and functions placed.
-    pub(super) data: Data<A>,
+    pub(super) data: Data,
 }
 
-impl<A: Allocator + Clone> Memory<A> {
+impl Memory {
     // Guest slot sizes can be arbitrary u32 values even for tiny verified bodies.
     // Bound the expanded representation across all active frames and data.
     pub(super) fn reserve_bytes(&mut self, additional: usize) -> Option<()> {
@@ -121,17 +121,16 @@ impl<A: Allocator + Clone> Memory<A> {
         Some(())
     }
 
-    pub(super) fn new_in(alloc: A) -> Memory<A> {
-    let grant = alloc::alloc::Global;
+    pub(super) fn new() -> Memory {
+
 
         Memory {
-            grant,
-            allocs: crate::guard_vec(alloc::vec::Vec::new(), grant),
-            bytes: crate::guard_vec(alloc::vec::Vec::new(), grant),
+            allocs: crate::guard_vec(alloc::vec::Vec::new()),
+            bytes: crate::guard_vec(alloc::vec::Vec::new()),
             next: 1,
-            saved_stacks: crate::guard_vec(alloc::vec::Vec::new(), grant),
-            input_slots: crate::guard_vec(alloc::vec::Vec::new(), grant),
-            data: Data::new(alloc),
+            saved_stacks: crate::guard_vec(alloc::vec::Vec::new()),
+            input_slots: crate::guard_vec(alloc::vec::Vec::new()),
+            data: Data::new(),
         }
     }
 
@@ -260,7 +259,7 @@ impl<A: Allocator + Clone> Memory<A> {
 /// How an access ends: the bytes it touches, or the undefined behaviour it is.
 type Access = Result<Range<usize>, &'static str>;
 
-impl<A: Allocator + Clone> Run<'_, A> {
+impl Run<'_> {
     pub(super) fn refuse(&self, inst: usize, what: &'static str) -> EvalError {
         EvalError::Unsupported { inst, op: self.view.op(inst), what }
     }

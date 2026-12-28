@@ -2,9 +2,7 @@
 //! Only a tree's root can be observed outside it. Sink its pure single-use nodes
 //! to that root so even leaves defined late in the block are available.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use super::{
@@ -210,12 +208,11 @@ fn plan(
     leaves: &mut Vec<u32>,
     leaf_starts: &mut [usize],
 ) -> Option<()> {
-    let alloc = alloc::alloc::Global;
 
-    let mut stack = scratch_vec(0, alloc);
-    let mut inner = scratch_vec(0, alloc);
-    let mut carried: crate::GuardedVec<(u32, u32)> = scratch_vec(0, alloc);
-    let mut dep_mask: crate::GuardedVec<u64> = scratch_vec(0, alloc);
+    let mut stack = scratch_vec(0);
+    let mut inner = scratch_vec(0);
+    let mut carried: crate::GuardedVec<(u32, u32)> = scratch_vec(0);
+    let mut dep_mask: crate::GuardedVec<u64> = scratch_vec(0);
     // Visit dominators before their consumers. Unreachable blocks stay Keep.
     for &b in rpo {
         // Emission visits blocks in layout order, so each needs its own leaf offset.
@@ -489,12 +486,12 @@ fn matches_call_tree(view: &View<'_>, nodes: &[Node], value: u32, tree: &[u32]) 
 
 // Each split halves the contiguous range (at most 32 splits for u32
 // instruction indices). Postorder puts every definition before its use.
-fn emit_call_tree<A: Allocator>(
+fn emit_call_tree(
     view: &View<'_>,
     root: usize,
     tree: &[u32],
     map: &[u32],
-    out: &mut Func<A>,
+    out: &mut Func,
 ) -> Option<u32> {
     if let [leaf] = tree {
         return map.get(to_idx(*leaf)).copied();
@@ -519,21 +516,20 @@ fn emit_call_tree<A: Allocator>(
     ))
 }
 
-pub(super) fn try_reassociate<A: Allocator + Copy>(
+pub(super) fn try_reassociate(
     view: View<'_>,
-    alloc: A,
-) -> Result<Option<(Func<A>, u32)>, SimplifyError> {
-    try_reassociate_with_laws(view, AlgebraicLawTable::EMPTY, alloc)
+) -> Result<Option<(Func, u32)>, SimplifyError> {
+    try_reassociate_with_laws(view, AlgebraicLawTable::EMPTY)
 }
 
 /// Returns the rewritten function and number of chain instructions, or no
 /// allocation for output columns when there is no candidate.
-pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
+pub(super) fn try_reassociate_with_laws(
     view: View<'_>,
     laws: AlgebraicLawTable<'_>,
-    alloc: A,
-) -> Result<Option<(Func<A>, u32)>, SimplifyError> {
-    verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+) -> Result<Option<(Func, u32)>, SimplifyError> {
+
+    verify::verify_in(view).map_err(SimplifyError::Verify)?;
     if !laws.is_empty() && super::aegraph::unstable_values(&view) {
         return Ok(None);
     }
@@ -547,9 +543,7 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
         return Ok(None);
     }
     let init = Node { depth: 0, role: Role::Keep(0) };
-    let heap = alloc;
-    let scratch = alloc::alloc::Global;
-    let mut nodes = scratch_filled(view.len(), init, scratch);
+    let mut nodes = scratch_filled(view.len(), init);
     for i in 0..view.len() {
         dce::for_each_use(&view, i, |v| {
             let Some(n) = nodes.get_mut(to_idx(v)) else { return };
@@ -558,11 +552,11 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
             }
         });
     }
-    let mut leaves = scratch_vec(0, scratch);
-    let mut leaf_starts = scratch_filled(view.blocks(), 0usize, scratch);
+    let mut leaves = scratch_vec(0);
+    let mut leaf_starts = scratch_filled(view.blocks(), 0usize);
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid reassociation tree" };
     {
-        let cfg = CfgAnalysis::build(&view, alloc);
+        let cfg = CfgAnalysis::build(&view);
         ({
             plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts)
         })
@@ -574,7 +568,7 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
 
     // Pre-number all surviving definitions, including forward references in
     // non-RPO layouts. An alias emits no instruction, even at a block start.
-    let mut map = scratch_filled(view.len(), NONE, scratch);
+    let mut map = scratch_filled(view.len(), NONE);
     let mut next = 0;
     let mut changed = 0;
     let mut aliases = 0usize;
@@ -621,7 +615,7 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
             }
         }
     }
-    let mut out = view.to_func_in(alloc);
+    let mut out = view.to_func_in();
     dce::clear_code_columns(&mut out);
     out.block_kinds.extend_from_slice(view.block_kinds);
     let mut pos = 0usize;
@@ -659,24 +653,22 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
             }
         }
     }
-    verify::verify_in(out.view(), out.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(out.view()).map_err(SimplifyError::Verify)?;
     Ok(Some((out, to_u32(changed))))
 }
 
 /// Shorten integer dependence chains without any external call proofs.
-pub fn reassociate<A: Allocator + Copy>(
+pub fn reassociate(
     view: View<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    reassociate_with_laws(view, AlgebraicLawTable::EMPTY, alloc)
+) -> Result<Func, SimplifyError> {
+    reassociate_with_laws(view, AlgebraicLawTable::EMPTY)
 }
 
 /// Also balance pure associative calls, sorting leaves only when commutative.
-pub fn reassociate_with_laws<A: Allocator + Copy>(
+pub fn reassociate_with_laws(
     view: View<'_>,
     laws: AlgebraicLawTable<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    Ok(try_reassociate_with_laws(view, laws, alloc)?
-        .map_or_else(|| view.to_func_in(alloc), |(func, _)| func))
+) -> Result<Func, SimplifyError> {
+    Ok(try_reassociate_with_laws(view, laws)?
+        .map_or_else(|| view.to_func_in(), |(func, _)| func))
 }

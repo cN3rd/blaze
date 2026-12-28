@@ -28,7 +28,6 @@
 //! use; its own life is not tracked by markers).
 
 use crate::GuardedVec;
-use alloc::alloc::Global;
 use core::cmp::Reverse;
 
 use super::CoroutineError::TooLarge;

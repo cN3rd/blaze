@@ -13,9 +13,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 
 use super::{
     SimplifyError,
@@ -53,8 +51,8 @@ pub struct LoopNestStats {
 
 /// Output of [`fuse_adjacent_loops`] and [`interchange_and_tile_loops`].
 #[derive(Debug)]
-pub struct LoopNestOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct LoopNestOutput {
+    pub func: Func,
     pub stats: LoopNestStats,
 }
 
@@ -494,12 +492,12 @@ fn verified_slab_access(
 
 /// Parses a single counted loop `(header, body)` given its entering predecessor `enter_pred` and
 /// incoming argument list `pre_args`.
-fn parse_simple_loop<'a, A: Allocator + Copy>(
+fn parse_simple_loop<'a>(
     view: &View<'_>,
     header: u32,
     enter_pred: u32,
     pre_args: GuardedVec<u32>,
-    preds: &AllPreds<A>,
+    preds: &AllPreds,
     inst_block: &[u32],
 ) -> Option<SimpleLoop> {
     if header == 0 || view.block_kind(Block(header)) != BlockKind::Normal {
@@ -584,11 +582,10 @@ struct FusionPlan {
     omit: GuardedVec<bool>,
 }
 
-fn find_fusion_candidate<'a, A: Allocator + Copy>(
+fn find_fusion_candidate<'a>(
     view: &View<'_>,
-    alloc: &A,
 ) -> Option<FusionPlan> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let blocks = view.blocks();
     let len = view.len();
@@ -599,8 +596,8 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
     }
     let inst_block = scratch_owners(view);
     let mut candidates = 8usize;
-    let cfg = CfgAnalysis::build(view, *alloc);
-    let preds = AllPreds::from_cfg(&cfg, *alloc);
+    let cfg = CfgAnalysis::build(view);
+    let preds = AllPreds::from_cfg(&cfg);
 
     for h1 in 1..blocks {
         let header1 = to_u32(h1);
@@ -701,7 +698,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
                 if !ok {
                     continue;
                 }
-                let mut args2: GuardedVec<u32> = scratch_vec(loop1.exit_args.len(), wave_alloc);
+                let mut args2: GuardedVec<u32> = scratch_vec(loop1.exit_args.len());
                 for &a in loop1.exit_args.iter() {
                     {
                         args2.push(a)
@@ -769,7 +766,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
         let Some(ceiling) = bound_ceiling(view, loop1.bound, &facts) else { continue };
         let Some(last) = ceiling.checked_sub(1) else { continue };
         let Ok(last_iv) = i64::try_from(last) else { continue };
-        let mut accesses: GuardedVec<IndexedAccess> = scratch_vec(0, wave_alloc);
+        let mut accesses: GuardedVec<IndexedAccess> = scratch_vec(0);
         let mut legal = true;
         for lp in [&loop1, &loop2] {
             let header = view.params(Block(lp.header)).end..view.terminator(Block(lp.header));
@@ -820,13 +817,13 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
             continue;
         }
 
-        let mut forward = scratch_filled(len, NONE, wave_alloc);
-        let mut omit = scratch_filled(len, false, wave_alloc);
+        let mut forward = scratch_filled(len, NONE);
+        let mut omit = scratch_filled(len, false);
         let producer = |a: IndexedAccess| at_u32(&inst_block, to_idx(a.inst)) == loop1.body;
         // Each PtrAdd has just one base. Track the earliest consumer store
         // separately by base, preserving the instruction-order clobber test.
-        let mut ptr_base = scratch_filled(len, NONE, wave_alloc);
-        let mut first_write = scratch_filled(len, NONE, wave_alloc);
+        let mut ptr_base = scratch_filled(len, NONE);
+        let mut first_write = scratch_filled(len, NONE);
         for &a in accesses.iter() {
             set_at(&mut ptr_base, to_idx(a.ptr), a.base);
             if !producer(a) && a.store_val != NONE {
@@ -919,17 +916,15 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
 /// Fusion considers 64-bit functions with 5–128 blocks, at most 2,048
 /// instructions and 8,192 extra words. Up to eight scans each consider
 /// eight pairs, 32 dominating facts and 12 memory accesses per pair.
-pub fn fuse_adjacent_loops<A: Allocator + Copy>(
+pub fn fuse_adjacent_loops(
     view: View<'_>,
-    alloc: A,
-) -> Result<LoopNestOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut cur = view.to_func_in(alloc);
+) -> Result<LoopNestOutput, SimplifyError> {
+
+    let mut cur = view.to_func_in();
     let mut fused_count = 0u32;
 
     for _ in 0..8 {
-        let Some(plan) = find_fusion_candidate(&cur.view(), &alloc) else {
+        let Some(plan) = find_fusion_candidate(&cur.view()) else {
             break;
         };
         let v = cur.view();
@@ -941,7 +936,7 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
             bu == plan.loop2.header || bu == plan.loop2.body || plan.connector == Some(bu)
         };
 
-        let mut blk_map = scratch_filled(blocks, NONE, wave_alloc);
+        let mut blk_map = scratch_filled(blocks, NONE);
         let mut next_blk = 0u32;
         for b in 0..blocks {
             if !is_removed(b) {
@@ -950,10 +945,10 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
             }
         }
 
-        let mut func = v.to_func_in(alloc);
+        let mut func = v.to_func_in();
         clear_code_columns(&mut func);
-        let mut val_map = scratch_filled(len, NONE, wave_alloc);
-        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+        let mut val_map = scratch_filled(len, NONE);
+        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
         let h1_params = v.params(Block(plan.loop1.header));
         let h2_params = v.params(Block(plan.loop2.header));
@@ -1000,7 +995,6 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
                 }
                 let mut fused_pre_args: GuardedVec<EmitVal> = scratch_vec(
                     plan.loop1.pre_args.len().saturating_add(plan.loop2.pre_args.len()).min(len),
-                    wave_alloc,
                 );
                 for &a in plan.loop1.pre_args.iter() {
                     {
@@ -1072,7 +1066,7 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
                 let br_at = to_idx(at_u32(v.data, term));
                 let cond_emit = EmitVal::resolve(&val_map, at_u32(v.extra, br_at));
                 let mut exit2_args_new: GuardedVec<EmitVal> =
-                    scratch_vec(plan.loop2.exit_args.len(), wave_alloc);
+                    scratch_vec(plan.loop2.exit_args.len());
                 for &ea in plan.loop2.exit_args.iter() {
                     {
                         exit2_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -1137,7 +1131,6 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
                 }
                 let mut fused_back_args: GuardedVec<EmitVal> = scratch_vec(
                     plan.loop1.back_args.len().saturating_add(plan.loop2.back_args.len()).min(len),
-                    wave_alloc,
                 );
                 for &a in plan.loop1.back_args.iter() {
                     {
@@ -1178,8 +1171,8 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
             }
         }
         apply_val_fixups(&mut func, &val_map, &fixups, "unmapped operand in fuse_adjacent_loops")?;
-        verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-        cur = dead(func.view(), alloc)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+        cur = dead(func.view())?;
         fused_count += 1;
     }
 
@@ -1417,11 +1410,10 @@ struct InterchangePlan {
     in_nest: GuardedVec<bool>,
 }
 
-fn find_interchange_candidate<'a, A: Allocator + Copy>(
+fn find_interchange_candidate<'a>(
     view: &View<'_>,
-    alloc: &A,
 ) -> Option<InterchangePlan> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let blocks = view.blocks();
     let len = view.len();
@@ -1430,8 +1422,8 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
     }
     // One rewrite, at most eight candidate nests, twelve loads per nest.
     let mut candidates = 8usize;
-    let cfg = CfgAnalysis::build(view, *alloc);
-    let preds = AllPreds::from_cfg(&cfg, *alloc);
+    let cfg = CfgAnalysis::build(view);
+    let preds = AllPreds::from_cfg(&cfg);
     let inst_block = scratch_owners(view);
 
     for oh in 1..blocks {
@@ -1574,7 +1566,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
 
         let inner_body = inner_loop.body;
         candidates = candidates.checked_sub(1)?;
-        let mut in_nest = scratch_filled(blocks, false, wave_alloc);
+        let mut in_nest = scratch_filled(blocks, false);
         set_at(&mut in_nest, to_idx(outer_hdr), true);
         if let Some(ip) = inner_pre {
             set_at(&mut in_nest, to_idx(ip), true);
@@ -1603,9 +1595,9 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
         if ih_params.len() != oh_pc {
             continue;
         }
-        let mut reductions: GuardedVec<NestReduction> = scratch_vec(oh_pc - 1, wave_alloc);
+        let mut reductions: GuardedVec<NestReduction> = scratch_vec(oh_pc - 1);
         let mut red_ok = true;
-        let mut is_red_update = scratch_filled(len, false, wave_alloc);
+        let mut is_red_update = scratch_filled(len, false);
         for opos in 0..oh_pc {
             if opos == outer_iv_pos {
                 continue;
@@ -1774,9 +1766,9 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
 
         // Partition `inner_body` instructions into `j`-only hoistable invariants (computed once per
         // outer `j` row) vs inner-loop payload instructions (executed at unit stride along `i`).
-        let mut is_hoisted = scratch_filled(len, false, wave_alloc);
-        let mut hoisted_j_insts: GuardedVec<u32> = scratch_vec(0, wave_alloc);
-        let mut payload_insts: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+        let mut is_hoisted = scratch_filled(len, false);
+        let mut hoisted_j_insts: GuardedVec<u32> = scratch_vec(0);
+        let mut payload_insts: GuardedVec<u32> = scratch_vec(0);
         for inst in ib_range.start..(ib_range.end - 1) {
             if inst == to_idx(inner_loop.iv_next) {
                 continue;
@@ -1856,16 +1848,14 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
 ///     }
 /// }
 /// ```
-pub fn interchange_and_tile_loops<A: Allocator + Copy>(
+pub fn interchange_and_tile_loops(
     view: View<'_>,
     tile_size: u64,
-    alloc: A,
-) -> Result<LoopNestOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let Some(plan) = find_interchange_candidate(&view, &alloc) else {
+) -> Result<LoopNestOutput, SimplifyError> {
+
+    let Some(plan) = find_interchange_candidate(&view) else {
         return Ok(LoopNestOutput {
-            func: view.to_func_in(alloc),
+            func: view.to_func_in(),
             stats: LoopNestStats::default(),
         });
     };
@@ -1877,7 +1867,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
     let pre_idx = to_idx(plan.preheader);
     let insert_at = pre_idx + 1;
 
-    let mut blk_map = scratch_filled(blocks, NONE, wave_alloc);
+    let mut blk_map = scratch_filled(blocks, NONE);
     let mut next_blk = 0u32;
     for b in 0..=pre_idx {
         if !at_bool(&plan.in_nest, b) {
@@ -1895,16 +1885,16 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
     }
     let exit_new = at_u32(&blk_map, to_idx(plan.exit));
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     clear_code_columns(&mut func);
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
     let cmp_cond = if plan.is_signed { IntCond::Slt } else { IntCond::Ult };
     let num_red = plan.reductions.len();
     let header_capacity = num_red.saturating_add(1).min(len);
     let normal_kind = BlockKind::Normal.to_byte();
 
-    let emit_hoisted_and_inner = |func: &mut Func<A>,
+    let emit_hoisted_and_inner = |func: &mut Func,
                                   val_map: &mut [u32],
                                   fixups: &mut crate::GuardedVec<ValFixup>,
                                   j_body_iv_start: EmitVal,
@@ -2049,7 +2039,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let i_body_blk = nest_base + 3;
                 let j_latch_blk = nest_base + 4;
 
-                let mut pre_args: GuardedVec<EmitVal> = scratch_vec(header_capacity, wave_alloc);
+                let mut pre_args: GuardedVec<EmitVal> = scratch_vec(header_capacity);
                 {
                     pre_args.push(inner_init_emit)
                 };
@@ -2064,7 +2054,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(normal_kind);
                 let j_param = push_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
-                let mut j_accs: GuardedVec<u32> = scratch_vec(num_red, wave_alloc);
+                let mut j_accs: GuardedVec<u32> = scratch_vec(num_red);
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
                     {
@@ -2073,7 +2063,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
                 let mut exit_args_new: GuardedVec<EmitVal> =
-                    scratch_vec(plan.exit_args.len(), wave_alloc);
+                    scratch_vec(plan.exit_args.len());
                 for &ea in plan.exit_args.iter() {
                     {
                         exit_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -2128,7 +2118,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                     (false, false) => tile_size,
                 };
 
-                let mut pre_args: GuardedVec<EmitVal> = scratch_vec(header_capacity, wave_alloc);
+                let mut pre_args: GuardedVec<EmitVal> = scratch_vec(header_capacity);
                 {
                     pre_args.push(outer_init_emit)
                 };
@@ -2152,7 +2142,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
                 let mut exit_args_new: GuardedVec<EmitVal> =
-                    scratch_vec(plan.exit_args.len(), wave_alloc);
+                    scratch_vec(plan.exit_args.len());
                 for &ea in plan.exit_args.iter() {
                     {
                         exit_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -2206,7 +2196,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(normal_kind);
                 let j_param = push_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
-                let mut j_accs: GuardedVec<u32> = scratch_vec(num_red, wave_alloc);
+                let mut j_accs: GuardedVec<u32> = scratch_vec(num_red);
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
                     {
@@ -2299,8 +2289,8 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         &fixups,
         "unmapped operand in interchange_and_tile_loops",
     )?;
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    let cleaned = dead(func.view(), alloc)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+    let cleaned = dead(func.view())?;
     Ok(LoopNestOutput {
         func: cleaned,
         stats: LoopNestStats {
@@ -2349,7 +2339,7 @@ mod tests {
         //   let mut sum = 0;
         //   for j in 0..n { sum += tmp[j] * 3; }
         //   sum
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let mut unique = Param::of(Ty::PTR);
         unique.facts.bits = ParamFactsRec::NOALIAS;
         let params = [unique, unique, Param::of(Ty::I64)];
@@ -2408,7 +2398,7 @@ mod tests {
         b.ret(&[sum]);
         let orig = must_ok(b.finish_checked());
 
-        let out = must_ok(fuse_adjacent_loops(orig.view(), alloc::alloc::Global));
+        let out = must_ok(fuse_adjacent_loops(orig.view()));
         assert_eq!(out.stats.loops_fused, 1, "must fuse adjacent [0, n) loops");
 
         // Verify: only 1 loop remains AND 0 loads from `tmp`!
@@ -2433,7 +2423,7 @@ mod tests {
         // Build a harness `caller(n)` allocating real stack slots for `a` and `tmp`, initializing `a`,
         // calling `kernel(a, tmp, n)`, and returning `sum + tmp[0]` (when `n > 0`) to check BOTH
         // the returned reduction AND the preserved contents of `tmp`!
-        let mut hb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut hb = Builder::<Full>::new(64);
         let h_sig = hb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let k_sig = hb.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I64)]);
         hb.set_signature(h_sig);
@@ -2484,7 +2474,6 @@ mod tests {
                 &[Val::Int(nv)],
                 FUEL,
                 &SingleCallee { callee: orig.view() },
-                alloc::alloc::Global,
             ));
             let r_fused = must_ok(eval::run_calls_in(
                 harness.view(),
@@ -2492,7 +2481,6 @@ mod tests {
                 &[Val::Int(nv)],
                 FUEL,
                 &SingleCallee { callee: out.func.view() },
-                alloc::alloc::Global,
             ));
             assert_eq!(r_orig, r_fused, "fusion mismatch for n={nv}");
             let Outcome::Returned(values) = r_fused else {
@@ -2521,8 +2509,8 @@ mod tests {
 
     // In NextElement and UnknownAlias the producer writes p directly. Reading q[j]
     // with q = p + 8 then observes exactly the same future store as p[j+1].
-    fn paired_streams(case: StreamCase) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn paired_streams(case: StreamCase) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, h1, b1, h2, b2] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
@@ -2620,7 +2608,7 @@ mod tests {
     #[test]
     fn fusion_preserves_observable_memory_and_refuses_future_reads() {
         let run = |view: View<'_>| {
-            must_ok_msg(crate::verify_in(view, alloc::alloc::Global), "stream IR verifies");
+            must_ok_msg(crate::verify_in(view), "stream IR verifies");
             let mut mem = EvalMem::new();
             let id = mem.alloc_buf(40);
             let p = SimVal::Ptr { alloc: id, offset: 0 };
@@ -2647,16 +2635,15 @@ mod tests {
                 let clean = must_ok(hoist_loop_bounds_checks(
                     original.view(),
                     BceHoistOpts::default_opt(),
-                    alloc::alloc::Global,
                 ));
                 assert_eq!(clean.stats.checks_hoisted, 1);
                 must_ok_msg(
-                    fuse_adjacent_loops(clean.func.view(), alloc::alloc::Global),
+                    fuse_adjacent_loops(clean.func.view()),
                     "fusion after BCE",
                 )
             } else {
                 must_ok_msg(
-                    fuse_adjacent_loops(original.view(), alloc::alloc::Global),
+                    fuse_adjacent_loops(original.view()),
                     "fusion pass",
                 )
             };
@@ -2694,7 +2681,7 @@ mod tests {
         //       }
         //   }
         //   acc
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2750,21 +2737,21 @@ mod tests {
 
         // Starting with m, add the row's initial accumulator on every
         // column. Exchanging rows and columns changes m*(1+n)^m to m*(1+m)^n.
-        let mut recurrence = orig.view().to_func_in(alloc::alloc::Global);
+        let mut recurrence = orig.view().to_func_in();
         let jump = orig.view().terminator(entry);
         let args = to_idx(orig.data[jump]) + 2;
         recurrence.extra[args + 1] = m.0;
         let update = to_idx(orig.data[acc2.index()]);
         recurrence.extra[update + 1] = acc_o.0;
-        must_ok(verify::verify_in(recurrence.view(), alloc::alloc::Global));
+        must_ok(verify::verify_in(recurrence.view()));
         for tile in [0, 4] {
             let refused =
-                must_ok(interchange_and_tile_loops(recurrence.view(), tile, alloc::alloc::Global));
+                must_ok(interchange_and_tile_loops(recurrence.view(), tile));
             assert_eq!(refused.stats.loops_interchanged, 0);
         }
 
         // 1. Untiled interchange (`tile_size = 0`): inner loop IV must now have unit stride (`8` bytes = 1 u64)!
-        let inter = must_ok(interchange_and_tile_loops(orig.view(), 0, alloc::alloc::Global));
+        let inter = must_ok(interchange_and_tile_loops(orig.view(), 0));
         assert_eq!(inter.stats.loops_interchanged, 1);
         assert_eq!(inter.stats.loops_tiled, 0);
 
@@ -2777,7 +2764,7 @@ mod tests {
         // The inner header immediately precedes `ld_blk` (`i_hdr` -> `i_body`).
         let inner_hdr_blk = ld_blk - 1;
         let inner_iv = to_u32(iv.params(Block(inner_hdr_blk)).start);
-        let mut in_inner = scratch_filled(iv.blocks(), false, alloc::alloc::Global);
+        let mut in_inner = scratch_filled(iv.blocks(), false);
         in_inner[to_idx(inner_hdr_blk)] = true;
         in_inner[to_idx(ld_blk)] = true;
         let ld_ptr = iv.extra[to_idx(iv.data[ld_inst])];
@@ -2789,12 +2776,12 @@ mod tests {
         );
 
         // 2. Interchange + L1 cache tiling (`tile_size = 4`)!
-        let tiled = must_ok(interchange_and_tile_loops(orig.view(), 4, alloc::alloc::Global));
+        let tiled = must_ok(interchange_and_tile_loops(orig.view(), 4));
         assert_eq!(tiled.stats.loops_interchanged, 1);
         assert_eq!(tiled.stats.loops_tiled, 1);
 
         // Build harness allocating an `8 * 64 = 512`-byte matrix filled with `k * 13 + 1`, calling `col_sum(mat, m, n)`.
-        let mut hb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut hb = Builder::<Full>::new(64);
         let h_sig = hb.sig(
             Conv::C,
             Variadic::No,
@@ -2845,7 +2832,6 @@ mod tests {
                 &[Val::Int(mv), Val::Int(nv)],
                 FUEL,
                 &SingleCallee { callee: orig.view() },
-                alloc::alloc::Global,
             )) else {
                 panic!("orig eval failed");
             };
@@ -2855,7 +2841,6 @@ mod tests {
                 &[Val::Int(mv), Val::Int(nv)],
                 FUEL,
                 &SingleCallee { callee: inter.func.view() },
-                alloc::alloc::Global,
             )) else {
                 panic!("interchanged eval failed");
             };
@@ -2865,7 +2850,6 @@ mod tests {
                 &[Val::Int(mv), Val::Int(nv)],
                 FUEL,
                 &SingleCallee { callee: tiled.func.view() },
-                alloc::alloc::Global,
             )) else {
                 panic!("tiled eval failed");
             };

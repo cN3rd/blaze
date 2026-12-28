@@ -44,7 +44,6 @@ fn sha256_hex(bytes: &[u8]) -> alloc::string::String {
 /// Prints each verdict.
 #[test]
 fn syn_1_parser_parse_is_kept_on_wasi_and_pinned_by_content() {
-    let alloc = Global;
     let table = table();
     let row = table.find_text("syn", "1.0.109").expect("the syn row applies to syn 1.0.109");
     assert!(

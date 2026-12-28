@@ -12,7 +12,6 @@
 //! no place at all. The planted [`LocalPlant::AdoptBeforeChecksum`] (a found archive made into
 //! a record without its SHA-256 compared) is caught by "wrong bytes".
 
-use alloc::alloc::Global;
 use core::fmt::Write as _;
 use std::collections::{BTreeMap, VecDeque};
 

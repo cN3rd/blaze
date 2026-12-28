@@ -31,7 +31,6 @@
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 // `#![blaze::sans_io]` in each module; inert under rustc.
 
 

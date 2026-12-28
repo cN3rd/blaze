@@ -34,7 +34,6 @@
 //! `use .. as _` trait are not seen from such a constant's body (front2/glob_uses.rs and
 //! front2/block_traits.rs walk local items' heads only).
 
-use std::alloc::Global;
 use std::borrow::Cow;
 use std::boxed::Box;
 use std::format;
@@ -912,7 +911,6 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
         if store.fns.contains_key(&key) {
             continue;
         }
-        let alloc = std::alloc::Global;
         let mut declaration = std::fmt::format(format_args!("const _: {prim} = {{ "));
         let prefix = declaration.len();
         declaration.push_str(&a.text);
@@ -932,7 +930,7 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
             head.self_ = SelfTy::Ty(ty, None);
         }
         // An array length or a const argument's constant: no clause, no lifetime in scope.
-        let previous = store.preds.push_override(key, Preds::new_in(super::heads_regions::Scope::new_in(alloc))).map_err(FileFail::Rows)?;
+        let previous = store.preds.push_override(key, Preds::new_in(super::heads_regions::Scope::new())).map_err(FileFail::Rows)?;
         if let Err(error) = store.fns.insert(key, head) {
             store.preds.restore_override(key, previous);
             return Err(FileFail::Rows(error));

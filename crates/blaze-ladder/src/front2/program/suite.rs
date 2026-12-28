@@ -17,7 +17,7 @@
 //! named: what the builder calls on its own (reach.rs `AMBIENT`: the FnLang fns, drop glue's
 //! `Drop::drop` impls, overloaded index and `poll` impls) is in every test's reach.
 
-use super::{Box, ContentId, EntryShape, Front2Program, Front2Refusal, Global, ItemKey, Names, SourceFile, Starts, Tabled, TestEntryRefusal, Vec, checker_of};
+use super::{Box, ContentId, EntryShape, Front2Program, Front2Refusal, ItemKey, Names, SourceFile, Starts, Tabled, TestEntryRefusal, Vec, checker_of};
 
 use std::vec::Vec as CapVec;
 use crate::sorted::dedup_sorted;

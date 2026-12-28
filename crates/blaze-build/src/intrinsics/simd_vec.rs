@@ -23,7 +23,6 @@
 //! `simd_masked_load`/`simd_masked_store` are built at an alignment of one byte, which every
 //! `ALIGN` (`SimdAlign`) satisfies: a weaker promise, never a wrong one.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{Makes, MemAttrs};
 use blaze_lir::func::{RefId, SlotKind};
@@ -57,12 +56,12 @@ fn vector_ty(which: super::Which, l: &Lanes) -> Result<Ty, IntrinsicError> {
 }
 
 /// The vector at `at`, loaded whole at the vector's alignment.
-fn load_vector<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, l: &Lanes, ty: Ty, at: Value) -> Value {
+fn load_vector<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes, ty: Ty, at: Value) -> Value {
     s.b.load(ty, Flags::NONE, at, 0, MemAttrs::aligned(l.align))
 }
 
 /// A fresh temporary of `l`'s size and alignment holding `v`: the result the walk copies out.
-fn out_vector<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, l: &Lanes, v: Value) -> Result<Out, IntrinsicError> {
+fn out_vector<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes, v: Value) -> Result<Out, IntrinsicError> {
     let at = super::simd::temp_vec(s, l)?;
     s.b.store(Flags::NONE, v, at, 0, MemAttrs::aligned(l.align));
     Ok(Out::At(at))
@@ -70,7 +69,7 @@ fn out_vector<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut 
 
 /// `<count x i1>` of whether each lane of the integer vector `v` (of type `ty`) is not 0: a
 /// mask lane is "`!0`" or "`0`" by the declarations, so `!= 0` reads both.
-fn mask_bits<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, ty: Ty, v: Value) -> Value {
+fn mask_bits<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, ty: Ty, v: Value) -> Value {
     let zero = s.b.iconst(ty.lane(), 0);
     let zeros = s.b.convert(Op::Splat, Flags::NONE, ty, zero);
     s.b.icmp(IntCond::Ne, v, zeros)
@@ -97,8 +96,8 @@ fn float_identity(lane: Scalar, one: bool) -> Option<u128> {
 /// walk holds it as the address of the const's data row (`data_addr`), or of a temporary the
 /// walk copied that row into (`memcpy`). Anything else is refused by name, as is an index past
 /// the concatenation ("It is a compile-time error if `idx[i]` is out-of-bounds of `xy`").
-fn shuffle_indices<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &B<'_, '_, '_, '_, LA, S, A>,
+fn shuffle_indices<S: Sink>(
+    s: &B<'_, '_, '_, '_, S>,
     at: Value,
     lanes_of_xy: u32,
     out: &mut [u32],
@@ -226,8 +225,8 @@ impl ShuffleChunk {
 
 /// Check all chunks before emitting any IR. The caller has already checked
 /// every index against the concatenated inputs, each at most four chunks.
-fn chunked_shuffle<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &mut B<'_, '_, '_, '_, LA, S, A>,
+fn chunked_shuffle<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
     l: &Lanes,
     r: &Lanes,
     x: Value,
@@ -323,8 +322,8 @@ mod shuffle_tests {
 
 /// Builds `simd_*` call `c` of `op` as LIR vector operations, its arguments already built.
 /// The table's lane-by-lane rows (intrinsics/simd.rs) never reach here.
-pub(super) fn build<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &mut B<'_, '_, '_, '_, LA, S, A>,
+pub(super) fn build<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
     c: &Call<'_>,
     op: SimdOp,
 ) -> Result<Out, IntrinsicError> {
@@ -505,7 +504,7 @@ pub(super) fn build<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
             if matches!(fk, Kind::Ptr) || matches!(mk, Kind::Ptr) {
                 return Err(shape("`T` and `U` must be vectors of integers or floats"));
             }
-            let convert_val = |s: &mut B<'_, '_, '_, '_, LA, S, A>, dst_ty: Ty, a: Value| -> Result<Value, IntrinsicError> {
+            let convert_val = |s: &mut B<'_, '_, '_, '_, S>, dst_ty: Ty, a: Value| -> Result<Value, IntrinsicError> {
                 Ok(match (fk, mk) {
                     (Kind::Int { .. }, Kind::Int { .. }) if fb == tb => a,
                     (Kind::Int { signed }, Kind::Int { .. }) if fb < tb => s.b.convert(if signed { Op::Sext } else { Op::Zext }, Flags::NONE, dst_ty, a),

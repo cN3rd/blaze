@@ -43,7 +43,6 @@ struct UsbScript(AtomicU32);
 impl ScriptRunner for UsbScript {
     fn run(&self, _: &std::path::Path, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
         self.0.fetch_add(1, Ordering::SeqCst);
-        let alloc = std::alloc::Global;
         let pins = pins();
         let observed = libusb_probe(&pins);
         let (plant, status) = kept.expect("the engine plans script reads");
@@ -127,7 +126,6 @@ struct CcScript(AtomicU32, core::sync::atomic::AtomicBool);
 impl ScriptRunner for CcScript {
     fn run(&self, _: &std::path::Path, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
         self.0.fetch_add(1, Ordering::SeqCst);
-        let alloc = std::alloc::Global;
         let pins = if self.1.load(Ordering::SeqCst) { newer_pins() } else { pins() };
         let observed = cc_version_read(&pins);
         let (plant, status) = kept.expect("the engine plans script reads");
@@ -279,7 +277,6 @@ exit 1
                     _ => panic!("unexpected observation {entry}"),
                 }
             }
-            let alloc = std::alloc::Global;
             let (plant, status) = kept.expect("the request keeps reads");
             let mut checkout = ReadList::new_in(std::alloc::Global);
             let unkept = admit_reads(&observed, RanAs::Native, &SpawnSetting::facts_only(pins()), Some(""), plant, status, &mut checkout).err();
@@ -388,7 +385,6 @@ exit 1
 
         let (io, dir, _) = fixture("native-receipt");
         let exe = dir.path().join("bin/pkg-config");
-        let alloc = std::alloc::Global;
         let pins = pins();
         let setting = SpawnSetting::facts_only(pins.clone());
         let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "unit", Some(&pins)).unwrap();
@@ -420,7 +416,6 @@ exit 1
     fn truncated_native_log_still_follows_image_and_pins() {
         let (io, dir, _) = fixture("native-empty-log");
         let exe = dir.path().join("bin/pkg-config");
-        let alloc = std::alloc::Global;
         let pins = pins();
         let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "unit", Some(&pins)).unwrap();
         let log = Path::new(&run.log_dir).join(blaze_build_script::fact_shim::LOG_FILE);
@@ -450,7 +445,6 @@ exit 1
 
         let (_, dir, _) = fixture("native-anyhow-rpc");
         let exe = dir.path().join("bin/pkg-config");
-        let alloc = std::alloc::Global;
         let pins = pins();
         let setting = SpawnSetting::facts_only(pins.clone());
         let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "anyhow", Some(&pins)).unwrap();

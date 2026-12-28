@@ -343,9 +343,8 @@ pub(super) enum RowOutcome {
     Unkeyed(Vec<u8>),
     /// Unkeyed lightweight `BLZLRS01` LIR-only walk stub produced during `EmitMode::LirOnly` walks
     /// (zero throwaway `TierName::Reference` machine code emitted), together with its walk-captured
-    /// `BLZLIR03` payload so export LTO never falls back to re-lowering (Rule 3). Stored in
-    /// `SharedAlloc` so it is freed immediately when replaced by `LtoCached` or `Lto` before
-    /// linking (never exhausts `export_frame`).
+    /// `BLZLIR03` payload so export LTO never falls back to re-lowering (Rule 3). Freed when
+    /// replaced by `LtoCached` or `Lto` before linking.
     LirStub {
         stub: Vec<u8>,
         lir: Option<Vec<u8>>,
@@ -355,9 +354,8 @@ pub(super) enum RowOutcome {
     /// `entry_of(&codes, key)` (Rule 51).
     LirStubKeyed(CodeKey),
     /// Whole-program cross-function LTO-optimized `CodeRecord` emitted for the host CPU
-    /// (`Machine::SME2 | Machine::CSSC | Machine::SHA3`), kept ephemeral in `SharedAlloc` so
-    /// host-specific code never enters portable `HomeCodeStore` (Rule 25) and is freed cleanly
-    /// after linking.
+    /// (`Machine::SME2 | Machine::CSSC | Machine::SHA3`). Host-specific code never enters portable
+    /// `HomeCodeStore` (Rule 25) and is freed after linking.
     Lto {
         record: Vec<u8>,
         vtable_data: Vec<(CodeSymbol, Vec<u8>)>,
@@ -368,7 +366,6 @@ pub(super) enum RowOutcome {
     /// A non-root library/cold function that `blaze-build` cannot lower to LIR yet: replaced by a
     /// deterministic trap stub (`write(2, msg, len); _exit(125); brk #0`) that reports the exact
     /// refusal if ever called at runtime (same contract as `blaze-ladder/src/run.rs` `Stubs`).
-    /// Stored in `SharedAlloc` so stub bytes never accumulate in `export_frame`.
     UnbuiltStub(Vec<u8>),
     /// Non-root, non-address-taken helper completely inlined into every caller during ThinLTO and
     /// dead-stripped before machine-code emission; skipped cleanly at assemble time.
@@ -996,7 +993,7 @@ impl<'a> WalkEdgeRecorder {
             match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, )?
             {
                 Some(closed) => (closed, true),
-                None => (WalkEdgeCache::new_in(), false),
+                None => (WalkEdgeCache::new(), false),
             }
         };
         let closed_unders = {
@@ -1012,8 +1009,8 @@ impl<'a> WalkEdgeRecorder {
         Ok(WalkEdgeRecorder {
             prev,
             prev_closed_only,
-            next_full: WalkEdgeCache::new_in(),
-            next_closed: WalkEdgeCache::new_in(),
+            next_full: WalkEdgeCache::new(),
+            next_closed: WalkEdgeCache::new(),
             closed_unders,
         })
     }
@@ -1276,7 +1273,7 @@ impl blaze_ladder::body_ids::Make for LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_
 pub(crate) struct DeferredVerifyMaker<'v> {
     pub(crate) verified: &'v mut crate::test_cache::VerifiedCache,
     pub(crate) shared: &'v SharedLazyFront,
-    pub(crate) alloc: std::alloc::Global,
+
     pub(crate) deferred: Option<VerifyCandidate>,
 }
 

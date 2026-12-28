@@ -1,4 +1,3 @@
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     Block, BlockKind, Callee, Operand, PlaceId, Range, StmtKind, SuspendKind, Unwind, Value, air_stmt_succs,
@@ -11,7 +10,7 @@ use super::{
     WrongAllocatorDrop, ix, malformed,
 };
 
-impl<'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, 'v, 'c, 'g, 's, 't, A> {
+impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     // Projected drops share the epoch of the root that a whole move consumes.
     fn current_epoch(&self, place: PlaceId) -> Result<u32, BuildError> {
         let root = self.root_place(self.place_row(place)?.local)?;

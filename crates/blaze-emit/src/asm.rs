@@ -26,7 +26,7 @@
 
 mod table;
 
-use core::{alloc::Allocator, ops::Range};
+use core::{ops::Range};
 
 
 use crate::Code;
@@ -167,8 +167,8 @@ impl Local {
 }
 
 /// The template reader of one `asm!` block.
-pub(crate) struct Assembler<'out, 'syms, A: Allocator> {
-    out: &'out mut Code<A>,
+pub(crate) struct Assembler<'out, 'syms> {
+    out: &'out mut Code,
     syms: &'syms [SymTarget],
     sym_sites: alloc::vec::Vec<SymSite>,
     spellings: alloc::vec::Vec<u8>,
@@ -188,8 +188,8 @@ pub(crate) struct Assembler<'out, 'syms, A: Allocator> {
     line: u32,
 }
 
-impl<'out, 'syms, A: Allocator> Assembler<'out, 'syms, A> {
-    pub(crate) fn new(dialect: Dialect, out: &'out mut Code<A>, syms: &'syms [SymTarget]) -> Self {
+impl<'out, 'syms> Assembler<'out, 'syms> {
+    pub(crate) fn new(dialect: Dialect, out: &'out mut Code, syms: &'syms [SymTarget]) -> Self {
         Assembler {
             out,
             syms,

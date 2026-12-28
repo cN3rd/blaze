@@ -102,7 +102,7 @@ use rand_xoshiro::rand_core::Rng as _;
 use std::collections::TryReserveError;
 
 use super::host::Plant;
-use super::{Duration, Global, NameChange, Named, Op, Rng, Sim, SimFile, keep_ordered};
+use super::{Duration, NameChange, Named, Op, Rng, Sim, SimFile, keep_ordered};
 use crate::world::disk::{SECTOR, mixed, sectors};
 use crate::{Completion, Done, Driver, Effect, FileName, Tag, wait::Deadline};
 

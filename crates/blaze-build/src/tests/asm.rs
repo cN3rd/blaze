@@ -23,7 +23,7 @@ use blaze_tier::RelocKind;
 use blaze_typeck::{AsmArch, AsmKind, AsmOperand as TcOperand, AsmPiece as TcPiece, AsmReg, DiagCode};
 
 use super::{
-    BodyBuf, Built, Expr, Global, InferCtx, IntSuffix, List, MAIN, Needs, Outcome, PNode, PortableTys, Stmt,
+    BodyBuf, Built, Expr, InferCtx, IntSuffix, List, MAIN, Needs, Outcome, PNode, PortableTys, Stmt,
     TestWorld, Ty, UintTy, build_instance, build_instance_refusing, fixture_ok, format,
 };
 
@@ -43,7 +43,7 @@ impl Names for OneTarget {
 
 /// `fn main() -> u64 { let mut t = 0u64; asm!("mrs {}, cntvct_el0", out(reg) t,
 /// options(nostack, nomem)); t }`, built.
-fn cntvct() -> Built<Global> {
+fn cntvct() -> Built {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], U64);
     let mut b = BodyBuf::new();
@@ -77,7 +77,7 @@ fn cntvct() -> Built<Global> {
     );
     // The baseline tier refuses `asm` (INTRINSICS.md 3.3: such an instance goes to the
     // Optimized tier), so it is the one op `emits` may refuse here.
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm]).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -149,7 +149,7 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     });
     let tail = b.local(t);
     let root = b.block(&[Stmt::Let { pat: t, ty: None, init: Some(zero), else_: None }, Stmt::Expr { expr: asm, semi: true }], Some(tail));
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let built = build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm]).unwrap_or_else(|e| panic!("{e}"));
     let view = built.func.view();
     let text = blaze_lir::print(view);
@@ -219,7 +219,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     // context and proves `ASM_NAKED` bypasses `E0133 RequiresUnsafe`.
     b.unsafe_blocks.clear();
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let built = build_instance(&w, &b, MAIN, root, &[], &mut ground)
         .unwrap_or_else(|e| panic!("naked_asm! with params & sym failed: {e}"));
     let view = built.func.view();
@@ -269,7 +269,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     b_ctrl.unsafe_blocks.clear();
     let view_ctrl = b_ctrl.view(MAIN, ctrl_root);
     let mut ty_ctrl = InferCtx::new();
-    let checked_ctrl = match blaze_typeck::check(&view_ctrl, &w, &mut ty_ctrl, &Needs::new_in()) {
+    let checked_ctrl = match blaze_typeck::check(&view_ctrl, &w, &mut ty_ctrl, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("control check needed {:?}", n.questions),
         Err(error) => panic!("control check failed: {error:?}"),

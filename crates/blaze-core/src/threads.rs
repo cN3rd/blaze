@@ -75,7 +75,7 @@ pub(crate) mod tagged {
     use foldhash::fast::FixedState;
     use hashbrown::HashMap as Map;
     use slotmap::{DefaultKey, Key as _, KeyData, SlotMap};
-    use std::alloc::Global;
+
     use std::{
         hash::{Hash, Hasher},
         marker::PhantomData,
@@ -229,7 +229,7 @@ pub(crate) mod tagged {
         use foldhash::fast::FixedState;
         use hashbrown::HashMap as Map;
         use rand_xoshiro::rand_core::Rng as _;
-        use std::alloc::Global;
+
 
         use super::Tagged;
         use crate::{Tag, sim::Rng};

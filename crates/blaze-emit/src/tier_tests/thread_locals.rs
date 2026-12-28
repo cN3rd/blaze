@@ -125,7 +125,7 @@ fn fast_gives_each_thread_its_own_copy() {
     let tiers: [(TierName, TierFn); 1] = [(TierName::Fast, emit_fast)];
     for (name, emit) in tiers {
         let tier = name.as_str();
-        let emitted = emit(func.view(), &ThreadLocals, machine, ::alloc::alloc::Global).unwrap_or_else(|error| panic!("the {tier} tier refused `bump`: {error}"));
+        let emitted = emit(func.view(), &ThreadLocals, machine).unwrap_or_else(|error| panic!("the {tier} tier refused `bump`: {error}"));
         let desc = Desc::new();
         let exec = placed(emitted, name, &desc);
         // SAFETY: bump() -> i64 uses the C ABI. Its code, key and descriptor live

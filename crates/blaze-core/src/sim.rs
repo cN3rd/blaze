@@ -4559,7 +4559,7 @@ mod tests {
 
     use super::{
         Access, Address, Cache, Command, Completion, Conn, Deadline, Done, Driver, Duration,
-        Effect, Exit, Faults, FileName, FixedState, Global, IoError, KILLED, LockMode, Map, Op,
+        Effect, Exit, Faults, FileName, FixedState, IoError, KILLED, LockMode, Map, Op,
         PERMISSION_DENIED, Ran, Rng, SCRIBBLE, SECTOR, SIM_USER, Sim, Tag, host, mem, wide_len,
     };
     use crate::run_until_idle;

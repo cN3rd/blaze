@@ -635,7 +635,7 @@ mod tests {
         body.asm_operands = &ops;
         let mut cx = crate::InferCtx::new();
         let result = crate::tests::success(crate::check(
-            &body, &fx, &mut cx, &crate::Needs::new_in(),
+            &body, &fx, &mut cx, &crate::Needs::new(),
         ));
         let crate::Outcome::Done(c) = result else { panic!("unexpected missing asm facts") };
         assert_eq!(c.diags.len(), 3, "{:?}", c.diags);
@@ -652,7 +652,7 @@ mod tests {
         body.asm_operands = &malformed;
         let mut cx = crate::InferCtx::new();
         assert!(matches!(
-            crate::check(&body, &fx, &mut cx, &crate::Needs::new_in()),
+            crate::check(&body, &fx, &mut cx, &crate::Needs::new()),
             Err(CheckError::Malformed(crate::error::Malformed::Expr(e))) if e == wide_input
         ));
     }

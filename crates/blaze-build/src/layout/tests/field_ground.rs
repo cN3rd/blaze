@@ -8,7 +8,6 @@
 //! grounding its type: ..`. A wrong change (the field's index not carried, or the old unnamed
 //! `Refusal::Ground`) fails the `matches!`.
 
-use alloc::alloc::Global;
 use alloc::format;
 
 use blaze_typeck::{ItemKey, List, Name, PNode, UintTy};
@@ -32,7 +31,7 @@ fn a_field_with_no_ground_form_is_refused_by_name() {
         d.fields[1].ty = proj;
     }
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let t = g.n(PNode::Adt(s, List::EMPTY));
     let Err(error) = lay(&w, &mut g, &mut ls, t) else { panic!("expected an ungrounded field to be refused") };
     let shown = format!("{error}");
@@ -51,7 +50,7 @@ fn malformed_field_keeps_its_flat_row_when_building() {
         ReprAttrs::RUST,
     );
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let t = g.n(PNode::Adt(key, List::EMPTY));
     let Err(error) = lay(&w, &mut g, &mut ls, t) else { panic!("expected a malformed field to be refused") };
     let error = crate::shims::layout_error(error);

@@ -6,7 +6,6 @@ use core::{alloc::Allocator, ops::Range, time::Duration};
 // Rust std's, each a bstd gap of the native driver (the report of 2026-11-27's wave): the
 // effect queues' process heap (blaze-core's `Driver`), the pread files, the paths, the pid.
 use std::{
-    alloc::Global,
     collections::BTreeMap,
     path::{Path, PathBuf},
     process,
@@ -1990,13 +1989,15 @@ fn nonce() -> u64 {
 
 #[cfg(test)]
 mod sota10_commit_floor_tests {
+    use std::alloc::Global;
+
     use super::super::{
         core::{LockStep, Plant, ROOT_LIFE_NS, TIER_SEGMENTS_MOST},
         test_root,
     };
     use super::{
         CommitDurability, ContentId, Deadline, Driven, Driver, Duration, ENTRY, Effect, FOOTER,
-        FileName, Global, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain,
+        FileName, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain,
         PlainConfig, Range, RecordRef, Refused, SegmentId, SegmentLen, SegmentRef, Source,
         Statement, StoreError, TAGS, Tag, Verifier, fetch_segments, format,
     };

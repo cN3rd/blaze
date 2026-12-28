@@ -4,7 +4,6 @@
 //! The data form is blaze-build's (`blaze_build::data`, the one home of it, agreed with the
 //! build-support lane): the builder places a record as data without converting it.
 
-use core::alloc::Allocator;
 
 use blaze_build::vtable::{VtableKey, VtableRef};
 use blaze_build::{Instance, InstanceKey};
@@ -139,20 +138,20 @@ pub fn frt_hash(base: u128, variant: u32, field: u32) -> u128 {
 /// bits, each once: every id the evaluation made or learned whose 16 little-endian bytes
 /// appear in an allocation of the value). The record stands while every read is unchanged
 /// (AGENTS.md: "valid by its key, or else by its read list").
-pub struct ConstRecord<A: Allocator> {
+pub struct ConstRecord {
     pub key: RecordKey,
-    pub data: DataRecord<A>,
+    pub data: DataRecord,
     /// Allocation-relative initialization bits in data.allocs order, low bit first.
-    pub init_masks: Vec<Vec<u64, A>, A>,
+    pub init_masks: Vec<Vec<u64>>,
     /// Sorted, unique mutable static targets of this record's relocations.
-    pub mut_statics: Vec<ItemKey, A>,
-    pub reads: Vec<ContentId, A>,
-    pub fns: Vec<ConstFn, A>,
-    pub vtables: Vec<ConstVtable, A>,
-    pub type_ids: Vec<ConstTypeId, A>,
+    pub mut_statics: Vec<ItemKey>,
+    pub reads: Vec<ContentId>,
+    pub fns: Vec<ConstFn>,
+    pub vtables: Vec<ConstVtable>,
+    pub type_ids: Vec<ConstTypeId>,
 }
 
-impl<A: Allocator> ConstRecord<A> {
+impl ConstRecord {
     pub fn is_mut_static(&self, item: ItemKey) -> bool {
         self.mut_statics.binary_search(&item).is_ok()
     }
@@ -170,7 +169,7 @@ impl<A: Allocator> ConstRecord<A> {
     }
 }
 
-impl<A: Allocator> core::fmt::Debug for ConstRecord<A> {
+impl core::fmt::Debug for ConstRecord {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "ConstRecord {{ key: {:?}, allocs: [", self.key)?;
         for a in self.data.allocs.iter() {

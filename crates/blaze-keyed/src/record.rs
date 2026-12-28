@@ -27,7 +27,7 @@
 // #![blaze::sans_io]
 
 use alloc::vec::Vec;
-use core::{alloc::Allocator, fmt, mem::offset_of};
+use core::{fmt, mem::offset_of};
 
 use blaze_format::{FormatError, Own, Record, Slice, Writer, WriterOpts};
 use blaze_ids::{ContentId, Hasher};
@@ -693,12 +693,11 @@ impl<'a> PlanView<'a> {
 }
 
 /// The bytes of a plan's payload, in `alloc`. Floor: one copy of its parts.
-pub fn write_plan_payload<A: Allocator>(
+pub fn write_plan_payload(
     edges: &[PlanEdge],
     args: &[u8],
     describe: &[u8],
-    alloc: A,
-) -> Vec<u8, A> {
+) -> Vec<u8> {
     let mut out =
         Writer::new(WriterOpts { schema: PlanPayload::SCHEMA, alloc: Own, capacity: None });
     let edges_at = out.push_slice(edges);
@@ -718,7 +717,7 @@ pub fn write_plan_payload<A: Allocator>(
     };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
@@ -868,7 +867,7 @@ impl<'a> KeptParts<'a> {
 }
 
 /// The bytes of a kept program's payload, in `alloc`. Floor: one copy of its parts.
-pub fn write_kept<A: Allocator>(parts: &KeptParts<'_>, alloc: A) -> Vec<u8, A> {
+pub fn write_kept(parts: &KeptParts<'_>) -> Vec<u8> {
     let mut out =
         Writer::new(WriterOpts { schema: ProgramKeptRoot::SCHEMA, alloc: Own, capacity: None });
     let manifests_at = out.push_slice(parts.manifests);
@@ -948,7 +947,7 @@ pub fn write_kept<A: Allocator>(parts: &KeptParts<'_>, alloc: A) -> Vec<u8, A> {
     };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
@@ -1358,13 +1357,12 @@ fn head_of<K: Kind>(key: &Key<K>) -> RecordHead {
 }
 
 /// A [`Traced`] record of kind `K` filed at `key`, written into `alloc`.
-pub fn write_traced<K: Kind<Root = Traced>, A: Allocator>(
+pub fn write_traced<K: Kind<Root = Traced>>(
     key: &Key<K>,
     reads: &[Fact],
     facts: &[Fact],
     payload: &[u8],
-    alloc: A,
-) -> Vec<u8, A> {
+) -> Vec<u8> {
     let mut out = Writer::new(WriterOpts { schema: Traced::SCHEMA, alloc: Own, capacity: None });
     let reads_at = out.push_slice(reads);
     let facts_at = out.push_slice(facts);
@@ -1382,7 +1380,7 @@ pub fn write_traced<K: Kind<Root = Traced>, A: Allocator>(
     let root_at = out.push(&root);
     debug_assert_eq!(root_at, at);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
@@ -1390,23 +1388,21 @@ pub fn write_traced<K: Kind<Root = Traced>, A: Allocator>(
 /// A read-addressed record of kind `K` for key `key`: filed at [`address`]`(key, reads)`, which
 /// it returns with the bytes in `alloc`. `reads` and `facts` sorted by id, each once. What a
 /// front end's task writes.
-pub fn write_read<K: Kind<Root = Traced>, A: Allocator>(
+pub fn write_read<K: Kind<Root = Traced>>(
     key: Key<K>,
     reads: &[Fact],
     facts: &[Fact],
     payload: &[u8],
-    alloc: A,
-) -> (Key<K>, Vec<u8, A>) {
+) -> (Key<K>, Vec<u8>) {
     let at = address(key, reads);
-    (at, write_traced(&at, reads, facts, payload, alloc))
+    (at, write_traced(&at, reads, facts, payload))
 }
 
 /// An [`Opaque`] record of kind `K`, written into `alloc`.
-pub fn write_opaque<K: Kind<Root = Opaque>, A: Allocator>(
+pub fn write_opaque<K: Kind<Root = Opaque>>(
     key: &Key<K>,
     payload: &[u8],
-    alloc: A,
-) -> Vec<u8, A> {
+) -> Vec<u8> {
     let mut out = Writer::new(WriterOpts { schema: Opaque::SCHEMA, alloc: Own, capacity: None });
     // Aligned as a buffer is: a payload that is itself a blaze-format buffer (a surface's
     // sections, a file image) is opened in place, where the record is mapped.
@@ -1418,13 +1414,13 @@ pub fn write_opaque<K: Kind<Root = Opaque>, A: Allocator>(
     };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
 
 /// A shape trie node at `at` holding `ids` (sorted, each once), written into `alloc`.
-pub fn write_shape<A: Allocator>(at: &Key<Shape>, ids: &[ContentId], alloc: A) -> Vec<u8, A> {
+pub fn write_shape(at: &Key<Shape>, ids: &[ContentId]) -> Vec<u8> {
     let mut out = Writer::new(WriterOpts { schema: ShapeRoot::SCHEMA, alloc: Own, capacity: None });
     let ids_at = out.push_slice(ids);
     let at_root = out.next::<ShapeRoot>();
@@ -1434,24 +1430,23 @@ pub fn write_shape<A: Allocator>(at: &Key<Shape>, ids: &[ContentId], alloc: A) -
     };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
 
 /// A mark at `at`, written into `alloc`.
-pub fn write_mark<K: Kind<Root = MarkRoot>, A: Allocator>(
+pub fn write_mark<K: Kind<Root = MarkRoot>>(
     at: &Key<K>,
     manifest: ContentId,
     surface: ContentId,
     universe: ContentId,
-    alloc: A,
-) -> Vec<u8, A> {
+) -> Vec<u8> {
     let mut out = Writer::new(WriterOpts { schema: MarkRoot::SCHEMA, alloc: Own, capacity: None });
     let root = MarkRoot { head: head_of(at), manifest, surface, universe };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     result
 }
@@ -1476,10 +1471,9 @@ fn hash_u32s(hasher: &mut Hasher, values: &[u32]) {
 }
 
 /// A chunk, filed by content: its address and its bytes in `alloc`. Floor: one pass over its parts.
-pub fn write_chunk<A: Allocator>(
+pub fn write_chunk(
     parts: &ChunkParts<'_>,
-    alloc: A,
-) -> Result<(Key<UnitChunk>, Vec<u8, A>), RecordError> {
+) -> Result<(Key<UnitChunk>, Vec<u8>), RecordError> {
     let mut hasher = Hasher::new("blaze-keyed unit chunk");
     hasher.id(&parts.unit).id(&parts.file).update(&wide(parts.entries.len()).to_le_bytes());
     for (at, entry) in parts.entries.iter().enumerate() {
@@ -1539,7 +1533,7 @@ pub fn write_chunk<A: Allocator>(
     };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     Ok((key, result))
 }
@@ -1561,10 +1555,9 @@ pub struct ManifestParts<'a> {
 }
 
 /// A manifest root, filed by content: its address and its bytes in `alloc`. Floor: one pass over its parts.
-pub fn write_manifest<A: Allocator>(
+pub fn write_manifest(
     parts: &ManifestParts<'_>,
-    alloc: A,
-) -> Result<(Key<UnitManifest>, Vec<u8, A>), RecordError> {
+) -> Result<(Key<UnitManifest>, Vec<u8>), RecordError> {
     if parts.made.len() != parts.makers.len() {
         let at = row_number(parts.made.len().min(parts.makers.len()))?;
         return Err(RecordError::Malformed { at, what: "manifest fact/maker pairing" });
@@ -1640,7 +1633,7 @@ pub fn write_manifest<A: Allocator>(
     };
     let root_at = out.push(&root);
     let bytes = out.finish(root_at);
-    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    let mut result = Vec::with_capacity(bytes.len());
     result.extend_from_slice(&bytes);
     Ok((key, result))
 }
@@ -1648,7 +1641,7 @@ pub fn write_manifest<A: Allocator>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::alloc::Global;
+
     use blaze_format::Aligned;
 
     #[test]
@@ -1675,7 +1668,6 @@ mod tests {
                 postings: &[],
                 posting_at: &[0],
             },
-            Global,
         );
         assert!(matches!(
             result,
@@ -1701,7 +1693,6 @@ mod tests {
                 made: &[],
                 makers: &[],
             },
-            Global,
         );
         assert!(matches!(
             result,
@@ -1766,21 +1757,21 @@ mod tests {
             row_span_at: &[0, 0, 0],
             linker: &[],
         };
-        let good = Aligned::copy_from(&write_kept(&parts, Global));
+        let good = Aligned::copy_from(&write_kept(&parts));
         assert!(read_kept(&good).is_ok());
         assert!(matches!(parts.spans_of_row(0), Some([])));
         assert_eq!(parts.spans_of_row(usize::MAX), None);
         parts.row_span_at = &[0, 1, 0];
         assert_eq!(parts.spans_of_row(0), None);
-        let wrong_span = Aligned::copy_from(&write_kept(&parts, Global));
+        let wrong_span = Aligned::copy_from(&write_kept(&parts));
         assert!(matches!(read_kept(&wrong_span), Err(RecordError::Malformed { .. })));
         parts.row_span_at = &[0, 0, 0];
         parts.postings = &[1];
-        let wrong = Aligned::copy_from(&write_kept(&parts, Global));
+        let wrong = Aligned::copy_from(&write_kept(&parts));
         assert!(matches!(read_kept(&wrong), Err(RecordError::Malformed { .. })));
         parts.postings = &[];
         parts.posting_at = &[0, 0];
-        let missing = Aligned::copy_from(&write_kept(&parts, Global));
+        let missing = Aligned::copy_from(&write_kept(&parts));
         assert!(matches!(read_kept(&missing), Err(RecordError::Malformed { .. })));
     }
 
@@ -1800,7 +1791,7 @@ mod tests {
             made: &[Fact { id, digest: id }],
             makers: &[],
         };
-        let result = write_manifest(&parts, Global);
+        let result = write_manifest(&parts);
         assert!(matches!(
             result,
             Err(RecordError::Malformed { at: 0, what: "manifest fact/maker pairing" })

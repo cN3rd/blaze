@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn g3_multi_impl_resolve_all_needs_and_select_for_candidates() {
 
-        let mut store = tc::PortableTys::new_in();
+        let mut store = tc::PortableTys::new();
         let dual_buf = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xD001), tc::List::EMPTY)), "intern dual_buf");
         let heap_a = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xA001), tc::List::EMPTY)), "intern heap_a");
         let heap_b = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xB001), tc::List::EMPTY)), "intern heap_b");
@@ -802,7 +802,7 @@ mod tests {
     fn g4_extract_pattern_supports_four_delegates() {
 
         let dw_tr = tc::ItemKey(0xD777);
-        let mut store = tc::PortableTys::new_in();
+        let mut store = tc::PortableTys::new();
         let p0 = crate::must_ok(store.intern(tc::PNode::Param(0)), "intern p0");
         let p1 = crate::must_ok(store.intern(tc::PNode::Param(1)), "intern p1");
         let p2 = crate::must_ok(store.intern(tc::PNode::Param(2)), "intern p2");
@@ -900,7 +900,7 @@ mod tests {
         };
         let mut needs = Vec::new();
         {
-            let mut work = tc::PortableTys::new_in();
+            let mut work = tc::PortableTys::new();
             let mixed = crate::must_ok(work.copy_from(body, PTy(5), None), "mixed pair");
             let same = crate::must_ok(work.copy_from(body, PTy(4), None), "same pair");
             crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs), "mixed pair");
@@ -949,7 +949,7 @@ mod tests {
         let lookup = |shape| -> &[ImplPattern] {
             if shape == Shape::Adt(leaf) { &leaves } else if shape == Shape::Adt(wrap) { &wrappers } else { &[] }
         };
-        let mut body = tc::PortableTys::new_in();
+        let mut body = tc::PortableTys::new();
         let value = body.intern(PNode::Adt(leaf, List::EMPTY))?;
         let args = body.intern_list(&[value])?;
         let root = body.intern(PNode::Adt(wrap, args))?;
@@ -994,7 +994,7 @@ mod tests {
         let lookup = |shape| -> &[ImplPattern] {
             if shape == Shape::Tuple(2) { &pair } else if shape == Shape::Adt(option) { &inner } else { &[] }
         };
-        let mut work = tc::PortableTys::new_in();
+        let mut work = tc::PortableTys::new();
         let t = work.intern(PNode::Bool)?;
         let other = work.intern(PNode::Char)?;
         let mut needs = Vec::new();
@@ -1022,7 +1022,7 @@ mod tests {
         let txn_k = tc::ItemKey(0xE003);
         let ctx_k = tc::ItemKey(0xC001);
 
-        let mut store = tc::PortableTys::new_in();
+        let mut store = tc::PortableTys::new();
         let p0 = crate::must_ok(store.intern(tc::PNode::Param(0)), "intern p0");
         let ctx_ty = crate::must_ok(store.intern(tc::PNode::Adt(ctx_k, tc::List::EMPTY)), "intern ctx_ty");
         let ref_ctx = crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, ctx_ty)), "intern ref_ctx");

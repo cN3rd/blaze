@@ -1,4 +1,3 @@
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{Callee, Operand, PlaceId, Range};
 use blaze_typeck::{PNode, PTy};
@@ -78,7 +77,7 @@ fn neutral_constructor_type(path: &str) -> Option<&'static str> {
     after_generics(method.strip_prefix("::new")?)?.is_empty().then_some(ty)
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn has_contextual_obligation(&mut self, place: PlaceId) -> Result<bool, BuildError> {
         let action = self.work.scheduled.get(place.index()).copied().flatten();
         Ok(matches!(action, Some(DropAction::Fields { .. } | DropAction::Context { region: Some(_), .. }

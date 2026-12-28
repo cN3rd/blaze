@@ -25,7 +25,6 @@
 use core::fmt;
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -162,7 +161,7 @@ impl core::error::Error for LegalizeError {
 /// the module), its new columns in `alloc`, verified. A function with none of them is left
 /// as it is.
 pub fn legalize<'a>(
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
     routines: &dyn QuadRoutines,
 ) -> Result<Legalized, LegalizeError> {
     rewrite_for(func, Bindings::Local(routines), None)
@@ -171,7 +170,7 @@ pub fn legalize<'a>(
 /// Preserve the selector's native vectors, or scalarize all vectors for a scalar tier.
 /// Resolve external places on demand so unused routines add no references.
 pub fn legalize_for<'a>(
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
     place: &dyn Fn(SoftFloat) -> Option<u32>,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
@@ -184,15 +183,14 @@ enum Bindings<'r> {
 }
 
 fn rewrite_for<'a>(
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
     routines: Bindings<'_>,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
-    let alloc = alloc::alloc::Global;
 
     let made = {
         let view = func.view();
-        crate::verify::verify_in(view, alloc).map_err(LegalizeError::Verify)?;
+        crate::verify::verify_in(view).map_err(LegalizeError::Verify)?;
         if !needs(&view)? {
             return Ok(Legalized::default());
         }
@@ -204,7 +202,7 @@ fn rewrite_for<'a>(
         out.finish()?
     };
     let (new, stats) = made;
-    crate::verify::verify_in(new.view(), new.allocator()).map_err(LegalizeError::Verify)?;
+    crate::verify::verify_in(new.view()).map_err(LegalizeError::Verify)?;
     *func = new;
     Ok(stats)
 }
@@ -277,7 +275,7 @@ const _: () = {
 pub(super) struct Out<'v, 'r> {
     view: View<'v>,
     routines: Bindings<'r>,
-    func: Func<alloc::alloc::Global>,
+    func: Func,
     /// Per input instruction: its output value (a scalar) or the row of `lanes` where its
     /// lanes start (a vector); [`NONE`] until made. A scalar may be a [`PENDING`] word (an
     /// `extract` of a lane not yet made).
@@ -303,9 +301,8 @@ impl<'v, 'r, 'a> Out<'v, 'r> {
         view: View<'v>,
         routines: Bindings<'r>,
     ) -> Result<Out<'v, 'r>, LegalizeError> {
-    let alloc = alloc::alloc::Global;
 
-        let mut func = view.to_func_in(alloc);
+        let mut func = view.to_func_in();
         func.ops.clear();
         func.flags.clear();
         func.tys.clear();
@@ -315,7 +312,7 @@ impl<'v, 'r, 'a> Out<'v, 'r> {
         func.locs.clear();
         func.block_starts.clear();
         func.block_kinds.clear();
-        let mut map = guard_vec(alloc::vec::Vec::new(), alloc);
+        let mut map = guard_vec(alloc::vec::Vec::new());
         map.try_reserve_exact(view.len())
             .map_err(|cause| LegalizeError::allocation("value map", cause))?;
         for _ in 0..view.len() {
@@ -326,11 +323,11 @@ impl<'v, 'r, 'a> Out<'v, 'r> {
             routines,
             func,
             map,
-            parts: guard_vec(alloc::vec::Vec::new(), alloc),
-            lanes: guard_vec(alloc::vec::Vec::new(), alloc),
+            parts: guard_vec(alloc::vec::Vec::new()),
+            lanes: guard_vec(alloc::vec::Vec::new()),
             mask_lanes: Map::with_hasher(FixedState::default()),
-            pending: guard_vec(alloc::vec::Vec::new(), alloc),
-            holes: guard_vec(alloc::vec::Vec::new(), alloc),
+            pending: guard_vec(alloc::vec::Vec::new()),
+            holes: guard_vec(alloc::vec::Vec::new()),
             loc: 0,
             bad_layout: None,
             stats: Legalized::default(),
@@ -412,7 +409,7 @@ impl<'v, 'r, 'a> Out<'v, 'r> {
     }
 
     /// Names every pending use, and hands back the output.
-    fn finish(mut self) -> Result<(Func<alloc::alloc::Global>, Legalized), LegalizeError> {
+    fn finish(mut self) -> Result<(Func, Legalized), LegalizeError> {
         if self.func.ops.len() >= crate::index(PENDING)
             || self.func.extra.len() > crate::index(u32::MAX)
         {

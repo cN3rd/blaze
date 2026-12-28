@@ -36,8 +36,7 @@ fn enumeration(repr: SynthRepr) -> ComptimeTypeDef<'static> {
     })
 }
 
-fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<alloc::alloc::Global>, LayoutId) {
-    let alloc = alloc::alloc::Global;
+fn layout(def: ComptimeTypeDef<'_>) -> (Layouts, LayoutId) {
     let mut fields = G::new();
     let byte = fields.n(PNode::Uint(UintTy::U8));
     let word = fields.n(PNode::Uint(UintTy::U32));
@@ -56,8 +55,8 @@ fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<alloc::alloc::Global>, LayoutId)
     let facts = ComptimeLayoutFacts::new(&world, &types);
     let mut ground = G::new();
     let ty = ground.adt(reg.item, &[]);
-    let mut layouts = Layouts::new_in(alloc::alloc::Global);
-    let mut cx = LayoutCx { ground: &mut ground.t, facts: &facts, scratch: alloc };
+    let mut layouts = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut ground.t, facts: &facts };
     let id = match layouts.of(ty, &mut cx) {
         Ok(value) => value,
         Err(err) => panic!("layout of synthesized ADT: {err:?}"),

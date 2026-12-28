@@ -68,7 +68,7 @@ fn make_enum(left: &str, right: &str, empty: bool) -> (TestWorld, PNode, PNode, 
     (world, a, b, PNode::Adt(ENUM, args))
 }
 
-fn build_constructor(left: &str, right: &str, empty: bool) -> Built<Global> {
+fn build_constructor(left: &str, right: &str, empty: bool) -> Built {
     let (mut world, a, b, _) = make_enum(left, right, empty);
     world.func(MAIN.0, "main", &[U64, a, b], U64);
     world.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
@@ -104,7 +104,7 @@ fn build_constructor(left: &str, right: &str, empty: bool) -> Built<Global> {
     }
 }
 
-fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Global> {
+fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built {
     let (mut world, _, ref_u32, enum_node) = make_enum(left, right, empty);
     let Ok(enum_ty) = world.types.intern(enum_node) else { panic!("intern enum") };
     world.func(MAIN.0, "main", &[PNode::Ref(Mutbl::Not, enum_ty), ref_u32], U64);
@@ -166,13 +166,12 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Glo
     }
 }
 
-fn native(built: &Built<Global>, profile: Option<EmitProfile>, check: impl FnOnce(&[u8])) -> Executable {
+fn native(built: &Built, profile: Option<EmitProfile>, check: impl FnOnce(&[u8])) -> Executable {
     assert!(built.refs.is_empty());
     let func = built.func.verified();
-    let alloc = alloc::alloc::Global;
     let record = match profile {
         Some(profile) => emit_opt_record_with_profile(
-            func, &LeafNames, &RoutinePlaces::NONE, MACHINE, profile, &[], alloc,
+            func, &LeafNames, &RoutinePlaces::NONE, MACHINE, profile, &[]
         ).map(|(emitted, _, _)| emitted),
         None => {
             let isa = Isa {
@@ -180,7 +179,7 @@ fn native(built: &Built<Global>, profile: Option<EmitProfile>, check: impl FnOnc
                 lse: MACHINE.features & Machine::LSE != 0,
                 os: if cfg!(target_os = "macos") { blaze_emit::Os::MacOs } else { blaze_emit::Os::Linux },
             };
-            emit_record(func, &LeafNames, &RoutinePlaces::NONE, isa, alloc).map(|(emitted, _)| emitted)
+            emit_record(func, &LeafNames, &RoutinePlaces::NONE, isa).map(|(emitted, _)| emitted)
         }
     };
     let emitted = match record {

@@ -20,7 +20,6 @@
 //! With a storage conflict matrix, fields with disjoint lifetimes may share bytes.
 //! Their identities and drop flags remain distinct.
 
-use core::alloc::Allocator;
 
 use blaze_lir::Ty;
 use blaze_lir::coroutine::FIRST_POINT;
@@ -66,13 +65,13 @@ pub const REST_BITS: u32 = REST_WORD_COUNT * 64;
 /// its drop flag's offset (`None`: its type needs no drop), and its [`REST_BYTES`]-byte
 /// partial-move field-flags bitset offset (`rest`), plus per by-value upvar needing a drop flag
 /// or field-flags bitset its offset(s).
-pub struct Laid<A: Allocator> {
+pub struct Laid {
     pub state: LaidState,
-    pub field: Vec<u32, A>,
-    pub flag: Vec<Option<u32>, A>,
-    pub rest: Vec<Option<u32>, A>,
-    pub upvar_flag: Vec<u32, A>,
-    pub upvar_rest: Vec<Option<u32>, A>,
+    pub field: Vec<u32>,
+    pub flag: Vec<Option<u32>>,
+    pub rest: Vec<Option<u32>>,
+    pub upvar_flag: Vec<u32>,
+    pub upvar_rest: Vec<Option<u32>>,
 }
 
 /// One saved local as the builder looks it up: its identity in the flow, its field's offset
@@ -169,28 +168,26 @@ fn align_up(at: u64, align: u8) -> Result<u64, BuildError> {
 /// main's ruling (ii), blaze-borrow lower/state_recipe.rs), and whose body has `points`
 /// suspensions; the offsets in `alloc`. Refused by name: `needs_flag` not one row per saved
 /// local, an alignment past 2^31, a state past `u32::MAX` bytes, or a tag count past `u32::MAX`.
-pub fn lay_state<A: Allocator + Copy>(
+pub fn lay_state(
     env: (u64, u8),
     saved: &[(u64, u8)],
     needs_flag: &[bool],
     points: u32,
-    alloc: A,
-) -> Result<Laid<A>, BuildError> {
-    lay_state_with_upvar_flags(env, saved, needs_flag, 0, points, alloc)
+) -> Result<Laid, BuildError> {
+    lay_state_with_upvar_flags(env, saved, needs_flag, 0, points)
 }
 
 /// [`lay_state`] with `upvar_flags` extra 1-byte drop-flag slots in the state's saved region
 /// for by-value upvars whose ground type needs drop (the unresumed path drops them if never
 /// polled, while the body owns them once polled and may move them conditionally across a
 /// suspension).
-pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
+pub fn lay_state_with_upvar_flags(
     env: (u64, u8),
     saved: &[(u64, u8)],
     needs_flag: &[bool],
     upvar_flags: usize,
     points: u32,
-    alloc: A,
-) -> Result<Laid<A>, BuildError> {
+) -> Result<Laid, BuildError> {
     // Check the prefix plus flags before allocating both flag tables. The
     // mandatory tag needs at least one more byte even with no saved fields.
     if !matches!(u32::try_from(upvar_flags), Ok(n) if env.0 < u64::from(u32::MAX - n)) {
@@ -204,14 +201,14 @@ pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
     ({  upvar_has_rest.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
     {  upvar_has_flag.resize(upvar_flags, true); }
     {  upvar_has_rest.resize(upvar_flags, false); }
-    lay_state_with_flags(env, saved, needs_flag, &needs_rest, &upvar_has_flag, &upvar_has_rest, points, alloc)
+    lay_state_with_flags(env, saved, needs_flag, &needs_rest, &upvar_has_flag, &upvar_has_rest, points)
 }
 
 /// [`lay_state`] with drop flags (`needs_flag`, 1 byte each) and [`REST_BYTES`]-byte partial-move
 /// bitsets (`needs_rest`) for saved locals, plus extra drop flags (`upvar_has_flag`)
 /// and bitsets (`upvar_has_rest`) for by-value upvars not in `saved`.
 #[expect(clippy::too_many_arguments, reason = "explicit layout slices keep lay_state_with_flags allocation-free and clear")]
-pub fn lay_state_with_flags<A: Allocator + Copy>(
+pub fn lay_state_with_flags(
     env: (u64, u8),
     saved: &[(u64, u8)],
     needs_flag: &[bool],
@@ -219,9 +216,8 @@ pub fn lay_state_with_flags<A: Allocator + Copy>(
     upvar_has_flag: &[bool],
     upvar_has_rest: &[bool],
     points: u32,
-    alloc: A,
-) -> Result<Laid<A>, BuildError> {
-    lay_state_with_conflicts(env, saved, None, needs_flag, needs_rest, upvar_has_flag, upvar_has_rest, points, alloc)
+) -> Result<Laid, BuildError> {
+    lay_state_with_conflicts(env, saved, None, needs_flag, needs_rest, upvar_has_flag, upvar_has_rest, points)
 }
 
 /// [`lay_state_with_flags`] with an optional pairwise storage-conflict bit matrix (`conflicts`,
@@ -229,7 +225,7 @@ pub fn lay_state_with_flags<A: Allocator + Copy>(
 /// greedy falling-size packing, while drop flags and partial-move field-flags words stay
 /// non-overlapping past the saved-field region.
 #[expect(clippy::too_many_arguments, reason = "explicit layout slices keep lay_state_with_conflicts allocation-free and clear")]
-pub fn lay_state_with_conflicts<A: Allocator + Copy>(
+pub fn lay_state_with_conflicts(
     env: (u64, u8),
     saved: &[(u64, u8)],
     conflicts: Option<&[u64]>,
@@ -238,8 +234,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     upvar_has_flag: &[bool],
     upvar_has_rest: &[bool],
     points: u32,
-    alloc: A,
-) -> Result<Laid<A>, BuildError> {
+) -> Result<Laid, BuildError> {
     // Built at each use: `BuildError` is not `Clone`.
     let too_big = || BuildError::UnsupportedSig { what: "a coroutine state past 4 GiB" };
     let too_aligned = BuildError::UnsupportedSig { what: "a coroutine state field aligned past 2^31" };
@@ -276,7 +271,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     let region_align = saved.iter().map(|f| f.1).max().unwrap_or(0).max(if any_rest { 3 } else { 0 });
     let start = align_up(env.0, region_align)?;
     let mut at = start;
-    let mut field: Vec<u32, A> = Vec::with_capacity_in(saved.len(), alloc);
+    let mut field: Vec<u32> = Vec::with_capacity(saved.len());
     field.resize(saved.len(), 0);
     let missing = || BuildError::Malformed { what: "a missing saved coroutine field" };
     let mut order = {  CapVec::with_capacity(saved.len()) };
@@ -343,7 +338,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
         }
     }
     // The partial-move field-flags bitsets (`rest`, `REST_BYTES` bytes, align 3), in recipe then upvar order.
-    let mut rest: Vec<Option<u32>, A> = Vec::with_capacity_in(saved.len(), alloc);
+    let mut rest: Vec<Option<u32>> = Vec::with_capacity(saved.len());
     for &needs in needs_rest {
         if needs {
             let here = align_up(at, 3)?;
@@ -353,7 +348,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
             rest.push(None);
         }
     }
-    let mut upvar_rest: Vec<Option<u32>, A> = Vec::with_capacity_in(upvar_has_rest.len(), alloc);
+    let mut upvar_rest: Vec<Option<u32>> = Vec::with_capacity(upvar_has_rest.len());
     for &needs in upvar_has_rest {
         if needs {
             let here = align_up(at, 3)?;
@@ -364,7 +359,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
         }
     }
     // The drop flags, a byte each, in recipe order, followed by upvar drop flags.
-    let mut flag: Vec<Option<u32>, A> = Vec::with_capacity_in(saved.len(), alloc);
+    let mut flag: Vec<Option<u32>> = Vec::with_capacity(saved.len());
     for &needs in needs_flag {
         if needs {
             flag.push(Some(u32::try_from(at).map_err(|_| too_big())?));
@@ -373,7 +368,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
             flag.push(None);
         }
     }
-    let mut upvar_flag: Vec<u32, A> = Vec::with_capacity_in(upvar_has_flag.len(), alloc);
+    let mut upvar_flag: Vec<u32> = Vec::with_capacity(upvar_has_flag.len());
     for &needs in upvar_has_flag {
         if needs {
             upvar_flag.push(u32::try_from(at).map_err(|_| too_big())?);
@@ -538,9 +533,8 @@ mod overlap_tests {
 
     #[test]
     fn tag_count_uses_the_unsigned_lir_switch_range() {
-        let a = alloc::alloc::Global;
         let last = u32::MAX - super::FIRST_POINT;
-        let plan = |points| lay_state((0, 0), &[], &[], points, a);
+        let plan = |points| lay_state((0, 0), &[], &[], points);
         assert!(matches!(plan(last), Ok(laid) if laid.state.shape.tag_ty == super::Ty::I32
             && laid.state.niche.valid_end == u32::MAX - 1));
         assert!(matches!(plan(last + 1), Err(BuildError::UnsupportedSig { .. })));
@@ -548,25 +542,23 @@ mod overlap_tests {
 
     #[test]
     fn state_must_have_room_for_the_tag_before_rounding() {
-        let a = alloc::alloc::Global;
         for size in [u64::MAX, u64::from(u32::MAX)] {
-            assert!(matches!(lay_state((size, 0), &[], &[], 0, a), Err(BuildError::UnsupportedSig { .. })));
-            assert!(matches!(lay_state((0, 0), &[(size, 0)], &[false], 0, a), Err(BuildError::UnsupportedSig { .. })));
+            assert!(matches!(lay_state((size, 0), &[], &[], 0), Err(BuildError::UnsupportedSig { .. })));
+            assert!(matches!(lay_state((0, 0), &[(size, 0)], &[false], 0), Err(BuildError::UnsupportedSig { .. })));
         }
-        let last = match lay_state((u64::from(u32::MAX) - 1, 0), &[], &[], 0, a) {
+        let last = match lay_state((u64::from(u32::MAX) - 1, 0), &[], &[], 0) {
             Ok(last) => last,
             Err(err) => panic!("last legal tag: {err:?}"),
         };
         assert_eq!(last.state.shape.size, u32::MAX);
-        assert!(lay_state_with_upvar_flags((0, 0), &[], &[], usize::MAX, 0, a).is_err());
-        assert!(lay_state_with_upvar_flags((1, 0), &[], &[], crate::u32_to_usize(u32::MAX) - 1, 0, a).is_err());
+        assert!(lay_state_with_upvar_flags((0, 0), &[], &[], usize::MAX, 0).is_err());
+        assert!(lay_state_with_upvar_flags((1, 0), &[], &[], crate::u32_to_usize(u32::MAX) - 1, 0).is_err());
     }
 
     #[test]
     fn state_conflicts_are_undirected_and_dimension_checked() {
-        let a = alloc::alloc::Global;
         let plan = |matrix: &[u64]| lay_state_with_conflicts(
-            (0, 0), &[(8, 3), (4, 2)], Some(matrix), &[false; 2], &[false; 2], &[], &[], 0, a,
+            (0, 0), &[(8, 3), (4, 2)], Some(matrix), &[false; 2], &[false; 2], &[], &[], 0
         );
         assert!(matches!(plan(&[2]), Err(BuildError::Malformed { .. })));
         for matrix in [[2, 0], [0, 1]] {
@@ -580,7 +572,6 @@ mod overlap_tests {
 
     #[test]
     fn lay_state_with_conflicts_overlaps_disjoint_fields_and_keeps_flags_separate() {
-        let alloc = alloc::alloc::Global;
         // Fields 0 and 1 are 1024-byte disjoint sequential sub-futures; field 2 is a 16-byte
         // local conflicting with both 0 and 1.
         let saved = [(1024u64, 3u8), (1024u64, 3u8), (16u64, 3u8)];
@@ -592,7 +583,7 @@ mod overlap_tests {
         let flags = [true, true, true];
         let rests = [false, false, false];
         let laid = match lay_state_with_conflicts(
-            (8, 3), &saved, Some(&conflicts), &flags, &rests, &[], &[], 2, alloc,
+            (8, 3), &saved, Some(&conflicts), &flags, &rests, &[], &[], 2
         ) {
             Ok(laid) => laid,
             Err(err) => panic!("lay_state_with_conflicts: {err:?}"),

@@ -873,7 +873,7 @@ mod tests {
 
     #[test]
     fn lookup_uses_item_keys_and_numeric_families() {
-        let mut tys = Tys::new_in();
+        let mut tys = Tys::new();
         let key = ItemKey(ContentId([7; 32]));
         let _ = tys.def(ItemKey(ContentId([6; 32])));
         let def = tys.def(key);

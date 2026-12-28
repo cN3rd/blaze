@@ -1,8 +1,6 @@
 //! Workspace files, launcher stubs, toolchain shelves and SDK discovery for Blaze.
 
 #![forbid(unsafe_code)]
-#![feature(btreemap_alloc)]
-#![feature(allocator_ext)]
 
 pub mod launcher_stub;
 pub mod item_name;

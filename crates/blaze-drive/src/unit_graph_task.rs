@@ -274,8 +274,8 @@ impl<'l, 'b> UnitGraphSession<'l, 'b> {
             host: inputs.host,
             sources,
             res,
-            pending: Some({ Vec::new() }),
-            findings: { Vec::new() },
+            pending: Some(Vec::new()),
+            findings: Vec::new(),
             not_fetched: 0,
             passes: 0,
         })
@@ -302,14 +302,14 @@ impl<'l, 'b> UnitGraphSession<'l, 'b> {
     }
 
     fn finish_missing(&mut self, missing: &[LockId]) -> UnitGraphTaskError {
-        let mut packages = { Vec::new() };
+        let mut packages = Vec::new();
         for &id in missing {
             let Some(locked) = self.lock.packages.get(id.index()) else {
                 return UnitGraphTaskError::InvalidLockId { id };
             };
             packages.push(alloc::format!("{} {}", locked.name, locked.version));
         }
-        let findings = core::mem::replace(&mut self.findings, { Vec::new() });
+        let findings = core::mem::replace(&mut self.findings, Vec::new());
         UnitGraphTaskError::Missing { packages, findings }
     }
 
@@ -322,8 +322,8 @@ impl<'l, 'b> UnitGraphSession<'l, 'b> {
         records: &mut R,
         unheld: Unheld<'_>,
     ) -> Result<Vec<ContentId>, UnitGraphTaskError> {
-        let mut asks = { Vec::new() };
-        let mut still_pending = { Vec::new() };
+        let mut asks = Vec::new();
+        let mut still_pending = Vec::new();
         for &id in needs {
             if id.index() >= self.lock.packages.len() {
                 return Err(UnitGraphTaskError::InvalidLockId { id });
@@ -387,7 +387,7 @@ impl<'l, 'b> UnitGraphSession<'l, 'b> {
                     }
                     let record = record::encode(&graph, self.target, self.host)
                         .map_err(UnitGraphTaskError::Cfg)?;
-                    let findings = core::mem::replace(&mut self.findings, { Vec::new() });
+                    let findings = core::mem::replace(&mut self.findings, Vec::new());
                     return Ok(SessionEntry::Made(UnitGraphMadeIn {
                         record,
                         findings,
@@ -509,7 +509,7 @@ mod session_tests {
         let target = TargetDesc::new("aarch64-apple-darwin", [atom.clone()]);
         let ask = Ask {
             roots: { Vec::from_iter([id]) },
-            features: { Vec::new() },
+            features: Vec::new(),
             all_features: false,
             no_default_features: false,
             tests: false,
@@ -564,7 +564,7 @@ mod session_tests {
             expanded[0].1.bins.push(blaze_unit_graph::Bin {
                 name: text(name),
                 root: text("src/main.rs"),
-                required_features: { Vec::new() },
+                required_features: Vec::new(),
             });
         }
         let larger = UnitGraphInputs { members: &expanded, ..inputs };
@@ -685,7 +685,7 @@ mod session_tests {
         let roots = { Vec::from_iter([app_id]) };
         let ask = Ask {
             roots,
-            features: { Vec::new() },
+            features: Vec::new(),
             all_features: false,
             no_default_features: false,
             tests: false,

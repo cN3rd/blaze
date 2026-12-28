@@ -206,7 +206,7 @@ pub(crate) fn inspect_source_functions(
 /// Stateful parent-side hot-reload coordinator for `blaze run --live` / `--hot`.
 pub(crate) struct LiveReloadSession {
     checkout_dir: PathBuf,
-    heap: std::alloc::Global,
+
     source_tree: Arc<SourceTree>,
     #[cfg(test)]
     last_delta_items: usize,
@@ -231,12 +231,10 @@ impl LiveReloadSession {
     /// Starts watching workspace `.rs` sources under `checkout_dir` (skipping `target/`, `.git/`,
     /// `.blaze/`, and `node_modules/`), bounded by [`MAX_WATCHED_FDS`].
     pub(crate) fn open(checkout_dir: &Path) -> Result<LiveReloadSession, HotReloadError> {
-    let heap = std::alloc::Global;
 
         let watcher = FsWatcher::new().map_err(HotReloadError::Watch)?;
         let mut session = LiveReloadSession {
             checkout_dir: checkout_dir.to_path_buf(),
-            heap,
             source_tree: Arc::new(SourceTree::new_virtual()),
             #[cfg(test)]
             last_delta_items: 0,
@@ -594,7 +592,7 @@ impl LiveReloadSession {
             self.retry_paths.extend(batch.paths.iter().cloned());
             return Err(HotReloadError::PatchInFlight);
         }
-        let mut changed_fns = {  Vec::new() };
+        let mut changed_fns = Vec::new();
         let mut first_error = None;
         let paths: BTreeSet<_> = self.retry_paths.iter().chain(&batch.paths).cloned().collect();
         let mut snapshots = std::vec::Vec::with_capacity(paths.len());
@@ -723,7 +721,7 @@ impl LiveReloadSession {
             self.defer_edit(edit);
             return Ok(DiffOutcome::Deferred);
         }
-        let mut binds = { Vec::new() };
+        let mut binds = Vec::new();
         let mut updates = std::vec::Vec::with_capacity(candidates.len().min(1024));
         let mut changed = std::vec::Vec::new();
         let mut symbols = BTreeSet::new();
@@ -924,7 +922,7 @@ impl LiveReloadSession {
             shelf: Some(shelf),
             overflow: builder.settings.overflow_checks,
         };
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut records = RecordRun::new_in(&mut store, builder)
             .map_err(|why| format!("cannot emit reload records for {root}: {why:?}"))?;
         let base = self.checkout_dir.join(package_dir);

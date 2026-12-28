@@ -113,19 +113,17 @@ pub(crate) struct AdtFactsInput<'s> {
     fields: Vec<FieldIn<'s>>,
     decls: Vec<Decl<'s>>,
     laid: Vec<LaidNode>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'s, 'a> AdtFactsInput<'s> {
     pub(crate) fn new() -> Self {
-        let alloc = std::alloc::Global;
         AdtFactsInput {
             rows: Vec::new(),
             declared: Vec::new(),
             fields: Vec::new(),
             decls: Vec::new(),
             laid: Vec::new(),
-            alloc,
         }
     }
 
@@ -329,7 +327,6 @@ impl<'s, 'a> AdtFactsInput<'s> {
 
     /// Retain the laid fields for a diagnostic if a covariance assertion fails.
     pub(super) fn solve_asserted(&mut self) -> AdtFactsTable {
-        let alloc = self.alloc;
         self.solve_inner()
     }
 
@@ -899,7 +896,7 @@ pub(crate) struct ImpliedInput {
     /// Per item a piece was read of (the fn, its impl), in the order first given: what was
     /// read of it ([`ImpliedInput::reads`]).
     whos: Vec<(u128, StableHasher)>,
-    alloc: std::alloc::Global,
+
 }
 
 /// The `detail` of the `BorrowHead` row of what the implied bounds read of an item (its
@@ -910,14 +907,12 @@ const IMPLIED_DOMAIN: &str = "blaze-ladder front2 implied v1";
 
 impl<'a> ImpliedInput {
     pub(crate) fn new() -> Self {
-        let alloc = std::alloc::Global;
         ImpliedInput {
             laid: Vec::new(),
             cols: Vec::new(),
             pieces: Vec::new(),
             refused: None,
             whos: Vec::new(),
-            alloc,
         }
     }
 

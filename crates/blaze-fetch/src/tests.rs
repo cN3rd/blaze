@@ -135,7 +135,6 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
     use crate::unpack::{Limits, TarGzError, UnpackError, stream_tar_gz_strip_first};
     use std::io::Write as _;
 
-    let alloc = Global;
     let check = |tar: &[u8]| {
         let mut gzip =
             flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast());
@@ -507,7 +506,6 @@ fn blzfpk04_compresses_small_and_large_rust_files_and_round_trips() {
 
 #[test]
 fn submodule_entries_commit_to_tree_digest_and_fail_closed_on_reads() {
-    let alloc = Global;
     let limits = crate::pack::Limits { most_files: 16, most_bytes: 1 << 20, most_path: 256 };
     let oid_a = [0x11u8; 20];
     let oid_b = [0x22u8; 20];

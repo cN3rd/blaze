@@ -13,7 +13,6 @@
 //! - `x86/sse42.rs`: `crc32_32_{8,16,32}` as `fn(u32, u8|u16|u32) -> u32`;
 //! - `x86_64/sse42.rs`: `crc32_64_64` as `fn(u64, u64) -> u64`.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::Conv;
@@ -106,7 +105,7 @@ pub fn named(link_name: &str) -> Option<Crc32Fn> {
 
 /// Builds the CRC32/CRC32C update over `crc: f.crc_ty()` and `data: f.data_ty()`, returning
 /// `f.crc_ty()` as a native `Op::TargetIntrinsic` lowered directly to hardware `crc32`.
-pub fn build<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, f: Crc32Fn, crc: Value, data: Value) -> Value {
+pub fn build<S: Sink>(b: &mut Builder<S>, f: Crc32Fn, crc: Value, data: Value) -> Value {
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(f.crc_ty()), Param::of(f.data_ty())], &[Param::of(f.crc_ty())]);
     let id = b.intrinsic(f.link_name(), sig);
     b.target_intrinsic(id, &[crc, data])
@@ -139,7 +138,7 @@ mod tests {
     }
 
     fn run_lir(f: Crc32Fn, crc: u64, data: u64) -> u64 {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(f.crc_ty())]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -155,11 +154,11 @@ mod tests {
         let v_data = b.iconst(f.data_ty(), u128::from(data_bits));
         let res = build(&mut b, f, v_crc, v_data);
         b.ret(&[res]);
-        let func: Func<alloc::alloc::Global> = match b.finish_checked() {
+        let func: Func = match b.finish_checked() {
             Ok(value) => value,
             Err(err) => panic!("{}: {err:?}", "valid CRC32 LIR"),
         };
-        let outcome = match run_in(func.view(), &[], 1_000_000, alloc::alloc::Global) {
+        let outcome = match run_in(func.view(), &[], 1_000_000) {
             Ok(outcome) => outcome,
             Err(err) => panic!("{}: {err:?}", "LIR eval"),
         };

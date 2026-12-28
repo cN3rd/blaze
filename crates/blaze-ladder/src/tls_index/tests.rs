@@ -4,7 +4,6 @@
 //! form itself: without it there is no `index_of`, no row per index, no `create_key` with an
 //! ender: the tests cannot pass.
 
-use std::alloc::Global;
 
 use blaze_build::data::{DataAlloc, DataError, DataRecord, DataReloc, DataTarget};
 #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
@@ -26,7 +25,7 @@ fn word(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(w)
 }
 
-fn record(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataRecord<Global> {
+fn record(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataRecord {
     let mut allocs = Vec::new();
     allocs.push(DataAlloc { bytes: bytes.to_vec(), align, mutable: true, relocs: relocs.to_vec() });
     DataRecord { allocs }

@@ -55,20 +55,19 @@ pub(crate) fn part_cfg(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part
 pub(crate) struct PlanCuts<'o> {
     outlined: &'o [Outlined],
     files: Vec<core::cell::OnceCell<Result<Option<FileCuts>, CutError>>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'o, 'h, 'g> PlanCuts<'o> {
     /// A lazy cut table over `outlined`, in `g`: allocates only empty slots until a file is asked.
     pub(crate) fn of(outlined: &'o [Outlined]) -> PlanCuts<'o> {
-    let g = std::alloc::Global;
 
         let files = {
             let mut files = Vec::with_capacity(outlined.len());
             files.extend((0..outlined.len()).map(|_| core::cell::OnceCell::new()));
             files
         };
-        PlanCuts { outlined, files, alloc: g }
+        PlanCuts { outlined, files }
     }
 
     /// The cuts of the outline at `at` in the slice they were made from; `None` for one with

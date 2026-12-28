@@ -82,7 +82,7 @@ fn key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static
 }
 
 /// A static's record as plain data: each allocation's bytes, alignment and relocation count.
-fn record_shown(r: &blaze_build::data::DataRecord<std::alloc::Global>) -> String {
+fn record_shown(r: &blaze_build::data::DataRecord) -> String {
     r.allocs.iter().map(|a| format!("{:?}/{:?}/{}", &a.bytes[..], a.align, a.relocs.len())).collect::<Vec<_>>().join(";")
 }
 
@@ -109,7 +109,7 @@ fn lazy_statics_answer_as_the_whole() {
                 diffs.push(format!("static_item({name}): whole {w}, lazy {l}"));
             }
         }
-        let shown = |rs: &[(blaze_typeck::ItemKey, blaze_build::data::DataRecord<std::alloc::Global>)]| rs.iter().map(|(k, r)| format!("{k:?} {}", record_shown(r))).collect::<Vec<_>>();
+        let shown = |rs: &[(blaze_typeck::ItemKey, blaze_build::data::DataRecord)]| rs.iter().map(|(k, r)| format!("{k:?} {}", record_shown(r))).collect::<Vec<_>>();
         let (w, l) = (shown(whole.static_records()), shown(lazy.static_records()));
         if w != l {
             diffs.push(format!("static_records: whole {w:?}, lazy {l:?}"));
@@ -126,7 +126,7 @@ fn lazy_static_cache_hits_still_walk_relocations_on_a_fresh_worker() {
         let main = key_of(names, Namespace::Values, "main");
         let a = key_of(names, Namespace::Values, "A");
         let b = key_of(names, Namespace::Values, "B");
-        let shared = std::sync::Arc::new(SharedLazyFront::new_in());
+        let shared = std::sync::Arc::new(SharedLazyFront::new());
         for (preload, hits) in [(false, 0), (false, 2), (true, 4)] {
             let frame = blaze_ladder::front2::locals::LocalSources::default();
             let mut lazy = LazyProgram::new(names, &frame, files, Some(main))

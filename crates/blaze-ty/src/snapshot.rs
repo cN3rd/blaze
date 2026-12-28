@@ -886,7 +886,7 @@ mod tests {
 
     #[test]
     fn partition_order_does_not_change_the_image() -> Result<(), SnapshotError> {
-        let mut all = Tys::new_in();
+        let mut all = Tys::new();
         assert_eq!(all.intern_ty_slice(&[]), TyListId::EMPTY);
         assert!(all.ty_slice(TyListId::EMPTY).is_empty());
         for key in 0..12 {
@@ -907,9 +907,9 @@ mod tests {
         let restored = view.to_tys()?;
         assert_eq!(restored.snapshot()?.as_bytes(), image.as_bytes());
         for partitions in 1..=5 {
-            let mut target = TyInterner::new_in();
+            let mut target = TyInterner::new();
             for lane in (0..partitions).rev() {
-                let mut worker = TyInterner::new_in();
+                let mut worker = TyInterner::new();
                 for key in (0..12).rev() {
                     if key % partitions == lane {
                         add(&mut worker, key);
@@ -928,8 +928,8 @@ mod tests {
 
     #[test]
     fn worker_handles_translate_to_the_same_canonical_rows() -> Result<(), SnapshotError> {
-        let mut left = Tys::new_in();
-        let mut right = Tys::new_in();
+        let mut left = Tys::new();
+        let mut right = Tys::new();
         let (pair, slice) = add(&mut left, 9);
         add(&mut right, 1);
         let forward =
@@ -949,7 +949,7 @@ mod tests {
 
     #[test]
     fn deeply_shared_terms_use_no_recursive_walk() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         let mut root = t.param(0);
         for _ in 0..4096 {
             root = t.tuple_of(&[root, root]);
@@ -965,7 +965,7 @@ mod tests {
 
     #[test]
     fn alias_predicates_require_matching_terms_and_projection_heads() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         let def = t.def(ItemKey(ContentId([7; 32])));
         let alias = t.alias(crate::AliasKind::Projection, def, List::EMPTY);
         let konst = t.const_unevaluated(def, List::EMPTY);
@@ -978,7 +978,7 @@ mod tests {
 
         for k in [ty::P_PROJECTION, ty::P_NORMALIZES_TO, ty::P_ALIAS_EQ] {
             for rhs in [Const::ERROR.arg(), Region::STATIC.arg()] {
-                let mut bad = Tys::new_in();
+                let mut bad = Tys::new();
                 let def = bad.def(ItemKey(ContentId([7; 32])));
                 let lhs = bad.alias(crate::AliasKind::Projection, def, List::EMPTY);
                 bad.intern_node(TAG_TY, k, lhs.node().bits(), rhs.bits());
@@ -986,7 +986,7 @@ mod tests {
             }
         }
         for k in [ty::P_PROJECTION, ty::P_NORMALIZES_TO, ty::P_ALIAS_EQ, ty::P_ALIAS_SUB] {
-            let mut bad = Tys::new_in();
+            let mut bad = Tys::new();
             bad.intern_node(TAG_TY, k, Ty::BOOL.node().bits(), Ty::CHAR.node().bits());
             assert_eq!(bad.snapshot()?.view().err(), Some(Reference));
         }
@@ -995,7 +995,7 @@ mod tests {
 
     #[test]
     fn resealed_signatures_must_match_their_list_roles() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         let def = t.def(ItemKey(ContentId([8; 32])));
         let auto = t.ex_auto(def);
         let preds = t.mk_ty_list(&[auto]);
@@ -1026,7 +1026,7 @@ mod tests {
 
     #[test]
     fn rejects_truncation_corruption_and_resealed_bad_sections() -> Result<(), SnapshotError> {
-        let mut t = Tys::new_in();
+        let mut t = Tys::new();
         add(&mut t, 1);
         let mut image = t.snapshot()?;
         let bytes = &mut image.0[..];

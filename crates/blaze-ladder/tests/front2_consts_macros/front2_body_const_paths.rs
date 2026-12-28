@@ -23,7 +23,6 @@
 
 
 use crate::test_assert::Must;
-use std::alloc::Global;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::Front2;
@@ -99,7 +98,7 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -286,7 +285,7 @@ fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
     let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     // The impl whose header names `ty` (as tests/front2_self_ty.rs finds an impl's members).
     let mut imp = None;
     for (k, _, _) in names.items(0) {
@@ -520,7 +519,7 @@ fn use_role() -> [u8; 32] {
     let mut front = Front2::new(&names, &frame, &files).must("fixture front end");
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["ROLE"] }).must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");
@@ -622,7 +621,7 @@ fn check_self_form() -> u32 {
     let mut front = Front2::new(&names, &frame, &files).must("fixture front end");
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["TABLES"] }).must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");

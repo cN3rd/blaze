@@ -251,8 +251,8 @@ impl<'a, Tail> ReachableWave<Tail> {
     pub(crate) fn new(max_spec_inflight: usize) -> Self {
         Self {
             items: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            staged: { Vec::new() },
-            workers: { Vec::new() },
+            staged: Vec::new(),
+            workers: Vec::new(),
             parents: VecDeque::new(),
             tail: None,
             calls: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -638,8 +638,7 @@ mod tests {
     #[test]
     fn live_and_framed_world_supply_the_same_module_and_byte_position() {
         use blaze_build::compiled_world::{CompiledWorldBuilder, NameRow, OutlineRow};
-        let alloc = std::alloc::Global;
-        let mut world = CompiledWorldBuilder::new_in(alloc);
+        let mut world = CompiledWorldBuilder::new();
         let item = ItemKey((9u128 << 64) | 42);
         let id = world.push_outline(OutlineRow {
             item_key: item.0, file_id: 5, span_start: 4096, span_len: 27,
@@ -652,7 +651,7 @@ mod tests {
             krate: 9, module: Module::World(17), source: Some((5, 4096)), item: item.0,
         };
         assert_eq!(Locality::world(&world.view().expect("live"), item), Some(expected));
-        let framed = world.finish_in(alloc).expect("frame");
+        let framed = world.finish_in().expect("frame");
         assert_eq!(Locality::world(&framed.view(), item), Some(expected));
     }
 
@@ -764,7 +763,7 @@ mod tests {
         {
             assert!(!cold_path(path));
         }
-        let shared = std::sync::Arc::new(SharedLazyFront::new_in());
+        let shared = std::sync::Arc::new(SharedLazyFront::new());
         assert!(shared.put_fn_row_facts(
             ItemKey(1), false, FnKind::Free, blaze_build::Abi::Rust, false, false,
             FnAttrs(FnAttrs::COLD), At { file: 1, place: 1 }, "rare", "", None, None,

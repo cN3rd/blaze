@@ -1,4 +1,3 @@
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     AsmArch, BlockKind, BodyError, Callee, ConstKind, Operand, PlaceId, Proj, Range, StmtKind, Unwind, Value, ref_kind,
@@ -9,7 +8,7 @@ use blaze_typeck::{AsmKind, AsmPiece, AsmReg, Def, Expr, ExprId, List, PNode, Un
 
 use super::{BuildError, Instance, Lower, ix, malformed};
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn inline_asm(
         &mut self,
         expr: ExprId,

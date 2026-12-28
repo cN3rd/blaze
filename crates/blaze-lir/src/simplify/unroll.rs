@@ -13,9 +13,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -42,8 +40,8 @@ pub struct UnrollStats {
 
 /// Output of [`unroll_scalar_loops`].
 #[derive(Debug)]
-pub struct UnrollOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct UnrollOutput {
+    pub func: Func,
     pub stats: UnrollStats,
 }
 
@@ -87,7 +85,7 @@ impl ScalarReduction {
     }
 
     /// The unrolled loop and its reduction block receive the same accumulator layout.
-    fn emit_params<A: Allocator>(self, func: &mut Func<A>) -> [u32; UNROLL_FACTOR] {
+    fn emit_params(self, func: &mut Func) -> [u32; UNROLL_FACTOR] {
         let mut lanes = [push_raw_inst(func, Op::Param, Flags::NONE, self.ty, 0); UNROLL_FACTOR];
         if !self.is_single_acc() {
             for lane in lanes.iter_mut().skip(1) {
@@ -135,11 +133,10 @@ struct UnrollPlan {
     promoted_exits: GuardedVec<usize>,
 }
 
-fn find_unrollable_loop<'a, A: Allocator + Copy>(
+fn find_unrollable_loop<'a>(
     view: &View<'_>,
-    alloc: A,
 ) -> Option<UnrollPlan> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let blocks = view.blocks();
     let len = view.len();
@@ -148,13 +145,13 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
     }
 
     let inst_block = scratch_owners(view);
-    let preds = AllPreds::build(view, alloc);
+    let preds = AllPreds::build(view);
 
     // Index cross-block uses once, including branch arguments. A candidate consists
     // of at most two blocks, so one foreign user and a "multiple" bit suffice.
-    let mut foreign = scratch_filled(len, NONE, wave_alloc);
-    let mut multiple = scratch_filled(len, false, wave_alloc);
-    let mut local_uses = scratch_filled(len, 0u32, wave_alloc);
+    let mut foreign = scratch_filled(len, NONE);
+    let mut multiple = scratch_filled(len, false);
+    let mut local_uses = scratch_filled(len, 0u32);
     for inst in 0..len {
         let user = at(&inst_block, inst);
         for_each_use(view, inst, |v| {
@@ -170,10 +167,10 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
         });
     }
     // Reuse scratch across candidates. Only entries in the candidate are read.
-    let mut is_red_upd = scratch_filled(len, false, wave_alloc);
-    let mut is_unit_load_or_addr = scratch_filled(len, false, wave_alloc);
-    let mut is_unit_addr_helper = scratch_filled(len, false, wave_alloc);
-    let mut avail_in_u_loop = scratch_filled(len, false, wave_alloc);
+    let mut is_red_upd = scratch_filled(len, false);
+    let mut is_unit_load_or_addr = scratch_filled(len, false);
+    let mut is_unit_addr_helper = scratch_filled(len, false);
+    let mut avail_in_u_loop = scratch_filled(len, false);
 
     for h in 1..blocks {
         let header = to_u32(h);
@@ -201,7 +198,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
         if h_params.len() < 2 || h_params.len() > MAX_BODY_INSTS + 1 || pre_argc != h_params.len() {
             continue;
         }
-        let mut pre_args = scratch_vec(pre_argc, wave_alloc);
+        let mut pre_args = scratch_vec(pre_argc);
         for k in 0..pre_argc {
             {
                 pre_args.push(at(view.extra, pre_at + 2 + k))
@@ -224,7 +221,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
                 continue;
             }
             let exit = view.extra.get(e_at.checked_add(2)?..)?.get(..e_argc)?;
-            let mut ex_args = scratch_vec(exit.len(), wave_alloc);
+            let mut ex_args = scratch_vec(exit.len());
             for &arg in exit {
                 {
                     ex_args.push(arg)
@@ -263,7 +260,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
                 latch,
                 bat + 2,
                 cv,
-                scratch_vec(0, wave_alloc),
+                scratch_vec(0),
             )
         };
 
@@ -375,7 +372,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
         // 3. A general non-associative serial recurrence (`s -> f(s, iter)` -> threaded sequentially across 4
         //    unrolled bodies while batching 4 contiguous unit-stride loads into `ldp` pairs!).
         let iv_next_idx = to_idx(iv_next_inst);
-        let mut reductions: GuardedVec<ScalarReduction> = scratch_vec(0, wave_alloc);
+        let mut reductions: GuardedVec<ScalarReduction> = scratch_vec(0);
         let mut bad_param = false;
         for pos in 0..h_params.len() {
             if pos == iv_pos {
@@ -477,8 +474,8 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
         // reduction update (`acc2`) used directly in downstream blocks is safely promoted to a
         // new block parameter on `exit`!
         let mut bad_escape = false;
-        let mut promoted_exits: GuardedVec<usize> = scratch_vec(0, wave_alloc);
-        let mut update_index = Map::with_hasher_in(FixedState::default(), alloc);
+        let mut promoted_exits: GuardedVec<usize> = scratch_vec(0);
+        let mut update_index = Map::with_hasher(FixedState::default());
         for (idx, red) in reductions.iter().enumerate().rev() {
             update_index.insert(red.update_inst, idx);
         }
@@ -528,7 +525,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
         // `ptr_add(base, iv << shift)` / `ptr_add(base, iv * stride)` (or `ptr_add(base, iv)` for `i8`)
         // so we emit all 4 adjacent loads per base contiguously (`+0, +stride, +2*stride, +3*stride`)
         // for AArch64 `ldp x, x` / `ldp w, w` / `ldp d, d` pair fusion!
-        let mut unit_loads: GuardedVec<UnitLoad> = scratch_vec(0, wave_alloc);
+        let mut unit_loads: GuardedVec<UnitLoad> = scratch_vec(0);
         let is_iv_val = |v: u32| -> bool {
             v == iv_inst
                 || (view.op(to_idx(v)) == Op::Zext
@@ -694,7 +691,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(
             set_at(&mut avail_in_u_loop, ci, true);
         }
         let mut header_cond_used = false;
-        let mut body_insts: GuardedVec<u32> = scratch_vec(0, wave_alloc);
+        let mut body_insts: GuardedVec<u32> = scratch_vec(0);
         for inst in body_start..body_end {
             if inst == iv_next_idx
                 || inst == ci
@@ -770,14 +767,12 @@ struct UnrollPtrStream {
 }
 
 /// Unrolls an eligible scalar integer reduction loop 4x with 4 independent accumulators.
-pub fn unroll_scalar_loops<A: Allocator + Copy>(
+pub fn unroll_scalar_loops(
     view: View<'_>,
-    alloc: A,
-) -> Result<UnrollOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let Some(plan) = find_unrollable_loop(&view, alloc) else {
-        return Ok(UnrollOutput { func: view.to_func_in(alloc), stats: UnrollStats::default() });
+) -> Result<UnrollOutput, SimplifyError> {
+
+    let Some(plan) = find_unrollable_loop(&view) else {
+        return Ok(UnrollOutput { func: view.to_func_in(), stats: UnrollStats::default() });
     };
 
     let blocks = view.blocks();
@@ -803,7 +798,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
         }
     };
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -814,11 +809,11 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut header_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut header_upd = scratch_filled(plan.reductions.len(), NONE, wave_alloc);
-    let mut exit_upd = scratch_filled(plan.reductions.len(), NONE, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut header_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut header_upd = scratch_filled(plan.reductions.len(), NONE);
+    let mut exit_upd = scratch_filled(plan.reductions.len(), NONE);
     let unroll_u64 = u64::try_from(UNROLL_FACTOR).unwrap_or(4);
 
     for b in 0..blocks {
@@ -1036,7 +1031,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 || SimplifyError::Refused { inst: term, what: "unrolled argument count overflow" };
             let lanes = plan.reductions.len().checked_mul(UNROLL_FACTOR).ok_or_else(overflow)?;
             let loop_args = n_iv_params.checked_add(lanes).ok_or_else(overflow)?;
-            let mut init_args: GuardedVec<EmitVal> = scratch_vec(loop_args, wave_alloc);
+            let mut init_args: GuardedVec<EmitVal> = scratch_vec(loop_args);
             if use_ptr_iv {
                 for s in ptr_streams.iter() {
                     {
@@ -1084,7 +1079,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             } else {
                 push_raw_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0)
             };
-            let mut acc_params = scratch_vec(plan.reductions.len(), wave_alloc);
+            let mut acc_params = scratch_vec(plan.reductions.len());
             for red in plan.reductions.iter() {
                 {
                     acc_params.push(red.emit_params(&mut func))
@@ -1099,10 +1094,10 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             }
 
             let mut local_maps: [GuardedVec<u32>; UNROLL_FACTOR] = [
-                scratch_filled(len, NONE, wave_alloc),
-                scratch_filled(len, NONE, wave_alloc),
-                scratch_filled(len, NONE, wave_alloc),
-                scratch_filled(len, NONE, wave_alloc),
+                scratch_filled(len, NONE),
+                scratch_filled(len, NONE),
+                scratch_filled(len, NONE),
+                scratch_filled(len, NONE),
             ];
             for lm in &mut local_maps {
                 for (dst, &src) in lm.iter_mut().zip(val_map.iter()) {
@@ -1115,7 +1110,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
 
             // Emit all 4 contiguous loads per `UnitLoad` stream (`+0, +stride, +2*stride, +3*stride`)
             // so AArch64 `isel.rs` fuses them into post-index `ldp x, x, [p], #16` pairs!
-            let mut ptr_nexts = scratch_filled(ptr_streams.len(), NONE, wave_alloc);
+            let mut ptr_nexts = scratch_filled(ptr_streams.len(), NONE);
             if use_ptr_iv {
                 for (lidx, ul) in plan.unit_loads.iter().enumerate() {
                     let si = at(&load_stream_idx, lidx);
@@ -1359,7 +1354,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 }
             }
 
-            let mut back_args: GuardedVec<EmitVal> = scratch_vec(loop_args, wave_alloc);
+            let mut back_args: GuardedVec<EmitVal> = scratch_vec(loop_args);
             let mut red_args = { alloc::vec::Vec::with_capacity(lanes) };
             let iv_next = if use_ptr_iv {
                 for &pn in ptr_nexts.iter() {
@@ -1487,7 +1482,6 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                             .len()
                             .checked_add(plan.promoted_exits.len())
                             .ok_or_else(overflow)?,
-                        wave_alloc,
                     );
                     for &ea in plan.single_exit_args.iter() {
                         if let Some(ridx) = plan.reductions.iter().position(|r| r.update_inst == ea)
@@ -1649,7 +1643,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
         &outer_fixups,
         "unmapped operand in unroll_scalar_loops",
     )?;
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(UnrollOutput { func, stats: UnrollStats { loops_unrolled: 1 } })
 }
 
@@ -1862,8 +1856,8 @@ pub struct RotateStats {
 
 /// Output of [`rotate_loops`].
 #[derive(Debug)]
-pub struct RotateOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct RotateOutput {
+    pub func: Func,
     pub stats: RotateStats,
 }
 
@@ -1884,16 +1878,15 @@ pub struct RotateOutput<A: Allocator> {
 /// or a header parameter, which becomes a new parameter of a dedicated exit fed from the guard
 /// and from every latch (LCSSA form); the use scan sees every use, block arguments included
 /// (`dce::for_each_use`).
-pub fn rotate_loops<A: Allocator + Copy>(
+pub fn rotate_loops(
     view: View<'_>,
-    alloc: A,
-) -> Result<RotateOutput<A>, SimplifyError> {
-    let mut cur = view.to_func_in(alloc);
+) -> Result<RotateOutput, SimplifyError> {
+    let mut cur = view.to_func_in();
     let mut total_rotated = 0u32;
     let mut declined = RotateDeclines::default();
     const MAX_ROTATIONS: usize = 16;
     for _ in 0..MAX_ROTATIONS {
-        match rotate_one_loop(cur.view(), alloc)? {
+        match rotate_one_loop(cur.view())? {
             Scan::Rotated(next) => {
                 cur = next;
                 total_rotated += 1;
@@ -1908,9 +1901,9 @@ pub fn rotate_loops<A: Allocator + Copy>(
 }
 
 /// What one scan of [`rotate_one_loop`] did.
-enum Scan<A: Allocator> {
+enum Scan {
     /// It rotated the first loop it could (layout order); the function after it.
-    Rotated(Func<A>),
+    Rotated(Func),
     /// It found no loop to rotate; the loops it declined, per reason.
     Done(RotateDeclines),
 }
@@ -1932,7 +1925,7 @@ enum PreEdge {
 }
 
 /// A loop [`plan_rotation`] proved the rewrite takes, with where its pieces are.
-struct RotatePlan<A: Allocator> {
+struct RotatePlan {
     preheader: u32,
     pre_edge: PreEdge,
     header: u32,
@@ -1949,24 +1942,23 @@ struct RotatePlan<A: Allocator> {
     promoted_params: GuardedVec<usize>,
     /// Natural loop block membership (for routing promoted header-param fixups to `body_entry`
     /// inside the loop vs `exit` outside the loop on non-RPO layouts).
-    in_loop: Map<u32, (), FixedState, A>,
+    in_loop: Map<u32, (), FixedState>,
 }
 
-fn rotate_one_loop<A: Allocator + Copy>(
+fn rotate_one_loop(
     view: View<'_>,
-    alloc: A,
-) -> Result<Scan<A>, SimplifyError> {
+) -> Result<Scan, SimplifyError> {
+
     let blocks = view.blocks();
     let mut declines = RotateDeclines::default();
     if blocks < 3 {
         return Ok(Scan::Done(declines));
     }
-    let wave_allocator = alloc;
-    let cfg = rotate_cfg(view, alloc);
+    let cfg = rotate_cfg(view);
     // Rotate the first loop (layout order) whose header is a pure guard; count the others.
     for h in 1..blocks {
-        match plan_rotation(view, h, &cfg, alloc) {
-            Ok(plan) => return rewrite_rotation(view, &plan, alloc).map(Scan::Rotated),
+        match plan_rotation(view, h, &cfg) {
+            Ok(plan) => return rewrite_rotation(view, &plan).map(Scan::Rotated),
             Err(Refusal::NotLoopHeader) => {}
             Err(Refusal::Declined(reason)) => declines.count(reason),
         }
@@ -1975,9 +1967,9 @@ fn rotate_one_loop<A: Allocator + Copy>(
 }
 
 /// What [`plan_rotation`] reads of the whole function, computed once per scan.
-struct RotateCfg<A: Allocator> {
+struct RotateCfg {
     /// Each block's predecessors, each once.
-    preds: AllPreds<A>,
+    preds: AllPreds,
     /// Each instruction's block.
     inst_block: GuardedVec<u32>,
     /// Cross-block users indexed by defining instruction, including edge arguments.
@@ -1985,16 +1977,15 @@ struct RotateCfg<A: Allocator> {
     uses: GuardedVec<(u32, Option<usize>)>,
 }
 
-fn rotate_cfg<'a, A: Allocator + Copy>(
+fn rotate_cfg<'a>(
     view: View<'_>,
-    alloc: A,
-) -> RotateCfg<A> {
-    let wave_alloc = alloc::alloc::Global;
+) -> RotateCfg {
+
 
     let inst_block = scratch_owners(&view);
-    let preds = AllPreds::build(&view, alloc);
-    let mut use_heads = scratch_filled(view.len(), None::<usize>, wave_alloc);
-    let mut uses = scratch_vec(0, wave_alloc);
+    let preds = AllPreds::build(&view);
+    let mut use_heads = scratch_filled(view.len(), None::<usize>);
+    let mut uses = scratch_vec(0);
     for inst in 0..view.len() {
         let user = at(&inst_block, inst);
         for_each_use(&view, inst, |v| {
@@ -2014,13 +2005,12 @@ use NotRotated as No;
 
 /// The plan for rotating the loop headed by block `h`, or why there is none. Every condition
 /// the rewrite ([`rewrite_rotation`]) relies on is checked here; it checks nothing again.
-fn plan_rotation<'a, A: Allocator + Copy>(
+fn plan_rotation<'a>(
     view: View<'_>,
     h: usize,
-    cfg: &RotateCfg<A>,
-    alloc: A,
-) -> Result<RotatePlan<A>, Refusal> {
-    let wave_alloc = alloc::alloc::Global;
+    cfg: &RotateCfg,
+) -> Result<RotatePlan, Refusal> {
+
 
     let no = |reason: NotRotated| Err(Refusal::Declined(reason));
     let preds = &cfg.preds;
@@ -2092,7 +2082,7 @@ fn plan_rotation<'a, A: Allocator + Copy>(
         return no(No::PreheaderEdge);
     };
 
-    let mut latches: GuardedVec<(u32, usize)> = scratch_vec(latch_blks.len(), wave_alloc);
+    let mut latches: GuardedVec<(u32, usize)> = scratch_vec(latch_blks.len());
     for &lb in latch_blks.iter() {
         let l_term = view.terminator(Block(lb));
         if view.op(l_term) != Op::Jump {
@@ -2110,9 +2100,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     // The natural loop: backward reachability from the latches, stopping at `header`.
     // Keep the discovered blocks for subsequent checks. Rejected small loops
     // should not allocate or scan a whole-function membership array each.
-    let mut in_loop = Map::with_hasher_in(FixedState::default(), alloc);
+    let mut in_loop = Map::with_hasher(FixedState::default());
     in_loop.insert(header, ());
-    let mut members = scratch_vec(0, wave_alloc);
+    let mut members = scratch_vec(0);
     for &(lb, _) in latches.iter() {
         if in_loop.insert(lb, ()).is_none() {
             {
@@ -2245,7 +2235,7 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     // - a header parameter used outside the loop: it is live across the exit, so it becomes a
     //   new parameter of `exit` (`promoted_params`), fed from the guard and every latch; a use
     //   laid out before `exit` cannot see that parameter: declined.
-    let mut promoted_params: GuardedVec<usize> = scratch_vec(0, wave_alloc);
+    let mut promoted_params: GuardedVec<usize> = scratch_vec(0);
     for def_block in core::iter::once(header).chain(members.iter().copied()) {
         for vi in view.block(Block(def_block)) {
             let mut promote = false;
@@ -2328,20 +2318,18 @@ fn plan_rotation<'a, A: Allocator + Copy>(
 /// block dropped, or kept as the guard block when the preheader ends in a `br`) and onto every
 /// latch, the header's parameters made the parameters of the body's first block, and each
 /// promoted parameter a new parameter of `exit`. Takes only a plan [`plan_rotation`] made.
-fn rewrite_rotation<A: Allocator + Copy>(
+fn rewrite_rotation(
     view: View<'_>,
-    plan: &RotatePlan<A>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+    plan: &RotatePlan,
+) -> Result<Func, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
 
     // For `PreEdge::Jump`, omit the dead `header` block (shifting indices `> header` down by 1).
     // For `PreEdge::BrThen`/`PreEdge::BrElse`, reuse `header`'s block index as `rot_guard` so
     // `preheader`'s `Br` edge targets `rot_guard` with 0 args and all other block indices stay fixed!
-    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks, wave_alloc);
+    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         if plan.pre_edge == PreEdge::Jump {
@@ -2361,7 +2349,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
     let h_body_start = h_params.end;
     let h_body_end = view.block(Block(plan.header)).end - 1;
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -2382,7 +2370,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
             what: "rotation exit argument count overflow",
         })?;
     let emit_cloned_header_br =
-        |func: &mut Func<A>,
+        |func: &mut Func,
          val_map: &[u32],
          edge_args_at: usize,
          target_fixups: &mut crate::GuardedVec<ValFixup>| {
@@ -2392,12 +2380,12 @@ fn rewrite_rotation<A: Allocator + Copy>(
                     edge_args.push(EmitVal::resolve(val_map, at(view.extra, edge_args_at + k)))
                 };
             }
-            let mut local_map = scratch_filled(len, NONE, wave_alloc);
+            let mut local_map = scratch_filled(len, NONE);
             for (dst, &src) in local_map.iter_mut().zip(val_map.iter()) {
                 *dst = src;
             }
             let mut aliases = { alloc::vec::Vec::new() };
-            let mut local_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+            let mut local_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
             for (k, &arg) in edge_args.iter().enumerate() {
                 match arg {
                     EmitVal::New(v) => set_at(&mut local_map, h_params.start + k, v),
@@ -2433,7 +2421,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
                 EmitVal::Pending(old_v)
             };
             let br_cond = resolve_local(plan.cond_v);
-            let mut br_exit_args: GuardedVec<EmitVal> = scratch_vec(exit_count, wave_alloc);
+            let mut br_exit_args: GuardedVec<EmitVal> = scratch_vec(exit_count);
             for &arg in exit_args {
                 {
                     br_exit_args.push(resolve_local(arg))
@@ -2473,11 +2461,11 @@ fn rewrite_rotation<A: Allocator + Copy>(
             forward_fixups_with_aliases(&mut local_fixups, &aliases, target_fixups);
         };
 
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut body_hp = scratch_filled(n_params, NONE, wave_alloc);
-    let mut exit_hp = scratch_filled(n_params, NONE, wave_alloc);
-    let mut loop_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut body_hp = scratch_filled(n_params, NONE);
+    let mut exit_hp = scratch_filled(n_params, NONE);
+    let mut loop_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
     for b in 0..blocks {
         let bu = to_u32(b);
         let is_in_loop = plan.in_loop.contains_key(&bu) && bu != plan.header;
@@ -2554,7 +2542,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
                                 what: "truncated rotation then arguments",
                             },
                         )?;
-                    let mut t_args: GuardedVec<EmitVal> = scratch_vec(args.len(), wave_alloc);
+                    let mut t_args: GuardedVec<EmitVal> = scratch_vec(args.len());
                     for &arg in args {
                         {
                             t_args.push(EmitVal::resolve(&val_map, arg))
@@ -2665,7 +2653,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
         set_at(&mut val_map, h_params.start + ppos, at(&exit_hp, ppos));
     }
     apply_val_fixups(&mut func, &val_map, &outer_fixups, "unmapped outer operand in rotate_loops")?;
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(func)
 }
 
@@ -2688,7 +2676,7 @@ mod tests {
 
     #[test]
     fn scalar_unroll_emits_all_reduction_params_before_combining_lanes() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, body, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -2720,19 +2708,18 @@ mod tests {
         let func = must_ok(b.finish_checked());
         let plan = must_some(find_unrollable_loop(
             &func.view(),
-            alloc::alloc::Global,
         ));
         assert_eq!(plan.reductions.len(), 2);
         assert!(plan.reductions.iter().all(|red| red.kind == RedKind::AssocInt));
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert_eq!(out.stats.loops_unrolled, 1);
-        must_ok(verify::verify_in(out.func.view(), alloc::alloc::Global));
+        must_ok(verify::verify_in(out.func.view()));
         agree_on(&func, &out.func, &[1, 3, 4, 5, 8, 9, 17], "multi-reduction unroll");
     }
 
     #[test]
     fn scalar_unroll_4x_matches_evaluator_on_udiv10_loop() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -2757,12 +2744,12 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert_eq!(out.stats.loops_unrolled, 1);
 
         for &nv in &[1u128, 2, 3, 4, 5, 7, 8, 9, 15, 33] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
             else {
                 panic!("orig eval");
             };
@@ -2770,7 +2757,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(nv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("unroll eval");
             };
@@ -2780,7 +2766,7 @@ mod tests {
 
     #[test]
     fn rotate_loops_converts_header_body_and_matches_evaluator() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -2809,12 +2795,12 @@ mod tests {
         b.ret(&[s]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 1);
 
         for &nv in &[0u128, 1, 2, 3, 7, 16, 65] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
             else {
                 panic!("orig eval");
             };
@@ -2822,7 +2808,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(nv)],
                 10_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("rotated eval");
             };
@@ -2832,7 +2817,7 @@ mod tests {
 
     #[test]
     fn scalar_unroll_4x_arx_mix_with_unit_loads_and_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let arr_slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -2878,7 +2863,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert_eq!(out.stats.loops_unrolled, 1);
         assert!(verify(out.func.view()).is_ok());
         // `u_loop` (block 2) must carry `iv0` + 4 independent accumulators (5 params) and 4 contiguous `Load`s!
@@ -2889,7 +2874,7 @@ mod tests {
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
             else {
                 panic!("orig arx eval");
             };
@@ -2897,7 +2882,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(nv)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("unroll arx eval");
             };
@@ -2907,7 +2891,7 @@ mod tests {
 
     #[test]
     fn scalar_unroll_4x_div_const_sum_with_unit_loads_and_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let arr_slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -2948,7 +2932,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert_eq!(out.stats.loops_unrolled, 1);
         assert!(verify(out.func.view()).is_ok());
         let uv = out.func.view();
@@ -2957,7 +2941,7 @@ mod tests {
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
             else {
                 panic!("orig div_const eval");
             };
@@ -2965,7 +2949,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(nv)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("unroll div_const eval");
             };
@@ -2975,7 +2958,7 @@ mod tests {
 
     #[test]
     fn scalar_unroll_4x_wyhash_serial_recurrence_and_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3024,7 +3007,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert_eq!(out.stats.loops_unrolled, 1);
         assert!(verify(out.func.view()).is_ok());
         // `u_loop` (block 2) carries `iv0` + 1 threaded serial state `s` (2 params) and 4 contiguous `Load`s!
@@ -3036,12 +3019,12 @@ mod tests {
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
             let args = [Val::Int(nv), Val::Int(0x1234_5678_9abc_def0)];
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 50_000))
             else {
                 panic!("orig wyhash eval");
             };
             let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(out.func.view(), &args, 50_000))
             else {
                 panic!("unroll wyhash eval");
             };
@@ -3051,7 +3034,7 @@ mod tests {
 
     #[test]
     fn scalar_unroll_4x_pointer_iv_and_breadth_first_interleave_arx_mix() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3102,7 +3085,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert_eq!(out.stats.loops_unrolled, 1);
         let uv = out.func.view();
         assert!(verify(uv).is_ok());
@@ -3132,12 +3115,12 @@ mod tests {
         {
             let args = [Val::Int(s), Val::Int(nv)];
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 50_000))
             else {
                 panic!("orig arx ptr-iv eval");
             };
             let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(out.func.view(), &args, 50_000))
             else {
                 panic!("unroll arx ptr-iv eval");
             };
@@ -3147,7 +3130,7 @@ mod tests {
 
     #[test]
     fn rotate_loops_nested_bsearch_batch_rotates_outer_and_inner_and_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3222,7 +3205,7 @@ mod tests {
         b.ret(&[final_acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 2, "both outer h_q and inner h_bs must rotate");
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
@@ -3235,12 +3218,12 @@ mod tests {
         for &(nq, na) in &[(0u128, 0u128), (0, 8), (1, 0), (1, 1), (1, 8), (3, 5), (8, 8)] {
             let args = [Val::Int(nq), Val::Int(na)];
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 50_000))
             else {
                 panic!("orig bsearch_batch eval");
             };
             let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(out.func.view(), &args, 50_000))
             else {
                 panic!("rotated bsearch_batch eval");
             };
@@ -3250,7 +3233,7 @@ mod tests {
 
     #[test]
     fn rotate_loops_multi_latch_if_else_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, even_b, odd_b, exit] =
@@ -3289,7 +3272,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 1);
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
@@ -3297,7 +3280,7 @@ mod tests {
 
         for &nv in &[0u128, 1, 2, 3, 5, 11, 20] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
             else {
                 panic!("orig multi-latch eval");
             };
@@ -3305,7 +3288,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(nv)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("rotated multi-latch eval");
             };
@@ -3316,7 +3298,7 @@ mod tests {
     #[test]
     fn rotate_loops_preheader_br_rotates_unswitched_outer_loops_and_matches_eval() {
         // Mirrors post-`unswitch_loops` `bsearch_batch`: `entry` ends in `Br(0 < n_arr, L_true(0, 0), L_false(0, 0))`!
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3377,7 +3359,7 @@ mod tests {
         b.ret(&[final_acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(
             out.stats.loops_rotated, 2,
             "both BrThen L_true and BrElse L_false outer loops must rotate"
@@ -3390,12 +3372,12 @@ mod tests {
         for &(nq, na) in &[(0u128, 0u128), (0, 5), (1, 0), (1, 1), (1, 5), (4, 0), (4, 6), (7, 3)] {
             let args = [Val::Int(nq), Val::Int(na)];
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &args, 50_000))
             else {
                 panic!("orig unswitched outer eval");
             };
             let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(out.func.view(), &args, 50_000))
             else {
                 panic!("rotated unswitched outer eval");
             };
@@ -3405,15 +3387,15 @@ mod tests {
 
     /// `before` and `after` return the same on every `n` in `ns` (one `i64` argument each).
     fn agree_on(
-        before: &Func<alloc::alloc::Global>,
-        after: &Func<alloc::alloc::Global>,
+        before: &Func,
+        after: &Func,
         ns: &[u128],
         what: &str,
     ) {
         for &n in ns {
             let args = [Val::Int(n)];
-            let a = must_ok(eval::run_in(before.view(), &args, 50_000, alloc::alloc::Global));
-            let b = must_ok(eval::run_in(after.view(), &args, 50_000, alloc::alloc::Global));
+            let a = must_ok(eval::run_in(before.view(), &args, 50_000));
+            let b = must_ok(eval::run_in(after.view(), &args, 50_000));
             assert!(
                 matches!(a, Outcome::Returned(_)),
                 "{what}: the input did not return at n={n}: {a:?}"
@@ -3426,8 +3408,8 @@ mod tests {
     /// header parameter `s` on its `jump` to `join` (no operand reads `s` past the loop). The
     /// shape of the 2026-11-28 `blaze-launcher` failure ("v98 (`jump`): a use its value does
     /// not dominate"). Blocks: 0 entry, 1 header, 2 body, 3 exit, 4 join.
-    fn exit_jump_passes_header_param() -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn exit_jump_passes_header_param() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit, join] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
@@ -3465,7 +3447,7 @@ mod tests {
     #[test]
     fn rotate_loops_makes_an_exit_param_for_a_header_param_passed_on_the_exit_jump() {
         let func = exit_jump_passes_header_param();
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 1);
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
@@ -3506,9 +3488,9 @@ mod tests {
         );
         assert!(seen_as_use, "the full use walk must see the edge argument");
 
-        let cfg = rotate_cfg(view, alloc::alloc::Global);
+        let cfg = rotate_cfg(view);
         let mut plan =
-            match plan_rotation(view, 1, &cfg, alloc::alloc::Global) {
+            match plan_rotation(view, 1, &cfg) {
                 Ok(plan) => plan,
                 Err(why) => panic!("the loop must be planned: {why:?}"),
             };
@@ -3518,7 +3500,7 @@ mod tests {
             "`s` (parameter 1) is live past the loop"
         );
         plan.promoted_params.clear();
-        match rewrite_rotation(view, &plan, alloc::alloc::Global) {
+        match rewrite_rotation(view, &plan) {
             Err(SimplifyError::Verify(why)) => {
                 assert_eq!(why.rule, "a use its value does not dominate")
             }
@@ -3532,7 +3514,7 @@ mod tests {
     /// the guard passes the initial value, the latch the next one; the break edge is untouched.
     #[test]
     fn rotate_loops_two_exits_with_a_break_argument_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, latch, exit, brk, join] =
@@ -3575,7 +3557,7 @@ mod tests {
         b.ret(&[x]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 1);
         assert!(verify(out.func.view()).is_ok());
         agree_on(&func, &out.func, &[0, 1, 2, 3, 4, 5, 8], "two exits");
@@ -3586,7 +3568,7 @@ mod tests {
     /// typed reason, counted, and the function is left as it was.
     #[test]
     fn rotate_loops_declines_a_header_param_live_past_a_loop_with_two_exits() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, latch, exit, brk, join] =
@@ -3628,7 +3610,7 @@ mod tests {
         b.ret(&[x]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 0);
         assert_eq!(out.stats.declined.get(NotRotated::ExitNotDedicated), 1);
         assert_eq!(out.stats.declined.total(), 1);
@@ -3640,7 +3622,7 @@ mod tests {
     /// both edges of its `br`). The inner rotation makes `s` a parameter of the outer latch.
     #[test]
     fn rotate_loops_nested_inner_param_passed_on_the_outer_latch_edge_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, oh, ob, ih, ib, ol, done] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
@@ -3682,7 +3664,7 @@ mod tests {
         b.ret(&[r]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(rotate_loops(func.view()));
         assert_eq!(out.stats.loops_rotated, 2, "the outer and the inner loop rotate");
         assert!(verify(out.func.view()).is_ok());
         agree_on(&func, &out.func, &[0, 1, 2, 3, 4, 6], "nested, inner param on the outer latch");
@@ -3701,17 +3683,17 @@ mod tests {
     /// old rewiring, for the control only.
     fn rotate_dropping_exit_params(
         view: View<'_>,
-    ) -> Result<Func<alloc::alloc::Global>, SimplifyError> {
-        let cfg = rotate_cfg(view, alloc::alloc::Global);
+    ) -> Result<Func, SimplifyError> {
+        let cfg = rotate_cfg(view);
         for h in 1..view.blocks() {
             if let Ok(mut plan) =
-                plan_rotation(view, h, &cfg, alloc::alloc::Global)
+                plan_rotation(view, h, &cfg)
             {
                 plan.promoted_params.clear();
-                return rewrite_rotation(view, &plan, alloc::alloc::Global);
+                return rewrite_rotation(view, &plan);
             }
         }
-        Ok(view.to_func_in(alloc::alloc::Global))
+        Ok(view.to_func_in())
     }
 
     /// The property: `rewire` on the crate's one generator's pass inputs
@@ -3722,12 +3704,12 @@ mod tests {
     /// `rotate_loops_is_sound` (src/simplify/sound_tests.rs); this is its control's half that
     /// needs the planner's internals.
     fn rotation_agrees(tape: &Tape, rewire: Rewire) -> Result<(), Broke> {
-        let input = crate::random::pass_input(tape, alloc::alloc::Global).map_err(|why| {
+        let input = crate::random::pass_input(tape).map_err(|why| {
             Broke::Harness(format!("a generated pass input does not build: {why:?}"))
         })?;
         let view = input.func.view();
         let rotated = match rewire {
-            Rewire::Pass => rotate_loops(view, alloc::alloc::Global).map(|out| out.func),
+            Rewire::Pass => rotate_loops(view).map(|out| out.func),
             Rewire::DropExitParams => rotate_dropping_exit_params(view),
         }
         .map_err(|why| {
@@ -3745,7 +3727,6 @@ mod tests {
                     &args,
                     fuel,
                     &callees,
-                    alloc::alloc::Global,
                 )
             };
             let a = run(view, 2_000_000).map_err(|why| {
@@ -3777,7 +3758,7 @@ mod tests {
     /// `cond_val` to `const i1 1` (provably true on `iv + u < u_end <= bound`) and unrolls cleanly.
     #[test]
     fn scalar_unroll_header_body_with_assume_on_header_cond_verifies_and_matches_eval() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3806,7 +3787,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
 
         let out = must_ok_msg(
-            unroll_scalar_loops(func.view(), alloc::alloc::Global),
+            unroll_scalar_loops(func.view()),
             "unroll must verify",
         );
         assert_eq!(
@@ -3817,7 +3798,7 @@ mod tests {
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 15, 33] {
             let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 20_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 20_000))
             else {
                 panic!("orig eval at n={nv}");
             };
@@ -3825,7 +3806,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(nv)],
                 20_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("unroll eval at n={nv}");
             };
@@ -3842,7 +3822,7 @@ mod tests {
     fn scalar_unroll_handles_assume_on_cond_red_update_and_single_block_header_escape() {
         // Case 1: SingleBlock with `assume(keep)` reading `cond_val` (`i2 < n`).
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3869,7 +3849,7 @@ mod tests {
             let func = must_ok(b.finish_checked());
 
             let out = must_ok_msg(
-                unroll_scalar_loops(func.view(), alloc::alloc::Global),
+                unroll_scalar_loops(func.view()),
                 "SingleBlock assume(cond_val) must verify",
             );
             assert_eq!(
@@ -3882,7 +3862,7 @@ mod tests {
 
         // Case 2: HeaderBody with `assume` on `acc2` (`red.update_inst`).
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3911,7 +3891,7 @@ mod tests {
             let func = must_ok(b.finish_checked());
 
             let out = must_ok_msg(
-                unroll_scalar_loops(func.view(), alloc::alloc::Global),
+                unroll_scalar_loops(func.view()),
                 "HeaderBody assume(acc2) must verify",
             );
             assert!(verify(out.func.view()).is_ok());
@@ -3920,7 +3900,7 @@ mod tests {
 
         // Case 3: SingleBlock whose `exit` directly uses `header` param `i` in `Op::Assume` / `ret`.
         {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3946,7 +3926,7 @@ mod tests {
             let func = must_ok(b.finish_checked());
 
             let out = must_ok_msg(
-                unroll_scalar_loops(func.view(), alloc::alloc::Global),
+                unroll_scalar_loops(func.view()),
                 "SingleBlock header-param escape must verify",
             );
             assert_eq!(
@@ -3986,7 +3966,7 @@ mod tests {
                 let ty = if use_i32 { Ty::I32 } else { Ty::I64 };
                 let cond = if use_ule { IntCond::Ule } else { IntCond::Ult };
 
-                let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty)], &[Param::of(ty)]);
                 b.set_signature(sig);
 
@@ -4119,7 +4099,7 @@ mod tests {
                 };
 
                 let out =
-                    unroll_scalar_loops(func.view(), alloc::alloc::Global).map_err(|why| {
+                    unroll_scalar_loops(func.view()).map_err(|why| {
                         Broke::Oracle(format!(
                             "unroll_scalar_loops failed: {why:?}\n{}",
                             crate::print(func.view())
@@ -4148,7 +4128,7 @@ mod tests {
                 };
                 for &nv in trip_counts {
                     let a =
-                        eval::run_in(func.view(), &[Val::Int(nv)], 20_000, alloc::alloc::Global)
+                        eval::run_in(func.view(), &[Val::Int(nv)], 20_000)
                             .map_err(|e| Broke::Harness(format!("orig eval err: {e:?}")))?;
                     if matches!(a, Outcome::Undefined { .. } | Outcome::OutOfFuel) {
                         continue;
@@ -4157,7 +4137,6 @@ mod tests {
                         out.func.view(),
                         &[Val::Int(nv)],
                         20_000,
-                        alloc::alloc::Global,
                     )
                     .map_err(|e| Broke::Oracle(format!("unroll eval err: {e:?}")))?;
                     if a != b_res {
@@ -4175,7 +4154,7 @@ mod tests {
     #[test]
     fn unroll_self_dependent_add_reduction_preserves_doubling() {
         // `a = 1; for i in 0..4 { a = a + a; } return a;` must return 16, never 2.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -4202,11 +4181,11 @@ mod tests {
         b.ret(&[a]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert!(verify(out.func.view()).is_ok());
 
-        let orig = must_ok(eval::run_in(func.view(), &[], 10_000, alloc::alloc::Global));
-        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000, alloc::alloc::Global));
+        let orig = must_ok(eval::run_in(func.view(), &[], 10_000));
+        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000));
         assert_eq!(orig, after);
         assert!(
             matches!(after, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(16)]),
@@ -4217,7 +4196,7 @@ mod tests {
     #[test]
     fn unroll_self_dependent_fadd_reduction_preserves_doubling() {
         // `a = 1.0; for i in 0..4 { a = a + a; } return a;` must return 16.0, never 5.0.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::F64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -4244,11 +4223,11 @@ mod tests {
         b.ret(&[a]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
+        let out = must_ok(unroll_scalar_loops(func.view()));
         assert!(verify(out.func.view()).is_ok());
 
-        let orig = must_ok(eval::run_in(func.view(), &[], 10_000, alloc::alloc::Global));
-        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000, alloc::alloc::Global));
+        let orig = must_ok(eval::run_in(func.view(), &[], 10_000));
+        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000));
         let expected_bits = u128::from(16.0f64.to_bits());
         assert_eq!(orig, after);
         assert!(

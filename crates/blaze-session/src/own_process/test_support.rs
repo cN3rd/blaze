@@ -345,7 +345,7 @@ pub(super) enum SimWork {
 pub(super) struct SimPool<'t> {
     seed: u64,
     work: SimWork,
-    shared: std::alloc::Global,
+
     machine: ExportLtoMachine,
     tier_storage: &'t TierStorage,
     leaf_blzlir: &'t [u8],
@@ -446,7 +446,6 @@ impl<'t> SimPool<'t> {
         leaf_blzlir: &'t [u8],
         work: SimWork,
     ) -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
             seed: seed.wrapping_mul(match work {
@@ -454,7 +453,6 @@ impl<'t> SimPool<'t> {
                 SimWork::Speculative(_) => 17,
             }),
             work, machine, tier_storage, leaf_blzlir,
-            shared: std::alloc::Global,
             in_flight_compiles: CapVec::new(),
             in_flight_tier_ups: CapVec::new(),
             compile_counts: ByHash::with_hasher(foldhash::fast::FixedState::default()),

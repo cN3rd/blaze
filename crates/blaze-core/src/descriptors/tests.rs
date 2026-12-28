@@ -9,7 +9,6 @@
 
 mod drawn {
     use std::{
-        alloc::Global,
         sync::{
             Arc,
             atomic::{AtomicBool, Ordering},

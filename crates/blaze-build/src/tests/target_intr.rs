@@ -13,7 +13,7 @@
 //! "roundeven(2.5) = 2, roundeven(3.5) = 4, fma(3, 3, 3) = 12; isb #15 built".
 
 use super::{
-    BodyBuf, Global, I32, Intrinsic, ItemKey, PNode, SU32, Stmt, TestWorld, U32, UNIT, Val, build, one, run,
+    BodyBuf, I32, Intrinsic, ItemKey, PNode, SU32, Stmt, TestWorld, U32, UNIT, Val, build, one, run,
 };
 use crate::intrinsics::target::Target;
 use crate::intrinsics::target::float::{FloatCall, FloatFn, Shape};

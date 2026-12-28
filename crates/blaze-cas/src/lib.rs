@@ -8,7 +8,6 @@
 //! remote tier) is deleted: nothing live reached it once the plain store was the only form a
 //! root opens.
 
-#![feature(allocator_api)]
 // `#![blaze::sans_io]` marks a sans-IO core for `blaze::sans_io_core` (the plain store's core,
 // format, probe, image and proofs).
 // errors-must-be-handled.md: the proof crate; a new discard is an error here.

@@ -5,7 +5,6 @@
 //! nowhere. The literal-word form refuses it.
 
 use crate::test_support::{must_ok, must_ok_msg, must_some};
-use std::alloc::Global;
 
 use blaze_code::unwind::{Action, Frame};
 use blaze_lir::{
@@ -33,8 +32,8 @@ impl Names for ByPlace {
 }
 
 /// `plain(); invoke may_panic() to normal unwind pad; normal: ret; pad(e): dropper(e); resume e`.
-fn with_cleanup() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn with_cleanup() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let none = b.sig(Conv::C, Variadic::No, &[], &[]);

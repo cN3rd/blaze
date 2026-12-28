@@ -5,7 +5,6 @@
 //! `another_target_intrinsic_is_refused` prints "refused: instruction 1 (`target_intrinsic`):
 //! the evaluator does not model a target intrinsic other than ...".
 
-use alloc::alloc::Global;
 
 use crate::builder::{Param, Variadic};
 use crate::eval::{EvalError, Outcome, Val, run_in};
@@ -16,8 +15,8 @@ use crate::{Builder, Full, Op, Ty};
 use super::NO_EFFECT;
 
 /// `f() = { <name>(imm); 7 }`.
-fn calling(name: &str, imm: u128) -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn calling(name: &str, imm: u128) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -39,7 +38,7 @@ fn every_barrier_and_hint_runs_as_no_effect() {
         let name = must_ok_msg(core::str::from_utf8(name), "ASCII names");
         let func = calling(name, imm);
         let outcome = must_ok_msg(
-            run_in(func.view(), &[], 100, alloc::alloc::Global),
+            run_in(func.view(), &[], 100),
             "a barrier or hint is modeled",
         );
         assert!(
@@ -57,7 +56,7 @@ fn another_target_intrinsic_is_refused() {
     for name in ["llvm.x86.sse2.pause", "llvm.aarch64.neon.tbl1"] {
         let func = calling(name, 0);
         let error = must_err_msg(
-            run_in(func.view(), &[], 100, alloc::alloc::Global),
+            run_in(func.view(), &[], 100),
             "not a modeled target intrinsic",
         );
         assert!(

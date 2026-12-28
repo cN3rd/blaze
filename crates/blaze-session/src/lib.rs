@@ -16,13 +16,12 @@
 //! `CLICOLOR_FORCE`, lines otherwise; blaze_report::frame::detect), `--stats` (the profile's
 //! summary line on stderr).
 
-#![feature(macro_attr, allocator_api, alloc_error_hook, const_type_name, default_field_values)]
+#![feature(macro_attr, alloc_error_hook, const_type_name, default_field_values)]
 // Names owns borrowed world columns across a scoped pool join. Its lifetime
 // extensions are checked at the construction and dispatch boundaries.
 #![deny(unsafe_code)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
-#![feature(btreemap_alloc)]
 
 #[cfg(test)]
 extern crate self as blaze_cli_spec;

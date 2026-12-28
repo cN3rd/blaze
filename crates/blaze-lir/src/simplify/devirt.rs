@@ -16,7 +16,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use core::alloc::Allocator;
 
 use super::{
     FNV64_OFFSET, SimplifyError,
@@ -343,15 +342,14 @@ pub fn find_vtable_load_site(
 /// Caller MUST only supply [`DirectTarget`]s that are 100% sound (exact `FuncAddr`, exact known
 /// vtable slot, or strictly closed-world CHA single-implementer proof). For unguarded/open-world
 /// targets, always use [`speculative_devirt`] instead!
-pub fn direct_devirt<A: Allocator + Copy>(
+pub fn direct_devirt(
     view: View<'_>,
     targets: &[DirectTarget],
-    alloc: A,
-) -> Result<DevirtOutput<A>, SimplifyError> {
+) -> Result<DevirtOutput, SimplifyError> {
     if targets.is_empty() {
-        return Ok(DevirtOutput { func: view.to_func_in(alloc), stats: DevirtStats::default() });
+        return Ok(DevirtOutput { func: view.to_func_in(), stats: DevirtStats::default() });
     }
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     let mut devirtualized = 0u32;
 
     for &target in targets {
@@ -397,7 +395,7 @@ pub fn direct_devirt<A: Allocator + Copy>(
     }
 
     if devirtualized > 0 {
-        verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+        verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     }
     Ok(DevirtOutput { func, stats: DevirtStats { sites_devirtualized: devirtualized } })
 }
@@ -490,25 +488,23 @@ pub struct DevirtStats {
 
 /// Output of [`speculative_devirt`].
 #[derive(Debug)]
-pub struct DevirtOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct DevirtOutput {
+    pub func: Func,
     pub stats: DevirtStats,
 }
 
 /// Rewrites all eligible hot sites with one block remap, one emission pass and one
 /// verification. Duplicate profile records select the first eligible target per site.
-pub fn speculative_devirt<A: Allocator + Copy>(
+pub fn speculative_devirt(
     view: View<'_>,
     targets: &[IndirectTarget],
     min_hit_percent: u8,
-    alloc: A,
-) -> Result<DevirtOutput<A>, SimplifyError> {
+) -> Result<DevirtOutput, SimplifyError> {
+
     if targets.is_empty() || view.head.ptr_bits != 64 {
-        return Ok(DevirtOutput { func: view.to_func_in(alloc), stats: DevirtStats::default() });
+        return Ok(DevirtOutput { func: view.to_func_in(), stats: DevirtStats::default() });
     }
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut sites = crate::simplify::scratch_filled(view.len(), None, wave_alloc);
+    let mut sites = crate::simplify::scratch_filled(view.len(), None);
     let is_func = |r: RefId| {
         view.refs.get(r.index()).and_then(|rec| RefKind::from_word(rec.kind)) == Some(RefKind::Func)
     };
@@ -554,14 +550,14 @@ pub fn speculative_devirt<A: Allocator + Copy>(
         }
     }
     if total == 0 {
-        return Ok(DevirtOutput { func: view.to_func_in(alloc), stats: DevirtStats::default() });
+        return Ok(DevirtOutput { func: view.to_func_in(), stats: DevirtStats::default() });
     }
 
     // Existing edges enter the first guard's block. Each site adds fast, slow
     // and merge blocks, plus another guard and fast block for a second target.
     // Count splits before copying any edges, including forward references.
     let blocks = view.blocks();
-    let mut blk_map = super::scratch_vec(blocks, wave_alloc);
+    let mut blk_map = super::scratch_vec(blocks);
     let mut next = 0usize;
     for b in 0..blocks {
         {
@@ -587,7 +583,7 @@ pub fn speculative_devirt<A: Allocator + Copy>(
         block_kinds: &[],
         ..view
     }
-    .to_func_in(alloc);
+    .to_func_in();
     func.ops.reserve(output_insts);
     func.flags.reserve(output_insts);
     func.tys.reserve(output_insts);
@@ -598,9 +594,9 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     func.block_starts.reserve(next);
     func.block_kinds.reserve(next);
 
-    let mut val_map = crate::simplify::scratch_filled(view.len(), NONE, wave_alloc);
+    let mut val_map = crate::simplify::scratch_filled(view.len(), NONE);
 
-    let push = |f: &mut Func<A>, op: Op, fl: Flags, ty: Ty, data: u32, loc: u32| -> u32 {
+    let push = |f: &mut Func, op: Op, fl: Flags, ty: Ty, data: u32, loc: u32| -> u32 {
         let idx = u32_of(f.ops.len());
         f.ops.push(op.to_byte());
         f.flags.push(fl.0);
@@ -611,7 +607,7 @@ pub fn speculative_devirt<A: Allocator + Copy>(
         idx
     };
 
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
     for b in 0..blocks {
         func.block_starts.push(u32_of(func.ops.len()));
@@ -720,7 +716,7 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     }
 
     apply_val_fixups(&mut func, &val_map, &fixups, "unmapped operand in speculative_devirt")?;
-    crate::verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    crate::verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(DevirtOutput { func, stats: DevirtStats { sites_devirtualized: total } })
 }
 
@@ -746,7 +742,7 @@ mod tests {
         func::{Conv, RefKind},
         tests::{must_ok, must_some},
     };
-    use alloc::alloc::Global;
+
 
     fn indirect_call_index(view: super::View<'_>) -> u32 {
         let index = must_some((0..view.len()).find(|&i| view.op(i) == Op::CallIndirect));
@@ -824,9 +820,8 @@ mod tests {
                 (first.byte_offset(), Some(VtableSlotOffset::Method(first))),
                 (first.byte_offset() + 1, None),
             ] {
-                let mut b = Builder::<alloc::alloc::Global, Full>::new_in(
+                let mut b = Builder::<Full>::new(
                     u32::from(bits),
-                    alloc::alloc::Global,
                 );
                 let ptr = Param::of(Ty::PTR);
                 let sig = b.sig(Conv::C, Variadic::No, &[ptr], &[ptr]);
@@ -868,7 +863,7 @@ mod tests {
     #[test]
     fn signature_hash_uses_members_not_local_row_numbers() {
         let fingerprint = |prefix: bool, last: Ty| {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             if prefix {
                 b.compound(&[Ty::I32, Ty::I32]);
             }
@@ -882,7 +877,7 @@ mod tests {
 
     #[test]
     fn aligned_callback_fields_are_not_vtables_and_batch_once_per_site() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let a = b.reference(RefKind::Func, 0);
@@ -904,7 +899,7 @@ mod tests {
         assert_eq!(find_vtable_load_site(f.view(), first.index()), None);
         let mono = IndirectTarget::monomorphic(first.0, a, sig, 95);
         let bi = IndirectTarget::bimorphic(second.0, a, 50, c, 45, sig);
-        let out = must_ok(speculative_devirt(f.view(), &[bi, mono, bi], 80, alloc::alloc::Global));
+        let out = must_ok(speculative_devirt(f.view(), &[bi, mono, bi], 80));
         assert_eq!(out.stats.sites_devirtualized, 2);
         let v = out.func.view();
         assert_eq!(v.blocks(), 9);
@@ -919,7 +914,7 @@ mod tests {
 
     #[test]
     fn speculative_devirt_splits_hot_indirect_call_into_guarded_direct_call() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let cb_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let fn_sig = b.sig(
             Conv::C,
@@ -941,7 +936,7 @@ mod tests {
 
         let call_inst = indirect_call_index(func.view());
         let targets = [IndirectTarget::monomorphic(call_inst, hot_ref, cb_sig, 98)];
-        let dev = must_ok(speculative_devirt(func.view(), &targets, 80, alloc::alloc::Global));
+        let dev = must_ok(speculative_devirt(func.view(), &targets, 80));
         assert_eq!(dev.stats.sites_devirtualized, 1);
         let v = dev.func.view();
         let has_direct = (0..v.len()).any(|i| v.op(i) == Op::Call);
@@ -953,7 +948,7 @@ mod tests {
         );
 
         // Also test bimorphic (2-target) `dyn Trait` inline cache!
-        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b2 = Builder::<Full>::new(64);
         let cb2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let fn2 = b2.sig(
             Conv::C,
@@ -976,7 +971,6 @@ mod tests {
             f2.view(),
             &[IndirectTarget::bimorphic(ci2, r1, 55, r2, 43, cb2)],
             80,
-            alloc::alloc::Global,
         ));
         assert_eq!(bi.stats.sites_devirtualized, 1);
         let direct_calls =
@@ -986,7 +980,7 @@ mod tests {
 
     #[test]
     fn direct_devirt_rewrites_extra_in_place_preserving_contiguity() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let cb_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let fn_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(fn_sig);
@@ -1006,7 +1000,6 @@ mod tests {
         let dev = must_ok(direct_devirt(
             func.view(),
             &[DirectTarget::new(call_inst, callee_ref, cb_sig)],
-            alloc::alloc::Global,
         ));
         assert_eq!(dev.stats.sites_devirtualized, 1);
         let v = dev.func.view();

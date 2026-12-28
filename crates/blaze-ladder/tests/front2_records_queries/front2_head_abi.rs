@@ -18,7 +18,6 @@
 //! NOT RUN by the writer (a write-only lane).
 
 use crate::test_assert::Must;
-use std::alloc::Global;
 
 use blaze_build::Abi;
 use blaze_ladder::crates::{Inputs, Toolchain};

@@ -108,7 +108,6 @@ pub fn make_driver(alloc: Alloc, wrap: DriverWrap) -> DriverState {
 
 #[test]
 fn capability_firewall_end_to_end_and_head_record_roundtrip() {
-    let alloc: std::alloc::Global = std::alloc::Global;
     let files = [(String::from("/cap-test/src/lib.rs"), String::from(TEXT))];
     let edition = edition::PackageEdition::of_manifest("2024").must("edition 2024");
     let user = UserCrate {
@@ -169,7 +168,7 @@ fn capability_firewall_end_to_end_and_head_record_roundtrip() {
         assert_eq!(row.sans_io, want_sans_io, "{label}: sans_io flag mismatch");
 
         let bytes = encode(head, store.tys.view()).unwrap_or_else(|e| panic!("{label}: encode: {e}"));
-        let decoded = decode(&bytes, head.text(), &store.tys, alloc).unwrap_or_else(|e| panic!("{label}: decode: {e}"));
+        let decoded = decode(&bytes, head.text(), &store.tys).unwrap_or_else(|e| panic!("{label}: decode: {e}"));
         let HeadRef::Adt { row: dec_row, .. } = decoded.as_ref() else { panic!("{label}: decoded not Adt") };
         assert_eq!(dec_row.capability, want_cap, "{label}: round-tripped capability mismatch");
         assert_eq!(dec_row.sans_io, want_sans_io, "{label}: round-tripped sans_io mismatch");

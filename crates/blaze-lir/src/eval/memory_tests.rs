@@ -4,7 +4,6 @@
 //! undefined behaviour refused by name. Each expectation is from LIR's own semantics
 //! (docs/plan/design/lir.md), quoted at the test.
 
-use alloc::alloc::Global;
 
 use super::{Bodies, BodyId, EvalError, Outcome, Val, run_calls_in, run_in};
 use crate::tests::must_ok_msg;
@@ -22,8 +21,8 @@ const F: BodyId = BodyId([1; 32]);
 const G: BodyId = BodyId([2; 32]);
 
 /// A builder of a function taking `params` and returning `rets`, its entry block begun.
-fn start(params: &[Ty], rets: &[Ty]) -> Builder<alloc::alloc::Global, Full> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn start(params: &[Ty], rets: &[Ty]) -> Builder<Full> {
+    let mut b = Builder::<Full>::new(64);
     let params: Vec<Param> = params.iter().map(|&it| Param::of(it)).collect();
     let rets: Vec<Param> = rets.iter().map(|&it| Param::of(it)).collect();
     let sig = b.sig(Conv::C, Variadic::No, &params, &rets);
@@ -35,7 +34,7 @@ fn start(params: &[Ty], rets: &[Ty]) -> Builder<alloc::alloc::Global, Full> {
 
 /// `f` calls `g` by its reference 0; nothing else is answered.
 struct FG {
-    g: Func<alloc::alloc::Global>,
+    g: Func,
 }
 
 impl Bodies for FG {
@@ -47,7 +46,7 @@ impl Bodies for FG {
     }
 }
 
-fn undefined(inst: Value, why: &'static str) -> Outcome<alloc::alloc::Global> {
+fn undefined(inst: Value, why: &'static str) -> Outcome {
     Outcome::Undefined { inst: inst.index(), why }
 }
 
@@ -72,10 +71,10 @@ fn a_stored_pointer_loads_back_with_its_slot() {
     b.ret(&[second]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it");
+        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     assert_eq!(
         outcome,
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(6)].to_vec_in(alloc::alloc::Global)),
+        Outcome::Returned([Val::Int(6)].to_vec()),
         "r = &pair; (*r).1 = 6"
     );
 }
@@ -109,9 +108,9 @@ fn a_two_word_value_stores_whole_and_loads_by_parts() {
     b.ret(&[low, high, through, len]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it");
+        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     let want = [Val::Int(1), Val::Int(2), Val::Int(7), Val::Int(3)].to_vec();
-    assert_eq!(outcome, Outcome::<alloc::alloc::Global>::Returned(want));
+    assert_eq!(outcome, Outcome::Returned(want));
 }
 
 /// `g(p) { *p = 9; p + 4 }` and `f() { s[1] = 30; let q = g(&s); *q + s[0] }`: a pointer passes
@@ -143,12 +142,12 @@ fn a_pointer_passes_into_and_out_of_a_call() {
     b.ret(&[sum]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &FG { g }, alloc::alloc::Global),
+        run_calls_in(f.view(), F, &[], FUEL, &FG { g }),
         "the evaluator runs it",
     );
     assert_eq!(
         outcome,
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(39)].to_vec_in(alloc::alloc::Global))
+        Outcome::Returned([Val::Int(39)].to_vec())
     );
 }
 
@@ -175,7 +174,7 @@ fn a_load_through_a_returned_calls_slot_is_undefined() {
     b.ret(&[v]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &FG { g }, alloc::alloc::Global),
+        run_calls_in(f.view(), F, &[], FUEL, &FG { g }),
         "the evaluator runs it",
     );
     assert_eq!(outcome, undefined(v, "an access through a pointer to a returned call's slot"));
@@ -183,7 +182,7 @@ fn a_load_through_a_returned_calls_slot_is_undefined() {
 
 /// An 8-byte slot aligned to 8, zeroed, read by one load of `ty` at `offset` that says it is
 /// aligned to `1 << align`: the function and its load.
-fn one_load(ty: Ty, offset: i32, align: u8) -> (Func<alloc::alloc::Global>, Value) {
+fn one_load(ty: Ty, offset: i32, align: u8) -> (Func, Value) {
     let mut b = start(&[], &[ty]);
     let s = b.slot(8, 3, SlotKind::Temp);
     let p = b.slot_addr(s);
@@ -203,17 +202,17 @@ fn one_load(ty: Ty, offset: i32, align: u8) -> (Func<alloc::alloc::Global>, Valu
 fn a_misaligned_or_outside_access_is_undefined_by_name() {
     let run = |ty, offset, align| {
         let (f, x) = one_load(ty, offset, align);
-        (must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it"), x)
+        (must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it"), x)
     };
     let (inside, _) = run(Ty::I32, 4, 2);
     assert_eq!(
         inside,
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(0)].to_vec_in(alloc::alloc::Global))
+        Outcome::Returned([Val::Int(0)].to_vec())
     );
     let (bytewise, _) = run(Ty::I32, 2, 0);
     assert_eq!(
         bytewise,
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(0)].to_vec_in(alloc::alloc::Global))
+        Outcome::Returned([Val::Int(0)].to_vec())
     );
     let (misaligned, x) = run(Ty::I32, 2, 2);
     assert_eq!(misaligned, undefined(x, "an access less aligned than it says"));
@@ -257,11 +256,11 @@ fn bulk_operations_copy_bytes_with_their_provenance() {
     b.ret(&[x, y]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it");
+        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     assert_eq!(
         outcome,
-        Outcome::<alloc::alloc::Global>::Returned(
-            [Val::Int(0xABAB_ABAB), Val::Int(0xABAB_ABAB)].to_vec_in(alloc::alloc::Global)
+        Outcome::Returned(
+            [Val::Int(0xABAB_ABAB), Val::Int(0xABAB_ABAB)].to_vec()
         )
     );
 
@@ -273,11 +272,11 @@ fn bulk_operations_copy_bytes_with_their_provenance() {
     b.ret(&[]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it");
+        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     // The memcpy is the instruction after the entry's `slot_addr` and `iconst`.
     assert_eq!(
         outcome,
-        Outcome::<alloc::alloc::Global>::Undefined {
+        Outcome::Undefined {
             inst: four.index() + 1,
             why: "a `memcpy` of overlapping bytes"
         }
@@ -297,7 +296,7 @@ fn a_pointers_bytes_as_an_integer_are_refused_and_null_is_undefined() {
     let x = b.load(Ty::I64, Flags::NONE, p, 0, MemAttrs::aligned(3));
     b.ret(&[x]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let refused = run_in(f.view(), &[], FUEL, alloc::alloc::Global).map(|_| ());
+    let refused = run_in(f.view(), &[], FUEL).map(|_| ());
     let what = "an integer or float load of a pointer's bytes: a slot has no address";
     assert_eq!(
         format!("{:?}", refused),
@@ -313,7 +312,7 @@ fn a_pointers_bytes_as_an_integer_are_refused_and_null_is_undefined() {
     b.ret(&[x]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it");
+        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     assert_eq!(outcome, undefined(x, "an access through a null pointer"));
 }
 
@@ -346,12 +345,12 @@ fn a_call_returning_two_values_is_projected() {
     b.ret(&[r]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[Val::Int(5)], FUEL, &FG { g }, alloc::alloc::Global),
+        run_calls_in(f.view(), F, &[Val::Int(5)], FUEL, &FG { g }),
         "the evaluator runs it",
     );
     assert_eq!(
         outcome,
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(76)].to_vec_in(alloc::alloc::Global))
+        Outcome::Returned([Val::Int(76)].to_vec())
     );
 }
 
@@ -372,11 +371,11 @@ fn pointers_into_one_slot_compare_by_offset() {
     b.ret(&[below, same]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it");
+        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     assert_eq!(
         outcome,
-        Outcome::<alloc::alloc::Global>::Returned(
-            [Val::Int(1), Val::Int(0)].to_vec_in(alloc::alloc::Global)
+        Outcome::Returned(
+            [Val::Int(1), Val::Int(0)].to_vec()
         )
     );
 }
@@ -423,26 +422,26 @@ fn dyn_alloca_stack_save_restore_and_zst_reference_eval() {
 
     let f = must_ok_msg(b.finish_checked(), "dyn_alloca LIR builds");
     let verified = must_ok_msg(
-        crate::verify::verify_in(f.view(), alloc::alloc::Global),
+        crate::verify::verify_in(f.view()),
         "dyn_alloca LIR verifies",
     );
     let printed = crate::print(verified.view());
     let parsed = must_ok_msg(crate::parse(&printed), "dyn_alloca text parses");
     must_ok_msg(
-        crate::verify::verify_in(parsed.view(), alloc::alloc::Global),
+        crate::verify::verify_in(parsed.view()),
         "parsed dyn_alloca verifies",
     );
 
     // ZST (size = 0, align = 1 and align = 64): returns non-null (1).
     for align_v in [1u128, 8, 64] {
         let out = must_ok_msg(
-            run_in(f.view(), &[Val::Int(0), Val::Int(align_v)], FUEL, alloc::alloc::Global),
+            run_in(f.view(), &[Val::Int(0), Val::Int(align_v)], FUEL),
             "eval zst",
         );
         assert_eq!(
             out,
-            Outcome::<alloc::alloc::Global>::Returned(
-                [Val::Int(1)].to_vec_in(alloc::alloc::Global)
+            Outcome::Returned(
+                [Val::Int(1)].to_vec()
             )
         );
     }
@@ -450,24 +449,24 @@ fn dyn_alloca_stack_save_restore_and_zst_reference_eval() {
     let k1: u64 = 0x1122_3344_5566_7788;
     let k2: u64 = 0x0102_0304_0506_0708;
     let out8 = must_ok_msg(
-        run_in(f.view(), &[Val::Int(8), Val::Int(8)], FUEL, alloc::alloc::Global),
+        run_in(f.view(), &[Val::Int(8), Val::Int(8)], FUEL),
         "eval 8B",
     );
     assert_eq!(
         out8,
-        Outcome::<alloc::alloc::Global>::Returned(
-            [Val::Int(u128::from(k2.wrapping_add(k2)))].to_vec_in(alloc::alloc::Global)
+        Outcome::Returned(
+            [Val::Int(u128::from(k2.wrapping_add(k2)))].to_vec()
         )
     );
     for (sz, al) in [(64u128, 8u128), (64, 64), (8192, 16), (8192, 64)] {
         let out = must_ok_msg(
-            run_in(f.view(), &[Val::Int(sz), Val::Int(al)], FUEL, alloc::alloc::Global),
+            run_in(f.view(), &[Val::Int(sz), Val::Int(al)], FUEL),
             "eval dyn",
         );
         assert_eq!(
             out,
-            Outcome::<alloc::alloc::Global>::Returned(
-                [Val::Int(u128::from(k1.wrapping_add(k2)))].to_vec_in(alloc::alloc::Global)
+            Outcome::Returned(
+                [Val::Int(u128::from(k1.wrapping_add(k2)))].to_vec()
             )
         );
     }
@@ -486,7 +485,7 @@ fn dyn_alloca_use_after_stack_restore_is_ub() {
     let stale = b.load(Ty::I64, Flags::NONE, p, 0, MemAttrs::aligned(3));
     b.ret(&[stale]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let out = must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "eval runs");
+    let out = must_ok_msg(run_in(f.view(), &[], FUEL), "eval runs");
     assert!(
         matches!(out, Outcome::Undefined { .. }),
         "load after stack_restore must be UB, got {out:?}"
@@ -510,7 +509,7 @@ fn external_ids_cannot_alias_frame_dynamic_or_data_allocations() {
     let f = must_ok_msg(b.finish_checked(), "allocation fixture builds");
     let args = [7, 2, 5].map(|slot| Val::Ptr { slot, offset: 0 });
     let outcome =
-        must_ok_msg(run_in(f.view(), &args, FUEL, alloc::alloc::Global), "allocation fixture runs");
+        must_ok_msg(run_in(f.view(), &args, FUEL), "allocation fixture runs");
     let Outcome::Returned(values) = outcome else { panic!("expected pointers") };
     assert_eq!(values.len(), 4);
     for (index, value) in values.iter().enumerate() {
@@ -529,7 +528,7 @@ fn skipped_external_id_does_not_become_a_returned_slot() {
         b.ret(&[byte]);
         let f = must_ok_msg(b.finish_checked(), "external access builds");
         let input = Val::Ptr { slot: 1, offset: 0 };
-        assert!(matches!(run_in(f.view(), &[input], FUEL, alloc::alloc::Global),
+        assert!(matches!(run_in(f.view(), &[input], FUEL),
             Err(EvalError::Unsupported { inst, op: Op::Load, .. }) if inst == byte.index()));
     }
 }
@@ -550,7 +549,7 @@ fn partial_copy_cannot_splice_different_offsets_into_one_pointer() {
     let f = must_ok_msg(b.finish_checked(), "partial copy builds");
     let what = "a pointer loaded from parts of pointers";
     assert_eq!(
-        format!("{:?}", run_in(f.view(), &[], FUEL, alloc::alloc::Global).map(|_| ())),
+        format!("{:?}", run_in(f.view(), &[], FUEL).map(|_| ())),
         format!(
             "{:?}",
             Err::<(), _>(EvalError::Unsupported { inst: mixed.index(), op: Op::Load, what })
@@ -574,14 +573,13 @@ fn empty_bulk_operations_check_alignment_without_dereferencing() {
                 f.view(),
                 &[Val::Ptr { slot: Val::NO_SLOT, offset }],
                 FUEL,
-                alloc::alloc::Global,
             ),
             "runs",
         )
     };
     assert_eq!(
         run(0),
-        Outcome::<alloc::alloc::Global>::Returned([Val::Int(0)].to_vec_in(alloc::alloc::Global))
+        Outcome::Returned([Val::Int(0)].to_vec())
     );
     assert_eq!(run(1), undefined(cmp, "an access less aligned than it says"));
 }
@@ -599,7 +597,7 @@ fn displaced_pointer_does_not_prove_nonnull() {
     b.ret(&[loaded]);
     let f = must_ok_msg(b.finish_checked(), "load builds");
     assert!(matches!(
-        run_in(f.view(), &[], FUEL, alloc::alloc::Global),
+        run_in(f.view(), &[], FUEL),
         Err(EvalError::Unsupported {
             op: Op::Load,
             what: "a nonnull promise on a pointer outside its allocation",
@@ -610,7 +608,7 @@ fn displaced_pointer_does_not_prove_nonnull() {
 
 #[test]
 fn oversized_32_bit_slot_is_refused_before_reserving_storage() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(32);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -619,7 +617,7 @@ fn oversized_32_bit_slot_is_refused_before_reserving_storage() {
     b.ret(&[]);
     let f = must_ok_msg(b.finish_checked(), "large slot builds");
     assert!(matches!(
-        run_in(f.view(), &[], FUEL, alloc::alloc::Global),
+        run_in(f.view(), &[], FUEL),
         Err(EvalError::Unsupported { .. })
     ));
 }
@@ -640,12 +638,12 @@ fn inbounds_memory_offset_cannot_return_from_outside_the_slot() {
         b.ret(&[result]);
         let f = must_ok_msg(b.finish_checked(), "offset access builds");
         let outcome =
-            must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "offset access runs");
+            must_ok_msg(run_in(f.view(), &[], FUEL), "offset access runs");
         if store == Flags::NONE && load == Flags::NONE {
             assert_eq!(
                 outcome,
-                Outcome::<alloc::alloc::Global>::Returned(
-                    [Val::Int(42)].to_vec_in(alloc::alloc::Global)
+                Outcome::Returned(
+                    [Val::Int(42)].to_vec()
                 )
             );
         } else {

@@ -815,7 +815,7 @@ fn well_formed_tokens(stream: &TokenStream) -> bool {
     }
     let Ok(table) = core::str::from_utf8(stream.text_table()) else { return false };
     let mut remaining = MAX_PATCH_BYTES;
-    let mut groups = {  Vec::new() };
+    let mut groups = Vec::new();
     for token in stream.tokens() {
         // Charge each reference, including repeated ranges of the same text.
         let Ok(start) = usize::try_from(token.text.at) else { return false };
@@ -4303,7 +4303,7 @@ fn format_thiserror(args: &str, v: &ParsedVariant, is_struct: bool) -> Option<(S
 /// integer literals, each followed by `:lower`/`:upper`/`:snake`/`:camel` modifiers, and pastes
 /// to a non-empty word. Its answer: the pasted words, in the order the emitter meets them.
 fn plan_paste(stream: &TokenStream) -> Result<Vec<String>, Declined> {
-    let mut pasted = {  Vec::new() };
+    let mut pasted = Vec::new();
     let mut remaining = MAX_PATCH_BYTES;
     walk_paste(stream, |start, end| {
         if end > start + 1 {
@@ -4320,7 +4320,7 @@ fn plan_paste(stream: &TokenStream) -> Result<Vec<String>, Declined> {
 /// Visit one input token or one entire paste group per step. Pair brackets once,
 /// without recursing through arbitrarily deep user input.
 fn walk_paste(stream: &TokenStream, mut visit: impl FnMut(usize, usize) -> Option<()>) -> Option<()> {
-    let mut stack = {  Vec::new() };
+    let mut stack = Vec::new();
     let mut ends = {
         let mut ends = Vec::new();
         ends.resize(stream.len(), 0usize);

@@ -268,7 +268,7 @@ fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Fo
     let root = b.block(&[s], None);
     let view = b.view(lib.owner, root);
     let mut cx = InferCtx::new();
-    let mut c: Checked<'static> = match check_deferring(&view, &fx, &mut cx, &Needs::new_in()) {
+    let mut c: Checked<'static> = match check_deferring(&view, &fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),

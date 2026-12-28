@@ -18,7 +18,7 @@ use crate::func::{
 use crate::{Field, Flags, Func, Head, Layout, Op, Ty, VerifyError, View, persist, verify};
 use alloc::vec::Vec;
 use blaze_format::{Record, SpanRef, bytes_of_slice, record_at};
-use core::{alloc::Allocator, fmt, mem::size_of};
+use core::{fmt, mem::size_of};
 
 pub(crate) const MAGIC: &[u8; 6] = b"BZLP01";
 const VERSION: u8 = 1;
@@ -209,7 +209,7 @@ impl Output for Payload<'_> {
 }
 
 #[cfg(test)]
-impl<A: Allocator> Output for Vec<u8, A> {
+impl Output for Vec<u8> {
     fn position(&self) -> usize {
         self.len()
     }
@@ -351,7 +351,7 @@ const ROW: usize = blaze_format::HEADER_LEN.next_multiple_of(16);
 #[repr(align(16))]
 struct Scratch([u8; ROW + 64]);
 
-fn get_rows<T: Record, A: Allocator>(col: Column<'_>, dst: &mut Vec<T, A>) -> Result<()> {
+fn get_rows<T: Record>(col: Column<'_>, dst: &mut Vec<T>) -> Result<()> {
     let stride = size_of::<T>();
     let mut scratch = Scratch([0; ROW + 64]);
     let mut pos = ROW;
@@ -425,9 +425,9 @@ fn extra_transform<'a>(ops: &'a [u8], data: &'a [u32]) -> impl FnMut(u32) -> u32
     }
 }
 
-fn get_words<A: Allocator>(
+fn get_words(
     col: Column<'_>,
-    dst: &mut Vec<u32, A>,
+    dst: &mut Vec<u32>,
     mut transform: impl FnMut(u32) -> u32,
 ) -> Result<()> {
     col.groups(col.n, |word| {
@@ -553,7 +553,7 @@ fn put_ops(out: &mut impl Output, mut ops: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn get_ops<A: Allocator>(col: Column<'_>, dst: &mut Vec<u8, A>) -> Result<()> {
+fn get_ops(col: Column<'_>, dst: &mut Vec<u8>) -> Result<()> {
     let mut bytes = col.bytes;
     while !bytes.is_empty() {
         let [token] = read_bytes::<1>(&mut bytes)?;
@@ -612,7 +612,7 @@ fn put_flags(out: &mut impl Output, mut flags: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn get_flags<A: Allocator>(col: Column<'_>, dst: &mut Vec<u8, A>) -> Result<()> {
+fn get_flags(col: Column<'_>, dst: &mut Vec<u8>) -> Result<()> {
     let mut bytes = col.bytes;
     if bytes.is_empty() {
         dst.resize(col.n, 0);
@@ -737,7 +737,7 @@ fn put_types(out: &mut impl Output, tys: &[u16]) -> Result<()> {
     Ok(())
 }
 
-fn get_types<A: Allocator>(col: Column<'_>, dst: &mut Vec<u16, A>, compounds: usize) -> Result<()> {
+fn get_types(col: Column<'_>, dst: &mut Vec<u16>, compounds: usize) -> Result<()> {
     if col.n == 0 {
         return col.exact(0);
     }
@@ -807,7 +807,7 @@ fn put_optional(out: &mut impl Output, values: &[u32]) -> Result<()> {
     Ok(())
 }
 
-fn get_optional<A: Allocator>(col: Column<'_>, dst: &mut Vec<u32, A>) -> Result<()> {
+fn get_optional(col: Column<'_>, dst: &mut Vec<u32>) -> Result<()> {
     if col.bytes.is_empty() {
         dst.resize(col.n, 0);
         return Ok(());
@@ -1030,22 +1030,22 @@ impl Column<'_> {
         self.check_groups(self.n * stride / 4)
     }
 
-    fn decode<T, A: Allocator>(
+    fn decode<T>(
         self,
-        dst: &mut Vec<T, A>,
-        get: impl FnOnce(Column<'_>, &mut Vec<T, A>) -> Result<()>,
+        dst: &mut Vec<T>,
+        get: impl FnOnce(Column<'_>, &mut Vec<T>) -> Result<()>,
     ) -> Result<()> {
         dst.try_reserve_exact(self.n).map_err(Error::Reserve)?;
         get(self, dst)
     }
 }
 
-fn get_bytes<A: Allocator>(column: Column<'_>, dst: &mut Vec<u8, A>) -> Result<()> {
+fn get_bytes(column: Column<'_>, dst: &mut Vec<u8>) -> Result<()> {
     dst.extend_from_slice(column.bytes);
     Ok(())
 }
 
-fn get_compound_tys<A: Allocator>(column: Column<'_>, dst: &mut Vec<u16, A>) -> Result<()> {
+fn get_compound_tys(column: Column<'_>, dst: &mut Vec<u16>) -> Result<()> {
     column.groups(column.n, |v| {
         let Ok(ty) = u16::try_from(v) else { return Err(Error::InvalidType) };
         dst.push(ty);
@@ -1055,7 +1055,7 @@ fn get_compound_tys<A: Allocator>(column: Column<'_>, dst: &mut Vec<u16, A>) -> 
 
 /// Checks all descriptors, the decoded size budget and the digest
 /// before reserving each nonempty Func column once in `alloc`.
-pub fn unpack_lir_in<A: Allocator + Copy>(buffer: &[u8], alloc: A) -> Result<Func<A>> {
+pub fn unpack_lir_in(buffer: &[u8]) -> Result<Func> {
     if buffer.get(..6).ok_or(Error::Truncated)? != MAGIC {
         return Err(Error::BadMagic);
     }
@@ -1200,7 +1200,7 @@ pub fn unpack_lir_in<A: Allocator + Copy>(buffer: &[u8], alloc: A) -> Result<Fun
     if blake3::hash(content).as_bytes().get(..DIGEST) != Some(payload) {
         return Err(Error::CorruptStream);
     }
-    let mut f = Func::new_in(head, alloc);
+    let mut f = Func::new(head);
     d.ops.decode(&mut f.ops, get_ops)?;
     d.flags.decode(&mut f.flags, get_flags)?;
     d.tys.decode(&mut f.tys, |col, dst| get_types(col, dst, d.compounds.n))?;
@@ -1353,12 +1353,12 @@ mod round_trips {
         },
         persist, verify_in,
     };
-    use alloc::alloc::Global;
+
     use blaze_format::SpanRef;
     use blaze_ids::ContentId;
 
-    fn entry(params: &[Param], rets: &[Param]) -> Builder<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
+    fn entry(params: &[Param], rets: &[Param]) -> Builder {
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, params, rets);
         b.set_signature(sig);
         let block = b.create_block(BlockKind::Normal);
@@ -1366,13 +1366,13 @@ mod round_trips {
         b
     }
 
-    fn round_trip(b: Builder<alloc::alloc::Global>) -> usize {
+    fn round_trip(b: Builder) -> usize {
         let func = must_ok(b.finish_checked());
         let view = func.view();
         let packed = must_ok(pack_sample(&view));
-        let decoded = must_ok(unpack_lir_in(&packed, alloc::alloc::Global));
+        let decoded = must_ok(unpack_lir_in(&packed));
         assert_eq!(decoded.view(), view);
-        must_ok(verify_in(decoded.view(), alloc::alloc::Global));
+        must_ok(verify_in(decoded.view()));
         packed.len()
     }
 
@@ -1511,7 +1511,7 @@ mod round_trips {
                 }
             }
             assert_eq!(b.view().ops.len(), blocks * 100);
-            let raw = persist::to_bytes_in(&b.view(), alloc::alloc::Global).len();
+            let raw = persist::to_bytes_in(&b.view()).len();
             let packed = round_trip(b);
             assert!(packed * 3 <= raw, "{blocks} blocks: {packed} packed bytes, {raw} raw");
         }
@@ -1530,7 +1530,7 @@ mod codec_tests {
     use crate::{BlockKind, Builder, Flags, Func, Head, Op, Ty, builder::Variadic, func::Conv};
 
     fn sample() -> PackedSample {
-        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1542,7 +1542,7 @@ mod codec_tests {
     }
 
     fn reject(bytes: &[u8]) -> Error {
-        must_err(unpack_lir_in(bytes, alloc::alloc::Global))
+        must_err(unpack_lir_in(bytes))
     }
 
     fn start(bytes: &[u8], column: usize) -> usize {
@@ -1569,7 +1569,7 @@ mod codec_tests {
 
     #[test]
     fn unbuilt_function_is_not_a_verified_empty_body() {
-        let f = Func::new_in(Head { ptr_bits: 64, sig: 0, attrs: 0 }, alloc::alloc::Global);
+        let f = Func::new(Head { ptr_bits: 64, sig: 0, attrs: 0 });
         assert!(matches!(pack_sample(&f.view()), Err(Error::InvalidData(_))));
     }
 
@@ -1578,7 +1578,7 @@ mod codec_tests {
         let mut bytes = sample();
         for n in 0..bytes.len() {
             assert!(
-                unpack_lir_in(&bytes[..n], alloc::alloc::Global).is_err(),
+                unpack_lir_in(&bytes[..n]).is_err(),
                 "accepted {n} bytes"
             );
         }
@@ -1625,7 +1625,7 @@ mod codec_tests {
 
     #[test]
     fn packed_blocks_reject_bad_boundaries_entry_edges_and_void_uses() {
-        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1639,7 +1639,7 @@ mod codec_tests {
         b.trap(0);
         let mut f = must_ok(b.finish_checked());
         let packed = must_ok(pack_sample(&f.view()));
-        assert_eq!(must_ok(unpack_lir_in(&packed, alloc::alloc::Global)).view(), f.view());
+        assert_eq!(must_ok(unpack_lir_in(&packed)).view(), f.view());
 
         // The first pair token is Iconst + Add. Substitute Param + Add
         // without adding a corresponding argument to the incoming jump.
@@ -1665,7 +1665,7 @@ mod codec_tests {
 
     #[test]
     fn literal_padding_and_widths_are_checked_before_packing() {
-        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1684,7 +1684,7 @@ mod codec_tests {
         b.ret(&[]);
         let mut f = must_ok(b.finish_checked());
         let bytes = must_ok(pack_sample(&f.view()));
-        assert_eq!(must_ok(unpack_lir_in(&bytes, alloc::alloc::Global)).view(), f.view());
+        assert_eq!(must_ok(unpack_lir_in(&bytes)).view(), f.view());
 
         f.data[half.index()] |= 1 << 16;
         assert!(matches!(pack_sample(&f.view()), Err(Error::InvalidData(_))));
@@ -1717,7 +1717,7 @@ mod codec_tests {
     fn every_tag_and_partial_group() {
         let boundaries = [0, 1, 255, 256, 65535, 65536, 0xff_ffff, 0x100_0000, u32::MAX];
         for n in 0..=boundaries.len() {
-            let mut packed = Vec::<u8, alloc::alloc::Global>::new();
+            let mut packed = Vec::<u8>::new();
             must_ok(put_groups(&mut packed, boundaries[..n].iter().copied()));
             let col = Column { n, bytes: &packed };
             must_ok(col.check_groups(n));
@@ -1738,7 +1738,7 @@ mod codec_tests {
                 assert_eq!(unzig(zig(*w)), *w);
             }
             for n in 1..=4 {
-                let mut packed = Vec::<u8, alloc::alloc::Global>::new();
+                let mut packed = Vec::<u8>::new();
                 must_ok(put_groups(&mut packed, words[..n].iter().copied()));
                 if n == 4 {
                     assert_eq!(usize::from(packed[0]), tag);
@@ -1765,7 +1765,7 @@ mod codec_tests {
         for (a, b) in PAIRS {
             ops.extend_from_slice(&[a.to_byte(), b.to_byte()]);
         }
-        let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
+        let mut bytes = Vec::<u8>::new();
         must_ok(put_ops(&mut bytes, &ops));
         let mut dst = Vec::with_capacity(ops.len());
         must_ok(get_ops(Column { n: ops.len(), bytes: &bytes }, &mut dst));
@@ -1805,7 +1805,7 @@ mod codec_tests {
         let n = 65538;
         let mut flags = Vec::with_capacity(n);
         flags.resize(n, 0);
-        let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
+        let mut bytes = Vec::<u8>::new();
         must_ok(put_flags(&mut bytes, &flags));
         assert!(bytes.is_empty());
         flags[0] = Flags::NUW.0;
@@ -1822,7 +1822,7 @@ mod codec_tests {
     #[test]
     fn palette_preserves_first_use_across_sparse_words_and_rejects_duplicates() {
         let types = [0xffff, 0x8000, 0xffc0, 0xffff, 0x8000];
-        let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
+        let mut bytes = Vec::<u8>::new();
         must_ok(put_types(&mut bytes, &types));
         assert_eq!(&bytes[..], &[3, 0, 255, 255, 0, 128, 192, 255, 0x10, 0x02, 0x01]);
         bytes[6] = 255;
@@ -1840,7 +1840,7 @@ mod codec_tests {
             types.push(must_some(Ty::compound(i * 64)).0);
         }
         for n in [256, 257] {
-            let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
+            let mut bytes = Vec::<u8>::new();
             must_ok(put_types(&mut bytes, &types[..n]));
             assert_eq!(&bytes[..2], if n == 256 { &[0, 1] } else { &[0, 0] });
             let mut decoded = Vec::new();
@@ -1859,7 +1859,7 @@ mod codec_tests {
             if n > 0 {
                 types.push(types[0]);
             }
-            let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
+            let mut bytes = Vec::<u8>::new();
             must_ok(put_types(&mut bytes, &types));
             let count = types.len();
             let expected = match n {

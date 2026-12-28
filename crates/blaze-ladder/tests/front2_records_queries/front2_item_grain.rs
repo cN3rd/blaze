@@ -171,7 +171,7 @@ struct Outcome {
 fn check_all(records: &'static Records<'static>, frame: &'static blaze_ladder::front2::locals::LocalSources, lang_crates: &[usize], fns: &[ItemKey]) -> Vec<Outcome> {
     let mut front = Front2::from_records(records, frame, lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let prepared = &Prepares::new();
-    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame), None, Consts::new_in());
+    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame), None, Consts::new());
     let mut out = Vec::new();
     for key in fns.iter() {
         let body = match lower_fn(records, prepared, &mut front.keys, &mut store, *key) {

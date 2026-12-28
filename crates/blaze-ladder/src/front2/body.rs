@@ -13,7 +13,6 @@
 //! the crate's environment and cfg reach a body at the switch; until then such a call is a
 //! finding of the lowering, by its range.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
 use std::vec::Vec;
@@ -337,7 +336,6 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
         }
         let (names, krate, item, owner, text) = (self.names, self.krate, self.item, self.owner, self.text);
         let planted = self.store.locals.planted();
-        let alloc = self.store.work_alloc();
         let kept = &self.store.locals;
         let keys: &Keys = &*self.keys;
         let blocks = self.blocks.get_or_insert_with(|| super::glob_uses::PatternBlocks::of(names, kept, keys, krate, item, owner, text));
@@ -365,7 +363,6 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
         // enclosing blocks (named `use`, glob `use`, local `const`/`static`/ctor/`fn`) before
         // falling back to `self.module`.
         if let Some((enclosing, scope)) = self.store.locals.head(self.owner).map(|h| (h.enclosing, h.scope)) {
-            let alloc = self.store.work_alloc();
             let prefix = super::scope_table::value_prefix(
                 &Paths { names: self.names },
                 &self.store.locals,
@@ -596,7 +593,7 @@ struct BodyTypes<'b, S> {
     param_subst: Option<&'b [PTy]>,
     builder: Builder<'b, Maps, S>,
     /// The check's allocator. A constant request survives this lowering round.
-    mark_alloc: std::alloc::Global,
+
     env: Env<'b>,
     failed: Option<Why>,
     /// The expanded spelling for a refusal whose item-relative range points to the call.
@@ -1135,7 +1132,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 }
             }
         }
-        let mut sink = super::types::RegionSink::new_in();
+        let mut sink = super::types::RegionSink::new();
         sink.set_given(self.self_given);
         let made = match self.builder.ty_regions(tys, &env, view, t, &mut sink) {
             Ok(made) => made,
@@ -1158,7 +1155,6 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let slots = sink.slots_of(frag);
         let tys = tys.view();
         let arity = HeadsArity { heads: self.builder.heads, opaques: &[], names: self.builder.resolver.names };
-        let mark_alloc = self.mark_alloc;
         let slots_in = |ty: PTy| -> Option<usize> { super::types::subtree(tys, ty, &arity).ok().and_then(|s| usize::try_from(s.slots).ok()) };
         let root_path = blaze_typeck::ClosureParamRegion::ROOT;
         let mut cursor = 0usize;
@@ -2010,7 +2006,6 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     let head_key = param_subst.map_or(owner, |(orig, _)| orig);
     let head = store.fns.get(&head_key).ok_or(BodyError::NoHead(head_key))?;
     let krate = names.crate_of(head.lib).ok_or(BodyError::NoText(head.lib))?;
-    let alloc = store.work_alloc();
     let container = head.container;
     let at = Enclosing { item, owner, krate, module: head.module, text, marks: None };
     let site = Site::from_head(at, head_key, head);
@@ -2018,7 +2013,6 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     let mut body = lower_at(names, prepared, keys, store, site, into, subst_slice, parser::Extensions::RECORDS)?;
     body.expanded_text = Some(text);
     if let Some((orig, args)) = param_subst {
-        let store_alloc = store.work_alloc();
         let kept_args = <[_]>::to_vec(args);
         body.param_subst = Some((orig, kept_args));
         body.params.clear();
@@ -2047,7 +2041,6 @@ fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &m
         store.ensure(names, keys, Want::Fn(item)).map_err(|error| BodyError::Head { item, error })?;
     }
     let head = store.fns.get(&owner).ok_or(BodyError::NoHead(owner))?;
-    let alloc = store.work_alloc();
     let at = Enclosing { item, owner, krate, module, text, marks };
     let site = Site::from_head(at, owner, head);
     lower_at(names, prepared, keys, store, site, into, None, parser::Extensions::NONE)
@@ -2119,7 +2112,6 @@ fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys
             }
         }
     };
-    let alloc = store.work_alloc();
     let at = Enclosing { item: head.lib, owner: key, krate, module: head.module, text: head.text, marks };
     let site = Site::from_head(at, key, head);
     let container = head.container;
@@ -2325,7 +2317,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         None => None,
     };
     // The store's per-body work allocator: the body, its types and its block traits are kept for the check.
-    let alloc = store.work_alloc();
     let edition = names.edition_of(krate).ok_or(BodyError::NoText(item))?;
     let atoms = names.cfg_atoms(krate).ok_or(BodyError::NoText(item))?;
 
@@ -2610,7 +2601,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         };
         let mut types = BodyTypes {
             param_subst,
-            mark_alloc: alloc,
             // Every word's mark is in the lowered record (`ZirBodyView::mark_of_path`): an expansion's
             // lowered into the body, and the item's own when a macro wrote it
             // (`lower_body_expanding_marked`), so the builder needs no second copy of them.
@@ -2625,7 +2615,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 self_assoc: &self_assoc,
                 anon: &[],
                 consts: &consts,
-                body: Some(super::block_type_uses::BodyScope { locals: &store.locals, owner, module, alloc }),
+                body: Some(super::block_type_uses::BodyScope { locals: &store.locals, owner, module }),
             },
             failed: None,
             expanded_type: None,
@@ -3185,7 +3175,7 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
 
         // Normal call with expression argument: must record `Head`, never coarse `Text`, on callee.
         {
-            let rec = Recorder::new(RecorderOpts { alloc: a() });
+            let rec = Recorder::new(RecorderOpts {  });
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);
@@ -3206,7 +3196,7 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
 
         // Legacy const generic call: lowers the legacy arg and still records no `TableRead::Text` on callee.
         {
-            let rec = Recorder::new(RecorderOpts { alloc: a() });
+            let rec = Recorder::new(RecorderOpts {  });
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);
@@ -3304,7 +3294,6 @@ mod closure_param_regions_tests {
     }
 
     fn lower_regions<'a>(source: &str, fn_name: &str) -> CapVec<RegionRow> {
-    let alloc = std::alloc::Global;
 
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
@@ -3334,7 +3323,6 @@ mod closure_param_regions_tests {
     }
 
     fn lower_member_regions<'a>(source: &str, method_name: &str) -> CapVec<RegionRow> {
-    let alloc = std::alloc::Global;
 
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
@@ -3528,8 +3516,6 @@ pub fn use_pick() {
     /// `Self`'s lifetimes `WrittenRegion::Named` while keeping the outer `&` elided (late).
     #[test]
     fn front2_closure_param_regions_frozen_impl_without_container_regions() {
-        let heap = std::alloc::Global;
-        let alloc = heap;
         let src = r#"#![no_core]
 pub trait Pool<'a> {
     type Cx;
@@ -3645,8 +3631,6 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
     /// `record_closure_param_regions` and dropping the shared `WrittenRegion::Elided(2)` slots.
     #[test]
     fn front2_closure_param_regions_seeded_default_arg_missing_head() {
-        let heap = std::alloc::Global;
-        let alloc = heap;
         let src = r#"#![no_core]
 pub struct Names<'n>(pub &'n u8);
 pub struct Records<'r, 'n, S = &'n Names<'n>> {

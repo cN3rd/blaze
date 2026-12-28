@@ -157,7 +157,7 @@ fn inline_sends_each_named_record_once_and_files_none() {
     let home = temp.path().join("h").join(records);
     let mut sent = std::vec::Vec::new();
     {
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Inline, RecordsDir { dir: &home }), &mut store, builder());
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
@@ -178,7 +178,7 @@ fn inline_sends_each_named_record_once_and_files_none() {
     std::fs::create_dir_all(&dir).expect("the control's records folder");
     let mut filed = std::vec::Vec::new();
     {
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Files, RecordsDir { dir: &dir }), &mut store, builder());
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
@@ -228,7 +228,7 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     let temp = tempfile::Builder::new().prefix("run-bytes-").tempdir_in(".").expect("tempdir");
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, lines, head) = first_inline(toy(), &mut store, &hub_inbox());
     assert_eq!(codes(&lines), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "run 1's list lost a first answer");
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}"));
@@ -268,7 +268,7 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     // The control: run 1 through the files, so no pointer is written.
     let dir = temp.path().join("c").join(RECORDS);
     std::fs::create_dir_all(&dir).expect("the control's records folder");
-    let mut bare = MemoryStore::new_in();
+    let mut bare = MemoryStore::new();
     let mut filed = std::vec::Vec::new();
     let control_lines: std::vec::Vec<Line> = {
         let mut lazy = Lazy::new(toy(), RecordsDir { dir: &dir }, &mut bare, builder());
@@ -305,7 +305,7 @@ fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let inbox = need(Needed::Symbol(symbol_of(DYN)));
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (first, lines, head) = first_inline(toy(), &mut store, &inbox);
     let datum = W.to_le_bytes();
     let id = *blake3::hash(&datum).as_bytes();
@@ -356,7 +356,7 @@ fn datum_pointer_keys_isolate_entry_forms() {
     // pointer key for the same datum bytes, `ahead` misses cleanly rather than reading it.
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let datum = W.to_le_bytes();
     let id = *blake3::hash(&datum).as_bytes();
     let other_form_target = CodeKey(blaze_ids::ContentId::of("other-form entry", b"bogus"));

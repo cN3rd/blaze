@@ -1,7 +1,6 @@
 //! The caller drives time and execution. Each completion visits only its outgoing edges.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
 use alloc::collections::BinaryHeap;
@@ -99,14 +98,14 @@ fn edge_range(offsets: &[usize], id: NodeId) -> Result<core::ops::Range<usize>, 
     Ok(start..end)
 }
 
-pub struct DagBuilder<A: Allocator + Copy> {
-    alloc: A,
+pub struct DagBuilder {
+
     nodes: CapVec<Node>,
     edges: CapVec<(NodeId, NodeId)>,
     limit_exceeded: bool,
 }
 
-impl<A: Allocator + Copy> Drop for DagBuilder<A> {
+impl Drop for DagBuilder {
     fn drop(&mut self) {
         { 
             self.nodes.clear(); self.nodes.shrink_to_fit();
@@ -115,9 +114,9 @@ impl<A: Allocator + Copy> Drop for DagBuilder<A> {
     }
 }
 
-impl<A: Allocator + Copy> DagBuilder<A> {
-    pub fn new_in(alloc: A) -> Self {
-        Self { alloc, nodes: CapVec::new(), edges: CapVec::new(), limit_exceeded: false }
+impl DagBuilder {
+    pub fn new() -> Self {
+        Self { nodes: CapVec::new(), edges: CapVec::new(), limit_exceeded: false }
     }
 
     /// Exhaustion returns a reserved invalid ID and causes construction to fail with NodeLimit.
@@ -149,7 +148,7 @@ impl<A: Allocator + Copy> DagBuilder<A> {
     pub fn build_scheduler(
         self,
         mode: PriorityMode,
-    ) -> Result<KahnLptScheduler<A>, SchedulerError> {
+    ) -> Result<KahnLptScheduler, SchedulerError> {
         self.build_scheduler_with_mode(mode, ScheduleMode::All)
     }
 
@@ -157,7 +156,7 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         mut self,
         priority: PriorityMode,
         schedule: ScheduleMode<'_>,
-    ) -> Result<KahnLptScheduler<A>, SchedulerError> {
+    ) -> Result<KahnLptScheduler, SchedulerError> {
         if self.limit_exceeded {
             return Err(SchedulerError::NodeLimit);
         }
@@ -165,7 +164,6 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         // Install the owner before the first fallible step so every exit frees
         // the partially initialized columns. The builder retains only the edges.
         let mut scheduler = KahnLptScheduler {
-            alloc: self.alloc,
             all,
             priority,
             paths: CapVec::new(),
@@ -305,8 +303,8 @@ impl<A: Allocator + Copy> DagBuilder<A> {
 
 /// The ready heap stores IDs. Monotone priority increases only need a sift up.
 /// The initial outgoing CSR stays in place as new edges are appended.
-pub struct KahnLptScheduler<A: Allocator + Copy> {
-    alloc: A,
+pub struct KahnLptScheduler {
+
     all: bool,
     priority: PriorityMode,
     paths: CapVec<CriticalPath>,
@@ -329,7 +327,7 @@ struct Dispatch {
     in_flight: usize,
 }
 
-impl<A: Allocator + Copy> Drop for KahnLptScheduler<A> {
+impl Drop for KahnLptScheduler {
     fn drop(&mut self) {
         { 
             self.paths.clear(); self.paths.shrink_to_fit();
@@ -345,7 +343,7 @@ impl<A: Allocator + Copy> Drop for KahnLptScheduler<A> {
     }
 }
 
-impl<A: Allocator + Copy> KahnLptScheduler<A> {
+impl KahnLptScheduler {
     /// Append a sink. Repeated prerequisites count once, completed ones are satisfied.
     /// All dependencies must already exist, so admission cannot introduce a cycle.
     /// Validation and path arithmetic finish before any graph or heap change.
@@ -659,13 +657,12 @@ pub struct ItemChunk {
 /// Pack consecutive source-ordered items up to both limits. An overweight item
 /// occupies a chunk alone. Byte ends are exclusive. A zero item limit or a count
 /// or span outside u32 returns an empty plan, never a partial partition.
-pub fn split_top_level_chunks<A: Allocator + Copy>(
+pub fn split_top_level_chunks(
     items: &[ChunkItem],
     target_weight: u64,
     max_items_per_chunk: u32,
-    alloc: A,
-) -> Vec<ItemChunk, A> {
-    let mut chunks = Vec::new_in(alloc);
+) -> Vec<ItemChunk> {
+    let mut chunks = Vec::new();
     if max_items_per_chunk == 0 || u32::try_from(items.len()).is_err() {
         return chunks;
     }
@@ -676,7 +673,7 @@ pub fn split_top_level_chunks<A: Allocator + Copy>(
     let mut remaining = items;
     while let Some((first, rest)) = remaining.split_first() {
         remaining = rest;
-        let Some(mut byte_end) = end_of(first) else { return Vec::new_in(alloc) };
+        let Some(mut byte_end) = end_of(first) else { return Vec::new() };
         let mut item_count = 1;
         let mut weight = first.weight;
         while let Some((next, rest)) = remaining.split_first() {
@@ -684,7 +681,7 @@ pub fn split_top_level_chunks<A: Allocator + Copy>(
                 break;
             }
             weight += next.weight;
-            let Some(end) = end_of(next) else { return Vec::new_in(alloc) };
+            let Some(end) = end_of(next) else { return Vec::new() };
             byte_end = byte_end.max(end);
             item_count += 1;
             remaining = rest;

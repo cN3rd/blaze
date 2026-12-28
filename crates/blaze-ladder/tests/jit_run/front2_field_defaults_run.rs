@@ -31,7 +31,7 @@ use blaze_typeck::ItemKey;
 // Keep the encoder's original buffers and look up each requested body by key.
 struct RefTyped<'r, B> {
     records: &'r Map<ItemKey, B, foldhash::fast::FixedState>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<B: AsRef<[u8]>> TypedRecords for RefTyped<'_, B> {
@@ -1776,7 +1776,6 @@ pub extern \"C\" fn main() -> i32 {
     // 2. Build `Names` once for `ProjectWorld` (`blaze check`) and `LazyProgram` (`blaze run`).
     let text = [RECORDS_HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
@@ -1834,7 +1833,7 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: std::alloc::Global,
+
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -1872,18 +1871,17 @@ pub extern \"C\" fn main() -> i32 {
     let run_lazy_mode = |label: &str, use_records: bool| {
         let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
-                typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
+                typing: FromRecord(RefTyped { records: &encoded_records }),
                 state: None,
                 checks: CheckCount::default(),
                 isa,
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
@@ -1898,7 +1896,6 @@ pub extern \"C\" fn main() -> i32 {
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
@@ -2270,7 +2267,6 @@ pub extern \"C\" fn main() -> i32 {
     assert_eq!(run_head(RECORDS_HEAD, body), Ok(44));
 
     // 2. Build `Names` once for `ProjectWorld` and `LazyProgram`.
-    let alloc = std::alloc::Global;
     let text = {
         let mut text = CapString::with_capacity(RECORDS_HEAD.len() + body.len());
         text.push_str(RECORDS_HEAD);
@@ -2344,7 +2340,7 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: std::alloc::Global,
+
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -2399,18 +2395,17 @@ pub extern \"C\" fn main() -> i32 {
             assert!(false, "{label}: decide_start: {e:?}");
             return;
         }
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let walked = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
-                typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
+                typing: FromRecord(RefTyped { records: &encoded_records }),
                 state: None,
                 checks: CheckCount::default(),
                 isa,
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
         } else {
@@ -2423,7 +2418,6 @@ pub extern \"C\" fn main() -> i32 {
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
         };
@@ -2708,7 +2702,6 @@ pub extern \"C\" fn main() -> i32 {
     // 2. LazyProgram (`SecondCheck` + `FromRecord` `blaze check -> blaze run`).
     let text = [RECORDS_HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
@@ -2764,7 +2757,7 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: std::alloc::Global,
+
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -2802,18 +2795,17 @@ pub extern \"C\" fn main() -> i32 {
     let run_lazy_mode = |label: &str, use_records: bool| {
         let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
-                typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
+                typing: FromRecord(RefTyped { records: &encoded_records }),
                 state: None,
                 checks: CheckCount::default(),
                 isa,
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
@@ -2828,7 +2820,6 @@ pub extern \"C\" fn main() -> i32 {
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
@@ -3261,7 +3252,6 @@ pub extern "C" fn main() -> i32 {
     use blaze_ladder::seam::FrontEnd;
     use blaze_toolchain::ToolchainId;
 
-    let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
@@ -3340,7 +3330,7 @@ pub extern "C" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: std::alloc::Global,
+
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -3378,18 +3368,17 @@ pub extern "C" fn main() -> i32 {
     let run_lazy = |label: &str, use_records: bool| {
         let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
-                typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
+                typing: FromRecord(RefTyped { records: &encoded_records }),
                 state: None,
                 checks: CheckCount::default(),
                 isa,
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
@@ -3404,7 +3393,6 @@ pub extern "C" fn main() -> i32 {
                 overflow: OverflowChecks::Off,
                 ub: UbChecks::Off,
                 panic: Panic::Abort,
-                alloc,
             };
             walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))

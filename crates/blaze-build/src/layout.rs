@@ -99,7 +99,6 @@
 //!
 //! The walk over types uses a work stack: no recursion on the input.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 pub use crate::normalize::NormStep;
@@ -510,7 +509,7 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
 pub struct LayoutCx<'g, 't> {
     pub ground: &'g mut PortableTys<'t>,
     pub facts: &'g dyn LayoutFacts,
-    pub scratch: alloc::alloc::Global,
+
 }
 
 /// A primitive's kind and width.
@@ -994,7 +993,7 @@ fn transparent_calls_inherit_only_the_abi_fields_convention() {
     let aggregate = g.tuple(&[u, u, u]);
     let wrapped = g.adt(wrapper, &[u]);
     let nested = g.adt(single, &[wrapped]);
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     let scalar = |ty| Pass::Scalar { ty, ext: Ext::None, agg: true };
     for (ty, want) in [
         (wrapped, scalar(Ty::I64)),
@@ -1052,7 +1051,7 @@ fn niche_single_scalar_enum_over_plain_newtype_matches_underlying_scalar_rust_pa
     let res_err_i32 = g.adt(result, &[unit, error_i32]);
     let res_err_u32 = g.adt(result, &[unit, error_u32]);
 
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     let want = Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true };
     for ty in [res_nz_i32, res_err_i32, res_err_u32] {
         let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
@@ -1092,10 +1091,10 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
     let plain_ty = g.adt(plain, &[]);
     let wire_ty = g.adt(wire_pkt, &[]);
 
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     let mut cols = CapVec::new();
     let plan = { 
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         match ls.soa_plan(particle_ty, &mut cx, &mut cols) {
             Ok(plan) => plan,
             Err(err) => panic!("repr(soa) struct must produce SoaPlan: {err:?}"),
@@ -1122,7 +1121,7 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
 
     // Non-`#[repr(soa)]` struct is refused loudly by `soa_plan`.
     let err = { 
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         ls.soa_plan(plain_ty, &mut cx, &mut cols)
     };
     assert!(err.is_err(), "non-repr(soa) struct must be refused by soa_plan");
@@ -1207,7 +1206,7 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
     let opt_fieldless_i8 = g.adt(option, &[fl_i8_ty]);
     let zst_niche_i32 = g.adt(zst_plus_niche, &[non_zero_i32]);
 
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     let cases = [
         ("Result<(), PlainNewtype(NonZeroI32)>", res_err_i32, Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true }),
         ("Option<FieldlessU8>", opt_fieldless_u8, Pass::Scalar { ty: Ty::I8, ext: Ext::Zext, agg: true }),
@@ -1588,11 +1587,11 @@ pub struct BitFieldSpan {
 }
 
 /// The layouts of one program's ground types, made on demand.
-pub struct Layouts<A: Allocator + Clone> {
+pub struct Layouts {
     rows: CapVec<Layout>,
     /// By ground type: its state and original node category (sparse, never
     /// `O(max_ty_index)`, so per-function `Layouts` over a large shared ground table stays tiny).
-    by_ty: crate::instance::PtyMap<LayoutState, A>,
+    by_ty: crate::instance::PtyMap<LayoutState>,
     offsets: CapVec<u64>,
     /// Sparse bit-level spans keyed by `self.offsets` slot (`first + field`) for bit-packed structs.
     bit_fields: CapVec<(u32, BitFieldSpan)>,
@@ -1604,14 +1603,14 @@ pub struct Layouts<A: Allocator + Clone> {
     /// Preserve malformed input from the legacy constructor until the first layout query.
     target: Result<TargetLayout, u8>,
     arch: LayoutArch,
-    alloc: A,
+
     /// A planted bug for the control test (layout/niche_table.rs): every `repr(Rust)` enum of
     /// two or more present variants takes the tagged layout, never the niche one.
     #[cfg(test)]
     pub(crate) niche_off: bool,
 }
 
-impl<A: Allocator + Clone> Drop for Layouts<A> {
+impl Drop for Layouts {
     fn drop(&mut self) {
         { 
             self.rows.clear(); self.rows.shrink_to_fit();
@@ -1743,30 +1742,31 @@ fn better(a: Option<Niche>, b: Option<Niche>, ptr_bytes: u8) -> Option<Niche> {
     }
 }
 
-impl<A: Allocator + Copy> Layouts<A> {
-    pub fn new_in(alloc: A) -> Layouts<A> {
-        Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B8), alloc)
+impl Layouts {
+    pub fn new() -> Layouts {
+        Layouts::with_target_layout_in(TargetLayout::new(PtrBytes::B8))
     }
 
     /// Creates an architecture-neutral layout table for a validated compilation target.
-    pub fn with_target_layout_in(target: TargetLayout, alloc: A) -> Layouts<A> {
-        Self::from_target(Ok(target), LayoutArch::Other, alloc)
+    pub fn with_target_layout_in(target: TargetLayout) -> Layouts {
+        Self::from_target(Ok(target), LayoutArch::Other)
     }
 
     /// Creates a layout table with the given target pointer width in bytes (e.g. `4` for
     /// `wasm32-wasip1`, `8` for 64-bit targets). Other widths cause [`Self::of`] to refuse.
-    pub fn with_ptr_bytes_in(ptr_bytes: u8, alloc: A) -> Layouts<A> {
-        Layouts::with_target_in(ptr_bytes, LayoutArch::Other, alloc)
+    pub fn with_ptr_bytes_in(ptr_bytes: u8) -> Layouts {
+        Layouts::with_target_in(ptr_bytes, LayoutArch::Other)
     }
 
-    pub fn with_target_in(ptr_bytes: u8, arch: LayoutArch, alloc: A) -> Layouts<A> {
-        Self::from_target(PtrBytes::from_bytes(ptr_bytes).map(TargetLayout::new).ok_or(ptr_bytes), arch, alloc)
+    pub fn with_target_in(ptr_bytes: u8, arch: LayoutArch) -> Layouts {
+        Self::from_target(PtrBytes::from_bytes(ptr_bytes).map(TargetLayout::new).ok_or(ptr_bytes), arch)
     }
 
-    fn from_target(target: Result<TargetLayout, u8>, arch: LayoutArch, alloc: A) -> Layouts<A> {
+    fn from_target(target: Result<TargetLayout, u8>, arch: LayoutArch) -> Layouts {
+
         Layouts {
             rows: CapVec::new(),
-            by_ty: crate::instance::PtyMap::new_in(alloc),
+            by_ty: crate::instance::PtyMap::new(),
             offsets: CapVec::new(),
             bit_fields: CapVec::new(),
             variant_rows: CapVec::new(),
@@ -1774,14 +1774,13 @@ impl<A: Allocator + Copy> Layouts<A> {
             dyn_inner: CapVec::new(),
             target,
             arch,
-            alloc,
             #[cfg(test)]
             niche_off: false,
         }
     }
 }
 
-impl<A: Allocator + Clone> Layouts<A> {
+impl Layouts {
     /// Target pointer width in bytes (`4` for 32-bit targets, `8` for 64-bit targets).
     pub fn ptr_bytes(&self) -> u8 {
         match self.target {
@@ -1816,8 +1815,8 @@ impl<A: Allocator + Clone> Layouts<A> {
     }
 
     /// The allocator the table's columns are in.
-    pub fn alloc(&self) -> A {
-        self.alloc.clone()
+    pub fn alloc(&self) -> ::alloc::alloc::Global {
+        ::alloc::alloc::Global.clone()
     }
 
     /// An out-of-range ID yields an uninhabited, unsized sentinel rejected by
@@ -2260,9 +2259,8 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// A coroutine is answered by its upvars alone (its saved locals are not parts here):
     /// TO BUILD when a static holds one.
     pub fn interior_mut(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
-        let scratch = cx.scratch;
         let mut todo = CapVec::new();
-        let mut seen = crate::instance::PtyMap::new_in(scratch);
+        let mut seen = crate::instance::PtyMap::new();
         { 
             todo.push(ty);
         }
@@ -2344,7 +2342,6 @@ impl<A: Allocator + Clone> Layouts<A> {
             });
         }
 
-        let scratch = cx.scratch;
         let mut field_tys = CapVec::new();
         self.parts(ty, cx, |p| {  field_tys.push(p) }).map_err(|why| LayoutError { ty, why })?;
 
@@ -2880,7 +2877,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         // while walking a deep struct chain like `crossbeam_epoch::Local`). Track visited `PTy`s
         // up to a generous depth bound so valid chains succeed regardless of initial table size
         // while malformed recursive tails are still rejected immediately.
-        let mut seen = crate::instance::PtyMap::new_in(cx.scratch);
+        let mut seen = crate::instance::PtyMap::new();
         for _ in 0..MAX_TAIL_DEPTH {
             if seen.get(p).is_some() {
                 return Err(Refusal::Malformed("a pointee tail that does not end"));

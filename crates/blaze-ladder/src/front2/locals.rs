@@ -636,7 +636,6 @@ impl<'n> Locals<'n> {
     /// ([`super::anon::file_asked`]). Its key says both ([`super::anon::Ask::in_body`]), so one
     /// key is never filed at two places.
     pub(super) fn file_anon(&mut self, key: ItemKey, owner: ItemKey, scope: u32) {
-        let maps = std::alloc::Global;
         {
             self.anons.insert(key, (owner, scope));
         }
@@ -683,7 +682,6 @@ impl<'n> Locals<'n> {
             (Some(exp), Some(t)) => Some((exp.call, self.keep_text(t), exp.root_call_offset)),
             (None, _) | (Some(_), None) => None,
         };
-        let maps = std::alloc::Global;
         {
             self.head_anons.insert(key, HeadAnon { owner_item: owner.item, expr_offset: owner.offset, expr_len: owner.len, prefix, expansion, edits });
         }
@@ -765,7 +763,6 @@ impl<'n> Locals<'n> {
     /// the frame, their keys filed in `keys`. A body with none keeps nothing. `alloc` holds
     /// the `use` trees' scratch.
     pub(crate) fn keep<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, at: Enclosing<'n>, view: &ZirBodyView<'_>) -> Result<(), HeadError> {
-    let alloc = std::alloc::Global;
 
         if self.bodies.contains_key(&at.owner) {
             return Ok(());
@@ -807,7 +804,6 @@ impl<'n> Locals<'n> {
         // the blocks around it.
         let mut known = Vec::new();
         known.resize(nested.blocks.len(), false);
-        let maps = std::alloc::Global;
         let mut parents = vec![None; scopes];
         let mut rows: Vec<Row<'n>> = Vec::new();
         for (s, slot) in (0..count).zip(parents.iter_mut()) {

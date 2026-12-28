@@ -127,7 +127,7 @@ impl<'a> SuiteDigestContext {
         let Some(root) = engine_root.filter(|root| {
             standing_errors == 0 && root.owed_tasks.is_empty() && root.owed_cells.is_empty()
         }) else {
-            return SuiteDigestContext { settled_units: None, places_by_unit: { Vec::new() } };
+            return SuiteDigestContext { settled_units: None, places_by_unit: Vec::new() };
         };
         {
             let mut unit_names = Vec::with_capacity(root.units.len());
@@ -183,8 +183,8 @@ pub(crate) fn compute_unit_closure_digest(
     let n = list.len();
     let mut visited: Vec<bool> = { Vec::with_capacity(n) };
     visited.resize(n, false);
-    let mut stack: Vec<usize> = { Vec::new() };
-    let mut closure: Vec<usize> = { Vec::new() };
+    let mut stack: Vec<usize> = Vec::new();
+    let mut closure: Vec<usize> = Vec::new();
     if let Some(slot) = visited.get_mut(unit_at) {
         *slot = true;
         stack.push(unit_at);
@@ -228,8 +228,8 @@ pub(crate) fn compute_unit_closure_digest(
                 }
             }
 
-            let mut root_subjects: Vec<[u8; 32]> = { Vec::new() };
-            let mut fstack: Vec<blaze_drive::Name> = { Vec::new() };
+            let mut root_subjects: Vec<[u8; 32]> = Vec::new();
+            let mut fstack: Vec<blaze_drive::Name> = Vec::new();
             let mut seen_files: Set<[u8; 32], BuildKeyHasher> =
                 Set::with_hasher(BuildKeyHasher::default());
             let mut member_count = 0u64;
@@ -280,7 +280,7 @@ pub(crate) fn compute_unit_closure_digest(
                     }
                 }
             }
-            let mut files: Vec<blaze_drive::Name> = { Vec::new() };
+            let mut files: Vec<blaze_drive::Name> = Vec::new();
             while let Some(file) = fstack.pop() {
                 files.push(file);
                 if let Some(children) = ids.children(file) {
@@ -685,14 +685,14 @@ impl VerifiedCache {
         if !self.dirty || (self.closed.is_empty() && self.workspace.is_empty()) {
             return Ok(());
         }
-        let mut closed_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+        let mut closed_list: Vec<([u8; 32], [u8; 32])> = Vec::new();
         for &pair in self.closed.iter() {
             if closed_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
             { closed_list.push(pair); }
         }
-        let mut ws_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+        let mut ws_list: Vec<([u8; 32], [u8; 32])> = Vec::new();
         for &pair in self.workspace.iter() {
             if ws_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
@@ -703,7 +703,7 @@ impl VerifiedCache {
         dedup_sorted(&mut closed_list);
         ws_list.sort_unstable();
         dedup_sorted(&mut ws_list);
-        let mut vbytes: Vec<u8> = { Vec::new() };
+        let mut vbytes: Vec<u8> = Vec::new();
         encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
@@ -816,7 +816,7 @@ pub(crate) fn compute_changed_items<'a>(
     let prev = prev_ids.workspace_delta_rows(curr_ids, oracle)?;
     let curr = curr_ids.workspace_delta_rows(prev_ids, oracle)?;
 
-    let mut changed: Vec<ItemKey> = { Vec::new() };
+    let mut changed: Vec<ItemKey> = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
     while i < prev.len() && j < curr.len() {
         let p = prev[i];
@@ -994,7 +994,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
 ) -> Result<(), DriveError> {
     let store_err = |e: LentError| DriveError::CacheStore { what: "writing binary stub verified cache", why: CacheError::Store(e) };
     let root_err = |e: RootError| DriveError::CacheStore { what: "pinning binary stub verified cache", why: CacheError::Root(e) };
-    let mut closed_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+    let mut closed_list: Vec<([u8; 32], [u8; 32])> = Vec::new();
     for pair in closed_pairs {
         if closed_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
@@ -1003,7 +1003,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
             closed_list.push(pair);
         }
     }
-    let mut ws_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+    let mut ws_list: Vec<([u8; 32], [u8; 32])> = Vec::new();
     for pair in workspace_pairs {
         if ws_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
@@ -1012,7 +1012,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
             ws_list.push(pair);
         }
     }
-    let mut extra_held: Vec<CasKey> = { Vec::new() };
+    let mut extra_held: Vec<CasKey> = Vec::new();
     for key in extra_code_keys {
         if cas_key_held(lent, &key).map_err(store_err)? {
             extra_held.push(key);
@@ -1029,7 +1029,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
         { Vec::with_capacity(2 + (closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
     if !closed_list.is_empty() || !ws_list.is_empty() {
         let cert = *certificate.bytes();
-        let mut vbytes: Vec<u8> = { Vec::new() };
+        let mut vbytes: Vec<u8> = Vec::new();
         encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
@@ -1366,7 +1366,7 @@ pub(crate) struct FsEnvReadSource<'a> {
     pub(crate) checkout: Option<&'a std::path::Path>,
     pub(crate) env_secret: &'a crate::store::env_secret::EnvSecret,
     pub(crate) bins: &'a [(&'a str, [u8; 32])],
-    pub(crate) alloc: std::alloc::Global,
+
 }
 
 impl ReadSource for FsEnvReadSource<'_> {
@@ -2260,7 +2260,7 @@ pub(crate) struct TestCache<'a, 'm, D: Driver> {
     rehashed_fns: usize,
     #[cfg(test)]
     plant: TestCachePlant,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
@@ -2276,14 +2276,13 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         tools_digest: [u8; 32],
         opts: OpenOpts<'a, '_>,
     ) -> Result<(TestCache<'a, 'm, D>, Vec<Head<'m>>, Vec<Postings<'m>>, Vec<Ask>), DriveError> {
-    let alloc = std::alloc::Global;
 
         let store_err = |e: LentError| DriveError::CacheStore { what: "reading test suite cache", why: CacheError::Store(e) };
         let cert = *certificate.bytes();
         let mut suites = { Vec::with_capacity(suite_specs.len()) };
         let mut heads = { Vec::with_capacity(suite_specs.len()) };
         let mut postings_list = { Vec::with_capacity(suite_specs.len()) };
-        let mut moved = { Vec::new() };
+        let mut moved = Vec::new();
         let mut rehashed_fns = 0usize;
 
         for spec in suite_specs {
@@ -2310,20 +2309,20 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 closed_crates_digest: digests.closed_crates_digest,
                 head: Head::EMPTY,
                 loaded_postings_key: None,
-                loaded_root_keys: { Vec::new() },
-                fns: { Vec::new() },
+                loaded_root_keys: Vec::new(),
+                fns: Vec::new(),
                 fn_index: Map::with_hasher(BuildKeyHasher::default()),
-                reads: { Vec::new() },
+                reads: Vec::new(),
                 read_index: Map::with_hasher(BuildKeyHasher::default()),
-                result_keys: { Vec::new() },
-                new_result_keys: { Vec::new() },
+                result_keys: Vec::new(),
+                new_result_keys: Vec::new(),
                 new_head: None,
                 new_postings: None,
                 dirty: false,
                 loaded_verified_keys: None,
-                loaded_verified_code_keys: { Vec::new() },
+                loaded_verified_code_keys: Vec::new(),
                 verified_to_save: None,
-                extra_code_keys: { Vec::new() },
+                extra_code_keys: Vec::new(),
             };
             let mut postings = Postings::EMPTY;
 
@@ -2447,14 +2446,13 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 cert,
                 tools_digest,
                 toolchain,
-                toolchain_code_keys: { Vec::new() },
+                toolchain_code_keys: Vec::new(),
                 suites,
-                owners: { Vec::new() },
+                owners: Vec::new(),
                 read_source: opts.reads,
                 rehashed_fns,
                 #[cfg(test)]
                 plant: opts.plant,
-                alloc,
             },
             heads,
             postings_list,
@@ -2548,14 +2546,14 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     ) {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
-        let mut closed = { let alloc = self.alloc; Vec::new() };
+        let mut closed = Vec::new();
         for pair in closed_pairs {
             if closed.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
             {  closed.push(pair); }
         }
-        let mut workspace = { let alloc = self.alloc; Vec::new() };
+        let mut workspace = Vec::new();
         for pair in workspace_pairs {
             if workspace.len() >= MOST_VERIFIED_PERSISTED {
                 break;
@@ -2582,7 +2580,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     {  entry.name.extend_from_slice(e.name.as_slice()); }
                 }
             } else {
-                let mut name = { let alloc = self.alloc; Vec::with_capacity(e.name.len()) };
+                let mut name = {  Vec::with_capacity(e.name.len()) };
                 {  name.extend_from_slice(e.name.as_slice()); }
                 let at = slot.fns.len();
                 slot.fn_index.insert(e.symbol.0, at);
@@ -2649,8 +2647,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         let Ok(idx) = usize::try_from(suite.0) else { return Ok(None) };
         let Some(Some(slot)) = self.suites.get(idx) else { return Ok(None) };
         let Some(row) = slot.head.row(test) else { return Ok(None) };
-        let mut fn_pairs: Vec<(FnName, [u8; 32])> = { let alloc = self.alloc; Vec::new() };
-        let mut read_pairs: Vec<(ReadName, ReadDigest)> = { let alloc = self.alloc; Vec::new() };
+        let mut fn_pairs: Vec<(FnName, [u8; 32])> = Vec::new();
+        let mut read_pairs: Vec<(ReadName, ReadDigest)> = Vec::new();
         for ask in slot.head.asks(row) {
             match ask {
                 Ask::Fn(name) => {
@@ -2716,7 +2714,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             let root_id = checkout_suite_root_id(self.checkout, slot.id);
             let mut verified_keys = slot.loaded_verified_keys;
             let mut verified_changed = false;
-            let mut code_pins: Vec<CasKey> = { let alloc = self.alloc; Vec::new() };
+            let mut code_pins: Vec<CasKey> = Vec::new();
             if let Some((mut closed_pairs, mut ws_pairs)) = slot.verified_to_save.take()
                 .filter(|(closed, ws)| !closed.is_empty() || !ws.is_empty())
             {
@@ -2727,7 +2725,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     dedup_sorted(&mut closed_pairs);
                     ws_pairs.sort_unstable();
                     dedup_sorted(&mut ws_pairs);
-                    let mut vbytes: Vec<u8> = { let alloc = self.alloc; Vec::new() };
+                    let mut vbytes: Vec<u8> = Vec::new();
                     { 
                         encode_verified(
                             slot.suite_cert,
@@ -2780,7 +2778,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             if !slot.dirty {
                 if verified_changed || has_extra_code {
                     let mut pinned: Vec<CasKey> =
-                        { let alloc = self.alloc; Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
+                        {  Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
                     {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                     if let Some((vptr_key, vstate_key)) = verified_keys {
                         {  pinned.push(vptr_key); }
@@ -2801,7 +2799,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 None => {
                     if verified_changed || has_extra_code {
                         let mut pinned: Vec<CasKey> =
-                            { let alloc = self.alloc; Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
+                            {  Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
                         {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                         if let Some((vptr_key, vstate_key)) = verified_keys {
                             {  pinned.push(vptr_key); }
@@ -2819,9 +2817,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             // Keep only `FnEntry` and `ReadEntry` rows still referenced by the new head, and
             // collect live head result keys (`Last::Passed` and `Last::Unsettled` stay pinned for
             // undo lookups).
-            let mut live_fns: Vec<FnName> = { let alloc = self.alloc; Vec::new() };
-            let mut live_reads: Vec<ReadName> = { let alloc = self.alloc; Vec::new() };
-            let mut head_results: Vec<CasKey> = { let alloc = self.alloc; Vec::new() };
+            let mut live_fns: Vec<FnName> = Vec::new();
+            let mut live_reads: Vec<ReadName> = Vec::new();
+            let mut head_results: Vec<CasKey> = Vec::new();
             if let Ok(head) = Head::open(head_bytes_slice) {
                 for row in head.rows() {
                     if let Last::Passed { address } | Last::Unsettled { address } = row.kept.last {
@@ -2848,7 +2846,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 MOST_EXTRA_RESULT_KEYS,
             );
 
-            let mut kept_fns: Vec<usize> = { let alloc = self.alloc; Vec::new() };
+            let mut kept_fns: Vec<usize> = Vec::new();
             for (i, f) in slot.fns.iter().enumerate() {
                 if live_fns.binary_search(&f.symbol).is_ok() && f.now_key.is_some() {
                     {  kept_fns.push(i); }
@@ -2856,10 +2854,10 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             }
             kept_fns.sort_unstable_by_key(|&i| slot.fns.get(i).map(|f| f.symbol));
 
-            let mut closed_crates: Vec<CrateFactRow> = { let alloc = self.alloc; Vec::new() };
-            let mut workspace_crates: Vec<CrateFactRow> = { let alloc = self.alloc; Vec::new() };
-            let mut kept_flags: Vec<(usize, u8)> = { let alloc = self.alloc; Vec::with_capacity(kept_fns.len()) };
-            let mut raw_csr_edges: Vec<(ItemKey, u32)> = { let alloc = self.alloc; Vec::new() };
+            let mut closed_crates: Vec<CrateFactRow> = Vec::new();
+            let mut workspace_crates: Vec<CrateFactRow> = Vec::new();
+            let mut kept_flags: Vec<(usize, u8)> = {  Vec::with_capacity(kept_fns.len()) };
+            let mut raw_csr_edges: Vec<(ItemKey, u32)> = Vec::new();
             for (out_idx, &i) in kept_fns.iter().enumerate() {
                 let Some(f) = slot.fns.get(i) else { continue };
                 let closed = {  classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
@@ -2887,7 +2885,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             dedup_sorted(&mut workspace_crates);
             let csr = build_item_to_fns_csr(raw_csr_edges);
 
-            let mut kept_reads: Vec<usize> = { let alloc = self.alloc; Vec::new() };
+            let mut kept_reads: Vec<usize> = Vec::new();
             for (i, r) in slot.reads.iter().enumerate() {
                 if live_reads.binary_search(&r.name).is_ok() {
                     {  kept_reads.push(i); }
@@ -2896,7 +2894,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             kept_reads.sort_unstable_by_key(|&i| slot.reads.get(i).map(|r| r.name));
 
             // Encode SuiteState v4 deterministically (sorted by `symbol`, `ReadName`, `ItemKey`, rule 25).
-            let mut state_bytes: Vec<u8> = { let alloc = self.alloc; Vec::new() };
+            let mut state_bytes: Vec<u8> = Vec::new();
             { 
                 encode_suite_state(
                     self.cert,
@@ -2922,7 +2920,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             self.lent.point(TestIndex::TAG, &ptr_key, &state_key).map_err(store_err)?;
 
             let mut pinned: Vec<CasKey> =
-                { let alloc = self.alloc; Vec::with_capacity(6 + live_results.len() + code_pins.len()) };
+                {  Vec::with_capacity(6 + live_results.len() + code_pins.len()) };
             { 
                 pinned.push(ptr_key);
                 pinned.push(state_key);
@@ -2984,7 +2982,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
             return Ok((Address(ContentId::of(ADDRESS_DOMAIN, &test.0).0), AtAddress::EMPTY));
         };
-        let mut fn_pairs: Vec<(FnName, [u8; 32])> = { let alloc = self.alloc; Vec::with_capacity(entered.len()) };
+        let mut fn_pairs: Vec<(FnName, [u8; 32])> = {  Vec::with_capacity(entered.len()) };
         for &name in entered {
             if let Some(key) = slot.fn_index.get(&name.0).and_then(|&at| slot.fns.get(at)).and_then(|f| f.now_key) {
                 {  fn_pairs.push((name, key)); }
@@ -2993,7 +2991,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         fn_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut fn_pairs, |pair| pair.0);
 
-        let mut read_pairs: Vec<(ReadName, ReadDigest)> = { let alloc = self.alloc; Vec::with_capacity(reads.len()) };
+        let mut read_pairs: Vec<(ReadName, ReadDigest)> = {  Vec::with_capacity(reads.len()) };
         for &rname in reads {
             let Some(&at) = slot.read_index.get(&rname.0) else {
                 return Err(RunError::Seam { call: "missing catalog entry for outside read", errno: 0, suite: Some(suite) });
@@ -3067,7 +3065,7 @@ impl<D: Driver> Filed for TestCache<'_, '_, D> {
         let key = CasKey(ContentId::of(HEAD_KEY_DOMAIN, bytes));
         let store_err = |e: LentError| DriveError::CacheStore { what: "writing test head record", why: CacheError::Store(e) };
         self.lent.put(&key, Namespace::LOCAL, TestIndex::TAG, bytes).map_err(store_err)?;
-        let mut copy = { let alloc = self.alloc; Vec::with_capacity(bytes.len()) };
+        let mut copy = {  Vec::with_capacity(bytes.len()) };
         {  copy.extend_from_slice(bytes); }
         s.new_head = Some((key, copy));
         s.dirty = true;
@@ -3276,7 +3274,7 @@ fn prune_result_keys<'a>(
     new_sorted.sort_unstable();
     dedup_sorted(&mut new_sorted);
 
-    let mut history: Vec<CasKey> = { Vec::new() };
+    let mut history: Vec<CasKey> = Vec::new();
     let mut seen: Set<[u8; 32], BuildKeyHasher> = Set::with_capacity_and_hasher(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default());
     for &k in prior {
         if head_sorted.binary_search(&k).is_err()
@@ -3806,7 +3804,6 @@ mod tests {
             checkout: Some(root.path()),
             env_secret: &secret,
             bins: &[],
-            alloc: std::alloc::Global,
         };
         assert_eq!(source.eval(ReadKind::FileBytes, "data.txt"), Some(digest_file_bytes(Some(b"hello"))));
         assert_eq!(source.eval(ReadKind::FileBytes, "missing.txt"), Some(digest_file_bytes(None)));
@@ -3885,15 +3882,15 @@ mod tests {
         };
 
         // 80 prior historical keys (0..80) + 20 newly filed keys (80..100) + 3 live head keys (200..203).
-        let mut prior: Vec<CasKey> = { Vec::new() };
+        let mut prior: Vec<CasKey> = Vec::new();
         for i in 0u16..80 {
             prior.push(mk_key(i));
         }
-        let mut newly_a: Vec<CasKey> = { Vec::new() };
+        let mut newly_a: Vec<CasKey> = Vec::new();
         for i in 80u16..100 {
             newly_a.push(mk_key(i));
         }
-        let mut newly_b: Vec<CasKey> = { Vec::new() };
+        let mut newly_b: Vec<CasKey> = Vec::new();
         for i in (80u16..100).rev() {
             newly_b.push(mk_key(i));
         }
@@ -3913,7 +3910,7 @@ mod tests {
             assert!(pruned_a.as_slice().contains(&h), "every head key must remain pinned");
         }
         // Even if Head has more than cap rows (e.g., 100 live tests), NONE of the head rows are pruned.
-        let mut big_head: Vec<CasKey> = { Vec::new() };
+        let mut big_head: Vec<CasKey> = Vec::new();
         for i in 500u16..600 {
             big_head.push(mk_key(i));
         }
@@ -3931,11 +3928,11 @@ mod tests {
         let tools = [0x22u8; 32];
         let head_key = CasKey(ContentId([0x33u8; 32]));
         let postings_key = CasKey(ContentId([0x44u8; 32]));
-        let mut name0 = { Vec::new() };
+        let mut name0 = Vec::new();
         name0.extend_from_slice(&[1, 2, 3, 4]);
-        let mut name1 = { Vec::new() };
+        let mut name1 = Vec::new();
         name1.extend_from_slice(&[5, 6, 7, 8, 9]);
-        let mut fns = { Vec::new() };
+        let mut fns = Vec::new();
         fns.push(FnEntry {
             symbol: FnName([0x55; 32]),
             old_key: [0x66; 32],
@@ -3961,7 +3958,7 @@ mod tests {
 
         let r0_name = ReadKind::FileBytes.read_name("tests/fixtures/a.json");
         let r1_name = ReadKind::EnvVar.read_name("MY_FIXTURE");
-        let mut reads: Vec<ReadEntry> = { Vec::new() };
+        let mut reads: Vec<ReadEntry> = Vec::new();
         reads.push(ReadEntry {
             name: r0_name,
             kind: ReadKind::FileBytes,
@@ -3977,11 +3974,11 @@ mod tests {
         let mut kept_reads = [0usize, 1usize];
         kept_reads.sort_unstable_by_key(|&i| reads[i].name);
 
-        let mut edges = { Vec::new() };
+        let mut edges = Vec::new();
         edges.push((ItemKey(0x5678), 1u32));
         let csr = build_item_to_fns_csr(edges);
 
-        let mut bytes: Vec<u8> = { Vec::new() };
+        let mut bytes: Vec<u8> = Vec::new();
         encode_suite_state(
             cert,
             suite_cert,
@@ -4025,7 +4022,7 @@ mod tests {
         }
 
         // Planted control: v3 version byte must be rejected cleanly so old homes rebuild.
-        let mut v3 = { Vec::new() };
+        let mut v3 = Vec::new();
         v3.extend_from_slice(bytes.as_slice());
         if let Some(ver) = v3.get_mut(4..8) {
             ver.copy_from_slice(&3u32.to_le_bytes());
@@ -4151,7 +4148,7 @@ mod tests {
         assert_eq!(check_record_purity(build_record(&pure_with_rodata, Some("open")).as_slice()), Err(NotKept::Foreign));
 
         // `mrs x11, tpidrro_el0` (macOS TLS) + `mrs x11, tpidr_el0` (Linux TLS) + `ret`
-        let mut tls_code = { Vec::new() };
+        let mut tls_code = Vec::new();
         tls_code.extend_from_slice(&0xD53B_D06Bu32.to_le_bytes());
         tls_code.extend_from_slice(&0xD53B_D04Bu32.to_le_bytes());
         tls_code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
@@ -4371,7 +4368,7 @@ mod tests {
         let closed_moved = [0xdd; 32];
         let closed_pairs = [([1u8; 32], [2u8; 32]), ([3u8; 32], [4u8; 32])];
         let ws_pairs = [([5u8; 32], [6u8; 32])];
-        let mut bytes = { Vec::new() };
+        let mut bytes = Vec::new();
         encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes);
 
         // 1. Exact match: both closed and workspace verified pairs load.
@@ -4407,7 +4404,7 @@ mod tests {
 
     #[test]
     fn decode_verified_refuses_previous_v1_layout() {
-        let mut raw = { Vec::new() };
+        let mut raw = Vec::new();
         raw.extend_from_slice(&VERIFIED_MAGIC);
         raw.extend_from_slice(&1u32.to_le_bytes());
         raw.extend_from_slice(&[0xaa; 32]);
@@ -4500,7 +4497,7 @@ mod tests {
             other => panic!("a record that does not decode must be refused, not read as nothing verified: {:?}", other.map(|read| read.is_some())),
         }
 
-        let mut good = { Vec::new() };
+        let mut good = Vec::new();
         encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good);
         let good_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, good.as_slice()));
         let _put = lent.put(&good_key, Namespace::LOCAL, TestIndex::TAG, good.as_slice()).unwrap();
@@ -4614,7 +4611,7 @@ mod tests {
 
     #[test]
     fn decode_state_refuses_previous_v1_layout() {
-        let mut raw = { Vec::new() };
+        let mut raw = Vec::new();
         raw.extend_from_slice(&STATE_MAGIC);
         raw.extend_from_slice(&1u32.to_le_bytes());
         raw.extend_from_slice(&0u32.to_le_bytes());
@@ -4623,7 +4620,7 @@ mod tests {
 
     #[test]
     fn decode_state_refuses_previous_v2_layout() {
-        let mut raw = { Vec::new() };
+        let mut raw = Vec::new();
         raw.extend_from_slice(&STATE_MAGIC);
         raw.extend_from_slice(&2u32.to_le_bytes());
         // Full 152-byte v2 header with 0 fns, 0 results, 0 closed crates.
@@ -4640,7 +4637,7 @@ mod tests {
         let closed_digest1 = [0xb1; 32];
         let closed_digest2 = [0xb2; 32];
 
-        let mut encoded = { Vec::new() };
+        let mut encoded = Vec::new();
         encode_verified(cert1, closed_digest1, &[closed_pair], &[ws_pair], &mut encoded);
 
         // 1. Exact cert + closed_digest: loads BOTH closed and workspace pairs.
@@ -4707,8 +4704,8 @@ mod tests {
             let lent = open_proc(sim, 1);
 
             let mut codes = HomeCodeStore::new(&lent);
-            let mut ws_pairs: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
-            let mut closed_pairs: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+            let mut ws_pairs: Vec<([u8; 32], [u8; 32])> = Vec::new();
+            let mut closed_pairs: Vec<([u8; 32], [u8; 32])> = Vec::new();
             for i in 0..6u32 {
                 let bytes = payload(i);
                 let ck = content_key(&bytes);
@@ -4745,28 +4742,28 @@ mod tests {
                     closed_crates_digest: [0x66; 32],
                     head: Head::EMPTY,
                     loaded_postings_key: None,
-                    loaded_root_keys: { Vec::new() },
-                    fns: { Vec::new() },
+                    loaded_root_keys: Vec::new(),
+                    fns: Vec::new(),
                     fn_index: Map::with_hasher(BuildKeyHasher::default()),
-                    reads: { Vec::new() },
+                    reads: Vec::new(),
                     read_index: Map::with_hasher(BuildKeyHasher::default()),
-                    result_keys: { Vec::new() },
-                    new_result_keys: { Vec::new() },
+                    result_keys: Vec::new(),
+                    new_result_keys: Vec::new(),
                     new_head: None,
                     new_postings: None,
                     dirty: false,
                     loaded_verified_keys: None,
-                    loaded_verified_code_keys: { Vec::new() },
+                    loaded_verified_code_keys: Vec::new(),
                     verified_to_save: None,
-                    extra_code_keys: { Vec::new() },
+                    extra_code_keys: Vec::new(),
                 };
                 // Also include a pre-swept/absent pair to prove `cas_key_held` skips it cleanly
                 // without triggering a holed-root refusal.
-                let mut closed_with_absent = { Vec::new() };
+                let mut closed_with_absent = Vec::new();
                 closed_with_absent.extend_from_slice(closed_pairs.as_slice());
                 closed_with_absent.push(([0xde; 32], [0xad; 32]));
                 slot.verified_to_save = Some((closed_with_absent, ws_pairs));
-                let mut suites = { Vec::new() };
+                let mut suites = Vec::new();
                 suites.push(Some(slot));
                 let mut tc = TestCache {
                     lent: &lent,
@@ -4774,13 +4771,12 @@ mod tests {
                     cert: *cert.bytes(),
                     tools_digest: [0x77; 32],
                     toolchain: Some(blaze_toolchain::PINNED),
-                    toolchain_code_keys: { Vec::new() },
+                    toolchain_code_keys: Vec::new(),
                     suites,
-                    owners: { Vec::new() },
+                    owners: Vec::new(),
                     read_source: &EMPTY_READ_SOURCE,
                     rehashed_fns: 0,
                     plant: TestCachePlant::None,
-                    alloc,
                 };
                 tc.record_code_keys(SuiteId(0), reached.iter().copied(), tc_made.iter().copied());
                 let empty_ids = RunIds::empty_for_tests();
@@ -4788,7 +4784,7 @@ mod tests {
             } else {
                 // Control (rule 23): pre-fix behavior that pinned ONLY `[vptr_key, vstate_key]`
                 // without pinning any code records.
-                let mut vbytes: Vec<u8> = { Vec::new() };
+                let mut vbytes: Vec<u8> = Vec::new();
                 encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes);
                 let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                 let vptr_key = verified_ptr_key(suite_id);
@@ -4849,7 +4845,7 @@ mod tests {
         dirs: &'a [(&'a str, &'a [&'a str])],
         envs: &'a [(&'a str, &'a str)],
         bins: &'a [(&'a str, [u8; 32])],
-        alloc: std::alloc::Global,
+
     }
 
     impl ReadSource for MemReadSource<'_> {
@@ -4973,20 +4969,20 @@ mod tests {
                 closed_crates_digest: [0x22; 32],
                 head: Head::EMPTY,
                 loaded_postings_key: None,
-                loaded_root_keys: { Vec::new() },
-                fns: { Vec::new() },
+                loaded_root_keys: Vec::new(),
+                fns: Vec::new(),
                 fn_index: Map::with_hasher(BuildKeyHasher::default()),
-                reads: { Vec::new() },
+                reads: Vec::new(),
                 read_index: Map::with_hasher(BuildKeyHasher::default()),
-                result_keys: { Vec::new() },
-                new_result_keys: { Vec::new() },
+                result_keys: Vec::new(),
+                new_result_keys: Vec::new(),
                 new_head: None,
                 new_postings: None,
                 dirty: false,
                 loaded_verified_keys: None,
-                loaded_verified_code_keys: { Vec::new() },
+                loaded_verified_code_keys: Vec::new(),
                 verified_to_save: None,
-                extra_code_keys: { Vec::new() },
+                extra_code_keys: Vec::new(),
             };
             slot.fn_index.insert(fn_sym.0, 0);
             slot.fns.push(FnEntry {
@@ -4998,7 +4994,7 @@ mod tests {
                 closed: false,
                 indexed_in_csr: false,
             });
-            let mut suites = { Vec::new() };
+            let mut suites = Vec::new();
             suites.push(Some(slot));
             let mut cache = TestCache {
                 lent: &lent,
@@ -5006,13 +5002,12 @@ mod tests {
                 cert: [0x11; 32],
                 tools_digest: [0x33; 32],
                 toolchain: None,
-                toolchain_code_keys: { Vec::new() },
+                toolchain_code_keys: Vec::new(),
                 suites,
-                owners: { Vec::new() },
+                owners: Vec::new(),
                 read_source: &EMPTY_READ_SOURCE,
                 rehashed_fns: 0,
                 plant: TestCachePlant::None,
-                alloc,
             };
             cache.head(SuiteId(0), head_bytes).unwrap();
             cache.postings(SuiteId(0), postings.as_slice()).unwrap();
@@ -5112,7 +5107,6 @@ mod tests {
             dirs: &[],
             envs: &[("FIXTURE_MODE", "strict")],
             bins: &[],
-            alloc,
         };
         let (mut cache1, _, _, _) = TestCache::open_with(
             &lent,
@@ -5127,7 +5121,7 @@ mod tests {
             symbol,
             code_key,
             tabled: ItemKey(id),
-            name: { Vec::new() },
+            name: Vec::new(),
         };
         cache1.record_entered(
             SuiteId(0),
@@ -5144,12 +5138,12 @@ mod tests {
                 RecordedRead { kind: ReadKind::EnvVar, target: { str::to_owned("FIXTURE_MODE") } },
             ],
         );
-        let mut reader_digests = { Vec::new() };
+        let mut reader_digests = Vec::new();
         let (addr_reader_v1, _) = {
             cache1.answer(SuiteId(0), test_reader, &[fn_reader], &[r_file, r_env], &mut reader_digests).expect("answer test_reader")
         };
         assert_eq!(reader_digests.len(), 2, "both read digests must be answered");
-        let mut pure_digests = { Vec::new() };
+        let mut pure_digests = Vec::new();
         let (addr_pure, _) = {
             cache1.answer(SuiteId(0), test_pure, &[fn_pure], &[], &mut pure_digests).expect("answer test_pure")
         };
@@ -5201,7 +5195,6 @@ mod tests {
             dirs: &[],
             envs: &[("FIXTURE_MODE", "strict")],
             bins: &[],
-            alloc,
         };
         let (cache2, heads2, postings2, moved2) = TestCache::open_with(
             &lent2,
@@ -5227,7 +5220,6 @@ mod tests {
             dirs: &[],
             envs: &[("FIXTURE_MODE", "loose")],
             bins: &[],
-            alloc,
         };
         let (cache_env, _, _, moved_env) = TestCache::open_with(
             &lent2,
@@ -5777,7 +5769,7 @@ mod tests {
         ).expect("open v2");
         assert_eq!(cache2.rehashed_fns(), 1);
         assert_eq!(moved2.as_slice(), &[Ask::Fn(sym9)]);
-        let mut digs2 = { Vec::new() };
+        let mut digs2 = Vec::new();
         let (addr9_v2, at_v2) = {
             cache2.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs2).expect("answer v2")
         };
@@ -5798,7 +5790,7 @@ mod tests {
         ).expect("open v3");
         assert_eq!(cache3.rehashed_fns(), 1);
         assert_eq!(moved3.as_slice(), &[Ask::Fn(sym9)]);
-        let mut digs3 = { Vec::new() };
+        let mut digs3 = Vec::new();
         let (addr9_reverted, at_reverted) = {
             cache3.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs3).expect("answer revert")
         };
@@ -5852,17 +5844,17 @@ mod tests {
         let fn_sym = FnName([0xB8; 32]);
         let r_bin = ReadKind::WorkspaceBin.read_name("my_tool");
 
-        let bin_v1 = MemReadSource { files: &[], stats: &[], dirs: &[], envs: &[], bins: &[("my_tool", [0x11; 32])], alloc };
-        let bin_v2 = MemReadSource { files: &[], stats: &[], dirs: &[], envs: &[], bins: &[("my_tool", [0x22; 32])], alloc };
+        let bin_v1 = MemReadSource { files: &[], stats: &[], dirs: &[], envs: &[], bins: &[("my_tool", [0x11; 32])] };
+        let bin_v2 = MemReadSource { files: &[], stats: &[], dirs: &[], envs: &[], bins: &[("my_tool", [0x22; 32])] };
 
         // 1. Cold run with `my_tool` digest v1.
         let (mut cache1, _, _, _) = TestCache::open_with(
             &lent1, &specs, &empty_ids, &cert, td,
             OpenOpts { checkout, changed_items: None, reads: &bin_v1, plant: TestCachePlant::None },
         ).expect("open bin v1");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: { Vec::new() } }]);
+        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: Vec::new() }]);
         cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { str::to_owned("my_tool") } }]);
-        let mut digs1 = { Vec::new() };
+        let mut digs1 = Vec::new();
         let (addr_v1, _) = {
             cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1).expect("answer v1")
         };
@@ -5883,7 +5875,7 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &bin_v2, plant: TestCachePlant::None },
         ).expect("open bin v2");
         assert!(moved2.contains(&Ask::Read(r_bin)), "changed WorkspaceBin digest must appear in moved");
-        let mut digs2 = { Vec::new() };
+        let mut digs2 = Vec::new();
         let (addr_v2, at_v2) = {
             cache2.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs2).expect("answer v2")
         };
@@ -5902,7 +5894,7 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &bin_v1, plant: TestCachePlant::None },
         ).expect("open bin v1 revert");
         assert!(moved3.contains(&Ask::Read(r_bin)));
-        let mut digs3 = { Vec::new() };
+        let mut digs3 = Vec::new();
         let (addr_rev, at_rev) = {
             cache3.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs3).expect("answer rev")
         };
@@ -6022,7 +6014,7 @@ mod tests {
             &lent1, &specs_none, &empty_ids, &cert, td,
             OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
         ).expect("open grants none");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: { Vec::new() } }]);
+        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: Vec::new() }]);
         let addr_none = compute_address(tid_none, &[(fn_sym, [0xC9; 32])], &[]);
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         cache1.file(SuiteId(0), tid_none, addr_none, Slot::Pass, pass_bytes.as_slice()).unwrap();

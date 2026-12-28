@@ -14,7 +14,6 @@
 //! implements `Fn`, `FnMut`, `FnOnce`. The programs are `#![no_core]` (no toolchain).
 
 
-use std::alloc::Global;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;

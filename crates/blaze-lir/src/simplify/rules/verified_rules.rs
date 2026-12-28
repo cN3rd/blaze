@@ -1160,8 +1160,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_verified_rules_end_to_end_with_exact_semantics() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1203,9 +1202,9 @@ mod tests {
             &[(0, 0), (1, 0xFFFF), (0x1234_5678_9ABC_DEF0, 0xAAAA_5555_AAAA_5555), (u64::MAX, 42)];
         for &(vx, vy) in cases {
             let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
-            let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000, alloc), "eval before");
+            let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000), "eval before");
             let after =
-                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
+                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
             assert_eq!(before, after);
             match after {
                 LirOutcome::Returned(vals) => {
@@ -1222,8 +1221,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_assume_bce_elim_rule_28() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1246,8 +1244,8 @@ mod tests {
         assert!(out.stats.verified_rules_applied >= 1);
         let args = [LirVal::Int(3), LirVal::Int(10)];
         assert_eq!(
-            must_ok_msg(lir_run_in(func.view(), &args, 10_000, alloc), "eval before"),
-            must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after"),
+            must_ok_msg(lir_run_in(func.view(), &args, 10_000), "eval before"),
+            must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after"),
         );
     }
 }

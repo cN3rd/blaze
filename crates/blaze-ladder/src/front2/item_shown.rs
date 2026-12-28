@@ -95,7 +95,6 @@ impl fmt::Display for FactDefinition {
 
 impl FactDefinition {
     pub fn of<'n>(names: &'n super::source::Records<'n>, key: ItemKey, owner: Option<(ItemKey, u32)>) -> Self {
-    let alloc = std::alloc::Global;
 
         let mut prefix = [0; 32];
         for (dst, src) in prefix.iter_mut().zip(key.0.to_be_bytes().iter()) {
@@ -105,7 +104,7 @@ impl FactDefinition {
         let mut unresolved_in = None;
         let site = krate.ok_or(DefinitionLost::NoCrate).and_then(|krate| {
             let record = names.items_record(krate).ok_or(DefinitionLost::NoRecord)?;
-            let mut search = DefinitionSearch { names, record, key, owner, alloc, found: None, incomplete: None };
+            let mut search = DefinitionSearch { names, record, key, owner, found: None, incomplete: None };
             let site = search.find();
             if site.is_err() {
                 unresolved_in = Some(record.name()?.to_owned());
@@ -130,7 +129,7 @@ struct DefinitionSearch<'n> {
     record: &'n ItemsRecord<'n>,
     key: ItemKey,
     owner: Option<(ItemKey, u32)>,
-    alloc: std::alloc::Global,
+
     found: Option<DefinitionSite>,
     incomplete: Option<DefinitionLost>,
 }

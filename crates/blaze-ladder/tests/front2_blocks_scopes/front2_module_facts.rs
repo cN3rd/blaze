@@ -363,21 +363,21 @@ impl<'a> Make<'a> for MapMake {
 
 fn body_frame() -> BodyFrame<'static> {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
+    BodyFrame { frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
 }
 
 /// One body task: a task error (the find's refusal) fails the test by the body's path.
 fn run(records: &'static Records<'static>, path: &[&str]) -> BodyOut {
     let key = item(records, APP_AT, Namespace::Values, path);
     let g = a();
-    let unused = Recorder::new(RecorderOpts { alloc: g });
+    let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))
 }
 
 /// Whether a result is not today's under `edit`: a read whose digest moved.
 fn dirtied(out: &BodyOut, edit: &MapMake) -> bool {
-    let mut made = SVec::new_in(std::alloc::Global);
+    let mut made = SVec::new();
     out.done.reads.iter().any(|(id, saw)| crate::must_ok(edit.make(id, &mut made), "a digest") != *saw)
 }
 

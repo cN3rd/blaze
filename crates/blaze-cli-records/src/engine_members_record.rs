@@ -755,7 +755,7 @@ impl<'r> IndexedView<'r> {
         let needle = encode_name_bytes(key);
         let index_bytes = self.index_bytes();
         let start = lower_bound_index(index_bytes, self.index_count, &needle);
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         let mut idx = start;
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
@@ -819,7 +819,7 @@ impl<'r> IndexedView<'r> {
     /// Batch `O(k log I)` lookup for `k` edited file or unit keys: locates all owning members via
     /// binary search, deduplicates by `at`, and decodes ONLY those distinct affected members.
     pub fn lookup_members_by_keys(&self, keys: &[Name]) -> Result<Vec<Member<'r>>, MembersRefused> {
-        let mut spans = { Vec::new() };
+        let mut spans = Vec::new();
         let index_bytes = self.index_bytes();
         for &key in keys {
             let needle = encode_name_bytes(key);
@@ -899,7 +899,7 @@ impl<'r> View<'r> {
         let mut members = {
             Vec::with_capacity(indexed.member_count)
         };
-        let mut expected = { Vec::new() };
+        let mut expected = Vec::new();
 
         // Validate and decode the member directory: strictly ascending `at`, contiguous spans covering
         //    `payload_start..bytes.len()`.
@@ -981,7 +981,7 @@ impl<'r> View<'r> {
     pub fn lookup_members_by_key(&self, key: Name) -> Vec<&Member<'r>> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
             if self.index_bytes.get(off..off.saturating_add(NAME_LEN)) != Some(&needle[..]) {
@@ -1001,7 +1001,7 @@ impl<'r> View<'r> {
     pub fn lookup_offsets_by_key(&self, key: Name) -> Vec<MemberOffset> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
             if self.index_bytes.get(off..off.saturating_add(NAME_LEN)) != Some(&needle[..]) {
@@ -1132,7 +1132,7 @@ mod tests {
         named.push("a body a macro wrote");
         let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) });
-        let mut not_held = { Vec::new() };
+        let mut not_held = Vec::new();
         not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: false };
         let names = name(blaze_drive::Kind::CrateScope, 7);
@@ -1164,7 +1164,7 @@ mod tests {
         assert!(matches!(View::open(&bytes[..bytes.len() - 1]), Err(MembersRefused::IndexBounds { .. })), "CONTROL: a cut byte");
         // A cut in the header is short of its field.
         assert!(matches!(View::open(&bytes[..COUNT_AT + 2]), Err(MembersRefused::Short { what: "members", need: 2, .. })), "CONTROL: a cut header");
-        let mut old = { Vec::new() };
+        let mut old = Vec::new();
         old.extend_from_slice(&bytes);
         old[7] = 3;
         assert!(matches!(View::open(&old), Err(MembersRefused::Magic)), "CONTROL: v3 version refused");
@@ -1179,7 +1179,7 @@ mod tests {
         let (held_slot, reached, other) = (name(kind, 30), name(kind, 31), name(kind, 32));
         let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) });
-        let mut not_held = { Vec::new() };
+        let mut not_held = Vec::new();
         not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 11), prefix: [12; 8], test: false };
         let own_names = name(blaze_drive::Kind::CrateScope, 11);
@@ -1224,11 +1224,11 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (f0, f1, f2, other) = (name(kind, 20), name(kind, 21), name(kind, 22), name(kind, 23));
         let unit = |b: u8| Unit { name: name(blaze_drive::Kind::CrateScope, b), prefix: [b; 8], test: false };
-        let mut r0 = { Vec::new() };
+        let mut r0 = Vec::new();
         r0.push(f0);
-        let mut r1 = { Vec::new() };
+        let mut r1 = Vec::new();
         r1.push(f1);
-        let mut r2 = { Vec::new() };
+        let mut r2 = Vec::new();
         r2.push(f2);
         let m0 = Member { at: 0, unit: unit(1), state: MemberState::Refused(RefusedWhy::ScopeFailed), not_held: r0 };
         let m1 = Member { at: 1, unit: unit(2), state: MemberState::Refused(RefusedWhy::NoNamesTask), not_held: r1 };
@@ -1260,7 +1260,7 @@ mod tests {
         again.member(g2);
         assert_eq!(&again.finish()[..], &bytes[..], "refused members round-trip byte-for-byte");
         // Corrupt state tag byte is refused with `MembersRefused::State`.
-        let mut bad = { Vec::new() };
+        let mut bad = Vec::new();
         bad.extend_from_slice(&bytes);
         let indexed = IndexedView::open(&bytes).unwrap_or_else(|e| panic!("v4 header opens: {e}"));
         let first_state_tag = indexed.payload_start + 4 + 33 + 8 + 1;
@@ -1279,7 +1279,7 @@ mod tests {
         let entries = ContentId([4; 32]);
         let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries });
-        let mut not_held = { Vec::new() };
+        let mut not_held = Vec::new();
         not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: true };
         let member = Member {
@@ -1331,7 +1331,7 @@ mod tests {
                 named: Vec::new(),
                 held,
             }),
-            not_held: { Vec::new() },
+            not_held: Vec::new(),
         };
         let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL));
         writer.member(&member);
@@ -1390,7 +1390,7 @@ mod tests {
                     entries: ContentId::of("test shared entries", b"shared"),
                 });
             }
-            let mut not_held = { Vec::new() };
+            let mut not_held = Vec::new();
             if m == 99 {
                 not_held.push(reached_file);
             }
@@ -1465,7 +1465,7 @@ mod tests {
 
         // CONTROL (rule 23): corrupt member 5's state tag byte. Full `View::open` catches it,
         // while `IndexedView::lookup_member_by_key` for member 193's file NEVER decodes member 5.
-        let mut damaged = { Vec::new() };
+        let mut damaged = Vec::new();
         damaged.extend_from_slice(&bytes);
         let m5_offsets = indexed.lookup_offsets_by_key(unit_names[5]).unwrap_or_else(|e| panic!("m5 offset: {e}"));
         assert_eq!(m5_offsets.len(), 1);
@@ -1510,7 +1510,7 @@ mod tests {
                     named: Vec::new(),
                     held,
                 }),
-                not_held: { Vec::new() },
+                not_held: Vec::new(),
             });
         }
         let bytes = writer.finish();
@@ -1518,14 +1518,14 @@ mod tests {
         assert!(indexed.index_len() >= 4);
 
         // 1. Corrupt `payload_start` -> refused with `IndexBounds`.
-        let mut bad_start = { Vec::new() };
+        let mut bad_start = Vec::new();
         bad_start.extend_from_slice(&bytes);
         let wrong_start = u32::try_from(indexed.payload_start + 1).unwrap_or(u32::MAX);
         bad_start[88..92].copy_from_slice(&wrong_start.to_le_bytes());
         assert!(matches!(IndexedView::open(&bad_start), Err(MembersRefused::IndexBounds { .. })));
 
         // 2. Swap first two sorted `MemberOffset` entries -> refused with `Order` by `View::open`.
-        let mut bad_order = { Vec::new() };
+        let mut bad_order = Vec::new();
         bad_order.extend_from_slice(&bytes);
         let a0 = indexed.index_start;
         let a1 = a0 + MEMBER_OFFSET_ENTRY;
@@ -1537,14 +1537,14 @@ mod tests {
         assert!(matches!(View::open(&bad_order), Err(MembersRefused::Order { .. })));
 
         // 3. Corrupt an index entry's offset -> refused with `IndexBounds`.
-        let mut bad_off = { Vec::new() };
+        let mut bad_off = Vec::new();
         bad_off.extend_from_slice(&bytes);
         let off_field = a0 + NAME_LEN + 4;
         bad_off[off_field..off_field + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(View::open(&bad_off), Err(MembersRefused::IndexBounds { .. })));
 
         // An invented first key still sorts before its peers and points to a real member.
-        let mut invented = { Vec::new() };
+        let mut invented = Vec::new();
         invented.extend_from_slice(&bytes);
         if let Some(subject) = invented.get_mut(a0 + 1..a0 + NAME_LEN) {
             subject.fill(0);
@@ -1561,7 +1561,7 @@ mod tests {
         assert!(IndexedView::open(&bytes).is_ok(), "control: current BLZMEMB v4 header opens");
         assert!(View::open(&bytes).is_ok(), "control: current BLZMEMB v4 record opens");
 
-        let mut old = { Vec::new() };
+        let mut old = Vec::new();
         old.extend_from_slice(&bytes);
         assert_eq!(&old[..8], b"BLZMEMB\x04".as_slice());
         old[..8].copy_from_slice(b"BLZMEMB\x03");

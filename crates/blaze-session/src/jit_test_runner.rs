@@ -411,12 +411,11 @@ pub(crate) struct JitPoolCore<'s> {
     active: Vec<ActiveSlot<'s>>,
     completed: Vec<JitCompletedTest>,
     stats: TestExecutionStats,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a, 's> JitPoolCore<'s> {
     pub(crate) fn new(width: usize) -> Self {
-    let alloc = std::alloc::Global;
 
         let cap = width.max(1);
         Self {
@@ -424,7 +423,6 @@ impl<'a, 's> JitPoolCore<'s> {
             active: { Vec::with_capacity(cap.min(1024)) },
             completed: Vec::new(),
             stats: TestExecutionStats::default(),
-            alloc,
         }
     }
 
@@ -568,20 +566,18 @@ pub(crate) struct HybridJitZygotes<'p, Z: Zygotes, P: RowSfiProbe> {
     pool: JitPoolCore<'static>,
     local_batch: Vec<LocalEnded>,
     isolated_started: u64,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
     pub(crate) fn new(inner: Z, probe: &'p P, width: usize) -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
             inner,
             probe,
             pool: JitPoolCore::new(width),
-            local_batch: { Vec::new() },
+            local_batch: Vec::new(),
             isolated_started: 0,
-            alloc,
         }
     }
 

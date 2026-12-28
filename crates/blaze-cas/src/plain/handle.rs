@@ -20,7 +20,7 @@ use core::{
     alloc::Allocator,
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
-use std::{alloc::Global, sync::Arc, thread::ThreadId};
+use std::{sync::Arc, thread::ThreadId};
 
 use blaze_core::{Driver, Mapping, Native};
 use papaya::HashMap as SharedMap;
@@ -647,13 +647,13 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for Pl
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, sync::mpsc, thread};
+    use std::{alloc::Global, path::Path, sync::mpsc, thread};
 
     use blaze_core::{FileName, sim::{Faults, Sim}};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::Certificate;
 
-    use super::{Driven, Global, Key, KeyOf, Kind, Namespace, Ordering, PlainStore, Put, PutError, Store, StoreError};
+    use super::{Driven, Key, KeyOf, Kind, Namespace, Ordering, PlainStore, Put, PutError, Store, StoreError};
     use crate::{must_ok, must_some};
     use crate::plain::{Liveness, LockStep, PlainConfig};
 

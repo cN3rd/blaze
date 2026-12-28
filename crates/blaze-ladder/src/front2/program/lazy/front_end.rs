@@ -11,7 +11,7 @@
 //! `string`, `float_lit`, `float_pat`, `str_pat`, `format_template`; (6) constants and statics:
 //! `const_record`, `const_at`, `evaluates_at_args`, `static_item`, `static_records`.
 
-use super::super::{Abi, Adt, BodyError, BodyWorld, Box, BuildOrder, Checked, ContentId, DataRecord, ExprId, FnFacts, FnKind, FnLang, FnSig, Front2Refusal, Global, Intrinsic, ItemKey, LangItem, List, Literals, MemberKind, PTy, PTys, PatId, PortableTys, Records, RefCell, ReprAttrs, ResolveError, StaticItem, Vec, checker_of, format, resolve_instance, tc};
+use super::super::{Abi, Adt, BodyError, BodyWorld, Box, BuildOrder, Checked, ContentId, DataRecord, ExprId, FnFacts, FnKind, FnLang, FnSig, Front2Refusal, Intrinsic, ItemKey, LangItem, List, Literals, MemberKind, PTy, PTys, PatId, PortableTys, Records, RefCell, ReprAttrs, ResolveError, StaticItem, Vec, checker_of, format, resolve_instance, tc};
 use super::{CapMap, CapSet, CapVec, LazyProgram, LazyRefusal, Map, NamesSource, PositionSource, dedup_sorted};
 
 use crate::seam::FrontEnd;
@@ -401,7 +401,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// Returns `true` iff `record` contains any `DataTarget::Static(s)` relocation targeting a
     /// foreign (`extern`) static, which relies on per-worker `self.statics.foreign` entries and
     /// therefore must not be cached across workers in `SharedLazyFront::pure_consts`.
-    pub(super) fn record_has_foreign_static<A: core::alloc::Allocator>(&self, record: &DataRecord<A>) -> bool {
+    pub(super) fn record_has_foreign_static(&self, record: &DataRecord) -> bool {
         for a in record.allocs.iter() {
             for r in a.relocs.iter() {
                 if let blaze_build::data::DataTarget::Static(s) = r.target {
@@ -421,7 +421,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     /// Ensures every `DataTarget::Static(s)` target in a cached pure constant `DataRecord` is
     /// located in `self.front.keys` on this worker before returning the record to the caller.
-    pub(super) fn locate_record_statics<A: core::alloc::Allocator>(&mut self, record: &DataRecord<A>) -> Result<(), LazyRefusal> {
+    pub(super) fn locate_record_statics(&mut self, record: &DataRecord) -> Result<(), LazyRefusal> {
         for a in record.allocs.iter() {
             for r in a.relocs.iter() {
                 if let blaze_build::data::DataTarget::Static(s) = r.target {
@@ -1223,14 +1223,14 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
 
     // (6) Constants and statics.
 
-    fn const_record(&self, item: ItemKey) -> Option<&DataRecord<Global>> {
+    fn const_record(&self, item: ItemKey) -> Option<&DataRecord> {
         let at = self.const_values.binary_search_by_key(&item, |(k, _)| *k).ok()?;
         Some(&self.const_values.as_slice().get(at)?.1)
     }
 
     /// As `Front2Program::const_at`: the evaluator the program keeps checks any body and makes
     /// any impl row the value needs.
-    fn const_at(&mut self, need: crate::front2::const_at::ConstNeed, from: tc::PTys<'_>, args: &[tc::PTy], build: crate::front2::const_at::BuildFacts<'_>) -> Result<DataRecord<Global>, crate::front2::const_at::ConstAtWhy> {
+    fn const_at(&mut self, need: crate::front2::const_at::ConstNeed, from: tc::PTys<'_>, args: &[tc::PTy], build: crate::front2::const_at::BuildFacts<'_>) -> Result<DataRecord, crate::front2::const_at::ConstAtWhy> {
         let shared = self.shared();
         let refuse = |error: LazyRefusal| {
             crate::front2::const_at::ConstAtWhy::Eval(crate::front2::consts::ConstFail::Eval(
@@ -1437,7 +1437,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
     }
 
     /// The statics made so far, sorted by key: each one's own data record.
-    fn static_records(&self) -> &[(ItemKey, DataRecord<Global>)] {
+    fn static_records(&self) -> &[(ItemKey, DataRecord)] {
         &self.statics.values
     }
 

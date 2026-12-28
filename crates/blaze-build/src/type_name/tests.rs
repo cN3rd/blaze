@@ -27,7 +27,7 @@ fn malformed_edges_and_noncanonical_dyn_predicates_are_rejected() {
         type_name_text(PTys::flat(&cyclic, &[]), PTy(0), &Paths),
         Err(TypeNameError::NotGround { .. })
     ));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(principal) = g.intern(PNode::ExTrait(ITERATOR, List::EMPTY)) else { panic!("intern principal") };
     let Ok(auto) = g.intern(PNode::ExAuto(SEND)) else { panic!("intern auto") };
     let Ok(term) = g.intern(PNode::Bool) else { panic!("intern term") };
@@ -76,7 +76,7 @@ impl TypeNames for Paths {
 /// `[i8; 3]`; an item with no path refused naming it.
 #[test]
 fn type_names_print_full_paths_and_arguments() {
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let mut t = |n: PNode| match g.intern(n) {
         Ok(ty) => ty,
         Err(err) => panic!("intern primitive type: {err:?}"),
@@ -152,7 +152,7 @@ fn type_names_print_full_paths_and_arguments() {
 
 #[test]
 fn supertrait_projection_passes_declaring_trait_to_assoc_type_name() {
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let Ok(u8_) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("intern u8_") };
     let Ok(u16_) = g.intern(PNode::Uint(UintTy::U16)) else { panic!("intern u16_") };
     let Ok(one_u8_l) = g.intern_list(&[u8_]) else { panic!("intern one_u8_l") };

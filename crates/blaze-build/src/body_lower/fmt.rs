@@ -2,7 +2,6 @@
 //! Plain text uses the static string representation. Templates with placeholders use the
 //! bytecode read by `fmt::write` and place count arguments after the value arguments.
 
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     AggregateKind, AirTy, AssertKind, BinOp, CastKind, ConstKind, Operand, PlaceId, Proj, Range,
@@ -276,7 +275,7 @@ struct PointerField {
     pointee: PTy,
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn format_args(
         &mut self,
         expr: ExprId,

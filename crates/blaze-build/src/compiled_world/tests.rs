@@ -2,7 +2,6 @@ mod dense;
 mod scheduler;
 mod shards;
 
-use alloc::alloc::Global;
 
 use blaze_ids::ContentId;
 use blaze_sim::Config;
@@ -46,7 +45,7 @@ fn outline(key: u128) -> OutlineRow {
 
 #[test]
 fn live_stages_borrow_columns_and_refresh_the_index_after_new_outlines() -> WorldResult<()> {
-    let mut builder = CompiledWorldBuilder::new_in(Global);
+    let mut builder = CompiledWorldBuilder::new();
     let first = builder.push_outline(outline(17))?;
     let rows = builder.view()?.outlines().as_bytes().as_ptr();
     builder.push_head(HeadRow::default(), b"head")?;
@@ -57,7 +56,7 @@ fn live_stages_borrow_columns_and_refresh_the_index_after_new_outlines() -> Worl
 
     let second = builder.push_outline(outline(19))?;
     assert_eq!(builder.view()?.lookup_item(ItemKey(19)), Some(second));
-    let image = builder.finish_in(Global)?;
+    let image = builder.finish_in()?;
     let mapped = CompiledWorldView::from_bytes(image.as_bytes())?;
     assert_eq!(mapped.lookup_item(ItemKey(19)), Some(second));
     assert_eq!(mapped.head_bytes(first), Some(&b"head"[..]));
@@ -70,12 +69,12 @@ fn embedded_index_round_trips_sparse_keys_and_rejects_misses() {
     blaze_sim::check(Config::cases(64), |tape| {
         let count = tape.int_in(0_u32..=129, "outline count");
         let salt = u128::from(tape.below(u64::MAX, "key suffix"));
-        let mut builder = CompiledWorldBuilder::new_in(Global);
+        let mut builder = CompiledWorldBuilder::new();
         for i in 0..count {
             let row = outline((u128::from(i) << 96) | salt);
             assert_eq!(builder.push_outline(row), Ok(WorldItemId(i)));
         }
-        let image = match builder.finish_in(Global) {
+        let image = match builder.finish_in() {
             Ok(image) => image,
             Err(err) => panic!("failed to finish world: {err:?}"),
         };
@@ -96,8 +95,8 @@ fn embedded_index_round_trips_sparse_keys_and_rejects_misses() {
 const CALL: CalleeRefRow = CalleeRefRow { target_fn: 0, site_expr: 0x1234, kind: 3, flags: 4 };
 const TAG: [u8; 8] = *b"BZWRLD01";
 
-fn world() -> CompiledWorldBuf<Global> {
-    let mut builder = CompiledWorldBuilder::new_in(Global);
+fn world() -> CompiledWorldBuf {
+    let mut builder = CompiledWorldBuilder::new();
     for i in 0..5_u32 {
         if let Err(err) = builder.push_outline(outline(u128::from(i))) {
             panic!("failed to add outline: {err:?}");
@@ -156,7 +155,7 @@ fn world() -> CompiledWorldBuf<Global> {
             panic!("failed to add AIR: {err:?}");
         }
     }
-    match builder.finish_in(Global) {
+    match builder.finish_in() {
         Ok(image) => image,
         Err(err) => panic!("failed to finish world: {err:?}"),
     }
@@ -239,9 +238,9 @@ fn rejects_torn_frames_bad_magic_root_and_payload_corruption() {
 /// The oracle must also reject a malformed producer that computed valid checksums.
 #[test]
 fn the_oracle_catches_resealed_directory_and_index_damage() -> WorldResult<()> {
-    let mut builder = CompiledWorldBuilder::new_in(Global);
+    let mut builder = CompiledWorldBuilder::new();
     builder.push_outline(outline(17))?;
-    let image = builder.finish_in(Global)?;
+    let image = builder.finish_in()?;
     let original = image.as_bytes();
     const INDEX_COUNT: usize = FRAME_LEN + 13 * 4;
     // For one outline the only nonempty sections are the 52-byte row and two index slots.
@@ -311,7 +310,7 @@ fn reopening_refuses_invalid_spans_and_dangling_targets_in_each_edge_column() {
 
 #[test]
 fn duplicate_item_keys_cannot_alias_an_index_slot() -> WorldResult<()> {
-    let mut builder = CompiledWorldBuilder::new_in(Global);
+    let mut builder = CompiledWorldBuilder::new();
     builder.push_outline(outline(42))?;
     builder.push_outline(outline(42))?;
     // A failed lookup index build must never publish its partial contents.
@@ -322,6 +321,6 @@ fn duplicate_item_keys_cannot_alias_an_index_slot() -> WorldResult<()> {
         };
         assert_eq!(err, WorldFormatError::DuplicateItem(ItemKey(42)));
     }
-    assert!(matches!(builder.finish_in(Global), Err(WorldFormatError::DuplicateItem(ItemKey(42)))));
+    assert!(matches!(builder.finish_in(), Err(WorldFormatError::DuplicateItem(ItemKey(42)))));
     Ok(())
 }

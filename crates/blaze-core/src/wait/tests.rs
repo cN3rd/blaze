@@ -903,7 +903,6 @@ fn every_reaped_child_is_reported_through_the_direct_driver() {
 #[test]
 fn block_on_ends_a_woken_future_and_times_out_one_never_woken() {
     use std::{
-        alloc::Global,
         sync::{Arc, atomic::AtomicBool},
         task::{Poll, Waker},
     };

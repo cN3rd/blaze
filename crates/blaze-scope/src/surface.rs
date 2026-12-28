@@ -282,7 +282,7 @@ fn walk_surface<'a, 'o, N: BodyNames<'a>, B: Copy + Into<PlacedBodyAt>>(names: &
     };
     let mut rows: Vec<SurfaceRow> = Vec::new();
     {
-        let mut pass = Pass { names: &logged, root, effects: Effects::new_in(), plant, module: root, cut: None };
+        let mut pass = Pass { names: &logged, root, effects: Effects::new(), plant, module: root, cut: None };
         for (i, &input) in bodies.iter().enumerate() {
             let PlacedBodyAt { body: b, placement } = input.into();
             let body = u32::try_from(i).unwrap_or(u32::MAX);

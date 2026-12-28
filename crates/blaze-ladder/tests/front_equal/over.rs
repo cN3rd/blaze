@@ -29,12 +29,10 @@ pub(super) struct Over<P> {
     overflow: OverflowChecks,
     ub: UbChecks,
     panic: Panic,
-    alloc: std::alloc::Global,
 }
 
 impl<P: FrontEnd> Over<P> {
     pub(super) fn new(program: Asked<P>, builder: &Builder) -> Over<P> {
-    let alloc = std::alloc::Global;
 
         Over {
             program,
@@ -44,7 +42,6 @@ impl<P: FrontEnd> Over<P> {
             overflow: builder.settings.overflow_checks,
             ub: UbChecks::of_debug_assertions(builder.settings.debug_assertions),
             panic: blaze_ladder::panic_strategy::of_strategy(builder.settings.panic),
-            alloc,
         }
     }
 

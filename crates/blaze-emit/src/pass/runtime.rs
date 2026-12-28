@@ -26,7 +26,6 @@
 //!   undefined. So the code decides every out-of-range input itself and calls the routine
 //!   only with a value whose truncation fits, where every implementation agrees.
 
-use core::alloc::Allocator;
 
 use blaze_lir::Op;
 
@@ -50,7 +49,7 @@ const F32_2_127: u64 = (127 + 127) << 23;
 const F32_NEG_2_127: u64 = (1 << 31) | F32_2_127;
 const F32_NEG_1: u64 = (1 << 31) | (127 << 23);
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// `frem`: `fmod(a, b)` or `fmodf(a, b)`.
     pub(super) fn frem(&mut self, inst: usize, op: Op) -> Result<(), EmitError> {
         let mut o = self.view.operands(inst);

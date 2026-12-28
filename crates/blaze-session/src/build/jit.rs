@@ -43,7 +43,7 @@ use super::{build_program_shape, report_build_activity};
 struct EntryColumns<'a> {
     front: &'a SharedLazyFrontHandle,
     current: (blaze_typeck::ItemKey, &'a [u8]),
-    alloc: std::alloc::Global,
+
 }
 
 impl blaze_ladder::front2::program::lazy::typed::KeptBodies for EntryColumns<'_> {
@@ -303,7 +303,6 @@ impl crate::engine_check::EarlyJit {
             let typing = blaze_ladder::run::make_one::ByKind::new(EntryColumns {
                 front: &self.front,
                 current: (item, body.as_slice()),
-                alloc: std::alloc::Global,
             });
             let mut maker = CodePool::serial_maker::<crate::run_ids::Runnable, _>(
                 names,
@@ -526,13 +525,12 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<(StubCheckWalkSummary, JitRootsCommitted), CliError> {
     let (root, frame, heap, lent) =
-        (standing.checkout, standing.frame, standing.heap, standing.lent);
+        (standing.checkout, standing.frame, std::alloc::Global, standing.lent);
 
     let pack_dirs = SyncPackDirs::default();
     let typed = crate::engine_body_record::TypedFrom {
         lent,
         records: standing.records(),
-        alloc: std::alloc::Global,
     };
     let env = &facts.fetch_env;
     let sdk = standing.sdk_for_procs();
@@ -623,7 +621,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     let codes = HomeCodeStore::new(lent).with_flight_home(standing.place.home_root());
 
     let (walk, _rust_inits) = seed_export_walk_roots(&roots, &[])?;
-    let scratch = Scratch::new_in();
+    let scratch = Scratch::new();
     let outcomes = {
         std::vec::Vec::new()
     };
@@ -689,7 +687,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         scratch,
         outcomes,
         counts,
-        top_stats: Some(CompileTopStats::new_in()),
+        top_stats: Some(CompileTopStats::new()),
     };
 
     let mut walk_inputs = WalkInputs {
@@ -718,7 +716,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         err: standing.err,
         watch,
         bin_label: picked.bin,
-        heap,
     };
     let walk_ns = match stage_export_walk(&mut walk_inputs, &mut walk_state, early) {
         Ok(ns) => ns,
@@ -1036,7 +1033,7 @@ pub(super) fn build_jit_program<'f>(
     phases: &mut Phases,
     watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<JitBuildSummary, CliError> {
-    let (frame, heap) = (standing.frame, standing.heap);
+    let (frame, heap) = (standing.frame, std::alloc::Global);
     let bodies_checked = standing.bodies_checked;
     let bodies_skipped_unreachable = standing.bodies_skipped_unreachable;
     let alloc = std::alloc::Global;

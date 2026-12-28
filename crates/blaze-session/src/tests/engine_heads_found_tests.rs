@@ -53,10 +53,8 @@ fn oracle(what: &'static str) -> Broke {
     Broke::Oracle(std::string::String::from(what))
 }
 
-/// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> std::alloc::Global {
-    let io = TestWorld::new();
-    opts(&io, 2, false).heap
+    std::alloc::Global
 }
 
 /// Cell `at` of the dependency crate.

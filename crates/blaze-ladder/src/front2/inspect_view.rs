@@ -220,7 +220,6 @@ pub(crate) fn collect_import_hints(
     source: &str,
     edition: PackageEdition,
 ) -> ImportHints {
-    let alloc = std::alloc::Global;
 
     let mut mods = Vec::new();
     let mut use_paths = Vec::new();
@@ -292,7 +291,6 @@ pub(crate) fn inspect_file_view(
     context_files: &[ContextFile<'_>],
     opts: ViewOpts,
 ) -> Result<FileView, InspectError> {
-    let alloc = std::alloc::Global;
 
     let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
         source,
@@ -302,7 +300,6 @@ pub(crate) fn inspect_file_view(
     let source = expanded_comptime.expanded_text().unwrap_or(source);
 
     let parse_frame = crate::front2::locals::LocalSources::default();
-    let parse_alloc = std::alloc::Global;
 
     let line_index = LineIndex::new(source);
     let total_lines = line_index.line_count(source);
@@ -357,7 +354,7 @@ pub(crate) fn inspect_file_view(
     let semantic_status = if !opts.show_types {
         SemanticStatus::Disabled
     } else {
-        match inspect_source_detailed(source, edition, item_filter_for_typeck, opts.inspect, alloc) {
+        match inspect_source_detailed(source, edition, item_filter_for_typeck, opts.inspect) {
             Ok(detailed) => {
                 let checked = u32::try_from(detailed.output.items.len()).unwrap_or(u32::MAX);
                 for item in detailed.output.items.into_iter() {
@@ -793,8 +790,6 @@ fn collect_file_items<'src>(
     out_imports: &mut Vec<UseBinding<'src>>,
     out_use_ranges: &mut Vec<(usize, usize)>,
 ) {
-    let alloc = std::alloc::Global;
-    let scratch = std::alloc::Global;
 
     let mut work = Vec::new();
     { 
@@ -984,7 +979,6 @@ fn resolve_slice_docs(
     out_inline: &mut Vec<InlineDoc>,
     out_symbols: &mut Vec<SymbolDoc>,
 ) {
-    let alloc = std::alloc::Global;
 
     if defs.is_empty() {
         return;
@@ -994,7 +988,6 @@ fn resolve_slice_docs(
     // - `by_qualified`: exact `"Type::method"` or `"Enum::Variant"` or top-level name -> def index
     // - `by_short`: non-method top-level item name -> best def index (local beats external)
     // - `method_by_name`: method name -> Some(idx) if unambiguous across indexed defs, None if ambiguous
-    let scratch = std::alloc::Global;
     let mut by_qualified = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut by_short = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut method_by_name = Map::<&str, Option<usize>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -1491,7 +1484,6 @@ fn expand_use_tree<'src, 'mem>(
     tree: &'src str,
     out: &mut Vec<UseBinding<'src>>,
 ) {
-    let scratch = std::alloc::Global;
 
     let mut stack = Vec::new();
     {

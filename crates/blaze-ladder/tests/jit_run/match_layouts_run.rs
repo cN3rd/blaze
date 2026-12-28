@@ -440,7 +440,7 @@ fn run_whole(text: &str) -> Result<u8, String> {
 fn row(l: Layout) {
     let text = program(&l);
     let f = fixture(&text);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let walked = walk_into(&f, &mut store);
     let ran = run_whole(&text);
     let walk_said = match &walked {

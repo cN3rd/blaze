@@ -23,7 +23,6 @@ use core::fmt;
 use core::fmt::Write as _;
 use core::ops::Range;
 
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;

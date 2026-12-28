@@ -290,7 +290,6 @@ pub(crate) fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
 
 ) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>>)>, FreezeError> {
-    let alloc = std::alloc::Global;
 
     let want = frozen.want();
     let entries = frozen.heads();
@@ -307,7 +306,6 @@ pub(crate) fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'
             entry.record,
             text,
             &store.tys,
-            alloc,
             &mut |s| store.locals.keep_text(s),
             verify_text,
             &mut |key, origin| {

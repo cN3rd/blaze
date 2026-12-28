@@ -29,7 +29,7 @@ const fn op(index: u32, modifier: Option<char>) -> AsmPiece<'static> {
 
 /// `f(params) = asm(template, operands)`, the block's inputs the parameters in order and its
 /// one output of type `ret`.
-fn block(params: &[Ty], ret: Ty, template: &[AsmPiece<'_>], operands: &[AsmOperand<'_>]) -> Func<Global> {
+fn block(params: &[Ty], ret: Ty, template: &[AsmPiece<'_>], operands: &[AsmOperand<'_>]) -> Func {
     one(params, ret, |b, p: &[Value]| {
         let id = b.asm_block(template, operands, 0, "");
         b.asm(id, ret, p)
@@ -37,7 +37,7 @@ fn block(params: &[Ty], ret: Ty, template: &[AsmPiece<'_>], operands: &[AsmOpera
 }
 
 /// `func` emitted and placed, called on each of `cases`' arguments.
-fn calls<const N: usize>(func: &Func<Global>, cases: &[[u64; 4]; N]) -> [u64; N] {
+fn calls<const N: usize>(func: &Func, cases: &[[u64; 4]; N]) -> [u64; N] {
     calls_view(func.view(), cases)
 }
 

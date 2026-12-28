@@ -321,7 +321,7 @@ pub struct Asked {
 }
 
 impl<'a> Asked {
-    pub fn new_in() -> Asked {
+    pub fn new() -> Asked {
         Asked { finished: None, questions: Vec::new() }
     }
 }
@@ -466,10 +466,9 @@ pub(crate) fn facts_with_buckets<'a>(
     segments: &[Segment],
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
 ) -> Result<Vec<Read>, ReadsError> {
-    let alloc = std::alloc::Global;
 
     let mut rows = { Vec::with_capacity(questions.len()) };
-    let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
+    let mut bucket_facts = super::buckets::BucketReadUnion::new();
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
     let mut unread_added = false;
     let mut traits_added = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));

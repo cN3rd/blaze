@@ -317,18 +317,16 @@ impl Drop for TypedClaimGuard<'_> {
 pub struct SharedTyping<K> {
     pub kept: K,
     shared: SharedLazyFrontHandle,
-    alloc: std::alloc::Global,
+
     counts: TypingCounts,
 }
 
 impl<K> SharedTyping<K> {
     pub fn new(kept: K, shared: &SharedLazyFrontHandle) -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
             kept,
             shared: SharedLazyFrontHandle::clone(shared),
-            alloc,
             counts: TypingCounts::default(),
         }
     }
@@ -609,7 +607,7 @@ mod tests {
         use std::vec::Vec;
         use blaze_typeck::{Needs, PortableTys, ReadList, suggest::Suggests};
         Checked {
-            types: PortableTys::new_in(),
+            types: PortableTys::new(),
             expr_ty: Vec::new(),
             pat_ty: Vec::new(),
             local_ty: Vec::new(),
@@ -628,7 +626,7 @@ mod tests {
             diags: Vec::new(),
             why: Vec::new(),
             reads: ReadList { rows: Default::default() },
-            needs: Needs::new_in(),
+            needs: Needs::new(),
             suggests: Suggests::new(),
             hidden: Vec::new(),
             promoted: Vec::new(),
@@ -655,8 +653,7 @@ mod tests {
         use core::time::Duration;
         use std::sync::{Arc, Barrier};
 
-        let alloc = std::alloc::Global;
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
 
         // 1. Concurrent thundering herd of 8 workers on one uncached dependency body:
         //    `run_check` (`program.check_one`) must execute ONCE across all 8 threads!
@@ -755,7 +752,7 @@ mod tests {
         let source_calls = AtomicUsize::new(0);
         struct CountingReadKept<'a> {
             calls: &'a AtomicUsize,
-            alloc: std::alloc::Global,
+
         }
         impl KeptBodies for CountingReadKept<'_> {
             fn source(&mut self, _key: ItemKey) -> Result<BodySource, TypedGap> {
@@ -764,7 +761,7 @@ mod tests {
             }
         }
 
-        let mut worker1 = SharedTyping::new(CountingReadKept { calls: &source_calls, alloc }, &shared);
+        let mut worker1 = SharedTyping::new(CountingReadKept { calls: &source_calls }, &shared);
         let r1 = crate::must_ok(
             worker1.check_one_with(
                 read_key,
@@ -776,7 +773,7 @@ mod tests {
         assert!(r1.is_some());
         assert_eq!(source_calls.load(Ordering::SeqCst), 1);
 
-        let mut worker2 = SharedTyping::new(CountingReadKept { calls: &source_calls, alloc }, &shared);
+        let mut worker2 = SharedTyping::new(CountingReadKept { calls: &source_calls }, &shared);
         let r2 = crate::must_ok(
             worker2.check_one_with(
                 read_key,

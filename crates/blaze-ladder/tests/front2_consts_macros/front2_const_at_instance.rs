@@ -71,7 +71,7 @@ fn note(s: &str) {
 }
 
 /// The root allocation's bytes of a record.
-fn root_bytes(rec: &blaze_consteval::ConstRecord<std::alloc::Global>) -> Vec<u8> {
+fn root_bytes(rec: &blaze_consteval::ConstRecord) -> Vec<u8> {
     rec.data.allocs.first().map(|a| a.bytes.iter().copied().collect()).unwrap_or_default()
 }
 
@@ -105,7 +105,7 @@ fn trait_const_has_one_value_per_instance() {
         ["S", "OUT_KIND", "CLOCK_KIND", "SELECTED", "OUT_NAME", "MANIFEST"].map(|n| key(Namespace::Values, n));
     let [tr, a, b, grant, out, clock] = ["Tr", "A", "B", "Grant", "Out", "Clock"].map(|n| key(Namespace::Types, n));
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let unit = |k: tc::ItemKey| tc::PNode::Adt(k, tc::List::EMPTY);
 
     // The local half: one crate, two impls.

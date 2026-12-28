@@ -1,4 +1,3 @@
-use alloc::alloc::Global;
 
 use super::{AegraphOpts, AegraphOutput, aegraph_optimize};
 use crate::tests::{must_ok, must_ok_msg};
@@ -12,21 +11,19 @@ use crate::{
 
 fn builder<'a>(
     params: &[Param],
-) -> Builder<alloc::alloc::Global, Full> {
-    let alloc = alloc::alloc::Global;
+) -> Builder<Full> {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     b
 }
 
 fn optimize(view: View<'_>) -> AegraphOutput {
-    let alloc = alloc::alloc::Global;
 
     let out =
         must_ok_msg(aegraph_optimize(view, AegraphOpts::new(true)), "aegraph optimizes");
-    must_ok_msg(verify_in(out.func.view(), alloc), "optimized LIR verifies");
+    must_ok_msg(verify_in(out.func.view()), "optimized LIR verifies");
     out
 }
 
@@ -35,10 +32,9 @@ fn count(view: View<'_>, op: Op) -> usize {
 }
 
 fn equivalent(before: View<'_>, after: View<'_>, args: &[Val]) {
-    let alloc = alloc::alloc::Global;
 
-    let a = must_ok_msg(eval::run_in(before, args, 10_000, alloc), "evaluate input");
-    let b = must_ok_msg(eval::run_in(after, args, 10_000, alloc), "evaluate output");
+    let a = must_ok_msg(eval::run_in(before, args, 10_000), "evaluate input");
+    let b = must_ok_msg(eval::run_in(after, args, 10_000), "evaluate output");
     assert_eq!(a, b, "input {args:?}");
 }
 
@@ -381,7 +377,6 @@ fn signed_guard_implies_a_weaker_constant_bound() {
 
 #[test]
 fn nested_sibling_colors_share_the_base_classes() {
-    let alloc = alloc::alloc::Global;
     let mut b = builder(&[Param::of(Ty::I1); 3]);
     let blocks: [Block; 15] = core::array::from_fn(|_| b.create_block(BlockKind::Normal));
     b.begin(blocks[0]);
@@ -411,7 +406,7 @@ fn nested_sibling_colors_share_the_base_classes() {
     assert_eq!(count(v, Op::Br), 7, "sibling colors preserve each guard");
     for i in 0..8u128 {
         let args = [Val::Int((i >> 2) & 1), Val::Int((i >> 1) & 1), Val::Int(i & 1)];
-        let outcome = must_ok_msg(eval::run_in(v, &args, 10_000, alloc), "evaluate tree");
+        let outcome = must_ok_msg(eval::run_in(v, &args, 10_000), "evaluate tree");
         let Outcome::Returned(values) = outcome else { panic!("expected a leaf return") };
         assert_eq!(values.as_slice(), &[Val::Int((7 - i) * 2 + (i & 1))]);
         equivalent(input.view(), v, &args);

@@ -34,7 +34,6 @@ fn file(group: u32) -> Name {
 fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let io = TestWorld::new();
     let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-    let alloc = std::alloc::Global;
     let lent = home.open_store_par(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, std::alloc::Global).expect("store");
     let mut store = CommandStore::new(&lent, false, 0).expect("command store");
     let lines = crate::engine_lines::Lines::new().record();
@@ -86,7 +85,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
 
     let pointer = load_pointer(&mut store, "answer").expect("store reads").expect("pointer").expect("valid pointer");
     let directory = open_root(&mut store, pointer.root).expect("store reads").expect("valid directory");
-    let snapshot = store.snapshot_in(alloc).expect("snapshot");
+    let snapshot = store.snapshot_in().expect("snapshot");
     let stored = Stored::new(&directory, &snapshot, &pointer.headers, pages::Check::Store);
     assert_eq!(stored.pages_read(), 0, "opening the directory reads no task pages");
     let plan = Planned { name: task(0), source: ContentId([2; 32]), file: edited_file, phase };
@@ -155,7 +154,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
             assert_eq!(old, new, "reuse the page reference at {index}");
         }
     }
-    let reopened = store.snapshot_in(alloc).expect("snapshot after commit");
+    let reopened = store.snapshot_in().expect("snapshot after commit");
     let answer = Stored::new(&next, &reopened, &pointer.headers, pages::Check::Store);
     // The same answer read with every byte hashed and every entry walked (`--verify`): the
     // control the store's proof must equal, row for row.
@@ -261,7 +260,6 @@ fn the_stored_answer_handle_keeps_its_header_slots_off_the_stack() {
 fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_count() {
     let io = TestWorld::new();
     let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-    let alloc = std::alloc::Global;
     let lent = home.open_store_par(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, std::alloc::Global).expect("store");
     let mut store = CommandStore::new(&lent, false, 0).expect("command store");
     let lines = crate::engine_lines::Lines::new().record();
@@ -314,7 +312,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     assert!(matches!(pointer.headers, pages::Headers::Current(_)), "cold save creates Current headers");
     let directory = open_root(&mut store, pointer.root).expect("store reads").expect("valid root");
     assert!(directory.is_compact() && directory.task_chunks.len() == 1, "small workspace fits in 1 compact task chunk");
-    let snapshot = store.snapshot_in(alloc).expect("snapshot");
+    let snapshot = store.snapshot_in().expect("snapshot");
     let stored = Stored::new(&directory, &snapshot, &pointer.headers, pages::Check::Store);
 
     let new_source = ContentId([2; 32]);
@@ -348,7 +346,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
         "editing 1 producer row in a 10-task 1-chunk workspace must keep Headers::Current (not inflate total_tasks to 4096)",
     );
     let next = open_root(&mut store, pointer2.root).expect("store reads").expect("updated root");
-    let reopened = store.snapshot_in(alloc).expect("snapshot after commit");
+    let reopened = store.snapshot_in().expect("snapshot after commit");
     let answer = Stored::new(&next, &reopened, &pointer2.headers, pages::Check::Store);
     let header = answer.header(graph).expect("read producer header").expect("updated graph stands");
     assert_eq!(header.record, Some(after));

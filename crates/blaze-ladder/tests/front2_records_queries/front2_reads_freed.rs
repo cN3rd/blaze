@@ -65,7 +65,7 @@ fn kept_checks_hold_no_read_list() {
     let sized = front.index.lang("sized");
 
     // N bodies checked over one store, every `Checked` kept.
-    let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
+    let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new());
     let mut kept = Vec::new();
     let mut owners = Vec::new();
     for (&k, name) in keys.iter().zip(FNS) {
@@ -83,7 +83,7 @@ fn kept_checks_hold_no_read_list() {
     assert_eq!(store.reads.len(), FNS.len(), "each clean body filed one digest");
 
     // The control: the same bodies over a fresh store, their lists handed back.
-    let (mut fresh, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
+    let (mut fresh, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new());
     let mut filed_bytes = 0;
     for ((&k, name), owner) in keys.iter().zip(FNS).zip(&owners) {
         let body = lower_fn(&names, prepared, &mut front.keys, &mut fresh, k).unwrap_or_else(|e| panic!("lowering `{name}` again: {e}"));

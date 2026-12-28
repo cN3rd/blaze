@@ -1,6 +1,5 @@
 //! Consolidated execution, ABI, codegen, and D106 runtime integration tests for `blaze-ladder`.
 
-#![feature(allocator_ext)]
 
 mod closure_assign_captured_run;
 mod const_block_trait_fn_run;

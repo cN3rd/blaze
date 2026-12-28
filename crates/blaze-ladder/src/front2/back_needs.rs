@@ -104,7 +104,7 @@ impl BackNeeds {
     /// Reads checked body `c` of `owner` (its lowering `body`, when the caller has it: a
     /// `format_args!` and an index are read from it) and queues what the builder will call for
     /// it; a constructor not found is pushed to `fns` as failed.
-    pub(super) fn read<Q: core::alloc::Allocator, F: core::alloc::Allocator>(&mut self, r: &mut Records<'_, '_>, owner: ItemKey, body: Option<&Body<'_>>, c: &Checked<'_>, queue: &mut Vec<(ItemKey, Option<Reached>), Q>, fns: &mut Vec<(ItemKey, Reached), F>) {
+    pub(super) fn read(&mut self, r: &mut Records<'_, '_>, owner: ItemKey, body: Option<&Body<'_>>, c: &Checked<'_>, queue: &mut Vec<(ItemKey, Option<Reached>)>, fns: &mut Vec<(ItemKey, Reached)>) {
         // A fn named as a value: walked like a callee (a trait's fn at the instance).
         for d in c.expr_defs.column::<1>().iter() {
             match *d {

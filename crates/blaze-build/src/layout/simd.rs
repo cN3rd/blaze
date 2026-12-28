@@ -23,7 +23,6 @@
 //! AAPCS64 passes a short vector in one SIMD register (`v0` to `v7`), which blaze's C calls
 //! do not build yet; nothing about a vector is ABI-compatible with C until they do.
 
-use core::alloc::Allocator;
 
 use blaze_typeck::{Adt, AdtKind, FloatTy, PNode, PTy};
 
@@ -50,7 +49,7 @@ pub struct Lanes {
     pub align: u8,
 }
 
-impl<A: Allocator + Clone> Layouts<A> {
+impl Layouts {
     /// The lanes of ground type `t` when it is a `repr(simd)` vector; `None` for any other
     /// type. Lays `t` out first, so a vector [`Layouts::simd`] refuses is refused here too.
     pub fn lanes(&mut self, t: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<Option<Lanes>, LayoutError> {

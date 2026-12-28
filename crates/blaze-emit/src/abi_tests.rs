@@ -70,8 +70,8 @@ const fn by_value(size: u32, align: u8) -> Param {
 
 const SRET: Param = Param { kind: ParamKind::Sret, ..Param::of(Ty::PTR) };
 
-fn begin<const N: usize>(params: &[Param; N], rets: &[Param]) -> (Builder<Global, Full>, [Value; N]) {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn begin<const N: usize>(params: &[Param; N], rets: &[Param]) -> (Builder<Full>, [Value; N]) {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, params, rets);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -80,11 +80,11 @@ fn begin<const N: usize>(params: &[Param; N], rets: &[Param]) -> (Builder<Global
     (b, values)
 }
 
-fn sig(b: &mut Builder<Global, Full>, params: &[Param], rets: &[Param]) -> SigId {
+fn sig(b: &mut Builder<Full>, params: &[Param], rets: &[Param]) -> SigId {
     b.sig(Conv::C, Variadic::No, params, rets)
 }
 
-fn placed(func: &Func<Global>, callee: u64) -> blaze_launch_rt::exec::Executable {
+fn placed(func: &Func, callee: u64) -> blaze_launch_rt::exec::Executable {
     let code = emitted(func.view(), &[Via::Address]).unwrap_or_else(|why| panic!("{why}"));
     run::place_all(
         &code,
@@ -280,7 +280,7 @@ fn stack_arguments_and_variadic_definitions_are_refused() {
 
     // A function whose own signature is variadic: built on Apple arm64 (variadic args sit on
     // the caller's stack at `fp + 16 + nsaa`), refused on Linux (AAPCS64 register save area).
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let own = b.sig(Conv::C, Variadic::Yes, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(own);
     let entry = b.create_block(BlockKind::Normal);
@@ -314,7 +314,7 @@ fn stack_arguments_and_variadic_definitions_are_refused() {
     let _ = mac_code;
 
     // Linux AAPCS64 C-variadic definition via `blaze.va_start_aapcs64(dst)` (32-byte VaListInner):
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let own = b.sig(Conv::C, Variadic::Yes, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(own);
     let entry = b.create_block(BlockKind::Normal);

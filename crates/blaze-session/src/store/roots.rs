@@ -330,10 +330,10 @@ pub(crate) fn keep_test_suite<D: Driver>(lent: &Lent<D, StoreAlloc>, suite: &bla
 /// `ReservedTag::Pointer` targeting `ReservedTag::Code`) its target content key into `out`.
 /// Reach does not follow pointers (`blaze-keyed::ReservedTag::Pointer`), so both keys must be
 /// named in any root index that depends on placed code rows.
-pub(crate) fn collect_code_keys_with_targets<D: Driver, A: core::alloc::Allocator>(
+pub(crate) fn collect_code_keys_with_targets<D: Driver>(
     lent: &Lent<D, StoreAlloc>,
     placed_keys: &[CasKey],
-    out: &mut std::vec::Vec<CasKey, A>,
+    out: &mut std::vec::Vec<CasKey>,
 ) -> Result<(), LentError> {
     for &key in placed_keys {
         out.push(key);
@@ -465,8 +465,8 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
             continue;
         };
         let alloc = *lent.alloc();
-        let mut indexes = { Vec::new() };
-        let mut lists = { Vec::new() };
+        let mut indexes = Vec::new();
+        let mut lists = Vec::new();
         for &raw in root_indexes {
             let index = CasKey(blaze_ids::ContentId(raw));
             indexes.push(index);
@@ -502,7 +502,7 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
             let mut targets = { Vec::with_capacity(missing.len()) };
             targets.extend(missing.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
             targets.as_mut_slice().sort_unstable();
-            let mut added = { Vec::new() };
+            let mut added = Vec::new();
             for chunk in targets.as_slice().chunks(INDEX_KEYS_MOST) {
                 let idx = lent.index(chunk).map_err(store)?;
                 indexes.push(idx);
@@ -542,7 +542,7 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
     let store = |why| RootError::Store { class: Toolchain::WHAT, root, why };
     let missing_record = |key| RootError::MissingIndexRecord { class: Toolchain::WHAT, root, key };
     let alloc = *lent.alloc();
-    let mut indexes = { Vec::new() };
+    let mut indexes = Vec::new();
     let expected_base = lent.root_named(root.as_str());
     if let Some(key) = expected_base {
         let held = toolchain_keys(lent, root, key, TagReach::Indexes)?.ok_or_else(|| missing_record(key))?;
@@ -584,7 +584,7 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
         // A concurrent commit merges only `added` into its refreshed root. Carry the
         // complete replacement there, including full indexes supplied by this command.
         added.clear();
-        let mut keys = { Vec::new() };
+        let mut keys = Vec::new();
         for &index in indexes.as_slice() {
             let held = toolchain_keys(lent, root, index, TagReach::IndexKeys)?.ok_or_else(|| missing_record(index))?;
             if held.len() >= INDEX_KEYS_MOST {

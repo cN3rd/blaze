@@ -187,7 +187,7 @@ fn arenas_case(tape: &Tape, plant: ExportPlant) -> Result<(), Broken<RecordBroke
     let m = draw(tape, 3);
     let mut records = Vec::with_capacity(2);
     for side in 0..2 {
-        let mut src = PortableTys::new_in();
+        let mut src = PortableTys::new();
         for _ in 0..tape.index(4, "unrelated types first") {
             let junk = draw(tape, 2);
             build(&mut src, &junk, false).map_err(|e| harness("an unrelated type", e))?;
@@ -242,7 +242,7 @@ fn trusting_read(bytes: &[u8]) {
 /// (b)'s case: a record of a generated type with one bit flipped.
 fn flip_case(tape: &Tape, plant: ReadPlant) -> Result<(), Broken<RecordBroken>> {
     let c = template()?;
-    let mut src = PortableTys::new_in();
+    let mut src = PortableTys::new();
     let root = build(&mut src, &draw(tape, 3), false).map_err(|e| harness("the type", e))?;
     let mut flipped = record_with(&c, &src, root, ExportPlant::None)?[..].to_vec();
     let bit = tape.index(flipped.len() * 8, "bit");

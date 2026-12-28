@@ -368,9 +368,8 @@ pub struct DigestedText<'a> {
 /// An owned outline whose columns can travel from a file worker to the crate's frame.
 pub struct SharedOutline(Outline);
 
-// SAFETY: all three parsers build owned columns in heap.local(). The underlying
-// SharedAlloc supports drop on any thread. No input text or scratch is borrowed,
-// and no method exposes the erased allocator.
+// SAFETY: all three parsers build owned columns. No input text or scratch is borrowed,
+// and the columns can be dropped on any thread.
 unsafe impl Send for SharedOutline {}
 // SAFETY: `SharedOutline` is immutable after construction (all `Outline` fields are plain
 // value columns / `BpTree` bytes). retained_bytes reads capacities, and copy_into
@@ -458,7 +457,7 @@ pub struct Tables<'a> {
 }
 
 impl<'a> Tables<'a> {
-    fn new_in() -> Tables<'a> {
+    fn new() -> Tables<'a> {
         Self::with_by_place_in(true)
     }
 
@@ -2192,7 +2191,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     // lock-free reads across all parallel workers, while moving `low.tables`'s bulk tables
     // (`texts`, `members`, `impls`, ...) straight into `run.tables` so Stage::Publish never
     // rehashes and merges two large tables (saves ~40 MB on `core`).
-    let mut base_tables = Tables::new_in();
+    let mut base_tables = Tables::new();
     core::mem::swap(&mut base_tables.macros, &mut low.tables.macros);
     core::mem::swap(&mut base_tables.calls, &mut low.tables.calls);
     core::mem::swap(&mut base_tables.enums, &mut low.tables.enums);
@@ -2889,7 +2888,7 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
         made,
         chains,
         outermost,
-        tables: tables.into_tables(Tables::new_in()),
+        tables: tables.into_tables(Tables::new()),
         expansions: expansions.into_map(),
         notes,
         reads: BodyReads { modules, enums, macros, deps },
@@ -3418,7 +3417,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         made,
         chains,
         outermost,
-        tables: tables.into_tables(Tables::new_in()),
+        tables: tables.into_tables(Tables::new()),
         expansions: expansions.into_map(),
         notes,
         reads: BodyReads { modules, enums, macros, deps },
@@ -4879,7 +4878,7 @@ struct Run<'a, 'r> {
 
 impl<'a, 'r> Run<'a, 'r> {
     fn new_in(files: FileSet<'a>, prepares: &'r Prepares) -> Run<'a, 'r> {
-        Self::with_tables_in(files, prepares, Tables::new_in())
+        Self::with_tables_in(files, prepares, Tables::new())
     }
 
     fn with_tables_in(files: FileSet<'a>, prepares: &'r Prepares, tables: Tables<'a>) -> Run<'a, 'r> {

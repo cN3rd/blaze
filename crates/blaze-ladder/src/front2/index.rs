@@ -124,19 +124,17 @@ impl Hash for IndexName {
     }
 }
 
-/// Thread-safe, group-scoped lang-item index allocated in [`blaze_own::SharedAlloc<'static>`]
-/// so a member group can build it once across all stretches with zero `Global` allocations and
-/// lend it to every body and lazy head freezer via [`IndexIn::borrow`].
+/// Thread-safe, group-scoped lang-item index built once and lent to body and lazy head
+/// freezers via [`IndexIn::borrow`].
 pub struct IndexIn {
     obligations: Obligations,
-    shared: std::alloc::Global,
+
     langs: Map<IndexName, LibKey, foldhash::fast::FixedState>,
     lang_by_key: Map<LibKey, IndexName, foldhash::fast::FixedState>,
     scope: Vec<usize>,
 }
 
-// SAFETY: all the guards, including the string guards, use the same allocator from the only
-// constructor's SharedAlloc. Its allocator supports calls from any thread, including on drop.
+// SAFETY: the index owns its data and the guards can be dropped on any thread.
 unsafe impl Send for IndexIn {}
 // SAFETY: once constructed the index only lends shared access to its strings, keys and scope.
 // The runtime proof table synchronizes its own initialization and slot accesses.
@@ -157,9 +155,7 @@ impl IndexIn {
         names: S,
         lang_crates: &[usize],
     ) -> Result<IndexIn, LangTwice> {
-    let alloc = std::alloc::Global;
 
-        let shared = alloc;
         {
             let found = collect_source_langs(names, lang_crates)?;
             let scope = copy_scope(lang_crates);
@@ -181,7 +177,7 @@ impl IndexIn {
                     }
                 }
             }
-            Ok(IndexIn { langs, lang_by_key, scope, obligations: Obligations::default(), shared })
+            Ok(IndexIn { langs, lang_by_key, scope, obligations: Obligations::default() })
         }
     }
 
@@ -230,7 +226,7 @@ impl<'n> Index<'n> {
         &self, names: S, krate: usize,
     ) -> Option<(&blaze_typeck::SharedObligationCache, u128)> {
         let (session, alloc, solved) = match &self.data {
-            IndexData::Borrowed(group) => (&group.obligations, group.shared, None),
+            IndexData::Borrowed(group) => (&group.obligations, std::alloc::Global, None),
             // Without a group, a table task builds a new index per body. Never
             // allocate shared slots there, or in a no-drop Records frame.
             IndexData::Owned(index) => {

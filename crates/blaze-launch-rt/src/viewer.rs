@@ -203,14 +203,11 @@ fn joined(thread: JoinHandle<Result<(), ViewerError>>) -> Result<(), ViewerError
     thread.join().unwrap_or(Err(ViewerError::Panicked))
 }
 
-/// [`start_in`] on the process's heap and the monotonic clock, for blaze-launcher's entry until
-/// it hands its own (`start_in(cfg, shared, Monotonic::new())` with the `SharedAlloc` its
-/// `main` holds); then this goes.
+/// Starts the loopback viewer with the monotonic clock.
 pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
     start_in(config, Monotonic::new())
 }
 
-/// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
 fn watch_runs_dir(runs_dir: &Path) -> Result<Watch, Result<io::Error, WatchError>> {
     let mut dir = { <[_]>::to_vec(runs_dir.as_os_str().as_bytes()) };
     dir.push(0);
@@ -220,7 +217,7 @@ fn watch_runs_dir(runs_dir: &Path) -> Result<Watch, Result<io::Error, WatchError
     }
 }
 
-/// its time from `clock`.
+/// Starts the loopback viewer with the supplied clock.
 pub fn start_in<C: Clock + Send + 'static>(
     config: ViewerConfig,
     clock: C,

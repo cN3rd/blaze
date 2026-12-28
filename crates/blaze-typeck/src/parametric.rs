@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn nested_argument_checks_the_callee_slot_and_propagates_layout() {
-        let mut tys = crate::PortableTys::new_in();
+        let mut tys = crate::PortableTys::new();
         let k = success(tys.intern(PNode::Param(0)));
         let v = success(tys.intern(PNode::Param(2)));
         let slice = success(tys.intern(PNode::Slice(v)));

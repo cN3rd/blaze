@@ -4,7 +4,6 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use core::alloc::Allocator;
 use core::hash::{Hash, Hasher};
 
 use alloc::vec::Vec;
@@ -138,10 +137,10 @@ pub struct NarrowZeroExtProof {
 }
 
 impl VerifiedAbiProjection {
-    pub fn of<A: Allocator + Copy>(
+    pub fn of(
         target: TargetAbi,
         id: crate::layout::LayoutId,
-        layouts: &crate::layout::Layouts<A>,
+        layouts: &crate::layout::Layouts,
         ground: blaze_typeck::PTys<'_>,
     ) -> Result<Option<Self>, crate::BuildError> {
         let layout = layouts.try_get(id).ok_or(crate::BuildError::Malformed {
@@ -166,9 +165,9 @@ impl VerifiedAbiProjection {
 
     // Only compare rows within this table. The target tag never escapes
     // this comparison. A generic table cannot establish a target ABI.
-    fn local<A: Allocator + Copy>(
+    fn local(
         id: crate::layout::LayoutId,
-        layouts: &crate::layout::Layouts<A>,
+        layouts: &crate::layout::Layouts,
         ground: blaze_typeck::PTys<'_>,
     ) -> Result<Option<Self>, crate::BuildError> {
         use crate::layout::LayoutArch;
@@ -296,9 +295,9 @@ impl AbiClass<'_> {
     /// intact. Only replace direct data-pointer arguments. A projection can
     /// change a field even if size and alignment are unchanged, so compare
     /// every instantiated field as well as the actual target layout.
-    pub fn aggregate_representative<A: Allocator + Copy>(
+    pub fn aggregate_representative(
         ty: blaze_typeck::PTy,
-        layouts: &mut crate::layout::Layouts<A>,
+        layouts: &mut crate::layout::Layouts,
         cx: &mut crate::layout::LayoutCx<'_, '_>,
     ) -> Result<Option<blaze_typeck::PTy>, crate::BuildError> {
         use blaze_typeck::{List, PNode};
@@ -436,9 +435,9 @@ impl AbiClass<'_> {
         abi.class
     }
 
-    fn local_class<A: Allocator + Copy>(
+    fn local_class(
         id: crate::layout::LayoutId,
-        layouts: &crate::layout::Layouts<A>,
+        layouts: &crate::layout::Layouts,
         ground: blaze_typeck::PTys<'_>,
     ) -> Result<Option<Self>, crate::BuildError> {
         Ok(VerifiedAbiProjection::local(id, layouts, ground)?.and_then(|p| Self::ground_class(p.abi)))
@@ -568,8 +567,8 @@ pub fn erasable_pointee(node: blaze_typeck::PNode) -> bool {
 
 /// Preserve the wrapper itself. Substituting a bare reference can change
 /// the enclosing enum's representation or a function's pointer attributes.
-fn pointer_wrapper<A: Allocator + Copy>(
-    ty: blaze_typeck::PTy, layouts: &mut crate::layout::Layouts<A>,
+fn pointer_wrapper(
+    ty: blaze_typeck::PTy, layouts: &mut crate::layout::Layouts,
     cx: &mut crate::layout::LayoutCx<'_, '_>,
 ) -> Result<Option<blaze_typeck::PTy>, crate::BuildError> {
     use blaze_typeck::{List, PNode};
@@ -612,9 +611,9 @@ fn pointer_wrapper<A: Allocator + Copy>(
 
 /// Accept a transparent non-null wrapper only when its single field
 /// remains a data pointer with the identical valid range.
-fn same_pointer_wrapper<A: Allocator + Copy>(
+fn same_pointer_wrapper(
     x: blaze_typeck::PTy, y: blaze_typeck::PTy,
-    layouts: &mut crate::layout::Layouts<A>, cx: &mut crate::layout::LayoutCx<'_, '_>,
+    layouts: &mut crate::layout::Layouts, cx: &mut crate::layout::LayoutCx<'_, '_>,
 ) -> Result<bool, crate::BuildError> {
     let mut fields = Vec::new();
     let mut rows = [crate::layout::LayoutId(0); 2];
@@ -648,8 +647,8 @@ fn same_pointer_wrapper<A: Allocator + Copy>(
 /// Physical row equality independent of offsets into the layout arena.
 /// Compare enum variants individually, including direct discriminants and
 /// which variant owns the payload pointer in a top-byte encoding.
-fn same_layout<A: Allocator + Copy>(
-    layouts: &crate::layout::Layouts<A>,
+fn same_layout(
+    layouts: &crate::layout::Layouts,
     a: crate::layout::LayoutId,
     b: crate::layout::LayoutId,
 ) -> bool {
@@ -837,15 +836,15 @@ struct Entry<'a> {
 /// Dense nominal IDs are assigned in input order, exactly once per instance.
 /// Representatives are always earlier rows or the row itself, never chains.
 /// Only eligible rows occupy the index. Its capacity follows eligible shapes.
-pub struct ShapeDeduper<'a, A: Allocator> {
-    alloc: A,
+pub struct ShapeDeduper<'a> {
+
     aliases: Vec<CanonicalShapeId>,
     keys: Vec<Entry<'a>>,
     slots: Vec<usize>,
     stats: Stats,
 }
 
-impl<A: Allocator> Drop for ShapeDeduper<'_, A> {
+impl Drop for ShapeDeduper<'_> {
     fn drop(&mut self) {
         { 
             self.aliases.clear(); self.aliases.shrink_to_fit();
@@ -855,10 +854,10 @@ impl<A: Allocator> Drop for ShapeDeduper<'_, A> {
     }
 }
 
-impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
-    pub fn new_in(alloc: A) -> Self {
+impl<'a> ShapeDeduper<'a> {
+    pub fn new() -> Self {
+
         Self {
-            alloc: alloc,
             aliases: Vec::new(),
             keys: Vec::new(),
             slots: Vec::new(),
@@ -1041,7 +1040,7 @@ mod tests {
     #[test]
     fn ignored_arguments_keep_inhabitance_and_indirect_arguments_keep_alignment() {
         use crate::abi::Pass;
-        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
+        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
         let mut g = G::new();
         let unit = g.n(PNode::Tuple(blaze_typeck::List::EMPTY));
         let never = g.n(PNode::Never);
@@ -1068,8 +1067,8 @@ mod tests {
     fn narrow_extension_proof_covers_only_the_observed_low_bits() {
         use crate::abi::Pass;
         use blaze_lir::{Ty, func::Ext};
-        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
-        let mut x86 = Layouts::with_target_in(8, LayoutArch::X86_64, alloc::alloc::Global);
+        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
+        let mut x86 = Layouts::with_target_in(8, LayoutArch::X86_64);
         let mut g = G::new();
         for (uint, ty, mask) in [(UintTy::U8, Ty::I8, 255), (UintTy::U16, Ty::I16, 65535)] {
             let arg = g.n(PNode::Uint(uint));
@@ -1105,7 +1104,7 @@ mod tests {
 
     #[test]
     fn projection_keeps_pointer_metadata_and_niche_scalar_state() {
-        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
+        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
         let mut world = World::default();
         let option = world.option();
         let mut g = G::new();
@@ -1149,7 +1148,7 @@ mod tests {
 
     #[test]
     fn foreign_ground_cannot_reclassify_code_pointers() {
-        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
+        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
         let mut world = World::default();
         let wrapper = world.strukt(1, &[F::P(0)], ReprAttrs { transparent: true, ..ReprAttrs::RUST });
         let option = world.option();
@@ -1194,7 +1193,7 @@ mod tests {
         };
         for node in nodes {
             let (mut g, ty) = ground(node);
-            let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
+            let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
             let id = require_ok(lay(&World::default(), &mut g, &mut layouts, ty));
             assert!(require_ok(VerifiedAbiProjection::of(ARM, id, &layouts, g.t.view())).is_some());
             for other in nodes {
@@ -1218,7 +1217,7 @@ mod tests {
             (4, LayoutArch::Aarch64), (8, LayoutArch::Aarch64),
             (4, LayoutArch::X86_64), (8, LayoutArch::X86_64), (8, LayoutArch::Other),
         ] {
-            let mut layouts = Layouts::with_target_in(width, arch, alloc::alloc::Global);
+            let mut layouts = Layouts::with_target_in(width, arch);
             let id = require_ok(lay(&World::default(), &mut g, &mut layouts, byte));
             for (target, required) in [
                 (ARM, LayoutArch::Aarch64), (TargetAbi::AppleArm64, LayoutArch::Aarch64),
@@ -1244,7 +1243,7 @@ mod tests {
     #[test]
     fn niche_projection_keeps_payload_position_and_requires_pointer_provenance() {
         use blaze_typeck::AdtKind;
-        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
+        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
         let mut world = World::default();
         let option = world.option();
         let reversed = world.def(AdtKind::Enum, 1, &[&[F::P(0)], &[]], ReprAttrs::RUST);
@@ -1280,14 +1279,14 @@ mod tests {
         } else {
             PNode::Ptr(Mutbl::Not, ty)
         });
-        let mut layouts = Layouts::new_in(alloc::alloc::Global);
+        let mut layouts = Layouts::new();
         let id = require_ok(lay(&World::default(), &mut ground, &mut layouts, arg));
         require_some(Layout::from_ground(layouts.get(id), ground.t.view()))
     }
 
     #[test]
     fn nonnull_wrappers_and_function_pointers_preserve_niches() {
-        let mut layouts = Layouts::new_in(alloc::alloc::Global);
+        let mut layouts = Layouts::new();
         let mut world = World::default();
         let repr = ReprAttrs { transparent: true, ..ReprAttrs::RUST };
         let wrapper = world.strukt(1, &[F::P(0)], repr);
@@ -1328,7 +1327,7 @@ mod tests {
         let b = [pointer(UintTy::U64, false, false)];
         let ra = [pointer(UintTy::U8, true, false)];
         let rb = [pointer(UintTy::U64, true, false)];
-        let mut table = ShapeDeduper::new_in(alloc::alloc::Global);
+        let mut table = ShapeDeduper::new();
         let len = ItemKey(1);
         let is_some = ItemKey(2);
         let first = table.push(QuotientKey::new(len, ARM, &a, Ok(PURE)));
@@ -1350,7 +1349,6 @@ mod tests {
     #[test]
     fn aggregate_keys_keep_the_constructor_and_erase_only_pointer_payloads() {
         use blaze_typeck::AdtKind;
-        let alloc = alloc::alloc::Global;
         let mut world = World::default();
         let vec = world.strukt(1, &[F::RawP(0), F::Leaf(PNode::Uint(UintTy::Usize))], ReprAttrs::RUST);
         let option = world.option();
@@ -1373,9 +1371,9 @@ mod tests {
             [g.adt(vec, &[reference]), g.adt(option, &[raw]), g.adt(result, &[nonnull, error])]
         });
         for arch in [LayoutArch::Aarch64, LayoutArch::X86_64] {
-            let mut layouts = Layouts::with_target_in(8, arch, alloc);
-            let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc };
-            let mut table = ShapeDeduper::new_in(alloc);
+            let mut layouts = Layouts::with_target_in(8, arch);
+            let mut cx = LayoutCx { ground: &mut g.t, facts: &world };
+            let mut table = ShapeDeduper::new();
             let target = if arch == LayoutArch::Aarch64 { ARM } else { X86 };
             for row in pairs {
                 for (i, ty) in row.into_iter().enumerate() {
@@ -1392,7 +1390,7 @@ mod tests {
 
     #[test]
     fn pointer_projection_keeps_nested_constants_and_wide_metadata_nominal() {
-        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64, alloc::alloc::Global);
+        let mut layouts = Layouts::with_target_in(8, LayoutArch::Aarch64);
         let mut world = World::default();
         let option = world.option();
         let mut g = G::new();
@@ -1403,7 +1401,7 @@ mod tests {
         for inner in [a, b, slice] {
             let ptr = g.n(PNode::Ptr(Mutbl::Not, inner));
             let ty = g.adt(option, &[ptr]);
-            let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc::alloc::Global };
+            let mut cx = LayoutCx { ground: &mut g.t, facts: &world };
             assert_eq!(require_ok(AbiClass::aggregate_representative(ty, &mut layouts, &mut cx)), None);
         }
     }
@@ -1412,7 +1410,7 @@ mod tests {
     fn rust_return_pass_and_scalar_categories_are_not_size_classes() {
         use crate::abi::Pass;
         use blaze_typeck::IntTy;
-        let mut layouts = Layouts::new_in(alloc::alloc::Global);
+        let mut layouts = Layouts::new();
         let mut world = World::default();
         let plain = world.strukt(1, &[F::P(0)], ReprAttrs::RUST);
         let transparent = world.strukt(1, &[F::P(0)], ReprAttrs { transparent: true, ..ReprAttrs::RUST });
@@ -1434,7 +1432,7 @@ mod tests {
             let id = require_ok(lay(&world, &mut g, &mut layouts, ty));
             [require_some(AbiClass::from_ground(layouts.get(id), g.t.view()))]
         });
-        let mut table = ShapeDeduper::new_in(alloc::alloc::Global);
+        let mut table = ShapeDeduper::new();
         for arg in &args {
             table.push(QuotientKey::new(ItemKey(1), ARM, arg, Ok(PURE)));
         }
@@ -1461,7 +1459,7 @@ mod tests {
             Dependencies { constants: &zero, ..PURE },
             Dependencies { constants: &high, ..PURE },
         ];
-        let mut table = ShapeDeduper::new_in(alloc::alloc::Global);
+        let mut table = ShapeDeduper::new();
         for deps in dependencies {
             table.push(QuotientKey::new(ItemKey(1), ARM, &args, Ok(deps)));
         }
@@ -1470,7 +1468,7 @@ mod tests {
 
     #[test]
     fn type_id_type_name_unresolved_and_address_taken_are_nominal() {
-        let mut table = ShapeDeduper::new_in(alloc::alloc::Global);
+        let mut table = ShapeDeduper::new();
         assert_eq!(table.stats().dedup_ratio(), 0.0);
         for reason in [
             Refusal::TypeId, Refusal::TypeName, Refusal::UnresolvedDispatch,
@@ -1559,7 +1557,7 @@ mod tests {
             [Layout::Zst { align: 1 }],
             [Layout::Zst { align: 8 }],
         ];
-        let mut table = ShapeDeduper::new_in(alloc::alloc::Global);
+        let mut table = ShapeDeduper::new();
         for arg in &args {
             for abi in [ARM, X86, TargetAbi::AppleArm64] {
                 table.push(QuotientKey::new(ItemKey(9), abi, arg, Ok(PURE)));
@@ -1592,7 +1590,7 @@ mod tests {
             [array(&fields, 8, 4)],
             [array(&swapped, 8, 4)],
         ];
-        let mut table = ShapeDeduper::new_in(alloc::alloc::Global);
+        let mut table = ShapeDeduper::new();
         for arg in &args {
             table.push(QuotientKey::new(ItemKey(4), ARM, arg, Ok(PURE)));
         }
@@ -1609,8 +1607,7 @@ mod tests {
         use blaze_lir::builder::{Param, Variadic};
         use blaze_lir::func::{Conv, RefKind};
         use blaze_lir::{BlockKind, Builder, Flags, Full, Ty};
-        let alloc = alloc::alloc::Global;
-        let mut builder = Builder::<_, Full>::new_in(64, alloc);
+        let mut builder = Builder::<Full>::new(64);
         let params = [Param::of(Ty::PTR)];
         let sig = builder.sig(Conv::C, Variadic::No, &params, &params);
         builder.set_signature(sig);
@@ -1621,8 +1618,8 @@ mod tests {
         let result = builder.call(Flags::NONE, target, sig, &[x]);
         builder.ret(&[result]);
         let f = require_ok(builder.finish_verified());
-        let mut table = ShapeDeduper::new_in(alloc);
-        let mut world = CompiledWorldBuilder::new_in(alloc);
+        let mut table = ShapeDeduper::new();
+        let mut world = CompiledWorldBuilder::new();
         require_ok(world.push_outline(OutlineRow { item_key: 1, parent_item: u32::MAX, ..OutlineRow::default() }));
         for id in 0..2 {
             require_ok(world.push_checked_body(CheckedBodyRow::default(), &[], &[], &[], &[], &[]));
@@ -1635,11 +1632,11 @@ mod tests {
         let first = table.push_lowered(ARM, f.verified(), deps, original);
         assert_eq!(first, table.push_lowered(ARM, f.verified(), deps, original));
         assert_ne!(first, table.push_lowered(ARM, f.verified(), different, original));
-        let mut other_abi = f.view().to_func_in(alloc);
+        let mut other_abi = f.view().to_func_in();
         other_abi.sigs[0].conv = require_some((0..=u8::MAX).find(|&tag| Conv::from_byte(tag) == Some(Conv::PreserveMost)));
         let other_abi = require_ok(blaze_lir::VerifiedFunc::new(other_abi));
         assert_ne!(first, table.push_lowered(ARM, other_abi.verified(), deps, original));
-        let mut changed = f.view().to_func_in(alloc);
+        let mut changed = f.view().to_func_in();
         // Deliberate bucket collision: features are outside the probe hash.
         changed.features.extend_from_slice(b"+neon");
         let changed = require_ok(blaze_lir::VerifiedFunc::new(changed));

@@ -125,20 +125,19 @@ impl Run {
 /// `order`'s cells frozen through ONE source and one owned recorder pair (each task entering
 /// its own cell for its lookups, as blaze-cli engine_heads_once.rs `one_head` does).
 fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], owning: Owning) -> Run {
-    let g: std::alloc::Global = a();
-    let freeze = OwnedRecorder::new(OwnedRecorderOpts { alloc: g, owning });
-    let evals = OwnedRecorder::new(OwnedRecorderOpts { alloc: g, owning });
+    let freeze = OwnedRecorder::new(OwnedRecorderOpts { owning });
+    let evals = OwnedRecorder::new(OwnedRecorderOpts { owning });
     let both = BothOwners { names: &freeze, evals: &evals };
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &freeze });
     let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
     // The lang index is read before any cell is entered (once a job, as the engine's): through
     // a plain recorder of its own, or its reads would be no one's.
-    let lang = Recorder::new(RecorderOpts { alloc: g });
+    let lang = Recorder::new(RecorderOpts {  });
     let index = Index::from_source_in(eval_view.reading_into(&lang), LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
     // No receiver pointers looked up (as `plain`'s): the lookup's names reads are a job's, not a
     // cell's, and these runs compare cells' reads alone.
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: Some(&mut consts), known: None, owners: Some(&both) });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: Some(&mut consts), known: None, owners: Some(&both) });
     for w in order.iter().copied() {
         both.enter(w);
         let made = head_task(view, &mut source, w, tool());
@@ -188,13 +187,13 @@ fn owned(recorder: &OwnedRecorder, w: Want) -> Reads {
 /// of that run must add up to.
 fn plain(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, w: Want) -> Reads {
     let g = a();
-    let rec = Recorder::new(RecorderOpts { alloc: g });
-    let evals = Recorder::new(RecorderOpts { alloc: g });
+    let rec = Recorder::new(RecorderOpts {  });
+    let evals = Recorder::new(RecorderOpts {  });
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
     let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
     let index = Index::from_source_in(eval_view, LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: Some(&mut consts), known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: Some(&mut consts), known: None, owners: None });
     let made = head_task(view, &mut source, w, tool());
     assert!(made.failed.is_none(), "{w:?} alone failed");
     drop(source);

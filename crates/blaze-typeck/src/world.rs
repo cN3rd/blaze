@@ -1832,7 +1832,7 @@ pub struct Needs {
 
 impl Needs {
     /// No needs.
-    pub fn new_in() -> Needs {
+    pub fn new() -> Needs {
         Needs { questions: Vec::new(), missing: Vec::new(), first: None }
     }
 }

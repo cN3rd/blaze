@@ -2,7 +2,6 @@
 //! reference evaluator where it models the operations, and read back from the function where
 //! it does not (memory intrinsics, atomics, flags, data).
 
-use alloc::alloc::Global;
 
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
@@ -17,23 +16,23 @@ use crate::layout::{IntRepr, LayoutCx, Layouts, ReprAttrs};
 struct Env {
     w: World,
     g: G,
-    ls: Layouts<Global>,
+    ls: Layouts,
     va_list: VaListAbi,
 }
 
 impl Env {
     fn new() -> Env {
-        Env { w: World::default(), g: G::new(), ls: Layouts::new_in(Global), va_list: VaListAbi::Ptr }
+        Env { w: World::default(), g: G::new(), ls: Layouts::new(), va_list: VaListAbi::Ptr }
     }
 
-    fn call(&mut self, b: &mut Builder<Global, Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
-        let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w, scratch: alloc::alloc::Global };
+    fn call(&mut self, b: &mut Builder<Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
+        let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w };
         let needs_drop = |t: PTy| t.0 % 2 == 1;
         let mut icx = IntrinsicCx { layouts: &mut self.ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: self.va_list };
         build(b, c, &mut icx)
     }
 
-    fn built(&mut self, b: &mut Builder<Global, Full>, c: &Call<'_>) -> Out {
+    fn built(&mut self, b: &mut Builder<Full>, c: &Call<'_>) -> Out {
         match self.call(b, c) {
             Ok(out) => out,
             Err(err) => panic!("{:?} builds: {err:?}", c.which),
@@ -49,8 +48,8 @@ fn rejected(result: Result<Out, IntrinsicError>) -> IntrinsicError {
 }
 
 /// A C function of `params` returning `rets`, its body `body` over the parameters.
-fn func(params: &[Ty], rets: &[Ty], body: impl FnOnce(&mut Builder<Global, Full>, &[Value]) -> Vec<Value>) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn func(params: &[Ty], rets: &[Ty], body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Vec<Value>) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let ps: Vec<Param> = params.iter().map(|&t| Param::of(t)).collect();
     let rs: Vec<Param> = rets.iter().map(|&t| Param::of(t)).collect();
     let sig = b.sig(Conv::C, Variadic::No, &ps, &rs);
@@ -68,9 +67,9 @@ fn func(params: &[Ty], rets: &[Ty], body: impl FnOnce(&mut Builder<Global, Full>
     }
 }
 
-fn eval(f: &Func<Global>, args: &[u128]) -> Vec<u128> {
+fn eval(f: &Func, args: &[u128]) -> Vec<u128> {
     let args: Vec<Val> = args.iter().map(|&a| Val::Int(a)).collect();
-    match run_in(f.view(), &args, 10_000, Global) {
+    match run_in(f.view(), &args, 10_000) {
         Ok(Outcome::Returned(v)) => v
             .iter()
             .map(|v| match v {
@@ -83,7 +82,7 @@ fn eval(f: &Func<Global>, args: &[u128]) -> Vec<u128> {
     }
 }
 
-fn ops(f: &Func<Global>) -> Vec<(Op, Flags)> {
+fn ops(f: &Func) -> Vec<(Op, Flags)> {
     let v = f.view();
     (0..v.len()).map(|i| (v.op(i), v.flags(i))).collect()
 }
@@ -305,7 +304,7 @@ fn volatile_copies_reject_a_packed_pointer_inside_an_aligned_struct() -> Result<
     let payload = env.g.adt(inner, &[byte]);
     let ty = env.g.adt(outer, &[payload]);
     let unit = env.g.tuple(&[]);
-    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w };
     let inner_id = env.ls.of(payload, &mut cx)?;
     let outer_id = env.ls.of(ty, &mut cx)?;
     assert_eq!(env.ls.field_offset(inner_id, 1), Some(1));
@@ -331,13 +330,13 @@ fn volatile_copies_reject_a_packed_pointer_inside_an_aligned_struct() -> Result<
 #[test]
 fn b4_volatile_copy_keeps_overaligned_pointers_separate() {
     let mut env = Env::new();
-    env.ls = Layouts::with_ptr_bytes_in(4, Global);
+    env.ls = Layouts::with_ptr_bytes_in(4);
     let repr = ReprAttrs { c: true, align: Some(3), ..ReprAttrs::RUST };
     let key = env.w.strukt(1, &[F::RawP(0), F::RawP(0)], repr);
     let byte = env.g.n(U8);
     let pair = env.g.adt(key, &[byte]);
     let unit = env.g.tuple(&[]);
-    let mut b = Builder::<Global, Full>::new_in(32, Global);
+    let mut b = Builder::<Full>::new(32);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -374,10 +373,10 @@ fn b4_volatile_copy_keeps_overaligned_pointers_separate() {
 #[test]
 fn b4_slice_size_reads_the_second_four_byte_word() {
     let mut env = Env::new();
-    env.ls = Layouts::with_ptr_bytes_in(4, Global);
+    env.ls = Layouts::with_ptr_bytes_in(4);
     let elem = env.g.n(U16);
     let slice = env.g.n(PNode::Slice(elem));
-    let mut b = Builder::<Global, Full>::new_in(32, Global);
+    let mut b = Builder::<Full>::new(32);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -512,7 +511,7 @@ fn reads_writes_offsets_and_transmutes_go_through_memory() {
         vec![read, bits]
     });
     assert_eq!(eval(&f, &[0xdead_beef, 2]), [0xdead_beef, 0xdead_beef]);
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let u16_ = env.g.n(U16);
     let v = b.iconst(Ty::I32, 0);
     let c = Call { which: Which::Transmute, generics: &[GenericArg::Ty(u32_), GenericArg::Ty(u16_)], args: &[Arg::Scalar(v)], ret: u16_, site: None };
@@ -639,14 +638,14 @@ fn discriminant_value_decodes_each_encoding() {
 fn discriminant_value_compares_slot_pointers_with_null() {
     for (width, rty) in [(4u8, Ty::I32), (8, Ty::I64)] {
         let mut env = Env::new();
-        env.ls = Layouts::with_ptr_bytes_in(width, Global);
+        env.ls = Layouts::with_ptr_bytes_in(width);
         let option = env.w.option();
         let byte = env.g.n(U8);
         let reference = env.g.r(byte);
         let ty = env.g.adt(option, &[reference]);
         let ret = env.g.n(ISIZE);
         for (present, expected) in [(false, 0u128), (true, 1)] {
-            let mut b = Builder::<Global, Full>::new_in(u32::from(width) * 8, Global);
+            let mut b = Builder::<Full>::new(u32::from(width) * 8);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(rty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -718,7 +717,7 @@ fn atomics_carry_their_orderings() {
     assert_eq!((seen[5].0, seen[5].1), (Op::Fence, ord(Ordering::Acquire)));
     assert!(seen[6].3.contains(Flags::SINGLE_THREAD));
     // Refused by name.
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let p = b.null();
     let c = Call { which: Which::AtomicLoad, generics: &[GenericArg::Ty(u64_), GenericArg::Const(1), GenericArg::Const(0)], args: &[Arg::Scalar(p)], ret: u64_, site: None };
     assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `atomic_load`: an atomic load with a release ordering");
@@ -779,7 +778,7 @@ fn caller_location_is_a_row_of_source_positions() {
     let bad = env.w.strukt(0, &[F::Leaf(U32)], ReprAttrs::RUST);
     let bad_ty = env.g.adt(bad, &[]);
     let bad_r = env.g.r(bad_ty);
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let c = Call { which: Which::CallerLocation, generics: &[], args: &[], ret: bad_r, site: Some((Site::Here(site), bad_ty)) };
     assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `caller_location`: `Location` without its fields (filename, line, col)");
 }
@@ -788,14 +787,14 @@ fn caller_location_is_a_row_of_source_positions() {
 fn caller_location_uses_target_words_and_preserves_long_paths() {
     use blaze_lir::func::DataId;
     let mut env = Env::new();
-    env.ls = Layouts::with_ptr_bytes_in(4, Global);
+    env.ls = Layouts::with_ptr_bytes_in(4);
     let loc = env.w.strukt(1, &[F::RawP(0), F::Leaf(U32), F::Leaf(U32)], ReprAttrs::RUST);
     let str_ = env.g.n(PNode::Str);
     let loc_ty = env.g.adt(loc, &[str_]);
     let ret = env.g.r(loc_ty);
     let file = "src/".repeat(80);
     let site = crate::CallerSite { file: &file, item: blaze_typeck::ItemKey(9), offset: 30 };
-    let mut b = Builder::<Global, Full>::new_in(32, Global);
+    let mut b = Builder::<Full>::new(32);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -849,7 +848,7 @@ fn three_way_compare_orders_by_the_types_signedness() {
     let mut env = Env::new();
     let bool_ = env.g.n(PNode::Bool);
     let i8_ = env.g.n(I8);
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let x = b.iconst(Ty::I8, 1);
     let c = Call { which: Which::ThreeWayCompare, generics: &[GenericArg::Ty(bool_)], args: &[Arg::Scalar(x), Arg::Scalar(x)], ret: i8_, site: None };
     assert_eq!(
@@ -876,7 +875,7 @@ fn slice_get_unchecked_projects_without_a_check() {
     let units = env.g.n(PNode::Slice(unit));
     let usp = env.g.n(PNode::Ptr(blaze_typeck::Mutbl::Not, units));
     let uip = env.g.n(PNode::Ptr(blaze_typeck::Mutbl::Not, unit));
-    let mut get = |b: &mut Builder<Global, Full>, item: PTy, slice_ptr: PTy, elem: PTy, index: Value| {
+    let mut get = |b: &mut Builder<Full>, item: PTy, slice_ptr: PTy, elem: PTy, index: Value| {
         let slot = b.slot(16, 3, SlotKind::Temp);
         let at = b.slot_addr(slot);
         let c = Call {
@@ -901,7 +900,7 @@ fn slice_get_unchecked_projects_without_a_check() {
         Err(err) => panic!("builds: {err:?}"),
     });
     assert!(!ops(&f).iter().any(|&(op, _)| op == Op::PtrAdd), "a zero-sized element is at the data word: {:?}", ops(&f));
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let i = b.iconst(Ty::I64, 0);
     assert_eq!(
         rejected(get(&mut b, ip, ip, u16_, i)).to_string(),
@@ -970,7 +969,7 @@ fn type_id_is_the_one_hash_at_run_time() {
         let got = eval(&f, &[]);
         assert_eq!(got[0] | (got[1] << 64), want, "{t:?}");
     }
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let c = Call { which: Which::TypeId, generics: &[GenericArg::Ty(u8_)], args: &[], ret: u64_, site: None };
     assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `type_id`: a result that is not `TypeId`'s 16 bytes");
 }
@@ -1022,7 +1021,7 @@ fn float_to_int_unchecked_truncates_toward_zero() {
     // An integer as the float, or a float as the integer, is not the intrinsic's signature.
     let mut env = Env::new();
     let (fp, ip) = (env.g.n(f32_), env.g.n(U8));
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let x = b.fconst(Ty::F32, 0);
     let c = Call { which: Which::FloatToIntUnchecked, generics: &[GenericArg::Ty(ip), GenericArg::Ty(fp)], args: &[Arg::Scalar(x)], ret: fp, site: None };
     assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `float_to_int_unchecked`: a first type argument that is not a float");
@@ -1134,15 +1133,14 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
     let rec_overlap = env.g.n(PNode::Record(overlap_schema, overlap_fields));
 
     let eval_one = |env: &mut Env, call: &Call<'_>, rty: Ty| -> u128 {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let rs = [Param::of(rty)];
         let sig = b.sig(Conv::C, Variadic::No, &[], &rs);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
         let out = {
-            let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc };
+            let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w };
             let needs_drop = |_: PTy| false;
             let mut icx = IntrinsicCx {
                 layouts: &mut env.ls,
@@ -1162,7 +1160,7 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
             Ok(value) => value,
             Err(err) => panic!("built function verifies: {err:?}"),
         };
-        match run_in(f.view(), &[], 10_000, alloc) {
+        match run_in(f.view(), &[], 10_000) {
             Ok(Outcome::Returned(vs)) => match vs.as_slice() {
                 [Val::Int(i)] => *i,
                 other => panic!("expected one int result, got {other:?}"),
@@ -1189,9 +1187,8 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
     }
     // Missing ADT propagates `LayoutError` with `Refusal::NoAdt` so lazy front ends load and retry.
     {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
-        let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc };
+        let mut b = Builder::<Full>::new(64);
+        let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx {
             layouts: &mut env.ls,
@@ -1279,7 +1276,7 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
             ret: bool_,
             site: None,
         };
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         assert!(matches!(env.call(&mut b, &c), Err(IntrinsicError::Shape { .. })));
     }
     for (a, b, want) in [
@@ -1344,7 +1341,7 @@ fn va_arg_reads_a_sysv64_va_list_across_registers_and_overflow() {
         ReprAttrs { c: true, ..ReprAttrs::RUST },
     );
     let va_ty = env.g.adt(list, &[i64_]);
-    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w };
     let id = match env.ls.of(va_ty, &mut cx) {
         Ok(value) => value,
         Err(err) => panic!("compute layout: {err:?}"),
@@ -1419,13 +1416,13 @@ fn va_arg_reads_a_sysv64_va_list_across_registers_and_overflow() {
 fn sysv64_va_arg_i128_can_start_in_an_odd_gp_slot() {
     let mut env = Env::new();
     let ty = env.g.n(PNode::Int(IntTy::I128));
-    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc::alloc::Global };
+    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w };
     let id = match env.ls.of(ty, &mut cx) {
         Ok(value) => value,
         Err(err) => panic!("compute layout: {err:?}"),
     };
     let layout = *env.ls.get(id);
-    let mut narrow = Builder::<Global, Full>::new_in(32, Global);
+    let mut narrow = Builder::<Full>::new(32);
     let entry = narrow.create_block(BlockKind::Normal);
     narrow.begin(entry);
     let cursor = narrow.null();

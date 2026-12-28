@@ -213,7 +213,7 @@ pub(crate) struct Stacks {
 }
 
 impl Stacks {
-    pub(crate) fn new_in() -> Stacks {
+    pub(crate) fn new() -> Stacks {
         Stacks {
             stack: Vec::new(),
             out: Vec::new(),
@@ -257,8 +257,8 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub(crate) fn new_in() -> Engine {
-        Engine { main: Stacks::new_in(), spare: Stacks::new_in() }
+    pub(crate) fn new() -> Engine {
+        Engine { main: Stacks::new(), spare: Stacks::new() }
     }
 
     /// Folds `root` with `h`, starting in context `ctx`.
@@ -866,7 +866,7 @@ fn shared_signatures_publish_substitutions_before_revisiting_siblings() {
 #[cfg(test)]
 #[test]
 fn wide_fold_keeps_all_completed_keys_until_clear() {
-    let mut stacks = Stacks::new_in();
+    let mut stacks = Stacks::new();
     let memo = &mut stacks.memo[0];
     let node = Ty::BOOL.node();
     for depth in [0, 1 << 24, 1 << 29, crate::ids::MOST_ROWS] {

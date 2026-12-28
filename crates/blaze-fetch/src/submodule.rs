@@ -15,7 +15,6 @@
 // #![blaze::sans_io]
 
 use crate::Oid;
-use alloc::alloc::Global;
 use alloc::vec::Vec as CapVec;
 use arrayvec::ArrayString;
 use core::fmt::Write as _;

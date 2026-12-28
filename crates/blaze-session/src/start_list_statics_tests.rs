@@ -46,7 +46,7 @@ fn model() -> std::vec::Vec<Line> {
 /// `lines` as a list under [`TODAY`], row by row (the planted writer, `encode_lines`): it
 /// writes malformed groups too, for the reader's refusals.
 fn bytes_of(lines: &[Line]) -> std::vec::Vec<u8> {
-    let mut bytes = { Vec::new() };
+    let mut bytes = Vec::new();
     ({ encode_lines(&TODAY, HEAD_OF, lines, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
@@ -62,7 +62,7 @@ fn groups_bytes() -> std::vec::Vec<u8> {
         Group { data: &three_data, named: &three_named, values: &[], code: code(3) },
         Group::code(code(4)),
     ];
-    let mut bytes = { Vec::new() };
+    let mut bytes = Vec::new();
     ({ encode(&TODAY, HEAD_OF, &groups, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
@@ -110,7 +110,7 @@ fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
 /// Prints "start list v4: a group past the cap refused whole by its row's symbol".
 #[test]
 fn a_group_past_the_cap_is_refused_whole() {
-    let mut rows = Rows::new_in();
+    let mut rows = Rows::new();
     for n in 0..u32::try_from(MOST_ROWS - 3).expect("row limit") {
         let mut symbol = [0u8; 32];
         symbol[..4].copy_from_slice(&n.to_le_bytes());

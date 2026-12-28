@@ -18,9 +18,7 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 
 use super::{
     SimplifyError,
@@ -129,8 +127,8 @@ pub struct RvsdgStats {
 
 /// Output of [`co_optimize_regions`].
 #[derive(Debug)]
-pub struct RvsdgOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct RvsdgOutput {
+    pub func: Func,
     pub stats: RvsdgStats,
 }
 
@@ -890,18 +888,17 @@ fn estimate_function_cost(view: View<'_>, model: PortCostModel) -> RegionCost {
 }
 
 /// Runs the e-graph algebraic + strength-reduction + LICM + propagate + DCE + CFG-coalesce bundle.
-fn run_egraph_bundle<A: Allocator + Copy>(
+fn run_egraph_bundle(
     view: View<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let mut cur = view.to_func_in(alloc);
+) -> Result<Func, SimplifyError> {
+
+    let mut cur = view.to_func_in();
     for _ in 0..2 {
-        let erased = alloc;
         let step = aegraph_optimize(cur.view(), AegraphOpts::new(true))?;
-        let (licm_func, hoisted) = hoist_loop_invariants(step.func.view(), alloc)?;
-        let prop = propagate(licm_func.view(), alloc)?;
-        let cleaned = dead(prop.view(), alloc)?;
-        let coalesced = coalesce_cfg(cleaned.view(), alloc)?;
+        let (licm_func, hoisted) = hoist_loop_invariants(step.func.view())?;
+        let prop = propagate(licm_func.view())?;
+        let cleaned = dead(prop.view())?;
+        let coalesced = coalesce_cfg(cleaned.view())?;
 
         let changed =
             coalesced.ops.len() != cur.ops.len() || step.stats.any_change() || hoisted > 0;
@@ -924,71 +921,68 @@ fn supported_vec_width(model: PortCostModel) -> u32 {
 
 /// Strategy A: `egraph -> bce -> ifconv -> loopnest -> vectorize -> egraph`.
 /// Algebraic-first + bounds-check elimination + branchless masked SIMD / loop-nest fusion.
-fn run_strategy_a<A: Allocator + Copy>(
+fn run_strategy_a(
     view: View<'_>,
     model: PortCostModel,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let f1 = run_egraph_bundle(view, alloc)?;
-    let f2 = eliminate_redundant_checks(f1.view(), alloc)?.func;
-    let f3 = if_convert(f2.view(), 8, alloc)?.func;
-    let f4 = fuse_adjacent_loops(f3.view(), alloc)?.func;
-    let f5 = interchange_and_tile_loops(f4.view(), 0, alloc)?.func;
-    let f6 = auto_vectorize_loops_with_width(f5.view(), supported_vec_width(model), alloc)?.func;
-    run_egraph_bundle(f6.view(), alloc)
+) -> Result<Func, SimplifyError> {
+    let f1 = run_egraph_bundle(view)?;
+    let f2 = eliminate_redundant_checks(f1.view())?.func;
+    let f3 = if_convert(f2.view(), 8)?.func;
+    let f4 = fuse_adjacent_loops(f3.view())?.func;
+    let f5 = interchange_and_tile_loops(f4.view(), 0)?.func;
+    let f6 = auto_vectorize_loops_with_width(f5.view(), supported_vec_width(model))?.func;
+    run_egraph_bundle(f6.view())
 }
 
 /// Strategy B: `loopnest -> egraph -> bce -> ifconv -> slp -> unroll -> egraph`.
 /// Loop-fusion/interchange-first unlocking cross-loop algebraic cancellation, SLP, and
 /// 4x multi-accumulator scalar unrolling.
-fn run_strategy_b<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
-    let f1 = fuse_adjacent_loops(view, alloc)?.func;
-    let f2 = interchange_and_tile_loops(f1.view(), 0, alloc)?.func;
-    let f3 = run_egraph_bundle(f2.view(), alloc)?;
-    let f4 = eliminate_redundant_checks(f3.view(), alloc)?.func;
-    let f5 = if_convert(f4.view(), 8, alloc)?.func;
-    let f6 = slp_vectorize(f5.view(), alloc)?.func;
-    let f7 = unroll_scalar_loops(f6.view(), alloc)?.func;
-    run_egraph_bundle(f7.view(), alloc)
+fn run_strategy_b(view: View<'_>) -> Result<Func, SimplifyError> {
+    let f1 = fuse_adjacent_loops(view)?.func;
+    let f2 = interchange_and_tile_loops(f1.view(), 0)?.func;
+    let f3 = run_egraph_bundle(f2.view())?;
+    let f4 = eliminate_redundant_checks(f3.view())?.func;
+    let f5 = if_convert(f4.view(), 8)?.func;
+    let f6 = slp_vectorize(f5.view())?.func;
+    let f7 = unroll_scalar_loops(f6.view())?.func;
+    run_egraph_bundle(f7.view())
 }
 
 /// Strategy C: `egraph -> bce -> unswitch -> egraph -> vectorize/memchr`.
 /// Unswitching-first unlocking invariant branch hoisting + SIMD / byte-scan vectorization.
-fn run_strategy_c<A: Allocator + Copy>(
+fn run_strategy_c(
     view: View<'_>,
     model: PortCostModel,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let f1 = run_egraph_bundle(view, alloc)?;
-    let f2 = eliminate_redundant_checks(f1.view(), alloc)?.func;
-    let f3 = unswitch_loops(f2.view(), 4, alloc)?.func;
-    let f4 = run_egraph_bundle(f3.view(), alloc)?;
-    let f5 = auto_vectorize_loops_with_width(f4.view(), supported_vec_width(model), alloc)?.func;
-    let f6 = vectorize_memchr_loops(f5.view(), alloc)?.func;
-    run_egraph_bundle(f6.view(), alloc)
+) -> Result<Func, SimplifyError> {
+    let f1 = run_egraph_bundle(view)?;
+    let f2 = eliminate_redundant_checks(f1.view())?.func;
+    let f3 = unswitch_loops(f2.view(), 4)?.func;
+    let f4 = run_egraph_bundle(f3.view())?;
+    let f5 = auto_vectorize_loops_with_width(f4.view(), supported_vec_width(model))?.func;
+    let f6 = vectorize_memchr_loops(f5.view())?.func;
+    run_egraph_bundle(f6.view())
 }
 
 /// Explores competing multi-pass RVSDG / e-graph co-optimization trajectories over `view` and
 /// deterministically selects the verified candidate with the strictly lowest estimated
 /// execution-port cost under `model`.
-pub fn co_optimize_regions<A: Allocator + Copy>(
+pub fn co_optimize_regions(
     view: View<'_>,
     model: PortCostModel,
-    alloc: A,
-) -> Result<RvsdgOutput<A>, SimplifyError> {
+) -> Result<RvsdgOutput, SimplifyError> {
     #[cfg(debug_assertions)]
-    verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+    verify::verify_in(view).map_err(SimplifyError::Verify)?;
 
     let initial_cost = estimate_function_cost(view, model).total_cost;
-    let mut best_func = view.to_func_in(alloc);
+    let mut best_func = view.to_func_in();
     let mut best_cost = initial_cost;
     let mut chosen_strategy: &'static str = "baseline";
     let mut rounds = 0u32;
 
     // Strategy A: algebraic-first + masked SIMD / loop-nest fusion.
-    let cand_a = run_strategy_a(view, model, alloc)?;
+    let cand_a = run_strategy_a(view, model)?;
     #[cfg(debug_assertions)]
-    verify::verify_in(cand_a.view(), cand_a.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(cand_a.view()).map_err(SimplifyError::Verify)?;
     rounds += 1;
     let cost_a = estimate_function_cost(cand_a.view(), model).total_cost;
     if cost_a < best_cost {
@@ -998,9 +992,9 @@ pub fn co_optimize_regions<A: Allocator + Copy>(
     }
 
     // Strategy B: loop-fusion/interchange-first unlocking cross-loop cancellation & scalar unroll.
-    let cand_b = run_strategy_b(view, alloc)?;
+    let cand_b = run_strategy_b(view)?;
     #[cfg(debug_assertions)]
-    verify::verify_in(cand_b.view(), cand_b.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(cand_b.view()).map_err(SimplifyError::Verify)?;
     rounds += 1;
     let cost_b = estimate_function_cost(cand_b.view(), model).total_cost;
     if cost_b < best_cost {
@@ -1010,9 +1004,9 @@ pub fn co_optimize_regions<A: Allocator + Copy>(
     }
 
     // Strategy C: unswitching-first unlocking invariant branch hoisting + SIMD / memchr.
-    let cand_c = run_strategy_c(view, model, alloc)?;
+    let cand_c = run_strategy_c(view, model)?;
     #[cfg(debug_assertions)]
-    verify::verify_in(cand_c.view(), cand_c.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(cand_c.view()).map_err(SimplifyError::Verify)?;
     rounds += 1;
     let cost_c = estimate_function_cost(cand_c.view(), model).total_cost;
     if cost_c < best_cost {
@@ -1022,7 +1016,7 @@ pub fn co_optimize_regions<A: Allocator + Copy>(
     }
 
     if chosen_strategy != "baseline" || cfg!(debug_assertions) {
-        verify::verify_in(best_func.view(), best_func.allocator())
+        verify::verify_in(best_func.view())
             .map_err(SimplifyError::Verify)?;
     }
 
@@ -1047,8 +1041,8 @@ mod tests {
 
     /// Filtered reduction loop:
     /// `fn filtered_sum(n: u64, thresh: u64) -> u64 { for i in 0..n { if i > thresh { acc += i; } } }`
-    fn build_filtered_reduction_loop() -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_filtered_reduction_loop() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1092,8 +1086,8 @@ mod tests {
 
     /// Division/modulo + invariant-expression kernel:
     /// `fn div_kernel(n: u64, k: u64) -> u64 { for i in 0..n { acc += (i / 10) + (i % 10) + (k * 4 - k * 4); } }`
-    fn build_div_kernel() -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_div_kernel() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1148,7 +1142,7 @@ mod tests {
         // 1. Filtered reduction loop: eliminates interior branch & unlocks 4x multi-acc unrolling!
         let filtered = build_filtered_reduction_loop();
         let opt_filtered =
-            must_ok(co_optimize_regions(filtered.view(), model, alloc::alloc::Global));
+            must_ok(co_optimize_regions(filtered.view(), model));
         assert_eq!(opt_filtered.stats.rounds, 3);
         assert!(
             opt_filtered.stats.final_cost < opt_filtered.stats.initial_cost,
@@ -1162,7 +1156,6 @@ mod tests {
             filtered.view(),
             opt_filtered.func.view(),
             val_opts,
-            alloc::alloc::Global,
         ));
         assert!(
             report_f.is_valid(),
@@ -1176,7 +1169,6 @@ mod tests {
                 filtered.view(),
                 &[Val::Int(nv), Val::Int(tv)],
                 20_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("orig filtered eval failed");
             };
@@ -1184,7 +1176,6 @@ mod tests {
                 opt_filtered.func.view(),
                 &[Val::Int(nv), Val::Int(tv)],
                 20_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("opt filtered eval failed");
             };
@@ -1193,7 +1184,7 @@ mod tests {
 
         // 2. Division/modulo + redundant algebra kernel: strength-reduces udiv/urem + cancels k*4-k*4 + unrolls!
         let div_fn = build_div_kernel();
-        let opt_div = must_ok(co_optimize_regions(div_fn.view(), model, alloc::alloc::Global));
+        let opt_div = must_ok(co_optimize_regions(div_fn.view(), model));
         assert_eq!(opt_div.stats.rounds, 3);
         assert!(
             opt_div.stats.final_cost < opt_div.stats.initial_cost,
@@ -1207,7 +1198,6 @@ mod tests {
             div_fn.view(),
             opt_div.func.view(),
             val_opts,
-            alloc::alloc::Global,
         ));
         assert!(
             report_d.is_valid(),
@@ -1220,7 +1210,6 @@ mod tests {
                 div_fn.view(),
                 &[Val::Int(nv), Val::Int(kv)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("orig div eval failed");
             };
@@ -1228,7 +1217,6 @@ mod tests {
                 opt_div.func.view(),
                 &[Val::Int(nv), Val::Int(kv)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("opt div eval failed");
             };
@@ -1247,7 +1235,7 @@ mod tests {
 
         // Build `eor3`-fusible `((a ^ b) ^ c)` function: Apple Silicon (`has_sha3 = true`)
         // charges strictly less than Zen 5 (`has_sha3 = false`, 6-wide ALU).
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(32);
         let sig = b.sig(
             Conv::C,
             Variadic::No,

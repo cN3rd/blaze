@@ -22,7 +22,6 @@
 //! `Fn<Args: Tuple>: FnMut<Args>`; library/core/src/marker.rs `#[lang = "tuple_trait"] pub trait
 //! Tuple {}`). It needs no toolchain: the programs are `#![no_core]` (as front2_survey.rs).
 
-use std::alloc::Global;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::foreign_closures::{ClosureRows, Missing, gap_text};

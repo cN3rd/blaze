@@ -11,8 +11,7 @@
 //! optional place is [`NONE`] for none.
 
 use core::{fmt, ops::Range};
-use alloc::{alloc::Global, vec::Vec};
-use core::alloc::Allocator;
+use alloc::{vec::Vec};
 
 use blaze_format::SpanRef;
 use blaze_ids::ContentId;
@@ -1073,72 +1072,72 @@ pub const SCOPE_IN: u32 = 2;
 
 /// A LIR function, its columns in the allocator `A`.
 #[derive(Clone, Debug)]
-pub struct Func<A: Allocator = Global> {
+pub struct Func {
     pub head: Head,
     /// Per instruction: its [`Op`].
-    pub ops: Vec<u8, A>,
+    pub ops: Vec<u8>,
     /// Per instruction: its [`crate::Flags`].
-    pub flags: Vec<u8, A>,
+    pub flags: Vec<u8>,
     /// Per instruction: its result's [`Ty`], [`Ty::NONE`] for none.
-    pub tys: Vec<u16, A>,
+    pub tys: Vec<u16>,
     /// Per instruction: its one word, as [`Op::info`]'s layout says.
-    pub data: Vec<u32, A>,
+    pub data: Vec<u32>,
     /// Operand lists, wide immediates, block targets with their arguments.
-    pub extra: Vec<u32, A>,
+    pub extra: Vec<u32>,
     /// Per instruction, cold: 0, or 1 + its row of `mem_attrs`.
-    pub attrs: Vec<u32, A>,
+    pub attrs: Vec<u32>,
     /// Per instruction, cold: 0, or 1 + its row of `spans`.
-    pub locs: Vec<u32, A>,
+    pub locs: Vec<u32>,
     /// Per block, in layout order: its first instruction.
-    pub block_starts: Vec<u32, A>,
+    pub block_starts: Vec<u32>,
     /// Per block: its [`BlockKind`].
-    pub block_kinds: Vec<u8, A>,
+    pub block_kinds: Vec<u8>,
     /// The compound types' members, [`CompoundRec`] rows over `compound_tys`.
-    pub compounds: Vec<CompoundRec, A>,
-    pub compound_tys: Vec<u16, A>,
+    pub compounds: Vec<CompoundRec>,
+    pub compound_tys: Vec<u16>,
     /// Signatures: the function's own and every callee's.
-    pub sigs: Vec<SigRec, A>,
-    pub sig_params: Vec<ParamRec, A>,
-    pub param_facts: Vec<ParamFactsRec, A>,
+    pub sigs: Vec<SigRec>,
+    pub sig_params: Vec<ParamRec>,
+    pub param_facts: Vec<ParamFactsRec>,
     /// Memory attributes, named by `attrs`.
-    pub mem_attrs: Vec<MemAttrsRec, A>,
+    pub mem_attrs: Vec<MemAttrsRec>,
     /// Valid ranges, named by memory attributes and parameter facts.
-    pub ranges: Vec<RangeRec, A>,
+    pub ranges: Vec<RangeRec>,
     /// What the function refers to.
-    pub refs: Vec<RefRec, A>,
+    pub refs: Vec<RefRec>,
     /// The function's own data.
-    pub datas: Vec<DataRec, A>,
-    pub data_bytes: Vec<u8, A>,
-    pub data_relocs: Vec<DataRelocRec, A>,
-    pub data_positions: Vec<DataPositionRec, A>,
+    pub datas: Vec<DataRec>,
+    pub data_bytes: Vec<u8>,
+    pub data_relocs: Vec<DataRelocRec>,
+    pub data_positions: Vec<DataPositionRec>,
     /// Target intrinsics.
-    pub intrinsics: Vec<IntrinsicRec, A>,
+    pub intrinsics: Vec<IntrinsicRec>,
     /// Stack slots.
-    pub slots: Vec<SlotRec, A>,
+    pub slots: Vec<SlotRec>,
     /// `asm!` blocks.
-    pub asms: Vec<AsmRec, A>,
-    pub asm_pieces: Vec<AsmPieceRec, A>,
-    pub asm_operands: Vec<AsmOperandRec, A>,
+    pub asms: Vec<AsmRec>,
+    pub asm_pieces: Vec<AsmPieceRec>,
+    pub asm_operands: Vec<AsmOperandRec>,
     /// The intrinsics' names, in row order.
-    pub names: Vec<u8, A>,
+    pub names: Vec<u8>,
     /// The asm blocks' text (template pieces, registers, clobbers), in row order.
-    pub asm_text: Vec<u8, A>,
+    pub asm_text: Vec<u8>,
     /// The span table `locs` names: position-free spans.
-    pub spans: Vec<SpanRef, A>,
+    pub spans: Vec<SpanRef>,
     /// Empty, or per span its scope (`SCOPE_*`).
-    pub span_scopes: Vec<u32, A>,
+    pub span_scopes: Vec<u32>,
     /// Empty, or per span the innermost row of `inlined` its code is of, [`NONE`] for
     /// the function's own.
-    pub span_inlined: Vec<u32, A>,
+    pub span_inlined: Vec<u32>,
     /// Named locals.
-    pub variables: Vec<VarRec, A>,
+    pub variables: Vec<VarRec>,
     /// Per scope, the scope it is inside of ([`NONE`] for none), which comes before it.
-    pub scope_parents: Vec<u32, A>,
+    pub scope_parents: Vec<u32>,
     /// Inlined bodies.
-    pub inlined: Vec<InlinedRec, A>,
+    pub inlined: Vec<InlinedRec>,
     /// The function's target features (`#[target_feature]`), as LLVM's
     /// `"target-features"`: `+avx2,+fma`.
-    pub features: Vec<u8, A>,
+    pub features: Vec<u8>,
 }
 
 /// A LIR function's columns, borrowed: of a [`Func`] ([`Func::view`]) or of a record
@@ -1212,51 +1211,51 @@ pub struct View<'a> {
     pub features: &'a [u8],
 }
 
-impl<A: Allocator + Clone> Func<A> {
+impl Func {
     /// An empty function in `alloc`.
-    pub fn new_in(head: Head, alloc: A) -> Func<A> {
+    pub fn new(head: Head) -> Func {
         Func {
             head,
-            ops: Vec::new_in(alloc.clone()),
-            flags: Vec::new_in(alloc.clone()),
-            tys: Vec::new_in(alloc.clone()),
-            data: Vec::new_in(alloc.clone()),
-            extra: Vec::new_in(alloc.clone()),
-            attrs: Vec::new_in(alloc.clone()),
-            locs: Vec::new_in(alloc.clone()),
-            block_starts: Vec::new_in(alloc.clone()),
-            block_kinds: Vec::new_in(alloc.clone()),
-            compounds: Vec::new_in(alloc.clone()),
-            compound_tys: Vec::new_in(alloc.clone()),
-            sigs: Vec::new_in(alloc.clone()),
-            sig_params: Vec::new_in(alloc.clone()),
-            param_facts: Vec::new_in(alloc.clone()),
-            mem_attrs: Vec::new_in(alloc.clone()),
-            ranges: Vec::new_in(alloc.clone()),
-            refs: Vec::new_in(alloc.clone()),
-            datas: Vec::new_in(alloc.clone()),
-            data_bytes: Vec::new_in(alloc.clone()),
-            data_relocs: Vec::new_in(alloc.clone()),
-            data_positions: Vec::new_in(alloc.clone()),
-            intrinsics: Vec::new_in(alloc.clone()),
-            slots: Vec::new_in(alloc.clone()),
-            asms: Vec::new_in(alloc.clone()),
-            asm_pieces: Vec::new_in(alloc.clone()),
-            asm_operands: Vec::new_in(alloc.clone()),
-            names: Vec::new_in(alloc.clone()),
-            asm_text: Vec::new_in(alloc.clone()),
-            spans: Vec::new_in(alloc.clone()),
-            span_scopes: Vec::new_in(alloc.clone()),
-            span_inlined: Vec::new_in(alloc.clone()),
-            variables: Vec::new_in(alloc.clone()),
-            scope_parents: Vec::new_in(alloc.clone()),
-            inlined: Vec::new_in(alloc.clone()),
-            features: Vec::new_in(alloc.clone()),
+            ops: Vec::new(),
+            flags: Vec::new(),
+            tys: Vec::new(),
+            data: Vec::new(),
+            extra: Vec::new(),
+            attrs: Vec::new(),
+            locs: Vec::new(),
+            block_starts: Vec::new(),
+            block_kinds: Vec::new(),
+            compounds: Vec::new(),
+            compound_tys: Vec::new(),
+            sigs: Vec::new(),
+            sig_params: Vec::new(),
+            param_facts: Vec::new(),
+            mem_attrs: Vec::new(),
+            ranges: Vec::new(),
+            refs: Vec::new(),
+            datas: Vec::new(),
+            data_bytes: Vec::new(),
+            data_relocs: Vec::new(),
+            data_positions: Vec::new(),
+            intrinsics: Vec::new(),
+            slots: Vec::new(),
+            asms: Vec::new(),
+            asm_pieces: Vec::new(),
+            asm_operands: Vec::new(),
+            names: Vec::new(),
+            asm_text: Vec::new(),
+            spans: Vec::new(),
+            span_scopes: Vec::new(),
+            span_inlined: Vec::new(),
+            variables: Vec::new(),
+            scope_parents: Vec::new(),
+            inlined: Vec::new(),
+            features: Vec::new(),
         }
     }
 }
 
-impl<A: Allocator> Func<A> {
+impl Func {
     pub fn view(&self) -> View<'_> {
         View {
             head: self.head,
@@ -1299,7 +1298,7 @@ impl<A: Allocator> Func<A> {
     }
 
     /// The allocator holding this function's columns.
-    pub fn allocator(&self) -> &A {
+    pub fn allocator(&self) -> &::alloc::alloc::Global {
         self.ops.allocator()
     }
 }
@@ -1313,8 +1312,8 @@ impl<'a> View<'a> {
     }
 
     /// A copy of the columns in `alloc`.
-    pub fn to_func_in<A: Allocator + Clone>(&self, alloc: A) -> Func<A> {
-        let mut func = Func::new_in(self.head, alloc);
+    pub fn to_func_in(&self) -> Func {
+        let mut func = Func::new(self.head);
         func.ops.extend_from_slice(self.ops);
         func.flags.extend_from_slice(self.flags);
         func.tys.extend_from_slice(self.tys);
@@ -1404,54 +1403,54 @@ pub const COLUMNS: usize = 35;
 /// per-instruction/block op columns so stateful [`crate::builder::LirSink`] consumers
 /// can lower instructions on the fly with zero op-column allocations.
 #[derive(Clone, Debug)]
-pub struct LirTables<A: Allocator = Global> {
+pub struct LirTables {
     pub head: Head,
     /// The compound types' members, [`CompoundRec`] rows over `compound_tys`.
-    pub compounds: Vec<CompoundRec, A>,
-    pub compound_tys: Vec<u16, A>,
+    pub compounds: Vec<CompoundRec>,
+    pub compound_tys: Vec<u16>,
     /// Signatures: the function's own and every callee's.
-    pub sigs: Vec<SigRec, A>,
-    pub sig_params: Vec<ParamRec, A>,
-    pub param_facts: Vec<ParamFactsRec, A>,
+    pub sigs: Vec<SigRec>,
+    pub sig_params: Vec<ParamRec>,
+    pub param_facts: Vec<ParamFactsRec>,
     /// Memory attributes, named by `attrs`.
-    pub mem_attrs: Vec<MemAttrsRec, A>,
+    pub mem_attrs: Vec<MemAttrsRec>,
     /// Valid ranges, named by memory attributes and parameter facts.
-    pub ranges: Vec<RangeRec, A>,
+    pub ranges: Vec<RangeRec>,
     /// What the function refers to.
-    pub refs: Vec<RefRec, A>,
+    pub refs: Vec<RefRec>,
     /// The function's own data.
-    pub datas: Vec<DataRec, A>,
-    pub data_bytes: Vec<u8, A>,
-    pub data_relocs: Vec<DataRelocRec, A>,
-    pub data_positions: Vec<DataPositionRec, A>,
+    pub datas: Vec<DataRec>,
+    pub data_bytes: Vec<u8>,
+    pub data_relocs: Vec<DataRelocRec>,
+    pub data_positions: Vec<DataPositionRec>,
     /// Target intrinsics.
-    pub intrinsics: Vec<IntrinsicRec, A>,
+    pub intrinsics: Vec<IntrinsicRec>,
     /// Stack slots.
-    pub slots: Vec<SlotRec, A>,
+    pub slots: Vec<SlotRec>,
     /// `asm!` blocks.
-    pub asms: Vec<AsmRec, A>,
-    pub asm_pieces: Vec<AsmPieceRec, A>,
-    pub asm_operands: Vec<AsmOperandRec, A>,
+    pub asms: Vec<AsmRec>,
+    pub asm_pieces: Vec<AsmPieceRec>,
+    pub asm_operands: Vec<AsmOperandRec>,
     /// The intrinsics' names, in row order.
-    pub names: Vec<u8, A>,
+    pub names: Vec<u8>,
     /// The asm blocks' text (template pieces, registers, clobbers), in row order.
-    pub asm_text: Vec<u8, A>,
+    pub asm_text: Vec<u8>,
     /// The span table `locs` names: position-free spans.
-    pub spans: Vec<SpanRef, A>,
+    pub spans: Vec<SpanRef>,
     /// Empty, or per span its scope (`SCOPE_*`).
-    pub span_scopes: Vec<u32, A>,
+    pub span_scopes: Vec<u32>,
     /// Empty, or per span the innermost row of `inlined` its code is of, [`NONE`] for
     /// the function's own.
-    pub span_inlined: Vec<u32, A>,
+    pub span_inlined: Vec<u32>,
     /// Named locals.
-    pub variables: Vec<VarRec, A>,
+    pub variables: Vec<VarRec>,
     /// Per scope, the scope it is inside of ([`NONE`] for none), which comes before it.
-    pub scope_parents: Vec<u32, A>,
+    pub scope_parents: Vec<u32>,
     /// Inlined bodies.
-    pub inlined: Vec<InlinedRec, A>,
+    pub inlined: Vec<InlinedRec>,
     /// The function's target features (`#[target_feature]`), as LLVM's
     /// `"target-features"`: `+avx2,+fma`.
-    pub features: Vec<u8, A>,
+    pub features: Vec<u8>,
 }
 
 /// Borrowed view of [`LirTables`].
@@ -1506,42 +1505,42 @@ pub struct LirTablesView<'a> {
     pub features: &'a [u8],
 }
 
-impl<A: Allocator + Clone> LirTables<A> {
+impl LirTables {
     /// Empty metadata tables in `alloc` (zero allocations until rows are pushed).
-    pub fn new_in(head: Head, alloc: A) -> LirTables<A> {
+    pub fn new(head: Head) -> LirTables {
         LirTables {
             head,
-            compounds: Vec::new_in(alloc.clone()),
-            compound_tys: Vec::new_in(alloc.clone()),
-            sigs: Vec::new_in(alloc.clone()),
-            sig_params: Vec::new_in(alloc.clone()),
-            param_facts: Vec::new_in(alloc.clone()),
-            mem_attrs: Vec::new_in(alloc.clone()),
-            ranges: Vec::new_in(alloc.clone()),
-            refs: Vec::new_in(alloc.clone()),
-            datas: Vec::new_in(alloc.clone()),
-            data_bytes: Vec::new_in(alloc.clone()),
-            data_relocs: Vec::new_in(alloc.clone()),
-            data_positions: Vec::new_in(alloc.clone()),
-            intrinsics: Vec::new_in(alloc.clone()),
-            slots: Vec::new_in(alloc.clone()),
-            asms: Vec::new_in(alloc.clone()),
-            asm_pieces: Vec::new_in(alloc.clone()),
-            asm_operands: Vec::new_in(alloc.clone()),
-            names: Vec::new_in(alloc.clone()),
-            asm_text: Vec::new_in(alloc.clone()),
-            spans: Vec::new_in(alloc.clone()),
-            span_scopes: Vec::new_in(alloc.clone()),
-            span_inlined: Vec::new_in(alloc.clone()),
-            variables: Vec::new_in(alloc.clone()),
-            scope_parents: Vec::new_in(alloc.clone()),
-            inlined: Vec::new_in(alloc.clone()),
-            features: Vec::new_in(alloc.clone()),
+            compounds: Vec::new(),
+            compound_tys: Vec::new(),
+            sigs: Vec::new(),
+            sig_params: Vec::new(),
+            param_facts: Vec::new(),
+            mem_attrs: Vec::new(),
+            ranges: Vec::new(),
+            refs: Vec::new(),
+            datas: Vec::new(),
+            data_bytes: Vec::new(),
+            data_relocs: Vec::new(),
+            data_positions: Vec::new(),
+            intrinsics: Vec::new(),
+            slots: Vec::new(),
+            asms: Vec::new(),
+            asm_pieces: Vec::new(),
+            asm_operands: Vec::new(),
+            names: Vec::new(),
+            asm_text: Vec::new(),
+            spans: Vec::new(),
+            span_scopes: Vec::new(),
+            span_inlined: Vec::new(),
+            variables: Vec::new(),
+            scope_parents: Vec::new(),
+            inlined: Vec::new(),
+            features: Vec::new(),
         }
     }
 }
 
-impl<A: Allocator> LirTables<A> {
+impl LirTables {
     pub fn view(&self) -> LirTablesView<'_> {
         LirTablesView {
             head: self.head,
@@ -1575,7 +1574,7 @@ impl<A: Allocator> LirTables<A> {
     }
 
     /// The allocator holding these tables.
-    pub fn allocator(&self) -> &A {
+    pub fn allocator(&self) -> &::alloc::alloc::Global {
         self.sigs.allocator()
     }
 }
@@ -1615,22 +1614,22 @@ impl<'a> View<'a> {
     }
 }
 
-impl<A: Allocator> Func<A> {
+impl Func {
     /// Zero-copy assembly of a full [`Func<A>`] from [`LirTables<A>`] and the 9
     /// per-instruction/block op columns.
     #[expect(clippy::too_many_arguments, reason = "zero-copy assembly of the 9 columnar op vectors with LirTables")]
     pub(crate) fn from_parts(
-        tables: LirTables<A>,
-        ops: Vec<u8, A>,
-        flags: Vec<u8, A>,
-        tys: Vec<u16, A>,
-        data: Vec<u32, A>,
-        extra: Vec<u32, A>,
-        attrs: Vec<u32, A>,
-        locs: Vec<u32, A>,
-        block_starts: Vec<u32, A>,
-        block_kinds: Vec<u8, A>,
-    ) -> Func<A> {
+        tables: LirTables,
+        ops: Vec<u8>,
+        flags: Vec<u8>,
+        tys: Vec<u16>,
+        data: Vec<u32>,
+        extra: Vec<u32>,
+        attrs: Vec<u32>,
+        locs: Vec<u32>,
+        block_starts: Vec<u32>,
+        block_kinds: Vec<u8>,
+    ) -> Func {
         Func {
             head: tables.head,
             ops,

@@ -76,7 +76,7 @@ fn tfield(b: &mut Bb, base: ExprId, index: u32) -> ExprId {
 #[test]
 fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
     let (w, call2, c, f) = world_call2();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
 
     let mut ib = Bb::new();
     let s = ib.param("self");
@@ -118,8 +118,8 @@ fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
     let impls = [(c, gu64, f)];
     let sizes = [(gu64, 8, 8, None)];
     let facts = |t| w.object_trait(t);
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new_in(Global) };
-    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built<Global>); 2] = [(f, None, &impl_built), (w.main, None, &main)];
+    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new() };
+    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built); 2] = [(f, None, &impl_built), (w.main, None, &main)];
     assert_eq!(run_native_vt(&[], &fns, Some(&mut tables)), 523);
 }
 
@@ -135,7 +135,6 @@ fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
 #[cfg(target_arch = "aarch64")]
 fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
 
-    let alloc = alloc::alloc::Global;
     let mut w = world();
     let fx = &mut w.fx;
     let rust_call = FnPtrHeader { abi: TAbi::RustCall, safety: Safety::Safe, c_variadic: false };
@@ -171,7 +170,7 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
     w.traits.push((once2, Default::default(), [ObjectMethod { item: call_once_tr, dispatch: MethodDispatch::ByValueShim }].into()));
     w.rust_call.extend([call_once_tr, call_once_a, box_call_once]);
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
 
     // Build `impl Once2 for A { extern "rust-call" fn call_once(self, t: (u64, u64)) -> u64 { self.x * 100 + t.0 * 10 + t.1 } }`.
     let mut ib = Bb::new();
@@ -196,10 +195,10 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
     // Build `VTableShim` for `call_once_a` via `crate::build_vtable_shim`.
     let Some(shim_sig) = w.fx.sig_of(call_once_a) else { panic!("call_once_a sig") };
     let shim_built = {
-        let mut subst = crate::Subst { args: &[], ground: &mut ground, scratch: alloc };
+        let mut subst = crate::Subst { args: &[], ground: &mut ground };
         let adts = super::object_adts(&w, &[]);
         let target = crate::Instance { item: call_once_a, args: List::EMPTY };
-        let built = match crate::build_vtable_shim(target, Some(&shim_sig), &mut subst, &adts, Default::default()) {
+        let built = match crate::build_vtable_shim(target, Some(&shim_sig), &mut subst, &adts) {
             Ok(value) => value,
             Err(err) => panic!("build_vtable_shim: {err:?}"),
         };

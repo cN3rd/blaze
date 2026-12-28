@@ -7,7 +7,6 @@
 //! The body's types are in the store's table ([`super::body`] converts it there): the table
 //! only grows, so the body's view is taken again each round, after the fills.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
 use std::string::String;
@@ -910,7 +909,6 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     let allow_diags = r.store.inline_for_probe;
     let owner = body.typeck.owner;
     // The store's per-body work allocator: the checked body lives for this body check.
-    let alloc = r.store.work_alloc();
     let mut specs = Vec::new();
     visit_labels(body, |_, _, spec, _| {
         specs.push(spec);
@@ -927,7 +925,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         }));
     let stalls = if defer { stalls } else { super::stalled_goals::Stalls::Gap };
     let target_ptr_bits = if defer { None } else { target.map(super::target_ptr_bits) };
-    let mut hints = Needs::new_in();
+    let mut hints = Needs::new();
     // The records made between rounds, for a refusal past the last ([`rounds_fail`]).
     let mut made = 0u64;
     let mut all_gaps: Vec<Gap> = Vec::new();
@@ -953,7 +951,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     // How this body's world meets a hole (world_items.rs `BodyWorld::stops_at_holes`): the
     // same test, read once; the store's seeds and asks do not change during a check.
     let stops_at_holes = r.store.stops_at_holes();
-    let mut holes = RoundHoles::new_in();
+    let mut holes = RoundHoles::new();
     let mut stalled_rounds = 0u32;
     let mut rounds_run = 0u32;
     let mut patched: Option<super::body_const_gaps::PatchedConsts> = None;
@@ -1155,7 +1153,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
 
 #[cold]
 #[inline(never)]
-fn merge_gaps<A: core::alloc::Allocator>(all_gaps: &mut Vec<Gap, A>, gaps: Vec<Gap, A>) {
+fn merge_gaps(all_gaps: &mut Vec<Gap>, gaps: Vec<Gap>) {
     for gap in gaps {
         let shown = format!("{gap:?}");
         if let Err(at) = all_gaps.binary_search_by(|g| format!("{g:?}").cmp(&shown)) {
@@ -1259,7 +1257,7 @@ struct RoundHoles {
 }
 
 impl RoundHoles {
-    fn new_in() -> RoundHoles {
+    fn new() -> RoundHoles {
         RoundHoles { per_round: Vec::new(), seen: Vec::new() }
     }
 
@@ -1376,7 +1374,7 @@ fn future_goal_trait(tys: tc::PTys<'_>, d: &tc::Diag) -> Option<ItemKey> {
 /// the round was made: the next run asks it for real if it matters, and meets the real
 /// refusal then. A round that made nothing new is the real refusal: the least one by its
 /// `Debug` text, as `make_all` names it, so the error does not depend on the order.
-fn make_round<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(r: &mut Records<'_, 'n, S>, fills: Vec<Fill, A>, owner: ItemKey) -> Result<u64, CheckFail> {
+fn make_round<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fills: Vec<Fill>, owner: ItemKey) -> Result<u64, CheckFail> {
     let mut made = 0u64;
     let mut refused: Option<(String, MakeFail)> = None;
     let mut dropped = 0u64;
@@ -1627,7 +1625,6 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
     }
     let mut out = String::with_capacity(64);
     // Scratch of this call only: the store's per-body work allocator.
-    let work = r.store.work_alloc();
     let mut todo = Vec::new();
     todo.push(Step::Ty(t));
     // Each node is visited once per occurrence; the cap bounds a malformed (cyclic) table.
@@ -2617,7 +2614,6 @@ fn trait_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
     let this = item_shown(r, trait_);
     // The goal's arguments shown, `Self` first: `{Self}` is the first, a parameter's name
     // (`{Rhs}`) its own, by the index the trait's header gives it (heads.rs `param_names`).
-    let work = r.store.work_alloc();
     let mut shown: Vec<String> = Vec::new();
     if let Ok(l) = tys.list(args) {
         shown.extend(l.iter().map(|&t| ty_shown(r, tys, t)));
@@ -2741,7 +2737,6 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
     // `Vec<T>`) is selected where the instance is made, as on a bare parameter: an impl picked
     // here would be picked at types that are not the instance's. The impls of the self type's
     // shape are walked by reach.rs `Instances`.
-    let alloc = r.store.work_alloc();
     if holds_param(ground.view(), args).map_err(|error| CheckFail::Check { owner, error })? {
         return Ok(Target::AtInstance(item));
     }
@@ -2843,7 +2838,6 @@ pub(crate) fn resolve_instance_full<'n, S: NamesSource<'n>>(
     let Some(module) = instance_module(r, item)? else {
         return Ok(None);
     };
-    let alloc = r.store.work_alloc();
     resolve_instance_in(r, item, module, args, )
 }
 
@@ -2879,8 +2873,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
 ) -> Result<Option<(ItemKey, Vec<tc::PTy>)>, CheckFail> {
     // The existing type copier requires a static-backed destination. Its traversal buffers
     // and the solver can use lexical scratch while the store keeps its own work allocator.
-    let work = r.store.work_alloc();
-    let mut ground = tc::PortableTys::new_in();
+    let mut ground = tc::PortableTys::new();
     let mut g_args = Vec::with_capacity(args.len());
     // `copy_ty_into` refuses a node it cannot copy (an inference hole, an error, a future) or a
     // walk past its bound: a ground call's arguments hold none, so this names the node.
@@ -2987,7 +2980,6 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
     let shown = |e| CheckFail::Check { owner, error: e };
     let Some(&me) = c.types.view().list(args).map_err(shown)?.first() else { return Ok(()) };
     let tc::PNode::Closure { owner: of, ordinal, .. } = c.types.view().node(me).map_err(shown)? else { return Ok(()) };
-    let alloc = r.store.work_alloc();
     if of != owner || holds_param(c.types.view(), args).map_err(shown)? {
         return Ok(());
     }
@@ -3109,7 +3101,7 @@ fn any_type_node(
 #[test]
 fn holds_param_visits_each_shared_tuple_once() {
     for (leaf, expected) in [(tc::PNode::Bool, false), (tc::PNode::Param(0), true)] {
-        let mut tys = tc::PortableTys::new_in();
+        let mut tys = tc::PortableTys::new();
         let mut root = crate::must_ok(tys.intern(leaf), "intern fixture type");
         for depth in 1..=40 {
             let pair = crate::must_ok(tys.intern_list(&[root, root]), "intern fixture type");
@@ -3135,7 +3127,7 @@ fn holds_param_visits_each_shared_tuple_once() {
 #[cfg(test)]
 #[test]
 fn holds_param_spills_wide_roots_and_deduplicates_distant_ids() {
-    let mut tys = tc::PortableTys::new_in();
+    let mut tys = tc::PortableTys::new();
     let mut ty = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
     let mut roots = [ty; 81];
     for slot in &mut roots[1..] {
@@ -3342,7 +3334,7 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
     // Infrastructure errors (`HeadError::NoText`, `Cfg`, `Filed`) are NEVER swallowed into
     // `anon_failed` so they propagate cleanly and can never poison a cached `AliasGap`.
     let anonymous = |k: LibKey| super::anon::need_key(checker_of(k)) == k;
-    let _eval_alloc = r.store.work_alloc();
+    let _eval_alloc = std::alloc::Global;
     let mut more: Vec<(LibKey, u128, Option<tc::PNode>)> = Vec::new();
     let mut failed: Vec<(LibKey, Box<str>)> = Vec::new();
     let mut infra_err: Option<ConstFail> = None;
@@ -3396,7 +3388,7 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
 
 /// Makes every fill of a round, in the given order; a refusal named is that of the least fill
 /// (by its `Debug` text: `Shape` has no order), so the error does not depend on the order.
-pub(super) fn make_all<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(r: &mut Records<'_, 'n, S>, fills: Vec<Fill, A>, owner: ItemKey) -> Result<(), CheckFail> {
+pub(super) fn make_all<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fills: Vec<Fill>, owner: ItemKey) -> Result<(), CheckFail> {
     let mut refused: Option<(String, MakeFail)> = None;
     for fill in fills {
         if let Err(e) = make(r, fill) {
@@ -3440,7 +3432,6 @@ fn make_once<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> R
         Fill::Store(want) => r.store.ensure(r.names, r.keys, want).map_err(MakeFail::Head),
         Fill::Impls(trait_, shape, seen) => {
             let (names, index, order) = (r.names, r.index, r.order);
-            let alloc = r.store.work_alloc();
             let b = &*r.buckets.get_or_insert_with(|| Buckets::for_source_in(names, index));
             // Multiple probes can queue the same hole before this round's fills run.
             // Consult the live answer so retries after provisional invalidation still run.
@@ -3455,7 +3446,6 @@ fn make_once<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> R
         }
         Fill::Inherent(shape, name) => {
             let (names, index, order) = (r.names, r.index, r.order);
-            let alloc = r.store.work_alloc();
             let b = &*r.buckets.get_or_insert_with(|| Buckets::for_source_in(names, index));
             if b.inherent(shape, name).is_some() {
                 return Ok(());
@@ -3499,7 +3489,6 @@ fn eval_where_const<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, cond: It
         r.store.where_const_answers.insert((cond, digest), tc::ConstHolds::Error).map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
         return Ok(());
     };
-    let alloc = r.store.work_alloc();
     let evaluated = consts.value_with_args(r, prepared, cond, req.tys.view(), &req.args, None);
     let answer = match evaluated.ok().and_then(super::consts::int_of) {
         Some(0) => tc::ConstHolds::False,
@@ -3524,7 +3513,6 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
     targets: &[ItemKey],
 ) -> Result<(), InferredErr> {
     const MOST_INFER_OUTPUTS: u32 = 256;
-    let alloc = r.store.work_alloc();
     let base_caller = r.store.has_unresolved_inferred_output(caller).then_some(caller);
     let mut stack: Vec<ItemKey> = Vec::new();
     for &t in targets.iter().rev() {
@@ -3834,7 +3822,7 @@ mod round_cap_tests {
 
     #[test]
     fn round_holes_distinguishes_progress_from_stalled_loops() {
-        let mut progressing = RoundHoles::new_in();
+        let mut progressing = RoundHoles::new();
         let mut stalled_rounds = 0u32;
         for r in 0..500u32 {
             let new = progressing.round(r, &[Question::FnSig(ItemKey(u128::from(r) + 1))]);
@@ -3844,7 +3832,7 @@ mod round_cap_tests {
         assert_eq!(stalled_rounds, 0);
         assert!(500 > MOST_ROUNDS && 500 < MOST_PROGRESS_ROUNDS);
 
-        let mut stuck = RoundHoles::new_in();
+        let mut stuck = RoundHoles::new();
         let mut stuck_rounds = 0u32;
         let mut stopped_at = None;
         for r in 0..MOST_PROGRESS_ROUNDS {

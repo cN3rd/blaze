@@ -209,13 +209,12 @@ fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, S
 /// Where `u`'s path is read: its own start, else its first segment through the globs around
 /// it that have a start of their own (nearest block first), else the body's module as written.
 fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], u: &UseAt<'a>) -> Result<Start<'a>, LocalGap> {
-    let alloc = std::alloc::Global;
 
     if let Some(s) = &u.start {
         return Ok(s.again());
     }
-    let as_written = |alloc: std::alloc::Global| Start { abs: false, at: module, path: copy(&u.written), dollar: None };
-    let Some((&first, tail)) = u.written.split_first() else { return Ok(as_written(alloc)) };
+    let as_written = || Start { abs: false, at: module, path: copy(&u.written), dollar: None };
+    let Some((&first, tail)) = u.written.split_first() else { return Ok(as_written()) };
     let mut depth = u.depth;
     let mut at = 0usize;
     while let Some(current) = uses.get(at) {
@@ -238,7 +237,7 @@ fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: 
             return Ok(Start { abs: hit.abs, at: hit.at, path, dollar: hit.dollar });
         }
     }
-    Ok(as_written(alloc))
+    Ok(as_written())
 }
 
 /// What `name` is in `ns` through `uses` (sorted by depth, nearest block first), read in a

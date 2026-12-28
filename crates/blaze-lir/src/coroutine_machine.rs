@@ -21,11 +21,9 @@
 //! 4. Extracts an explicit [`MachineGraphSummary`] of state-to-state transitions (`Suspend`,
 //!    `Return`, `Cancel`) via a bounded iterative CFG walk with no recursion.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
 
 use crate::{
     Block, Func, Op, Scalar, Ty, Value, View,
@@ -160,7 +158,6 @@ pub fn check_durable_frame_with_handles(
     layout: &StateLayout,
     ephemeral_handles_across_suspend: u32,
 ) -> Result<DurableFrameProof, DurableViolation> {
-    let alloc = alloc::alloc::Global;
 
     if ephemeral_handles_across_suspend != 0 {
         return Err(DurableViolation::EphemeralHandleAcrossSuspend {
@@ -204,7 +201,7 @@ pub fn check_durable_frame_with_handles(
     if ids.len() > points {
         return Err(DurableViolation::ExtraSuspendPointId { point: layout.points });
     }
-    let mut stamps = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut stamps = guard_vec(alloc::vec::Vec::new());
     stamps.try_reserve_exact(points).map_err(DurableViolation::StampAllocation)?;
     for (point, &id) in (0..layout.points).zip(ids.iter()) {
         stamps.push((id, point));
@@ -386,17 +383,17 @@ impl MachineGraphSummary {
 /// Lowered zero-`Pin` machine: its `step` and `on_cancel` functions, state layout, and graph
 /// summary.
 #[derive(Debug)]
-pub struct MachineSplit<A: Allocator> {
-    split: Split<A>,
+pub struct MachineSplit {
+    split: Split,
     graph: MachineGraphSummary,
 }
 
-impl<A: Allocator> MachineSplit<A> {
-    pub fn step(&self) -> &Func<A> {
+impl MachineSplit {
+    pub fn step(&self) -> &Func {
         self.split.poll()
     }
 
-    pub fn on_cancel(&self) -> &Func<A> {
+    pub fn on_cancel(&self) -> &Func {
         self.split.drop_fn()
     }
 
@@ -408,9 +405,9 @@ impl<A: Allocator> MachineSplit<A> {
         &self.graph
     }
 
-    pub fn into_parts(mut self) -> (Func<A>, Func<A>, OwnedLayout<A>)
+    pub fn into_parts(mut self) -> (Func, Func, OwnedLayout)
     where
-        A: Copy,
+        ::alloc::alloc::Global: Copy,
     {
         self.split.take_parts()
     }
@@ -418,24 +415,22 @@ impl<A: Allocator> MachineSplit<A> {
 
 /// Lowers `body` into a verified zero-`Pin` sans-IO machine (`step`, `on_cancel`, `layout`, and
 /// `graph`), allocating all scratch and output buffers in `alloc`.
-pub fn split_machine<A: Allocator + Copy>(
+pub fn split_machine(
     body: View<'_>,
     shape: MachineShape,
-    alloc: A,
-) -> Result<MachineSplit<A>, MachineError> {
-    split_machine_with_plant(body, shape, MachinePlant::None, alloc)
+) -> Result<MachineSplit, MachineError> {
+    split_machine_with_plant(body, shape, MachinePlant::None)
 }
 
 /// Lowers `body` into a verified zero-`Pin` sans-IO machine while enforcing `budget` on the
 /// resulting suspended state layout (unless bypassed by [`MachinePlant::SkipStateSizeCheck`]).
-pub fn split_machine_bounded<A: Allocator + Copy>(
+pub fn split_machine_bounded(
     body: View<'_>,
     shape: MachineShape,
     budget: MachineBudget,
     plant: MachinePlant,
-    alloc: A,
-) -> Result<MachineSplit<A>, MachineError> {
-    let split = split_machine_with_plant(body, shape, plant, alloc)?;
+) -> Result<MachineSplit, MachineError> {
+    let split = split_machine_with_plant(body, shape, plant)?;
     let Some(max) = budget.max_state_bytes else {
         return Ok(split);
     };
@@ -453,32 +448,30 @@ pub fn split_machine_bounded<A: Allocator + Copy>(
 
 /// Lowers `body` into a verified zero-`Pin` sans-IO machine while enforcing `budget` and stamping
 /// deterministic [`SuspendPointId`]s from an explicit item-relative `fn_identity`.
-pub fn split_machine_stamped<A: Allocator + Copy>(
+pub fn split_machine_stamped(
     body: View<'_>,
     shape: MachineShape,
     budget: MachineBudget,
     fn_identity: blaze_ids::ContentId,
     plant: MachinePlant,
-    alloc: A,
-) -> Result<MachineSplit<A>, MachineError> {
-    let mut split = split_machine_bounded(body, shape, budget, plant, alloc)?;
+) -> Result<MachineSplit, MachineError> {
+    let mut split = split_machine_bounded(body, shape, budget, plant)?;
     split.split.restamp(fn_identity)?;
     Ok(split)
 }
 
 /// [`split_machine`] with an explicit [`MachinePlant`] bug-injection selector for tests and
 /// simulation controls.
-pub fn split_machine_with_plant<A: Allocator + Copy>(
+pub fn split_machine_with_plant(
     body: View<'_>,
     shape: MachineShape,
     plant: MachinePlant,
-    alloc: A,
-) -> Result<MachineSplit<A>, MachineError> {
+) -> Result<MachineSplit, MachineError> {
+
     // 1. Verify the input LIR body before any analysis.
-    crate::verify::verify_in(body, &alloc)
+    crate::verify::verify_in(body)
         .map_err(|err| MachineError::Inner(CoroutineError::Verify(err)))?;
 
-    let arena = alloc;
     let in_poll = reach(&body, &[0], false)?;
     let suspends = collect_suspends(&body, &in_poll)?;
 
@@ -502,7 +495,6 @@ pub fn split_machine_with_plant<A: Allocator + Copy>(
         shape.to_coroutine_shape(),
         Panics::NONE,
         coro_plant,
-        alloc,
     )?;
 
     // Reject any dead Op::Suspend whose resume block is unreachable from entry.
@@ -562,9 +554,8 @@ fn collect_suspends<'s>(
     view: &View<'_>,
     in_poll: &[bool],
 ) -> Result<GuardedVec<SuspendAt>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
-    let mut suspends = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut suspends = guard_vec(alloc::vec::Vec::new());
     for (b, &reachable) in in_poll.iter().enumerate() {
         if !reachable {
             continue;
@@ -721,7 +712,6 @@ fn check_no_slot_addr_ssa_crossing<'s>(
     in_poll: &[bool],
     suspends: &[SuspendAt],
 ) -> Result<(), MachineError> {
-    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
     let roots = suspends.len().checked_add(1).ok_or(CoroutineError::TooLarge)?;
@@ -814,7 +804,7 @@ fn check_no_slot_addr_ssa_crossing<'s>(
     }
 
     // Collect cross-block uses of `Op::SlotAddr` values.
-    let mut uses: GuardedVec<(u32, u32)> = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut uses: GuardedVec<(u32, u32)> = guard_vec(alloc::vec::Vec::new());
     for b in 0..blocks {
         if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
             || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
@@ -892,12 +882,11 @@ fn extract_edges(
     shape: MachineShape,
     suspends: &[SuspendAt],
 ) -> Result<alloc::vec::Vec<MachineEdge>, CoroutineError> {
-    let scratch = alloc::alloc::Global;
 
     let blocks = view.blocks();
     let mut seen = try_filled(blocks, false)?;
     let mut work = try_scratch_vec(blocks)?;
-    let mut edges = guard_vec(alloc::vec::Vec::new(), scratch);
+    let mut edges = guard_vec(alloc::vec::Vec::new());
 
     // A suspend's point number is its rank in the sorted list. Resolve it once per block,
     // including when several states can step to the same suspension.

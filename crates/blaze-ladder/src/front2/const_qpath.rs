@@ -432,7 +432,7 @@ pub struct Table {
 }
 
 impl Table {
-    pub(crate) fn new_in() -> Table {
+    pub(crate) fn new() -> Table {
         Table { asked: Vec::new(), tys: Vec::new(), running: [None; MOST_NESTED] }
     }
 

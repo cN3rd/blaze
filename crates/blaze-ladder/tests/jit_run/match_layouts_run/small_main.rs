@@ -224,7 +224,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
 /// `row`). Prints "match layouts <name>: walk <counts or refusal>; status <n or refusal>".
 fn small(name: &str, text: &str) {
     let f = fixture(text);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let walked = walk_into(&f, &mut store);
     let ran = run_whole(text);
     match (&walked, &ran) {

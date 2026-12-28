@@ -316,7 +316,7 @@ pub(crate) struct FetchEnv<'f> {
     /// Optional explicit pinned cross-sysroot override read once at the CLI edge from
     /// `BLAZE_SYSROOT_<TARGET_TRIPLE>` (Rule 75).
     pub(crate) target_sysroot_env: Option<&'f str>,
-    pub(crate) heap: std::alloc::Global,
+
 }
 
 impl<'f> FetchEnv<'f> {
@@ -618,7 +618,6 @@ impl CargoCache {
 impl Looked {
     fn open(env: &FetchEnv<'_>) -> Result<Looked, CliError> {
         // Kept for the command (the `CargoCache` is the lock's): on the process's heap.
-        let global = std::alloc::Global;
         let mut shown = String::new();
         let Some(home) = env.cargo_home else {
             shown.push_str("cargo's archive cache (neither CARGO_HOME nor HOME is set)");
@@ -1082,7 +1081,7 @@ mod net {
                     return false;
                 }
             }
-            let mut tries = { let alloc = self.env.heap;
+            let mut tries = {
                 let mut tries = std::vec::Vec::new();
                 tries.push(Try { place: STORE_PLACE, miss: Miss::Absent });
                 tries

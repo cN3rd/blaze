@@ -6,7 +6,7 @@
 //! each constant it reads by value (`const_values`). The build reads the same body and
 //! type overlay that the checker used.
 
-use super::super::{At, Body, BodyError, Box, CheckFail, Checked, DataRecord, FnKind, Front2Refusal, Global, HashMap, Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, PortableTys, Spelling, StartOf, String, Vec, body_references, check_body, checker_of, eval_const, format, literals, lower_again, object_tables, start_of, symbols_of, tc};
+use super::super::{At, Body, BodyError, Box, CheckFail, Checked, DataRecord, FnKind, Front2Refusal, HashMap, Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, PortableTys, Spelling, StartOf, String, Vec, body_references, check_body, checker_of, eval_const, format, literals, lower_again, object_tables, start_of, symbols_of, tc};
 use super::{
     FnRow, LazyProgram, LazyRefusal, Live, Map, PositionSource, ROW_CHECKED, Rows, SeedError, Span, seam_rules,
 };
@@ -1416,7 +1416,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         Ok(())
     }
 
-    fn file_const(&mut self, k: ItemKey, record: DataRecord<Global>) {
+    fn file_const(&mut self, k: ItemKey, record: DataRecord) {
         if let Err(at) = self.const_values.binary_search_by_key(&k, |(x, _)| *x) {
             {  self.const_values.insert(at, (k, record)); }
         }
@@ -1506,7 +1506,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     /// File a foreign leaf immediately. Return a Rust initializer to the caller
     /// so a body can file its roots only after all relocations are ready.
-    fn load_static(&mut self, item: ItemKey) -> Result<(blaze_build::StaticItem, Option<DataRecord<Global>>), LazyRefusal> {
+    fn load_static(&mut self, item: ItemKey) -> Result<(blaze_build::StaticItem, Option<DataRecord>), LazyRefusal> {
         let shared = self.shared();
         if let Some((record, kind)) = shared.as_ref().and_then(|shared| shared.get_pure_static(item)) {
             self.locate_record_statics(&record)?;
@@ -1577,7 +1577,6 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// seam's `coroutine_recipe` (coroutine_recipes.rs `recipes_of` and `find`, the one home).
     /// A block whose flow is refused is filed with its refusal, as `make_from` files it.
     fn body_recipes(&mut self, made: &crate::front2::body::Body<'_>, checked: &Checked<'static>, function: &str) -> Result<(), LazyRefusal> {
-        let alloc = self.alloc;
         let mut recipes: Vec<crate::front2::coroutine_recipes::RecipeRow> = Vec::new();
         {
             let mut r = self.records(true);
@@ -1662,7 +1661,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if asked.is_empty() {
             return Ok(());
         }
-        let mut objects = core::mem::replace(&mut self.objects, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
+        let mut objects = core::mem::replace(&mut self.objects, HashMap::with_hasher(foldhash::fast::FixedState::default()));
         let made = {
             let mut r = self.records(true);
             object_tables(&mut r, asked, &mut objects, None)
@@ -1818,7 +1817,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     #[cfg(test)]
     pub(crate) fn use_refork_oracle(&mut self) {
         assert_eq!(self.lowerings, LoweringCounts::default());
-        self.refork = Some(PortableTys::new_in());
+        self.refork = Some(PortableTys::new());
     }
 
     #[cfg(test)]
@@ -1901,7 +1900,7 @@ mod tests {
             p
         };
         // A bad alias must be refused both as the root and as a nested need.
-        let corrupt = SharedLazyFrontHandle::new_in(SharedLazyFront::new_in(), alloc);
+        let corrupt = SharedLazyFrontHandle::new_in(SharedLazyFront::new(), alloc);
         assert!(corrupt.put_head(want_bytes(alias), b"truncated"));
         for root in [alias, members] {
             let mut reader = worker(&corrupt);
@@ -1909,7 +1908,7 @@ mod tests {
             assert!(matches!(failure, LazyRefusal::Head { why, .. } if why.contains("importing") && why.contains("header")));
             assert!(!reader.store.made(root));
         }
-        let shared = SharedLazyFrontHandle::new_in(SharedLazyFront::new_in(), alloc);
+        let shared = SharedLazyFrontHandle::new_in(SharedLazyFront::new(), alloc);
         let mut producer = worker(&shared);
         crate::must_ok(producer.make_want(alias, checker_of(alias.key()), "test alias"), "publish alias");
         let before = shared.stats();

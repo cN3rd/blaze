@@ -84,7 +84,7 @@ pub struct Effects {
 }
 
 impl<'k> Effects {
-    pub fn new_in() -> Effects {
+    pub fn new() -> Effects {
         Effects { known: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
@@ -295,7 +295,7 @@ fn emit_effects<'a>(
         return;
     }
     let view = CrateEffectNames { names, built };
-    let mut effects = Effects::new_in();
+    let mut effects = Effects::new();
     for &def in keys.iter() {
         // A missing source has the same conservative effect as in walk.
         let eff = match names.tables.macros.get(&def) {
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn a_definition_s_effect_follows_its_crate_calls() {
         let lists = dep();
-        let mut effects = Effects::new_in();
+        let mut effects = Effects::new();
         assert_eq!(effect(&lists, &mut effects, "format"), MacroEffect::NONE, "format!-shaped: no surface");
         assert_eq!(effect(&lists, &mut effects, "emits_impl"), MacroEffect { emits_surface: true, binds_at_top: false }, "its callee writes an impl");
         assert_eq!(effect(&lists, &mut effects, "binds"), MacroEffect { emits_surface: false, binds_at_top: true }, "a macro_rules! at the top");
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(lists.reads.get(), reads, "a kept answer reads nothing");
         let mut cut = dep();
         assert_eq!(cut.names.pop().expect("the export module").2, "__export");
-        let mut fresh = Effects::new_in();
+        let mut fresh = Effects::new();
         assert_eq!(effect(&cut, &mut fresh, "format"), MacroEffect::ANY, "the control: an unresolved `$crate` call may do anything");
     }
 
@@ -445,7 +445,7 @@ mod tests {
         let def = key("persisted_mac");
         let want = MacroEffect { emits_surface: true, binds_at_top: false };
         let names = PersistedOnly { def, effect: want, source_reads: core::cell::Cell::new(0) };
-        let mut effects = Effects::new_in();
+        let mut effects = Effects::new();
         let got = effects.of(&names, def, rules("persisted_mac", "() => { 0 }"));
         assert_eq!(got, want);
         assert_eq!(names.source_reads.get(), 0, "persisted effect_of must avoid re-lexing source");

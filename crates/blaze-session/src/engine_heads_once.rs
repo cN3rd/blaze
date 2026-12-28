@@ -166,18 +166,17 @@ struct SlabShard<T> {
 /// freeing everything when its owner drops (zero `leak_static()`, zero `unsafe`).
 pub(crate) struct SliceSlab<T> {
     shards: Vec<CachePadded<SlabShard<T>>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<T: Copy> SliceSlab<T> {
     pub(crate) fn new() -> SliceSlab<T> {
-    let alloc = std::alloc::Global;
 
         let mut shards = Vec::with_capacity(SLAB_SHARDS);
         for _ in 0..SLAB_SHARDS {
             shards.push(CachePadded::new(SlabShard { next: AtomicU32::new(0), outer: OnceLock::new() }));
         }
-        SliceSlab { shards, alloc }
+        SliceSlab { shards }
     }
 
     pub(crate) fn push(&self, shard_hint: u64, items: &[T]) -> Option<SliceRef> {
@@ -797,7 +796,7 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     failed_twice: CachePadded<AtomicU32>,
     /// Each constant evaluated, by its key and the unit it was evaluated for.
     consts: papaya::HashSet<([u8; 8], LibKey), foldhash::fast::FixedState>,
-    heap: std::alloc::Global,
+
     /// Owned slice slabs backing all entries, failures, and covers; freed completely on drop.
     bytes_slab: SliceSlab<u8>,
     reads_slab: SliceSlab<CellId>,
@@ -990,7 +989,6 @@ impl<R: HeadRecords> HeadsOnce<R> {
 
     /// [`HeadsOnce::new`] over any records (a test's model store).
     pub(crate) fn empty(plant: OncePlant, sources: Sources) -> HeadsOnce<R> {
-    let heap = std::alloc::Global;
 
         let mut flights = Vec::with_capacity(FLIGHT_SHARDS);
         for _ in 0..FLIGHT_SHARDS {
@@ -1017,7 +1015,6 @@ impl<R: HeadRecords> HeadsOnce<R> {
             failed: CachePadded::new(AtomicU32::new(0)),
             failed_twice: CachePadded::new(AtomicU32::new(0)),
             consts: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
-            heap,
             bytes_slab: SliceSlab::new(),
             reads_slab: SliceSlab::new(),
             blooms_slab: SliceSlab::new(),
@@ -1496,7 +1493,6 @@ impl<R: HeadRecords> HeadsOnce<R> {
         shelf: &ImplShelf,
         refusal: impl Fn() -> Option<&'static str>,
     ) -> bool {
-    let alloc = std::alloc::Global;
 
         let count = NamesSource::crate_count(records);
         for ci in 0..count {
@@ -1531,7 +1527,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
             if self.member_impl_tables_count.load(Ordering::Relaxed) >= MOST_MEMBER_IMPL_TABLES {
                 return false;
             }
-            let mut rows = { Vec::new() };
+            let mut rows = Vec::new();
             if !NamesSource::each_impl_row(records, ci, &mut |row| { rows.push(row) }) {
                 return false;
             }
@@ -1545,7 +1541,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
                 return false;
             };
             let row_idx = blaze_ladder::front2::buckets::ImplTables::row_index_of(&tables, &rows);
-            let raw = blaze_ladder::front2::buckets::ImplTables::framed_with_rows(&tables, &row_idx, alloc);
+            let raw = blaze_ladder::front2::buckets::ImplTables::framed_with_rows(&tables, &row_idx);
             if raw.len() % 16 != 0 {
                 return false;
             }
@@ -1736,13 +1732,13 @@ impl<R: HeadRecords> HeadsOnce<R> {
 
     fn look_up<'a>(
         &self, records: &'a R, key: Key, names_at: Key, cell: Want,
-    ) -> Result<Option<Decoded<'a, std::alloc::Global>>, &'static str> {
+    ) -> Result<Option<Decoded<'a>>, &'static str> {
         let bytes = records.record(key)
             .map_err(|_| "the store's snapshot could not read a dependency head's record (engine_heads_once.rs `look_up`)")?;
-        bytes.map(|raw| records.head_decoded(raw, names_at, cell, std::alloc::Global)).transpose()
+        bytes.map(|raw| records.head_decoded(raw, names_at, cell)).transpose()
     }
 
-    fn retain_dependency(&self, cell: Want, decoded: Decoded<'_, std::alloc::Global>) -> Result<SliceRef, &'static str> {
+    fn retain_dependency(&self, cell: Want, decoded: Decoded<'_>) -> Result<SliceRef, &'static str> {
         let shard = shard_of_want(cell);
         let len = decoded.as_slice().len();
         let slice = match decoded {
@@ -1955,7 +1951,7 @@ impl<'r, 'n> OnceConsts<'r, 'n> {
             unit,
             owner_scope: None,
             refusal: None,
-            scopes: { let alloc = once.heap; Vec::new() },
+            scopes: Vec::new(),
             sources: None,
             texts: None,
             owners: None,
@@ -2156,7 +2152,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
                     item: c, error: blaze_ladder::front2::heads::HeadError::key(error),
                 },
             })?;
-            let local = Recorder::new(RecorderOpts { alloc: self.once.heap });
+            let local = Recorder::new(RecorderOpts {  });
             let res = {
                 let tee = TeeSink { primary: self.eval_sink, local: &local };
                 HeadConsts::over_prepared(eval_base.reading_into(&tee), index, prepared)
@@ -2245,7 +2241,7 @@ pub(crate) struct JobCx<'j, 't, 'n, 'v> {
     /// receiver may rest on them. A dependency's are its `WHOLE` ([`coarse`]): a few cells.
     pub(crate) pointer_reads: &'j dyn Fn(Want) -> Result<&'j [CellId], &'static str>,
     pub(crate) frame: &'n LocalSources,
-    pub(crate) g: std::alloc::Global,
+
     pub(crate) once: JobTable<'j>,
     pub(crate) tracked: &'j TrackedOwners<'j>,
     /// The freeze's names reads, by owner.
@@ -2553,7 +2549,7 @@ pub(crate) fn one_head<'n, 's: 'n>(
     // Keep the task's full data reads above. Each recursive outcome owns only
     // the files read while evaluating that cell, independent of sibling order.
     let data_owners = job.tracked.data_owners.borrow();
-    let mut owned_data = { let alloc = job.g; Vec::with_capacity(data_cells.len()) };
+    let mut owned_data = {  Vec::with_capacity(data_cells.len()) };
     for (offset, id) in data_cells.into_iter().enumerate() {
         let owner = data_owners.binary_search_by_key(&(data_mark + offset), |&(at, _)| at)
             .map_or(Some(want), |at| data_owners.as_slice().get(at).and_then(|row| row.1));
@@ -2600,7 +2596,7 @@ const UNPLANNED_DATA_CELL: &str = "a data file read while evaluating a head's co
 fn data_read_cells<'n>(job: &JobCx<'_, '_, 'n, '_>, from: usize) -> Option<Vec<CellId>> {
     let data = job.texts.data.borrow();
     let slice = data.get(from..).unwrap_or(&[]);
-    let mut out: Vec<CellId> = { let alloc = job.g; Vec::with_capacity(slice.len()) };
+    let mut out: Vec<CellId> = {  Vec::with_capacity(slice.len()) };
     for &(path, _, bytes) in slice {
         let file = CellId { of: Name::file(path.as_bytes()), cell: WHOLE };
         let seen = bytes.map_or_else(crate::data_include::absent_out, crate::data_include::data_out);
@@ -2636,7 +2632,6 @@ pub(crate) fn publish_head(
 /// it from its failure mark `fail_mark` on (lane HF1), put into the table with its own reads
 /// (taken by owner from the job's recorders).
 fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s>, source: &mut SeededHeads<'n, '_, Tables<'_, 'n>>, mark: usize, fail_mark: usize, data_cells: &[(Want, CellId)]) -> Result<(), &'static str> {
-    let g = job.g;
     // one_head groups each owner's data reads once, before traversing the
     // recursive results. A sibling's includes never enter this cell's key.
     let add_data = |want: Want, reads: &mut Vec<CellId>| {
@@ -2652,10 +2647,10 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s
             reads.dedup();
         }
     };
-    let mut gave_up: Vec<(Want, Cause, Option<Want>, Vec<Want>)> = { let alloc = g; Vec::new() };
+    let mut gave_up: Vec<(Want, Cause, Option<Want>, Vec<Want>)> = Vec::new();
     for (w, failure, heads) in source.failures_from(fail_mark) {
         let Some((cause, needs)) = published(w, failure, job.records) else { continue };
-        let mut owned_heads = { let alloc = g; Vec::with_capacity(heads.len()) };
+        let mut owned_heads = {  Vec::with_capacity(heads.len()) };
         {  owned_heads.extend_from_slice(heads); }
         {  gave_up.push((w, cause, needs, owned_heads)); }
     }
@@ -2665,7 +2660,7 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s
         let entry = FailedEntry { want: *want, cause: *cause, needs: *needs, reads: &reads, heads };
         publish_head(job.once.local, job.refusal, Err(entry))?;
     }
-    let mut fresh: Vec<Want> = { let alloc = g; Vec::new() };
+    let mut fresh: Vec<Want> = Vec::new();
     {  fresh.extend(source.frozen_from(mark).map(|(w, _)| w)); }
     for w in fresh.iter().copied() {
         let (frozen, read) = source.cell(w).map_err(|_| "a cell its job's source froze could not be read back (front2 tables/head.rs `HeadCells::cell`)")?;
@@ -2703,11 +2698,10 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s
 /// Cell `w`'s own reads as cells, sorted, each once (module docs): its names reads by owner, its
 /// evaluation's, and the text cell of each constant `consts` holds.
 fn cell_reads<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s>, w: Want, consts: &[(LibKey, u128)]) -> Result<Vec<CellId>, &'static str> {
-    let g = job.g;
     // Recursive and direct freezes of this cell use the same receiver
     // pointers. Preserve their lookup dependencies on hits and failures too.
     let pointers = (job.pointer_reads)(w)?;
-    let mut out: Vec<CellId> = { let alloc = g; Vec::with_capacity(16 + consts.len() + pointers.len()) };
+    let mut out: Vec<CellId> = {  Vec::with_capacity(16 + consts.len() + pointers.len()) };
     {  out.extend_from_slice(pointers); }
     names_of(job, owners, job.names, w, &mut |id| {  out.push(id) })?;
     names_of(job, owners, job.evals, w, &mut |id| {  out.push(id) })?;
@@ -2913,7 +2907,7 @@ fn cell_semantic_deps(
     heads: &[Want],
     consts: &[(LibKey, u128)],
 ) -> Vec<[u8; 8]> {
-    let mut out: Vec<[u8; 8]> = { let alloc = job.g; Vec::new() };
+    let mut out: Vec<[u8; 8]> = Vec::new();
     let mut push = |prefix: [u8; 8]| {
         if prefix != [0u8; 8] {
             {  out.push(prefix); }
@@ -2989,7 +2983,6 @@ fn reads_from<'n, 's: 'n>(
     heads: &[Want],
     push: &mut dyn FnMut(CellId),
 ) -> Result<(), &'static str> {
-    let g = job.g;
     for id in reads.iter() {
         push(*id);
     }
@@ -2999,9 +2992,9 @@ fn reads_from<'n, 's: 'n>(
     if heads.is_empty() {
         return Ok(());
     }
-    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState> = hashbrown::HashSet::with_capacity_and_hasher_in(heads.len() + 1, foldhash::fast::FixedState::default(), g);
+    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState> = hashbrown::HashSet::with_capacity_and_hasher(heads.len() + 1, foldhash::fast::FixedState::default());
     seen.insert(want_bytes(want));
-    let mut next: Vec<Want> = { let alloc = g; Vec::with_capacity(heads.len()) };
+    let mut next: Vec<Want> = {  Vec::with_capacity(heads.len()) };
     {  next.extend_from_slice(heads); }
     while let Some(w) = next.pop() {
         if !seen.insert(want_bytes(w)) {
@@ -3064,11 +3057,10 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_>, owners: &mut Owners<'s>, w
     if let Some(held) = job.once.cover_of(w) {
         return Ok(held);
     }
-    let g = job.g;
-    let mut cells: Vec<CellId> = { let alloc = g; Vec::new() };
-    let mut members: Vec<Want> = { let alloc = g; Vec::new() };
-    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
-    let mut next: Vec<Want> = { let alloc = g; Vec::new() };
+    let mut cells: Vec<CellId> = Vec::new();
+    let mut members: Vec<Want> = Vec::new();
+    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+    let mut next: Vec<Want> = Vec::new();
     {  next.push(w); }
     while let Some(x) = next.pop() {
         if !seen.insert(want_bytes(x)) {
@@ -3117,17 +3109,16 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_>, owners: &mut Owners<'s>, w
 /// every names cell its freeze consulted and the cell of each head it read, transitively.
 #[cfg(test)]
 fn alone<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s>, want: Want, task: &Task, push: &mut dyn FnMut(CellId), failed: &mut Option<&'static str>) -> Result<HeadDone, Cause> {
-    let g = job.g;
     let name = task.planned.name;
-    let recorder = Recorder::new(RecorderOpts { alloc: g });
+    let recorder = Recorder::new(RecorderOpts {  });
     let names = job.base.reading_into(&recorder);
     // The evaluator reads through a recorder of its own (engine_head_consts.rs).
-    let evaluated = Recorder::new(RecorderOpts { alloc: g });
+    let evaluated = Recorder::new(RecorderOpts {  });
     let prepared = Prepares::new();
     let mut consts = HeadConsts::over_prepared(job.base.reading_into(&evaluated), job.index, &prepared).with_sources(job.sources);
     let data_mark = job.texts.data.borrow().len();
     job.once.shared.alone.fetch_add(1, Ordering::Relaxed);
-    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized: job.sized, pointers: job.pointers, frame: job.frame, scratch: g, alloc: g, consts: Some(&mut consts as &mut dyn ConstValues<'_>), known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized: job.sized, pointers: job.pointers, frame: job.frame, consts: Some(&mut consts as &mut dyn ConstValues<'_>), known: None, owners: None });
     let made = head_task_with_key(names, &mut source, want, task.key);
     match data_read_cells(job, data_mark) {
         Some(cells) => {
@@ -3142,9 +3133,9 @@ fn alone<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s>, want:
     let result = head_result(job, &source, want, made);
     // Every head its freeze read, through the heads they read in turn, and each constant whose
     // value a cell it read holds.
-    let mut seen: Vec<Want> = { let alloc = g; Vec::new() };
-    let mut next: Vec<Want> = { let alloc = g; Vec::new() };
-    let mut values: Vec<LibKey> = { let alloc = g; Vec::new() };
+    let mut seen: Vec<Want> = Vec::new();
+    let mut next: Vec<Want> = Vec::new();
+    let mut values: Vec<LibKey> = Vec::new();
     {  next.push(want); }
     while let Some(w) = next.pop() {
         if seen.contains(&w) {
@@ -3269,7 +3260,7 @@ mod slab_tests {
         let once = HeadsOnce::new(OncePlant::Rule, Sources::Job);
         let fixture = crate::run_names::NamesStorage::default();
         let records = fixture.records_of(&[], &[], &Empty);
-        let reads = Recorder::new(RecorderOpts { alloc: std::alloc::Global });
+        let reads = Recorder::new(RecorderOpts {  });
         let base = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &reads });
         let index = crate::engine_head_consts::lang_index(base, &reads, &[]).expect("lang index");
 

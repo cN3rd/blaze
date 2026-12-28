@@ -9,7 +9,6 @@
 //! [`MOST_LEVELS`] (rule 18), no recursion. Mapping at the making, not the printing, so a kept
 //! finding and a fresh one are equal.
 
-use std::alloc::Global;
 use std::boxed::Box;
 
 use blaze_expand::origin_column::{InputShape, Mapped, NotInput, input_places, map_range};

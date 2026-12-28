@@ -21,7 +21,6 @@
 
 
 use crate::test_assert::Must;
-use std::alloc::Global;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;

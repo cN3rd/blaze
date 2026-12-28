@@ -20,7 +20,6 @@
 //!   excluding each test's own entry symbol so every test issues at least one `Up::Need` and
 //!   signal reports always name the test entry).
 
-use core::alloc::Allocator;
 use core::cell::RefCell;
 
 use blaze_code::datum::DatumView;
@@ -176,7 +175,7 @@ struct LazyVerifyingMaker<'a, 'h> {
     names: NamesRecords<'h>,
     builder: &'a Builder,
     typed: crate::engine_body_record::TypedFrom<'h>,
-    tables: std::alloc::Global,
+
     make_watch: MakeWatch<'static>,
     entry: Option<ItemKey>,
     start: MakerStart,
@@ -433,7 +432,7 @@ pub(crate) struct SuiteCache<'h> {
     names: NamesRecords<'h>,
     builder: Builder,
     typed: crate::engine_body_record::TypedFrom<'h>,
-    tables: std::alloc::Global,
+
     make_watch: MakeWatch<'static>,
     shared_front: Option<blaze_ladder::front2::program::lazy::SharedLazyFrontHandle>,
     walk: Walk,
@@ -471,18 +470,16 @@ impl<'h> SuiteCache<'h> {
         make_watch: MakeWatch<'static>,
         shared_front: Option<blaze_ladder::front2::program::lazy::SharedLazyFrontHandle>,
     ) -> SuiteCache<'h> {
-    let tables = std::alloc::Global;
 
         SuiteCache {
             names,
             builder,
             typed,
-            tables,
             make_watch,
             shared_front,
-            walk: Walk::new_in(),
-            scratch: Scratch::new_in(),
-            list: DeclaredList::new_in(),
+            walk: Walk::new(),
+            scratch: Scratch::new(),
+            list: DeclaredList::new(),
             maker: None,
             verified_closed: Set::with_hasher(FixedState::default()),
             verified_workspace: Set::with_hasher(FixedState::default()),
@@ -608,7 +605,6 @@ impl<'h> SuiteCache<'h> {
         store: &mut dyn CodeStore,
         watch: &dyn Watch,
     ) -> Result<EnsureCached, ParentError> {
-    let alloc = std::alloc::Global;
 
         if self.pubs.contains_key(&symbol.0) {
             return Ok(EnsureCached::Ready(StepCounts { made: 0, found: 1, unkeyed: 0 }));
@@ -625,7 +621,7 @@ impl<'h> SuiteCache<'h> {
                 .ok_or_else(|| ParentError::NotStored { symbol: symbol.0 })?;
             let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             let mut values = Vec::new();
-            let lands = { let alloc = self.tables;
+            let lands = {
                 run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names))?
             };
             if lands && head.personality.is_none() {
@@ -636,12 +632,12 @@ impl<'h> SuiteCache<'h> {
             if !self.list.statics().is_empty() || !self.list.thread_locals().is_empty() {
                 return Err(ParentError::SpecialStatic { symbol: symbol.0 });
             }
-            let mut named = { let alloc = self.tables; std::vec::Vec::new() };
+            let mut named = {  std::vec::Vec::new() };
             each_static_named(entry, |s| {  named.push(Symbol(s.0)) })
                 .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             named.sort_unstable();
             dedup_sorted(&mut named);
-            let mut declares = { let alloc = self.tables; std::vec::Vec::with_capacity(self.list.len()) };
+            let mut declares = {  std::vec::Vec::with_capacity(self.list.len()) };
             for i in 0..self.list.len() {
                 let callee = self
                     .walk
@@ -650,7 +646,7 @@ impl<'h> SuiteCache<'h> {
                 {  declares.push(Symbol(self.walk.symbol(callee).0)); }
             }
             let record_id = RecordId(*blake3::hash(record).as_bytes());
-            let bytes = { let alloc = self.tables; copy_bytes(record) };
+            let bytes = {  copy_bytes(record) };
             let (purity, purity_detail) = match check_record_purity_detail(record) {
                 Ok(()) => (Ok(()), None),
                 Err((why, detail)) => (Err(why), Some(format_purity_detail(detail))),
@@ -693,7 +689,7 @@ impl<'h> SuiteCache<'h> {
         let entry = entry_copy.as_slice();
         let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         let mut values = Vec::new();
-        let lands = { let alloc = self.tables;
+        let lands = {
             run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names))?
         };
         if lands && head.personality.is_none() {
@@ -706,9 +702,9 @@ impl<'h> SuiteCache<'h> {
             Stepped::Unkeyed(_) => content_key(entry),
         };
         let record_id = RecordId(*blake3::hash(record).as_bytes());
-        let bytes = { let alloc = self.tables; copy_bytes(record) };
+        let bytes = {  copy_bytes(record) };
 
-        let mut declares = { let alloc = self.tables; std::vec::Vec::new() };
+        let mut declares = {  std::vec::Vec::new() };
         let mut static_work: std::vec::Vec<usize> = { std::vec::Vec::new() };
         for &callee in self.walk.declared(row) {
             let callee = usize::try_from(callee).unwrap_or(0);
@@ -717,7 +713,7 @@ impl<'h> SuiteCache<'h> {
                 RowKind::Static | RowKind::ThreadLocal => { static_work.push(callee) },
             }
         }
-        let mut named = { let alloc = self.tables; std::vec::Vec::new() };
+        let mut named = {  std::vec::Vec::new() };
         each_static_named(entry, |s| {  named.push(Symbol(s.0)) })
             .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         named.sort_unstable();
@@ -769,16 +765,16 @@ impl<'h> SuiteCache<'h> {
             let s_entry = item.entry.as_slice();
             let s_datum = entry_record(s_entry).map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
             let s_record = RecordId(*blake3::hash(s_datum).as_bytes());
-            let s_bytes = { let alloc = self.tables; copy_bytes(s_datum) };
+            let s_bytes = {  copy_bytes(s_datum) };
 
-            let mut s_declares = { let alloc = self.tables; std::vec::Vec::new() };
+            let mut s_declares = {  std::vec::Vec::new() };
             for &callee in self.walk.declared(at) {
                 let callee = usize::try_from(callee).unwrap_or(0);
                 if matches!(self.walk.kind(callee), RowKind::Instance) {
                     {  s_declares.push(Symbol(self.walk.symbol(callee).0)); }
                 }
             }
-            let mut s_named = { let alloc = self.tables; std::vec::Vec::new() };
+            let mut s_named = {  std::vec::Vec::new() };
             each_static_named(s_entry, |s| {  s_named.push(Symbol(s.0)) })
                 .map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
             s_named.sort_unstable();
@@ -793,7 +789,7 @@ impl<'h> SuiteCache<'h> {
                 let s_name = self.walk.name(at);
                 let ik = instance_key(CodeSymbol(static_sym), s_tabled, s_name, ids, &self.builder, &self.builder.producer);
                 let entered = ik.map(|ik| {
-                    let name_copy = { let alloc = self.tables; copy_bytes(s_name) };
+                    let name_copy = {  copy_bytes(s_name) };
                     CachedEntered { symbol: FnName(static_sym), code_key: ik.0.0, tabled: s_tabled, name: name_copy }
                 });
                 if let (Stepped::Made(under), Some(ik)) = (s_stepped, ik) {
@@ -839,7 +835,7 @@ impl<'h> SuiteCache<'h> {
             let name_slice = self.walk.name(row);
             let inst_key = instance_key(code_sym, tabled, name_slice, ids, &self.builder, &self.builder.producer);
             let entered = inst_key.map(|ik| {
-                let name_copy = { let alloc = self.tables; copy_bytes(name_slice) };
+                let name_copy = {  copy_bytes(name_slice) };
                 CachedEntered { symbol: FnName(symbol.0), code_key: ik.0.0, tabled, name: name_copy }
             });
             if let (Stepped::Made(under), Some(ik)) = (stepped, inst_key) {
@@ -886,7 +882,6 @@ impl<'h> SuiteCache<'h> {
     }
 
     fn cache_vtables(&mut self, owner_symbol: [u8; 32], entry: &[u8]) -> Result<(), ParentError> {
-        let tables = self.tables;
         let datums = &mut self.datums;
         let by_record = &mut self.by_record;
         each_vtable_datum(
@@ -896,9 +891,9 @@ impl<'h> SuiteCache<'h> {
                     return Ok(());
                 }
                 let record = RecordId(*blake3::hash(vdatum).as_bytes());
-                let bytes = { let alloc = tables; copy_bytes(vdatum) };
-                let mut declares = { let alloc = tables; std::vec::Vec::new() };
-                let mut named = { let alloc = tables; std::vec::Vec::new() };
+                let bytes = {  copy_bytes(vdatum) };
+                let mut declares = {  std::vec::Vec::new() };
+                let mut named = {  std::vec::Vec::new() };
                 if let Ok(view) = DatumView::read(vdatum) {
                     for i in 0..view.targets() {
                         let t = view.target(i);
@@ -1007,7 +1002,7 @@ impl<'h> SuiteCache<'h> {
                     .get(key)
                     .map_err(|why| ParentError::Store { symbol, why })?
                     .ok_or_else(|| ParentError::NotStored { symbol })?;
-                let copy = { let alloc = self.tables; copy_bytes(bytes) };
+                let copy = {  copy_bytes(bytes) };
                 if matches!(stepped, Stepped::Made(_)) {
                     counts.made += 1;
                 } else {
@@ -1017,7 +1012,7 @@ impl<'h> SuiteCache<'h> {
             }
             How::Done(stepped @ Stepped::Unkeyed(_)) => {
                 let bytes = self.unkeyed_entries.get(&row).ok_or_else(|| ParentError::ResolvedTwice { symbol })?;
-                let copy = { let alloc = self.tables; copy_bytes(bytes.as_slice()) };
+                let copy = {  copy_bytes(bytes.as_slice()) };
                 counts.unkeyed += 1;
                 Ok(StepRow::Ready(stepped, copy))
             }
@@ -1072,7 +1067,7 @@ impl<'h> SuiteCache<'h> {
                         .ok_or_else(|| ParentError::NotStored { symbol })?,
                     Stepped::Made(_) | Stepped::Unkeyed(_) => self.scratch.made(),
                 };
-                let copy = { let alloc = self.tables; copy_bytes(raw) };
+                let copy = {  copy_bytes(raw) };
                 Ok(StepRow::Ready(stepped, copy))
             }
         }
@@ -1107,7 +1102,6 @@ impl<'h> SuiteCache<'h> {
             names: self.names,
             builder: &self.builder,
             typed: self.typed,
-            tables: self.tables,
             make_watch: self.make_watch,
             entry,
             start,
@@ -1191,7 +1185,7 @@ impl<'h> SuiteCache<'h> {
 
         // Fast check: every declared callee (and its name's items), static, and thread-local
         // must belong to a crate present in this suite's `RunIds`.
-        let mut declared = DeclaredList::new_in();
+        let mut declared = DeclaredList::new();
         if EntryForm.declared(entry, &mut declared).is_err() {
             return Ok(CrossSuiteVerdict::Retry);
         }
@@ -1231,7 +1225,6 @@ impl<'h> SuiteCache<'h> {
             names: self.names,
             builder: &self.builder,
             typed: self.typed,
-            tables: self.tables,
             make_watch: self.make_watch,
             entry: maker_entry,
             start: maker_start,
@@ -1338,12 +1331,12 @@ impl<'h> SuiteCache<'h> {
             }
             Stepped::Unkeyed(Unkeyed::NoRecord) => {
                 watch.see(Step::Answered(Answered::Unkeyed));
-                let copy = { let alloc = self.tables; copy_bytes(entry) };
+                let copy = {  copy_bytes(entry) };
                 self.unkeyed_entries.insert(row, copy);
             }
             Stepped::Unkeyed(Unkeyed::Stale { .. }) => {
                 watch.see(Step::Answered(Answered::Unkeyed));
-                let copy = { let alloc = self.tables; copy_bytes(entry) };
+                let copy = {  copy_bytes(entry) };
                 self.unkeyed_entries.insert(row, copy);
             }
         }
@@ -1503,7 +1496,6 @@ impl<'h> SuiteCache<'h> {
         tally: &mut Tally,
         max_out_len: usize,
     ) -> Result<usize, ParentError> {
-    let scratch_alloc = std::alloc::Global;
 
         let start = child.warm_cursor;
         let total = self.warm_order.len();
@@ -1688,7 +1680,6 @@ impl<'h> SuiteCache<'h> {
         out_image: &mut Vec<u8>,
         out_frontier: &mut Vec<u8>,
     ) -> Result<usize, crate::boot_image::BootImageError> {
-    let scratch = std::alloc::Global;
 
         // Test entry shims and test functions are deliberately absent from warm_order. Use
         // this child's own demands, including its entry, without baking sibling code into it.
@@ -1853,7 +1844,6 @@ impl<'h> SuiteCache<'h> {
         &mut self,
         frontier_bytes: &[u8],
     ) -> Result<bool, ParentError> {
-    let scratch = std::alloc::Global;
 
         let Some(rows) = ({  decode_boot_frontier(frontier_bytes) }) else {
             return Ok(false);
@@ -2056,8 +2046,8 @@ pub(crate) struct ChildResolver<'r, 'h> {
     pub(crate) keep: &'r mut Result<(), NotKept>,
     pub(crate) keep_detail: &'r mut Option<String>,
     pub(crate) entered_fns: &'r mut Vec<EnteredFn>,
-    pub(crate) cache_alloc: std::alloc::Global,
-    pub(crate) alloc: std::alloc::Global,
+
+
     pub(crate) requested: Option<ChildAnswer>,
     // Reusable scratch buffers backing `Resolved::Record` slices.
     declares: std::vec::Vec<Symbol>,
@@ -2083,8 +2073,6 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'h> {
         keep_detail: &'r mut Option<String>,
         entered_fns: &'r mut Vec<EnteredFn>,
     ) -> ChildResolver<'r, 'h> {
-    let cache_alloc = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
         ChildResolver {
             cache,
@@ -2099,8 +2087,6 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'h> {
             keep,
             keep_detail,
             entered_fns,
-            cache_alloc,
-            alloc,
             requested: None,
             declares: { std::vec::Vec::new() },
             data: { std::vec::Vec::new() },
@@ -2150,8 +2136,8 @@ impl Resolve for ChildResolver<'_, '_> {
                 return Ok(Resolved::Waiting);
             }
         };
-        let mut inline = { let alloc = self.alloc; std::vec::Vec::new() };
-        let mut entered = { let alloc = self.alloc; std::vec::Vec::new() };
+        let mut inline = {  std::vec::Vec::new() };
+        let mut entered = {  std::vec::Vec::new() };
         let mut any_unkeyed = false;
         let mut datums_purity = Ok(());
         let mut datums_purity_detail = None;
@@ -2215,7 +2201,7 @@ impl Resolve for ChildResolver<'_, '_> {
                     *self.keep_detail = Some({  str::to_owned(detail) });
                 }
             } else {
-                { let alloc = self.cache_alloc;
+                {
                     for e in entered.iter() {
                         let name = copy_bytes(e.name.as_slice());
                         self.entered_fns.push(EnteredFn {
@@ -2255,7 +2241,6 @@ fn preflight_entry_wire_bytes(
     datums: &Map<[u8; 32], CachedDatum, BuildKeyHasher>,
     child: &ChildSent,
 ) -> usize {
-    let scratch_alloc = std::alloc::Global;
 
     const FRAME_OVERHEAD: usize = 96;
     const BYTES_PART_OVERHEAD: usize = 192;

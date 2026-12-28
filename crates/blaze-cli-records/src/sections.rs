@@ -41,7 +41,6 @@
 //! domains moved with each form, so an old home's records are never found and are made again;
 //! one read anyway is [`SectionsError::Form`].
 
-use core::alloc::Allocator;
 
 /// The payload's first bytes (imported from `blaze_scope::scope_record::MAGIC`).
 pub const MAGIC: [u8; 4] = blaze_scope::scope_record::MAGIC;
@@ -203,8 +202,9 @@ fn word(head: &[u8; HEAD], at: usize) -> u64 {
 /// The payload of a crate's `CrateScope` record: the head, then `parts` (exports, inner, names,
 /// items, tests, expansions, links) each at a 16-aligned place. A function of its arguments only: the same crate
 /// gives the same bytes on any machine.
-pub fn write<A: Allocator + Copy>(unresolved: u32, parts: [&[u8]; SECTIONS], alloc: A) -> alloc::boxed::Box<[u8], A> {
-    let mut payload = alloc::vec::Vec::new_in(alloc);
+pub fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> alloc::boxed::Box<[u8]> {
+
+    let mut payload = alloc::vec::Vec::new();
     if let Some(places) = layout(parts.map(|part| part.len())) {
         let (at, len) = places[SECTIONS - 1];
         payload.reserve_exact(at + len);
@@ -353,7 +353,7 @@ mod tests {
         let verified = VerifiedFlatTable::check(&flat)?;
         assert_eq!(verified.rows(), 2);
         let encoded = directory.encode_at(root)?;
-        let payload = write(0, [&[], &[], &[], &[], &[], &[], &[], &flat], alloc::alloc::Global);
+        let payload = write(0, [&[], &[], &[], &[], &[], &[], &[], &flat]);
         for (cell, expected) in [
             (Cell(key), Seen::Is(expand_digest([1; 16]))),
             (Cell([255; 16]), Seen::Is(expand_digest([2; 16]))),

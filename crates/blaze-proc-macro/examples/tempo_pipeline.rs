@@ -505,7 +505,7 @@ impl Bodies {
                 Err(_) => "lower: a bad row".to_owned(),
             }
         } else {
-            let mut tys = PortableTys::new_in();
+            let mut tys = PortableTys::new();
             let converted = { to_typeck(view, ItemKey(0), &mut tys, &mut Unresolved) };
             match converted {
                 Ok(_) => {

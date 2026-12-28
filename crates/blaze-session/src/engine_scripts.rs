@@ -836,7 +836,6 @@ impl<'s> ScriptQueue<'s> {
             checkout: Some(root),
             members: self.jobs.members.push_get(members),
             producers: handles.producers,
-            heap: handles.env.heap,
             probes: Some(handles.probes),
             reflect_patches: handles.reflect_patches,
             host_env: crate::native_module_compile::NativeHostEnv {
@@ -2268,7 +2267,6 @@ impl<'f> ScriptsStage<'f> {
             queue.jobs.outputs.push_get(Box::new(parking_lot::Mutex::new(None)));
         let clock = handles.clock;
         let board = handles.board;
-        let heap = handles.env.heap;
         #[cfg(test)]
         let root = handles.root;
         #[cfg(test)]
@@ -4086,7 +4084,6 @@ mod readiness_tests {
             target: crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
             target_given: false,
             target_sysroot_env: None,
-            heap: std::alloc::Global,
         };
         fn make_unit<'a>(
             pkg: u32,
@@ -4317,7 +4314,7 @@ mod readiness_tests {
         let scripts_producer = producers.get::<blaze_ids::producer::Scripts>();
         let compile = Some(CompileInputs {
             graph: &[], lock: &[], checkout: None, members: &[], producers,
-            heap: std::alloc::Global, probes: None,
+            probes: None,
             reflect_patches: blaze_proc_macro::hook::ComptimePatch::Off,
             host_env: NativeHostEnv::default(), worker_budget: None,
         });

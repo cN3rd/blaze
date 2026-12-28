@@ -14,7 +14,7 @@
 //! holds ended the walk's whole builds survey.
 
 use super::{
-    Body, Box, CheckFail, Checked, FnKind, Front2Refusal, Global, HashMap, Intrinsic, ItemKey, LeftOut,
+    Body, Box, CheckFail, Checked, FnKind, Front2Refusal, HashMap, Intrinsic, ItemKey, LeftOut,
     Literals, Names, PortableTys, Prepares, Store, Tabled, Vec, format, head_abi, lazy, literals,
     lower_again, symbols_of, tc,
 };
@@ -249,7 +249,7 @@ pub(super) fn lowered_row<'n>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Box, Front2Refusal, Global, HashMap, ItemKey, Store, Vec, class, format, left_out_or_stop, tc};
+    use super::{Box, Front2Refusal, HashMap, ItemKey, Store, Vec, class, format, left_out_or_stop, tc};
     use super::super::{SourceFile, String};
 
     fn literal() -> Front2Refusal {

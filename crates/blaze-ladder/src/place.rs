@@ -66,7 +66,7 @@ pub(crate) enum StaticFnPlace {
 
 /// One function to place: its code and, by literal place, what each word is filled with.
 pub(crate) struct Body {
-    pub(crate) code: Code<Global>,
+    pub(crate) code: Code,
     pub(crate) targets: Vec<Target>,
     /// By `Static` reference place: the static ([`StaticAt`]).
     pub(crate) statics: Vec<StaticAt>,
@@ -111,7 +111,7 @@ impl std::error::Error for PositionError {}
 /// The value of each of `code`'s source position fields, in order, from `position` (the front
 /// end's `source_position`): the line or the column it gives.
 pub(crate) fn resolve_positions(
-    code: &Code<Global>,
+    code: &Code,
     position: &dyn Fn(u128, u32) -> Result<(u32, u32), crate::seam::PositionGap>,
 ) -> Result<Vec<u32>, PositionError> {
     let mut out = Vec::with_capacity(code.positions.len());
@@ -375,7 +375,7 @@ pub(crate) enum Ended {
 struct Table<'b> {
     bodies: &'b [Body],
     /// The program's statics and the address they were written at.
-    image: Option<(&'b StaticImage<Global>, u64)>,
+    image: Option<(&'b StaticImage, u64)>,
     tls: Option<Tls>,
     vtables: Vtables<'b>,
     /// The first outside symbol that was not found, said after the edit fails.
@@ -631,7 +631,7 @@ impl Records for Table<'_> {
 /// entry thunk). The memory is never freed: the statics live as long as the placed code does,
 /// the whole process. The code's address words name it before it is written, which is sound:
 /// nothing runs before the placement's commit.
-pub(crate) fn load_statics(image: &StaticImage<Global>) -> Result<u64, PlaceError> {
+pub(crate) fn load_statics(image: &StaticImage) -> Result<u64, PlaceError> {
     let bytes = image.bytes.len().max(1);
     let align = 1usize.checked_shl(u32::from(image.align)).ok_or(PlaceError::Statics(DataError::Placement))?;
     let layout = Layout::from_size_align(bytes, align).map_err(|_| PlaceError::NoMemory { bytes })?;
@@ -646,7 +646,7 @@ pub(crate) fn load_statics(image: &StaticImage<Global>) -> Result<u64, PlaceErro
 /// # Safety
 /// `base` must be the fresh, exclusively owned allocation for this exact image.
 unsafe fn write_statics(
-    image: &StaticImage<Global>,
+    image: &StaticImage,
     base: u64,
     fns: &[(InstanceKey, StaticFnPlace)],
     static_vtables: &[(VtableKey, u32)],
@@ -693,7 +693,7 @@ pub const CODE_DOMAIN: &str = "blaze-ladder code 1";
 
 /// The record id `code` is bound under: its bytes' content id, so a body whose bytes did not
 /// change keeps its record (its source position fields are zero in the bytes).
-pub(crate) fn record_id(code: &Code<Global>) -> RecordId {
+pub(crate) fn record_id(code: &Code) -> RecordId {
     RecordId(blaze_ids::ContentId::of(CODE_DOMAIN, &code.bytes).0)
 }
 
@@ -711,7 +711,7 @@ pub(crate) fn record_id(code: &Code<Global>) -> RecordId {
 pub(crate) unsafe fn place(
     bodies: &[Body],
     vtables: &[VtableImage],
-    image: Option<(&StaticImage<Global>, u64)>,
+    image: Option<(&StaticImage, u64)>,
     static_fns: &[(InstanceKey, StaticFnPlace)],
     static_vtables: &[(VtableKey, u32)],
     tls: Option<Tls>,

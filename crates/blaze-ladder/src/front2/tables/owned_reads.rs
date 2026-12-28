@@ -93,7 +93,7 @@ impl core::fmt::Display for OwnedError {
 /// What an [`OwnedRecorder`] is made from.
 pub struct OwnedRecorderOpts {
     /// The job's allocator: the lists live there for the job's length.
-    pub alloc: std::alloc::Global,
+
     /// The rule, or the tests' plant.
     pub owning: Owning,
 }
@@ -109,7 +109,7 @@ struct Slot {
 
 /// A recorder whose reads are kept by owner (module docs).
 pub struct OwnedRecorder {
-    alloc: std::alloc::Global,
+
     owning: Owning,
     /// Each owner's slot, by its want's bytes.
     by_owner: RefCell<Map<[u8; WANT_BYTES], u32, foldhash::fast::FixedState>>,
@@ -137,7 +137,6 @@ pub struct OwnedRecorder {
 impl<'a> OwnedRecorder {
     pub fn new(o: OwnedRecorderOpts) -> OwnedRecorder {
         OwnedRecorder {
-            alloc: o.alloc,
             owning: o.owning,
             by_owner: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             slots: RefCell::new(Vec::new()),
@@ -263,7 +262,7 @@ impl<'a> OwnedRecorder {
             self.broken.set(Some(OwnedError::Owners { most: MOST_OWNERS }));
             return None;
         };
-        { let _alloc = self.alloc;
+        {
             slots.push(Slot { reads: Vec::new(), mod_blooms: Vec::new(), full: false });
             self.by_owner.borrow_mut().insert(key, at);
         }
@@ -401,7 +400,7 @@ impl ReadSink for OwnedRecorder {
                 | NameCell::Whole { .. },
             ) => None,
         };
-        { let alloc = self.alloc;
+        {
             self.record_read::<MOST_READS>(read, bloom);
         }
     }
@@ -409,7 +408,7 @@ impl ReadSink for OwnedRecorder {
     fn binding(&self, module: ItemKey, ns: Namespace, name: &str) {
         let key = self.binding_keys.borrow_mut().key(module, ns, name).key;
         let bits = blaze_scope::names_cells::name_bloom_bits(ns, name);
-        { let alloc = self.alloc;
+        {
             self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)));
         }
     }
@@ -467,8 +466,7 @@ mod mod_bloom_tests {
 
     #[test]
     fn restarting_a_cycle_member_replaces_only_its_own_observations() {
-        let alloc = std::alloc::Global;
-        let recorder = || OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Each });
+        let recorder = || OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
         let names = recorder();
         let evals = recorder();
         let both = BothOwners { names: &names, evals: &evals };
@@ -504,8 +502,7 @@ mod mod_bloom_tests {
 
     #[test]
     fn replay_at_read_limit_widens_bloom_across_owner_switches() {
-        let alloc = std::alloc::Global;
-        let rec = OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Each });
+        let rec = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
         let module = key(10);
         let name = rec.binding_keys.borrow_mut().key(module, Namespace::Types, "Foo").key;
         let read = TableRead::Names(NameCell::Binding { module, name });
@@ -532,8 +529,7 @@ mod mod_bloom_tests {
 
     #[test]
     fn owned_recorder_accumulates_isolated_per_owner_mod_blooms() {
-        let alloc = std::alloc::Global;
-        let rec = OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Each });
+        let rec = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
         let outer = Want::Fn(key(1));
         let inner = Want::Adt(key(2));
         let m1 = key(10);
@@ -563,7 +559,7 @@ mod mod_bloom_tests {
         );
 
         // Planted control: `Owning::Outermost` collapses inner blooms onto `outer`.
-        let planted = OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Outermost });
+        let planted = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Outermost });
         planted.enter(outer);
         planted.enter(inner);
         planted.binding(m1, Namespace::Values, "bar");

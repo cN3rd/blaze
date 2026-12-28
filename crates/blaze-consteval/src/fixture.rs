@@ -395,9 +395,9 @@ fn constant_range_bound_requests_its_checked_instance() -> Result<(), alloc::str
     checked.pat_const_args.push((pat, args));
 
     let alloc = heap();
-    let mut ground = PortableTys::new_in();
-    let mut layouts = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layouts = Layouts::new();
+    let mut codes = Codes::new();
     let result = crate::value_of(&world, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT)
         .map_err(|e| alloc::format!("{e:?}"))?;
     let Answer::Need(Need { kind: NeedKind::Value, item, args }) = result else {
@@ -491,7 +491,7 @@ struct WorldTables {
     kinds: alloc::vec::Vec<(ItemKey, FnKind)>,
     texts: alloc::vec::Vec<(ItemKey, String)>,
     bodies: alloc::vec::Vec<Body>,
-    store: alloc::vec::Vec<ConstRecord<alloc::alloc::Global>>,
+    store: alloc::vec::Vec<ConstRecord>,
     /// Attached ZIR converted to the checker form, with owned text and literal spellings.
     lowered: alloc::vec::Vec<(ItemKey, Result<PendingBody, Skip>)>,
     /// ADTs declared with a `Drop` impl ([`World::drop_impl_on`]).
@@ -537,7 +537,7 @@ pub struct World {
     /// Layout facts need the target even while evaluation has taken the unit.
     ptr_bytes: u8,
     /// The unit's ground table and layouts, kept between evaluations.
-    unit: Option<(PortableTys<'static>, Layouts<alloc::alloc::Global>, Codes<alloc::alloc::Global>)>,
+    unit: Option<(PortableTys<'static>, Layouts, Codes)>,
     /// Whether [`TypeNames::field_name`](blaze_build::type_name::TypeNames::field_name) answers
     /// (default `true`); `false` stands for a world that holds no field text.
     pub field_names_known: bool,
@@ -751,7 +751,7 @@ impl World {
         let probe = alloc::format!("const T: () = {{ let _x: {text}; }};");
         let lowered = lower_body(&probe, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule).map_err(|_| Skip::Open)?;
         let view = lowered.view();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let body = {
             to_typeck(&view, ItemKey(0), &mut tys, &mut Names { adts: &self.tables.adt_names }).map_err(Skip::Convert)?
         };
@@ -1048,7 +1048,7 @@ impl World {
     fn convert_body(&self, key: ItemKey, view: &View<'_>) -> Result<PendingBody, Skip> {
         let alloc = heap();
         let text = String::from(view.item());
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let body = {
             to_typeck(view, key, &mut tys, &mut Names { adts: &self.tables.adt_names }).map_err(Skip::Convert)?
         };
@@ -1062,7 +1062,7 @@ impl World {
         let checked = {
             let bv = body.view(tys.view());
             let mut cx = InferCtx::new();
-            match check(&bv, &self.fx, &mut cx, &Needs::new_in()) {
+            match check(&bv, &self.fx, &mut cx, &Needs::new()) {
                 Ok(blaze_typeck::Outcome::Done(c)) => c,
                 Ok(blaze_typeck::Outcome::Need(_)) => return Err(Skip::WorldMissed),
                 Err(e) => return Err(Skip::Check(e)),
@@ -1081,7 +1081,7 @@ impl World {
 
     /// A type written in ZIR, in the world's table.
     fn written(&mut self, v: &View<'_>, t: TypeId) -> Result<PTy, Skip> {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let p = Names { adts: &self.tables.adt_names }.ty(v, t, &mut tys).map_err(Skip::Convert)?;
         self.fx.t.copy_from(tys.view(), p, None).map_err(Skip::Check)
     }
@@ -1239,23 +1239,23 @@ impl World {
 
     /// Evaluates `name` and everything it needs, storing each record: its record, or the
     /// refusal.
-    pub fn eval(&mut self, name: &str) -> Result<&ConstRecord<alloc::alloc::Global>, ConstError> {
+    pub fn eval(&mut self, name: &str) -> Result<&ConstRecord, ConstError> {
         let item = self.key(name);
         self.eval_item(item)
     }
 
-    pub fn eval_item(&mut self, item: ItemKey) -> Result<&ConstRecord<alloc::alloc::Global>, ConstError> {
+    pub fn eval_item(&mut self, item: ItemKey) -> Result<&ConstRecord, ConstError> {
         self.eval_item_at(item, &[])
     }
 
     /// Evaluates `name`, a constant with const generic parameters of type `usize` only
     /// ([`World::generic_konst`]), at the arguments `usizes`, in order.
-    pub fn eval_at(&mut self, name: &str, usizes: &[u64]) -> Result<&ConstRecord<alloc::alloc::Global>, ConstError> {
+    pub fn eval_at(&mut self, name: &str, usizes: &[u64]) -> Result<&ConstRecord, ConstError> {
         let item = self.key(name);
         self.eval_item_at(item, usizes)
     }
 
-    fn eval_item_at(&mut self, item: ItemKey, usizes: &[u64]) -> Result<&ConstRecord<alloc::alloc::Global>, ConstError> {
+    fn eval_item_at(&mut self, item: ItemKey, usizes: &[u64]) -> Result<&ConstRecord, ConstError> {
         let malformed = |what: &'static str| ConstError {
             constant: item, at: None, refusal: Refusal::Malformed { what },
         };
@@ -1270,7 +1270,7 @@ impl World {
         let alloc = heap();
         // Restore the same ground table on every exit, including interning failures.
         let (mut ground, mut layout, mut codes) =
-            self.unit.take().unwrap_or_else(|| (PortableTys::new_in(), Layouts::with_ptr_bytes_in(self.ptr_bytes, alloc), Codes::new_in(alloc)));
+            self.unit.take().unwrap_or_else(|| (PortableTys::new(), Layouts::with_ptr_bytes_in(self.ptr_bytes), Codes::new()));
         let ground_error = |error| ConstError {
             constant: item, at: None, refusal: crate::machine::ground_failure(error),
         };
@@ -1322,7 +1322,7 @@ impl World {
             let g = blaze_build::ground(self.fx.t.view(), ty, &[], &mut ground, &*self)
                 .map_err(ReadBackFailure::Ground)?;
             let rec = self.tables.store.iter().find(|r| r.key == key).ok_or(ReadBackFailure::MissingRecord(key))?;
-            let mut cx = blaze_build::layout::LayoutCx { ground: &mut ground, facts: &*self, scratch: alloc };
+            let mut cx = blaze_build::layout::LayoutCx { ground: &mut ground, facts: &*self };
             blaze_build::read_back::read_back(g, &rec.data, &mut layouts, &mut cx).map_err(ReadBackFailure::Read)
         })();
         self.unit = Some((ground, layouts, codes));
@@ -1350,7 +1350,7 @@ impl World {
 }
 
 /// The root's bytes as a little-endian integer (at most 16 bytes).
-pub fn int_of(r: &ConstRecord<alloc::alloc::Global>) -> Result<u128, Refusal> {
+pub fn int_of(r: &ConstRecord) -> Result<u128, Refusal> {
     let root = r.data.allocs.first().ok_or(Refusal::Malformed { what: "fixture record without a root" })?;
     integer_bytes(&root.bytes).ok_or(Refusal::Malformed { what: "fixture integer wider than 128 bits" })
 }
@@ -1493,7 +1493,6 @@ impl ConstWorld for World {
         let (owner, expr, predicate) = self.requires?;
         (owner == callee && expr == pred_expr).then_some(crate::const_requires::RequiresPredicate {
             item: predicate,
-            alloc: heap(),
             ptr_bytes: self.ptr_bytes,
             arch: blaze_build::layout::LayoutArch::Other,
         })
@@ -1529,7 +1528,7 @@ impl ConstWorld for World {
         self.tables.statics.contains(&item)
     }
 
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> {
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord> {
         #[cfg(test)]
         self.record_lookups.set(self.record_lookups.get() + 1);
         self.tables.store.iter().find(|r| r.key == key).ok_or(Missing)

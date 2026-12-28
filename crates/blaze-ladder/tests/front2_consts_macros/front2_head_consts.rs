@@ -77,7 +77,7 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -791,8 +791,6 @@ fn main() {}
             sized,
             pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP,
             frame: &frame,
-            scratch: alloc,
-            alloc,
             consts: Some(&mut evaluator),
             known: None,
             owners: None,
@@ -905,8 +903,6 @@ impl Check<{ file!().len() }> for S {}
             sized,
             pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP,
             frame: &frame,
-            scratch: alloc,
-            alloc,
             consts: Some(&mut evaluator),
             known: None,
             owners: None,
@@ -1261,8 +1257,6 @@ fn main() {}
             sized,
             pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP,
             frame: &frame,
-            scratch: alloc,
-            alloc,
             consts: Some(&mut evaluator),
             known: None,
             owners: None,
@@ -1445,7 +1439,7 @@ fn main() {}
     let mut seeded = Store::new(sized, &frame);
     let mut seeded_keys = Keys::new();
     let mut keep_text = |s: &str| -> &str { strings.push_get(s.to_owned()) };
-    let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &seeded.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
+    let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &seeded.tys, &mut keep_text, &mut |_, _| Ok(()))
         .unwrap_or_else(|e| panic!("decode dk: {e}"));
     seeded
         .file_heads(&names, Want::Head(cfg), [(HeadAt::Fn(dk), std::boxed::Box::into_inner(decoded))])
@@ -1930,7 +1924,7 @@ fn main() {}
 
     let mut results = CapVec::new();
     for want in [Want::Impl(line_impl), Want::Adt(line_opts), Want::Impl(plain_impl)] {
-        let rec = Recorder::new(RecorderOpts { alloc });
+        let rec = Recorder::new(RecorderOpts {  });
         {
             let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &rec });
             let prepared = &Prepares::new();
@@ -1940,8 +1934,6 @@ fn main() {}
                 sized,
                 pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP,
                 frame,
-                scratch: alloc,
-                alloc,
                 consts: Some(&mut evaluator),
                 known: None,
                 owners: None,
@@ -2947,7 +2939,7 @@ fn main() {}
     let mut direct = Store::new(front_after.index.lang("sized"), &frame);
     let mut direct_keys = Keys::new();
     let mut keep_text = |s: &str| -> &str { strings.push_get(s.to_owned()) };
-    let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &direct.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
+    let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &direct.tys, &mut keep_text, &mut |_, _| Ok(()))
         .unwrap_or_else(|e| panic!("decode dk_before: {e}"));
     direct
         .file_heads(&names_after, Want::Adt(opts_after), [(HeadAt::Fn(dk_before), std::boxed::Box::into_inner(decoded))])

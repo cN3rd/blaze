@@ -104,7 +104,7 @@ fn type_name_prints_item_paths_from_the_records() {
         keys.push(front.keys.item(k).unwrap_or_else(|_| panic!("{name}'s key")));
     }
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut lines = Vec::new();
     for ((name, _), key) in cases.iter().zip(keys) {
         let line = match consts.value(&mut records, prepared, key) {
@@ -592,7 +592,7 @@ pub extern "C" fn main() -> i32 {
         ];
         let keys = cases.map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
         let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-        let mut consts = Consts::new_in();
+        let mut consts = Consts::new();
         for ((name, want), &key) in cases.iter().zip(keys.iter()) {
             let rec = consts.value(&mut records, prepared, key).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
             let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);
@@ -736,7 +736,7 @@ pub extern "C" fn main() -> i32 {
         ];
         let keys = cases.map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
         let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-        let mut consts = Consts::new_in();
+        let mut consts = Consts::new();
         for ((name, want), &key) in cases.iter().zip(keys.iter()) {
             let rec = consts.value(&mut records, prepared, key).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
             let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);

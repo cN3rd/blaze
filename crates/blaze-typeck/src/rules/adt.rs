@@ -1397,7 +1397,7 @@ use crate::tests::success;
 
     fn run_check(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId) -> crate::Checked<'static> {
         let mut cx = InferCtx::new();
-        match success(crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new_in(), crate::machine::Plant::None)) {
+        match success(crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new(), crate::machine::Plant::None)) {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }
@@ -1627,7 +1627,7 @@ use crate::tests::success;
                 &mut TestCfg,
                 &mut blaze_zir::body::NoModule,
             ));
-            let mut body_tys = PortableTys::new_in();
+            let mut body_tys = PortableTys::new();
             let mut env = MiniTypes { field_names: ArrayVec::new() };
             let tb = {
                 success(crate::zir::to_typeck(&lowered.view(), owner, &mut body_tys, &mut env))
@@ -1638,7 +1638,7 @@ use crate::tests::success;
                 &tb.view(body_tys.view()),
                 &fx,
                 &mut cx,
-                &crate::world::Needs::new_in(),
+                &crate::world::Needs::new(),
                 crate::machine::Plant::None,
             )) {
                 crate::Outcome::Done(c) => c,

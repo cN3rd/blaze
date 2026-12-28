@@ -2001,7 +2001,7 @@ impl<'a> PortableTys<'a> {
     /// and fetches no allocator of its own.
 
     /// An empty table, interned through `&mut`.
-    pub fn new_in() -> PortableTys<'a> {
+    pub fn new() -> PortableTys<'a> {
         PortableTys {
             base: None,
             lease: None,
@@ -2188,7 +2188,7 @@ impl<'a> PortableTys<'a> {
     /// A body's table: `base` read in place, its own types in `alloc` after it. O(1): nothing
     /// of `base` is copied or hashed. `base` must be a table of its own (one level of overlay).
     pub fn over(base: &'a PortableTys<'a>) -> Result<PortableTys<'a>, CheckError> {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         t.set_base(base)?;
         Ok(t)
     }
@@ -2595,7 +2595,7 @@ impl<'a> PortableTys<'a> {
     /// and list at the same index, so a type of this table is the same type of the copy. The
     /// back half's one table starts as a copy of the records' table (program.rs), once.
     pub fn fork_in<'b>(&self) -> Result<PortableTys<'b>, CheckError> {
-        let mut out = PortableTys::new_in();
+        let mut out = PortableTys::new();
         let view = self.view();
         for (i, &n) in view.nodes().enumerate() {
             if let PNode::Record(s, l) = n {
@@ -3584,7 +3584,7 @@ use super::{
         let nodes = [encode_pnode(PNode::Tuple(list))];
         let view = PTysView::flat(&nodes, &[]);
         assert!(view.validate().is_err());
-        let mut dst = PortableTys::new_in();
+        let mut dst = PortableTys::new();
         assert!(dst.copy_from_view(view, PTy(0), None).is_err());
         assert_eq!(dst.len(), 0);
     }
@@ -3613,7 +3613,7 @@ use super::{
 
     #[test]
     fn node_slots_preserve_identity_across_growth_overlay_and_reset() {
-        let mut base = PortableTys::new_in();
+        let mut base = PortableTys::new();
         let schema = RecordSchema(7);
         let plain = PNode::Record(schema, List::EMPTY);
         let tagged = success(base.intern_record_with_defaults(schema, List::EMPTY, 9));
@@ -3695,7 +3695,7 @@ use super::{
 
     #[test]
     fn conflicting_schema_registration_cannot_rebind_a_field() {
-        let mut base = PortableTys::new_in();
+        let mut base = PortableTys::new();
         let schema = RecordSchema(7);
         success(base.register_record_schema(schema, &[Name(1)]));
         let mut overlay = success(PortableTys::over(&base));
@@ -3709,7 +3709,7 @@ use super::{
     fn schema_delta_keeps_snapshot_ordinals_and_live_name_offsets() {
         const ADDED: RecordSchema = RecordSchema(8);
         const NAMES: &[Name] = &[Name(22), Name(11)];
-        let mut base = PortableTys::new_in();
+        let mut base = PortableTys::new();
         success(base.register_record_schema(RecordSchema(7), &[Name(10)]));
         success(base.register_record_schema(RecordSchema::EMPTY, &[]));
         let kept = {
@@ -3735,7 +3735,7 @@ use super::{
         let snapshot = success(kept.view(&base));
         assert_eq!(snapshot.record_names(RecordSchema(9)), None);
         assert_eq!(snapshot.record_names(ADDED), Some(NAMES));
-        let mut wrong = PortableTys::new_in();
+        let mut wrong = PortableTys::new();
         success(wrong.register_record_schema(RecordSchema(7), NAMES));
         success(wrong.register_record_schema(RecordSchema::EMPTY, &[]));
         assert!(kept.view(&wrong).is_err());
@@ -3765,7 +3765,7 @@ use super::{
         ];
         let view = PTysView::new(&nodes, &[0, 1, 2], &[[7, 1 << 32]], &[9], &[[1, 1], [2, 2]]);
         success(view.validate());
-        let mut dst = PortableTys::new_in();
+        let mut dst = PortableTys::new();
         let root = success(dst.copy_from_view(view, PTy(3), None));
         let copied = dst.view();
         assert_eq!(copied.record_schemas_len(), 1);
@@ -3779,7 +3779,7 @@ use super::{
     #[test]
     fn mapped_schema_import_rejects_invalid_or_ambiguous_registered_names() {
         let nodes = [encode_pnode(PNode::Record(RecordSchema(7), List::EMPTY))];
-        let mut dst = PortableTys::new_in();
+        let mut dst = PortableTys::new();
         for packed in [1, 2 << 32, (1 << 32) | u64::from(u32::MAX)] {
             let rows = [[7, packed]];
             let view = PTysView::new(&nodes, &[], &rows, &[], &[]);
@@ -3843,7 +3843,7 @@ use super::{
         for bad in [[[0, 1], [0, 4]], [[2, 4], [0, 1]], [[0, 0], [2, 4]], [[0, 1], [1, 4]], [[0, 1], [3, 4]]] {
             let invalid = PTysView::new(&nodes, &[], &[], &[], &bad);
             assert!(invalid.validate().is_err());
-            let mut dst = PortableTys::new_in();
+            let mut dst = PortableTys::new();
             assert!(dst.copy_from_view(invalid, PTy(0), None).is_err());
             assert_eq!(dst.len(), 0);
         }
@@ -3858,7 +3858,7 @@ use super::{
         ];
         let src = PTysView::flat(&nodes, &[0, 1]);
         assert!(src.validate().is_err());
-        let mut dst = PortableTys::new_in();
+        let mut dst = PortableTys::new();
         assert!(dst.copy_from_view(src, PTy(2), None).is_err());
         let preds = [0; super::MAX_OBJECT_PREDS + 1];
         let list = List { start: 0, len: success(u32::try_from(preds.len())) };
@@ -3874,7 +3874,7 @@ use super::{
 
     #[test]
     fn zero_copy_ptys_view_round_trips_and_matches_ptys_hash() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let u32_t = success(t.intern(PNode::Uint(UintTy::U32)));
         let i64_t = success(t.intern(PNode::Int(IntTy::I64)));
         let ref_u32 = success(t.intern(PNode::Ref(Mutbl::Mut, u32_t)));
@@ -3913,7 +3913,7 @@ use super::{
         assert_ne!(h1.finish(), changed.finish());
 
         // copy_from_view copies cleanly into another PortableTys.
-        let mut dst = PortableTys::new_in();
+        let mut dst = PortableTys::new();
         let copied = success(dst.copy_from_view(view, adt, None));
         assert_eq!(dst.view().get(copied), Some(&PNode::Adt(ItemKey(0xDEAD_BEEF_CAFE_BABE), list)));
         success(dst.copy_from_view(view, rec, None));

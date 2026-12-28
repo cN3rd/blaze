@@ -21,7 +21,7 @@ use blaze_typeck::{
 use blaze_typeck::{FieldInit, Name, PTy, StructBase};
 
 use super::{
-    BodyBuf, Built, Global, I32, MAIN, test_adts, TestWorld, UNIT, build_instance,
+    BodyBuf, Built, I32, MAIN, test_adts, TestWorld, UNIT, build_instance,
     direct_lir::compare_outline, emits, g_lit, g_world,
 };
 #[cfg(target_arch = "aarch64")]
@@ -42,7 +42,7 @@ const WRAP_A_DROP: ItemKey = ItemKey(720);
 const WRAP_B_DROP: ItemKey = ItemKey(721);
 const WRAP_C_DROP: ItemKey = ItemKey(722);
 
-fn single_outline(built: &Built<Global>) -> crate::Instance {
+fn single_outline(built: &Built) -> crate::Instance {
     let mut outlines = built.refs.iter().filter(|r| r.item == crate::MONO_OUTLINE_ITEM);
     let Some(first) = outlines.next() else { panic!("thunk must call a monomorphic helper") };
     assert!(outlines.next().is_none(), "thunk must reference exactly one monomorphic helper");
@@ -53,7 +53,7 @@ fn single_outline(built: &Built<Global>) -> crate::Instance {
 fn tracked_generic_outline_forwards_the_inherited_location() {
     use blaze_lir::{Block, Op, Ty};
 
-    fn assert_forwarded(built: &Built<Global>, callee: ItemKey) {
+    fn assert_forwarded(built: &Built, callee: ItemKey) {
         let view = built.func.view();
         let Some(location) = view.params(Block(0)).last() else { panic!("entry caller location") };
         assert_eq!(view.tys[location], Ty::PTR.0);
@@ -103,7 +103,7 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
     let view = b.view(PROCESS_FN, root);
     let checked = check_body(&w, &b, PROCESS_FN, root);
     let Some(sig) = w.sig(PROCESS_FN) else { panic!("missing fixture signature") };
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let ty = match ground.intern(I32) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -300,7 +300,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     assert_eq!(region.live_ins().len(), 2, "live-ins: (base: i32, extracted: i32)");
 
     // Build 3 generic monomorphizations: WrapA, WrapB, WrapC.
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let g_a = match ground.intern(wrap_a) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -339,13 +339,12 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
 
     // Symbolic AIR lowering (effect checking with `PNode::Param(0)`) must NOT outline into
     // `MONO_OUTLINE_ITEM`, so cold-branch effects stay inline and no synthetic key leaks into reads.
-    let alloc = alloc::alloc::Global;
-    let mut sym_ground = PortableTys::new_in();
+    let mut sym_ground = PortableTys::new();
     let sym_p = match sym_ground.intern(PNode::Param(0)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut sym_subst = crate::Subst { args: &[sym_p], ground: &mut sym_ground, scratch: alloc };
+    let mut sym_subst = crate::Subst { args: &[sym_p], ground: &mut sym_ground };
     let mut sym_adts = test_adts(&w, &b);
     sym_adts.symbolic_air = true;
     let sym_air = match crate::lower_checked_to_air(
@@ -354,7 +353,6 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
         &proc_sig,
         &mut sym_subst,
         &sym_adts,
-        alloc,
     ) {
         Ok(air) => air,
         Err(err) => panic!("symbolic AIR lowering succeeds: {err:?}"),
@@ -440,13 +438,13 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
         let groot = gb.block(&[], None);
         let g_checked = check_body(&w, &gb, DROP_IN_PLACE, groot);
         let Some(dsig) = w.sig(DROP_IN_PLACE) else { panic!("missing fixture signature") };
-        let mut make_glue = |ty: PTy| -> (List, Built<Global>) {
+        let mut make_glue = |ty: PTy| -> (List, Built) {
             let args = match ground.intern_list(&[ty]) {
                 Ok(value) => value,
                 Err(err) => panic!("unexpected error: {err:?}"),
             };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
-            let built = match crate::build_drop_glue(&gb.view(DROP_IN_PLACE, groot), &g_checked, &dsig, &mut subst, &test_adts(&w, &gb), Global) {
+            let mut subst = Subst { args: &[ty], ground: &mut ground };
+            let built = match crate::build_drop_glue(&gb.view(DROP_IN_PLACE, groot), &g_checked, &dsig, &mut subst, &test_adts(&w, &gb)) {
                 Ok(value) => value,
                 Err(err) => panic!("unexpected error: {err:?}"),
             };
@@ -566,7 +564,7 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     let Some(region) = plan.regions().first() else { panic!("one region") };
     assert!(region.is_cold_suffix);
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let t_i32 = match ground.intern(I32) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),

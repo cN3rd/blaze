@@ -49,7 +49,7 @@ fn const_param_impl_resolves_at_an_instance() {
     fx.use_trait(kind);
     fx.finish();
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let u8_g = ground.intern(PNode::Uint(crate::ids::UintTy::U8)).expect("intern");
     let arr4 = ground.array_n(u8_g, 4).expect("intern");
     let args = ground.intern_list(&[arr4]).expect("intern");

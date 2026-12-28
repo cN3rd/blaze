@@ -45,7 +45,7 @@ fn a_clean_body_never_records_an_unknown_type() {
     let s0 = b.semi(call);
     let root = b.block(&[s0], None);
     let mut cx = InferCtx::new();
-    let got = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
+    let got = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new(), Plant::None);
     match got {
         Err(CheckError::UnknownInCleanBody { at }) => assert_eq!(at, Recorded::ExprTy(call)),
         Ok(Outcome::Done(c)) => panic!("a clean record with an unknown type passed: {} diagnostics", c.diags.len()),
@@ -73,7 +73,7 @@ fn an_expression_no_list_holds_is_refused_by_name() {
     let orphan = b.int(None);
     let root = b.block(&[], None);
     let mut cx = InferCtx::new();
-    match check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(), Plant::None) {
+    match check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new(), Plant::None) {
         Err(CheckError::Malformed(Malformed::Unreached(x))) => assert_eq!(x, orphan),
         other => panic!("an unplaced literal must be refused as unreached: {:?}", other.map(|_| ())),
     }
@@ -170,7 +170,7 @@ fn an_impl_header_with_self_first_is_refused_by_name() {
     let call = b.call(ok, &[unit]);
     let root = b.block(&[s0], Some(call));
     let mut cx = InferCtx::new();
-    match check_with(&b.view(s.main, root), &fx, &mut cx, &Needs::new_in(), Plant::None) {
+    match check_with(&b.view(s.main, root), &fx, &mut cx, &Needs::new(), Plant::None) {
         Err(CheckError::ImplTraitArity { impl_, trait_, expected, got }) => {
             assert_eq!((impl_, trait_, expected, got), (bad, from, 1, 2));
         }
@@ -1737,7 +1737,7 @@ fn union_match_narrows_large_arrays_and_propagates_the_column_limit() {
         };
         if prefix > 16 {
             let mut cx = InferCtx::new();
-            let result = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
+            let result = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new(), Plant::None);
             assert!(matches!(result, Err(CheckError::Limit(Limit::Steps))));
         } else {
             let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);

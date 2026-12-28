@@ -66,7 +66,7 @@ pub enum CalleeTarget {
 }
 
 /// AIR with the world-specific type and item identities the native builder uses.
-pub struct LoweredAir<A: Allocator> {
+pub struct LoweredAir {
     pub body: AirBody,
     /// Source owner for item-relative positions, including bodies with synthetic ABIs.
     pub owner: ItemKey,
@@ -75,11 +75,11 @@ pub struct LoweredAir<A: Allocator> {
     /// Hidden capability operands appended to the ordinary AIR entry parameters.
     pub using_caps: UsingCapList,
     /// One ground type in `Subst::ground` per portable AIR type.
-    pub ground_types: Vec<PTy, A>,
+    pub ground_types: Vec<PTy>,
     /// One identity per AIR reference directory row.
-    pub refs: Vec<ItemKey, A>,
+    pub refs: Vec<ItemKey>,
     /// One resolved target per AIR callee row (`Direct`, `Indirect`, or erased `WitnessSlot`).
-    pub callees: Vec<CalleeTarget, A>,
+    pub callees: Vec<CalleeTarget>,
 }
 
 pub(crate) struct LowerFacts {
@@ -105,27 +105,27 @@ impl LowerFacts {
 
 /// Builder columns remain in emission order. Only the owned API needs to
 /// move statements into logical block order.
-pub(crate) struct DirectAirLowering<A: Allocator> {
+pub(crate) struct DirectAirLowering {
     pub(crate) builder: AirBodyBuilder,
     pub(crate) stmt_order: Option<CapVec<u32>>,
     pub(crate) facts: LowerFacts,
-    pub(crate) air_types: PtyMap<AirTy, A>,
-    pub(crate) drop_answers: PtyMap<bool, A>,
+    pub(crate) air_types: PtyMap<AirTy>,
+    pub(crate) drop_answers: PtyMap<bool>,
     pub(crate) array_tys: CapVec<u64>,
     pub(crate) owner: ItemKey,
     pub(crate) entry: Option<Instance>,
     pub(crate) using_caps: UsingCapList,
-    pub(crate) ground_types: Vec<PTy, A>,
-    pub(crate) refs: Vec<ItemKey, A>,
-    pub(crate) callees: Vec<CalleeTarget, A>,
+    pub(crate) ground_types: Vec<PTy>,
+    pub(crate) refs: Vec<ItemKey>,
+    pub(crate) callees: Vec<CalleeTarget>,
 }
 
-impl<A: Allocator> DirectAirLowering<A> {
+impl DirectAirLowering {
     pub(crate) fn view(&self) -> LoweringView<'_> {
         self.builder.as_lowering(self.stmt_order.as_deref())
     }
 
-    pub(crate) fn into_owned(self) -> Result<LoweredAir<A>, BuildError> {
+    pub(crate) fn into_owned(self) -> Result<LoweredAir, BuildError> {
         #[cfg(test)]
         crate::lowering_counts::materialize();
         let mut builder = self.builder;
@@ -171,17 +171,16 @@ let body = air;        Ok(LoweredAir {
 }
 
 /// Lower an executable function into Stage A AIR. Verification clauses stay in typeck.
-pub fn lower_checked_to_air<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn lower_checked_to_air(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<LoweredAir<A>, BuildError> {
+) -> Result<LoweredAir, BuildError> {
     let exec = exec_body(body, checked)?;
     lower_checked_direct(
-        &exec, sig, subst, adts, alloc, LowerEntry::Owned { source_entry: true },
+        &exec, sig, subst, adts, LowerEntry::Owned { source_entry: true },
     )?.into_owned()
 }
 
@@ -192,14 +191,14 @@ pub(crate) enum LowerEntry {
     Owned { source_entry: bool },
 }
 
-pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn lower_checked_direct(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
     entry: LowerEntry,
-) -> Result<DirectAirLowering<A>, BuildError> {
+) -> Result<DirectAirLowering, BuildError> {
+
     let body = &exec.body();
     let checked = exec.checked();
     exec_mode(sig.fn_mode)?;
@@ -226,10 +225,8 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorC
     {
         return Err(malformed("checked AIR function parameter count"));
     }
-    let arena = alloc::alloc::Global;
-    let backing = alloc;
     {
-        let mut cx = Lower::new(body, checked, subst, adts, backing);
+        let mut cx = Lower::new(body, checked, subst, adts);
         // Outlines retain body.owner but have a synthetic entry signature.
         cx.owner_sig = source_entry.then_some(sig);
         #[cfg(test)]
@@ -240,20 +237,19 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorC
 }
 
 /// Lower a closure's principal implementation using its checked environment and call trait.
-pub fn lower_closure_to_air<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn lower_closure_to_air(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     closure: ExprId,
     which: FnTrait,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<LoweredAir<A>, BuildError> {
+) -> Result<LoweredAir, BuildError> {
     exec_mode(adts.fn_sig_meta(body.owner).fn_mode)?;
     let exec = exec_body(body, checked)?;
     let closure = exec.expr(closure).ok_or(malformed("a verification closure reached AIR"))?;
     // This entry has only the checked owner body, just like coroutine lowering.
-    lower_closure_direct(&exec, closure, which, None, subst, adts, alloc)?.into_owned()
+    lower_closure_direct(&exec, closure, which, None, subst, adts)?.into_owned()
 }
 
 fn allocator_parameter(sig: &FnSig<'_>) -> Result<Option<usize>, BuildError> {
@@ -265,21 +261,19 @@ fn allocator_parameter(sig: &FnSig<'_>) -> Result<Option<usize>, BuildError> {
         .ok_or(malformed("an invalid allocator parameter index"))
 }
 
-pub(crate) fn lower_closure_direct<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn lower_closure_direct(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     closure: ExprId,
     which: FnTrait,
     owner_sig: Option<&FnSig<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<DirectAirLowering<A>, BuildError> {
+) -> Result<DirectAirLowering, BuildError> {
+
     let body = &exec.body();
     let checked = exec.checked();
-    let arena = alloc::alloc::Global;
-    let backing = alloc;
     {
-        let mut cx = Lower::new(body, checked, subst, adts, backing);
+        let mut cx = Lower::new(body, checked, subst, adts);
         cx.owner_sig = owner_sig;
         #[cfg(test)]
         crate::lowering_counts::visit();
@@ -294,8 +288,8 @@ pub(crate) fn lower_closure_direct<A: Allocator + Copy + core::alloc::AllocatorC
     }
 }
 
-pub(crate) struct ReadyCoroutine<A: Allocator> {
-    pub air: DirectAirLowering<A>,
+pub(crate) struct ReadyCoroutine {
+    pub air: DirectAirLowering,
     pub state_pointer: AirTy,
     pub env_ty: PTy,
     pub unresumed: Block,
@@ -319,7 +313,7 @@ pub(super) struct CoroLower {
 }
 
 #[expect(clippy::too_many_arguments, reason = "explicit coroutine lowering inputs avoid ambient state")]
-pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub(crate) fn lower_ready_coroutine(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     expr: ExprId,
     root: ExprId,
@@ -328,13 +322,11 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
     plant: StatePlant,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    backing: A,
-) -> Result<ReadyCoroutine<A>, BuildError> {
+) -> Result<ReadyCoroutine, BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
-    let arena = alloc::alloc::Global;
     {
-        let mut cx = Lower::new(body, checked, subst, adts, backing);
+        let mut cx = Lower::new(body, checked, subst, adts);
         cx.track_identities = true;
         let entry = cx.block(BlockKind::Normal)?;
         cx.begin(entry)?;
@@ -816,7 +808,7 @@ struct LowerScratch {
     upvar_identities: CapVec<(PlaceId, Identity)>,
 }
 
-struct Lower<'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
+struct Lower<'b, 'v, 'c, 'g, 's, 't> {
     body: &'b BodyView<'v>,
     checked: &'b Checked<'c>,
     owner_sig: Option<&'b FnSig<'b>>,
@@ -827,16 +819,16 @@ struct Lower<'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     facts: LowerFacts,
     first_suspend_block: u32,
     first_do_block: u32,
-    drop_answers: PtyMap<bool, A>,
+    drop_answers: PtyMap<bool>,
     array_tys: CapVec<u64>,
     work: LowerScratch,
     expr_scratch: expr::ExprScratch,
-    ground_types: Vec<PTy, A>,
-    air_types: PtyMap<AirTy, A>,
-    refs: Vec<ItemKey, A>,
-    ref_slots: IndexSlots<A>,
-    proj_slots: IndexSlots<A>,
-    callees: Vec<CalleeTarget, A>,
+    ground_types: Vec<PTy>,
+    air_types: PtyMap<AirTy>,
+    refs: Vec<ItemKey>,
+    ref_slots: IndexSlots,
+    proj_slots: IndexSlots,
+    callees: Vec<CalleeTarget>,
     using_caps: UsingCapList,
     own_alloc_ordinal: Option<(usize, Mutbl)>,
     next_alloc_region: u32,
@@ -852,7 +844,7 @@ struct Lower<'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     coro: Option<CoroLower>,
     track_identities: bool,
     depth: u32,
-    backing: A,
+
 }
 
 fn missing_record(missing: Missing) -> BuildError {
@@ -903,14 +895,14 @@ fn hash_proj_key(parent: PlaceId, projection: Proj) -> u64 {
         ^ p_hash.wrapping_mul(0xbf58_476d_1ce4_e5b9)
 }
 
-impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, 'v, 'c, 'g, 's, 't, A> {
+impl<'a, 'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     fn new(
         body: &'b BodyView<'v>,
         checked: &'b Checked<'c>,
         subst: &'g mut Subst<'s, 't>,
         adts: &'b dyn Adts,
-        backing: A,
     ) -> Self {
+
         let bindings = { 
             CapVec::from_iter(core::iter::repeat_n(None, body.pats.len()))
         };
@@ -932,7 +924,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 first_do_span: None,
                 root_places: CapVec::new(),
             },
-            drop_answers: PtyMap::new_in(backing),
+            drop_answers: PtyMap::new(),
             array_tys: CapVec::new(),
             work: LowerScratch {
                 blocks: CapVec::new(),
@@ -975,12 +967,12 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 upvar_identities: CapVec::new(),
             },
             expr_scratch: expr::ExprScratch::new(),
-            ground_types: Vec::new_in(backing),
-            air_types: PtyMap::new_in(backing),
-            refs: Vec::new_in(backing),
-            ref_slots: IndexSlots::new_in(backing),
-            proj_slots: IndexSlots::new_in(backing),
-            callees: Vec::new_in(backing),
+            ground_types: Vec::new(),
+            air_types: PtyMap::new(),
+            refs: Vec::new(),
+            ref_slots: IndexSlots::new(),
+            proj_slots: IndexSlots::new(),
+            callees: Vec::new(),
             using_caps: UsingCapList::EMPTY,
             own_alloc_ordinal: None,
             next_alloc_region: 0,
@@ -996,7 +988,6 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             coro: None,
             track_identities: false,
             depth: 0,
-            backing,
         }
     }
 
@@ -1129,7 +1120,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         Ok(())
     }
 
-    fn finish_direct(mut self, source_entry: bool) -> Result<DirectAirLowering<A>, BuildError>
+    fn finish_direct(mut self, source_entry: bool) -> Result<DirectAirLowering, BuildError>
     {
         self.finish_origin_flows()?;
         self.finish_refs()?;
@@ -1205,7 +1196,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 .map_err(BuildError::AirBody)?;
             if let Some(place) = crate::drop_lower::live_unresolved_drop(
                 verified.view(), work.unresolved.iter().map(|row| row.0),
-                self.coro.map(|c| (c.state, c.unresumed)), self.backing,
+                self.coro.map(|c| (c.state, c.unresumed))
             )? {
                 // The driver maps these IDs back to item-relative source spans.
                 let what = match work.unresolved.iter().rev().find(|row| row.0 == place).map(|row| row.1) {
@@ -1625,7 +1616,6 @@ let builder = self.air;        Ok(DirectAirLowering {
             place::symbolic_needs_drop(
                 self.subst.ground.view(),
                 self.ground_row(air_ty)?,
-                self.backing,
             )
         } else {
             self.concrete_needs_drop(self.ground_row(air_ty)?)
@@ -2539,7 +2529,6 @@ mod contract_erasure_tests {
 
     #[test]
     fn verification_clauses_never_reach_air() {
-        let alloc = alloc::alloc::Global;
         let mut world = Fx::new();
         let u32_ty = world.u32();
         let owner = world.func("checked_positive", 0, &[u32_ty], u32_ty, Default::default());
@@ -2566,7 +2555,7 @@ mod contract_erasure_tests {
         view.ensures = &enss;
 
         let mut infer = InferCtx::new();
-        let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in()) {
+        let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new()) {
             Ok(Outcome::Done(checked)) => checked,
             Ok(Outcome::Need(_)) => panic!("fixture needs additional facts"),
             Err(err) => panic!("type check: {err:?}"),
@@ -2597,9 +2586,9 @@ mod contract_erasure_tests {
         let Some(sig) = world.sig_of(owner) else { panic!("signature") };
 
         {
-            let mut ground = PortableTys::new_in();
-            let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-            let air = match lower_checked_to_air(&view, &checked, &sig, &mut subst, &facts, alloc) {
+            let mut ground = PortableTys::new();
+            let mut subst = Subst { args: &[], ground: &mut ground };
+            let air = match lower_checked_to_air(&view, &checked, &sig, &mut subst, &facts) {
                 Ok(air) => air,
                 Err(err) => panic!("default lower AIR: {err:?}"),
             };

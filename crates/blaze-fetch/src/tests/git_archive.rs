@@ -3,7 +3,6 @@
 
 use crate::Oid;
 use crate::unpack::{Limits, git_record_in};
-use alloc::alloc::Global;
 
 fn entry(out: &mut tar::Builder<Vec<u8>>, path: &str, kind: tar::EntryType, bytes: &[u8]) {
     let mut header = tar::Header::new_ustar();

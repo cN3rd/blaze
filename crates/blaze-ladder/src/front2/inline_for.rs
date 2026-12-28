@@ -227,7 +227,7 @@ pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy) -> bool {
                 return false;
             }
             kids.clear();
-            if tys.children_of(node, &mut TypeChildren { out: &mut kids, alloc: std::alloc::Global }).is_err() {
+            if tys.children_of(node, &mut TypeChildren { out: &mut kids }).is_err() {
                 return false;
             }
             for &c in kids.iter() {
@@ -240,7 +240,7 @@ pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy) -> bool {
 
 struct TypeChildren<'s> {
     out: &'s mut Vec<PTy>,
-    alloc: std::alloc::Global,
+
 }
 
 impl Extend<PTy> for TypeChildren<'_> {
@@ -259,7 +259,6 @@ pub(crate) fn copy_ty_into(
     into: &mut PortableTys<'static>,
     subst: Option<&[PTy]>,
 ) -> Option<PTy> {
-    let alloc = std::alloc::Global;
 
     {
         let total = from.len();
@@ -281,7 +280,7 @@ pub(crate) fn copy_ty_into(
             *slot = true;
             let node = from.node(at).ok()?;
             kids.clear();
-            from.children_of(node, &mut TypeChildren { out: &mut kids, alloc }).ok()?;
+            from.children_of(node, &mut TypeChildren { out: &mut kids }).ok()?;
             for &c in kids.iter() {
                 stack.push(c);
             }
@@ -836,7 +835,6 @@ fn head_spelling<'n, S: NamesSource<'n>>(
     text: &'n str,
     is_enum: bool,
 ) -> Result<SharedSpelling, HeadError> {
-    let alloc = std::alloc::Global;
 
     let mut scoped = ACTIVE_SPELLINGS.borrow_mut();
     let cache = scoped.as_mut().unwrap_or(local);
@@ -1420,14 +1418,13 @@ impl LayoutFacts for ReflectionFacts<'_, '_> {
 struct FieldLayouts<'a> {
     ground: PortableTys<'a>,
     args: Vec<PTy>,
-    layouts: Layouts<std::alloc::Global>,
+    layouts: Layouts,
     target: blaze_ty::TargetLayout,
     checked_nodes: usize,
 }
 
 impl<'a> FieldLayouts<'a> {
     fn new(atoms: &[(&str, Option<&str>)]) -> Result<Self, &'static str> {
-    let alloc = std::alloc::Global;
 
         let (target, arch) = super::types::layout_target_from_cfg(atoms)?;
         let ptr_bytes = match target.ptr_bytes {
@@ -1435,9 +1432,9 @@ impl<'a> FieldLayouts<'a> {
             blaze_ty::PtrBytes::B8 => 8,
         };
         Ok(Self {
-            ground: PortableTys::new_in(),
+            ground: PortableTys::new(),
             args: Vec::new(),
-            layouts: Layouts::with_target_in(ptr_bytes, arch, alloc),
+            layouts: Layouts::with_target_in(ptr_bytes, arch),
             target,
             checked_nodes: 0,
         })
@@ -1450,10 +1447,9 @@ impl<'a> FieldLayouts<'a> {
         r: &mut Records<'_, 'n, S>,
         root: PTy,
     ) -> Result<(), &'static str> {
-        let scratch = std::alloc::Global;
         loop {
             let facts = ReflectionFacts(r.store);
-            let mut cx = LayoutCx { ground: &mut self.ground, facts: &facts, scratch };
+            let mut cx = LayoutCx { ground: &mut self.ground, facts: &facts };
             let Err(error) = self.layouts.of(root, &mut cx) else {
                 return Ok(());
             };
@@ -1484,8 +1480,7 @@ impl<'a> FieldLayouts<'a> {
             .map_err(|_| "field type or array length could not be substituted")?;
         // Layouts::of checks every nested array length via PTys::value_u64
         // and lays out every enum variant, including its repr-specific padding.
-        let scratch = std::alloc::Global;
-        let mut cx = LayoutCx { ground: &mut self.ground, facts, scratch };
+        let mut cx = LayoutCx { ground: &mut self.ground, facts };
         let id = self.layouts.of(root, &mut cx)
             .map_err(|_| "field layout requires a known definition and concrete field types and lengths")?;
         // The layout engine consumes bits. Also require the declared usize
@@ -3054,7 +3049,6 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
     prepared: &Prepares,
     body: &mut Body<'n>,
 ) -> Result<(), CheckFail> {
-    let alloc = r.store.work_alloc();
     {
         let mut spellings = InlineForSpellings::new();
         for round in 0..MAX_UNROLL_ROUNDS {
@@ -3581,7 +3575,6 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
     probe: &Checked<'static>,
     top_sites: &[(InlineForSite, usize, usize)],
 ) -> Result<(), CheckFail> {
-    let alloc = r.store.work_alloc();
     {
         let owner = body.owner;
         let mut ff_clauses: Vec<(PTy, ItemKey, List)> = Vec::new();
@@ -3786,7 +3779,7 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             (lib, head)
         };
 
-        let mut shadow_preds = Preds::new_in(RegionScope::new_in(alloc));
+        let mut shadow_preds = Preds::new_in(RegionScope::new());
         if let Some(op) = r.store.preds.get(&owner) {
             for &c in op.clauses.iter() {
                 shadow_preds.push(c, Src::Derived);
@@ -3939,7 +3932,6 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
     probe: &Checked<'static>,
     top_sites: &[(InlineForSite, usize, usize)],
 ) -> Result<(), CheckFail> {
-    let alloc = r.store.work_alloc();
     {
         let owner = body.owner;
         let enum_trait = marker_trait_key(r, owner, tc::LangItem::Enum)?;
@@ -4136,7 +4128,6 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
 /// Fails closed if any type node/list is missing or the walk exceeds [`MAX_TY_WALK`], so
 /// truncated traversals can never collide on a valid `ItemKey`.
 fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey, CheckFail> {
-    let alloc = std::alloc::Global;
 
     let fail = |why: &'static str| CheckFail::InlineFor {
         owner: orig,
@@ -4296,7 +4287,7 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
                 PNode::Error => { h.update(&[34]); }
             }
             kids.clear();
-            tys.children_of(node, &mut TypeChildren { out: &mut kids, alloc })
+            tys.children_of(node, &mut TypeChildren { out: &mut kids })
                 .map_err(|_| fail("missing type list while keying inline for specialization"))?;
             if steps.saturating_add(stack.len()).saturating_add(kids.len()) > MAX_TY_WALK {
                 return Err(fail("inline for specialization type arguments exceeded traversal bound"));
@@ -4471,7 +4462,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
     };
     let failed = |error| CheckFail::Head { owner: orig_key, error: super::heads::HeadError::rows(Want::Fn(lib), error) };
     let prev = r.store.fns.push_override(spec_key, head).map_err(failed)?;
-    if let Err(error) = r.store.preds.insert(spec_key, Preds::new_in(RegionScope::new_in(std::alloc::Global))) {
+    if let Err(error) = r.store.preds.insert(spec_key, Preds::new_in(RegionScope::new())) {
         r.store.fns.restore_override(spec_key, prev);
         return Err(failed(error));
     }
@@ -4486,7 +4477,6 @@ fn specialize_one_imported<'n, S: NamesSource<'n>>(
     orig_key: ItemKey,
     args: &[PTy],
 ) -> Result<SpecializedBody<'n>, CheckFail> {
-    let alloc = r.store.work_alloc();
     let spec_key = synth_spec_key(orig_key, args, r.store.tys.view())?;
     let lib = install_spec_head(r, orig_key, spec_key, args, None)?;
     let orig_text = r
@@ -4548,7 +4538,6 @@ pub(crate) fn specialize_one_generic_inline_for<'n, S: NamesSource<'n>>(
         return Ok(None);
     }
     r.store.inline_for_ran = true;
-    let alloc = r.store.work_alloc();
     {
         let mut args = Vec::with_capacity(ground_args.len());
         for &raw in ground_args {
@@ -4576,7 +4565,6 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
     main_checked: &[Option<Checked<'static>>],
     census: &mut Census<'n>,
 ) -> Result<Vec<SpecializedBody<'n>>, CheckFail> {
-    let alloc = r.store.work_alloc();
     {
         let mut generic_inline = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for m in mains.iter() {
@@ -4985,7 +4973,7 @@ pub extern "C" fn main() -> i32 {
             return;
         };
         let view = lowered.view();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut dt = DummyTypes;
         let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
             assert!(false, "to_typeck failed");
@@ -5448,7 +5436,7 @@ pub extern \"C\" fn main() -> i32 {
             return;
         };
         let view = lowered.view();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut types = DummyTypes;
         let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut types) }) else {
             assert!(false, "to_typeck failed");
@@ -5891,7 +5879,7 @@ pub extern \"C\" fn main() -> i32 {
             return;
         };
         let view = lowered.view();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut dt = DummyTypes;
         let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
             assert!(false, "to_typeck failed");
@@ -6246,7 +6234,7 @@ pub extern \"C\" fn main() -> i32 {
         let frame = crate::front2::locals::LocalSources::default();
         let store = super::super::heads::Store::new(None, &frame);
         let facts = ReflectionFacts(&store);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let byte = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::U8)), "u8");
         let n = crate::must_ok(tys.intern(PNode::ConstParam(0)), "N");
         let array = crate::must_ok(tys.intern(PNode::Array(byte, n)), "[u8; N]");
@@ -6449,7 +6437,7 @@ pub extern \"C\" fn main() -> i32 {
 
     #[test]
     fn synth_spec_key_distinguishes_fn_ptr_headers_and_fails_closed_on_walk_cap() {
-        let mut tys = tc::PortableTys::new_in();
+        let mut tys = tc::PortableTys::new();
         let u8_ty = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::U8)), "u8");
         let bool_ty = crate::must_ok(tys.intern(PNode::Bool), "bool");
         let unit_list = crate::must_ok(tys.intern_list(&[]), "unit list");

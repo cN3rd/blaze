@@ -22,8 +22,6 @@
 //! read the attribute as a refusal flag), with `_end` beside it, (5) core's `NonZeroCharInner`,
 //! a pattern type over `char`.
 //!
-//! The run's heap is one `blaze_mem::Root` made at the file's top and leaked for `run::run`'s
-//! `SharedAlloc<'static>` (`Root::leak`, counted by the heap ratchet).
 
 use std::sync::OnceLock;
 

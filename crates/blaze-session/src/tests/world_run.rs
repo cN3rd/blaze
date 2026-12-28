@@ -33,7 +33,6 @@
 //! the sandbox and the process's own `argv`, environment and exit. Those stay with the
 //! process tests: crates/blaze-cli/tests/engine_start.rs (`Command::new(blaze)`).
 
-use core::alloc::Allocator;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::fmt;
 
@@ -451,45 +450,45 @@ pub(super) fn both(world: &World, fuel: u64) -> (Ran, Ran) {
 }
 
 /// One body a [`LirSource`] made: its identity and its LIR.
-pub(super) struct Made<A: Allocator> {
+pub(super) struct Made {
     pub(super) id: BodyId,
-    pub(super) func: Func<A>,
+    pub(super) func: Func,
 }
 
 /// Where a run's bodies come from, each asked at the run's first call of it: the entry, then
 /// the body reference `reference` of body `from` names. The run path's form is G1's sink
 /// behind the run parent's gate and make; a test's is built by hand.
-pub(super) trait LirSource<A: Allocator> {
-    fn entry(&mut self) -> Result<Made<A>, Refused>;
-    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<A>, Refused>;
+pub(super) trait LirSource {
+    fn entry(&mut self) -> Result<Made, Refused>;
+    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made, Refused>;
 }
 
 /// The evaluator's `Bodies` over a [`LirSource`], lazily: a body is asked of the source at
 /// its first call and kept for every later call and run; a refusal is kept for the run's end.
 /// The bodies sit in a table of [`MOST_BODIES`] cells made once, never moved, so a view of
 /// one stays valid while others are added.
-struct Lazy<'s, A: Allocator + Clone, S: LirSource<A>> {
+struct Lazy<'s, S: LirSource> {
     source: RefCell<&'s mut S>,
-    bodies: std::vec::Vec<OnceCell<Func<A>>, A>,
+    bodies: std::vec::Vec<OnceCell<Func>>,
     /// `ids[i]` is `bodies[i]`'s identity.
-    ids: RefCell<std::vec::Vec<BodyId, A>>,
+    ids: RefCell<std::vec::Vec<BodyId>>,
     /// `(from, reference, body)` of each call answered.
-    calls: RefCell<std::vec::Vec<(BodyId, u32, usize), A>>,
+    calls: RefCell<std::vec::Vec<(BodyId, u32, usize)>>,
     /// The first refusal of the run going on.
     refused: RefCell<Option<Refused>>,
     /// How many times the source was asked for a callee.
     asked: Cell<u64>,
 }
 
-impl<'s, A: Allocator + Clone, S: LirSource<A>> Lazy<'s, A, S> {
-    fn new(source: &'s mut S, alloc: A) -> Lazy<'s, A, S> {
-        let mut bodies = std::vec::Vec::with_capacity_in(MOST_BODIES, alloc.clone());
+impl<'s, S: LirSource> Lazy<'s, S> {
+    fn new(source: &'s mut S) -> Lazy<'s, S> {
+        let mut bodies = std::vec::Vec::with_capacity(MOST_BODIES);
         bodies.resize_with(MOST_BODIES, OnceCell::new);
         Lazy {
             source: RefCell::new(source),
             bodies,
-            ids: RefCell::new(std::vec::Vec::new_in(alloc.clone())),
-            calls: RefCell::new(std::vec::Vec::new_in(alloc)),
+            ids: RefCell::new(std::vec::Vec::new()),
+            calls: RefCell::new(std::vec::Vec::new()),
             refused: RefCell::new(None),
             asked: Cell::new(0),
         }
@@ -500,7 +499,7 @@ impl<'s, A: Allocator + Clone, S: LirSource<A>> Lazy<'s, A, S> {
     }
 
     /// `made` kept (verified first), or the one of its identity already kept: its cell.
-    fn keep(&self, made: Made<A>) -> Result<usize, Refused> {
+    fn keep(&self, made: Made) -> Result<usize, Refused> {
         if let Some(at) = self.slot_of(made.id) {
             return Ok(at);
         }
@@ -547,10 +546,10 @@ impl<'s, A: Allocator + Clone, S: LirSource<A>> Lazy<'s, A, S> {
     }
 
     /// One run from the entry (cell `entry`) with `fuel`.
-    fn once(&self, entry: usize, fuel: u64, alloc: A) -> Exit {
+    fn once(&self, entry: usize, fuel: u64) -> Exit {
         self.refused.replace(None);
         let Some((id, view)) = self.view(entry) else { return Exit::Refused(Refused::TooManyBodies { most: 0 }) };
-        match run_calls_in(view, id, &[], fuel, self, alloc) {
+        match run_calls_in(view, id, &[], fuel, self) {
             Ok(outcome) => exit_of(outcome),
             // The evaluator's "a call whose callee the run's bodies do not give" is the
             // source's refusal when it made one: said by its name.
@@ -562,7 +561,7 @@ impl<'s, A: Allocator + Clone, S: LirSource<A>> Lazy<'s, A, S> {
     }
 }
 
-impl<A: Allocator + Clone, S: LirSource<A>> Bodies for Lazy<'_, A, S> {
+impl<S: LirSource> Bodies for Lazy<'_, S> {
     fn callee(&self, from: BodyId, reference: RefId) -> Option<(BodyId, View<'_>)> {
         let at = self.resolve(from, reference)?;
         self.view(at)
@@ -581,7 +580,7 @@ impl<A: Allocator + Clone, S: LirSource<A>> Bodies for Lazy<'_, A, S> {
     }
 }
 
-fn exit_of<A: Allocator>(outcome: Outcome<A>) -> Exit {
+fn exit_of(outcome: Outcome) -> Exit {
     match outcome {
         Outcome::Returned(values) => match values[..] {
             [] => Exit::Code(0),
@@ -626,17 +625,17 @@ fn least_fuel(once: &dyn Fn(u64) -> Exit, ceiling: u64) -> u64 {
 /// `alloc`: its end, and the fuel it took (exactly; [`least_fuel`]). The run at that fuel is
 /// run again and must end the same (rule 25). A hosted program's output and command line go
 /// through the host (G3), so a run given arguments is not run.
-pub(super) fn run_lir<A: Allocator + Clone, S: LirSource<A>>(source: &mut S, run: &Run<'_>, alloc: A) -> (Ran, u64) {
+pub(super) fn run_lir<S: LirSource>(source: &mut S, run: &Run<'_>) -> (Ran, u64) {
     let ran = |exit, fuel_used| Ran { out: std::string::String::new(), err: std::string::String::new(), exit, fuel_used, findings: std::vec::Vec::new() };
     if !run.args.is_empty() {
         return (ran(Exit::NotRun(Gap::NoHostCalls), 0), 0);
     }
-    let lazy = Lazy::new(source, alloc.clone());
+    let lazy = Lazy::new(source);
     let entry = match lazy.entry() {
         Ok(entry) => entry,
         Err(why) => return (ran(Exit::Refused(why), 0), 0),
     };
-    let once = |fuel| lazy.once(entry, fuel, alloc.clone());
+    let once = |fuel| lazy.once(entry, fuel);
     let first = once(run.fuel);
     let used = match first {
         Exit::OutOfFuel => run.fuel,
@@ -671,9 +670,9 @@ fn alloc() -> std::alloc::Global {
 /// itself.
 struct Forever;
 
-impl LirSource<std::alloc::Global> for Forever {
-    fn entry(&mut self) -> Result<Made<std::alloc::Global>, Refused> {
-        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc());
+impl LirSource for Forever {
+    fn entry(&mut self) -> Result<Made, Refused> {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let [entry, again] = [(); 2].map(|_| b.create_block(BlockKind::Normal));
@@ -684,7 +683,7 @@ impl LirSource<std::alloc::Global> for Forever {
         Ok(Made { id: MAIN, func: b.finish_checked().expect("the loop builds") })
     }
 
-    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<std::alloc::Global>, Refused> {
+    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made, Refused> {
         Err(Refused::NoBody { from, reference: reference.0 })
     }
 }
@@ -697,9 +696,9 @@ struct TwoCalls {
     made: u32,
 }
 
-impl LirSource<std::alloc::Global> for TwoCalls {
-    fn entry(&mut self) -> Result<Made<std::alloc::Global>, Refused> {
-        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc());
+impl LirSource for TwoCalls {
+    fn entry(&mut self) -> Result<Made, Refused> {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let f = b.reference(RefKind::Func, 0);
@@ -711,7 +710,7 @@ impl LirSource<std::alloc::Global> for TwoCalls {
         Ok(Made { id: MAIN, func: b.finish_checked().expect("main builds") })
     }
 
-    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<std::alloc::Global>, Refused> {
+    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made, Refused> {
         if (from, reference.0) != (MAIN, 0) {
             return Err(Refused::NoBody { from, reference: reference.0 });
         }
@@ -719,7 +718,7 @@ impl LirSource<std::alloc::Global> for TwoCalls {
             return Err(Refused::NotChecked { function: F_KEY, why });
         }
         self.made += 1;
-        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc());
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -741,13 +740,13 @@ fn eval(fuel: u64) -> Run<'static> {
 #[test]
 fn a_loop_runs_out_of_fuel_at_exactly_its_fuel() {
     for fuel in [1_000u64, 1_000_000] {
-        let (once, _) = run_lir(&mut Forever, &eval(fuel), alloc());
-        let (twice, _) = run_lir(&mut Forever, &eval(fuel), alloc());
+        let (once, _) = run_lir(&mut Forever, &eval(fuel));
+        let (twice, _) = run_lir(&mut Forever, &eval(fuel));
         once.out_of_fuel();
         assert_eq!(once.fuel_used, fuel, "a run that ran out took its whole fuel");
         assert_eq!((&twice.exit, twice.fuel_used), (&once.exit, once.fuel_used), "two runs of one program at one fuel end equal");
     }
-    let (returns, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(1_000), alloc());
+    let (returns, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(1_000));
     returns.exit_is(3);
     println!("world_run: `loop {{}}` ran out at exactly 1000 and 1000000 fuel, twice each equal; control returned 3");
 }
@@ -760,13 +759,13 @@ fn a_loop_runs_out_of_fuel_at_exactly_its_fuel() {
 #[test]
 fn a_callee_is_made_at_its_first_call_once_and_every_instruction_is_counted() {
     let mut source = TwoCalls { refuse: None, made: 0 };
-    let (ran, asked) = run_lir(&mut source, &eval(10_000), alloc());
+    let (ran, asked) = run_lir(&mut source, &eval(10_000));
     ran.exit_is(3);
     assert_eq!(ran.fuel_used, 7, "main's call, call, return and f's constant and return, twice\n{}", ran.said());
     assert_eq!((source.made, asked), (1, 1), "f is made once, at main's first call of it, across every run of the bisection");
-    let (exact, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(7), alloc());
+    let (exact, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(7));
     exact.exit_is(3);
-    let (short, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(6), alloc());
+    let (short, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(6));
     short.out_of_fuel();
     println!("world_run: two calls of f took 7 fuel; f made once; fuel 6 ran out");
 }
@@ -777,10 +776,10 @@ fn a_callee_is_made_at_its_first_call_once_and_every_instruction_is_counted() {
 #[test]
 fn a_refused_callee_stops_the_run_by_its_name_at_the_call() {
     let why = NotRunnable::Checked(Verdict::Errors { errors: core::num::NonZeroU32::MIN, first: 0 });
-    let (ran, _) = run_lir(&mut TwoCalls { refuse: Some(why), made: 0 }, &eval(10_000), alloc());
+    let (ran, _) = run_lir(&mut TwoCalls { refuse: Some(why), made: 0 }, &eval(10_000));
     assert_eq!(ran.refused(), &Refused::NotChecked { function: F_KEY, why }, "{}", ran.said());
     assert_eq!(ran.fuel_used, 1, "refused at main's first instruction, the call");
-    let (control, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(10_000), alloc());
+    let (control, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(10_000));
     control.exit_is(3);
     println!("world_run: a refused f stopped main at its first call; control returned 3");
 }

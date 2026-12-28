@@ -23,7 +23,7 @@ use super::heads_regions::{self, Binders, On, Scope, Src};
 use super::types::{Bounded, Bounds, Builder, Env, Heads, ParamBound, SelfTy, Why, intern, intern_list, path_texts, path_texts_of, subst_clause};
 
 /// The allocator a head's clause sources are kept in: the store's.
-type Mem = std::alloc::Global;
+
 
 /// What one bound says of its type's sizedness ([`Builder::bound`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,16 +80,16 @@ impl Preds {
 
     /// The clauses of a filed head (head_record.rs): their region columns were filed beside
     /// them, so each one's source is [`Src::Derived`] and its scope names nothing.
-    pub(crate) fn decoded(clauses: Vec<PClause>, conds: Vec<lf::ConstIdx>, alloc: Mem) -> Preds {
+    pub(crate) fn decoded(clauses: Vec<PClause>, conds: Vec<lf::ConstIdx>) -> Preds {
         let mut sources = Vec::with_capacity(clauses.len());
         for _ in 0..clauses.len() {
             sources.push(Src::Derived);
         }
-        Preds { clauses, conds, sources, scope: Scope::new_in(alloc), regions_gap: None, trait_misses: None }
+        Preds { clauses, conds, sources, scope: Scope::new(), regions_gap: None, trait_misses: None }
     }
 
     /// The allocator the sources are kept in.
-    pub(crate) fn alloc(&self) -> Mem {
+    pub(crate) fn alloc(&self) -> std::alloc::Global {
         self.scope.alloc()
     }
 
@@ -257,7 +257,7 @@ trait ParamBoundOut {
     fn push_bound(&mut self, b: ParamBound);
 }
 
-impl<A: core::alloc::Allocator> ParamBoundOut for Vec<ParamBound, A> {
+impl ParamBoundOut for Vec<ParamBound> {
     fn slice(&self) -> &[ParamBound] {
         self.as_slice()
     }
@@ -400,7 +400,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         // lifetimes written on its name, in the order `segment_args` gives them.
         let alloc = out.alloc();
         let read = match segs.last() {
-            Some(last) => heads_regions::binding_terms(v, last, alloc).and_then(|t| heads_regions::nested_gats(v, last, alloc).map(|g| (t, g))),
+            Some(last) => heads_regions::binding_terms(v, last).and_then(|t| heads_regions::nested_gats(v, last).map(|g| (t, g))),
             None => Ok((Vec::new(), Vec::new())),
         };
         let read = read.and_then(|(t, g)| if t.len() != binds.len() || g.len() != nested.len() { Err(heads_regions::RegionsRefusal::Unaligned { nth: of }) } else { Ok((t, g)) });
@@ -451,19 +451,19 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// Whether `s` states its type's sizedness, so that no implied `Sized` is added: `?Sized`,
     /// `Sized` itself, or a supertrait of `Sized` (`MetaSized`, `PointeeSized`: RFC 3729, the
     /// sized hierarchy; the pinned core's `impl<T: PointeeSized> Clone for &T`).
-    fn states_size(&self, s: Sizing, sized: Option<LibKey>, alloc: Mem) -> Result<bool, Why> {
+    fn states_size(&self, s: Sizing, sized: Option<LibKey>) -> Result<bool, Why> {
         match s {
             Sizing::Relaxed => Ok(true),
             Sizing::NoTrait => Ok(false),
             Sizing::Trait(k) if Some(k) == sized => Ok(true),
-            Sizing::Trait(k) => self.sized_super(k, sized, alloc),
+            Sizing::Trait(k) => self.sized_super(k, sized),
         }
     }
 
     /// `key` is a supertrait of the `sized` lang trait, through its supertraits (by the heads'
     /// `trait_supers`, a work list). Asked only for a parameter's bounds, never while a trait's
     /// own supertraits are made, so lowering `Sized`'s head never waits on itself.
-    fn sized_super(&self, key: LibKey, sized: Option<LibKey>, _alloc: Mem) -> Result<bool, Why> {
+    fn sized_super(&self, key: LibKey, sized: Option<LibKey>) -> Result<bool, Why> {
         const MOST: usize = 16;
         let Some(s) = sized else { return Ok(false) };
         let mut todo = Vec::new();
@@ -633,7 +633,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
             for &b in v.rows(bounds)? {
                 let s = self.bound(tys, env, v, lf::Bound::decode(b)?, (me, On::Made, Binders::NONE), sized, out)?;
                 relaxed |= s == Sizing::Relaxed;
-                stated |= s != Sizing::Relaxed && self.states_size(s, sized, out.alloc())?;
+                stated |= s != Sizing::Relaxed && self.states_size(s, sized)?;
             }
             if let Some(s) = self.implied_size(stated, relaxed, sized)? {
                 let args = intern_list(tys, &[me])?;
@@ -664,7 +664,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         for &b in v.rows(v.list(head::BOUNDS))? {
             let s = self.bound(tys, env, v, lf::Bound::decode(b)?, (me, On::Made, Binders::NONE), sized, out)?;
             relaxed |= s == Sizing::Relaxed;
-            stated |= s != Sizing::Relaxed && self.states_size(s, sized, out.alloc())?;
+            stated |= s != Sizing::Relaxed && self.states_size(s, sized)?;
         }
         if let Some(s) = self.implied_size(stated, relaxed, sized)? {
             let args = intern_list(tys, &[me])?;
@@ -797,7 +797,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
                 for &b in v.rows(bounds)? {
                     let s = self.bound(tys, env, v, lf::Bound::decode(b)?, (me, On::Made, Binders::NONE), sized, out)?;
                     relaxed |= s == Sizing::Relaxed;
-                    stated |= s != Sizing::Relaxed && self.states_size(s, sized, out.alloc())?;
+                    stated |= s != Sizing::Relaxed && self.states_size(s, sized)?;
                 }
                 let mut at = None;
                 if let (false, Some(s)) = (stated, sized) {
@@ -855,7 +855,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
                             // `where T: ?Sized` on the item's own parameter relaxes its default
                             // to `MetaSized`; a sizedness trait there takes it away.
                             Some((_, Some(at))) if s == Sizing::Relaxed => relax.push(at),
-                            Some((_, Some(at))) if self.states_size(s, sized, out.alloc())? => dropped.push(at),
+                            Some((_, Some(at))) if self.states_size(s, sized)? => dropped.push(at),
                             Some(_) => {}
                             // `?Sized` on what has no implied bound here (an outer item's
                             // parameter, a type that is no parameter) is the language's error.

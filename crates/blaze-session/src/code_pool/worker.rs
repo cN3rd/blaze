@@ -23,7 +23,6 @@
 #[path = "tile_worker.rs"]
 mod tile_worker;
 
-use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -201,12 +200,11 @@ where
     }
 
     #[inline]
-    pub(crate) fn encode_air_in<A: Allocator + Copy>(
+    pub(crate) fn encode_air_in(
         &mut self,
         item: ItemKey,
-        alloc: A,
-    ) -> Option<Vec<u8, A>> {
-        self.inner.encode_air_in(item, alloc)
+    ) -> Option<Vec<u8>> {
+        self.inner.encode_air_in(item)
     }
 
     #[inline]
@@ -250,13 +248,13 @@ where
     }
 
     #[inline]
-    pub(crate) fn capture_blzlir_in<B: Allocator>(
+    pub(crate) fn capture_blzlir_in(
         &mut self,
         grant: &G,
         tabled: ItemKey,
         name: &[u8],
         machine: ExportLtoMachine,
-        out: &mut Vec<u8, B>,
+        out: &mut Vec<u8>,
     ) -> bool
     where
         G: Copy,
@@ -843,17 +841,16 @@ impl HitProgramAirLane {
 struct HitProgramAirLog {
     lanes: Vec<HitProgramAirLane>,
     count: CachePadded<AtomicUsize>,
-    alloc: std::alloc::Global,
+
 }
 
 impl HitProgramAirLog {
     fn new() -> Self {
-        let alloc = std::alloc::Global;
         let mut lanes = Vec::with_capacity(HIT_AIR_LANES);
         for _ in 0..HIT_AIR_LANES {
             lanes.push(HitProgramAirLane::new());
         }
-        Self { lanes, count: CachePadded::new(AtomicUsize::new(0)), alloc }
+        Self { lanes, count: CachePadded::new(AtomicUsize::new(0)) }
     }
 
     fn record(&self, key: blaze_cas::Key) {
@@ -906,7 +903,7 @@ pub(crate) struct RunCratesSource<'c, 'f, 't, 'b> {
     make_watch: MakeWatch<'static>,
     lto_lir_mode: Option<(ExportLtoMachine, EmitMode)>,
     persist_typed: bool,
-    heap: std::alloc::Global,
+
     hit_program_air: HitProgramAirLog,
 }
 
@@ -927,7 +924,6 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         lto_lir_mode: Option<(ExportLtoMachine, EmitMode)>,
         persist_typed: bool,
     ) -> Self {
-    let heap = std::alloc::Global;
 
         Self {
             root,
@@ -943,7 +939,6 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
             make_watch: MakeWatch::silent(),
             lto_lir_mode,
             persist_typed,
-            heap,
             hit_program_air: HitProgramAirLog::new(),
         }
     }
@@ -1068,10 +1063,9 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
     where
         Self: 'w,
     {
-    let shared = std::alloc::Global;
 
         match self.dep_air_pool?.keep(self.sync_typed.ids, self.crates.snapshot(), tabled, || {
-            maker.encode_air_in(tabled, shared)
+            maker.encode_air_in(tabled)
         })? {
             DepBodyIrWriteback::Root(key) => {
                 self.record_hit_program_air(key);
@@ -2054,7 +2048,7 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
 /// Freed automatically once every worker evicts or drops its makers for that suite (Rule 50).
 pub(crate) struct SuiteFront {
     live: CachePadded<parking_lot::Mutex<Option<std::sync::Weak<SharedLazyFront>>>>,
-    alloc: std::alloc::Global,
+
     backing_heads: Option<BackingHeadsHandle>,
     backing_poly_code: Option<BackingPolyCodeHandle>,
 }
@@ -2064,12 +2058,10 @@ impl SuiteFront {
         backing_heads: Option<BackingHeadsHandle>,
         backing_poly_code: Option<BackingPolyCodeHandle>,
     ) -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
             live: CachePadded::new(parking_lot::Mutex::new(None,
             )),
-            alloc,
             backing_heads,
             backing_poly_code,
         }
@@ -2080,11 +2072,10 @@ impl SuiteFront {
         if let Some(live) = self.live.lock().as_ref().and_then(std::sync::Weak::upgrade) {
             return live;
         }
-        let made: SharedLazyFrontHandle = std::sync::Arc::new_in(
-            SharedLazyFront::new_in()
+        let made: SharedLazyFrontHandle = std::sync::Arc::new(
+            SharedLazyFront::new()
                 .with_backing_heads(self.backing_heads.clone())
                 .with_backing_poly_code(self.backing_poly_code.clone()),
-            self.alloc,
         );
         let mut live = self.live.lock();
         if let Some(raced) = live.as_ref().and_then(std::sync::Weak::upgrade) {
@@ -2252,7 +2243,6 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     tile: &mut L1TileArena,
     carry: &mut Option<SuiteRequest>,
 ) -> EpochEnd<SuiteRequest> {
-    let tables = std::alloc::Global;
 
     let mut names_by_suite = {
         let mut names = std::vec::Vec::with_capacity(suites.len());

@@ -3,7 +3,6 @@
 //! The code pool opens cached dependency Stage A bodies in place from BZAIR01.
 //! The Bodies stage keeps the checked-body records used to prepare native instances.
 
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_typeck::typed_body::{self, AirBodyRecordError, AirRecordView, OpenAirBody};
@@ -84,8 +83,6 @@ pub(crate) fn open_stage_a(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Res
 
 #[cfg(test)]
 pub(crate) fn test_air_body(bits: u128) -> std::vec::Vec<u8> {
-    let alloc = std::alloc::Global;
-
     use blaze_typeck::typed_body::{
         AirBodyBuilder, BlockDecl, BlockKind, ConstDecl, ConstId, ConstKind, Local, LocalDecl,
         LocalKind, Operand, Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement, StmtKind, Value,
@@ -108,7 +105,7 @@ pub(crate) fn test_air_body(bits: u128) -> std::vec::Vec<u8> {
         body.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal });
         let body = body.finish();
         let proof = body.verify().expect("AIR body");
-        typed_body::encode_air_record(&proof, alloc)
+        typed_body::encode_air_record(&proof, blaze_format::Own)
     }
 }
 
@@ -151,14 +148,12 @@ pub(crate) fn typed_key(bytes: &[u8]) -> Key {
 /// Encodes a body's raw `Checked` record bytes through the selective `BZR1` fast-Zstd envelope
 /// (`>= 4 KiB` and `< 85%` of raw size -> compressed; small/incompressible -> raw zero-copy) and
 /// computes its content key [`typed_key`]. Deterministic across runs (rule 25).
-pub(crate) fn prepare_typed_in<'a, A: Allocator + Copy>(
+pub(crate) fn prepare_typed_in<'a>(
     raw: &'a [u8],
-    alloc: A,
-) -> Result<(Key, crate::store::record_codec::Encoded<'a, A>), crate::store::record_codec::RecordCodecError> {
+) -> Result<(Key, crate::store::record_codec::Encoded<'a>), crate::store::record_codec::RecordCodecError> {
     let encoded = crate::store::record_codec::encode_selective_in(
         raw,
         crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-        alloc,
     )?;
     let key = typed_key(encoded.as_slice());
     Ok((key, encoded))
@@ -208,8 +203,6 @@ pub(crate) struct TypedFrom<'h> {
     /// Where each row's record is: a body's is its run facts record (engine_check.rs
     /// `Standing::records`).
     pub(crate) records: &'h dyn crate::engine_run_answer::Records,
-    /// Where each decoded `Checked` lives: the run's (rule 75).
-    pub(crate) alloc: std::alloc::Global,
 }
 
 impl<'h> TypedFrom<'h> {
@@ -219,8 +212,8 @@ impl<'h> TypedFrom<'h> {
         StoreTyped {
             from: self,
             ids,
-            kept_program: { let alloc = self.alloc; Vec::new() },
-            kept_toolchain: { let alloc = self.alloc; Vec::new() },
+            kept_program: Vec::new(),
+            kept_toolchain: Vec::new(),
             persist_error: None,
         }
     }
@@ -250,7 +243,7 @@ pub(crate) struct WorkerTypedBatch {
 }
 
 impl WorkerTypedBatch {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self {
             puts: std::vec::Vec::new(),
             hit_program: std::vec::Vec::new(),
@@ -357,11 +350,10 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-    let alloc = std::alloc::Global;
 
         let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
             std::boxed::Box::new(self.ids);
-        SnapshotTyped { snapshot, records: self.records, ids, alloc, pending: None }
+        SnapshotTyped { snapshot, records: self.records, ids, pending: None }
     }
 
     /// Constructs a lock-free [`SnapshotTyped`] reader on a parallel export worker that also
@@ -374,7 +366,6 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-    let alloc = std::alloc::Global;
     let shared = std::alloc::Global;
 
         let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
@@ -383,8 +374,7 @@ impl<'h> SyncTypedFrom<'h> {
             snapshot,
             records: self.records,
             ids,
-            alloc,
-            pending: Some((shared, core::cell::RefCell::new(WorkerTypedBatch::new_in()))),
+            pending: Some((shared, core::cell::RefCell::new(WorkerTypedBatch::new()))),
         }
     }
 }
@@ -399,7 +389,7 @@ pub(crate) struct SnapshotTyped<'h> {
     snapshot: &'h crate::store::StoreSnapshot,
     records: &'h dyn crate::engine_run_answer::Records,
     ids: std::boxed::Box<dyn IdsLookupView + 'h>,
-    alloc: std::alloc::Global,
+
     pending: Option<(std::alloc::Global, core::cell::RefCell<WorkerTypedBatch>)>,
 }
 
@@ -412,7 +402,7 @@ impl SnapshotTyped<'_> {
         if batch.is_empty() {
             return None;
         }
-        Some(core::mem::replace(&mut *batch, WorkerTypedBatch::new_in()))
+        Some(core::mem::replace(&mut *batch, WorkerTypedBatch::new()))
     }
 }
 
@@ -479,7 +469,6 @@ fn decode_body_source<'s>(
     mut get: impl FnMut(Name, Key) -> Result<Option<&'s [u8]>, TypedReadError>,
     mut on_dep_hit: impl FnMut(Key, blaze_ladder::code_records::CodeClass),
 ) -> Result<blaze_ladder::front2::program::lazy::typed::BodySource, blaze_ladder::front2::program::lazy::typed::TypedGap> {
-    let alloc = std::alloc::Global;
 
     use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap, is_local};
     use crate::run_ids::Grain;
@@ -513,7 +502,6 @@ fn decode_body_source<'s>(
             let decoded = crate::store::record_codec::decode_if_envelope_in(
                 bytes,
                 crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-                alloc,
             )
             .map_err(|why| read(TypedReadError::Decompress { body: check, key: dep_key, why }))?;
             let checked = blaze_typeck::checked_record::decode(decoded.as_slice())
@@ -542,7 +530,6 @@ fn decode_body_source<'s>(
     let decoded = crate::store::record_codec::decode_if_envelope_in(
         bytes,
         crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-        alloc,
     )
     .map_err(|why| read(TypedReadError::Decompress { body: check, key: at, why }))?;
     blaze_typeck::checked_record::decode(decoded.as_slice()).map(BodySource::Read).map_err(|why| TypedGap::Record { key, why })
@@ -609,7 +596,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         let Ok(encoded) = crate::store::record_codec::encode_selective_in(
             raw.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-            self.from.alloc,
         ) else {
             return;
         };
@@ -671,7 +657,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
         let Ok(encoded) = crate::store::record_codec::encode_selective_in(
             raw.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-            shared,
         ) else {
             return;
         };
@@ -716,11 +701,10 @@ pub(crate) mod tests {
     /// byte-for-byte identically into the caller's scratch allocator.
     #[test]
     fn prepare_typed_compresses_large_records_deterministically_and_round_trips() {
-        let alloc = std::alloc::Global;
 
         // Small record (< 4 KiB): untouched raw slice, identical key.
         let small = b"BZCHKD07 small typed body";
-        let (small_key, small_enc) = super::prepare_typed_in(small, alloc).expect("prepare small");
+        let (small_key, small_enc) = super::prepare_typed_in(small).expect("prepare small");
         assert!(!small_enc.is_compressed());
         assert_eq!(small_enc.as_slice(), small);
         assert_eq!(small_key, super::typed_key(small));
@@ -732,8 +716,8 @@ pub(crate) mod tests {
             let entry = ((i % 8) << 16) | ((i / 32) % 16);
             large.extend_from_slice(&entry.to_le_bytes());
         }
-        let (k1, enc1) = super::prepare_typed_in(large.as_slice(), alloc).expect("prepare 1");
-        let (k2, enc2) = super::prepare_typed_in(large.as_slice(), alloc).expect("prepare 2");
+        let (k1, enc1) = super::prepare_typed_in(large.as_slice()).expect("prepare 1");
+        let (k2, enc2) = super::prepare_typed_in(large.as_slice()).expect("prepare 2");
         assert!(enc1.is_compressed(), "large structured typed record should compress");
         assert_eq!(k1, k2, "prepared typed key must be deterministic");
         assert_eq!(enc1.as_slice(), enc2.as_slice(), "prepared typed bytes must be deterministic");
@@ -741,7 +725,6 @@ pub(crate) mod tests {
         let dec = crate::store::record_codec::decode_if_envelope_in(
             enc1.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-            alloc,
         )
         .expect("decode prepared typed record");
         assert_eq!(dec.as_slice(), large.as_slice());
@@ -889,7 +872,6 @@ pub(crate) mod tests {
         use blaze_ladder::code_records::CodeClass;
         use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap};
 
-        let alloc = std::alloc::Global;
         let tools: [blaze_drive::Tool; blaze_drive::key::KINDS] =
             core::array::from_fn(|at| blaze_drive::Tool(blaze_ids::ContentId([u8::try_from(at).unwrap_or(u8::MAX); 32])));
         let mut ans = EmptyAnswer;
@@ -943,7 +925,6 @@ pub(crate) mod tests {
         let small_enc = crate::store::record_codec::encode_selective_in(
             small_raw.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-            alloc,
         )
         .expect("encode small");
         assert!(!small_enc.is_compressed());
@@ -973,7 +954,6 @@ pub(crate) mod tests {
         let large_enc = crate::store::record_codec::encode_selective_in(
             large_raw.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-            alloc,
         )
         .expect("encode large");
         assert!(large_enc.is_compressed(), "large checked record should use BZR1 Zstd envelope");

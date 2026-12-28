@@ -5,7 +5,6 @@
 //! is spliced, a 17-instruction one is not (and a 16-instruction one is), a cycle ends, and
 //! `read` is exactly the spliced bodies, sorted.
 
-use alloc::alloc::Global;
 
 use blaze_sim::{Broke, Config, Tape};
 
@@ -29,7 +28,7 @@ const FUEL: u64 = 1 << 20;
 
 /// Bodies by id, and which body each body's call reference names.
 struct Bank {
-    bodies: Vec<(BodyId, Func<alloc::alloc::Global>)>,
+    bodies: Vec<(BodyId, Func)>,
     links: Vec<(BodyId, RefId, BodyId)>,
 }
 
@@ -46,16 +45,16 @@ fn id(n: u8) -> BodyId {
 }
 
 /// `(i64, i64) -> i64`, every function's signature here.
-fn two_to_one(b: &mut Builder<alloc::alloc::Global, Full>) -> SigId {
+fn two_to_one(b: &mut Builder<Full>) -> SigId {
     b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)])
 }
 
 /// A function `(x, y) -> body(x, y)`, `#[inline(always)]` if `always`.
 fn build(
     always: bool,
-    body: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>, SigId, Value, Value) -> Value,
-) -> Result<Func<alloc::alloc::Global>, BuildError> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    body: impl FnOnce(&mut Builder<Full>, SigId, Value, Value) -> Value,
+) -> Result<Func, BuildError> {
+    let mut b = Builder::<Full>::new(64);
     let sig = two_to_one(&mut b);
     b.set_signature(sig);
     if always {
@@ -71,7 +70,7 @@ fn build(
 
 /// `acc = start; for _ in 0..trips { acc = op(acc, step) }`, as a loop of two blocks.
 fn counted_loop(
-    b: &mut Builder<alloc::alloc::Global, Full>,
+    b: &mut Builder<Full>,
     op: Op,
     start: Value,
     step: Value,
@@ -96,7 +95,7 @@ fn calls_left(view: View<'_>) -> usize {
     (0..view.len()).filter(|&at| view.op(at) == Op::Call).count()
 }
 
-fn returned(outcome: Outcome<alloc::alloc::Global>) -> Vec<Val> {
+fn returned(outcome: Outcome) -> Vec<Val> {
     match outcome {
         Outcome::Returned(values) => values,
         other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
@@ -111,7 +110,7 @@ const OPS: [Op; 4] = [Op::Add, Op::Sub, Op::Mul, Op::Xor];
 
 struct Gen<'t> {
     t: &'t Tape,
-    b: Builder<alloc::alloc::Global, Full>,
+    b: Builder<Full>,
     sig: SigId,
     /// The values usable here: each dominates the current point.
     ints: Vec<Value>,
@@ -186,8 +185,8 @@ fn random_func(
     t: &Tape,
     me: usize,
     count: usize,
-) -> Result<(Func<alloc::alloc::Global>, Vec<(RefId, usize)>), BuildError> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+) -> Result<(Func, Vec<(RefId, usize)>), BuildError> {
+    let mut b = Builder::<Full>::new(64);
     let sig = two_to_one(&mut b);
     b.set_signature(sig);
     if t.one_in(3, "always") {
@@ -240,15 +239,15 @@ fn inline_agrees(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let (root_id, root) = (bank.bodies[0].0, bank.bodies[0].1.view());
     let args =
         [Val::Int(u128::from(t.below(1 << 20, "x"))), Val::Int(u128::from(t.below(1 << 20, "y")))];
-    let before = run_calls_in(root, root_id, &args, FUEL, &bank, alloc::alloc::Global)
+    let before = run_calls_in(root, root_id, &args, FUEL, &bank)
         .map_err(|e| Broke::Harness(format!("the caller does not run: {e:?}\n{}", print(root))))?;
     if !matches!(before, Outcome::Returned(_) | Outcome::Trapped(_)) {
         return Err(Broke::Harness(format!("the caller ends as {before:?}\n{}", print(root))));
     }
     let made = match plant {
-        Plant::None => inline_trivial(root, root_id, &bank, TRIVIAL, alloc::alloc::Global),
+        Plant::None => inline_trivial(root, root_id, &bank, TRIVIAL),
         Plant::SwapArgs => {
-            inline_swapping_first_args(root, root_id, &bank, TRIVIAL, alloc::alloc::Global)
+            inline_swapping_first_args(root, root_id, &bank, TRIVIAL)
         }
     };
     let inlined =
@@ -261,8 +260,8 @@ fn inline_agrees(t: &Tape, plant: Plant) -> Result<(), Broke> {
         return Err(Broke::Oracle(format!("`read` is not sorted and unique: {read:?}")));
     }
     let after = match calls_left(out) {
-        0 => run_in(out, &args, FUEL, alloc::alloc::Global),
-        _ => run_calls_in(out, root_id, &args, FUEL, &bank, alloc::alloc::Global),
+        0 => run_in(out, &args, FUEL),
+        _ => run_calls_in(out, root_id, &args, FUEL, &bank),
     }
     .map_err(|e| {
         Broke::Oracle(format!("{DIFFERS}: the output does not run: {e:?}\n{}", print(out)))
@@ -299,12 +298,12 @@ fn an_always_callee_with_a_loop_is_spliced() {
     let bank = Bank { bodies: vec![(id(1), f), (id(2), g)], links: vec![(id(1), RefId(0), id(2))] };
     let root = bank.bodies[0].1.view();
     let inlined =
-        must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL, alloc::alloc::Global), "f inlines");
+        must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL), "f inlines");
     assert_eq!(inlined.read()[..], [id(2)]);
     let out = inlined.func().view();
     assert_eq!(calls_left(out), 0, "no call is left:\n{}", print(out));
     let ran = must_ok_msg(
-        run_in(out, &[Val::Int(5), Val::Int(7)], FUEL, alloc::alloc::Global),
+        run_in(out, &[Val::Int(5), Val::Int(7)], FUEL),
         "the output runs",
     );
     assert_eq!(returned(ran)[..], [Val::Int(26)]);
@@ -312,7 +311,7 @@ fn an_always_callee_with_a_loop_is_spliced() {
 
 /// `x + y + y + ..` with `adds` additions: `2 + adds + 1` instructions (two parameters, the
 /// additions, the return).
-fn chain(adds: usize) -> Func<alloc::alloc::Global> {
+fn chain(adds: usize) -> Func {
     must_ok_msg(
         build(false, |b, _, x, y| {
             let mut acc = x;
@@ -325,7 +324,7 @@ fn chain(adds: usize) -> Func<alloc::alloc::Global> {
     )
 }
 
-fn calling_place_zero() -> Func<alloc::alloc::Global> {
+fn calling_place_zero() -> Func {
     must_ok_msg(
         build(false, |b, sig, x, y| {
             let reference = b.reference(RefKind::Func, 0);
@@ -346,7 +345,7 @@ fn a_seventeen_instruction_callee_is_not_spliced() {
         links: vec![(id(1), RefId(0), id(2))],
     };
     let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL, alloc::alloc::Global),
+        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL),
         "f inlines",
     );
     assert!(inlined.read().is_empty(), "nothing spliced: {:?}", inlined.read());
@@ -359,7 +358,7 @@ fn a_seventeen_instruction_callee_is_not_spliced() {
         links: vec![(id(1), RefId(0), id(2))],
     };
     let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL, alloc::alloc::Global),
+        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL),
         "f inlines",
     );
     assert_eq!(inlined.read()[..], [id(2)]);
@@ -390,7 +389,7 @@ fn a_cycle_ends() {
         links: vec![(id(1), RefId(0), id(2)), (id(2), RefId(0), id(1))],
     };
     let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL, alloc::alloc::Global),
+        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL),
         "f inlines",
     );
     assert!(inlined.read().is_empty(), "nothing spliced: {:?}", inlined.read());
@@ -430,15 +429,15 @@ fn read_is_exactly_the_spliced_bodies() {
     };
     let root = bank.bodies[0].1.view();
     let inlined =
-        must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL, alloc::alloc::Global), "f inlines");
+        must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL), "f inlines");
     assert_eq!(inlined.read()[..], [id(3), id(9)]);
     let out = inlined.func().view();
     assert_eq!(calls_left(out), 1, "only the call of h is left:\n{}", print(out));
     let args = [Val::Int(11), Val::Int(4)];
     let before =
-        must_ok_msg(run_calls_in(root, id(1), &args, FUEL, &bank, alloc::alloc::Global), "f runs");
+        must_ok_msg(run_calls_in(root, id(1), &args, FUEL, &bank), "f runs");
     let after = must_ok_msg(
-        run_calls_in(out, id(1), &args, FUEL, &bank, alloc::alloc::Global),
+        run_calls_in(out, id(1), &args, FUEL, &bank),
         "the output runs",
     );
     assert_eq!(after, before);
@@ -453,7 +452,7 @@ fn no_growth_splices_nothing() {
     };
     let bound = Bound { growth: 0, ..TRIVIAL };
     let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, bound, alloc::alloc::Global),
+        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, bound),
         "f inlines",
     );
     assert!(inlined.read().is_empty());
@@ -469,8 +468,8 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
 
     // 1. FnSummary deterministic hash & loop detection.
     let pure = chain(4);
-    let s1 = FnSummary::compute(pure.view(), &alloc::alloc::Global);
-    let s2 = FnSummary::compute(pure.view(), &alloc::alloc::Global);
+    let s1 = FnSummary::compute(pure.view());
+    let s2 = FnSummary::compute(pure.view());
     assert_eq!(s1, s2);
     assert!(!s1.has_loops);
     assert!(s1.is_closed);
@@ -478,7 +477,7 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
 
     let looped =
         must_ok_msg(build(false, |b, _, x, y| counted_loop(b, Op::Add, x, y, 3)), "looped builds");
-    let sl = FnSummary::compute(looped.view(), &alloc::alloc::Global);
+    let sl = FnSummary::compute(looped.view());
     assert!(sl.has_loops);
     assert_ne!(s1.summary_hash, sl.summary_hash);
 
@@ -516,18 +515,18 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
     let root = bank.bodies[0].1.view();
     let policy = InlinePolicy { max_growth: 14, ..InlinePolicy::default() };
     let GuidedInlined { func, read, .. } = must_ok_msg(
-        inline_guided(root, id(1), &bank, &HotSecond(call_sites[1]), policy, alloc::alloc::Global),
+        inline_guided(root, id(1), &bank, &HotSecond(call_sites[1]), policy),
         "guided inlines",
     );
     // Hot second call (`id(3)`) was prioritized over cold first call (`id(2)`).
     assert_eq!(read[..], [id(3)], "expected hot callee id(3) to win tight budget, got {read:?}");
     let args = [Val::Int(5), Val::Int(3)];
     let before = must_ok_msg(
-        run_calls_in(root, id(1), &args, FUEL, &bank, alloc::alloc::Global),
+        run_calls_in(root, id(1), &args, FUEL, &bank),
         "before runs",
     );
     let after = must_ok_msg(
-        run_calls_in(func.view(), id(1), &args, FUEL, &bank, alloc::alloc::Global),
+        run_calls_in(func.view(), id(1), &args, FUEL, &bank),
         "after runs",
     );
     assert_eq!(after, before);
@@ -560,7 +559,6 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
                 allow_external_refs: true,
                 ..InlinePolicy::default()
             },
-            alloc::alloc::Global,
         ),
         "open callee inlines",
     );
@@ -568,11 +566,11 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
     assert!(!imported_refs.is_empty(), "external ref to huge should be imported");
     let adapted = WithImported { root: id(1), imported: &imported_refs, inner: &bank2 };
     let before2 = must_ok_msg(
-        run_calls_in(root2, id(1), &args, FUEL, &bank2, alloc::alloc::Global),
+        run_calls_in(root2, id(1), &args, FUEL, &bank2),
         "before2 runs",
     );
     let after2 = must_ok_msg(
-        run_calls_in(out2.view(), id(1), &args, FUEL, &adapted, alloc::alloc::Global),
+        run_calls_in(out2.view(), id(1), &args, FUEL, &adapted),
         "after2 runs",
     );
     assert_eq!(after2, before2);
@@ -582,8 +580,6 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
 fn tarjan_distinguishes_empty_graph_from_invalid_partial_traversal() {
     use crate::lto::{checked_sccs, tarjan_sccs};
 
-    let counting = alloc::alloc::Global;
-    let arena = &counting;
     assert!(checked_sccs(0, &[0], &[]).is_some());
     assert!(checked_sccs(2, &[0, 0, 1], &[2]).is_none());
     ();
@@ -614,7 +610,6 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     // 1. Tarjan SCC: 0 -> 1 -> {2 <-> 3}. Callee SCC {2, 3} comes first, then {1}, then {0}.
     let adj_offsets = [0u32, 1, 2, 3, 4];
     let adj = [1u32, 2, 3, 2];
-    let alloc = alloc::alloc::Global;
     {
         let sccs = tarjan_sccs(4, &adj_offsets, &adj);
         assert_eq!(sccs.len(), 3);
@@ -694,7 +689,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     };
     let main_call = first_call(main_fn.view());
     let mid_call = first_call(mid.view());
-    let pgo = PgoSiteTable::new_in(
+    let pgo = PgoSiteTable::new(
         &[
             SiteEntry { caller: id(1), site_inst: main_call, weight: 500 },
             SiteEntry { caller: id(2), site_inst: mid_call, weight: 500 },
@@ -705,7 +700,6 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
             BodyWeight { body: id(3), weight: 5 },
         ],
         1,
-        alloc::alloc::Global,
     );
 
     let mut module = OwnVec::new();
@@ -715,7 +709,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     module.push(ModuleBody { id: id(4), func: hot_loop });
 
     let lto = must_ok_msg(
-        lto_optimize_module(module, &ref_bank, &pgo, InlinePolicy::default(), alloc::alloc::Global),
+        lto_optimize_module(module, &ref_bank, &pgo, InlinePolicy::default()),
         "lto succeeds",
     );
     assert_eq!(lto.scc_count, 4);
@@ -740,12 +734,11 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
                 &args,
                 FUEL,
                 &ref_bank,
-                alloc::alloc::Global,
             ),
             "baseline runs",
         );
         let got = must_ok_msg(
-            run_in(opt_main.func.view(), &args, FUEL, alloc::alloc::Global),
+            run_in(opt_main.func.view(), &args, FUEL),
             "opt main runs",
         );
         assert_eq!(returned(got), returned(expected), "mismatch for ({a}, {b})");
@@ -754,7 +747,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     // 3. JIT tier-up planner: `hot_loop` (weight 300 * 4x loop boost = 1200) ranks above `main` (500)
     // and `mid` (500 via call-site sum), while `leaf` (weight 5 < threshold 100) is excluded.
     let tier_up =
-        crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100)), alloc);
+        crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100)));
     assert_eq!(tier_up.len(), 3);
     assert_eq!(tier_up[0].body, id(4));
     assert!(tier_up[0].has_loops);
@@ -764,9 +757,9 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     assert!(!tier_up.iter().any(|c| c.body == id(3)), "cold leaf must be excluded");
 
     // 4. Cross-run BPG1 encode/decode round-trip + corruption refusal + exponential decay + static cold-start estimate.
-    let mut encoded = pgo.encode(alloc::alloc::Global);
+    let mut encoded = pgo.encode();
     let decoded =
-        must_ok_msg(PgoSiteTable::decode(&encoded, alloc::alloc::Global), "valid BPG1 decodes");
+        must_ok_msg(PgoSiteTable::decode(&encoded), "valid BPG1 decodes");
     assert_eq!(decoded.site_entries(), pgo.site_entries());
     assert_eq!(decoded.body_entries(), pgo.body_entries());
     assert_eq!(decoded.tier_of(id(1)), crate::pgo::PgoTier::Hot);
@@ -775,18 +768,17 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     // Single-bit corruption is refused by BLAKE3 digest check.
     encoded[10] ^= 0x01;
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&encoded, alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&encoded).err()),
         format!("{:?}", Some(crate::pgo::PgoRecordError::BadDigest))
     );
 
     // Decayed cross-run merge: 50% of old (500 -> 250) + fresh (100) = 350.
-    let fresh = PgoSiteTable::new_in(
+    let fresh = PgoSiteTable::new(
         &[],
         &[BodyWeight { body: id(1), weight: 100 }],
         1,
-        alloc::alloc::Global,
     );
-    let merged = pgo.merge_decayed(&fresh, 1, 2, alloc::alloc::Global);
+    let merged = pgo.merge_decayed(&fresh, 1, 2);
     assert_eq!(merged.body_weight(id(1)), 350);
 
     // Cold-start static estimate assigns higher weight to looping bodies than straight-line bodies.
@@ -800,7 +792,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
             func: must_ok(build(false, |b, _sig, x, y| counted_loop(b, Op::Add, x, y, 4))),
         },
     ];
-    let est = PgoSiteTable::estimate_static(&est_mod, alloc::alloc::Global);
+    let est = PgoSiteTable::estimate_static(&est_mod);
     assert!(est.body_weight(id(11)) > est.body_weight(id(10)));
     assert_eq!(est.tier_of(id(11)), crate::pgo::PgoTier::Hot);
 }
@@ -828,7 +820,6 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
         &[BodyWeight { body: caller_a, weight: 500 }],
         &[e_bi, e_mono, e_extra],
         1,
-        alloc::alloc::Global,
     );
     assert_eq!(table.indirect_site_entries().len(), 2);
 
@@ -844,13 +835,13 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     assert_eq!(site_b.total_count, 100);
 
     // 1. Round-trip encode/decode preserves sites, bodies, and indirect_sites byte-identically.
-    let encoded = table.encode(alloc::alloc::Global);
+    let encoded = table.encode();
     let decoded =
-        must_ok_msg(PgoSiteTable::decode(&encoded, alloc::alloc::Global), "valid BPG1 v2 decodes");
+        must_ok_msg(PgoSiteTable::decode(&encoded), "valid BPG1 v2 decodes");
     assert_eq!(decoded.site_entries(), table.site_entries());
     assert_eq!(decoded.body_entries(), table.body_entries());
     assert_eq!(decoded.indirect_site_entries(), table.indirect_site_entries());
-    assert_eq!(decoded.encode(alloc::alloc::Global).as_slice(), encoded.as_slice());
+    assert_eq!(decoded.encode().as_slice(), encoded.as_slice());
 
     // 2. Exponential decay merges indirect-site observations and drops zeroed entries.
     let fresh = PgoSiteTable::new_with_indirect_in(
@@ -858,37 +849,35 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
         &[],
         &[IndirectSiteEntry::monomorphic(caller_a, 7, impl_a, 10, 10)],
         1,
-        alloc::alloc::Global,
     );
-    let decayed = decoded.merge_decayed(&fresh, 1, 2, alloc::alloc::Global);
+    let decayed = decoded.merge_decayed(&fresh, 1, 2);
     let after_a = must_some_msg(decayed.indirect_site(caller_a, 7), "decayed caller_a site 7");
     assert_eq!(after_a.top_targets[0].count, 95 / 2 + 10);
     assert_eq!(after_a.top_targets[1].count, 5 / 2);
     assert_eq!(after_a.total_count, 105 / 2 + 10);
     let dropped_all = decayed.merge_decayed(
-        &PgoSiteTable::new_in(&[], &[], 1, alloc::alloc::Global),
+        &PgoSiteTable::new(&[], &[], 1),
         0,
         1,
-        alloc::alloc::Global,
     );
     assert!(dropped_all.indirect_site_entries().is_empty());
 
     // 3. Strict rejection of truncated, bad magic, old v1 version, limit exceeded, length mismatch, bad digest.
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&encoded[..10], alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&encoded[..10]).err()),
         format!("{:?}", Some(PgoRecordError::TooShort))
     );
     let mut bad_magic = encoded.clone();
     bad_magic[0] = b'X';
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&bad_magic, alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&bad_magic).err()),
         format!("{:?}", Some(PgoRecordError::BadMagic))
     );
 
     let mut old_ver = encoded.clone();
     old_ver[4..8].copy_from_slice(&1u32.to_le_bytes());
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&old_ver, alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&old_ver).err()),
         format!("{:?}", Some(PgoRecordError::BadVersion(1)))
     );
 
@@ -896,14 +885,14 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     let too_many = must_ok_msg(u32::try_from(MAX_PGO_INDIRECT_SITES), "site cap fits") + 1;
     over_cap[24..28].copy_from_slice(&too_many.to_le_bytes());
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&over_cap, alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&over_cap).err()),
         format!("{:?}", Some(PgoRecordError::LimitExceeded))
     );
 
     assert_eq!(
         format!(
             "{:?}",
-            PgoSiteTable::decode(&encoded[..encoded.len() - 1], alloc::alloc::Global).err()
+            PgoSiteTable::decode(&encoded[..encoded.len() - 1]).err()
         ),
         format!("{:?}", Some(PgoRecordError::LengthMismatch))
     );
@@ -915,14 +904,13 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     let payload_idx = 28 + 44 + 8;
     bad_payload[payload_idx] ^= 0x80;
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&bad_payload, alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&bad_payload).err()),
         format!("{:?}", Some(PgoRecordError::BadDigest))
     );
 
     // 4. Valid BLAKE3 digest over a non-canonical IndirectSiteEntry (total_count < count0 + count1)
     //    must be rejected with `MalformedEntry` (Rule 3: never silently repair corrupt records).
-    let alloc = alloc::alloc::Global;
-    let mut crafted = crate::guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut crafted = crate::guard_vec(alloc::vec::Vec::new());
     crafted.extend_from_slice(&PGO_MAGIC);
     crafted.extend_from_slice(&PGO_VERSION.to_le_bytes());
     crafted.extend_from_slice(&1u64.to_le_bytes()); // default_weight
@@ -941,7 +929,7 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     hasher.update(&crafted);
     crafted.extend_from_slice(&hasher.finish().0);
     assert_eq!(
-        format!("{:?}", PgoSiteTable::decode(&crafted, alloc::alloc::Global).err()),
+        format!("{:?}", PgoSiteTable::decode(&crafted).err()),
         format!("{:?}", Some(PgoRecordError::MalformedEntry))
     );
 }
@@ -953,7 +941,7 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
     // 1. Bug 2A: Hot-loop `#[inline]` (`Inline::Hint`) callee with `256 < insts <= 1024`
     //    must NOT be prematurely rejected by `policy.max_callee_insts` (256): the hot-loop
     //    `Inline::Hint` threshold (`45 * 2 * 4 = 360`) and `max_hot` (`256 * 4 = 1024`) accept it.
-    let mut b_hint = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b_hint = Builder::<Full>::new(64);
     let sig1 = b_hint.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b_hint.set_signature(sig1);
     b_hint.set_attrs(FnAttrs(0).with_inline(Inline::Hint));
@@ -969,7 +957,7 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
     assert!(medium_hint.view().len() > 256 && medium_hint.view().len() <= 360);
 
     // Caller calls `medium_hint` inside a loop (`loop_depth == 1`).
-    let mut b_loop = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b_loop = Builder::<Full>::new(64);
     let sig_loop = b_loop.sig(
         Conv::C,
         Variadic::No,
@@ -1021,7 +1009,6 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
             &bank_hot,
             &NoWeights,
             policy_hot,
-            alloc::alloc::Global,
         ),
         "guided hot-loop inline",
     );
@@ -1033,7 +1020,6 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
             &[Val::Int(10), Val::Int(3)],
             FUEL,
             &bank_hot,
-            alloc::alloc::Global,
         ),
         "eval before",
     );
@@ -1044,7 +1030,6 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
             &[Val::Int(10), Val::Int(3)],
             FUEL,
             &bank_hot,
-            alloc::alloc::Global,
         ),
         "eval after",
     );
@@ -1060,7 +1045,7 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
 
     // Outer helper (~40 insts) calls `tiny_always` at depth 2; `max_growth` equals outer's size,
     // so `used == max_growth` before `tiny_always` is even enqueued!
-    let mut b_outer = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b_outer = Builder::<Full>::new(64);
     let sig2 = b_outer.sig(
         Conv::C,
         Variadic::No,
@@ -1100,7 +1085,6 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
             &bank_cap,
             &NoWeights,
             policy_tight,
-            alloc::alloc::Global,
         ),
         "guided tight inline",
     );
@@ -1121,12 +1105,11 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
             &args,
             FUEL,
             &bank_cap,
-            alloc::alloc::Global,
         ),
         "eval before",
     );
     let after_cap = must_ok_msg(
-        run_calls_in(out_cap.view(), id(1), &args, FUEL, &bank_cap, alloc::alloc::Global),
+        run_calls_in(out_cap.view(), id(1), &args, FUEL, &bank_cap),
         "eval after",
     );
     assert_eq!(after_cap, before_cap);

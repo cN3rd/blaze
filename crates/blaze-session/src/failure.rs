@@ -89,18 +89,16 @@ pub(crate) struct WalkFailureCollector {
     overflow_dropped: CachePadded<AtomicUsize>,
     allocation_dropped: AtomicUsize,
     entries: CachePadded<Mutex<Vec<WalkFailureEntry>>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl WalkFailureCollector {
     pub(crate) fn new() -> Self {
-        let alloc = std::alloc::Global;
         Self {
             total_failures: CachePadded::new(AtomicUsize::new(0)),
             overflow_dropped: CachePadded::new(AtomicUsize::new(0)),
             allocation_dropped: AtomicUsize::new(0),
             entries: CachePadded::new(Mutex::new(Vec::new())),
-            alloc,
         }
     }
 
@@ -173,7 +171,7 @@ impl WalkFailureCollector {
             count: usize,
             items: Vec<(&'a str, ItemKey, [u8; 32])>,
         }
-        let mut groups = { Vec::new() };
+        let mut groups = Vec::new();
         let mut by_signature = std::collections::BTreeMap::new();
         for entry in entries.iter() {
             let sig = normalize_signature(entry.message.as_str());

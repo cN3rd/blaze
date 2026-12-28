@@ -23,7 +23,6 @@
 //! operation compiled, so a world that never answers costs each evaluation a bounded amount and
 //! the refusal (`Refusal::StepLimit`, `at` naming the recompiled body) says which body.
 
-use core::alloc::Allocator;
 
 use blaze_typeck::{ItemKey, Name, Range};
 
@@ -174,7 +173,7 @@ pub(super) fn waited(lates: &[Late]) -> impl Iterator<Item = Wait> + '_ {
 }
 
 #[cfg(test)]
-impl<A: Allocator + Copy> Codes<A> {
+impl Codes {
     /// How many times the body of `item` was compiled, over every instance of it in the table:
     /// the tests' counter of recompiles.
     pub(crate) fn compiles(&self, item: ItemKey) -> u32 {
@@ -187,7 +186,7 @@ impl<A: Allocator + Copy> Codes<A> {
     }
 }
 
-impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk, W, L> {
     /// Charges a recompile of `item`'s body (`ops` operations) to the evaluation's step bound;
     /// past it, the refusal names the body recompiled.
     pub(super) fn charge_recompile(&mut self, item: ItemKey, ops: usize) -> R<()> {

@@ -13,9 +13,7 @@
 //! inference (`egraph.rs`), and dominating branch upper-bound analysis (`vectorize.rs`) under
 //! one deterministic, `#![forbid(unsafe_code)]`, sans-IO analysis pass.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 
 use alloc::vec::Vec;
 
@@ -1928,7 +1926,7 @@ struct CompactCfg<'c, 'id> {
 }
 
 impl<'c, 'id> CompactCfg<'c, 'id> {
-    fn build<A: Allocator>(view: &View<'_>, inner: &'c CfgAnalysis<A>) -> Self {
+    fn build(view: &View<'_>, inner: &'c CfgAnalysis) -> Self {
         let blocks = view.blocks();
 
         let mut in_start = { Vec::from_iter(core::iter::repeat_n(0u32, blocks + 1)) };
@@ -2187,7 +2185,7 @@ impl<'id> InstExprSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn from_elem_in<A: core::alloc::Allocator>(_alloc: &A, row: InstExprRow, len: usize) -> Self {
+    fn from_elem_in(row: InstExprRow, len: usize) -> Self {
         Self {
             base_fact: alloc::vec![row.base_fact; len],
             op0: alloc::vec![row.op0; len],
@@ -2289,7 +2287,7 @@ impl<'id> InstExprSoa<'id> {
             &mut self.stable[..],
         )
     }
-    fn free(self, _alloc: &impl core::alloc::Allocator) {}
+    fn free(self) {}
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2316,7 +2314,7 @@ impl<'id> BlockDomSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn from_elem_in<A: core::alloc::Allocator>(_alloc: &A, row: BlockDomRow, len: usize) -> Self {
+    fn from_elem_in(row: BlockDomRow, len: usize) -> Self {
         Self {
             dom_tin: alloc::vec![row.dom_tin; len],
             dom_tout: alloc::vec![row.dom_tout; len],
@@ -2380,8 +2378,7 @@ impl<'id> AnalyzeInstSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn from_elem_in<A: core::alloc::Allocator>(
-        _alloc: &A,
+    fn from_elem_in(
         row: AnalyzeInstRow,
         len: usize,
     ) -> Self {
@@ -2451,8 +2448,7 @@ impl<'id> AnalyzeBlockSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn from_elem_in<A: core::alloc::Allocator>(
-        _alloc: &A,
+    fn from_elem_in(
         row: AnalyzeBlockRow,
         len: usize,
     ) -> Self {
@@ -2995,7 +2991,7 @@ struct Analyzer<'v, 'a, 'c, 'id> {
 }
 
 impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
-    fn into_insts<A: Allocator>(self, alloc: &A) -> InstExprSoa<'id> {
+    fn into_insts(self) -> InstExprSoa<'id> {
         let Self { insts, inst_state, block_state, cur_entries, next_entries, .. } = self;
         let _next = next_entries;
         let _cur = cur_entries;
@@ -3004,8 +3000,9 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
         insts
     }
 
-    fn free<A: Allocator>(self, alloc: &A) {
-        self.into_insts(alloc).free(alloc);
+    fn free(self) {
+
+        self.into_insts().free();
     }
     #[inline]
     fn width_of(&self, inst: usize) -> u32 {
@@ -4340,12 +4337,13 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
 
 impl<'id> ValueInfo<'id> {
     /// Runs unified abstract interpretation over `view` in branded allocator `alloc`.
-    pub fn analyze<A: Allocator + Copy>(view: View<'_>, alloc: &A) -> ValueInfo<'id> {
+    pub fn analyze(view: View<'_>) -> ValueInfo<'id> {
+    let alloc = &::alloc::alloc::Global;
+
         let len = view.len();
         let blocks = view.blocks();
 
         let mut insts = InstExprSoa::from_elem_in(
-            alloc,
             InstExprRow {
                 base_fact: ValFact::UNKNOWN_ANY,
                 op0: NONE,
@@ -4407,7 +4405,7 @@ impl<'id> ValueInfo<'id> {
             };
         }
 
-        let inner = CfgAnalysis::build(&view, alloc::alloc::Global);
+        let inner = CfgAnalysis::build(&view);
         if !inner.dom_settled {
             return ValueInfo {
                 inst_count: len,
@@ -4472,9 +4470,8 @@ impl<'id> ValueInfo<'id> {
         }
 
         let inst_state =
-            AnalyzeInstSoa::from_elem_in(alloc, AnalyzeInstRow { ref_stamp: 0, flags: 0 }, len);
+            AnalyzeInstSoa::from_elem_in(AnalyzeInstRow { ref_stamp: 0, flags: 0 }, len);
         let block_state = AnalyzeBlockSoa::from_elem_in(
-            alloc,
             AnalyzeBlockRow {
                 cur_span: (0u32, 0u32),
                 cur_nearest_ref_dom: NONE,
@@ -4574,7 +4571,6 @@ impl<'id> ValueInfo<'id> {
 
         // Compute `block_dom` (`dom_tin`, `dom_tout`, `nearest_ref_dom`) in one O(B) RPO pass.
         let mut block_dom = BlockDomSoa::from_elem_in(
-            alloc,
             BlockDomRow { dom_tin: NONE, dom_tout: NONE, nearest_ref_dom: NONE },
             blocks,
         );
@@ -4737,7 +4733,7 @@ impl<'id> ValueInfo<'id> {
         #[cfg(not(test))]
         let _ = analyzer.work;
 
-        let insts = analyzer.into_insts(alloc);
+        let insts = analyzer.into_insts();
         ValueInfo {
             inst_count: len,
             block_count: blocks,
@@ -4753,17 +4749,16 @@ impl<'id> ValueInfo<'id> {
 
     /// Lazily populates `slot` with [`ValueInfo::analyze`] if `None` and returns a shared
     /// reference, preserving linearity with zero implicit drop.
-    pub fn get_or_analyze<'s, A: Allocator + Copy>(
+    pub fn get_or_analyze<'s>(
         slot: &'s mut Option<Self>,
         view: View<'_>,
-        alloc: &A,
     ) -> &'s Self {
-        slot.get_or_insert_with(|| Self::analyze(view, alloc))
+        slot.get_or_insert_with(|| Self::analyze(view))
     }
 
     /// Consumes `self`, freeing all owned SoA and CSR buffers in `alloc` (panic-safe).
 
-    pub fn free<A: Allocator>(self, alloc: &A) {
+    pub fn free(self) {
         let Self { insts, block_dom, has_ref, val_ref_off, val_ref_entries, .. } = self;
         let _entries = val_ref_entries;
         let _off = val_ref_off;
@@ -5035,7 +5030,7 @@ mod tests {
     fn xor_range_known_nonzero_positive_and_negative_controls() {
         // Positive: `(a ^ ((pos & 0x3fffff) | 0x400000 | (tag << 23))) <u 0x400000` proves bit 22
         // of `a` is `1`, so `a != 0` and `a == 0 -> false` on `hit`, while unrefined on `miss`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5074,7 +5069,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info = ValueInfo::analyze(func.view(), balloc);
+                let info = ValueInfo::analyze(func.view());
 
                 assert!(info.is_nonzero(hit, a.index()));
                 assert_ne!(info.known_bits(hit, a.index()).ones & 0x40_0000, 0);
@@ -5095,7 +5090,7 @@ mod tests {
 
         // Negative control: bit 21 (`0x20_0000`) is strictly below bound `0x40_0000`, so `a == 0`
         // is satisfiable (`y = 0`) and MUST NOT be reported nonzero.
-        let mut bn = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut bn = Builder::<Full>::new(64);
         let sig_n = bn.sig(
             Conv::C,
             Variadic::No,
@@ -5122,14 +5117,14 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info_n = ValueInfo::analyze(func_n.view(), balloc);
+                let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_nonzero(hn, an.index()));
                 assert_eq!(info_n.eval_icmp(hn, IntCond::Eq, an.index(), zn.index()), None);
             })(&allocator)
         };
 
         // `Lshr(Xor(a, b), 22) == 0` and `And(Xor(a, b), 0xffc0_0000) == 0` forms also propagate bits.
-        let mut bl = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut bl = Builder::<Full>::new(64);
         let sig_l = bl.sig(
             Conv::C,
             Variadic::No,
@@ -5157,7 +5152,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info_l = ValueInfo::analyze(func_l.view(), balloc);
+                let info_l = ValueInfo::analyze(func_l.view());
                 assert!(info_l.is_nonzero(hl, al.index()));
                 assert_ne!(info_l.known_bits(hl, al.index()).ones & 0x40_0000, 0);
                 assert!(!info_l.is_nonzero(ml, al.index()));
@@ -5168,7 +5163,7 @@ mod tests {
     #[test]
     fn xor_range_two_pred_merge_with_and_without_zero_edge() {
         // Positive 2-pred merge: both edges satisfy XOR-range with bit 22 set.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5206,7 +5201,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info = ValueInfo::analyze(func.view(), balloc);
+                let info = ValueInfo::analyze(func.view());
                 assert!(info.is_nonzero(hit, prev_entry.index()));
                 assert_ne!(info.known_bits(hit, prev_entry.index()).ones & 0x40_0000, 0);
                 assert_eq!(
@@ -5221,7 +5216,7 @@ mod tests {
         };
 
         // Negative 2-pred merge: one edge satisfies XOR-range, the other passes `0`.
-        let mut bn = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut bn = Builder::<Full>::new(64);
         let sig_n = bn.sig(
             Conv::C,
             Variadic::No,
@@ -5251,7 +5246,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info_n = ValueInfo::analyze(func_n.view(), balloc);
+                let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_nonzero(hn, merged.index()));
                 assert_eq!(info_n.eval_icmp(hn, IntCond::Eq, merged.index(), zn.index()), None);
             })(&allocator)
@@ -5262,7 +5257,7 @@ mod tests {
     fn dominating_offset_lt_8_bounds_select_shift_and_negative_control() {
         // Positive: `offset < 8` dominates `guarded`, where `sel = select(offset == 3, 9, offset << 1)`
         // (even defined in `entry` before the branch!) must yield `max_u64 == Some(14)`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, guarded, unguarded] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -5289,7 +5284,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info = ValueInfo::analyze(func.view(), balloc);
+                let info = ValueInfo::analyze(func.view());
 
                 assert_eq!(info.max_u64(guarded, offset.index()), Some(7));
                 assert_eq!(info.max_u64(guarded, shl.index()), Some(14));
@@ -5310,7 +5305,7 @@ mod tests {
     #[test]
     fn sub_range_check_refines_lo_and_hi() {
         // `(x - 4) <u 6` => `x in [4, 9]` (nonzero and upper-bounded by 9).
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let [entry, in_range, out_range] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -5330,7 +5325,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info = ValueInfo::analyze(func.view(), balloc);
+                let info = ValueInfo::analyze(func.view());
                 assert_eq!(info.range(in_range, x.index()), ConstRange { lo: 4, hi: 9 });
                 assert!(info.is_nonzero(in_range, x.index()));
                 assert_eq!(info.max_u64(in_range, x.index()), Some(9));
@@ -5342,7 +5337,7 @@ mod tests {
     fn cyclic_bool_01_loop_param_positive_and_negative_controls() {
         // Positive: loop with BOTH a growing counter `i = i + 1` (must widen soundly!) AND a
         // cyclic `{0, 1}` param `was_rep` initialized to `0` and updated by `select(cond, 1, was_rep)`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5378,7 +5373,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info = ValueInfo::analyze(func.view(), balloc);
+                let info = ValueInfo::analyze(func.view());
 
                 assert!(info.is_bool_01(header, was_rep.index()));
                 assert!(info.is_bool_01(body, was_rep.index()));
@@ -5392,7 +5387,7 @@ mod tests {
         };
 
         // Negative control: incoming `2` on back-edge breaks `{0, 1}` invariant.
-        let mut bn = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut bn = Builder::<Full>::new(64);
         let sig_n = bn.sig(
             Conv::C,
             Variadic::No,
@@ -5424,7 +5419,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info_n = ValueInfo::analyze(func_n.view(), balloc);
+                let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_bool_01(hn, rep_bad.index()));
                 assert!(!info_n.is_bool_01_global(rep_bad.index()));
                 assert_eq!(info_n.range(hn, rep_bad.index()), ConstRange { lo: 0, hi: 2 });
@@ -5439,8 +5434,7 @@ mod tests {
 
         // Representative 4-bit abstract facts covering constants, ranges, bitmasks, sign splits,
         // and full unknown.
-        let scratch = alloc::alloc::Global;
-        let mut facts = scratch_vec(0, scratch);
+        let mut facts = scratch_vec(0);
         for c in 0..16u128 {
             {
                 facts.push(ValFact::constant(c, m))
@@ -5638,7 +5632,7 @@ mod tests {
         }
 
         // Smoke-check `Block(0)` dominance on a trivial single-block function.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let e = b.create_block(BlockKind::Normal);
@@ -5649,7 +5643,7 @@ mod tests {
         {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let info = ValueInfo::analyze(f.view(), balloc);
+                let info = ValueInfo::analyze(f.view());
                 assert!(info.dominates(Block(0), Block(0)));
                 assert_eq!(info.max_u64(Block(0), c.index()), Some(5));
             })(&allocator)
@@ -5788,7 +5782,7 @@ mod tests {
             (Op::UmulOverflow, 4, 20),
             (Op::SmulOverflow, 4, 20),
         ] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5826,7 +5820,7 @@ mod tests {
             {
                 let allocator = alloc::alloc::Global;
                 (|balloc| {
-                    let info = ValueInfo::analyze(func.view(), balloc);
+                    let info = ValueInfo::analyze(func.view());
                     assert_eq!(info.fact_at(entry, flag.index()).is_constant(), None, "{op:?}");
                     for block in [left, right] {
                         assert_eq!(
@@ -5851,10 +5845,9 @@ mod tests {
 
         fn build_switch_cfg(
             k: usize,
-        ) -> (Func<alloc::alloc::Global>, Block, GuardedVec<Block>, Value, Value, Value) {
-    let scratch = alloc::alloc::Global;
+        ) -> (Func, Block, GuardedVec<Block>, Value, Value, Value) {
 
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5863,7 +5856,7 @@ mod tests {
             );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
-            let mut case_blks = scratch_vec(k, scratch);
+            let mut case_blks = scratch_vec(k);
             for _ in 0..k {
                 {
                     case_blks.push(b.create_block(BlockKind::Normal))
@@ -5884,7 +5877,7 @@ mod tests {
             let d3 = b.binary(Op::Add, Flags::NONE, d2, d1);
             let d4 = b.binary(Op::Add, Flags::NONE, d3, d2);
             let d5 = b.binary(Op::Add, Flags::NONE, d4, d3);
-            let mut cases = scratch_vec(k, scratch);
+            let mut cases = scratch_vec(k);
             for (i, &cb) in case_blks.iter().enumerate() {
                 let cv = u128::try_from(i).unwrap_or(0);
                 {
@@ -5917,8 +5910,8 @@ mod tests {
 
         fn build_deep_diamond_cfg(
             depth: usize,
-        ) -> (Func<alloc::alloc::Global>, Block, Block, Block, Value, Value, Value) {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        ) -> (Func, Block, Block, Block, Value, Value, Value) {
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -5927,10 +5920,9 @@ mod tests {
             );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
-            let scratch = alloc::alloc::Global;
-            let mut heads = scratch_vec(depth + 1, scratch);
-            let mut lefts = scratch_vec(depth, scratch);
-            let mut rights = scratch_vec(depth, scratch);
+            let mut heads = scratch_vec(depth + 1);
+            let mut lefts = scratch_vec(depth);
+            let mut rights = scratch_vec(depth);
             for _ in 0..depth {
                 {
                     heads.push(b.create_block(BlockKind::Normal))
@@ -6016,7 +6008,7 @@ mod tests {
         let work_sw64 = {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let vi_sw64 = ValueInfo::analyze(f_sw64.view(), balloc);
+                let vi_sw64 = ValueInfo::analyze(f_sw64.view());
                 let mut q_sw64 = 0u64;
                 for blk in 0..f_sw64.view().blocks() {
                     let block = Block(u32::try_from(blk).unwrap_or(0));
@@ -6032,7 +6024,7 @@ mod tests {
         let work_sw256 = {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let vi_sw256 = ValueInfo::analyze(f_sw256.view(), balloc);
+                let vi_sw256 = ValueInfo::analyze(f_sw256.view());
                 let mut q_sw256 = 0u64;
                 for blk in 0..f_sw256.view().blocks() {
                     let block = Block(u32::try_from(blk).unwrap_or(0));
@@ -6072,7 +6064,7 @@ mod tests {
         let work_d64 = {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let vi_d64 = ValueInfo::analyze(f_d64.view(), balloc);
+                let vi_d64 = ValueInfo::analyze(f_d64.view());
                 let mut q_d64 = 0u64;
                 for blk in 0..f_d64.view().blocks() {
                     let block = Block(u32::try_from(blk).unwrap_or(0));
@@ -6088,7 +6080,7 @@ mod tests {
         let work_d256 = {
             let allocator = alloc::alloc::Global;
             (|balloc| {
-                let vi_d256 = ValueInfo::analyze(f_d256.view(), balloc);
+                let vi_d256 = ValueInfo::analyze(f_d256.view());
                 let mut q_d256 = 0u64;
                 for blk in 0..f_d256.view().blocks() {
                     let block = Block(u32::try_from(blk).unwrap_or(0));

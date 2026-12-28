@@ -153,7 +153,7 @@ pub(crate) fn item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     item: ItemKey,
     out: &mut dyn FnMut(&str),
 ) -> bool {
-    { let alloc = store.work_alloc();
+    {
         write_item_path(names, keys, store, item, out)
     }
 }

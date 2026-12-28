@@ -74,7 +74,7 @@ use super::type_miss::{HeadMiss, MissOf};
 use super::types::{AliasRegions, AliasSlot, NotLaidWhy, ParamBound, SelfTy, SigPart, SuperLifetime, SuperLifetimes, TraitAliasHead};
 
 /// The allocator a decoded head's own lists and lifetime parts are kept in: the store's.
-type Mem = std::alloc::Global;
+
 
 const MAGIC: [u8; 4] = *b"BZHD";
 /// Raised on any change of the form: an old record is then [`HeadRecordError::Version`].
@@ -698,18 +698,18 @@ impl<'h> HeadRef<'h, '_> {
 
 /// A decoded head's clauses, in its allocator: kept out of the frames that decode, match and
 /// file heads, as [`FiledRegions`] is (a `Preds` is ~250 bytes, in five variants).
-pub(crate) type HeadPreds = std::boxed::Box<Preds, Mem>;
+pub(crate) type HeadPreds = std::boxed::Box<Preds>;
 
 /// Maximum stack footprint of a [`Head`] between `decode_retaining` and `file_frozen`.
 /// Function metadata, clauses and regions grow independently behind allocator-owned boxes.
 pub(crate) const HEAD_MOST: usize = 768;
 const _: () = assert!(size_of::<Head<'static>>() <= HEAD_MOST);
-const _: () = assert!(size_of::<std::boxed::Box<FnHead<'static>, Mem>>() <= 16);
+const _: () = assert!(size_of::<std::boxed::Box<FnHead<'static>>>() <= 16);
 const _: () = assert!(size_of::<Option<HeadPreds>>() <= 16);
 
 /// One head, decoded: the store's own head types, so it is usable where a lowered one is.
 pub enum Head<'n> {
-    Fn { key: ItemKey, head: std::boxed::Box<FnHead<'n>, Mem>, preds: Option<HeadPreds>, static_: Option<tc::Mutbl>, regions: Option<FiledRegions>, misses: Vec<HeadMiss> },
+    Fn { key: ItemKey, head: std::boxed::Box<FnHead<'n>>, preds: Option<HeadPreds>, static_: Option<tc::Mutbl>, regions: Option<FiledRegions>, misses: Vec<HeadMiss> },
     Adt {
         key: LibKey,
         row: AdtRow,
@@ -1158,7 +1158,7 @@ pub struct EncodeScratch {
 }
 
 impl<'b> EncodeScratch {
-    pub(crate) fn new_in() -> EncodeScratch {
+    pub(crate) fn new() -> EncodeScratch {
     let alloc = std::alloc::Global;
 
         EncodeScratch {
@@ -1330,7 +1330,7 @@ fn encode_with<'b>(
     if let Some(r) = head.regions() {
         regions_fit_head(head, r.regions(), tys)?;
     }
-    let mut scratch = EncodeScratch::new_in();
+    let mut scratch = EncodeScratch::new();
     let meta = encode_into_scratch(head, tys, slot, parts, origin, &mut scratch)?;
     let mut out = RecordBytes::with_capacity_in(13 + scratch.terms.len() + scratch.body.len(), alloc);
     out.extend_from_slice(&MAGIC);
@@ -1358,7 +1358,6 @@ fn encode_into_scratch<'b>(
         origin,
         terms: &mut scratch.terms,
         body: &mut scratch.body,
-        alloc,
         seen: &mut scratch.seen,
         count: 0,
         stack: &mut scratch.stack,
@@ -2057,7 +2056,7 @@ struct Out<'s, 't, 'o> {
     terms: &'s mut RecordBytes,
     body: &'s mut RecordBytes,
     /// Each term written, by its index in `tys`, to its index in the record's table.
-    alloc: std::alloc::Global,
+
     seen: &'s mut Map<PTy, u32, foldhash::fast::FixedState>,
     count: u32,
     /// The walk's work list: a term, and whether its children are already pushed.
@@ -2709,7 +2708,7 @@ impl Out<'_, '_, '_> {
                 self.write_node(t, node)?;
                 let at = self.count;
                 self.count = at.checked_add(1).filter(|&c| c <= MOST_TERMS).ok_or(E::TooBig { what: "a head's terms" })?;
-                { let _alloc = self.alloc;
+                {
                     self.seen.insert(t, at);
                 }
             } else {
@@ -3008,8 +3007,8 @@ pub(crate) fn mutbl_tag(m: tc::Mutbl) -> u8 {
 /// record's digest of it; `alloc` holds the head's own lists and its lifetime part.
 /// This entry point is for records with no opaque references. Use [`decode_retaining`] to
 /// read any head on its own or [`decode_with_origins`] to import it into a store.
-pub fn decode<'n>(bytes: &[u8], text: Option<&'n str>, tys: &PortableTys<'_>, alloc: Mem) -> Result<Head<'n>, HeadRecordError> {
-    decode_with_origins(bytes, text, tys, alloc, &mut |key, _| Err(E::MissingOpaqueOrigin { key }))
+pub fn decode<'n>(bytes: &[u8], text: Option<&'n str>, tys: &PortableTys<'_>) -> Result<Head<'n>, HeadRecordError> {
+    decode_with_origins(bytes, text, tys, &mut |key, _| Err(E::MissingOpaqueOrigin { key }))
 }
 
 /// Deliver each distinct origin by key only after checking the complete record, before
@@ -3019,10 +3018,9 @@ pub fn decode_with_origins<'n>(
     bytes: &[u8],
     text: Option<&'n str>,
     tys: &PortableTys<'_>,
-    alloc: Mem,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
 ) -> Result<Head<'n>, HeadRecordError> {
-    decode_with_origins_boxed(bytes, text, tys, alloc, register).map(std::boxed::Box::into_inner)
+    decode_with_origins_boxed(bytes, text, tys, register).map(std::boxed::Box::into_inner)
 }
 
 /// As [`decode_with_origins`], keeping the decoded [`Head`] boxed in `alloc` to avoid placing
@@ -3031,10 +3029,9 @@ pub(crate) fn decode_with_origins_boxed<'n>(
     bytes: &[u8],
     text: Option<&'n str>,
     tys: &PortableTys<'_>,
-    alloc: Mem,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
-) -> Result<std::boxed::Box<Head<'n>, Mem>, HeadRecordError> {
-    let record = decode_retaining(bytes, text, tys, alloc)?;
+) -> Result<std::boxed::Box<Head<'n>>, HeadRecordError> {
+    let record = decode_retaining(bytes, text, tys)?;
     for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
     }
@@ -3055,11 +3052,10 @@ pub fn decode_with_origins_boxed_inline<'n>(
     bytes: &[u8],
     text: Option<&'n str>,
     tys: &PortableTys<'_>,
-    alloc: Mem,
     keep_text: &mut dyn FnMut(&str) -> &'n str,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
-) -> Result<std::boxed::Box<Head<'n>, Mem>, HeadRecordError> {
-    let record = decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, Some(keep_text), None)?;
+) -> Result<std::boxed::Box<Head<'n>>, HeadRecordError> {
+    let record = decode_retaining_with(bytes, ReadText::Source(text), tys, Some(keep_text), None)?;
     for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
     }
@@ -3072,12 +3068,11 @@ pub(crate) fn decode_with_origins_boxed_inline_verified<'n>(
     bytes: &[u8],
     text: Option<&'n str>,
     tys: &PortableTys<'_>,
-    alloc: Mem,
     keep_text: &mut dyn FnMut(&str) -> &'n str,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
-) -> Result<std::boxed::Box<Head<'n>, Mem>, HeadRecordError> {
-    let record = decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, Some(keep_text), Some(verify_text))?;
+) -> Result<std::boxed::Box<Head<'n>>, HeadRecordError> {
+    let record = decode_retaining_with(bytes, ReadText::Source(text), tys, Some(keep_text), Some(verify_text))?;
     for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
     }
@@ -3087,7 +3082,7 @@ pub(crate) fn decode_with_origins_boxed_inline_verified<'n>(
 /// A standalone head and its origin table. The table belongs to this record, so writing it
 /// again needs only the table in which its terms were interned.
 pub struct DecodedHead<'n> {
-    head: std::boxed::Box<Head<'n>, Mem>,
+    head: std::boxed::Box<Head<'n>>,
     origins: CapVec<(ItemKey, OpaqueOrigin)>,
 }
 
@@ -3106,8 +3101,8 @@ impl<'n> DecodedHead<'n> {
 
 /// Open a head for standalone inspection or byte-exact rewriting. A store imports with
 /// [`decode_with_origins`] so it also has the routes when another type exposes an opaque.
-pub fn decode_retaining<'n>(bytes: &[u8], text: Option<&'n str>, tys: &PortableTys<'_>, alloc: Mem) -> Result<DecodedHead<'n>, HeadRecordError> {
-    decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, None, None)
+pub fn decode_retaining<'n>(bytes: &[u8], text: Option<&'n str>, tys: &PortableTys<'_>) -> Result<DecodedHead<'n>, HeadRecordError> {
+    decode_retaining_with(bytes, ReadText::Source(text), tys, None, None)
 }
 
 /// Stack-inline `PTy` buffer used by [`In`] so decoding typical head records (<= 64 terms,
@@ -3203,11 +3198,10 @@ fn decode_retaining_body<'n, 's>(
     bytes: &[u8],
     text: ReadText<'n>,
     tys: &PortableTys<'_>,
-    alloc: Mem,
     keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
     verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
 ) -> Result<DecodedHead<'n>, HeadRecordError> {
-    let scratch_alloc = std::alloc::Global;
+
 
     let mut r = In {
         bytes,
@@ -3217,8 +3211,6 @@ fn decode_retaining_body<'n, 's>(
         locals: SmallPTys::new(),
         scratch: SmallPTys::new(),
         origins: CapVec::new(),
-        alloc,
-        scratch_alloc,
     };
     match r.read_head(text, keep_text, verify_text) {
         Some(head) => Ok(DecodedHead { head, origins: r.origins }),
@@ -3230,7 +3222,6 @@ fn decode_retaining_with<'n>(
     bytes: &[u8],
     text: ReadText<'n>,
     tys: &PortableTys<'_>,
-    alloc: Mem,
     keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
     verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
 ) -> Result<DecodedHead<'n>, HeadRecordError> {
@@ -3243,10 +3234,10 @@ fn decode_retaining_with<'n>(
         .map(|b| usize::try_from(u32::from_le_bytes(b)).unwrap_or(usize::MAX))
         .map_or(true, |terms| terms <= INLINE_DECODE_TERMS);
     if small_terms {
-        decode_retaining_body(bytes, text, tys, alloc, keep_text, verify_text)
+        decode_retaining_body(bytes, text, tys, keep_text, verify_text)
     } else {
         (|| {
-            decode_retaining_body(bytes, text, tys, alloc, keep_text, verify_text)
+            decode_retaining_body(bytes, text, tys, keep_text, verify_text)
         })()
     }
 }
@@ -3321,8 +3312,8 @@ struct In<'r, 't, 'a> {
     locals: SmallPTys<INLINE_DECODE_TERMS>,
     scratch: SmallPTys<INLINE_DECODE_SCRATCH>,
     origins: CapVec<(ItemKey, OpaqueOrigin)>,
-    alloc: Mem,
-    scratch_alloc: std::alloc::Global,
+
+
 }
 
 impl<'r> In<'r, '_, '_> {
@@ -3372,8 +3363,8 @@ impl<'r> In<'r, '_, '_> {
         text: ReadText<'n>,
         keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
         verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
-    ) -> Option<std::boxed::Box<Head<'n>, Mem>> {
-        let mut params = UsingParams::new_in(self.alloc);
+    ) -> Option<std::boxed::Box<Head<'n>>> {
+        let mut params = UsingParams::new_in(std::alloc::Global);
         let HeadPrefix { kind, terms, function, nodes_at } = self.accept(read_prefix(self.bytes, |param| {
             params.push(param);
         }))?;
@@ -3399,15 +3390,15 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(always)]
-    fn box_head<'n>(&self, head: Head<'n>) -> std::boxed::Box<Head<'n>, Mem> {
-        std::boxed::Box::new_in(head, self.alloc)
+    fn box_head<'n>(&self, head: Head<'n>) -> std::boxed::Box<Head<'n>> {
+        std::boxed::Box::new(head)
     }
 
     #[inline(never)]
     fn decode_head_kind<'n>(
         &mut self,
         kind: u8,
-    ) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    ) -> Option<std::boxed::Box<Head<'n>>> {
         match kind {
             K_ADT => self.adt(),
             K_CTOR => self.ctor(),
@@ -3439,7 +3430,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn ctor<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn ctor<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.key("a constructor's key")?;
         let adt = self.key("a constructor's ADT")?;
         let generics = self.u32("a constructor's generics")?;
@@ -3449,7 +3440,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn alias<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn alias<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.lib("an alias's key")?;
         let generics = self.u32("an alias's generics")?;
         let ty = self.ty("an alias's type")?;
@@ -3499,7 +3490,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn alias_refused<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn alias_refused<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.lib("a refused alias's key")?;
         let n = self.count("a refused alias's why")?;
         let text = self.take(n, "a refused alias's why")?;
@@ -3509,7 +3500,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn fn_refused<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn fn_refused<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.key("a refused fn's key")?;
         let n = self.count("a refused fn's why")?;
         let text = self.take(n, "a refused fn's why")?;
@@ -3519,7 +3510,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn trait_alias<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn trait_alias<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.lib("a trait alias's key")?;
         let generics = self.u32("a trait alias's generics")?;
         let clauses = self.own("a trait alias's clauses", |r| r.clause())?;
@@ -3529,7 +3520,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn opaque<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn opaque<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.key("an opaque type's key")?;
         let fn_ = self.key("an opaque type's fn")?;
         let index = self.u32("an opaque type's index")?;
@@ -3849,7 +3840,6 @@ impl<'r> In<'r, '_, '_> {
     }
 
     fn record_field_names(&mut self, schema: blaze_typeck::RecordSchema, n: u32) -> Option<()> {
-        let _alloc = self.scratch_alloc;
         {
             let capacity = self.accept(usize::try_from(n).map_err(|_| E::TooBig { what: "a record's field names" }))?.min(INITIAL_ROWS);
             let mut names = CapVec::with_capacity(capacity);
@@ -3941,7 +3931,7 @@ impl<'r> In<'r, '_, '_> {
     fn preds(&mut self) -> Option<HeadPreds> {
         let clauses = self.own("where-clauses", |r| r.clause())?;
         let conds = self.own("`where const` conditions", |r| Some(lf::ConstIdx(r.u32("a `where const` condition")?)))?;
-        Some(std::boxed::Box::new_in(Preds::decoded(clauses, conds, self.alloc), self.alloc))
+        Some(std::boxed::Box::new(Preds::decoded(clauses, conds)))
     }
     fn region(&mut self) -> Option<Region> {
         let tag = self.u8("a region's tag")?;
@@ -4083,7 +4073,7 @@ impl<'r> In<'r, '_, '_> {
         self.regions_clauses(&arity, &mut regions)?;
         self.regions_members(&arity, &mut regions)?;
         self.accept(check_parts(&regions))?;
-        Some(FiledRegions::of(regions, arity, self.alloc))
+        Some(FiledRegions::of(regions, arity))
     }
     /// [`Out::rparams`] read back: late indices strictly ascending and inside the count.
     fn rparams(&mut self) -> Option<LifetimeParams> {
@@ -4119,7 +4109,6 @@ impl<'r> In<'r, '_, '_> {
             }
             self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slice).map_err(|error| E::regions(what, error)))
         } else {
-            let alloc = self.alloc;
             {
                 let mut slots = CapVec::with_capacity(n.min(INITIAL_ROWS));
                 for _ in 0..n {
@@ -4178,7 +4167,7 @@ impl<'r> In<'r, '_, '_> {
         text: ReadText<'n>,
         keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
         verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
-    ) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    ) -> Option<std::boxed::Box<Head<'n>>> {
         let mode = self.u8("a fn text's mode")?;
         let (text, text_prefix, text_inline, text_len) = match mode {
             0 | 1 => {
@@ -4370,7 +4359,7 @@ impl<'r> In<'r, '_, '_> {
             self_assoc,
         };
         self.accept(validate_signature_columns(&head, self.tys.view()))?;
-        let head = std::boxed::Box::new_in(head, self.alloc);
+        let head = std::boxed::Box::new(head);
         Some(self.box_head(Head::Fn { key, head, preds, static_, regions: None, misses }))
     }
 
@@ -4393,7 +4382,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn adt<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn adt<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.lib("an ADT's key")?;
         let kind = match self.u8("an ADT's kind")? {
             0 => tc::AdtKind::Struct,
@@ -4611,7 +4600,7 @@ impl<'r> In<'r, '_, '_> {
         Some(SuperLifetimes { edges, args, alias_outlives })
     }
     #[inline(never)]
-    fn trait_<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn trait_<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.lib("a trait's key")?;
         let generics = self.u32("a trait's generics")?;
         let defaults = self.own("parameter defaults", |r| r.opt("a parameter default", |r| r.ty("a parameter default")))?;
@@ -4694,7 +4683,7 @@ impl<'r> In<'r, '_, '_> {
     }
 
     #[inline(never)]
-    fn impl_<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
+    fn impl_<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>>> {
         let key = self.key("an impl's key")?;
         let generics = self.u32("an impl's generics")?;
         let self_ty = self.ty("an impl's self type")?;
@@ -5121,7 +5110,7 @@ impl FiledRegions {
     /// [`Arity`] its `RegionCol::lay` calls read: only the nodes under its columns are asked).
     /// Refused by name: a `Param` past the head's count, clauses not in `nth` order, fields not
     /// in (variant, field) order, a node `facts` does not know, one item given two counts.
-    pub(crate) fn new<F: Arity + ?Sized>(regions: HeadRegions, facts: &F, tys: PTys<'_>, alloc: Mem) -> Result<FiledRegions, HeadRecordError> {
+    pub(crate) fn new<F: Arity + ?Sized>(regions: HeadRegions, facts: &F, tys: PTys<'_>) -> Result<FiledRegions, HeadRecordError> {
         check_parts(&regions)?;
         let mut arity = ArityTable {
             adts: CapVec::new(),
@@ -5154,12 +5143,12 @@ impl FiledRegions {
         if clash {
             return Err(E::Shape { what: "one item given two region counts under one head's columns" });
         }
-        Ok(FiledRegions::of(regions, arity, alloc))
+        Ok(FiledRegions::of(regions, arity))
     }
 
     /// The one constructor of the box (the producer's [`FiledRegions::new`] and the record's
     /// reader both check every part before it).
-    fn of(regions: HeadRegions, arity: ArityTable, alloc: Mem) -> FiledRegions {
+    fn of(regions: HeadRegions, arity: ArityTable) -> FiledRegions {
         FiledRegions { parts: CapBox::new(FiledParts { regions, arity }) }
     }
 
@@ -5556,7 +5545,7 @@ impl Unlaid {
 }
 
 impl RegionTable {
-    pub fn new_in(alloc: Mem) -> RegionTable {
+    pub fn new() -> RegionTable {
         RegionTable { made: Rows::new(), refused: Rows::new(), forms: Rows::new(), unlaid: Rows::new() }
     }
 
@@ -5624,9 +5613,8 @@ impl RegionTable {
 
     /// The reader over this table; `alloc` holds the clause views it hands out.
     pub fn reader<'a>(&self) -> RegionReader<'_> {
-    let alloc = std::alloc::Global;
 
-        RegionReader { table: self, views: Rows::new(), alloc }
+        RegionReader { table: self, views: Rows::new() }
     }
 }
 
@@ -5635,7 +5623,7 @@ impl RegionTable {
 pub struct RegionReader<'s> {
     table: &'s RegionTable,
     views: Rows<ItemKey, Vec<ClauseView<'s>>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'s> RegionReader<'s> {
@@ -6422,9 +6410,8 @@ impl<'m> HeadView<'m> {
 /// Use the full reader even without a summary. The source digest of an external
 /// item is checked separately when that source is supplied to the store.
 fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Option<FnRowFacts>) -> Result<(), E> {
-    let alloc = std::alloc::Global;
     let tys = super::rows::stable_tys().map_err(E::table)?;
-    let decoded = decode_retaining_with(bytes, ReadText::Embedded, &tys, alloc, None, None)?;
+    let decoded = decode_retaining_with(bytes, ReadText::Embedded, &tys, None, None)?;
     if bytes.get(8).copied() != Some(bzhd_kind_of_view(kind)) {
         return Err(E::Shape { what: "BZHV kind disagrees with BZHD" });
     }
@@ -7013,7 +7000,7 @@ use super::{
         AdtHeadInput, AdtRow, Arity, AssocSides, CapVec, ClauseRegions, CoherenceMarks, ContentId,
         Count, CtorSig, DefOrigin, E, EncodeScratch, ExtendedHeadInput, FiledRegions,
         FnHead, FnRowFacts, Head, HeadRecordError, HeadRef, HeadRegions, HeadView, HeadViewKind,
-        ItemKey, LibKey, LifetimeParams, List, Mem, Name, NotLaidWhy, PNode, PTy,
+        ItemKey, LibKey, LifetimeParams, List, Name, NotLaidWhy, PNode, PTy,
         PortableTys, ROutlives, RRegion, RecordBytes, RegionCol, RegionError, RegionFacts,
         RegionTable, RegionsUnread, ReprAttrs, SelfTy, SigPart, SuperLifetime, SuperLifetimes,
         TraitHead, UintTy, Unlaid, UnreadWhy, VERSION, checker_of, decode, decode_adt_head_view,
@@ -7029,7 +7016,7 @@ use super::{
     const ASSOC_A: Name = Name(1);
     const ASSOC_B: Name = Name(2);
 
-    fn a() -> Mem {
+    fn a() -> std::alloc::Global {
         std::alloc::Global
     }
 
@@ -7164,7 +7151,7 @@ use super::{
         r.impl_assoc.push((ASSOC_A, lay(t, t.r, &[p0])));
         r.impl_assoc.push((ASSOC_B, lay(t, t.s, &[RRegion::Static])));
         r.opaque_captures = Some(1);
-        FiledRegions::new(r, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"))
+        FiledRegions::new(r, &Toy, t.tys.view()).unwrap_or_else(|e| panic!("filed: {e}"))
     }
 
     fn ctor(t: &Tys) -> CtorSig {
@@ -7189,11 +7176,11 @@ use super::{
         assert_eq!(&bytes[4..8], &VERSION.to_le_bytes());
 
         let fresh = tys_empty();
-        let opened = decode(&bytes, None, &fresh, a()).unwrap_or_else(|e| panic!("open fresh: {e}"));
+        let opened = decode(&bytes, None, &fresh).unwrap_or_else(|e| panic!("open fresh: {e}"));
         let again = encode(opened.as_ref(), fresh.view()).unwrap_or_else(|e| panic!("re-encode: {e}"));
         assert_eq!(&again[..], &bytes[..], "restore differs from fresh in bytes (rule 26)");
 
-        let own = decode(&bytes, None, &t.tys, a()).unwrap_or_else(|e| panic!("open: {e}"));
+        let own = decode(&bytes, None, &t.tys).unwrap_or_else(|e| panic!("open: {e}"));
         let made = HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&filed) };
         assert_eq!(same(made, own.as_ref(), t.tys.view()), None);
 
@@ -7219,11 +7206,11 @@ use super::{
             (12, "the term table", 9),
             (13, "the term table", 9),
         ] {
-            assert!(matches!(decode(&bytes[..end], None, &tys_empty(), a()),
+            assert!(matches!(decode(&bytes[..end], None, &tys_empty()),
                 Err(E::Short { what, at }) if what == field && at == offset));
         }
         for end in 0..bytes.len() {
-            assert!(decode(&bytes[..end], None, &tys_empty(), a()).is_err(), "opened prefix of length {end}");
+            assert!(decode(&bytes[..end], None, &tys_empty()).is_err(), "opened prefix of length {end}");
         }
     }
 
@@ -7234,13 +7221,13 @@ use super::{
         let sig = ctor(&t);
         let filed = every_part(&t, RRegion::Param(0));
         let bytes = record(&t, &sig, Some(&filed));
-        let Head::Ctor { regions: Some(back), .. } = decode(&bytes, None, &t.tys, a()).unwrap_or_else(|e| panic!("open: {e}")) else {
+        let Head::Ctor { regions: Some(back), .. } = decode(&bytes, None, &t.tys).unwrap_or_else(|e| panic!("open: {e}")) else {
             panic!("a constructor with its regions")
         };
         assert!(back.regions().same(filed.regions()), "a part changed in the round trip");
         assert!(back.parts.arity == filed.parts.arity);
 
-        let table = RegionTable::new_in(a());
+        let table = RegionTable::new();
         crate::must_ok(table.file(CTOR, back), "file constructor regions");
         let read = table.reader();
         let (p0, p1) = (RRegion::Param(0), RRegion::Param(1));
@@ -7291,9 +7278,9 @@ use super::{
         crate::must_ok(params.add_outlives(p0, RRegion::Static), "add outlives");
         let mut r = HeadRegions::new_in(params);
         r.sig = Some(lay(&t, t.f, &[p0, p0]));
-        let filed = FiledRegions::new(r, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
+        let filed = FiledRegions::new(r, &Toy, t.tys.view()).unwrap_or_else(|e| panic!("filed: {e}"));
         let bytes = record(&t, &sig, Some(&filed));
-        assert!(decode(&bytes, None, &tys_empty(), a()).is_ok(), "CONTROL: the whole record does not open");
+        assert!(decode(&bytes, None, &tys_empty()).is_ok(), "CONTROL: the whole record does not open");
 
         let tail = 1 + 4 + 4 + 4 + 1 + 4 + 1;
         let slots_end = bytes.len() - tail;
@@ -7305,7 +7292,7 @@ use super::{
         short.extend_from_slice(&1u32.to_le_bytes());
         short.extend_from_slice(&bytes[count_at + 4..slots_end - one_slot]);
         short.extend_from_slice(&bytes[slots_end..]);
-        match decode(&short, None, &tys_empty(), a()) {
+        match decode(&short, None, &tys_empty()) {
             Err(HeadRecordError::Regions { what, error }) if matches!(*error, RegionError::Length { want: 2, got: 1, .. }) => assert_eq!(what, "a head's signature column"),
             Err(e) => panic!("a short column refused for another reason: {e}"),
             Ok(_) => panic!("a column one slot short was opened"),
@@ -7315,7 +7302,7 @@ use super::{
         let last_param = slots_end - 4;
         past[last_param..slots_end].copy_from_slice(&1u32.to_le_bytes());
         assert!(
-            matches!(decode(&past, None, &tys_empty(), a()), Err(HeadRecordError::Regions { error, .. }) if matches!(*error, RegionError::LifetimePast { index: 1, count: 1 })),
+            matches!(decode(&past, None, &tys_empty()), Err(HeadRecordError::Regions { error, .. }) if matches!(*error, RegionError::LifetimePast { index: 1, count: 1 })),
             "a `Param` past the head's count was opened"
         );
     }
@@ -7344,7 +7331,7 @@ use super::{
         let sig2 = CtorSig { adt: S, generics: 0, inputs: sig2_inputs, output: t.r };
         let mut r2 = HeadRegions::new_in(LifetimeParams::new_in(2));
         r2.sig = Some(lay(&t, f2, &[RRegion::Param(0), RRegion::Param(0)]));
-        let z = FiledRegions::new(r2, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
+        let z = FiledRegions::new(r2, &Toy, t.tys.view()).unwrap_or_else(|e| panic!("filed: {e}"));
         let hz = HeadRef::Ctor { key: CTOR, sig: &sig2, regions: Some(&z) };
         assert_ne!(erased(hx), erased(hz), "CONTROL: an erased edit did not move the erased digest");
         assert_ne!(regions(hx), regions(hz), "CONTROL: an erased edit did not move the regions digest");
@@ -7359,12 +7346,12 @@ use super::{
         let filed = every_part(&t, RRegion::Param(0));
         let mut old = record(&t, &sig, Some(&filed));
         old[4..8].copy_from_slice(&(VERSION - 1).to_le_bytes());
-        let e = match decode(&old, None, &tys_empty(), a()) {
+        let e = match decode(&old, None, &tys_empty()) {
             Err(e) => e,
             Ok(_) => panic!("a record of the last form was opened"),
         };
         assert_eq!(form_of(&e), Some(VERSION - 1));
-        let table = RegionTable::new_in(a());
+        let table = RegionTable::new();
         crate::must_ok(table.file_form(CTOR, VERSION - 1), "file form");
         crate::must_ok(table.file_refused(ItemKey(0xbad)), "file refused");
         let read = table.reader();
@@ -7384,7 +7371,7 @@ use super::{
         let sig = ctor(&t);
         let mut r = HeadRegions::new_in(LifetimeParams::new_in(1));
         r.sig = Some(lay(&t, t.s, &[RRegion::Param(0)]));
-        let filed = FiledRegions::new(r, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
+        let filed = FiledRegions::new(r, &Toy, t.tys.view()).unwrap_or_else(|e| panic!("filed: {e}"));
         let head = HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&filed) };
         assert!(matches!(encode(head, t.tys.view()), Err(HeadRecordError::Shape { .. })), "a signature column over `S` was written");
     }
@@ -7401,7 +7388,7 @@ use super::{
             let mut r = HeadRegions::new_in(LifetimeParams::new_in(count));
             r.impl_assoc.push((names[0], lay(&t, t.r, &[p0])));
             r.impl_assoc.push((names[1], lay(&t, t.s, &[RRegion::Static])));
-            FiledRegions::new(r, &Toy, t.tys.view(), a()).map(|_| ())
+            FiledRegions::new(r, &Toy, t.tys.view()).map(|_| ())
         };
         assert!(
             matches!(filed([ASSOC_B, ASSOC_A], 1), Err(HeadRecordError::Shape { what: "an impl's associated type columns are not in strict name order" })),
@@ -7425,7 +7412,7 @@ use super::{
         let mut old = record(&t, &sig, Some(&filed));
         for version in [VERSION - 1, 62, 61, 50, 49, 34] {
             old[4..8].copy_from_slice(&version.to_le_bytes());
-            let err = crate::must_err(decode(&old, None, &tys_empty(), a()).map(|_| ()), "old version must be rejected");
+            let err = crate::must_err(decode(&old, None, &tys_empty()).map(|_| ()), "old version must be rejected");
             assert_eq!(form_of(&err), Some(version));
         }
     }
@@ -7473,7 +7460,7 @@ use super::{
             preds: None, life: None, fieldless: Some(2), regions: None,
         }, tys.view());
         let mut bytes = crate::must_ok(write(&row), "write");
-        assert!(decode(&bytes, None, &tys_empty(), a()).is_ok());
+        assert!(decode(&bytes, None, &tys_empty()).is_ok());
         {
             use blaze_zir::TypeParamVariance::{Contravariant, Covariant as Out, Inferred, Invariant};
             let annotations = [Inferred, Out, Contravariant, Invariant];
@@ -7481,7 +7468,7 @@ use super::{
             assert!(matches!(write(&row), Err(E::Shape { .. })));
             row.generics = 4;
             let encoded = crate::must_ok(write(&row), "encode explicit variance");
-            let decoded = crate::must_ok(decode(&encoded, None, &tys_empty(), a()), "decode explicit variance");
+            let decoded = crate::must_ok(decode(&encoded, None, &tys_empty()), "decode explicit variance");
             assert!(matches!(decoded, Head::Adt { row, .. } if row.declared_variance.as_slice() == annotations));
             row.declared_variance.clear();
             row.generics = 0;
@@ -7502,7 +7489,7 @@ use super::{
             row.variants[1].key = invalid;
             rejected(&row);
             bytes[at..at + 16].copy_from_slice(&invalid.0.to_le_bytes());
-            assert!(matches!(decode(&bytes, None, &tys_empty(), a()), Err(E::Shape { .. })));
+            assert!(matches!(decode(&bytes, None, &tys_empty()), Err(E::Shape { .. })));
         }
         row.variants[1] = hot;
         for (start, len) in [(0, 1), (1, 0), (u32::MAX, 1)] {
@@ -7622,7 +7609,7 @@ use super::{
                 bound,
             };
             let bytes = crate::must_ok(encode(head, t.tys.view()), "encode pointer alias");
-            let back = crate::must_ok(decode(&bytes, None, &t.tys, a()), "decode pointer alias");
+            let back = crate::must_ok(decode(&bytes, None, &t.tys), "decode pointer alias");
             assert_eq!(same(head, back.as_ref(), t.tys.view()), None);
             crate::must_ok(reader_digest(head, t.tys.view()), "digest pointer alias")
         });
@@ -7640,7 +7627,7 @@ use super::{
             bound: Some(EffectSet::PURE),
         };
         let bytes = crate::must_ok(encode(head, t.tys.view()), "encode default pointer bound");
-        let back = crate::must_ok(decode(&bytes, None, &t.tys, a()), "decode default pointer bound");
+        let back = crate::must_ok(decode(&bytes, None, &t.tys), "decode default pointer bound");
         assert_eq!(same(head, back.as_ref(), t.tys.view()), None);
     }
 
@@ -7753,7 +7740,7 @@ use super::{
         };
         let ext = crate::must_ok(encode_extended_head(&input), "encode BZHV");
         let view = HeadView::open_extended(ext.as_slice()).unwrap_or_else(|e| panic!("open BZHV: {e}"));
-        let decoded = decode(view.raw_bzhd(), Some(text), &tys_empty(), a()).unwrap_or_else(|e| panic!("decode raw_bzhd: {e}"));
+        let decoded = decode(view.raw_bzhd(), Some(text), &tys_empty()).unwrap_or_else(|e| panic!("decode raw_bzhd: {e}"));
         let Head::Fn { head: back, .. } = &decoded else {
             panic!("expected Head::Fn");
         };
@@ -7799,7 +7786,7 @@ use super::{
                 *crate::must_some(envelope.get_mut(start + offset), "embedded field") = bad;
                 let raw_bzhd = crate::must_some(envelope.get(start..), "corrupt payload");
                 let corrupt = ExtendedHeadInput { raw_bzhd, ..valid };
-                assert!(decode(raw_bzhd, Some(text), &t.tys, a()).is_err());
+                assert!(decode(raw_bzhd, Some(text), &t.tys).is_err());
                 assert!(encode_extended_head(&corrupt).is_err());
                 assert!(HeadView::open(&envelope).is_err());
             }
@@ -7834,7 +7821,7 @@ use super::{
             HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&r0) },
             HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&r1) },
         ];
-        let mut scratch = EncodeScratch::new_in();
+        let mut scratch = EncodeScratch::new();
         let mut payload: RecordBytes = RecordBytes::new_in(a());
         for head in cases {
             let start = payload.len();
@@ -7911,7 +7898,7 @@ use super::{
         assert_eq!(erased(a_ref), erased(b_super), "supertrait lifetime edit must not move erased digest");
         assert_ne!(regions(a_ref), regions(b_super), "supertrait lifetime edit must move regions digest");
 
-        let mut scratch = EncodeScratch::new_in();
+        let mut scratch = EncodeScratch::new();
         let mut payload: RecordBytes = RecordBytes::new_in(a());
         for hr in [a_ref, b_self, b_super] {
             let start = payload.len();
@@ -7919,7 +7906,7 @@ use super::{
                 .unwrap_or_else(|e| panic!("encode_with_digests_into: {e}"));
             assert_eq!(e1, erased(hr), "single-pass erased digest must match reader_digest");
             assert_eq!(r1, regions(hr), "single-pass regions digest must match regions_digest");
-            let decoded = decode(&payload[start..], None, &tys_empty(), a()).unwrap_or_else(|e| panic!("decode: {e}"));
+            let decoded = decode(&payload[start..], None, &tys_empty()).unwrap_or_else(|e| panic!("decode: {e}"));
             assert_eq!(same(hr, decoded.as_ref(), t.tys.view()), None, "round-trip trait head must match");
         }
     }
@@ -7983,7 +7970,7 @@ use super::{
         };
         let href = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
         let bytes = encode(href, t.tys.view()).unwrap_or_else(|e| panic!("encode multi-region fn head: {e}"));
-        let decoded = decode(&bytes, Some(text), &t.tys, a()).unwrap_or_else(|e| panic!("decode multi-region fn head: {e}"));
+        let decoded = decode(&bytes, Some(text), &t.tys).unwrap_or_else(|e| panic!("decode multi-region fn head: {e}"));
         assert_eq!(same(href, decoded.as_ref(), t.tys.view()), None);
         let Head::Fn { head: back, .. } = &decoded else {
             panic!("expected Head::Fn");
@@ -7996,8 +7983,8 @@ use super::{
         let external = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
         let payload = crate::must_ok(encode(external, t.tys.view()), "encode externally sourced head");
         crate::must_ok(super::check_embedded_head(&payload, fn_key, HeadViewKind::Fn, None), "validate external head");
-        assert!(matches!(decode(&payload, None, &t.tys, a()), Err(E::NoText)));
-        assert!(matches!(decode(&payload, Some(""), &t.tys, a()), Err(E::Text { .. })));
+        assert!(matches!(decode(&payload, None, &t.tys), Err(E::NoText)));
+        assert!(matches!(decode(&payload, Some(""), &t.tys), Err(E::Text { .. })));
         let digest = |head: &FnHead<'_>| {
             let item = HeadRef::Fn { key: fn_key, head, preds: None, static_: None, regions: None, misses: &[] };
             crate::must_ok(reader_digest(item, t.tys.view()), "parameter name digest")

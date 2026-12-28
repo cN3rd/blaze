@@ -1,7 +1,6 @@
 //! Lower checked Rust AIR to verified, target-layout LIR.
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 
 use crate::layout::{PtrBytes, TargetLayout};
 use blaze_typeck::typed_body::{
@@ -603,8 +602,8 @@ pub struct StageBIntrinsic<'a> {
 
 impl StageBIntrinsic<'_> {
     /// Catch an unwind from the try callback before it reaches the enclosing AIR body.
-    pub fn catch_unwind<A: Allocator + Clone, S: Sink<A>>(
-        &self, builder: &mut Builder<A, S>, unwind: bool, result: Ty,
+    pub fn catch_unwind<S: Sink>(
+        &self, builder: &mut Builder<S>, unwind: bool, result: Ty,
     ) -> Result<IntrinsicResult, StageBError> {
         let error = || StageBError::Unsupported {
             statement: self.statement,
@@ -813,9 +812,9 @@ pub trait StageBLowerCx {
     }
 
     /// Address of the evaluated record's root, or of the named static.
-    fn constant_address<A: Allocator + Clone, S: Sink<A>>(
+    fn constant_address<S: Sink>(
         &mut self,
-        _builder: &mut Builder<A, S>,
+        _builder: &mut Builder<S>,
         constant: ConstId,
     ) -> Result<Ssa, StageBError> {
         Err(StageBError::MissingConstantData { constant })
@@ -858,8 +857,8 @@ pub trait StageBLowerCx {
         Ok(DynamicReceiverPlan { wide_pointer_offset: 0, indirect: None, copies: &[] })
     }
 
-    fn dyn_tail_offset<A: Allocator + Clone, S: Sink<A>>(
-        &mut self, _builder: &mut Builder<A, S>, ty: AirTy, _vtable: Ssa,
+    fn dyn_tail_offset<S: Sink>(
+        &mut self, _builder: &mut Builder<S>, ty: AirTy, _vtable: Ssa,
     ) -> Result<Ssa, StageBError> {
         Err(StageBError::Layout { ty })
     }
@@ -978,9 +977,9 @@ pub trait StageBLowerCx {
         Ok(false)
     }
 
-    fn caller_location_at<A: Allocator + Clone, S: Sink<A>>(
+    fn caller_location_at<S: Sink>(
         &mut self,
-        _builder: &mut Builder<A, S>,
+        _builder: &mut Builder<S>,
         statement: u32,
     ) -> Result<Ssa, StageBError> {
         Err(StageBError::Unsupported { statement, operation: "caller location" })
@@ -999,26 +998,26 @@ pub trait StageBLowerCx {
     }
 
     /// Emit the target's inline assembly and return its result in register-output order.
-    fn inline_asm<A: Allocator + Clone, S: Sink<A>>(
+    fn inline_asm<S: Sink>(
         &mut self,
-        _builder: &mut Builder<A, S>,
+        _builder: &mut Builder<S>,
         asm: StageBAsm<'_>,
     ) -> Result<Ssa, StageBError> {
         Err(StageBError::Unsupported { statement: asm.statement, operation: "inline assembly" })
     }
 
-    fn intrinsic<A: Allocator + Clone, S: Sink<A>>(
+    fn intrinsic<S: Sink>(
         &mut self,
-        _builder: &mut Builder<A, S>,
+        _builder: &mut Builder<S>,
         request: StageBIntrinsic<'_>,
     ) -> Result<IntrinsicResult, StageBError> {
         Err(StageBError::Unsupported { statement: request.statement, operation: "intrinsic emission" })
     }
 
     /// Initialize the entry's trailing VaList, which has no ABI parameter of its own.
-    fn va_start<A: Allocator + Clone, S: Sink<A>>(
+    fn va_start<S: Sink>(
         &mut self,
-        _builder: &mut Builder<A, S>,
+        _builder: &mut Builder<S>,
         ty: AirTy,
         _dest: Option<Ssa>,
     ) -> Result<Option<Ssa>, StageBError> {
@@ -1094,13 +1093,13 @@ impl core::error::Error for StageBError {
 }
 
 /// A sealed machine-level function and, for a coroutine, its drop glue and state layout.
-pub struct VerifiedStageB<A: Allocator> {
-    func: VerifiedFunc<A>,
-    coroutine: Option<(VerifiedFunc<A>, OwnedLayout<A>)>,
+pub struct VerifiedStageB {
+    func: VerifiedFunc,
+    coroutine: Option<(VerifiedFunc, OwnedLayout)>,
     stats: StageBStats,
 }
 
-impl<A: Allocator> VerifiedStageB<A> {
+impl VerifiedStageB {
     pub fn verified(&self) -> Verified<'_> {
         self.func.verified()
     }
@@ -1123,9 +1122,9 @@ impl<A: Allocator> VerifiedStageB<A> {
     }
 
     /// Extract the functions and release any state layout after its last borrow.
-    pub fn into_parts(self) -> (VerifiedFunc<A>, Option<VerifiedFunc<A>>) {
+    pub fn into_parts(self) -> (VerifiedFunc, Option<VerifiedFunc>) {
         // Keep `A` concrete under bootstrap compilers that do not propagate transitive Drop through `VerifiedStageB<A>`.
-        let _ = core::any::type_name::<A>();
+        let _ = core::any::type_name::<::alloc::alloc::Global>();
         (self.func, self.coroutine.map(|(glue, _)| glue))
     }
 }
@@ -1732,22 +1731,19 @@ pub(crate) fn lower_stage_a_to_b<'a>(
     body: &blaze_typeck::typed_body::VerifiedAirBody<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-) -> Result<VerifiedStageB<alloc::alloc::Global>, StageBError>
+) -> Result<VerifiedStageB, StageBError>
 {
-    let alloc = alloc::alloc::Global;
 
-    lower_lowering_to_b_with_allocator(body.as_lowering(), LoweringHints::default(), cx, opts, alloc)
+    lower_lowering_to_b_with_allocator(body.as_lowering(), LoweringHints::default(), cx, opts)
 }
 
 /// Materialize verified LIR from borrowed AIR in logical statement order.
-pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
+pub fn lower_lowering_to_b_with_allocator(
     body: VerifiedLowering<'_>,
     hints: LoweringHints<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-    output: A,
-) -> Result<VerifiedStageB<A>, StageBError> {
-    let scratch_alloc = alloc::alloc::Global;
+) -> Result<VerifiedStageB, StageBError> {
 
     let mut slot_names = Vec::new();
     let PreparedStageB { builder, coroutine, mut stats } = {
@@ -1756,7 +1752,7 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
             hints,
             cx,
             opts,
-            Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
+            Builder::with_sink(opts.ptr_bits, FuncSink::new()),
             Some(&mut slot_names),
         )
     }?;
@@ -1770,7 +1766,7 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
                 prefix_align: shape.prefix_align,
                 unresumed: shape.unresumed,
                 grace_max_steps: machine.grace_max_steps,
-            }, output).map_err(StageBError::Machine)?;
+            }).map_err(StageBError::Machine)?;
             machine.into_parts()
         } else if let Some(region) = plan.region {
             let region = Region {
@@ -1787,11 +1783,10 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
                 panics,
                 region,
                 slot_names.as_slice(),
-                output,
             ).map_err(StageBError::Coroutine)?;
             split.into_parts()
         } else {
-            let split = coroutine::split_with(func.view(), shape, panics, output)
+            let split = coroutine::split_with(func.view(), shape, panics)
                 .map_err(StageBError::Coroutine)?;
             split.into_parts()
         };
@@ -1813,35 +1808,34 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
     }
 }
 
-struct PreparedStageB<A: Allocator + Clone, S: Sink<A>> {
-    builder: Builder<A, S>,
+struct PreparedStageB<S: Sink> {
+    builder: Builder<S>,
     coroutine: Option<(Shape, CoroutinePlan, Panics)>,
     stats: StageBStats,
 }
 
-fn emit_stage_a<A: Allocator + Clone, S: Sink<A>>(
+fn emit_stage_a<S: Sink>(
     body: VerifiedLowering<'_>,
     hints: LoweringHints<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-    builder: Builder<A, S>,
+    builder: Builder<S>,
     slot_names: Option<&mut Vec<SlotName>>,
-) -> Result<PreparedStageB<A, S>, StageBError>
+) -> Result<PreparedStageB<S>, StageBError>
 {
     body.with_tys(|tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names))
 }
 
-fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
+fn emit_lowering<S: Sink>(
     view: LoweringView<'_>,
     tys: &PortableTys,
     hints: LoweringHints<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-    mut builder: Builder<A, S>,
+    mut builder: Builder<S>,
     mut slot_names: Option<&mut Vec<SlotName>>,
-) -> Result<PreparedStageB<A, S>, StageBError>
+) -> Result<PreparedStageB<S>, StageBError>
 {
-    let alloc = alloc::alloc::Global;
 
     let target = TargetLayout::new(if opts.ptr_bits == u32::BITS {
         PtrBytes::B4
@@ -2062,7 +2056,6 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         asm_outputs: &mut asm_outputs,
         saved_flags: &mut saved_flags,
         stmt_temps: &mut stmt_temps,
-        scratch_alloc: alloc,
         statement: 0,
         address_depth: 0,
     };
@@ -2088,22 +2081,21 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
     Ok(PreparedStageB { builder: lower.builder, coroutine: coroutine_shape, stats })
 }
 
-fn finish_verified<A: Allocator + Clone>(
-    builder: Builder<A, FuncSink<A>>,
-) -> Result<VerifiedFunc<A>, StageBError> {
+fn finish_verified(
+    builder: Builder<FuncSink>,
+) -> Result<VerifiedFunc, StageBError> {
     let func = builder.finish_sink().map_err(StageBError::Build)?;
     VerifiedFunc::new(func).map_err(|error| StageBError::Build(BuildError::Verify(error)))
 }
 
 /// Drive a sink from borrowed AIR without materializing a columnar LIR function.
-pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<alloc::alloc::Global, Out = O> + Sink<alloc::alloc::Global, State = S>>(
+pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<Out = O> + Sink<State = S>>(
     body: VerifiedLowering<'_>,
     hints: LoweringHints<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
     sink: S,
 ) -> Result<(O, StageBStats), StageBError> {
-    let alloc = alloc::alloc::Global;
 
     let view = body.view();
     if opts.coroutine_ty.is_some() || hints.has_suspend.unwrap_or_else(|| {
@@ -2114,20 +2106,18 @@ pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<alloc::alloc::Global, Out = O
         return Err(StageBError::CoroutineLayout);
     }
     let PreparedStageB { builder, stats, .. } = {
-        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, alloc, sink), None)
+        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, sink), None)
     }?;
     Ok((builder.finish_sink().map_err(StageBError::Build)?, stats))
 }
 
 /// Lower a .do body for a caller that supplies the machine splitter's state budget.
-pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
+pub fn lower_do_machine_to_lir_with_allocator(
     body: VerifiedLowering<'_>,
     hints: LoweringHints<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-    output: A,
-) -> Result<(VerifiedFunc<A>, MachineShape), StageBError> {
-    let scratch = alloc::alloc::Global;
+) -> Result<(VerifiedFunc, MachineShape), StageBError> {
 
     {
         let PreparedStageB { builder, coroutine, .. } = emit_stage_a(
@@ -2135,7 +2125,7 @@ pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
             hints,
             cx,
             opts,
-            Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
+            Builder::with_sink(opts.ptr_bits, FuncSink::new()),
             None,
         )?;
         let func = finish_verified(builder)?;
@@ -2151,7 +2141,7 @@ pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
     }
 }
 
-fn seal(func: &VerifiedFunc<impl Allocator>) -> Result<(), StageBError> {
+fn seal(func: &VerifiedFunc) -> Result<(), StageBError> {
     // AIR uses 0x80 for source operations. LIR is a separate opcode space:
     // only its pre-split coroutine operations need an additional stage check.
     if let Some(statement) = func.view().ops.iter().position(|&op| {
@@ -2186,7 +2176,7 @@ fn normalize_const_bits(bits: u128, storage_bits: u32, signed: bool, width: u8) 
 }
 
 /// Construct a pointer niche sentinel without exposing the payload pointer.
-pub(crate) fn pointer_tag<A: Allocator + Clone, S: Sink<A>>(builder: &mut Builder<A, S>, bits: u128) -> Ssa {
+pub(crate) fn pointer_tag<S: Sink>(builder: &mut Builder<S>, bits: u128) -> Ssa {
     if bits == 0 {
         return builder.null();
     }
@@ -2194,11 +2184,11 @@ pub(crate) fn pointer_tag<A: Allocator + Clone, S: Sink<A>>(builder: &mut Builde
     builder.convert(Op::FromExposed, Flags::NONE, Ty::PTR, address)
 }
 
-struct Lower<'a, 'b, A: Allocator + Clone, C, S: Sink<A>> {
+struct Lower<'a, 'b, C, S: Sink> {
     view: LoweringView<'b>,
     tys: &'b PortableTys,
     cx: &'a mut C,
-    builder: Builder<A, S>,
+    builder: Builder<S>,
     locals: &'a mut [LocalState],
     current_gen: u32,
     root_places: Option<&'a [Option<PlaceId>]>,
@@ -2229,7 +2219,7 @@ struct Lower<'a, 'b, A: Allocator + Clone, C, S: Sink<A>> {
     asm_outputs: &'a mut Vec<Option<Ty>>,
     saved_flags: &'a mut Vec<Ssa>,
     stmt_temps: &'a mut Vec<SlotId>,
-    scratch_alloc: alloc::alloc::Global,
+
     address_depth: usize,
     statement: u32,
 }
@@ -2245,7 +2235,7 @@ const ZST: Ssa = Ssa(u32::MAX);
 const DO_STATUS_ASK: u128 = 0;
 const DO_STATUS_DONE: u128 = 1;
 
-impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C, S> {
+impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     // Block-local definitions expire together. Coroutine parameters remain
     // available on every poll until shadowed by a definition in this block.
     fn local_value(&self, index: usize) -> Option<Ssa> {
@@ -5620,7 +5610,7 @@ enum Target {
 #[cfg(test)]
 mod tests {
     use super::{
-        AggregateKind, AirBlock, AirBlockKind, AirTy, Allocator, BinOp, BitFieldLayout,
+        AggregateKind, AirBlock, AirBlockKind, AirTy, BinOp, BitFieldLayout,
         BitWindow, Block, BlockKind, Builder, CAbiGprAction, CAbiRegisters, CallAbi, CallPass,
         Callee, CalleeId, CastKind, ConstKind, Conv, CoroutinePlan, DropField, DropFlags,
         DropPlan, DropState, DropStep, DropTarget, EnumLayout, EnumTag, Ext, FieldAt,
@@ -6085,7 +6075,6 @@ mod tests {
 
     #[test]
     fn wide_pointer_comparisons_use_data_and_metadata() {
-        let alloc = alloc::alloc::Global;
         for op in [BinOp::Eq, BinOp::Ne, BinOp::Lt, BinOp::Le, BinOp::Gt, BinOp::Ge] {
             let mut types = PortableTys::new();
             let boolean = types.push(PortableTy::Bool);
@@ -6130,7 +6119,7 @@ mod tests {
                     | BinOp::Cmp | BinOp::Offset => unreachable!(),
                 };
                 let args = [ptr(lhs.0), Val::Int(u128::from(lhs.1)), ptr(rhs.0), Val::Int(u128::from(rhs.1))];
-                let result = match run_in(lowered.view(), &args, 256, alloc) {
+                let result = match run_in(lowered.view(), &args, 256) {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
@@ -6244,7 +6233,6 @@ mod tests {
             }
         }
 
-        let alloc = alloc::alloc::Global;
         {
             // Feed nonzero values even into unused x7. Each field gets a distinct increment
             // so a reversed pair on entry and a reversed pair at the call cannot cancel out.
@@ -6312,7 +6300,7 @@ mod tests {
                 // An independently built callee returns one physical argument at a time.
                 let params = [Param::of(Ty::I64); 12];
                 for (slot, &want) in expected.iter().enumerate() {
-                    let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+                    let mut b: Builder = Builder::new(64);
                     let sig = b.sig(Conv::C, Variadic::No, &params[..expected.len()], &params[..1]);
                     b.set_signature(sig);
                     let entry = b.create_block(BlockKind::Normal);
@@ -6328,7 +6316,7 @@ mod tests {
                         Ok(value) => value,
                         Err(err) => panic!("invalid fixture LIR: {err:?}"),
                     };
-                    let out = match run_calls_in(view, WRAPPER, &input[..expected.len()], 512, &Probe(probe.view()), alloc) {
+                    let out = match run_calls_in(view, WRAPPER, &input[..expected.len()], 512, &Probe(probe.view())) {
                         Ok(value) => value,
                         Err(err) => panic!("LIR evaluation failed: {err:?}"),
                     };
@@ -6391,7 +6379,6 @@ mod tests {
 
     #[test]
     fn address_taken_bool_uses_byte_memory_operations() {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let boolean = types.push(PortableTy::Bool);
@@ -6432,7 +6419,7 @@ mod tests {
             }
             assert!(loaded && stored);
             for bits in [0, 1] {
-                let output = match run_in(view, &[Val::Int(bits)], 256, alloc) {
+                let output = match run_in(view, &[Val::Int(bits)], 256) {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
@@ -6444,7 +6431,6 @@ mod tests {
 
     #[test]
     fn reborrow_subslice_preserves_data_and_adjusted_length() {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let byte = types.push(PortableTy::U8);
@@ -6497,7 +6483,7 @@ mod tests {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
-            let output = match run_in(lowered.view(), &[], 256, alloc) {
+            let output = match run_in(lowered.view(), &[], 256) {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };
@@ -6507,7 +6493,6 @@ mod tests {
     }
 
     fn niche_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
-        let alloc = alloc::alloc::Global;
         {
             let Ok(variant) = u32::try_from(tape.below(3, "constructed variant")) else { panic!("bounded choice") };
             let payload = tape.range(2..256, "niche-valid payload");
@@ -6561,7 +6546,7 @@ mod tests {
                 let view = lowered.view();
                 let stores = view.ops.iter().filter(|&&op| op == Op::Store.to_byte()).count();
                 let wanted_stores = if i == 0 && variant == 1 { 2 } else { 1 };
-                let output = match run_in(view, &[], 256, alloc) {
+                let output = match run_in(view, &[], 256) {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
@@ -6645,7 +6630,6 @@ mod tests {
     }
 
     fn witness_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
-        let alloc = alloc::alloc::Global;
         {
             let value = tape.below(1024, "witness result");
             let Ok(method) = u32::try_from(tape.below(2, "witness method slot")) else { panic!("bounded choice") };
@@ -6674,7 +6658,7 @@ mod tests {
             let returns = [Param::of(Ty::I32)];
             let parameters = [Param::of(Ty::PTR)];
             let make_method = |value| {
-                let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+                let mut b: Builder = Builder::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &parameters, &returns);
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
@@ -6689,7 +6673,7 @@ mod tests {
             };
             let good = make_method(value);
             let wrong = make_method(value + 1);
-            let mut wrapper: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+            let mut wrapper: Builder = Builder::new(64);
             let own_sig = wrapper.sig(Conv::C, Variadic::No, &[], &returns);
             wrapper.set_signature(own_sig);
             let dispatch_sig = wrapper.sig(Conv::C, Variadic::No, &parameters, &returns);
@@ -6728,7 +6712,7 @@ mod tests {
                         DatumReloc { offset: 40, target: BodyTarget::Func(high), addend: 0 },
                     ],
                 };
-                let output = match run_calls_in(wrapper.view(), WRAPPER, &[], 256, &program, alloc) {
+                let output = match run_calls_in(wrapper.view(), WRAPPER, &[], 256, &program) {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
@@ -6741,7 +6725,6 @@ mod tests {
     }
 
     fn closure_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
-        let alloc = alloc::alloc::Global;
         {
             let Ok(index) = usize::try_from(tape.below(3, "closure kind")) else { panic!("bounded choice") };
             let kind = [ClosureKind::Fn, ClosureKind::FnMut, ClosureKind::FnOnce][index];
@@ -6802,7 +6785,7 @@ mod tests {
                 ],
             };
             let args = [Val::Int(u128::from(lhs)), Val::Int(u128::from(rhs))];
-            let output = match run_calls_in(view, DISPATCH, &args, 256, &program, alloc) {
+            let output = match run_calls_in(view, DISPATCH, &args, 256, &program) {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };
@@ -6928,7 +6911,6 @@ mod tests {
             }
         }
 
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let word = types.push(PortableTy::U32);
@@ -6974,7 +6956,7 @@ mod tests {
             assert_eq!(facts.layout_of_calls, 0);
             assert_eq!(facts.field_at_calls, 2 * N);
             let expected = u128::from(N * (N + 1) / 2);
-            let output = match run_in(lowered.view(), &[], 4096, alloc) {
+            let output = match run_in(lowered.view(), &[], 4096) {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };
@@ -7637,9 +7619,9 @@ mod tests {
             WitnessPlan::Unavailable
         }
 
-        fn constant_address<A: Allocator + Clone, S: Sink<A>>(
+        fn constant_address<S: Sink>(
             &mut self,
-            builder: &mut Builder<A, S>,
+            builder: &mut Builder<S>,
             _: ConstId,
         ) -> Result<Ssa, StageBError> {
             let reference = builder.reference(RefKind::Static, 0);
@@ -7771,7 +7753,6 @@ mod tests {
 
     #[test]
     fn backward_liveness_omits_dead_locals_from_non_entry_block_params() {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -7905,7 +7886,7 @@ mod tests {
                 panic!("invalid reordered AIR");
             };
             let reordered = match lower_lowering_to_b_with_allocator(
-                verified, hints, &mut facts, OPTS, alloc
+                verified, hints, &mut facts, OPTS
             ) {
                 Ok(result) => result,
                 Err(err) => panic!("reordered lowering failed: {err:?}"),
@@ -7913,7 +7894,7 @@ mod tests {
             assert_eq!(reordered.view(), view);
 
             for (n, expected) in [(0u32, 0u128), (1, 1), (5, 15), (10, 55)] {
-                let result = match run_in(view, &[Val::Int(u128::from(n))], 1024, alloc) {
+                let result = match run_in(view, &[Val::Int(u128::from(n))], 1024) {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
@@ -7956,7 +7937,6 @@ mod tests {
             }
         }
 
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -8062,13 +8042,13 @@ mod tests {
             assert!(non_entry_params < (view.blocks() - 1) * (lowered.stats().ssa_promoted_locals as usize));
 
             // idx = 2 -> arr[0] = 100, arr[2] = 42 -> 142
-            let r1 = match run_in(view, &[Val::Int(2), Val::Int(42)], 256, alloc) {
+            let r1 = match run_in(view, &[Val::Int(2), Val::Int(42)], 256) {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };
             assert!(matches!(r1, Outcome::Returned(values) if values.as_slice() == [Val::Int(142)]));
             // idx = 0 -> arr[0] overwritten by 42 -> 42 + 42 = 84
-            let r2 = match run_in(view, &[Val::Int(0), Val::Int(42)], 256, alloc) {
+            let r2 = match run_in(view, &[Val::Int(0), Val::Int(42)], 256) {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };

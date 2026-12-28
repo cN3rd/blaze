@@ -1,6 +1,5 @@
 //! The one-shot .do ABI over the same checked AIR as a regular body.
 
-use core::alloc::Allocator;
 
 use crate::abi::air_column_start;
 use crate::lower_lir::{CoroutinePlan, DoMachineAbi};
@@ -21,30 +20,28 @@ use crate::vtable::{PolyWitnessBound, Shape};
 use crate::{Abi, Adts, AirCoroutine, BuildError, Instance, Subst};
 
 /// Build the verified pre-split form used by the bounded and unbounded machine splitters.
-pub fn build_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build_do_machine_body(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     grace_max_steps: u32,
-    alloc: A,
-) -> Result<(blaze_lir::Func<A>, MachineShape), BuildError> {
-    let arena = alloc::alloc::Global;
+) -> Result<(blaze_lir::Func, MachineShape), BuildError> {
+
     let exec = crate::exec_body(body, checked)?;
     let air = lower_checked_direct(
-        &exec, sig, subst, adts, alloc, LowerEntry::Owned { source_entry: true },
+        &exec, sig, subst, adts, LowerEntry::Owned { source_entry: true },
     )?;
     let mut air = air;
-    let backing = alloc;
     {
-        let coroutine = prepare(&mut air, subst, adts, grace_max_steps, backing)?;
-        build_pre_split_machine(&mut air, subst, adts, coroutine, backing)
+        let coroutine = prepare(&mut air, subst, adts, grace_max_steps)?;
+        build_pre_split_machine(&mut air, subst, adts, coroutine)
     }
 }
 
-fn abi_type<A: Allocator>(
-    air: &mut DirectAirLowering<A>, ground: PTy, ty: PortableTy
+fn abi_type(
+    air: &mut DirectAirLowering, ground: PTy, ty: PortableTy
 ) -> AirTy {
     if let Some(id) = air.air_types.get(ground) {
         return id;
@@ -55,12 +52,11 @@ fn abi_type<A: Allocator>(
     id
 }
 
-pub(crate) fn prepare<A: Allocator + Copy>(
-    air: &mut DirectAirLowering<A>,
+pub(crate) fn prepare(
+    air: &mut DirectAirLowering,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     grace_max_steps: u32,
-    backing: A,
 ) -> Result<AirCoroutine, BuildError>
 {
     let view = air.view();
@@ -100,11 +96,11 @@ pub(crate) fn prepare<A: Allocator + Copy>(
     let list = subst.ground.intern_list(&arg_types).map_err(BuildError::Erasure)?;
     let tuple = subst.ground.intern(PNode::Tuple(list)).map_err(BuildError::Erasure)?;
     let state_ptr = subst.ground.intern(PNode::Ptr(Mutbl::Mut, tuple)).map_err(BuildError::Erasure)?;
-    let mut layouts = Layouts::with_target_layout_in(adts.target_layout(), backing);
+    let mut layouts = Layouts::with_target_layout_in(adts.target_layout());
     let layout = layouts
         .of(
             tuple,
-            &mut LayoutCx { ground: subst.ground, facts: adts.facts(), scratch: subst.scratch },
+            &mut LayoutCx { ground: subst.ground, facts: adts.facts() },
         )
         .map_err(crate::shims::layout_error)?;
     let layout = layouts.get(layout);
@@ -296,12 +292,11 @@ fn insert_params(
 }
 
 /// Add hidden witness parameters and lower the object-safe calls that read them.
-pub(crate) fn add_witness_params<A: Allocator + Copy>(
-    air: &mut DirectAirLowering<A>,
+pub(crate) fn add_witness_params(
+    air: &mut DirectAirLowering,
     bounds: &[PolyWitnessBound],
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    backing: A,
 ) -> Result<(), BuildError> {
     air.using_caps = air.using_caps.with_witnesses(bounds.len())?;
     if air.builder.statements.iter().any(|statement| {
@@ -487,13 +482,12 @@ mod tests {
 
     fn test_air(
         unit: PTy, param: PTy, ty: PortableTy
-    ) -> DirectAirLowering<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    ) -> DirectAirLowering {
 
         let mut body = AirBodyBuilder::new(blaze_typeck::typed_body::PortableTys::new());
         let mut root_places = CapVec::new();
         let mut ground_types = Vec::new();
-        let mut air_types = crate::instance::PtyMap::new_in(alloc);
+        let mut air_types = crate::instance::PtyMap::new();
         for (ground, portable, kind) in [
             (unit, PortableTy::Unit, LocalKind::Return),
             (param, ty, LocalKind::Param(0)),
@@ -524,7 +518,7 @@ mod tests {
                 root_places,
             },
             air_types,
-            drop_answers: crate::instance::PtyMap::new_in(alloc),
+            drop_answers: crate::instance::PtyMap::new(),
             array_tys: CapVec::new(),
             owner: ItemKey(99),
             entry: None,
@@ -540,7 +534,7 @@ mod tests {
         instance_args: List,
         unit: PTy,
         receiver: PTy,
-    ) -> DirectAirLowering<alloc::alloc::Global> {
+    ) -> DirectAirLowering {
         let mut air = test_air(unit, receiver, PortableTy::RawMut(AirTy(0)));
         let body = &mut air.builder;
         {
@@ -573,8 +567,7 @@ mod tests {
     fn machine_prefix_preserves_physical_rows_and_shifts_logical_facts() {
         use blaze_typeck::typed_body::{BorrowKind, LoanDecl, Subset};
 
-        let alloc = alloc::alloc::Global;
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let unit = match ground.intern(PNode::Tuple(List::EMPTY)) {
             Ok(ty) => ty,
             Err(err) => panic!("unit: {err:?}"),
@@ -583,7 +576,7 @@ mod tests {
             Ok(ty) => ty,
             Err(err) => panic!("bool: {err:?}"),
         };
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
+        let mut subst = Subst { args: &[], ground: &mut ground };
         let adts = witness(ItemKey(101), ItemKey(102), None);
         let air = test_air(unit, param, PortableTy::Bool);
         let mut air = air;
@@ -605,7 +598,7 @@ mod tests {
             body.statements.push(Statement { kind: StmtKind::Goto(Block(1)), span });
             body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } });
             body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } });
-            if let Err(err) = prepare(&mut air, &mut subst, &adts, 0, alloc) {
+            if let Err(err) = prepare(&mut air, &mut subst, &adts, 0) {
                 panic!("machine preparation failed: {err:?}");
             }
         }
@@ -644,10 +637,9 @@ mod tests {
 
     #[test]
     fn witness_params_use_item_track_caller_without_solving_erased_receiver() {
-        let alloc = alloc::alloc::Global;
         let trait_key = ItemKey(101);
         let method_key = ItemKey(102);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let unit = match ground.intern(PNode::Tuple(List::EMPTY)) {
             Ok(ty) => ty,
             Err(err) => panic!("unit: {err:?}"),
@@ -675,11 +667,11 @@ mod tests {
         let bounds = [PolyWitnessBound { param_index: 0, principal: trait_key, args: bound_args }];
         let adts = witness(trait_key, method_key, Some(false));
         let subst_args = [erased];
-        let mut subst = Subst { args: &subst_args, ground: &mut ground, scratch: alloc };
+        let mut subst = Subst { args: &subst_args, ground: &mut ground };
         let air = witness_air(method_key, call_args, unit, receiver);
         let mut lowered = air;
         crate::lowering_counts::reset();
-        if let Err(err) = add_witness_params(&mut lowered, &bounds, &mut subst, &adts, alloc) {
+        if let Err(err) = add_witness_params(&mut lowered, &bounds, &mut subst, &adts) {
             panic!("witness method lowering must not invoke trait solver on erased receiver: {err:?}");
         }
         assert_eq!(lowered.using_caps.witness_count(), 1);
@@ -689,13 +681,13 @@ mod tests {
             Ok(ground) => ground,
             Err(err) => panic!("forking ground types failed: {err:?}"),
         };
-        let stage = match crate::body_layout::DirectStage::verify(&mut lowered, None, alloc) {
+        let stage = match crate::body_layout::DirectStage::verify(&mut lowered, None) {
             Ok(stage) => stage,
             Err(err) => panic!("invalid direct stage: {err:?}"),
         };
         assert!(matches!(stage.body.view().callees[0],
             Callee::WitnessMethod { method: 0, witness: Operand::Copy(PlaceId(2)) }));
-        let direct = match stage.build(&mut subst, &adts, None, None, None, alloc) {
+        let direct = match stage.build(&mut subst, &adts, None, None, None) {
             Ok(direct) => direct,
             Err(err) => panic!("direct build failed: {err:?}"),
         };
@@ -706,8 +698,8 @@ mod tests {
             Ok(body) => body,
             Err(err) => panic!("materializing AIR failed: {err:?}"),
         };
-        let mut inputs = Subst { args: &subst_args, ground: &mut reference_ground, scratch: alloc };
-        let reference = match crate::build_air_stage_b(&owned, &mut inputs, &adts, None, alloc) {
+        let mut inputs = Subst { args: &subst_args, ground: &mut reference_ground };
+        let reference = match crate::build_air_stage_b(&owned, &mut inputs, &adts, None) {
             Ok(reference) => reference,
             Err(err) => panic!("reference build failed: {err:?}"),
         };
@@ -731,7 +723,7 @@ mod tests {
         let air2 = witness_air(method_key, call_args, unit, receiver);
         let mut tracked = air2;
         assert!(matches!(
-            add_witness_params(&mut tracked, &bounds, &mut subst, &tracked_adts, alloc),
+            add_witness_params(&mut tracked, &bounds, &mut subst, &tracked_adts),
             Err(BuildError::UnsupportedSig { .. })
         ));
     }

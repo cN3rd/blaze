@@ -1032,7 +1032,7 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Vec<u8>, usize) {
         }
     }
     let head = head.expect("expected one BZTH head record");
-    let mut passes = { Vec::new() };
+    let mut passes = Vec::new();
     for row in blaze_run::head::Head::open(head.as_slice()).expect("valid suite head").rows() {
         if let blaze_run::plan::Last::Passed { address } = row.kept.last {
             passes.push(address);

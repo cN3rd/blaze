@@ -12,7 +12,7 @@ use std::vec::Vec;
 use super::{EngineCheckError, RecordKeys};
 use crate::{CliError, engine_heads::HeadsStage, engine_store::Ledger, store::CommandStore};
 
-type Shared = std::alloc::Global;
+
 type Store<'m, 'r> = CommandStore<'m, 'r, blaze_core::Native>;
 
 #[derive(Default)]
@@ -35,12 +35,12 @@ impl Buckets {
 }
 
 pub(super) struct Builder<'m> {
-    columns: CompiledWorldBuilder<Shared>,
+    columns: CompiledWorldBuilder,
     rows: SVec<(Key, Option<Part>)>,
     seen: SMap<Key, Name>,
     buckets: SMap<Key, &'m [u8]>,
     backing: &'m Buckets,
-    children: SMap<Key, std::vec::Vec<Key, Shared>>,
+    children: SMap<Key, std::vec::Vec<Key>>,
 }
 
 #[derive(Clone, Copy)]
@@ -51,9 +51,8 @@ pub(crate) struct World<'a, Image = ()> {
 
 impl<'m> Builder<'m> {
     pub(super) fn new(backing: &'m Buckets) -> Self {
-        let alloc = std::alloc::Global;
         Self {
-            columns: CompiledWorldBuilder::new_in(alloc),
+            columns: CompiledWorldBuilder::new(),
             rows: SVec::new(),
             seen: SMap::new(),
             buckets: SMap::new(),
@@ -96,7 +95,7 @@ impl<'m> Builder<'m> {
         Ok(())
     }
 
-    pub(super) fn scope(&mut self, task: &Task, key: Key, children: std::vec::Vec<Key, Shared>) -> Result<(), CliError> {
+    pub(super) fn scope(&mut self, task: &Task, key: Key, children: std::vec::Vec<Key>) -> Result<(), CliError> {
         self.children.insert(key, children);
         // Exports already occupy aligned request storage in NamesStage. Reference
         // that record by its full digest rather than duplicating the export tables.
@@ -134,10 +133,9 @@ impl<'m> Builder<'m> {
 
     // Release the transient indexes and child lists before building the partition.
     pub(super) fn finish(&mut self) -> Result<Final, CliError> {
-        let alloc = std::alloc::Global;
         let empty = Self::new(self.backing);
         let Self { columns, rows, .. } = core::mem::replace(self, empty);
-        Ok(Final { columns: columns.finish_in(alloc).map_err(EngineCheckError::World)?, rows })
+        Ok(Final { columns: columns.finish_in().map_err(EngineCheckError::World)?, rows })
     }
 
     pub(super) fn commit(
@@ -181,7 +179,7 @@ impl<'m> Builder<'m> {
 }
 
 pub(super) struct Final {
-    columns: CompiledWorldBuf<Shared>,
+    columns: CompiledWorldBuf,
     rows: SVec<(Key, Option<Part>)>,
 }
 

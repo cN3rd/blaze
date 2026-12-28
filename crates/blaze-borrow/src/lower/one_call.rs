@@ -107,7 +107,7 @@ pub(super) struct Params {
 }
 
 impl Params {
-    pub(super) fn new_in() -> Self {
+    pub(super) fn new() -> Self {
         Self { order: Vec::new(), bits: 0, sparse: BTreeSet::new() }
     }
 
@@ -167,7 +167,7 @@ impl<'b> CallOneScratch<'b> {
             bodies: Vec::new(),
             body_seen: BTreeSet::new(),
             col: Vec::new(),
-            seen: Params::new_in(),
+            seen: Params::new(),
             types: Vec::new(),
             args: Vec::new(),
             filtered_args: Vec::new(),
@@ -176,7 +176,7 @@ impl<'b> CallOneScratch<'b> {
             closure_rows: Vec::new(),
             closure_regs: Vec::new(),
             sslots: Vec::new(),
-            one: Params::new_in(),
+            one: Params::new(),
             laid: BTreeSet::new(),
             inputs: Vec::new(),
             supplied_inputs: Vec::new(),
@@ -3747,7 +3747,7 @@ mod wave26c_select_keyed_tests {
         const REJ: Name = Name::of("Rejection");
         const RPITIT: Name = Name::of("$rpitit_from_request");
 
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let bytes_ty = crate::must_ok(tys.intern(PNode::Adt(BYTES, List::EMPTY)), "intern");
         let other_ty = crate::must_ok(tys.intern(PNode::Adt(OTHER, List::EMPTY)), "intern");
         let state_ty = crate::must_ok(tys.intern(PNode::Param(0)), "intern");

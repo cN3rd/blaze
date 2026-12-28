@@ -175,7 +175,7 @@ fn let_ref_bind_over_reference_param_local_double_ref_and_explicit_ref_pat() {
     let hb_val = deref_local(&mut hb, hb_pat);
     let hret = hb.bin(BinOp::Add, ha_scaled, hb_val);
     let hroot = hb.block(&[hstmt], Some(hret));
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let helper_built = build_instance(&w, &hb, READ_METHOD, hroot, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     // fn main() -> u32

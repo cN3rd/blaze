@@ -16,7 +16,6 @@
 
 
 use crate::test_assert::Must;
-use std::alloc::Global;
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
 
@@ -218,7 +217,6 @@ fn the_solver_s_cost_per_real_body() {
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = crate_names.iter().position(|n| *n == "core").must("a crate named core");
     let lang_crates = [0, core];
-    let g = std::alloc::Global;
 
     // The solve, the records written from it, the root's fns (with their names).
     let (kept, fns) = {
@@ -248,7 +246,7 @@ fn the_solver_s_cost_per_real_body() {
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), frame);
     let mut buckets: Option<Buckets> = None;
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut total = Tally::default();
     let mut lines = String::new();
     let (mut clean, mut ground_sum, mut ground_per_body) = (0usize, 0usize, 0usize);

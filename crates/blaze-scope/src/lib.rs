@@ -9,9 +9,7 @@
 
 #![no_std]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
-#![feature(allocator_ext)]
 #![feature(box_into_inner)]
-#![feature(btreemap_alloc)]
 
 // The tests' `std` (their collections, threads, `thread_local!` plants); shipped code has none.
 #[cfg(any(test, feature = "records"))]

@@ -381,7 +381,7 @@ impl From<UnionError> for InstanceError {
     #[test]
     fn instantiate_generic_error_member_before_assigning_tags() -> Result<(), InstanceError> {
         let mut cx = TyCx::new();
-        let mut types = crate::PortableTys::new_in();
+        let mut types = crate::PortableTys::new();
         let parameter = types.intern(crate::PNode::Param(0))?;
         let other = types.intern(crate::PNode::Char)?;
         let members = types.intern_list(&[parameter, other])?;

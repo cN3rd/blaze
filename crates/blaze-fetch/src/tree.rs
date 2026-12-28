@@ -14,7 +14,7 @@
 //! another file or a symlink. [`parse`] refuses all of it as [`listing`] does. A change to any
 //! of this is `blaze tree 4`.
 
-use alloc::{alloc::Global, collections::TryReserveError, string::String, vec::Vec};
+use alloc::{collections::TryReserveError, string::String, vec::Vec};
 use core::fmt;
 use core::fmt::Write as _;
 

@@ -35,9 +35,9 @@ pub(super) fn host_lse() -> bool {
 fn function(
     params: &[Ty],
     rets: &[Ty],
-    body: impl FnOnce(&mut Builder<Global, Full>, &[Value]) -> Vec<Value>,
-) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Vec<Value>,
+) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = { let alloc = test_alloc;
         let mut sig_params = alloc::vec::Vec::with_capacity(params.len());
         for &ty in params {
@@ -286,8 +286,8 @@ fn ordered_loads_stores_and_fences_run() {
 }
 
 /// `f(ptr, n)`: `n` relaxed `fetch_add(1)`s of `ty` at `ptr`, in a loop.
-fn adder(ty: Ty, ordering: Ordering) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn adder(ty: Ty, ordering: Ordering) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let (entry, head, body, exit) = (

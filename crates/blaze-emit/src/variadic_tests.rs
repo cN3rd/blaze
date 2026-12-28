@@ -34,7 +34,6 @@
 //! 0 failed" on this Mac (the run test is macOS-only).
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
-use std::alloc::Global;
 
 use blaze_tier::RelocKind;
 use blaze_lir::{
@@ -57,9 +56,9 @@ const DECLARED: [Param; 3] = [Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(
 
 /// `f(buf, fmt, &d) = snprintf(buf, 16, fmt, 42i32, *d)`: the `f64` comes from memory (the
 /// baseline tier makes no `f64` constant in one word).
-fn caller() -> Func<Global> {
+fn caller() -> Func {
     let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)];
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let own = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I32)]);
     b.set_signature(own);
     let entry = b.create_block(BlockKind::Normal);

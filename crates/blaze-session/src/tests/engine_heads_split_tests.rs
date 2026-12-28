@@ -68,7 +68,6 @@ struct Said {
 /// One cold request on eight workers, the crate's tasks split as `split` says.
 fn request(io: &TestWorld, split: HeadSplit) -> Said {
     let mut o = opts(io, 8, false);
-    let g = o.heap;
     o.head_jobs = HeadJobs { split, ..HeadJobs::RULE };
     let (ids, checked) = engine_opts(io, o);
     Said { ids, checked, rows: head_rows(io) }

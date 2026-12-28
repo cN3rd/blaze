@@ -2,7 +2,6 @@
 //! the driver encodes one immutable shard per step. Only the final sync grants durability.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use blaze_ids::ContentId;
 use alloc::collections::VecDeque;
@@ -12,20 +11,20 @@ use super::{WorldFormatError, WorldResult};
 
 /// Each sealed shard gets one submission attempt, even if another write fails.
 #[must_use = "drain the queue through AsyncShardFlusher::finish_and_sync"]
-pub struct ShardFlushQueue<A: Allocator + Copy> {
-    alloc: A,
+pub struct ShardFlushQueue {
+
     pending: VecDeque<DenseShardId>,
     limit: usize,
 }
 
-impl<A: Allocator + Copy> ShardFlushQueue<A> {
-    fn new_in(limit: usize, alloc: A) -> WorldResult<Self> {
+impl ShardFlushQueue {
+    fn new(limit: usize) -> WorldResult<Self> {
         if limit == 0 {
             return Err(WorldFormatError::Invalid("zero flush queue capacity"));
         }
         let mut pending = VecDeque::new();
         pending.try_reserve_exact(limit).map_err(WorldFormatError::Allocation)?;
-        Ok(Self { alloc, pending, limit })
+        Ok(Self { pending, limit })
     }
 
     pub fn len(&self) -> usize {
@@ -43,20 +42,20 @@ impl<A: Allocator + Copy> ShardFlushQueue<A> {
 
 /// One build's borrowed phase outputs and authenticated mounts, indexed in the same space.
 #[must_use = "pass the world to AsyncShardFlusher and finish_and_sync its sealed shards"]
-pub struct InRamShardWorld<'a, A: Allocator + Copy> {
+pub struct InRamShardWorld<'a> {
     dense: DenseShardWorld<'a>,
-    queue: ShardFlushQueue<A>,
+    queue: ShardFlushQueue,
 }
 
-impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
+impl<'a> InRamShardWorld<'a> {
     /// Each entry in `counts` is the number of local items in one crate.
-    pub fn new_in(counts: &[u32], capacity: usize, alloc: A) -> WorldResult<Self> {
-        let queue = ShardFlushQueue::new_in(capacity, alloc)?;
+    pub fn new(counts: &[u32], capacity: usize) -> WorldResult<Self> {
+        let queue = ShardFlushQueue::new(capacity)?;
         let dense = DenseShardWorld::new(counts)?;
         Ok(Self { dense, queue })
     }
 
-    pub fn queue(&self) -> &ShardFlushQueue<A> {
+    pub fn queue(&self) -> &ShardFlushQueue {
         &self.queue
     }
 
@@ -137,19 +136,19 @@ pub struct FlushSummary {
 /// Drive a step between completions, or hand the driver to a scoped writer.
 /// The first failure closes the producer. Only the final barrier can drain the rest.
 #[must_use = "finish_and_sync must succeed before publishing the build"]
-pub struct AsyncShardFlusher<'a, A: Allocator + Copy, S: ShardPersistSink> {
-    world: InRamShardWorld<'a, A>,
+pub struct AsyncShardFlusher<'a, S: ShardPersistSink> {
+    world: InRamShardWorld<'a>,
     sink: S,
     failure: Option<FlushError<S::Error>>,
     written: usize,
 }
 
-impl<'a, A: Allocator + Copy, S: ShardPersistSink> AsyncShardFlusher<'a, A, S> {
-    pub fn new(world: InRamShardWorld<'a, A>, sink: S) -> Self {
+impl<'a, S: ShardPersistSink> AsyncShardFlusher<'a, S> {
+    pub fn new(world: InRamShardWorld<'a>, sink: S) -> Self {
         Self { world, sink, failure: None, written: 0 }
     }
 
-    pub fn world(&self) -> &InRamShardWorld<'a, A> {
+    pub fn world(&self) -> &InRamShardWorld<'a> {
         &self.world
     }
 
@@ -191,8 +190,8 @@ impl<'a, A: Allocator + Copy, S: ShardPersistSink> AsyncShardFlusher<'a, A, S> {
     /// Drain all accepted work and sync once, including after a failed step.
     /// Errors are in submission order, followed by sync and completeness errors.
     /// The success path allocates no error storage.
-    pub fn finish_and_sync(mut self) -> Result<FlushSummary, Vec<FlushError<S::Error>, A>> {
-        let mut errors = Vec::new_in(self.world.queue.alloc);
+    pub fn finish_and_sync(mut self) -> Result<FlushSummary, Vec<FlushError<S::Error>>> {
+        let mut errors = Vec::new();
         if let Some(error) = self.failure {
             errors.push(error);
         }

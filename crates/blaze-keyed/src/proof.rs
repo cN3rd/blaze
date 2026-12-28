@@ -231,12 +231,12 @@ mod tests {
     use super::*;
     use crate::kind::Body;
     use blaze_format::Aligned;
-    use alloc::alloc::Global;
+
 
     #[test]
     fn a_matching_tag_alone_cannot_certify_a_body() {
         let key = Key::<Body>::from_id(ContentId([1; 32]));
-        let bytes = Aligned::copy_from(&record::write_traced(&key, &[], &[], b"body", Global));
+        let bytes = Aligned::copy_from(&record::write_traced(&key, &[], &[], b"body"));
         scope(|snap| {
             let mut any = AnyHolds::from(hit(snap, key, &bytes).unwrap().holds());
             // Simulate another Kind implementation reusing the certificate wire tag.
@@ -250,7 +250,7 @@ mod tests {
         let key = Key::<Mark>::from_id(ContentId([1; 32]));
         let manifest = ContentId([2; 32]);
         let surface = ContentId([3; 32]);
-        let bytes = Aligned::copy_from(&record::write_mark(&key, manifest, surface, ContentId([4; 32]), Global));
+        let bytes = Aligned::copy_from(&record::write_mark(&key, manifest, surface, ContentId([4; 32])));
         scope(|snap| {
             let any = AnyHolds::from(hit(snap, key, &bytes).unwrap().holds());
             let mark = any.get::<Mark>().unwrap();
@@ -267,8 +267,8 @@ mod tests {
     fn detached_payload_requires_the_proved_key() {
         let key = Key::<Body>::from_id(ContentId([1; 32]));
         let other = Key::<Body>::from_id(ContentId([2; 32]));
-        let bytes = Aligned::copy_from(&record::write_traced(&key, &[], &[], b"right", Global));
-        let wrong = Aligned::copy_from(&record::write_traced(&other, &[], &[], b"wrong", Global));
+        let bytes = Aligned::copy_from(&record::write_traced(&key, &[], &[], b"right"));
+        let wrong = Aligned::copy_from(&record::write_traced(&other, &[], &[], b"wrong"));
         scope(|snap| {
             let holds = hit(snap, key, &bytes).unwrap().holds();
             assert_eq!(payload(&holds, &bytes).unwrap(), b"right");

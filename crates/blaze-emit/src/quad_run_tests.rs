@@ -108,8 +108,8 @@ fn places(without: Option<SoftFloat>) -> RoutinePlaces {
 
 /// `func` legalized with `places` and emitted (literal-word form, every place called
 /// [`Via::Address`]), in the allocator of a code the shared helper made.
-fn emit_bound<A: core::alloc::Allocator + Clone>(func: blaze_lir::View<'_>, places: &RoutinePlaces, like: &Code<A>) -> (Result<(), EmitError>, Code<A>) {
-    let mut out = Code::new_in(like.bytes.allocator().clone());
+fn emit_bound(func: blaze_lir::View<'_>, places: &RoutinePlaces, like: &Code) -> (Result<(), EmitError>, Code) {
+    let mut out = Code::new();
     let got = emit_with_routines(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), &[Via::Address; COUNT], places, ISA, &mut out).map(|_| ());
     (got, out)
 }
@@ -117,7 +117,7 @@ fn emit_bound<A: core::alloc::Allocator + Clone>(func: blaze_lir::View<'_>, plac
 /// `func` emitted with every routine bound and placed, each literal word its routine's
 /// address; with the code's length in bytes. The allocator is the shared helper's (tests.rs),
 /// taken from a code it made, so no line here names one.
-fn placed(func: &blaze_lir::Func<impl core::alloc::Allocator>) -> (Executable, usize) {
+fn placed(func: &blaze_lir::Func) -> (Executable, usize) {
     let base = must_ok_msg(emitted(sum_func().view(), &[]), "the shared sum emits");
     let (got, code) = emit_bound(func.view(), &places(None), &base);
     got.unwrap_or_else(|why| panic!("emits with the routines bound: {why}"));

@@ -23,7 +23,6 @@
 //! reversals work word by word (`wide_bits`). Refused by name: rotations, min and max, the high
 //! multiplies (no reached function asks: the census of 2026-11-17).
 
-use core::alloc::Allocator;
 
 use blaze_lir::{IntCond, Op, Scalar, Ty, Value, View, func::NONE};
 
@@ -47,7 +46,7 @@ const X5: Reg = 5;
 const X6: Reg = 6;
 const X7: Reg = 7;
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     pub(super) fn is_wide(ty: Ty) -> bool {
         ty == Ty::I128
     }

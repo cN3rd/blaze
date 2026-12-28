@@ -38,7 +38,6 @@ use blaze_scope::tests_record::{ShouldPanic, TestRow, TestsRecord, TestsRecordEr
 use blaze_world::crate_list::{CrateGraph, CrateList};
 use std::path::Path;
 use core::cell::RefCell;
-use std::alloc::Global;
 
 use crate::CliError;
 use crate::guarded::dedup_sorted;
@@ -1295,11 +1294,11 @@ fn rows_of<'s, 'm>(
 ) -> Result<(Stood<'s>, CrateList<'static>), RunNamesError> {
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
     let list = facts.bodies.list(store, &graph).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
-    let mut rows = { Vec::new() };
+    let mut rows = Vec::new();
     // Each crate's build-script row too: what its environment joins when one of its bodies is
     // lowered by need ([`RunEnvs`]). A row naming a script of no kind is skipped here and
     // refused by name at that crate's first `env!` (body_types.rs `owner_script`).
-    let mut scripts = { Vec::new() };
+    let mut scripts = Vec::new();
     for at in 0..CrateGraph::len(&list) {
         if let Some(input) = answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))) {
             rows.push((at, input));
@@ -1341,12 +1340,10 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
     let mut mapping = None;
     let snapshot = run_snapshot(store)?;
     let delta = prev_cache.and_then(TestsDeltaCache::open);
-    let scratch = std::alloc::Global;
-    let mut delta_entries = {  Vec::new() };
+    let mut delta_entries = Vec::new();
     let mut delta_dirty = false;
-    let alloc = std::alloc::Global;
-    let mut suites = { Vec::new() };
-    let mut bins = { Vec::new() };
+    let mut suites = Vec::new();
+    let mut bins = Vec::new();
     let mut bin_packages = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for unit in units.iter() {
         let index = unit.index;
@@ -1530,7 +1527,7 @@ pub(crate) fn program_of<'m>(
     let no_core = blaze_scope::names_record::NamesRecord::open(records.names_proof).crate_root().head().no_core;
     let scope = blaze_world::check_scope::check_scope_in(&list, owner, no_core).map_err(|refused| RunNamesError::Scope { rule: refused.rule() })?;
     let mut crates = { Vec::with_capacity(scope.readers().len()) };
-    let mut scripts = { Vec::new() };
+    let mut scripts = Vec::new();
     for at in scope.crates() {
         crates.push((at, input_of(at)?));
         // A row naming a script of no kind, or a script with no row in the answer, is refused
@@ -1543,7 +1540,7 @@ pub(crate) fn program_of<'m>(
         }
     }
     scripts.sort_unstable_by_key(|(at, _)| *at);
-    let mut lang = { Vec::new() };
+    let mut lang = Vec::new();
     crate::front_load::lang_places_of(&scope, &list, |place| { lang.push(place) });
     Ok(Program { graph, list, crates, scripts, lang, owner })
 }
@@ -1827,8 +1824,6 @@ pub(crate) struct RunCrates<'n> {
     /// Where the list's packs are opened from (the home, its file tree, the heap a mapping is
     /// kept on); its `home` is also where a native script's stored `OUT_DIR` files are.
     from: PackHome<'n>,
-    /// The command's heap: the names records' tables (`names_records_envs`'s `g`).
-    heap: std::alloc::Global,
 }
 
 impl<'n> RunCrates<'n> {
@@ -1887,7 +1882,6 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
 ) -> Result<RunCrates<'n>, RunNamesError> {
-    let heap = std::alloc::Global;
 
     let inputs = storage.keep_inputs(program);
     let list = &inputs.list;
@@ -1903,7 +1897,7 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     Ok(RunCrates {
         list, crates: RunScope::Opened(storage.opened.push_get(crates)),
         rows: &inputs.rows, scripts: &inputs.scripts, lang: &inputs.lang,
-        corrected, packs, dirs, snapshot, from: PackHome::of(env), heap,
+        corrected, packs, dirs, snapshot, from: PackHome::of(env)
     })
 }
 
@@ -1921,7 +1915,6 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
 ) -> Result<RunCrates<'n>, RunNamesError> {
-    let heap = std::alloc::Global;
 
     let inputs = storage.keep_inputs(program);
     let list = &inputs.list;
@@ -1957,7 +1950,6 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
         dirs,
         snapshot,
         from: PackHome::of(env),
-        heap,
     })
 }
 

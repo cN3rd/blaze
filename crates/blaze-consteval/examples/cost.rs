@@ -12,7 +12,6 @@
 //! `COST_ONLY=<name>`: that row alone, run 20 times longer (for a profiler to attach).
 
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 use core::time::Duration;
 use std::{io::Write, time::Instant};
 
@@ -58,18 +57,17 @@ fn world() -> Result<World, Error> {
 /// A unit: its ground table and layouts, which live as long as it (one per world here).
 struct Unit {
     ground: PortableTys<'static>,
-    layout: Layouts<std::alloc::Global>,
-    codes: Codes<std::alloc::Global>,
+    layout: Layouts,
+    codes: Codes,
 }
 
 impl Unit {
     fn new() -> Unit {
-    let alloc = std::alloc::Global;
 
         Unit {
-            ground: PortableTys::new_in(),
-            layout: Layouts::new_in(alloc),
-            codes: Codes::new_in(alloc),
+            ground: PortableTys::new(),
+            layout: Layouts::new(),
+            codes: Codes::new(),
         }
     }
 }

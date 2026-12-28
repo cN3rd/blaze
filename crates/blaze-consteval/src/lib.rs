@@ -361,7 +361,7 @@ pub trait ConstWorld: LayoutFacts {
     /// memory, and the allocations written through it are marked so (`DataAlloc::mutable`).
     fn is_static(&self, item: ItemKey) -> bool;
     /// The record of value `key`, if it has been made.
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>>;
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord>;
     /// The body of variant `variant`'s explicit discriminant (`A = expr`), if it has one.
     fn explicit_discriminant(&self, adt: ItemKey, variant: u32) -> Option<ItemKey>;
 

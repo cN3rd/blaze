@@ -3834,7 +3834,7 @@ mod record_ops_tests {
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
         let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
         let input = body.view(tys.view());
@@ -3864,7 +3864,7 @@ mod record_ops_tests {
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
         let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
         let mut copy = body.clone();
@@ -3910,7 +3910,7 @@ mod record_ops_tests {
         });
         let view = file.view();
         let item = (0..view.item_kind.len()).find(|&i| view.item_name_text(i) == "run").ok_or("missing run")?;
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
         let body = success({
             super::lower_zir_item_to_typeck(
@@ -4128,14 +4128,14 @@ mod record_ops_tests {
         ));
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
         let body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
         let body = { body.clone() };
         assert_eq!(body.fn_mode, mode, "{src}");
         let mut cx = tc::InferCtx::new();
         let input = body.view(tys.view());
-        let checked = match success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in())) {
+        let checked = match success(tc::check(&input, &fx, &mut cx, &tc::Needs::new())) {
             tc::Outcome::Done(checked) => checked,
             tc::Outcome::Need(_) => return Err("unexpected verification dependency"),
         };
@@ -4183,7 +4183,7 @@ mod record_ops_tests {
         ));
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{:?}", view.diags);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
         let mut body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
         let [first, rest] = body.arms.as_slice() else { return Err("expected two match arms") };
@@ -4196,7 +4196,7 @@ mod record_ops_tests {
         *ty = Some(success(tys.intern(tc::PNode::Uint(UintTy::U8))));
         let input = body.view(tys.view());
         let mut cx = tc::InferCtx::new();
-        let tc::Outcome::Done(checked) = success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in())) else {
+        let tc::Outcome::Done(checked) = success(tc::check(&input, &fx, &mut cx, &tc::Needs::new())) else {
             return Err("unexpected union dependency");
         };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
@@ -4322,7 +4322,7 @@ mod record_ops_tests {
 
     #[test]
     fn record_spread_canonical_utf8_order_matches_explicit_record() -> Result<(), Refused> {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
 
         // Deliberately spread fields whose UTF-8 names span both sides of `c` (`a` < `c` < `z`),
@@ -4357,7 +4357,7 @@ mod record_ops_tests {
 
     #[test]
     fn record_type_omission_removes_fields_and_rejects_missing_field() -> Result<(), Refused> {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
 
         let a_ty = env.lower_alias_sig("type A = { a: i32, b: u8, x: f32 };", &mut tys)?;
@@ -4384,7 +4384,7 @@ mod record_ops_tests {
 
     #[test]
     fn record_merge_and_omission_inside_structural_union_type() -> Result<(), Refused> {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let mut env = RecordTestTypes::new();
 
         let a_ty = env.lower_alias_sig("type A = { a: i32, b: u8 };", &mut tys)?;

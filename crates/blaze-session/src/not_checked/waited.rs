@@ -108,9 +108,9 @@ pub(crate) fn groups<'f>(
     }
     // Only the current path is visiting. Resolve it before starting another walk,
     // so every edge costs at most one binary search, even for shared tails.
-    let mut roots = { Vec::new() };
+    let mut roots = Vec::new();
     roots.resize(waits.len(), Root::Unseen);
-    let mut path = { Vec::new() };
+    let mut path = Vec::new();
     let mut caused = { Vec::with_capacity(waits.len()) };
     let invalid = || CliError::Text { what: "waited task index outside the recorded waits" };
     for at in 0..waits.len() {
@@ -143,7 +143,7 @@ pub(crate) fn groups<'f>(
         }
     }
     caused.sort_unstable();
-    let mut out = { Vec::new() };
+    let mut out = Vec::new();
     for group in crate::adjacent_runs(caused.as_slice(), |a, b| a.0 == b.0) {
         let Some(&(cause, _)) = group.first() else { continue };
         let tasks = u32::try_from(group.len())

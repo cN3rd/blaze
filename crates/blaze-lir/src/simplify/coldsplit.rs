@@ -11,7 +11,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
 use super::{
     SimplifyError,
@@ -32,21 +31,21 @@ pub struct ColdSplitStats {
 
 /// Output of [`partition_cold_blocks`].
 #[derive(Debug)]
-pub struct ColdSplitOutput<A: Allocator> {
+pub struct ColdSplitOutput {
     /// Non-entry cold blocks have a non-normal kind in the reordered function.
-    pub func: Func<A>,
+    pub func: Func,
     pub stats: ColdSplitStats,
 }
 
 /// Output of [`reorder_blocks_rpo`] when the input CFG was not already dominator-ordered.
 #[derive(Debug)]
-pub struct RpoOrderOutput<A: Allocator> {
-    func: Func<A>,
+pub struct RpoOrderOutput {
+    func: Func,
     old_inst_of_new: alloc::vec::Vec<usize>,
 }
 
-impl<A: Allocator> RpoOrderOutput<A> {
-    pub fn func(&self) -> &Func<A> {
+impl RpoOrderOutput {
+    pub fn func(&self) -> &Func {
         &self.func
     }
 
@@ -55,9 +54,9 @@ impl<A: Allocator> RpoOrderOutput<A> {
         self.old_inst_of_new.as_slice()
     }
 
-    pub fn into_func(mut self) -> Func<A>
+    pub fn into_func(mut self) -> Func
     where
-        A: Copy,
+        ::alloc::alloc::Global: Copy,
     {
         {
             {
@@ -65,12 +64,12 @@ impl<A: Allocator> RpoOrderOutput<A> {
                 self.old_inst_of_new.shrink_to_fit()
             }
         }
-        let empty = Func::new_in(self.func.head, *self.func.allocator());
+        let empty = Func::new(self.func.head);
         core::mem::replace(&mut self.func, empty)
     }
 }
 
-impl<A: Allocator> Drop for RpoOrderOutput<A> {
+impl Drop for RpoOrderOutput {
     fn drop(&mut self) {
         {
             self.old_inst_of_new.clear();
@@ -93,28 +92,26 @@ fn at<T: Copy>(s: &[T], i: usize, default: T) -> T {
 /// and reachability. Otherwise uses hot-first RPO with unreachable blocks at the tail.
 ///
 /// A changed layout is verified with [`crate::verify_in`] before being returned.
-pub fn partition_cold_blocks<A: Allocator + Copy>(
+pub fn partition_cold_blocks(
     view: View<'_>,
     is_cold_callee: impl Fn(u32) -> bool,
-    alloc: A,
-) -> Result<ColdSplitOutput<A>, SimplifyError> {
+) -> Result<ColdSplitOutput, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks <= 1 {
         return Ok(ColdSplitOutput {
-            func: view.to_func_in(alloc),
+            func: view.to_func_in(),
             stats: ColdSplitStats::default(),
         });
     }
 
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     // Backward propagation also needs edges from unreachable blocks.
-    let cfg = CfgAnalysis::build(&view, alloc);
-    let all_preds = AllPreds::from_cfg(&cfg, alloc);
+    let cfg = CfgAnalysis::build(&view);
+    let all_preds = AllPreds::from_cfg(&cfg);
 
     // Step 1: Seed cold blocks (entry block `0` is never cold).
-    let mut cold = super::scratch_filled(blocks, false, wave_alloc);
+    let mut cold = super::scratch_filled(blocks, false);
     for b in 1..blocks {
         let blk = Block(u32_of(b));
         let kind = view.block_kind(blk);
@@ -333,9 +330,9 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
     // Step 2: Retire each cold block once. A nonempty row becomes entirely cold
     // exactly when its last neighbor retires. Forward propagation, like cfg.preds,
     // counts only reachable predecessors. Backward propagation counts every successor.
-    let mut remaining_preds = super::scratch_filled(blocks, 0usize, wave_alloc);
-    let mut remaining_succs = super::scratch_filled(blocks, 0usize, wave_alloc);
-    let mut pending = super::scratch_vec(blocks, wave_alloc);
+    let mut remaining_preds = super::scratch_filled(blocks, 0usize);
+    let mut remaining_succs = super::scratch_filled(blocks, 0usize);
+    let mut pending = super::scratch_vec(blocks);
     for b in 1..blocks {
         set_at(&mut remaining_preds, b, cfg.preds(u32_of(b)).len());
         set_at(&mut remaining_succs, b, cfg.succs(u32_of(b)).len());
@@ -371,7 +368,7 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
     // If that order is not dominator-respecting (every reachable non-entry block must have at
     // least one reachable predecessor placed strictly earlier), fall back to hot-first DFS RPO
     // so downstream linear-interval register allocation and back-edge analyses remain sound.
-    let mut order = super::scratch_vec(blocks, wave_alloc);
+    let mut order = super::scratch_vec(blocks);
     for b in 0..blocks {
         if !at(&cold, b, false) {
             order.push(b);
@@ -384,11 +381,11 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
             cold_count += 1;
         }
     }
-    if !is_order_dominator_valid(&cfg, &order, alloc) {
+    if !is_order_dominator_valid(&cfg, &order) {
         order = compute_hot_first_rpo(&cfg, &cold);
     }
-    let mut new_block = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut new_inst = super::scratch_filled(len, NONE, wave_alloc);
+    let mut new_block = super::scratch_filled(blocks, NONE);
+    let mut new_inst = super::scratch_filled(len, NONE);
     let mut next_inst = 0u32;
     let mut blocks_sunk = 0u32;
     let mut any_change = false;
@@ -414,11 +411,11 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
     let stats = ColdSplitStats { cold_blocks_identified: cold_count, blocks_sunk };
 
     if !any_change {
-        return Ok(ColdSplitOutput { func: view.to_func_in(alloc), stats });
+        return Ok(ColdSplitOutput { func: view.to_func_in(), stats });
     }
 
     // Step 4: Emit reordered blocks with remapped value and block indices.
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -447,7 +444,7 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
     if u32::try_from(func.ops.len()).is_err() || u32::try_from(func.extra.len()).is_err() {
         return Err(SimplifyError::Refused { inst: 0, what: "an output past LIR's columns" });
     }
-    crate::verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    crate::verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(ColdSplitOutput { func, stats })
 }
 
@@ -459,11 +456,11 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
 /// strictly dominated by `u` with minimum `pos[w]`; its reachable predecessor `p` with
 /// `pos[p] < pos[w]` must also be dominated by `u` (and `p != u` since `pos[p] < pos[w] < pos[u]`),
 /// contradicting minimality of `w`.
-fn is_order_dominator_valid<A: Allocator + Copy>(
-    cfg: &CfgAnalysis<A>,
+fn is_order_dominator_valid(
+    cfg: &CfgAnalysis,
     order: &[usize],
-    alloc: A,
 ) -> bool {
+
     let blocks = cfg.blocks;
     if blocks <= 1 {
         return true;
@@ -471,9 +468,7 @@ fn is_order_dominator_valid<A: Allocator + Copy>(
     if order.first().copied() != Some(0) || order.len() != blocks {
         return false;
     }
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut seen = super::scratch_filled(blocks, false, wave_alloc);
+    let mut seen = super::scratch_filled(blocks, false);
     for (p, &b) in order.iter().enumerate() {
         if at(&seen, b, true) || cfg.is_reachable(u32_of(b)) != (p < cfg.rpo.len()) {
             return false;
@@ -494,17 +489,16 @@ fn is_order_dominator_valid<A: Allocator + Copy>(
 /// Cold successors are explored first in post-order so they land last in RPO while strictly
 /// preserving dominator-before-dominated ordering for all reachable blocks (and any unreachable
 /// components appended at the tail).
-fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
-    cfg: &CfgAnalysis<A>,
+fn compute_hot_first_rpo<'a>(
+    cfg: &CfgAnalysis,
     is_cold: &[bool],
 ) -> crate::GuardedVec<usize> {
-    let wave_alloc = alloc::alloc::Global;
 
     let blocks = cfg.blocks;
-    let mut visited = super::scratch_filled(blocks, false, wave_alloc);
+    let mut visited = super::scratch_filled(blocks, false);
     let mut post = { alloc::vec::Vec::with_capacity(blocks) };
     let mut stack = { alloc::vec::Vec::with_capacity(blocks) };
-    let mut rpo = super::scratch_vec(blocks, wave_alloc);
+    let mut rpo = super::scratch_vec(blocks);
 
     for root in 0..blocks {
         if at(&visited, root, true) {
@@ -553,20 +547,18 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
 ///
 /// Fast-paths to `Ok(None)` in O(V+E) with zero function copying when `view` is already
 /// dominator-ordered; otherwise rewrites `view` into deterministic hot-first DFS RPO.
-pub fn reorder_blocks_rpo<A: Allocator + Copy>(
+pub fn reorder_blocks_rpo(
     view: View<'_>,
-    alloc: A,
-) -> Result<Option<RpoOrderOutput<A>>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<Option<RpoOrderOutput>, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks <= 1 {
         return Ok(None);
     }
 
-    let cfg = CfgAnalysis::build(&view, alloc);
-    let mut is_cold = super::scratch_filled(blocks, false, wave_alloc);
+    let cfg = CfgAnalysis::build(&view);
+    let mut is_cold = super::scratch_filled(blocks, false);
     let mut identity = { alloc::vec::Vec::with_capacity(blocks) };
     for b in 0..blocks {
         {
@@ -578,13 +570,13 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
         }
     }
 
-    if is_order_dominator_valid(&cfg, &identity, alloc) {
+    if is_order_dominator_valid(&cfg, &identity) {
         return Ok(None);
     }
 
     let order = compute_hot_first_rpo(&cfg, &is_cold);
-    let mut new_block = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut new_inst = super::scratch_filled(len, NONE, wave_alloc);
+    let mut new_block = super::scratch_filled(blocks, NONE);
+    let mut new_inst = super::scratch_filled(len, NONE);
     let mut next_inst = 0u32;
     for (new_b, &old_b) in order.iter().enumerate() {
         set_at(&mut new_block, old_b, u32_of(new_b));
@@ -594,7 +586,7 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
         }
     }
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -617,10 +609,10 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
     if u32::try_from(func.ops.len()).is_err() || u32::try_from(func.extra.len()).is_err() {
         return Err(SimplifyError::Refused { inst: 0, what: "an output past LIR's columns" });
     }
-    crate::verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    crate::verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     let old_inst_of_new = {
         let out_arena = func.allocator();
-        let mut old_inst_of_new = crate::scratch_vec(len, alloc::alloc::Global);
+        let mut old_inst_of_new = crate::scratch_vec(len);
         for &old_b in order.iter() {
             for inst in view.block(Block(u32_of(old_b))) {
                 old_inst_of_new.push(inst);
@@ -633,7 +625,7 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{
         Block, BlockKind, CfgAnalysis, Flags, Op, View, compute_hot_first_rpo,
@@ -667,7 +659,7 @@ mod tests {
     #[test]
     fn partition_cold_blocks_sinks_panic_and_trap_out_of_hot_loop() {
         // Callee `cold_panic(i64) -> ()` that returns cleanly so `cold_trap`'s `trap(1)` runs.
-        let mut pb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut pb = Builder::<Full>::new(64);
         let panic_sig = pb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
         pb.set_signature(panic_sig);
         let p_entry = pb.create_block(BlockKind::Normal);
@@ -685,7 +677,7 @@ mod tests {
         //   4: cold_trap -> trap(1)
         //   5: latch -> jump loop_hdr(i + 1, acc + i)
         //   6: exit(res) -> return res
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -738,7 +730,6 @@ mod tests {
         let split = must_ok(partition_cold_blocks(
             func.view(),
             |r| r == cold_panic_ref.0,
-            alloc::alloc::Global,
         ));
         assert_eq!(split.stats.cold_blocks_identified, 2);
         assert_eq!(split.stats.blocks_sunk, 2);
@@ -760,7 +751,6 @@ mod tests {
                 &[Val::Int(limit), Val::Int(fail)],
                 50_000,
                 &bodies,
-                alloc::alloc::Global,
             ));
             let part = must_ok(eval::run_calls_in(
                 split.func.view(),
@@ -768,7 +758,6 @@ mod tests {
                 &[Val::Int(limit), Val::Int(fail)],
                 50_000,
                 &bodies,
-                alloc::alloc::Global,
             ));
             assert_eq!(orig, part, "hot path mismatch at limit={limit}");
             let expected = limit * limit.saturating_sub(1) / 2;
@@ -785,7 +774,6 @@ mod tests {
                 &[Val::Int(limit), Val::Int(fail)],
                 50_000,
                 &bodies,
-                alloc::alloc::Global,
             ));
             let part = must_ok(eval::run_calls_in(
                 split.func.view(),
@@ -793,7 +781,6 @@ mod tests {
                 &[Val::Int(limit), Val::Int(fail)],
                 50_000,
                 &bodies,
-                alloc::alloc::Global,
             ));
             assert_eq!(orig, part, "cold path mismatch at fail={fail}");
             assert!(matches!(part, Outcome::Trapped(Trap::Code(1))));
@@ -805,7 +792,7 @@ mod tests {
         // Exercises:
         // - `Flags::EXPECT_FALSE` on a `Br` (sole-pred `then` block becomes cold + forward-propagates)
         // - `Op::Invoke` with `BlockKind::Cleanup` landing pad remapped cleanly
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let callee_sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
@@ -841,7 +828,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
 
-        let split = must_ok(partition_cold_blocks(func.view(), |_| false, alloc::alloc::Global));
+        let split = must_ok(partition_cold_blocks(func.view(), |_| false));
         // `unlikely_head`, `unlikely_tail` (forward-propagated), and `cleanup` are all cold and sunk!
         assert_eq!(split.stats.cold_blocks_identified, 3);
         assert_eq!(split.stats.blocks_sunk, 3);
@@ -860,7 +847,7 @@ mod tests {
         // `err_dispatch` has no `Trap`/`Unreachable` or cold callee itself, but BOTH of its
         // successors (`trap_a` and `unreach_b`) are cold, so backward propagation marks it cold
         // and sinks all three past `hot_ret`.
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -891,7 +878,7 @@ mod tests {
         b.ret(&[ok]);
 
         let func = must_ok(b.finish_checked());
-        let split = must_ok(partition_cold_blocks(func.view(), |_| false, alloc::alloc::Global));
+        let split = must_ok(partition_cold_blocks(func.view(), |_| false));
 
         assert_eq!(split.stats.cold_blocks_identified, 3);
         assert_eq!(split.stats.blocks_sunk, 3);
@@ -907,13 +894,11 @@ mod tests {
             func.view(),
             &[Val::Int(0), Val::Int(0)],
             10_000,
-            alloc::alloc::Global,
         ));
         let part = must_ok(eval::run_in(
             split.func.view(),
             &[Val::Int(0), Val::Int(0)],
             10_000,
-            alloc::alloc::Global,
         ));
         assert_eq!(orig, part);
         assert!(matches!(part, Outcome::Returned(ref v) if v.as_slice() == [Val::Int(42)]));
@@ -922,13 +907,11 @@ mod tests {
             func.view(),
             &[Val::Int(1), Val::Int(1)],
             10_000,
-            alloc::alloc::Global,
         ));
         let part_t = must_ok(eval::run_in(
             split.func.view(),
             &[Val::Int(1), Val::Int(1)],
             10_000,
-            alloc::alloc::Global,
         ));
         assert_eq!(orig_t, part_t);
         assert!(matches!(part_t, Outcome::Trapped(Trap::Code(7))));
@@ -948,12 +931,11 @@ mod tests {
                     emit(2);
                 }
             },
-            alloc::alloc::Global,
         );
-        assert!(!is_order_dominator_valid(&cfg, &[0, 1, 2, 3], alloc::alloc::Global));
+        assert!(!is_order_dominator_valid(&cfg, &[0, 1, 2, 3]));
         let order = compute_hot_first_rpo(&cfg, &[false; 4]);
         assert_eq!(order.as_slice(), &[0, 3, 2, 1]);
-        assert!(is_order_dominator_valid(&cfg, &order, alloc::alloc::Global));
+        assert!(is_order_dominator_valid(&cfg, &order));
     }
 
     #[test]
@@ -988,35 +970,35 @@ block4 normal:
   return (v6)
 ";
         let func =
-            must_ok_msg(crate::parse::parse_in(src, alloc::alloc::Global), "parses non-RPO LIR");
+            must_ok_msg(crate::parse::parse_in(src), "parses non-RPO LIR");
         must_ok_msg(verify(func.view()), "valid SSA CFG despite non-RPO block order");
         assert!(matches!(
-            must_ok(eval::run_in(func.view(), &[], 10_000, alloc::alloc::Global)),
+            must_ok(eval::run_in(func.view(), &[], 10_000)),
             Outcome::Returned(ref v) if v.as_slice() == [Val::Int(3)]
         ));
 
         let Some(reordered) =
-            must_ok_msg(reorder_blocks_rpo(func.view(), alloc::alloc::Global), "reorder succeeds")
+            must_ok_msg(reorder_blocks_rpo(func.view()), "reorder succeeds")
         else {
             panic!("non-RPO CFG must be reordered");
         };
         assert!(matches!(
-            must_ok(eval::run_in(reordered.func().view(), &[], 10_000, alloc::alloc::Global)),
+            must_ok(eval::run_in(reordered.func().view(), &[], 10_000)),
             Outcome::Returned(ref v) if v.as_slice() == [Val::Int(3)]
         ));
         // Once canonicalized into RPO, a second call fast-paths to `Ok(None)`.
         assert!(
-            must_ok(reorder_blocks_rpo(reordered.func().view(), alloc::alloc::Global)).is_none(),
+            must_ok(reorder_blocks_rpo(reordered.func().view())).is_none(),
             "already dominator-ordered CFG must fast-path to Ok(None)"
         );
         // Also verify `partition_cold_blocks` on the non-RPO input produces dominator-ordered output.
-        let split = must_ok(partition_cold_blocks(func.view(), |_| false, alloc::alloc::Global));
+        let split = must_ok(partition_cold_blocks(func.view(), |_| false));
         assert!(
-            must_ok(reorder_blocks_rpo(split.func.view(), alloc::alloc::Global)).is_none(),
+            must_ok(reorder_blocks_rpo(split.func.view())).is_none(),
             "partition_cold_blocks must preserve dominator-first block order"
         );
         assert!(matches!(
-            must_ok(eval::run_in(split.func.view(), &[], 10_000, alloc::alloc::Global)),
+            must_ok(eval::run_in(split.func.view(), &[], 10_000)),
             Outcome::Returned(ref v) if v.as_slice() == [Val::Int(3)]
         ));
     }

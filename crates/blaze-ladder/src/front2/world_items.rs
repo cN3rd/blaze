@@ -9,7 +9,7 @@
 
 extern crate alloc;
 
-use self::alloc::{alloc::Global, vec::Vec};
+use self::alloc::{vec::Vec};
 use core::cell::{Cell, RefCell};
 
 use blaze_id::ItemKey as LibKey;
@@ -1886,8 +1886,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
         if self.store.maps.evaluating.get() > 0 {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         }
-        let alloc = self.store.work_alloc();
-        let mut req_tys = blaze_typeck::PortableTys::new_in();
+        let mut req_tys = blaze_typeck::PortableTys::new();
         let Ok(list) = super::const_at::copy_ground(types, args, &mut req_tys) else {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         };

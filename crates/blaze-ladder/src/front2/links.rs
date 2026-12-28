@@ -832,14 +832,14 @@ impl<'a, 'c> Gather<'a, 'c> {
         Ok(self.out)
     }
 
-    fn with_lower<R>(&self, item_text: &str, at: ItemIndex, f: impl FnOnce(&ZirBody<'_>, std::alloc::Global) -> Result<R, LinksError<'a>>) -> Result<R, LinksError<'a>> {
+    fn with_lower<R>(&self, item_text: &str, at: ItemIndex, f: impl FnOnce(&ZirBody<'_>) -> Result<R, LinksError<'a>>) -> Result<R, LinksError<'a>> {
         let low = blaze_zir::body::lower_signature(item_text, self.edition, &mut { self.cfg })
             .map_err(|_| LinksError::Cfg { krate: self.krate, at: self.at(at) })?;
-        f(&low, std::alloc::Global)
+        f(&low)
     }
 
     fn is_cfg_out(&self, item_text: &str, at: ItemIndex) -> Result<bool, LinksError<'a>> {
-        self.with_lower(item_text, at, |low, _| Ok(low.view().cfg_out()))
+        self.with_lower(item_text, at, |low| Ok(low.view().cfg_out()))
     }
 
     /// The extern blocks declared inside the body of entry `at` (`item_text`: a fn's, const's
@@ -981,7 +981,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// decl. Gives whether it is off.
     fn extern_block(&mut self, item_text: &'a str, at: ItemIndex) -> Result<bool, LinksError<'a>> {
         let mut decls = Vec::new();
-        let off = self.with_lower(item_text, at, |low, alloc| {
+        let off = self.with_lower(item_text, at, |low| {
             if low.view().cfg_out() {
                 return Ok(true);
             }
@@ -1220,7 +1220,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             | ItemDetail::MacroDef | ItemDetail::Variant { .. } | ItemDetail::Field { .. } | ItemDetail::Error
             | ItemDetail::Unhandled { .. } => return Err(self.attr_err(at, "an entry of an extern block that is no fn, static or type")),
         }
-        let symbol = self.with_lower(item_text, at, |low, alloc| {
+        let symbol = self.with_lower(item_text, at, |low| {
             if low.view().cfg_out() {
                 return Ok(None);
             }
@@ -1271,7 +1271,7 @@ impl<'a, 'c> Gather<'a, 'c> {
         if !(sig.contains("no_mangle") || sig.contains("export_name") || sig.contains("cfg") || (is_static && sig.contains("link_section"))) {
             return Ok(false);
         }
-        let outcome = self.with_lower(item_text, at, |low, alloc| {
+        let outcome = self.with_lower(item_text, at, |low| {
             if low.view().cfg_out() {
                 return Ok((true, None, None));
             }

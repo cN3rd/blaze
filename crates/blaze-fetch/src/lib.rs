@@ -33,7 +33,6 @@
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), forbid(unsafe_code))]
 #![feature(allocator_ext)]
-#![feature(btreemap_alloc)]
 
 extern crate alloc;
 extern crate std;

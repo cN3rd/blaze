@@ -262,7 +262,7 @@ fn once<'w, T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(),
 pub(crate) fn parse<'w>(words: &'w [&'w str]) -> Result<TestArgs<'w>, TestWordError<'w>> {
     let mut filter: Option<&'w str> = None;
     let mut exact = false;
-    let mut skip = { Vec::new() };
+    let mut skip = Vec::new();
     let (mut only_ignored, mut include_ignored) = (false, false);
     let (mut fail_fast, mut no_fail_fast) = (false, false);
     let (mut benches, mut list, mut nocapture) = (false, false, false);

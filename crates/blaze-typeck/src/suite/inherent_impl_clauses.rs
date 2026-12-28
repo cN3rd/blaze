@@ -199,7 +199,7 @@ fn an_unknown_candidate_in_the_picking_group_leaves_the_body_not_checked() {
     let (fx, [_, s]) = unknown_world();
     let (b, root) = get_body();
     let mut cx = crate::infer::InferCtx::new();
-    let needs = crate::world::Needs::new_in();
+    let needs = crate::world::Needs::new();
     match crate::check_with(&b.view(s, root), &fx, &mut cx, &needs, Plant::None) {
         Ok(crate::Outcome::Need(_)) => {}
         Ok(crate::Outcome::Done(c)) => panic!("s: checked, with {:?}", c.diags.iter().map(|d| d.code.code()).collect::<Vec<_>>()),

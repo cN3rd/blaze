@@ -5,7 +5,6 @@
 //!
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic, explicit allocator only.
 
-use core::alloc::Allocator;
 
 use super::dce::{Item, each};
 use crate::{Block, Op, Ty, View, cfg::CfgAnalysis};
@@ -84,11 +83,11 @@ pub const fn op_latency_cycles(op: Op) -> u32 {
 
 /// Estimates register pressure using SSA intervals in reverse postorder. A single
 /// interval per value may span holes where the value is dead on another path.
-pub fn plan_ssa_regalloc<A: Allocator + Copy>(
+pub fn plan_ssa_regalloc(
     view: View<'_>,
     budget: RegBudget,
-    alloc: A,
 ) -> SsaRegPlan {
+
     let len = view.len();
     let blocks = view.blocks();
     if len == 0 || blocks == 0 {
@@ -98,11 +97,9 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
     // Value IDs index the original instruction columns. Only positions in the
     // reachable RPO traversal can be compared as interval endpoints, since a
     // dominating definition can be physically laid out after its uses.
-    let cfg = CfgAnalysis::build(&view, alloc);
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut last_use = crate::simplify::scratch_filled(len, 0usize, wave_alloc);
-    let mut max_latch = crate::simplify::scratch_filled(blocks, None::<usize>, wave_alloc);
+    let cfg = CfgAnalysis::build(&view);
+    let mut last_use = crate::simplify::scratch_filled(len, 0usize);
+    let mut max_latch = crate::simplify::scratch_filled(blocks, None::<usize>);
     let mut pos = 0usize;
     let mut total_cycles = 0u32;
     for &b in cfg.rpo.iter() {
@@ -139,9 +136,9 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
     // In reverse RPO the stack contains merged back-edge intervals whose
     // headers follow the current definition. Extend a use inside one of these
     // intervals to its last latch, then charge pressure over [def, end).
-    let mut stack = super::scratch_vec::<(usize, usize)>(0, wave_alloc);
-    let mut gpr_delta = crate::simplify::scratch_filled(pos, 0i32, wave_alloc);
-    let mut fpr_delta = crate::simplify::scratch_filled(pos, 0i32, wave_alloc);
+    let mut stack = super::scratch_vec::<(usize, usize)>(0);
+    let mut gpr_delta = crate::simplify::scratch_filled(pos, 0i32);
+    let mut fpr_delta = crate::simplify::scratch_filled(pos, 0i32);
     for &b in cfg.rpo.iter().rev() {
         for inst in view.block(Block(b)).rev() {
             pos -= 1;
@@ -211,12 +208,11 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
 ///   for instruction index `inst`, or `1` when cold/unprofiled.
 /// - `reg_plan` + `budget`: feeds back remaining GPR headroom so we aggressively inline inside hot
 ///   loops when registers are available, and throttle back before introducing hot-loop spills.
-pub fn visit_opportunistic_inline_sites<A: Allocator + Copy>(
+pub fn visit_opportunistic_inline_sites(
     view: View<'_>,
     reg_plan: SsaRegPlan,
     budget: RegBudget,
     mut site_pgo_weight: impl FnMut(usize) -> u64,
-    alloc: A,
     mut visit: impl FnMut(OpportunisticInlineSite),
 ) {
     let blocks = view.blocks();
@@ -224,8 +220,8 @@ pub fn visit_opportunistic_inline_sites<A: Allocator + Copy>(
         return;
     }
 
-    let dom = CfgAnalysis::build(&view, alloc);
-    let loops = dom.loops(alloc);
+    let dom = CfgAnalysis::build(&view);
+    let loops = dom.loops();
 
     // Register headroom factor: full budget when >= 6 GPRs free; scaled down near saturation to
     // prevent over-inlining from causing hot-loop spills.
@@ -281,7 +277,7 @@ pub fn visit_opportunistic_inline_sites<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{RegBudget, SsaRegPlan, op_latency_cycles, plan_ssa_regalloc, u32_ix, usize_u32};
     use crate::simplify::sound_tests::{must_ok, must_ok_msg};
@@ -308,21 +304,19 @@ block2 normal:
   jump block1()
 ";
         let func =
-            must_ok_msg(crate::parse::parse_in(src, alloc::alloc::Global), "parses non-RPO LIR");
+            must_ok_msg(crate::parse::parse_in(src), "parses non-RPO LIR");
         must_ok_msg(crate::verify(func.view()), "block2 dominates block1");
-        let plan = plan_ssa_regalloc(func.view(), RegBudget::AARCH64, alloc::alloc::Global);
+        let plan = plan_ssa_regalloc(func.view(), RegBudget::AARCH64);
         assert_eq!(plan.peak_gprs, 2);
     }
 
     /// Reference `O(E_back * N)` scan for fixtures already in RPO.
     fn ref_plan_ssa_regalloc(view: View<'_>, budget: RegBudget) -> SsaRegPlan {
-        let alloc = alloc::alloc::Global;
         let len = view.len();
         if len == 0 {
             return SsaRegPlan::default();
         }
-        let wave_alloc = alloc::alloc::Global;
-        let mut last_use = crate::simplify::scratch_vec(len, wave_alloc);
+        let mut last_use = crate::simplify::scratch_vec(len);
         for i in 0..len {
             {
                 last_use.push(i)
@@ -361,8 +355,8 @@ block2 normal:
                 });
             }
         }
-        let mut gpr_delta = crate::simplify::scratch_filled(len + 1, 0i32, wave_alloc);
-        let mut fpr_delta = crate::simplify::scratch_filled(len + 1, 0i32, wave_alloc);
+        let mut gpr_delta = crate::simplify::scratch_filled(len + 1, 0i32);
+        let mut fpr_delta = crate::simplify::scratch_filled(len + 1, 0i32);
         for inst in 0..len {
             let ty = Ty(view.tys[inst]);
             if ty == Ty::NONE || last_use[inst] <= inst {
@@ -399,8 +393,7 @@ block2 normal:
 
     #[test]
     fn plan_ssa_regalloc_matches_reference_oracle_on_overlapping_and_nested_loops() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -454,7 +447,7 @@ block2 normal:
         b.ret(&[res]);
 
         let func = must_ok(b.finish_checked());
-        let fast = plan_ssa_regalloc(func.view(), RegBudget::AARCH64, alloc);
+        let fast = plan_ssa_regalloc(func.view(), RegBudget::AARCH64);
         let oracle = ref_plan_ssa_regalloc(func.view(), RegBudget::AARCH64);
         assert_eq!(fast, oracle);
     }

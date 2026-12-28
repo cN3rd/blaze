@@ -11,7 +11,7 @@
 //!    same wave synchronize on [`HostSysrootSingleflight`] (`Mutex` + per-waiter
 //!    `blaze_core::wait::Parker` with explicit deadline and RAII leader-cleanup guard). Only ONE
 //!    leader resolves/maps the host sysroot DAG (using available worker parallelism), then
-//!    every concurrent module borrows `OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>` in O(1)
+//!    every concurrent module borrows `OwnArc<ResolvedHostSysroot>` in O(1)
 //!    with zero re-mmaps and zero re-decodes.
 //! 3. **Zero double-resolve with `Stage::Names` (Rule 51, Rule 70):** A command-scoped
 //!    [`HostSysrootLease`] held by both `Names<'f>` and `NativeWaveCache` shares verified
@@ -20,7 +20,6 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
-use std::alloc::Global;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
@@ -684,7 +683,7 @@ impl SharedSysrootCrate {
 
     /// Rule 21 airtight check: returns `true` iff every dependency recorded in `self.handed_deps`
     /// is present in `deps` with the exact same `EXPORTS_DOMAIN` digest.
-    pub(crate) fn matches_deps(&self, deps: &[VerifiedExports<'_>], alloc: impl core::alloc::Allocator + core::alloc::AllocatorClone) -> bool {
+    pub(crate) fn matches_deps(&self, deps: &[VerifiedExports<'_>]) -> bool {
         let mut by_key = std::collections::BTreeMap::new();
         for dep in deps {
             by_key.entry(dep.key()).or_insert(dep);
@@ -1057,7 +1056,7 @@ fn build_stage_names_resolution_from_shared(
     items_out_domain: &'static str,
     expansions_out_domain: &'static str,
 ) -> Option<crate::names::Resolution> {
-    if !entry.matches_deps(job.deps, job.kept) {
+    if !entry.matches_deps(job.deps) {
         return None;
     }
     let cached = entry.stage_names_exp.as_ref()
@@ -1301,7 +1300,7 @@ struct InFlightSysroot {
 }
 
 impl InFlightSysroot {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self {
             state: Mutex::new(InFlightSysrootState::Running { waiters: OwnVec::new() },
             ),
@@ -1380,7 +1379,7 @@ enum SysrootSlot {
 /// wave while followers wait with a bounded `Parker` deadline (Rule 18).
 pub(crate) struct HostSysrootSingleflight {
     slots: Mutex<Map<ContentId, SysrootSlot, FixedState>>,
-    shared: std::alloc::Global,
+
 }
 
 const _: fn() = || {
@@ -1390,11 +1389,9 @@ const _: fn() = || {
 
 impl HostSysrootSingleflight {
     pub(crate) fn new() -> Self {
-        let shared = std::alloc::Global;
         Self {
             slots: Mutex::new(Map::with_hasher(FixedState::default()),
             ),
-            shared,
         }
     }
 
@@ -1411,7 +1408,7 @@ impl HostSysrootSingleflight {
                 Some(SysrootSlot::Ready(arc)) => return Ok(OwnArc::clone(arc)),
                 Some(SysrootSlot::InFlight(flight)) => Err(OwnArc::clone(flight)),
                 None => {
-                    let flight = OwnArc::new_in(InFlightSysroot::new_in(), self.shared);
+                    let flight = OwnArc::new(InFlightSysroot::new());
                     guard.insert(key, SysrootSlot::InFlight(OwnArc::clone(&flight)));
                     Ok(flight)
                 }
@@ -1446,7 +1443,7 @@ impl HostSysrootSingleflight {
         let mut guard = LeaderGuard { owner: self, key, flight, completed: false };
         match resolve_leader() {
             Ok(resolved) => {
-                let arc = OwnArc::new_in(resolved, self.shared);
+                let arc = OwnArc::new(resolved);
                 {
                     let mut slots = self.slots.lock();
                     slots.insert(key, SysrootSlot::Ready(OwnArc::clone(&arc)));
@@ -2575,7 +2572,6 @@ mod tests {
 
     #[test]
     fn shared_sysroot_crate_matches_deps_enforces_exact_exports_digest() {
-        let alloc = std::alloc::Global;
         let dep_key = CrateItemKey(ContentId([0xaa; 32]));
         let rec_v1 = error_record(dep_key, "core", Edition::E2024).expect("rec v1");
         let rec_v2 = error_record(dep_key, "core_mutated", Edition::E2024).expect("rec v2");
@@ -2597,9 +2593,9 @@ mod tests {
             handed_deps: Arc::from([(dep_key, digest1)]),
             unresolved: 0,
         };
-        assert!(entry.matches_deps(&[v1], alloc), "matching exports digest must pass");
-        assert!(!entry.matches_deps(&[v2], alloc), "mismatched exports digest must be rejected (Rule 21)");
-        assert!(!entry.matches_deps(&[], alloc), "missing dependency must be rejected (Rule 21)");
+        assert!(entry.matches_deps(&[v1]), "matching exports digest must pass");
+        assert!(!entry.matches_deps(&[v2]), "mismatched exports digest must be rejected (Rule 21)");
+        assert!(!entry.matches_deps(&[]), "missing dependency must be rejected (Rule 21)");
     }
 
     #[test]

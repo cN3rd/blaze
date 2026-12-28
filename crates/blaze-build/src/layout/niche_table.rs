@@ -23,7 +23,6 @@
 //! off (`Layouts::niche_off`), the `Option<NonZero<u8>>` row (what a `transmute` to its byte
 //! reads) and the other niche rows fail.
 
-use core::alloc::Allocator;
 
 use blaze_typeck::{AdtKind, IntTy, Mutbl, PNode, PTy, UintTy};
 
@@ -60,7 +59,7 @@ struct Want {
 const W: Want = Want { size: 0, align: 1, tag: None, tag_valid: None, writes: &[], scalar: None, offsets: &[] };
 
 /// What is wrong with layout `id` against `w`, each line naming the row.
-fn wrong<A: Allocator + Clone>(name: &str, ls: &Layouts<A>, id: LayoutId, w: &Want) -> Vec<String> {
+fn wrong(name: &str, ls: &Layouts, id: LayoutId, w: &Want) -> Vec<String> {
     let mut out = Vec::new();
     let l = ls.get(id);
     if (l.size, l.align_bytes()) != (w.size, w.align) {
@@ -102,10 +101,9 @@ fn wrong<A: Allocator + Clone>(name: &str, ls: &Layouts<A>, id: LayoutId, w: &Wa
     out
 }
 
-fn lay_in<A: Allocator + Clone>(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Layouts<A>, t: PTy) -> Result<LayoutId, LayoutError> {
-    let scratch = alloc::alloc::Global;
+fn lay_in(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Layouts, t: PTy) -> Result<LayoutId, LayoutError> {
 
-    let mut cx = LayoutCx { ground: &mut g.t, facts, scratch };
+    let mut cx = LayoutCx { ground: &mut g.t, facts };
     ls.of(t, &mut cx)
 }
 
@@ -128,7 +126,7 @@ fn pat(g: &mut G, base: PTy, start: u128, end: u128) -> PTy {
 /// Every row laid out in `ls` (niche filling planted off when `niche_off`): the failures, and
 /// whether the `Option<NonZero<u8>>` row (the transmute row) failed.
 fn table(niche_off: bool) -> (Vec<String>, bool) {
-    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut ls = Layouts::new();
     ls.niche_off = niche_off;
     let rust = ReprAttrs::RUST;
     let transparent = ReprAttrs { transparent: true, ..ReprAttrs::RUST };

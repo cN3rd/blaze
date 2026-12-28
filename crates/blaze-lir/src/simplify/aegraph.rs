@@ -24,7 +24,6 @@
 //!      with forward-operand fixups for non-RPO dominating blocks, verified with `verify_in`.
 
 use crate::GuardedVec;
-use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use indexmap::IndexSet as OrderSet;
 
@@ -176,7 +175,7 @@ impl AegraphStats {
 /// Result of [`aegraph_optimize`]: verified LIR [`Func`] and optimization telemetry.
 #[derive(Debug)]
 pub struct AegraphOutput {
-    pub func: Func<alloc::alloc::Global>,
+    pub func: Func,
     pub stats: AegraphStats,
 }
 
@@ -300,7 +299,6 @@ struct ScopedGvn {
 
 impl<'a> ScopedGvn {
     fn new(hint_insts: usize) -> Self {
-    let alloc = alloc::alloc::Global;
 
         // At most two bindings per instruction (original and reduced form)
         // keep the active load at or below 2/3, even in a straight-line block.
@@ -309,10 +307,10 @@ impl<'a> ScopedGvn {
         let limit = 1usize << (usize::BITS - 6);
         let cap = hint_insts.saturating_mul(3).min(limit).max(32).next_power_of_two();
         Self {
-            keys: scratch_filled(cap, GvnKey::EMPTY, alloc),
-            vals: scratch_filled(cap, NONE, alloc),
+            keys: scratch_filled(cap, GvnKey::EMPTY),
+            vals: scratch_filled(cap, NONE),
             mask: cap - 1,
-            undo: scratch_vec(hint_insts.min(cap).max(32), alloc),
+            undo: scratch_vec(hint_insts.min(cap).max(32)),
         }
     }
 
@@ -564,15 +562,14 @@ struct ScopedCtxEq {
 
 impl<'a> ScopedCtxEq {
     fn new() -> Self {
-    let alloc = alloc::alloc::Global;
 
         Self {
             active: ColorId::ROOT,
-            frames: scratch_vec(0, alloc),
-            heads: scratch_vec(0, alloc),
-            versions: scratch_vec(0, alloc),
-            relations: scratch_vec(0, alloc),
-            links: scratch_vec(0, alloc),
+            frames: scratch_vec(0),
+            heads: scratch_vec(0),
+            versions: scratch_vec(0),
+            relations: scratch_vec(0),
+            links: scratch_vec(0),
         }
     }
 
@@ -808,7 +805,7 @@ impl<'a> ScopedCtxEq {
 /// exactly one predecessor, returns `Some((cond, branch_truth))`.
 fn dominating_br_edge_fact(
     view: &View<'_>,
-    dom: &CfgAnalysis<alloc::alloc::Global>,
+    dom: &CfgAnalysis,
     idom_b: u32,
     b: u32,
 ) -> Option<(u32, bool)> {
@@ -1200,22 +1197,21 @@ struct AeGraph {
 
 impl<'a> AeGraph {
     fn new(hint_insts: usize) -> Self {
-    let alloc = alloc::alloc::Global;
 
         let cap = hint_insts.max(32).min((usize::MAX / 2) / 128);
         Self {
-            uf_parent: scratch_vec(cap, alloc),
-            class_head: scratch_vec(cap, alloc),
-            class_ty: scratch_vec(cap, alloc),
-            class_owner: scratch_vec(cap, alloc),
+            uf_parent: scratch_vec(cap),
+            class_head: scratch_vec(cap),
+            class_ty: scratch_vec(cap),
+            class_owner: scratch_vec(cap),
             constants: OrderSet::with_hasher(FixedState::default()),
-            divisions: scratch_vec(0, alloc),
-            class_const: scratch_vec(cap, alloc),
-            class_shape: scratch_vec(cap, alloc),
-            best_node: scratch_vec(cap, alloc),
-            best_cost: scratch_vec(cap, alloc),
-            enodes: scratch_vec(cap.saturating_mul(2), alloc),
-            enode_next: scratch_vec(cap.saturating_mul(2), alloc),
+            divisions: scratch_vec(0),
+            class_const: scratch_vec(cap),
+            class_shape: scratch_vec(cap),
+            best_node: scratch_vec(cap),
+            best_cost: scratch_vec(cap),
+            enodes: scratch_vec(cap.saturating_mul(2)),
+            enode_next: scratch_vec(cap.saturating_mul(2)),
         }
     }
 
@@ -1927,14 +1923,13 @@ fn memory_action(view: &View<'_>, inst: usize) -> MemoryAction {
 /// outgoing edge therefore needs only one visit.
 fn memory_frontier<'a>(
     view: &View<'_>,
-    dom: &CfgAnalysis<alloc::alloc::Global>,
+    dom: &CfgAnalysis,
 ) -> Result<GuardedVec<bool>, SimplifyError> {
-    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
-    let mut heads = scratch_filled(blocks, NONE, alloc);
-    let mut next = scratch_filled(blocks, NONE, alloc);
-    let mut scheduled = scratch_filled(blocks, false, alloc);
+    let mut heads = scratch_filled(blocks, NONE);
+    let mut next = scratch_filled(blocks, NONE);
+    let mut scheduled = scratch_filled(blocks, false);
     for b in 0..blocks {
         let block = usize_u32(b);
         if dom.is_reachable(block)
@@ -1949,9 +1944,9 @@ fn memory_frontier<'a>(
         }
     }
 
-    let mut in_idf = scratch_filled(blocks, false, alloc);
-    let mut visited = scratch_filled(blocks, false, alloc);
-    let mut stack = scratch_vec(0, alloc);
+    let mut in_idf = scratch_filled(blocks, false);
+    let mut visited = scratch_filled(blocks, false);
+    let mut stack = scratch_vec(0);
     for level in (0..blocks).rev() {
         while *heads.get(level).ok_or(BAD_BLOCK)? != NONE {
             let root = *heads.get(level).ok_or(BAD_BLOCK)?;
@@ -2028,7 +2023,6 @@ pub fn aegraph_optimize_with_laws<'a>(
     opts: AegraphOpts,
     laws: AlgebraicLawTable<'_>,
 ) -> Result<AegraphOutput, SimplifyError> {
-    let alloc = alloc::alloc::Global;
 
     if view.blocks() == 0 {
         return Err(SimplifyError::Refused { inst: 0, what: "a function with no blocks" });
@@ -2037,10 +2031,10 @@ pub fn aegraph_optimize_with_laws<'a>(
     let len = view.len();
     let ptr_bits = view.head.ptr_bits;
 
-    verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+    verify_in(view).map_err(SimplifyError::Verify)?;
 
     if unstable_values(&view) {
-        let func = view.to_func_in(alloc);
+        let func = view.to_func_in();
         let count = usize_u32(len);
         let stats =
             AegraphStats { insts_before: count, insts_after: count, ..AegraphStats::default() };
@@ -2052,8 +2046,8 @@ pub fn aegraph_optimize_with_laws<'a>(
     if len > limit || blocks > limit {
         return Err(SimplifyError::Refused { inst: 0, what: "aegraph input index capacity" });
     }
-    let dom = CfgAnalysis::build(&view, alloc);
-    let loops = dom.loops(alloc);
+    let dom = CfgAnalysis::build(&view);
+    let loops = dom.loops();
     let mut natural_loops = 0u32;
     for b in 0..blocks {
         if loops.is_header(usize_u32(b)) {
@@ -2068,17 +2062,17 @@ pub fn aegraph_optimize_with_laws<'a>(
     let mut gvn = ScopedGvn::new(len);
     let mut ctx_eq = ScopedCtxEq::new();
     // Contextually-known constant condition/scrutinee recorded at `Op::Br`/`Op::Switch` sites.
-    let mut term_const = scratch_filled(len, ConstId(NONE), alloc);
-    let mut contextual_value = scratch_filled(len, false, alloc);
-    let mut contextual_term = scratch_filled(len, false, alloc);
+    let mut term_const = scratch_filled(len, ConstId(NONE));
+    let mut contextual_value = scratch_filled(len, false);
+    let mut contextual_term = scratch_filled(len, false);
     // Maps each original LIR instruction index -> its canonical e-class id (or `NONE` if unreachable).
-    let mut inst_class: GuardedVec<u32> = scratch_filled(len, NONE, alloc);
+    let mut inst_class: GuardedVec<u32> = scratch_filled(len, NONE);
     // Intersected flags for deduplicated original instructions.
-    let mut flags_and: GuardedVec<u8> = scratch_filled(len, u8::MAX, alloc);
+    let mut flags_and: GuardedVec<u8> = scratch_filled(len, u8::MAX);
     // Whether an original instruction is forced-kept (e.g. non-forwarded load or trapping div/rem).
-    let mut inst_kept: GuardedVec<bool> = scratch_filled(len, true, alloc);
+    let mut inst_kept: GuardedVec<bool> = scratch_filled(len, true);
     // Whether an original `Udiv`/`Sdiv`/`Urem`/`Srem` was proven trap-free.
-    let mut trap_free: GuardedVec<bool> = scratch_filled(len, false, alloc);
+    let mut trap_free: GuardedVec<bool> = scratch_filled(len, false);
 
     // Dominator-scoped memory forwarding state: `(ptr_cls, off, ty, align, range, val_cls)`.
     const MAX_MEM_FACTS: usize = 32;
@@ -2086,12 +2080,12 @@ pub fn aegraph_optimize_with_laws<'a>(
     // still get their original e-class via the general memory barrier arm.
     let has_loads = view.ops.contains(&Op::Load.to_byte());
     let mut mem_known: GuardedVec<(u32, i32, u16, u8, u32, u32)> =
-        scratch_vec(if has_loads { MAX_MEM_FACTS } else { 0 }, alloc);
-    let mut mem_saved: GuardedVec<(u32, i32, u16, u8, u32, u32)> = scratch_vec(0, alloc);
+        scratch_vec(if has_loads { MAX_MEM_FACTS } else { 0 });
+    let mut mem_saved: GuardedVec<(u32, i32, u16, u8, u32, u32)> = scratch_vec(0);
     let mem_frontier = if has_loads && blocks > 1 {
         memory_frontier(&view, &dom)?
     } else {
-        scratch_vec(0, alloc)
+        scratch_vec(0)
     };
 
     let mut prefixes = OrderSet::with_hasher(FixedState::default());
@@ -2102,7 +2096,7 @@ pub fn aegraph_optimize_with_laws<'a>(
         Enter(u32),
         Exit { gvn_mark: usize, mem_mark: usize },
     }
-    let mut dfs: GuardedVec<DomVisit> = scratch_vec(blocks.saturating_mul(2), alloc);
+    let mut dfs: GuardedVec<DomVisit> = scratch_vec(blocks.saturating_mul(2));
     if dom.is_reachable(0) {
         dfs.push(DomVisit::Enter(0));
     }
@@ -4098,7 +4092,7 @@ pub fn aegraph_optimize_with_laws<'a>(
         // lookup against the original view can set reorder_calls.
         let laws = laws.for_body(func.view(), scope.root, scope.bodies);
         if let Some((balanced, count)) =
-            super::reassoc::try_reassociate_with_laws(func.view(), laws, alloc)?
+            super::reassoc::try_reassociate_with_laws(func.view(), laws)?
         {
             stats.rewrites = stats.rewrites.saturating_add(count);
             stats.insts_after = usize_u32(balanced.ops.len());
@@ -4611,8 +4605,7 @@ fn elaborate<'a>(
     inst_kept: &[bool],
     trap_free: &[bool],
     stats: &mut AegraphStats,
-) -> Result<Func<alloc::alloc::Global>, SimplifyError> {
-    let alloc = alloc::alloc::Global;
+) -> Result<Func, SimplifyError> {
 
     let blocks = view.blocks();
     let len = view.len();
@@ -4624,7 +4617,7 @@ fn elaborate<'a>(
     };
 
     // 1. Fold constant `Op::Br` (or identical-target `Br`) and constant `Op::Switch` to `Jump`.
-    let mut jump_choice = scratch_filled(len, JumpChoice(0), alloc);
+    let mut jump_choice = scratch_filled(len, JumpChoice(0));
     for b in 0..blocks {
         let range = view.block(Block(usize_u32(b)));
         if range.is_empty() {
@@ -4715,8 +4708,8 @@ fn elaborate<'a>(
     }
 
     // 2. Compute post-folding reachable blocks & compact `block_map`.
-    let mut reached = scratch_filled(blocks, false, alloc);
-    let mut blk_work: GuardedVec<u32> = scratch_vec(blocks, alloc);
+    let mut reached = scratch_filled(blocks, false);
+    let mut blk_work: GuardedVec<u32> = scratch_vec(blocks);
     if let Some(first) = reached.get_mut(0) {
         *first = true;
         blk_work.push(0);
@@ -4767,7 +4760,7 @@ fn elaborate<'a>(
             }
         }
     }
-    let mut block_map = scratch_filled(blocks, NONE, alloc);
+    let mut block_map = scratch_filled(blocks, NONE);
     let mut next_blk = 0u32;
     for b in 0..blocks {
         if reached.get(b).copied().unwrap_or(false) {
@@ -4778,9 +4771,9 @@ fn elaborate<'a>(
 
     // 3. Reverse-worklist liveness over chosen `best_node`s (integrated DCE).
     let num_classes = eg.uf_parent.len();
-    let mut class_live = scratch_filled(num_classes, false, alloc);
-    let mut pinned = scratch_filled(len, false, alloc);
-    let mut work: GuardedVec<EClassId> = scratch_vec(len, alloc);
+    let mut class_live = scratch_filled(num_classes, false);
+    let mut pinned = scratch_filled(len, false);
+    let mut work: GuardedVec<EClassId> = scratch_vec(len);
 
     let mark_class = |c: EClassId, class_live: &mut [bool], work: &mut GuardedVec<EClassId>| {
         let r = eg.find_const(c);
@@ -4867,7 +4860,7 @@ fn elaborate<'a>(
     }
 
     // 4. Single-pass linear SSA emission with forward-operand fixups.
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -4878,8 +4871,8 @@ fn elaborate<'a>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut class_emitted: GuardedVec<u32> = scratch_filled(num_classes, NONE, alloc);
-    let mut fixups: GuardedVec<ClassFixup> = scratch_vec(0, alloc);
+    let mut class_emitted: GuardedVec<u32> = scratch_filled(num_classes, NONE);
+    let mut fixups: GuardedVec<ClassFixup> = scratch_vec(0);
 
     for b in 0..blocks {
         if !reached.get(b).copied().unwrap_or(false) {
@@ -5000,7 +4993,7 @@ fn elaborate<'a>(
     }
 
     stats.insts_after = usize_u32(func.ops.len());
-    verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(func)
 }
 
@@ -5019,7 +5012,7 @@ fn output_index(len: usize, count: usize) -> Result<u32, SimplifyError> {
 
 #[inline]
 fn reserve_extra(
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
     count: usize,
 ) -> Result<u32, SimplifyError> {
     let at = output_index(func.extra.len(), count)?;
@@ -5028,7 +5021,7 @@ fn reserve_extra(
 }
 
 #[inline]
-fn push_extra(func: &mut Func<alloc::alloc::Global>, word: u32) -> Result<(), SimplifyError> {
+fn push_extra(func: &mut Func, word: u32) -> Result<(), SimplifyError> {
     reserve_extra(func, 1)?;
     func.extra.push(word);
     Ok(())
@@ -5036,7 +5029,7 @@ fn push_extra(func: &mut Func<alloc::alloc::Global>, word: u32) -> Result<(), Si
 
 #[inline]
 fn push_raw_inst(
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -5063,7 +5056,7 @@ fn push_raw_inst(
 }
 
 pub(super) fn try_emit_int_const(
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
     ty: Ty,
     val: u128,
     loc: u32,
@@ -5136,7 +5129,7 @@ fn resolve_class_operand(
     in_extra: bool,
     pos: usize,
     loc: u32,
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
 ) -> Result<u32, SimplifyError> {
     let root = eg.find_const(c);
     let mapped = *class_emitted.get(root.idx()).ok_or(BAD_POOL)?;
@@ -5169,7 +5162,7 @@ fn emit_enode(
     class_emitted: &[u32],
     fixups: &mut GuardedVec<ClassFixup>,
     loc: u32,
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
 ) -> Result<u32, SimplifyError> {
     match node {
         ENode::Orig(orig_inst) => emit_orig_inst(
@@ -5293,7 +5286,7 @@ fn emit_enode(
         ENode::MagicDiv64 { a, plan, is_rem } => {
             let (divisor, plan) = *eg.divisions.get(u32_ix(plan.0)).ok_or(BAD_POOL)?;
             let a_root = eg.find_const(a);
-            let push_bin = |func: &mut Func<alloc::alloc::Global>,
+            let push_bin = |func: &mut Func,
                             op: Op,
                             lhs: u32,
                             rhs: u32|
@@ -5303,7 +5296,7 @@ fn emit_enode(
                 push_extra(func, rhs)?;
                 push_raw_inst(func, op, Flags::NONE, Ty::I64, at, 0, loc)
             };
-            let push_bin_fix = |func: &mut Func<alloc::alloc::Global>,
+            let push_bin_fix = |func: &mut Func,
                                 fixups: &mut GuardedVec<ClassFixup>,
                                 op: Op,
                                 lhs_cls: EClassId,
@@ -5405,7 +5398,7 @@ fn emit_orig_inst(
     block_map: &[u32],
     class_emitted: &[u32],
     fixups: &mut GuardedVec<ClassFixup>,
-    func: &mut Func<alloc::alloc::Global>,
+    func: &mut Func,
 ) -> Result<u32, SimplifyError> {
     let op = view.op(inst);
     let flags = Flags(view.flags.get(inst).copied().unwrap_or(0) & flags_mask);
@@ -5456,7 +5449,7 @@ fn emit_orig_inst(
             let words = view.extra;
 
             let emit_target = |at: &mut usize,
-                               func: &mut Func<alloc::alloc::Global>,
+                               func: &mut Func,
                                fixups: &mut GuardedVec<ClassFixup>|
              -> Result<(), SimplifyError> {
                 let raw_blk = *words.get(*at).ok_or(BAD_BLOCK)?;
@@ -5607,13 +5600,12 @@ mod tests {
 
     #[test]
     fn contracted_fma_reassociates_only_when_both_sources_allow_it() {
-        let alloc = alloc::alloc::Global;
         for (add_flags, mul_flags, reassoc) in [
             (Flags::CONTRACT | Flags::REASSOC, Flags::CONTRACT | Flags::REASSOC, true),
             (Flags::CONTRACT | Flags::REASSOC, Flags::CONTRACT, false),
             (Flags::CONTRACT, Flags::CONTRACT | Flags::REASSOC, false),
         ] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F32); 3], &[Param::of(Ty::F32)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -5627,7 +5619,7 @@ mod tests {
             let func = must_ok(b.finish_verified());
             let out = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
             let view = out.func.view();
-            must_ok(verify_in(view, alloc));
+            must_ok(verify_in(view));
             let mut fma = (0..view.len()).filter(|&inst| view.op(inst) == Op::Fma);
             let inst = must_some(fma.next());
             assert!(fma.next().is_none());
@@ -5637,9 +5629,8 @@ mod tests {
 
     #[test]
     fn from_exposed_preserves_provenance_but_ptr_addr_recovers_the_address() {
-        let alloc = alloc::alloc::Global;
         for op in [Op::PtrAddr, Op::Expose] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let ptr = Param::of(Ty::PTR);
             let int = Param::of(Ty::I64);
             let sig = b.sig(Conv::C, Variadic::No, &[ptr], &[ptr, int, int]);
@@ -5655,7 +5646,7 @@ mod tests {
             let f = must_ok(b.finish_verified());
             let out = must_ok(aegraph_optimize(f.view(), AegraphOpts::new(true)));
             let v = out.func.view();
-            must_ok(verify_in(v, alloc));
+            must_ok(verify_in(v));
             let ret = v.operands(v.len() - 1).values().0;
             let recovered = super::u32_ix(ret[0]);
             assert_eq!(v.op(recovered), Op::FromExposed);
@@ -5668,8 +5659,7 @@ mod tests {
 
     #[test]
     fn intrinsic_cse_preserves_identity_and_ordered_vector_operands() {
-        let alloc = alloc::alloc::Global;
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let ty = must_some(Ty::vector(crate::Scalar::I32, 4));
         let p = Param::of(ty);
         let sig = b.sig(Conv::C, Variadic::No, &[p, p, p], &[p]);
@@ -5691,7 +5681,7 @@ mod tests {
         let func = must_ok(b.finish_verified());
         let out = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
         let v = out.func.view();
-        must_ok(verify_in(v, alloc));
+        must_ok(verify_in(v));
         let mut calls = (0..v.len()).filter(|&i| v.op(i) == Op::TargetIntrinsic);
         for (id, args) in
             [(h, [0, 1, 2]), (h, [0, 1, 0]), (h2, [0, 1, 2]), (h2, [3, 3, 4]), (h, [6, 5, 2])]
@@ -5707,8 +5697,7 @@ mod tests {
 
     #[test]
     fn intrinsic_cse_keeps_both_clock_reads() {
-        let alloc = alloc::alloc::Global;
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         let clock = b.intrinsic("llvm.readcyclecounter", sig);
         b.set_signature(sig);
@@ -5721,7 +5710,7 @@ mod tests {
         let func = must_ok(b.finish_verified());
         let out = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
         let v = out.func.view();
-        must_ok(verify_in(v, alloc));
+        must_ok(verify_in(v));
         assert_eq!((0..v.len()).filter(|&i| v.op(i) == Op::TargetIntrinsic).count(), 2);
     }
 
@@ -5733,10 +5722,9 @@ mod tests {
     /// - Strength reduction: `x * 8 -> shl x, 3`, `udiv y, 16 -> lshr y, 4`, `urem y, 32 -> and y, 31`
     /// - Cmp / Select simplification: `icmp eq x, x -> 1`, `select(1, a, b) -> a`, `select(c, v, v) -> v`
     /// - Cross-block dominating CSE: `(x + y)` computed in entry and reused (commuted `y + x`) in a dominated block!
-    fn build_torture_fn() -> VerifiedFunc<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_torture_fn() -> VerifiedFunc {
 
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5829,10 +5817,9 @@ mod tests {
     /// and constant reassociation for single-pass `aegraph_optimize` testing and timing.
     fn build_bench_fn(
         chain_len: usize,
-    ) -> VerifiedFunc<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    ) -> VerifiedFunc {
 
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+        let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -5932,9 +5919,8 @@ mod tests {
     fn absent_operand_maps_do_not_silently_select_zero() {
         use super::{AeGraph, NONE, mapped_index, resolve_emitted_operand, scratch_vec};
 
-        let alloc = alloc::alloc::Global;
         let eg = AeGraph::new(1);
-        let mut fixups = scratch_vec(0, alloc);
+        let mut fixups = scratch_vec(0);
         assert_eq!(mapped_index(&[0, NONE], 0), Some(0));
         for raw in [1, 2] {
             assert_eq!(mapped_index(&[0, NONE], raw), None);
@@ -5985,7 +5971,6 @@ mod tests {
 
     #[test]
     fn folds_both_rotates_at_every_scalar_integer_width() {
-        let alloc = alloc::alloc::Global;
         for ty in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128] {
             let width = ty.bits(64);
             let high = 1u128 << (width - 1);
@@ -5999,7 +5984,7 @@ mod tests {
                 (width + 1, left, right),
                 (width - 1, right, left),
             ] {
-                let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+                let mut b: Builder<Full> = Builder::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(ty), Param::of(ty)]);
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
@@ -6026,7 +6011,7 @@ mod tests {
                 for view in [out.func.view(), rules.view()] {
                     assert!((0..view.len()).all(|i| !matches!(view.op(i), Op::Rotl | Op::Rotr)));
                     let Outcome::Returned(vals) =
-                        must_ok_msg(eval::run_in(view, &[], 100, alloc), "folded values")
+                        must_ok_msg(eval::run_in(view, &[], 100), "folded values")
                     else {
                         panic!("rotate did not return at width {width} count {count}");
                     };
@@ -6042,7 +6027,6 @@ mod tests {
 
     #[test]
     fn aegraph_single_pass_causal_proof_and_eval_equivalence() {
-        let alloc = alloc::alloc::Global;
         let func = build_torture_fn();
 
         // 1. Run single-pass `aegraph_optimize` directly and verify Rule 23 causal counters!
@@ -6102,17 +6086,16 @@ mod tests {
         for &(x, y) in inputs {
             let args = [x, y].map(|n| Val::Int(u128::from(u64::from_ne_bytes(n.to_ne_bytes()))));
             let ref_res =
-                must_ok_msg(eval::run_in(func.view(), &args, 10_000, alloc), "reference eval");
-            let opt_res = must_ok_msg(eval::run_in(opt_view, &args, 10_000, alloc), "aegraph eval");
+                must_ok_msg(eval::run_in(func.view(), &args, 10_000), "reference eval");
+            let opt_res = must_ok_msg(eval::run_in(opt_view, &args, 10_000), "aegraph eval");
             assert_eq!(ref_res, opt_res, "eval mismatch on ({x}, {y})");
         }
     }
 
     #[test]
     fn aegraph_memory_facts_at_conditional_store_join() {
-        let alloc = alloc::alloc::Global;
         for (loads, store) in [(false, true), (true, false), (true, true)] {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let int = Param::of(Ty::I64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), int], &[int]);
             b.set_signature(sig);
@@ -6142,7 +6125,7 @@ mod tests {
             let func = must_ok(b.finish_verified());
             let out = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
             let v = out.func.view();
-            must_ok(verify_in(v, alloc));
+            must_ok(verify_in(v));
             let count = |op| (0..v.len()).filter(|&i| v.op(i) == op).count();
             assert_eq!(count(Op::Store), usize::from(store));
             assert_eq!(count(Op::Load), usize::from(loads) + usize::from(loads && store));
@@ -6152,11 +6135,10 @@ mod tests {
 
     #[test]
     fn aegraph_magic_udiv_urem_and_store_load_forwarding() {
-        let alloc = alloc::alloc::Global;
 
         // Function with non-pow2 `udiv`/`urem` by 10 + stack-slot store-to-load forwarding.
         let func = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(8, 3, SlotKind::Named);
@@ -6191,7 +6173,7 @@ mod tests {
             out.stats.strength_reductions
         );
         let ov = out.func.view();
-        must_ok(verify_in(ov, alloc));
+        must_ok(verify_in(ov));
         assert_eq!(
             (0..ov.len()).filter(|&i| matches!(ov.op(i), Op::Udiv | Op::Urem)).count(),
             0,
@@ -6202,19 +6184,18 @@ mod tests {
             &[0, 1, 9, 10, 11, 99, 123_456_789, u64::MAX / 2, u64::MAX - 1, u64::MAX];
         for &x in inputs {
             let ref_res =
-                must_ok(eval::run_in(func.view(), &[Val::Int(u128::from(x))], 10_000, alloc));
-            let opt_res = must_ok(eval::run_in(ov, &[Val::Int(u128::from(x))], 10_000, alloc));
+                must_ok(eval::run_in(func.view(), &[Val::Int(u128::from(x))], 10_000));
+            let opt_res = must_ok(eval::run_in(ov, &[Val::Int(u128::from(x))], 10_000));
             assert_eq!(ref_res, opt_res, "eval magic div mismatch for x={x}");
         }
     }
 
     #[test]
     fn aegraph_non_rpo_dominating_block_fixups_sound() {
-        let alloc = alloc::alloc::Global;
         // Block 0 jumps to Block 2 (which defines `v = x + y` and dominates Block 1),
         // then Block 2 jumps to Block 1 (which computes commuted `y + x` and `v * 8`).
         let func = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -6251,19 +6232,18 @@ mod tests {
 
         for &(x, y) in &[(3i64, 4i64), (-11, 29), (1000, -500)] {
             let args = [x, y].map(|n| Val::Int(u128::from(u64::from_ne_bytes(n.to_ne_bytes()))));
-            let r1 = must_ok(eval::run_in(func.view(), &args, 10_000, alloc));
-            let r2 = must_ok(eval::run_in(ov, &args, 10_000, alloc));
+            let r1 = must_ok(eval::run_in(func.view(), &args, 10_000));
+            let r2 = must_ok(eval::run_in(ov, &args, 10_000));
             assert_eq!(r1, r2);
         }
     }
 
     #[test]
     fn aegraph_single_pass_loop_workload_equivalence() {
-        let alloc = alloc::alloc::Global;
         let func = build_bench_fn(12);
 
         let single_out = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
-        must_ok(verify_in(single_out.func.view(), alloc));
+        must_ok(verify_in(single_out.func.view()));
         assert!(single_out.stats.cse_hits > 0);
         assert!(single_out.stats.strength_reductions > 0);
         assert_eq!(single_out.stats.natural_loops, 1);
@@ -6274,19 +6254,18 @@ mod tests {
                 Val::Int(u128::from(u64::from_ne_bytes(a.to_ne_bytes()))),
                 Val::Int(u128::from(u64::from_ne_bytes(k.to_ne_bytes()))),
             ];
-            let r_ref = must_ok(eval::run_in(func.view(), &args, 100_000, alloc));
-            let r_new = must_ok(eval::run_in(single_out.func.view(), &args, 100_000, alloc));
+            let r_ref = must_ok(eval::run_in(func.view(), &args, 100_000));
+            let r_new = must_ok(eval::run_in(single_out.func.view(), &args, 100_000));
             assert_eq!(r_ref, r_new);
         }
     }
 
     #[test]
     fn aegraph_opt_contextual_branch_eq_diseq_zero_merge_leakage() {
-        let alloc = alloc::alloc::Global;
 
         // 1. Diamond branch `if a == b` with downstream checks in both arms + post-merge checks.
         let func = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -6354,7 +6333,7 @@ mod tests {
             "aegraph_optimize succeeds",
         );
         let ov = out.func.view();
-        must_ok_msg(verify_in(ov, alloc), "optimized diamond IR verifies");
+        must_ok_msg(verify_in(ov), "optimized diamond IR verifies");
 
         // Causal proof: both arms fold all downstream `icmp` and `sub` away; merge stays dynamic.
         assert!(ov.blocks() >= 4, "diamond blocks must remain live");
@@ -6380,8 +6359,8 @@ mod tests {
         ] {
             let args = [Val::Int(av), Val::Int(bv_val)];
             let before =
-                must_ok_msg(eval::run_in(func.view(), &args, 10_000, alloc), "eval before");
-            let after = must_ok_msg(eval::run_in(ov, &args, 10_000, alloc), "eval after");
+                must_ok_msg(eval::run_in(func.view(), &args, 10_000), "eval before");
+            let after = must_ok_msg(eval::run_in(ov, &args, 10_000), "eval after");
             assert_eq!(after, before, "eval mismatch on ({av}, {bv_val})");
             let expected = if av == bv_val { 0b0101u128 } else { 0b1010u128 };
             match &after {
@@ -6393,7 +6372,7 @@ mod tests {
         // 2. Transitive equality + disequality propagation (`a != c` && `a == b` => `b != c`)
         //    with exact rollback on dominator-scope pop.
         let trans_fn = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -6450,7 +6429,7 @@ mod tests {
             "transitive aegraph_optimize succeeds",
         );
         let tv = trans_out.func.view();
-        must_ok_msg(verify_in(tv, alloc), "optimized transitive IR verifies");
+        must_ok_msg(verify_in(tv), "optimized transitive IR verifies");
         assert!(
             !tv.block(Block(1)).any(|i| tv.op(i) == Op::Icmp),
             "true arm must fold `b == c -> 0` and `b != c -> 1` via `a == b && a != c => b != c`"
@@ -6464,18 +6443,17 @@ mod tests {
         {
             let args = [Val::Int(av), Val::Int(bv_val), Val::Int(cv)];
             let before =
-                must_ok_msg(eval::run_in(trans_fn.view(), &args, 10_000, alloc), "eval before");
-            let after = must_ok_msg(eval::run_in(tv, &args, 10_000, alloc), "eval after");
+                must_ok_msg(eval::run_in(trans_fn.view(), &args, 10_000), "eval before");
+            let after = must_ok_msg(eval::run_in(tv, &args, 10_000), "eval after");
             assert_eq!(after, before, "transitive eval mismatch on ({av}, {bv_val}, {cv})");
         }
     }
 
     #[test]
     fn aegraph_opt_assume_neq_zero_eliminates_redundant_check() {
-        let alloc = alloc::alloc::Global;
 
         let func = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -6510,7 +6488,7 @@ mod tests {
             "aegraph_optimize succeeds",
         );
         let ov = out.func.view();
-        must_ok_msg(verify_in(ov, alloc), "optimized assume IR verifies");
+        must_ok_msg(verify_in(ov), "optimized assume IR verifies");
 
         // Causal proof: dead trap block, branch, and redundant zero checks are all eliminated.
         assert!(
@@ -6534,8 +6512,8 @@ mod tests {
         for xv in [1u64, 7, 42, u64::MAX] {
             let args = [Val::Int(u128::from(xv))];
             let before =
-                must_ok_msg(eval::run_in(func.view(), &args, 10_000, alloc), "eval before");
-            let after = must_ok_msg(eval::run_in(ov, &args, 10_000, alloc), "eval after");
+                must_ok_msg(eval::run_in(func.view(), &args, 10_000), "eval before");
+            let after = must_ok_msg(eval::run_in(ov, &args, 10_000), "eval after");
             assert_eq!(after, before, "eval mismatch at x={xv}");
             let expected = u128::from(xv.wrapping_add(1));
             match &after {
@@ -6544,21 +6522,20 @@ mod tests {
             }
         }
         let ub_before =
-            must_ok_msg(eval::run_in(func.view(), &[Val::Int(0)], 10_000, alloc), "eval ub before");
+            must_ok_msg(eval::run_in(func.view(), &[Val::Int(0)], 10_000), "eval ub before");
         let ub_after =
-            must_ok_msg(eval::run_in(ov, &[Val::Int(0)], 10_000, alloc), "eval ub after");
+            must_ok_msg(eval::run_in(ov, &[Val::Int(0)], 10_000), "eval ub after");
         assert!(matches!(ub_before, Outcome::Undefined { .. }));
         assert!(matches!(ub_after, Outcome::Undefined { .. }));
     }
 
     #[test]
     fn aegraph_opt_diseq_distinct_non_zst_slots_and_zst_negative_control() {
-        let alloc = alloc::alloc::Global;
 
         // 1. Positive control: distinct non-ZST stack slots, slot vs null (including ZST vs null),
         //    and deduplicated same-slot addresses all fold completely.
         let func = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let s0 = b.slot(8, 3, SlotKind::Temp);
@@ -6606,14 +6583,14 @@ mod tests {
             must_ok_msg(b.finish_verified(), "slot diseq LIR verifies")
         };
 
-        let before = must_ok_msg(eval::run_in(func.view(), &[], 10_000, alloc), "eval before");
+        let before = must_ok_msg(eval::run_in(func.view(), &[], 10_000), "eval before");
         let out = must_ok_msg(
             aegraph_optimize(func.view(), AegraphOpts::new(true)),
             "aegraph_optimize slot diseq succeeds",
         );
         let ov = out.func.view();
-        must_ok_msg(verify_in(ov, alloc), "optimized slot diseq IR verifies");
-        let after = must_ok_msg(eval::run_in(ov, &[], 10_000, alloc), "eval after");
+        must_ok_msg(verify_in(ov), "optimized slot diseq IR verifies");
+        let after = must_ok_msg(eval::run_in(ov, &[], 10_000), "eval after");
         assert_eq!(after, before);
         match &after {
             Outcome::Returned(vals) => assert_eq!(vals.as_slice(), &[Val::Int(0b10_1010u128)]),
@@ -6627,7 +6604,7 @@ mod tests {
         // 2. ZST negative control: two distinct ZST (`size == 0`) slots, or a ZST slot vs a
         //    non-ZST slot, may share an address and MUST NOT fold as disequal.
         let zst_fn = {
-            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let z0 = b.slot(0, 0, SlotKind::Temp);
@@ -6652,7 +6629,7 @@ mod tests {
         // The LIR evaluator intentionally refuses comparing indeterminate ZST slot addresses:
         // both pre-opt and post-opt IR must preserve both `Op::Icmp`s (never folding to a const).
         assert!(
-            eval::run_in(zst_fn.view(), &[], 10_000, alloc).is_err(),
+            eval::run_in(zst_fn.view(), &[], 10_000).is_err(),
             "ZST slot address comparison must remain indeterminate in eval before opt"
         );
         let zst_out = must_ok_msg(
@@ -6660,9 +6637,9 @@ mod tests {
             "aegraph_optimize ZST negative control succeeds",
         );
         let zv = zst_out.func.view();
-        must_ok_msg(verify_in(zv, alloc), "optimized ZST negative control IR verifies");
+        must_ok_msg(verify_in(zv), "optimized ZST negative control IR verifies");
         assert!(
-            eval::run_in(zv, &[], 10_000, alloc).is_err(),
+            eval::run_in(zv, &[], 10_000).is_err(),
             "ZST slot address comparison must remain indeterminate in eval after opt"
         );
         let zst_icmps = (0..zv.len()).filter(|&i| zv.op(i) == Op::Icmp).count();

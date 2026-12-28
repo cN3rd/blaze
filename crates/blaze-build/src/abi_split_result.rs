@@ -14,7 +14,6 @@
 //! discriminants or a reserved value inside the payload. Copying it installs its own
 //! niche scalar. Never overwrite that scalar with the wire tag.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{MemAttrs, Param, Sink};
 use blaze_lir::func::SlotKind;
@@ -82,8 +81,8 @@ struct Arm {
     initialized: u16,
 }
 
-pub struct SplitColdVariantPlan<A: Allocator> {
-    alloc: A,
+pub struct SplitColdVariantPlan {
+
     arms: CapVec<Arm>,
     tag_offset: i32,
     tag_ty: Ty,
@@ -93,7 +92,7 @@ pub struct SplitColdVariantPlan<A: Allocator> {
     cold_align: u8,
 }
 
-impl<A: Allocator> Drop for SplitColdVariantPlan<A> {
+impl Drop for SplitColdVariantPlan {
     fn drop(&mut self) {
         {  self.arms.clear(); self.arms.shrink_to_fit(); }
     }
@@ -102,8 +101,8 @@ impl<A: Allocator> Drop for SplitColdVariantPlan<A> {
 // Walk only initialized leaves. A word-sized load spanning tuple padding,
 // a union or an inactive enum field would introduce poison. Pointer lanes
 // must agree across arms so the LIR signature keeps their provenance.
-fn hot_field<A: Allocator + Copy>(
-    layouts: &mut Layouts<A>, cx: &mut LayoutCx<'_, '_>, ty: PTy, at: u64,
+fn hot_field(
+    layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>, ty: PTy, at: u64,
     initialized: &mut u16, lanes: &mut [Option<Ty>; 2], pending: &mut CapVec<(PTy, u64)>,
 ) -> Result<bool, BuildError> {
     let id = layouts.of(ty, cx).map_err(crate::shims::layout_error)?;
@@ -168,12 +167,12 @@ fn hot_field<A: Allocator + Copy>(
     Ok(true)
 }
 
-impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
+impl SplitColdVariantPlan {
     /// Both ends must have the same closed identity, layout and attribute facts.
     pub fn new(
-        target: SplitColdVariantAbi, instance: Instance, abi: Abi, result: PTy, layouts: &mut Layouts<A>,
+        target: SplitColdVariantAbi, instance: Instance, abi: Abi, result: PTy, layouts: &mut Layouts,
         cx: &mut LayoutCx<'_, '_>,
-    ) -> Result<Option<SplitColdVariantPlan<A>>, BuildError> {
+    ) -> Result<Option<SplitColdVariantPlan>, BuildError> {
         if abi != Abi::Rust || instance.item != MONO_OUTLINE_ITEM
             || crate::mono_outline_of(instance, cx.ground.view()).is_none()
             || layouts.ptr_bytes() != 8
@@ -301,7 +300,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
             Param::of(second.unwrap_or(Ty::I64))];
         let Some(return_count) = target.return_count(max_hot) else { return Ok(None) };
         Ok(Some(SplitColdVariantPlan {
-            alloc: owner, arms: arms,
+            arms: arms,
             tag_offset, tag_ty, returns, return_count, cold_size, cold_align,
         }))
     }
@@ -331,12 +330,12 @@ impl Arm {
         })
     }
 
-    fn offset_addr<A: Allocator + Clone, S: Sink<A>>(self, b: &mut Builder<A, S>, base: Value) -> Value {
+    fn offset_addr<S: Sink>(self, b: &mut Builder<S>, base: Value) -> Value {
         let offset = b.iconst(Ty::I64, u128::from(self.payload.offset));
         b.ptr_add(Flags::NONE, base, offset)
     }
 
-    fn copy<A: Allocator + Clone, S: Sink<A>>(self, b: &mut Builder<A, S>, dst: Value, src: Value) {
+    fn copy<S: Sink>(self, b: &mut Builder<S>, dst: Value, src: Value) {
         if self.payload.size != 0 {
             let size = b.iconst(Ty::I64, u128::from(self.payload.size));
             b.bulk(Op::Memcpy, Flags::NONE, dst, src, size, MemAttrs::default());
@@ -344,8 +343,8 @@ impl Arm {
     }
 }
 
-fn merge_chunk<A: Allocator + Clone, S: Sink<A>>(
-    b: &mut Builder<A, S>, word: Value, mut part: Value, ty: Ty, shift: u128,
+fn merge_chunk<S: Sink>(
+    b: &mut Builder<S>, word: Value, mut part: Value, ty: Ty, shift: u128,
 ) -> Value {
     if ty != Ty::I64 && ty != Ty::PTR {
         part = b.convert(Op::Zext, Flags::NONE, Ty::I64, part);
@@ -358,7 +357,7 @@ fn merge_chunk<A: Allocator + Clone, S: Sink<A>>(
     b.binary(Op::Or, Flags::NONE, word, shifted)
 }
 
-impl<P: Allocator> SplitColdVariantPlan<P> {
+impl SplitColdVariantPlan {
     fn wire_ty(&self) -> Ty {
         let [wire, ..] = &self.returns;
         wire.ty
@@ -380,18 +379,18 @@ impl<P: Allocator> SplitColdVariantPlan<P> {
         }
     }
 
-    pub fn cold_slot<A: Allocator + Clone, S: Sink<A>>(&self, b: &mut Builder<A, S>) -> Value {
+    pub fn cold_slot<S: Sink>(&self, b: &mut Builder<S>) -> Value {
         let slot = b.slot(self.cold_size, self.cold_align, SlotKind::Temp);
         b.slot_addr(slot)
     }
 
-    fn physical<A: Allocator + Clone, S: Sink<A>>(&self, b: &mut Builder<A, S>, bits: u128) -> Value {
+    fn physical<S: Sink>(&self, b: &mut Builder<S>, bits: u128) -> Value {
         if self.tag_ty == Ty::PTR { b.null() } else { b.iconst(self.tag_ty, bits) }
     }
 
-    fn dispatch<A: Allocator + Clone, S: Sink<A>>(
-        &self, b: &mut Builder<A, S>, tag: Value, wire: bool,
-        mut emit: impl FnMut(&mut Builder<A, S>, Arm),
+    fn dispatch<S: Sink>(
+        &self, b: &mut Builder<S>, tag: Value, wire: bool,
+        mut emit: impl FnMut(&mut Builder<S>, Arm),
     ) {
         for (i, &arm) in self.arms.iter().enumerate() {
             let kind = if arm.coldness == VariantColdness::Hot { BlockKind::Normal } else { BlockKind::Cold };
@@ -416,14 +415,14 @@ impl<P: Allocator> SplitColdVariantPlan<P> {
         }
     }
 
-    pub fn emit_return<A: Allocator + Clone, S: Sink<A>>(
-        &self, b: &mut Builder<A, S>, result: Value, cold_out_ptr: Value,
+    pub fn emit_return<S: Sink>(
+        &self, b: &mut Builder<S>, result: Value, cold_out_ptr: Value,
     ) {
         self.finish(b, result, cold_out_ptr, true);
     }
 
-    fn finish<A: Allocator + Clone, S: Sink<A>>(
-        &self, b: &mut Builder<A, S>, result: Value, out: Value, split: bool,
+    fn finish<S: Sink>(
+        &self, b: &mut Builder<S>, result: Value, out: Value, split: bool,
     ) {
         let mem = MemAttrs::default();
         let bits = b.load(self.tag_ty, Flags::NONE, result, self.tag_offset, mem);
@@ -458,8 +457,8 @@ impl<P: Allocator> SplitColdVariantPlan<P> {
         });
     }
 
-    pub fn reconstruct<A: Allocator + Clone, S: Sink<A>>(
-        &self, b: &mut Builder<A, S>, dest: Value, cold_out_ptr: Value, values: &[Value],
+    pub fn reconstruct<S: Sink>(
+        &self, b: &mut Builder<S>, dest: Value, cold_out_ptr: Value, values: &[Value],
     ) {
         let Some(&tag) = values.first().filter(|_| values.len() == self.returns().len()) else {
             return b.trap(blaze_code::trap::ABORT);
@@ -512,8 +511,8 @@ pub(crate) enum Boundary {
     Call { statement: u32 },
 }
 
-pub(crate) struct Transport<P: Allocator> {
-    plan: SplitColdVariantPlan<P>,
+pub(crate) struct Transport {
+    plan: SplitColdVariantPlan,
     pointer: AirTy,
     unit: AirTy,
     wire: AirTy,
@@ -521,7 +520,7 @@ pub(crate) struct Transport<P: Allocator> {
     pub(crate) boundary: Boundary,
 }
 
-impl<P: Allocator> Transport<P> {
+impl Transport {
     pub(crate) fn layout(&self, ty: AirTy) -> Option<TypeLayout<'static>> {
         let (kind, size, align) = if ty == self.unit {
             (LayoutKind::Scalar(Ty::NONE), 0, 1)
@@ -588,8 +587,8 @@ impl<P: Allocator> Transport<P> {
         callee == self.operation
     }
 
-    pub(crate) fn emit<A: Allocator + Clone, S: Sink<A>>(
-        &self, b: &mut Builder<A, S>, request: StageBIntrinsic<'_>, view: LoweringView<'_>,
+    pub(crate) fn emit<S: Sink>(
+        &self, b: &mut Builder<S>, request: StageBIntrinsic<'_>, view: LoweringView<'_>,
     ) -> Result<IntrinsicResult, StageBError> {
         let bad = || StageBError::Unsupported {
             statement: request.statement, operation: "malformed split enum transport",
@@ -682,9 +681,9 @@ fn malformed() -> BuildError {
 
 // Reproduce type ordinals, including the lists and full-width constants.
 // The new transport types have no source identity and use Transport::layout.
-fn extend_types<P: Allocator>(
-    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan<P>, boundary: Boundary
-) -> Result<Transport<P>, BuildError> {
+fn extend_types(
+    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan, boundary: Boundary
+) -> Result<Transport, BuildError> {
     air_column_start(view.tys.list_words().len(), 0)?;
     let types = air_column_start(view.tys.len(), 4)?;
     let operation = CalleeId(air_column_start(view.callees.len(), 1)?);
@@ -712,9 +711,9 @@ fn extend_types<P: Allocator>(
     Ok(Transport { plan, pointer, wire, unit, operation, boundary })
 }
 
-pub(crate) fn lower<R, P: Allocator>(
-    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan<P>, boundary: Boundary,
-    emit: impl FnOnce(VerifiedLowering<'_>, Transport<P>, Option<(PlaceId, PlaceId)>) -> Result<R, BuildError>,
+pub(crate) fn lower<R>(
+    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan, boundary: Boundary,
+    emit: impl FnOnce(VerifiedLowering<'_>, Transport, Option<(PlaceId, PlaceId)>) -> Result<R, BuildError>,
 ) -> Result<R, BuildError> {
     if plan.returns().len() > 2 {
         return Err(BuildError::UnsupportedSig { what: "Stage B split transport requires at most two registers" });
@@ -944,15 +943,14 @@ mod tests {
 
     fn plan(
         abi: SplitColdVariantAbi, world: &World, g: &mut G, result: PTy,
-    ) -> Option<SplitColdVariantPlan<alloc::alloc::Global>> {
+    ) -> Option<SplitColdVariantPlan> {
         let entry = outline(g);
-        let scratch = alloc::alloc::Global;
-        let mut cx = LayoutCx { ground: &mut g.t, facts: world, scratch };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: world };
         let arch = match abi {
             SplitColdVariantAbi::NativePair => LayoutArch::Other,
             SplitColdVariantAbi::Aarch64Fast => LayoutArch::Aarch64,
         };
-        let mut layouts = Layouts::with_target_in(8, arch, scratch);
+        let mut layouts = Layouts::with_target_in(8, arch);
         match SplitColdVariantPlan::new(abi, entry, Abi::Rust, result, &mut layouts, &mut cx) {
             Ok(plan) => plan,
             Err(err) => panic!("split planning failed: {err:?}"),
@@ -969,12 +967,11 @@ mod tests {
         let result = g.adt(key, &[byte, large]);
         let entry = outline(&mut g);
         let native = SplitColdVariantAbi::NativePair;
-        let scratch = alloc::alloc::Global;
-        let mut layouts = Layouts::new_in(scratch);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch };
+        let mut layouts = Layouts::new();
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &world };
         assert_eq!(Abi::from_typeck(blaze_typeck::Abi::System), Some((Abi::C, true)));
         for arch in [LayoutArch::Other, LayoutArch::X86_64] {
-            let mut other = Layouts::with_target_in(8, arch, scratch);
+            let mut other = Layouts::with_target_in(8, arch);
             assert!(matches!(SplitColdVariantPlan::new(
                 SplitColdVariantAbi::Aarch64Fast, entry, Abi::Rust, result, &mut other, &mut cx,
             ), Ok(None)));
@@ -1117,8 +1114,8 @@ mod tests {
         round_trip(&niche, 1);
     }
 
-    fn verify_leaf(p: &SplitColdVariantPlan<alloc::alloc::Global>, copies: usize) {
-        let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc::alloc::Global);
+    fn verify_leaf(p: &SplitColdVariantPlan, copies: usize) {
+        let mut b: Builder = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 2], p.returns());
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1191,10 +1188,9 @@ mod tests {
         }
     }
 
-    fn round_trip(p: &SplitColdVariantPlan<alloc::alloc::Global>, copies: usize) {
-        let alloc = alloc::alloc::Global;
+    fn round_trip(p: &SplitColdVariantPlan, copies: usize) {
         let params = [Param::of(Ty::PTR), Param::of(Ty::PTR)];
-        let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+        let mut b: Builder = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &params, p.returns());
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1210,7 +1206,7 @@ mod tests {
 
         for arm in p.arms.iter() {
             let cold = arm.coldness != VariantColdness::Hot;
-            let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+            let mut b: Builder = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I8)]);
             b.set_signature(sig);
             let call_sig = b.sig(Conv::C, Variadic::No, &params, p.returns());
@@ -1291,7 +1287,7 @@ mod tests {
             };
             only_cold_copies(caller.view(), copies);
             let result = match run_calls_in(
-                caller.view(), BodyId([0; 32]), &[], 10000, &Program(leaf.view()), alloc,
+                caller.view(), BodyId([0; 32]), &[], 10000, &Program(leaf.view())
             ) {
                 Ok(outcome) => outcome,
                 Err(err) => panic!("round-trip call failed: {err:?}"),
@@ -1303,8 +1299,7 @@ mod tests {
     fn stage(
         facts: &World, g: &mut G, key: ItemKey, entry: Instance, caller: bool, zst: bool,
         hot_index: u32,
-    ) -> VerifiedFunc<alloc::alloc::Global> {
-        let alloc = alloc::alloc::Global;
+    ) -> VerifiedFunc {
         {
             let mut tys = PortableTys::new();
             let byte = tys.push(PortableTy::U8);
@@ -1376,8 +1371,8 @@ mod tests {
                 body: body.finish(), owner: OWNER, entry: Some(if caller { owner } else { entry }),
                 using_caps: UsingCapList::EMPTY, refs, callees, ground_types,
             };
-            let mut subst = Subst { args: &[], ground: &mut g.t, scratch: alloc };
-            let stage = match crate::build_air_stage_b(&air, &mut subst, facts, None, alloc) {
+            let mut subst = Subst { args: &[], ground: &mut g.t };
+            let stage = match crate::build_air_stage_b(&air, &mut subst, facts, None) {
                 Ok(stage) => stage,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };

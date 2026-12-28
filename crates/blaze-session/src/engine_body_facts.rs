@@ -1,6 +1,5 @@
 //! Apply CLI finding policy and adapt typed store and CAS keys to the BRF2 wire format.
 
-use core::alloc::Allocator;
 
 use blaze_driver::body_facts::{self, BodyFactsRecord};
 pub(crate) use blaze_driver::body_facts::{BodyFactsError, Class};
@@ -81,11 +80,11 @@ pub(crate) fn class_of(rules: impl IntoIterator<Item = u16>) -> Class {
 
 /// The facts record's payload for (`class`, `covers`, `typed`) onto `into` with `body_ir: None`
 /// and `semantic_deps: None`: `covers` sorted, one each (checked here: a refusal writes nothing).
-pub(crate) fn write<A: Allocator>(
+pub(crate) fn write(
     class: Class,
     covers: &[[u8; 16]],
     typed: Option<blaze_drive::Key>,
-    into: &mut Vec<u8, A>,
+    into: &mut Vec<u8>,
 ) -> Result<(), BodyFactsError> {
     write_with_body_ir(class, covers, typed, None, None, into)
 }
@@ -93,13 +92,13 @@ pub(crate) fn write<A: Allocator>(
 /// The Form 5 facts record's payload for (`class`, `covers`, `typed`, `body_ir`, `semantic_deps`)
 /// onto `into`: `covers` sorted, one each (checked here: a refusal writes nothing). The bytes are
 /// a function of the five inputs alone (rule 25).
-pub(crate) fn write_with_body_ir<A: Allocator>(
+pub(crate) fn write_with_body_ir(
     class: Class,
     covers: &[[u8; 16]],
     typed: Option<blaze_drive::Key>,
     body_ir: Option<blaze_cas::Key>,
     semantic_deps: Option<blaze_drive::Key>,
-    into: &mut Vec<u8, A>,
+    into: &mut Vec<u8>,
 ) -> Result<(), BodyFactsError> {
     let record = BodyFactsRecord {
         class,

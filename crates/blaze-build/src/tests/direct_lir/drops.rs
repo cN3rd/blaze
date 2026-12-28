@@ -1,7 +1,7 @@
 //! Compare the move analysis and unwind edges on logical and physical statement orders.
 
 use super::super::{
-    BodyBuf, DROP_IN_PLACE, Expr, Global, MAIN, PNode, Run, Stmt, TestWorld, UNIT, Val, conditional_drop_case,
+    BodyBuf, DROP_IN_PLACE, Expr, MAIN, PNode, Run, Stmt, TestWorld, UNIT, Val, conditional_drop_case,
     g_lit, g_world,
 };
 use super::{assert_cold_cleanup, compare};
@@ -13,14 +13,14 @@ fn only_the_initializing_branch_runs_drop_glue() {
     let stage = compare(&world, &body, root);
     let view = stage.lir.view();
     assert!(matches!(
-        blaze_lir::eval::run_in(view, &[Val::Int(0)], 256, Global),
+        blaze_lir::eval::run_in(view, &[Val::Int(0)], 256),
         Ok(Run::Returned(values)) if values.is_empty()
     ));
     // The only external call is drop glue, which the evaluator cannot execute.
     assert_eq!(stage.refs.len(), 1);
     assert_eq!(stage.refs[0].item, DROP_IN_PLACE);
     assert!(matches!(
-        blaze_lir::eval::run_in(view, &[Val::Int(1)], 256, Global),
+        blaze_lir::eval::run_in(view, &[Val::Int(1)], 256),
         Err(blaze_lir::eval::EvalError::Unsupported { op: Op::Call, .. })
     ));
 }

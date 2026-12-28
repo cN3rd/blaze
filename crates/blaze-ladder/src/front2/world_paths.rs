@@ -65,7 +65,6 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
     /// What `segments`, written in the body, name; when nothing, which segment failed, why,
     /// and what the segments before it named ([`Self::path_miss`]).
     pub(super) fn path(&self, scope: ScopeId, p: PathIdx, segments: &[Name]) -> Fetch<PathAnswer> {
-        let alloc = self.store.work_alloc();
         let mut written = SmallPathBuf::with_capacity(segments.len());
         for &s in segments {
             match self.spell.get(s) {

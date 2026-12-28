@@ -161,7 +161,7 @@ impl<'e> DecodedEntry<'e> {
 fn baseline_functions<'a>(
     front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
-    let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in();
+    let mut declarations = blaze_ladder::body_ids::DeclaredList::new();
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
     let mut functions = ByHashSet::with_capacity_and_hasher(declarations.len(), foldhash::fast::FixedState::default());
     for i in 0..declarations.len() {
@@ -524,8 +524,8 @@ impl<'a> RunBytes {
     pub(crate) fn new() -> RunBytes {
         RunBytes {
             sent: Set::with_hasher(BuildKeyHasher::default()),
-            queued: { Vec::new() },
-            bytes: { Vec::new() },
+            queued: Vec::new(),
+            bytes: Vec::new(),
             taken: 0,
             codes: Map::with_hasher(BuildKeyHasher::default()),
             by_key: Map::with_hasher(BuildKeyHasher::default()),

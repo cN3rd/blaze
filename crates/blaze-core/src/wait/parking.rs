@@ -498,7 +498,7 @@ pub(crate) fn a_park_is_ready_exactly_for_a_token(
 
 #[cfg(test)]
 mod theorems {
-    use std::alloc::Global;
+
 
     use blaze_sim::{Broke, Config, Tape, check};
 

@@ -34,7 +34,6 @@
 //! This emitter is arm64's only (`Isa` names no other architecture): an x86-64 placement of
 //! `f128` (SysV's SSE class, `xmm`) belongs to the tier that emits x86-64.
 
-use core::alloc::Allocator;
 
 use blaze_lir::{Op, Ty, Value, View};
 
@@ -143,7 +142,7 @@ pub(super) fn moved_of(view: View<'_>, inst: usize, op: Op) -> Option<(MoveOp, F
     Some((kind, width))
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// An entry parameter or a call's return in vector register `v`, of width `w`, to
     /// `inst`'s cell.
     pub(super) fn v_in(&mut self, v: u32, inst: usize, w: FloatWidth) {

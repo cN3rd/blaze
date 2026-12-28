@@ -1,9 +1,7 @@
 //! Local profile tables shared by portable projection and the compiler.
 
-use core::alloc::Allocator;
 use core::fmt;
 
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use alloc::vec::Vec as OwnVec;
@@ -535,8 +533,8 @@ impl IndirectSiteEntry {
 }
 
 /// Static profile estimates supplied by the compiler that owns the function bodies.
-pub trait StaticProfile<A: Allocator + Copy>: Sized {
-    fn estimate(module: &[Self], alloc: A) -> PgoSiteTable<A>;
+pub trait StaticProfile: Sized {
+    fn estimate(module: &[Self]) -> PgoSiteTable;
 }
 
 /// Parallel estimation keeps the compiler's runner and error type outside the profile format.
@@ -546,13 +544,13 @@ pub trait ParallelStaticProfile<R>: Sized {
     fn estimate_parallel(
         module: &[Self],
         runner: &R,
-    ) -> Result<PgoSiteTable<alloc::alloc::Global>, Self::Error>;
+    ) -> Result<PgoSiteTable, Self::Error>;
 }
 
 /// Sorted, deterministic weights for inlining, tiering and indirect call promotion.
-pub struct PgoSiteTable<A: Allocator> {
+pub struct PgoSiteTable {
     // The table owns the grant for all four columns so callers can drop it normally.
-    alloc: A,
+
     sites: Vec<SiteEntry>,
     bodies: Vec<BodyWeight>,
     indirect_sites: Vec<IndirectSiteEntry>,
@@ -562,7 +560,7 @@ pub struct PgoSiteTable<A: Allocator> {
     total_body_weight: u64,
 }
 
-impl<A: Allocator> Drop for PgoSiteTable<A> {
+impl Drop for PgoSiteTable {
     fn drop(&mut self) {
         {
             self.sites.clear();
@@ -599,10 +597,10 @@ fn unique_remaps<K: Copy + Ord>(rows: &mut Vec<(K, MatchConfidence, Option<BodyI
     rows.retain_mut(|row| row.2.is_some());
 }
 
-impl<A: Allocator + Copy> PgoSiteTable<A> {
-    fn empty(default_weight: u64, alloc: A) -> Self {
+impl PgoSiteTable {
+    fn empty(default_weight: u64) -> Self {
+
         Self {
-            alloc,
             sites: Vec::new(),
             bodies: Vec::new(),
             indirect_sites: Vec::new(),
@@ -618,13 +616,12 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     /// Duplicate `(caller, site_inst)` or `body` entries are summed saturatingly.
     /// `default_weight` is returned by [`Self::site_weight`] for call sites not present in
     /// `raw_sites` (pass `1` for partial profiles or `0` when an unsampled site is known cold).
-    pub fn new_in(
+    pub fn new(
         raw_sites: &[SiteEntry],
         raw_bodies: &[BodyWeight],
         default_weight: u64,
-        alloc: A,
-    ) -> PgoSiteTable<A> {
-        Self::new_with_identities_in(raw_sites, raw_bodies, &[], &[], default_weight, alloc)
+    ) -> PgoSiteTable {
+        Self::new_with_identities_in(raw_sites, raw_bodies, &[], &[], default_weight)
     }
 
     /// Builds a sorted, deduplicated PGO table including indirect / vtable call-site observations
@@ -634,15 +631,13 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         raw_bodies: &[BodyWeight],
         raw_indirect: &[IndirectSiteEntry],
         default_weight: u64,
-        alloc: A,
-    ) -> PgoSiteTable<A> {
+    ) -> PgoSiteTable {
         Self::new_with_identities_in(
             raw_sites,
             raw_bodies,
             raw_indirect,
             &[],
             default_weight,
-            alloc,
         )
     }
 
@@ -654,9 +649,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         raw_indirect: &[IndirectSiteEntry],
         raw_identities: &[BodyIdentity],
         default_weight: u64,
-        alloc: A,
-    ) -> PgoSiteTable<A> {
-        let mut table = Self::empty(default_weight, alloc);
+    ) -> PgoSiteTable {
+        let mut table = Self::empty(default_weight);
         {
             table.sites.extend_from_slice(raw_sites);
             table.bodies.extend_from_slice(raw_bodies);
@@ -680,7 +674,6 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     }
 
     fn finish(self) -> Self {
-        let owner = self.alloc;
         match self.canonicalize::<core::convert::Infallible>(|candidates, targets| {
             candidates.extend_from_slice(targets);
             Ok(())
@@ -1001,14 +994,13 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         &self,
         current: &[BodyIdentity],
         policy: StaleMatchPolicy,
-        alloc: A,
-    ) -> (PgoSiteTable<A>, StaleMatchStats) {
+    ) -> (PgoSiteTable, StaleMatchStats) {
+
         let mut stats = StaleMatchStats::ZERO;
-        let owner = alloc;
         let mut current_bodies = scratch::<BodyId>(current.len());
         let mut old_to_new =
             scratch::<(BodyId, MatchConfidence, Option<BodyId>, u64)>(current.len());
-        let mut table = Self::empty(self.default_weight, alloc);
+        let mut table = Self::empty(self.default_weight);
         table.bodies.reserve_exact(self.bodies.len().saturating_add(current.len()));
         table.sites.reserve_exact(self.sites.len());
         table.indirect_sites.reserve_exact(self.indirect_sites.len());
@@ -1131,8 +1123,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     /// Cold-start static PGO estimator for run #1 (before any runtime profile exists):
     /// assigns higher weights to call sites and bodies with loops, baseline weights to normal
     /// code, and `0` to `#[cold]` bodies and unwind/landing blocks.
-    pub fn estimate_static<M: StaticProfile<A>>(module: &[M], alloc: A) -> Self {
-        M::estimate(module, alloc)
+    pub fn estimate_static<M: StaticProfile>(module: &[M]) -> Self {
+        M::estimate(module)
     }
 
     /// Parallel [`Self::estimate_static`]: computes per-body summaries and call-site weights
@@ -1140,7 +1132,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     pub fn estimate_static_par<R, M: ParallelStaticProfile<R>>(
         module: &[M],
         runner: &R,
-    ) -> Result<PgoSiteTable<alloc::alloc::Global>, M::Error> {
+    ) -> Result<PgoSiteTable, M::Error> {
         M::estimate_parallel(module, runner)
     }
 
@@ -1148,13 +1140,12 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     /// Entries whose combined weight decays to `0` are dropped, keeping the persisted table compact.
     pub fn merge_decayed(
         &self,
-        fresh: &PgoSiteTable<A>,
+        fresh: &PgoSiteTable,
         decay_num: u64,
         decay_den: u64,
-        alloc: A,
-    ) -> PgoSiteTable<A> {
+    ) -> PgoSiteTable {
         let den = u128::from(decay_den);
-        let mut table = Self::empty(fresh.default_weight, alloc);
+        let mut table = Self::empty(fresh.default_weight);
         {
             table.sites.reserve_exact(self.sites.len().saturating_add(fresh.sites.len()));
             for s in self.sites.iter() {
@@ -1203,7 +1194,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
 
     /// Encodes this table into a deterministic, reboot-persistent `BPG1` v3 binary record sealed
     /// with a 32-byte BLAKE3 integrity digest (shared across runs, worktrees, and `blaze export`).
-    pub fn encode(&self, alloc: A) -> OwnVec<u8, A> {
+    pub fn encode(&self) -> OwnVec<u8> {
         const HEADER_BYTES: usize = 32; // magic(4) + version(4) + default_weight(8) + nsites(4) + nbodies(4) + nindirect(4) + nidentities(4)
         const SITE_BYTES: usize = 44; // BodyId(32) + site_inst(4) + weight(8)
         const BODY_BYTES: usize = 40; // BodyId(32) + weight(8)
@@ -1217,7 +1208,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
             .saturating_add(self.indirect_sites.len().saturating_mul(INDIRECT_BYTES))
             .saturating_add(self.identities.len().saturating_mul(IDENTITY_BYTES))
             .saturating_add(TRAILER_BYTES);
-        let mut out = OwnVec::with_capacity_in(total, alloc);
+        let mut out = OwnVec::with_capacity(total);
         out.extend_from_slice(&PGO_MAGIC);
         out.extend_from_slice(&PGO_VERSION.to_le_bytes());
         out.extend_from_slice(&self.default_weight.to_le_bytes());
@@ -1261,7 +1252,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     /// Decodes and verifies a persisted `BPG1` v3 PGO record, checking magic, version, explicit
     /// entry caps (Rule 18), exact length, BLAKE3 integrity digest, strictly increasing
     /// column keys, and `IndirectSiteEntry` and `BodyIdentity` invariants (Rule 3).
-    pub fn decode(bytes: &[u8], alloc: A) -> Result<PgoSiteTable<A>, PgoRecordError> {
+    pub fn decode(bytes: &[u8]) -> Result<PgoSiteTable, PgoRecordError> {
+
         const HEADER: usize = 32;
         const SITE_BYTES: usize = 44;
         const BODY_BYTES: usize = 40;
@@ -1331,7 +1323,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
             return Err(PgoRecordError::BadDigest);
         }
 
-        let mut table = Self::empty(default_weight, alloc);
+        let mut table = Self::empty(default_weight);
         {
             table
                 .sites
@@ -1422,7 +1414,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     }
 }
 
-impl<A: Allocator> PgoSiteTable<A> {
+impl PgoSiteTable {
     /// Weight of a direct call, or the configured default for an unobserved site.
     #[inline]
     pub fn site_weight(&self, caller: BodyId, site_inst: u32) -> u64 {
@@ -1437,14 +1429,13 @@ impl<A: Allocator> PgoSiteTable<A> {
 
 impl ProjectedPortableWeights<'_> {
     /// Build the local profile in its final columns, skipping unresolved bodies.
-    pub fn to_pgo_site_table<A: Allocator + Copy>(
+    pub fn to_pgo_site_table(
         &self,
         resolve_body: impl Fn(PortableBodyKey) -> Option<BodyId>,
         default_weight: u64,
-        alloc: A,
-    ) -> Result<PgoSiteTable<A>, alloc::collections::TryReserveError> {
-        let owner = alloc;
-        let mut table = PgoSiteTable::empty(default_weight, alloc);
+    ) -> Result<PgoSiteTable, alloc::collections::TryReserveError> {
+
+        let mut table = PgoSiteTable::empty(default_weight);
         table.bodies.try_reserve_exact(self.bodies.len())?;
         for b in self.bodies() {
             if let Some(body) = resolve_body(b.key) {
@@ -1477,16 +1468,15 @@ impl ProjectedPortableWeights<'_> {
     }
 
     /// Resolve a local profile against current identities and return stale-match statistics.
-    pub fn to_pgo_site_table_with_stale<A: Allocator + Copy>(
+    pub fn to_pgo_site_table_with_stale(
         &self,
         targets: &[(BodyId, StaleBodyQuery)],
         symbol_of_key: impl Fn(PortableBodyKey) -> Option<[u8; 32]>,
         policy: StaleMatchPolicy,
         default_weight: u64,
-        alloc: A,
-    ) -> Result<(PgoSiteTable<A>, StaleMatchStats), alloc::collections::TryReserveError> {
-        let owner = alloc;
-        let mut table = PgoSiteTable::empty(default_weight, alloc);
+    ) -> Result<(PgoSiteTable, StaleMatchStats), alloc::collections::TryReserveError> {
+
+        let mut table = PgoSiteTable::empty(default_weight);
         let mut stats = StaleMatchStats::ZERO;
         let mut old_to_new =
             scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0);
@@ -1581,17 +1571,16 @@ mod tests {
                 cfg_shape_digest: [3; 32],
             }),
             1,
-            alloc::alloc::Global,
         );
-        let bytes = table.encode(alloc::alloc::Global);
+        let bytes = table.encode();
         let decoded =
-            PgoSiteTable::decode(&bytes, alloc::alloc::Global).expect("canonical profile");
+            PgoSiteTable::decode(&bytes).expect("canonical profile");
         assert_eq!(decoded.total_site_weight(), u64::MAX);
         assert_eq!(decoded.total_body_weight(), u64::MAX);
         let mut start = 32usize;
         for width in [44, 40, 124, 96] {
             for replacement in [a, BodyId([0; 32])] {
-                let mut corrupt = table.encode(alloc::alloc::Global);
+                let mut corrupt = table.encode();
                 let second = start + width;
                 corrupt[second..second + 32].copy_from_slice(&replacement.0);
                 let end = corrupt.len() - 32;
@@ -1599,7 +1588,7 @@ mod tests {
                 let digest = hasher.update(&corrupt[..end]).finish().0;
                 corrupt[end..].copy_from_slice(&digest);
                 assert_eq!(
-                    format!("{:?}", PgoSiteTable::decode(&corrupt, alloc::alloc::Global).err()),
+                    format!("{:?}", PgoSiteTable::decode(&corrupt).err()),
                     format!("{:?}", Some(PgoRecordError::MalformedEntry))
                 );
             }
@@ -1620,12 +1609,10 @@ mod tests {
             &[IndirectSiteEntry::monomorphic(indirect, 5, cold, 10, 10)],
             &[identity(hot)],
             1,
-            alloc::alloc::Global,
         );
         let (out, stats) = table.resolve_for_identities_in(
             &[identity(cold), identity(indirect)],
             StaleMatchPolicy::DEFAULT,
-            alloc::alloc::Global,
         );
         assert_eq!(stats.exact_hits, 2);
         assert_eq!(out.body_weight(cold), 0);
@@ -1646,13 +1633,11 @@ mod tests {
             &[IndirectSiteEntry::monomorphic(old, 8, a, 90, 100)],
             &[identity(old)],
             0,
-            alloc::alloc::Global,
         );
         for current in [[identity(a), identity(b)], [identity(a), identity(old)]] {
             let (out, _) = table.resolve_for_identities_in(
                 &current,
                 StaleMatchPolicy::DEFAULT,
-                alloc::alloc::Global,
             );
             assert_eq!(out.site_entries(), table.site_entries());
             assert_eq!(out.indirect_site_entries(), table.indirect_site_entries());
@@ -1681,7 +1666,7 @@ mod tests {
                 let digest = hasher.update(&bytes[..32]).finish().0;
                 bytes[32..].copy_from_slice(&digest);
                 assert_eq!(
-                    PgoSiteTable::decode(&bytes, alloc::alloc::Global)
+                    PgoSiteTable::decode(&bytes)
                         .err()
                         .map(|e| format!("{e:?}")),
                     Some(format!("{error:?}"))
@@ -1699,52 +1684,51 @@ mod tests {
             &[],
             &[BodyIdentity { body: foo, item_path_hash: [0x11; 32], cfg_shape_digest: [0x22; 32] }],
             1,
-            alloc::alloc::Global,
         );
-        let encoded = table.encode(alloc::alloc::Global);
+        let encoded = table.encode();
         // 1. TooShort
         assert_eq!(
-            format!("{:?}", PgoSiteTable::decode(&[0u8; 8], alloc::alloc::Global).err()),
+            format!("{:?}", PgoSiteTable::decode(&[0u8; 8]).err()),
             format!("{:?}", Some(PgoRecordError::TooShort))
         );
 
         // 2. BadMagic
-        let mut bad_magic = table.encode(alloc::alloc::Global);
+        let mut bad_magic = table.encode();
         bad_magic[0] = b'X';
         assert_eq!(
-            format!("{:?}", PgoSiteTable::decode(bad_magic.as_slice(), alloc::alloc::Global).err()),
+            format!("{:?}", PgoSiteTable::decode(bad_magic.as_slice()).err()),
             format!("{:?}", Some(PgoRecordError::BadMagic))
         );
 
         // 3. BadVersion
-        let mut bad_ver = table.encode(alloc::alloc::Global);
+        let mut bad_ver = table.encode();
         bad_ver[4..8].copy_from_slice(&2u32.to_le_bytes());
         assert_eq!(
-            format!("{:?}", PgoSiteTable::decode(bad_ver.as_slice(), alloc::alloc::Global).err()),
+            format!("{:?}", PgoSiteTable::decode(bad_ver.as_slice()).err()),
             format!("{:?}", Some(PgoRecordError::BadVersion(2)))
         );
 
         // 4. LengthMismatch
         let truncated = &encoded.as_slice()[..encoded.len() - 1];
         assert_eq!(
-            format!("{:?}", PgoSiteTable::decode(truncated, alloc::alloc::Global).err()),
+            format!("{:?}", PgoSiteTable::decode(truncated).err()),
             format!("{:?}", Some(PgoRecordError::LengthMismatch))
         );
 
         // 5. BadDigest
-        let mut bad_digest = table.encode(alloc::alloc::Global);
+        let mut bad_digest = table.encode();
         let last = bad_digest.len() - 1;
         bad_digest[last] ^= 0xFF;
         assert_eq!(
             format!(
                 "{:?}",
-                PgoSiteTable::decode(bad_digest.as_slice(), alloc::alloc::Global).err()
+                PgoSiteTable::decode(bad_digest.as_slice()).err()
             ),
             format!("{:?}", Some(PgoRecordError::BadDigest))
         );
 
         // 6. MalformedEntry: all-zero BodyIdentity with re-sealed valid BLAKE3 digest MUST fail!
-        let mut bad_id = table.encode(alloc::alloc::Global);
+        let mut bad_id = table.encode();
         let id_start = 32 + 40; // header(32) + 1 body(40)
         for b in &mut bad_id[id_start + 32..id_start + 96] {
             *b = 0;
@@ -1754,7 +1738,7 @@ mod tests {
         let digest = h.update(&bad_id[..payload_len]).finish().0;
         bad_id[payload_len..].copy_from_slice(&digest);
         assert_eq!(
-            format!("{:?}", PgoSiteTable::decode(bad_id.as_slice(), alloc::alloc::Global).err()),
+            format!("{:?}", PgoSiteTable::decode(bad_id.as_slice()).err()),
             format!("{:?}", Some(PgoRecordError::MalformedEntry))
         );
     }

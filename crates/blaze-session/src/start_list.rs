@@ -75,7 +75,6 @@
 //! at its first call like any row ([`Held::Other`]).
 
 use core::fmt;
-use core::alloc::Allocator;
 
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{Lent, LentError, Namespace};
@@ -430,7 +429,7 @@ fn span(start: usize, end: usize) -> (u32, u32) {
 }
 
 impl<'a> Rows {
-    pub(crate) fn new_in() -> Rows {
+    pub(crate) fn new() -> Rows {
         Rows {
             data: std::vec::Vec::new(),
             named: std::vec::Vec::new(),
@@ -1050,7 +1049,7 @@ impl core::error::Error for ListError {}
 /// was ever written, or the store let its record go (compaction over the cap keeps a pointer's
 /// newest value, not its target): a hint lost costs a start, and the list is written again at
 /// exit.
-pub(crate) fn held<'m, D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(lent: &'m Lent<D, A>, name: &ListName) -> Result<Option<&'m [u8]>, ListError> {
+pub(crate) fn held<'m, D: Driver>(lent: &'m Lent<D, ::std::alloc::Global>, name: &ListName) -> Result<Option<&'m [u8]>, ListError> {
     let target = match lent.pointed(ReservedTag::StartList.tag(),&CasKey(name.0)) {
         Ok(Some(target)) => target,
         Ok(None) | Err(LentError::TargetGone { .. }) => return Ok(None),
@@ -1071,7 +1070,7 @@ pub(crate) enum Wrote {
 
 /// `bytes` (an [`encode`]d list) as the list `name` points at, unless `held` (what [`held`]
 /// read at the start) is these bytes already: then nothing is written.
-pub(crate) fn write<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(lent: &Lent<D, A>, name: &ListName, held: Option<&[u8]>, bytes: &[u8]) -> Result<Wrote, ListError> {
+pub(crate) fn write<D: Driver>(lent: &Lent<D, ::std::alloc::Global>, name: &ListName, held: Option<&[u8]>, bytes: &[u8]) -> Result<Wrote, ListError> {
     if held == Some(bytes) {
         return Ok(Wrote::Nothing);
     }
@@ -1088,7 +1087,7 @@ pub(crate) fn write<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClon
 /// whose key has no target the store holds: named by key alone and counted, never dropped
 /// quietly (rule 3); the next run builds them again. A row's record id is a file in the records
 /// folder, not a store record: it is not the store's to keep.
-pub(crate) fn rooted_keys<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone, B: Allocator>(lent: &Lent<D, A>, name: &ListName, bytes: &[u8], out: &mut std::vec::Vec<CasKey, B>) -> Result<u32, ListError> {
+pub(crate) fn rooted_keys<D: Driver, >(lent: &Lent<D, ::std::alloc::Global>, name: &ListName, bytes: &[u8], out: &mut std::vec::Vec<CasKey>) -> Result<u32, ListError> {
     out.push(CasKey(name.0));
     out.push(CasKey(ContentId::of(RECORD_DOMAIN, bytes)));
     let mut stale = 0u32;

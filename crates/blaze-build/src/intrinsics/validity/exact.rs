@@ -50,7 +50,6 @@
 //! item, so its pointee's alignment and size are not read (the Reference makes it UB; the
 //! assertion "does not guarantee to ever panic").
 
-use core::alloc::Allocator;
 
 use alloc::vec::Vec;
 use blaze_typeck::{Adt, AdtKind, List, PNode, PTy};
@@ -59,7 +58,7 @@ use super::Check;
 use crate::layout::{Fields, Layout, LayoutCx, LayoutError, Layouts, Refusal, Tail, Variants};
 
 /// Whether `ty` (ground) passes `check`: `true` builds nothing, `false` builds the panic.
-pub fn permits<A: Allocator + Clone>(check: Check, ty: PTy, layouts: &mut Layouts<A>, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+pub fn permits(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
     layouts.of(ty, cx)?;
     match check {
         Check::Inhabited => inhabited(ty, layouts, cx),
@@ -84,10 +83,9 @@ fn narrowed_holds(check: Check, l: &Layout, ptr_bytes: u8) -> bool {
 }
 
 /// The fill checks, over a work list of the types held by value (no recursion).
-fn filled<A: Allocator + Clone>(check: Check, ty: PTy, layouts: &mut Layouts<A>, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
     let facts = cx.facts;
     let ptr_bytes = layouts.ptr_bytes();
-    let alloc = cx.scratch;
     let mut todo = Vec::new();
     let mut parts = Vec::new();
     todo.push(ty);
@@ -218,10 +216,9 @@ enum Form<'w> {
 
 /// The and-or evaluation of inhabitedness: a post-order walk on a work stack, each type
 /// decided once (`state`, sparse by ground type so `O(|reachable|)` rather than `O(max_ty_index)`).
-fn inhabited<A: Allocator + Clone>(ty: PTy, layouts: &mut Layouts<A>, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+fn inhabited(ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
     let facts = cx.facts;
-    let mut state: crate::instance::PtyMap<u8, A> = crate::instance::PtyMap::new_in(layouts.alloc());
-    let alloc = cx.scratch;
+    let mut state: crate::instance::PtyMap<u8> = crate::instance::PtyMap::new();
     let mut stack = Vec::new();
     let mut parts = Vec::new();
     stack.push(ty);

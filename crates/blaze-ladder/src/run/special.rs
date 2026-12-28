@@ -392,18 +392,16 @@ struct RootTable {
     symbols: CapVec<Symbol>,
     /// The instance name being encoded, reused.
     name: CapVec<u8>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a> RootTable {
     fn new() -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
-            rows: DeclaredList::new_in(),
+            rows: DeclaredList::new(),
             symbols: CapVec::new(),
             name: CapVec::new(),
-            alloc,
         }
     }
 
@@ -417,7 +415,7 @@ impl<'a> RootTable {
     /// row: its symbol. Used for synthetic shim roots such as the test report shim.
     fn push_as(&mut self, what: &'static str, tabled: ItemKey, item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, RootsError> {
         self.name.clear();
-        { let alloc = self.alloc;
+        {
             encode_instance_into(item, args, ground, &mut self.name).map_err(|error| RootsError::Symbol { what, error })?;
             let symbol = fn_symbol_of_name(&self.name);
             self.rows.push(tabled, &self.name);
@@ -551,9 +549,8 @@ fn shim_parts(shim: &Shim<'_>) -> KeyParts {
 /// The shim's entry: blaze-build's `start::c_main_shim` built at [`PTR_BITS`], its two calls
 /// named by the callees' symbols, declaring both callees (so the walk reaches them from it).
 fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    let alloc = std::alloc::Global;
 
-    let mut b = blaze_lir::Builder::<std::alloc::Global, blaze_lir::Full>::new_in(PTR_BITS, alloc);
+    let mut b = blaze_lir::Builder::<blaze_lir::Full>::new(PTR_BITS);
     let lang_start = b.reference(RefKind::Func, LANG_START_PLACE);
     let main = b.reference(RefKind::Func, MAIN_PLACE);
     blaze_build::start::c_main_shim(&mut b, lang_start, main).map_err(CodeRecordError::Shim)?;

@@ -5,7 +5,6 @@
 use core::num::NonZeroU8;
 use core::ops::Range;
 
-use alloc::alloc::Global;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
@@ -182,10 +181,9 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 
 impl SliceAliasTracker {
     fn check_aliases(&self) -> Result<(), EvalOutcome> {
-    let alloc = alloc::alloc::Global;
 
         // Tokens index the registration order. Sort only a temporary index of live ranges.
-        let mut active = guard_vec(Vec::new(), alloc);
+        let mut active = guard_vec(Vec::new());
         for slice in self.slices.iter() {
             if slice.active && !slice.range.is_empty() {
                 let Ok(_) = active.try_push((slice.alloc.0, slice.range.start, slice.range.end))
@@ -229,7 +227,6 @@ impl EvalMem {
         align: u8,
         ptr_bits: u32,
     ) -> Result<AllocId, EvalOutcome> {
-    let alloc = alloc::alloc::Global;
 
         // u32::MAX is reserved for pointers without provenance.
         let Ok(raw_id) = u32::try_from(self.bufs.len()) else {
@@ -264,7 +261,7 @@ impl EvalMem {
             }) else {
                 return Err(EvalOutcome::EvalFailed("allocation bytes exhausted"));
             };
-            let bytes = guard_vec(bytes, alloc);
+            let bytes = guard_vec(bytes);
             let Ok(states) = ({
                 let item = state;
                 let len = len;
@@ -276,7 +273,7 @@ impl EvalMem {
             }) else {
                 return Err(EvalOutcome::EvalFailed("byte states exhausted"));
             };
-            let states = guard_vec(states, alloc);
+            let states = guard_vec(states);
             let Ok(provenance) = ({
                 let item = None;
                 let len = len;
@@ -834,9 +831,8 @@ impl EvalMem {
         reference: RefId,
         data_bufs: &mut DataBuffers,
     ) -> Result<u32, EvalOutcome> {
-    let alloc = alloc::alloc::Global;
 
-        let mut pending = guard_vec(Vec::new(), alloc);
+        let mut pending = guard_vec(Vec::new());
         let id = self.queue_data(view, reference, data_bufs, &mut pending)?;
         let width = view.head.ptr_bits;
         let ptr_len = crate::index(width) / 8;
@@ -1502,7 +1498,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         verified: crate::Verified<'v>,
         args: &[SimVal],
     ) -> Result<CallFrame<'v>, EvalOutcome> {
-    let alloc = alloc::alloc::Global;
 
         let view = verified.view();
         let ptr_bits = view.head.ptr_bits;
@@ -1530,9 +1525,8 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 };
                 values
             },
-            alloc,
         );
-        let second = guard_vec(Vec::<Option<SimVal>>::new(), alloc);
+        let second = guard_vec(Vec::<Option<SimVal>>::new());
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
         let mut uses = guard_vec(
             {
@@ -1549,7 +1543,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 };
                 values
             },
-            alloc,
         );
         // Frame slots form a contiguous allocation range before any heap or static allocations.
         let first_slot = self.mem.bufs.len();
@@ -1637,7 +1630,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
     where
         'm: 'v,
     {
-    let alloc = alloc::alloc::Global;
 
         let view = entry.view();
         let sig = view.sig(SigId(view.head.sig));
@@ -1647,9 +1639,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         {
             proofs.insert(body_key(view), entry);
         }
-        let mut callers = guard_vec(Vec::new(), alloc);
+        let mut callers = guard_vec(Vec::new());
         let mut active = self.enter(entry, args)?;
-        let mut scratch = guard_vec(Vec::new(), alloc);
+        let mut scratch = guard_vec(Vec::new());
         'blocks: loop {
             let view = active.view;
             let ptr_bits = view.head.ptr_bits;
@@ -2317,7 +2309,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let verified = match proofs.get(&key) {
                             Some(&proof) => proof,
                             None => {
-                                let proof = crate::verify_in(callee, alloc)
+                                let proof = crate::verify_in(callee)
                                     .map_err(|e| EvalOutcome::EvalFailed(e.rule))?;
                                 {
                                     proofs.insert(key, proof);
@@ -2505,7 +2497,6 @@ pub fn eval_with_config<C: CalleeProvider>(
     callees: &C,
     config: InterpConfig,
 ) -> EvalReport {
-    let alloc = alloc::alloc::Global;
 
     let writes_before = mem.writes;
     let mut data_bufs = DataBuffers::new();
@@ -2525,7 +2516,7 @@ pub fn eval_with_config<C: CalleeProvider>(
     };
     let result = aliases.and_then(|()| {
         let first = interpreter.mem.bufs.len();
-        let result = crate::verify_in(view, alloc)
+        let result = crate::verify_in(view)
             .map_err(|e| EvalOutcome::EvalFailed(e.rule))
             .and_then(|verified| interpreter.run(verified, args));
         if result.is_err() {
@@ -2611,8 +2602,7 @@ mod tests {
 
     #[test]
     fn vector_overflow_projects_independent_wrapped_values_and_mask_bits() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32), Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2637,8 +2627,7 @@ mod tests {
     fn half_float_arithmetic_and_reductions_use_shared_rounding() {
         assert!(unmodelled_float_flags(Op::Fmul, Flags::NNAN));
         assert!(!unmodelled_float_flags(Op::FptoSi, Flags::IN_RANGE));
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let half = Param::of(Ty::F16);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[half, half]);
         b.set_signature(sig);
@@ -2659,12 +2648,11 @@ mod tests {
 
     #[test]
     fn freeze_does_not_weaken_a_loads_initialization_promise() {
-        let alloc = alloc::alloc::Global;
         for (bits, expected) in [
             (0, EvalOutcome::Returned([0, 0], 1)),
             (MemAttrsRec::NOUNDEF, ub(UbKind::Uninitialized)),
         ] {
-            let mut b = Builder::new_in(64, alloc);
+            let mut b = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I8)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -2684,8 +2672,7 @@ mod tests {
 
     #[test]
     fn exclusive_slice_overlap_blocks_entry_until_release() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2711,7 +2698,7 @@ mod tests {
 
     #[test]
     fn preflight_rejects_extra_variadic_arguments_before_frame_entry() {
-        let mut b = Builder::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         let target_sig = b.sig(Conv::C, Variadic::Yes, &[Param::of(Ty::I32)], &[]);
         b.set_signature(sig);
@@ -2734,9 +2721,8 @@ mod tests {
 
     #[test]
     fn depth_counts_only_suspended_callers() {
-        let alloc = alloc::alloc::Global;
         for tail in [false, true] {
-            let mut b = Builder::new_in(64, alloc);
+            let mut b = Builder::new(64);
             let word = Param::of(Ty::I32);
             let sig = b.sig(Conv::C, Variadic::No, &[word], &[word]);
             b.set_signature(sig);
@@ -2789,9 +2775,8 @@ mod tests {
 
     #[test]
     fn repeated_calls_share_a_data_address() {
-        let alloc = alloc::alloc::Global;
         let ptr = Param::of(Ty::PTR);
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[ptr]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2801,7 +2786,7 @@ mod tests {
         b.ret(&[addr]);
         let callee = must_ok_msg(b.finish_verified(), "verified data owner");
 
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I1)]);
         b.set_signature(sig);
         let target_sig = b.sig(Conv::C, Variadic::No, &[], &[ptr]);
@@ -2821,9 +2806,8 @@ mod tests {
 
     #[test]
     fn direct_calls_share_the_entry_step_budget() {
-        let alloc = alloc::alloc::Global;
         let word = Param::of(Ty::I32);
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[word], &[word, word]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2833,7 +2817,7 @@ mod tests {
         b.ret(&[x, doubled]);
         let double = must_ok_msg(b.finish_verified(), "verified double");
 
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[word], &[word, word]);
         b.set_signature(sig);
         let target = b.reference(RefKind::Func, 0);
@@ -2846,7 +2830,7 @@ mod tests {
         b.ret(&[hi, lo]);
         let caller = must_ok_msg(b.finish_verified(), "verified caller");
         let callees = OneCallee(target, double.view());
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[word], &[word]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2892,9 +2876,8 @@ mod tests {
     /// The refinement: an overlapping memcpy is rejected before its first byte changes.
     #[test]
     fn bulk_copy_preserves_provenance_and_rejects_overlap() {
-        let alloc = alloc::alloc::Global;
         for op in [Op::Memcpy, Op::Memmove] {
-            let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+            let mut b: Builder = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I16)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -2929,8 +2912,7 @@ mod tests {
 
     #[test]
     fn a_future_slot_cannot_be_named_by_an_argument_and_live_only_resets_at_execution() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(32, alloc);
+        let mut b = Builder::new(32);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2962,8 +2944,7 @@ mod tests {
 
     #[test]
     fn data_relocations_have_target_width_and_aligned_addresses() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(32, alloc);
+        let mut b = Builder::new(32);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2987,8 +2968,7 @@ mod tests {
 
     #[test]
     fn data_relocations_cannot_overlap() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::new_in(32, alloc);
+        let mut b = Builder::new(32);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -3008,7 +2988,6 @@ mod tests {
 
     #[test]
     fn wrapped_ranges_nonnull_and_pointee_alignment_are_load_promises() {
-        let alloc = alloc::alloc::Global;
         let range = MemAttrs { range: Some((254, 1)), ..MemAttrs::default() };
         let nonnull = MemAttrs { bits: MemAttrsRec::NONNULL, ..MemAttrs::default() };
         let aligned = MemAttrs { pointee_align: 2, ..MemAttrs::default() };
@@ -3025,7 +3004,7 @@ mod tests {
                 EvalOutcome::EvalFailed("invariance of mutable memory is unchecked"),
             ),
         ] {
-            let mut b = Builder::new_in(32, alloc);
+            let mut b = Builder::new(32);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3075,9 +3054,8 @@ mod tests {
 
     #[test]
     fn float_and_int_conversions_round_trip_and_saturate() {
-        let alloc = alloc::alloc::Global;
         let eval_one = |op: Op, from_ty: Ty, to_ty: Ty, input_bits: u128| -> u128 {
-            let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
+            let mut b: Builder = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(from_ty)], &[Param::of(to_ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);

@@ -5,7 +5,7 @@
 //! not built to LIR yet".
 
 use super::{
-    BodyBuf, Expr, ExprId, FieldInit, Global, I32, ItemKey, List, MAIN, Name, PNode, PortableTys, Stmt,
+    BodyBuf, Expr, ExprId, FieldInit, I32, ItemKey, List, MAIN, Name, PNode, PortableTys, Stmt,
     String, TestWorld, UNIT, build_instance, g_lit, g_world,
 };
 #[cfg(target_arch = "aarch64")]
@@ -46,7 +46,7 @@ fn g_of(b: &mut BodyBuf, from: ExprId) -> ExprId {
 /// Builds `main` and `make` (checked against `w`), runs `main` natively with the glue of `G`
 /// and of `P`, and returns what was dropped, in order (empty off aarch64, where nothing runs).
 fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprId, g: PNode) -> Result<Vec<i32>, String> {
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     let make = build_instance(w, mb, MAKE, mroot, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
@@ -60,18 +60,18 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprI
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
+        let checked = crate::tests::checked_fixture(&view, w);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(gty) = ground.intern(g) else { panic!("intern") };
         let Ok(g_args) = ground.intern_list(&[gty]) else { panic!("intern") };
         // `P` dropped whole (the update's result) by `drop_in_place::<P>`, whose glue calls G's.
         let Ok(pty) = ground.intern(PNode::Adt(P, List::EMPTY)) else { panic!("intern") };
         let Ok(p_args) = ground.intern_list(&[pty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[gty], ground: &mut ground, scratch: alloc::alloc::Global };
-        let g_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
+        let mut subst = Subst { args: &[gty], ground: &mut ground };
+        let g_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
-        let mut subst = Subst { args: &[pty], ground: &mut ground, scratch: alloc::alloc::Global };
-        let p_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
+        let mut subst = Subst { args: &[pty], ground: &mut ground };
+        let p_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(

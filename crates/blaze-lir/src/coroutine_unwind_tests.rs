@@ -53,7 +53,7 @@ fn unwinding_call(g: &mut Gen<'_>, may_unwind: RefId) {
 
 /// [`super::random_body`]'s bodies, with calls of `may_unwind` among the statements.
 fn unwinding_body(t: &Tape) -> Result<Made, BuildError> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -133,7 +133,7 @@ fn unwinding_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let made = unwinding_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = made.func.view();
     let upvars = [t.below(50, "an upvar"), t.below(50, "an upvar")];
-    let split = split_planted_with(view, made.shape, Panics::NONE, plant, alloc::alloc::Global)
+    let split = split_planted_with(view, made.shape, Panics::NONE, plant)
         .map_err(|e| split_error(e, view))?;
     agree(view, made.shape, &split, upvars)
 }
@@ -155,7 +155,7 @@ fn a_split_body_unwinds_as_its_body_on_every_schedule() {
 /// One poll of `split`'s `poll` with context `cx`, its frame ended after.
 fn poll_once(
     world: &mut World,
-    split: &Split<alloc::alloc::Global>,
+    split: &Split,
     cx: u64,
 ) -> Result<Stop, Fault> {
     let poll = split.poll().view();
@@ -167,7 +167,7 @@ fn poll_once(
     Ok(stop)
 }
 
-fn tag_of(world: &mut World, split: &Split<alloc::alloc::Global>) -> u64 {
+fn tag_of(world: &mut World, split: &Split) -> u64 {
     let layout = split.layout();
     let offset = must_ok_msg(i32::try_from(layout.tag_offset), "tag offset");
     let loaded = world.load(Val::Ptr { region: 0, at: 0 }, offset, layout.tag_ty);
@@ -180,8 +180,8 @@ fn tag_of(world: &mut World, split: &Split<alloc::alloc::Global>) -> u64 {
 /// The hand-written body of the test below: two named slots holding 10 and 20, a suspend,
 /// then `may_unwind(1)`, which unwinds; its cleanup drops the second slot, then the first;
 /// the finished-state blocks trap with the two codes above.
-fn unwinding_by_hand() -> (Func<alloc::alloc::Global>, Shape, Panics) {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn unwinding_by_hand() -> (Func, Shape, Panics) {
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -191,7 +191,7 @@ fn unwinding_by_hand() -> (Func<alloc::alloc::Global>, Shape, Panics) {
     let [cancel, unresumed, returned, panicked] =
         [(); 4].map(|_| b.create_block(BlockKind::Normal));
     let (first, second) = (b.slot(8, 3, SlotKind::Named), b.slot(8, 3, SlotKind::Named));
-    let drops = |b: &mut Builder<alloc::alloc::Global, Full>| {
+    let drops = |b: &mut Builder<Full>| {
         for slot in [second, first] {
             let at = b.slot_addr(slot);
             let seen = b.load(Ty::I64, Flags::NONE, at, 0, MemAttrs::default());
@@ -245,7 +245,7 @@ fn unwinding_by_hand() -> (Func<alloc::alloc::Global>, Shape, Panics) {
 fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
     let (func, shape, panics) = unwinding_by_hand();
     let view = func.view();
-    let run_to_unwind = |split: &Split<alloc::alloc::Global>| -> (World, u64) {
+    let run_to_unwind = |split: &Split| -> (World, u64) {
         let mut world = World::new(crate::index(split.layout().size), [5, 9]);
         let layout = split.layout();
         must_ok_msg(
@@ -280,7 +280,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
         (world, tag)
     };
     let split =
-        must_ok_msg(split_with(view, shape, panics, alloc::alloc::Global), "the body splits");
+        must_ok_msg(split_with(view, shape, panics), "the body splits");
     let (mut world, tag) = run_to_unwind(&split);
     assert_eq!(tag, PANICKED_TAG, "after an unwind the tag must be PANICKED (2), found {tag}");
     assert!(
@@ -304,7 +304,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
     );
     // With no blocks passed, the finished state traps as before.
     let bare =
-        must_ok_msg(split_with(view, shape, Panics::NONE, alloc::alloc::Global), "the body splits");
+        must_ok_msg(split_with(view, shape, Panics::NONE), "the body splits");
     let (mut world, _) = run_to_unwind(&bare);
     assert!(
         matches!(poll_once(&mut world, &bare, 3), Ok(Stop::Trapped(RESUMED_TRAP))),
@@ -312,7 +312,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
     );
     // The planted bug: the tag still names point 0.
     let planted = must_ok_msg(
-        split_planted_with(view, shape, panics, Plant::NoPoisonOnUnwind, alloc::alloc::Global),
+        split_planted_with(view, shape, panics, Plant::NoPoisonOnUnwind),
         "the body splits",
     );
     let (_, tag) = run_to_unwind(&planted);
@@ -328,7 +328,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
 /// ok".
 #[test]
 fn a_suspension_in_a_cleanup_path_is_refused() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let may_unwind = b.reference(RefKind::Func, 1);
@@ -353,7 +353,7 @@ fn a_suspension_in_a_cleanup_path_is_refused() {
     let func = must_ok_msg(b.finish_checked(), "the body is LIR");
     let shape =
         Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(5) };
-    let result = split(func.view(), shape, alloc::alloc::Global);
+    let result = split(func.view(), shape);
     let Err(CoroutineError::Refused { op: Op::Suspend, why, .. }) = result else {
         panic!("{result:?}");
     };

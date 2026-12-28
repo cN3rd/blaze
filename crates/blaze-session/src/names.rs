@@ -28,7 +28,6 @@
 //! one outside the workspace root is refused by name); the world and the records are held in
 //! the global allocator for the command.
 
-use std::alloc::Global;
 use std::string::String;
 
 use blaze_build::compiled_world::ChunkItem;
@@ -59,8 +58,8 @@ pub(crate) mod sections {
         ALIGN, FORM, HEAD, MAGIC, SECTIONS, Section, Sections, SectionsError, next_section, sections,
     };
 
-    pub(crate) fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> std::boxed::Box<[u8], super::Global> {
-        blaze_cli_records::sections::write(unresolved, parts, super::Global)
+    pub(crate) fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> std::boxed::Box<[u8]> {
+        blaze_cli_records::sections::write(unresolved, parts)
     }
 
     /// Tests: the one crate whose dependency payload, as a dependent read it from the store, is
@@ -1030,8 +1029,8 @@ struct ScopeRecord {
 
 type KeptBytes = std::vec::Vec<u8>;
 
-fn append_section<A: core::alloc::Allocator>(
-    payload: &mut std::vec::Vec<u8, A>,
+fn append_section(
+    payload: &mut std::vec::Vec<u8>,
     places: &mut [(usize, usize); sections::SECTIONS],
     idx: usize,
     bytes: &[u8],
@@ -1070,7 +1069,7 @@ impl KeptSection {
         }
     }
 
-    fn append(self, dst: &mut VerifiedAppend<'_, Global>) -> Result<((usize, usize), Option<VerifiedSlot>), blaze_scope::names_cells::CellsError> {
+    fn append(self, dst: &mut VerifiedAppend<'_>) -> Result<((usize, usize), Option<VerifiedSlot>), blaze_scope::names_cells::CellsError> {
         match self {
             Self::Raw(bytes) => Ok((dst.push_aligned(sections::ALIGN, &bytes)?, None)),
             Self::Surface(proof) => {
@@ -1560,7 +1559,7 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
 }
 
 /// Append the arguments of the reason's wording row, separated by the record's 0x1F.
-fn unresolved_args(message: &mut std::vec::Vec<u8, impl core::alloc::Allocator>, why: blaze_surface::Unresolved, kind: blaze_surface::PathKind, segments: &[&str], segment: usize) {
+fn unresolved_args(message: &mut std::vec::Vec<u8>, why: blaze_surface::Unresolved, kind: blaze_surface::PathKind, segments: &[&str], segment: usize) {
     use blaze_surface::{PathKind, Unresolved as Reason};
     let through = &segments[..segment.saturating_add(1).min(segments.len())];
     match why {
@@ -1593,7 +1592,7 @@ fn unresolved_args(message: &mut std::vec::Vec<u8, impl core::alloc::Allocator>,
     }
 }
 
-fn path_arg(message: &mut std::vec::Vec<u8, impl core::alloc::Allocator>, kind: blaze_surface::PathKind, segments: &[&str]) {
+fn path_arg(message: &mut std::vec::Vec<u8>, kind: blaze_surface::PathKind, segments: &[&str]) {
     use blaze_surface::PathKind;
     let (root, count) = match kind {
         PathKind::Plain => ("", 0),
@@ -1771,7 +1770,7 @@ struct WorldData<'w> {
     crate_public: std::vec::Vec<bool>,
     /// The command's heap (`FetchEnv::heap`): what the crate list's facts are worked out in
     /// ([`blaze_world::crate_list::ListFacts`]).
-    heap: Global,
+
     /// As [`Names`]'s, from the world.
     scripts: Vec<(usize, Name)>,
     /// (crate index, its build script's root file, package-relative), sorted: the file a
@@ -2451,7 +2450,6 @@ pub(crate) fn world_with_mapped<'f>(
 ) -> Result<Names<'f>, NamesError> {
     let lock = lock.ok_or(NamesError::NoLock)?;
     let members = members.ok_or(NamesError::NoMembers)?;
-    let heap = env.heap;
     let made = make_world(root, graph_record, lock, members, pre_mapped, pre_dirs, env, None)?;
     let list = blaze_world::crate_list::encode_with(made.world(), &made).map_err(NamesError::List)?;
     let list = env.locks.keep_crate_list(list);
@@ -2612,7 +2610,6 @@ fn make_world_data<'w>(
     let paths = input.checkout_paths();
     let WorldInput { graph, lock, reader, storage, opened, .. } = input;
     let lock = *lock;
-    let heap = env.heap;
     let (world, placed, lazy_trees) = if let Some(stored) = input.stored_list {
         let mut packages = CheckoutOnly { paths: &paths, lock };
         let world = blaze_world::world_from_list(graph, lock, listed, &stored, &mut packages, reader, storage).map_err(world_error)?;
@@ -2771,7 +2768,7 @@ fn make_world_data<'w>(
             )));
         }
     }
-    Ok(WorldData { world, crate_public, heap, scripts, script_roots, script_modules, placed, lazy_trees })
+    Ok(WorldData { world, crate_public, scripts, script_roots, script_modules, placed, lazy_trees })
 }
 
 #[derive(Clone)]

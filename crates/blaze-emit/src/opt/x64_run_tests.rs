@@ -171,7 +171,7 @@ unsafe fn call_regs(exec: &Executable, regs: [u64; 4]) -> u64 {
 #[test]
 fn x64_add_runs_on_hardware() {
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -192,7 +192,7 @@ fn x64_add_runs_on_hardware() {
 #[test]
 fn x64_fast_tier_streams_parallel_phi_swaps() {
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64); 3], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -236,7 +236,7 @@ fn x64_fast_tier_streams_parallel_phi_swaps() {
 fn x64_fast_switch_selects_edge_arguments_and_exact_bulk_tails() {
     use blaze_lir::builder::MemAttrs;
     let alloc = test_alloc();
-    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
     let sig = b.sig(Conv::SysV64, Variadic::No, &params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -277,7 +277,7 @@ fn x64_fast_switch_selects_edge_arguments_and_exact_bulk_tails() {
 fn x64_ptr_add_sign_extends_after_narrow_shifts() {
     use blaze_lir::builder::MemAttrs;
     let alloc = test_alloc();
-    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I8)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -323,7 +323,7 @@ fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
     use blaze_lir::{IntCond, builder::MemAttrs};
     let alloc = test_alloc();
     for mask in [15u128, 63] {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
         b.set_signature(sig);
@@ -383,7 +383,7 @@ fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
 fn x64_leaf_guard_returns_before_saving_registers() {
     use blaze_lir::{IntCond, builder::MemAttrs, func::SlotKind};
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let slot = b.slot(8, 3, SlotKind::Named);
@@ -422,7 +422,7 @@ fn x64_leaf_guard_returns_before_saving_registers() {
 fn x64_float_predicates_match_lir_on_ordered_and_unordered_inputs() {
     let alloc = test_alloc();
     for ty in [Ty::F32, Ty::F64] {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(ty); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -458,7 +458,7 @@ fn x64_float_predicates_match_lir_on_ordered_and_unordered_inputs() {
                         let run: extern "C" fn(f64, f64) -> u64 = unsafe { exec.as_fn() };
                         (run(x, y), [x, y].map(|v| Val::Int(u128::from(v.to_bits()))))
                     };
-                    let Outcome::Returned(vals) = must_ok(eval::run_in(f.view(), &args, FUEL, ::alloc::alloc::Global))
+                    let Outcome::Returned(vals) = must_ok(eval::run_in(f.view(), &args, FUEL))
                     else { panic!("expected comparison result") };
                     assert_eq!(vals.as_slice(), &[Val::Int(u128::from(got))], "{tier:?} {ty:?} {x:?} {y:?}");
                 }
@@ -498,7 +498,7 @@ fn x64_scalar_minmax_quiets_signaling_nans() {
     let alloc = test_alloc();
     for ty in [Ty::F32, Ty::F64] {
         for op in [Op::FminNum, Op::FmaxNum, Op::Fminimum, Op::Fmaximum] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(ty); 2], &[Param::of(ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -564,7 +564,7 @@ fn x64_unary_rounding_matches_ieee_at_ties_and_adjacent_values() {
         let machine = Machine { features, ..LINUX_X64 };
         for ty in [Ty::F32, Ty::F64] {
             for (op, round32, round64) in ops {
-                let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+                let mut b = Builder::<Full>::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty)], &[Param::of(ty)]);
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
@@ -617,7 +617,7 @@ fn x64_unary_rounding_matches_ieee_at_ties_and_adjacent_values() {
 fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
     use blaze_lir::{IntCond, builder::MemAttrs, func::SlotKind};
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::Yes, &[Param::of(Ty::PTR), Param::of(Ty::F64)], &[]);
     b.set_signature(sig);
     let va_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
@@ -684,7 +684,7 @@ fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
 #[test]
 fn x64_bulk_memory_calls_match_evaluator() {
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let s1 = b.slot(16, 3, blaze_lir::func::SlotKind::Named);
@@ -716,7 +716,7 @@ fn x64_bulk_memory_calls_match_evaluator() {
     let exec = must_some_msg(place_x64(&emitted), "place");
     for (xv, yv, nv) in [(0x1122_3344_5566_7788u64, 0x99aa_bbcc_ddee_ff00u64, 16u64), (7, 9, 8), (1, 2, 0)] {
         let args = [Val::Int(u128::from(xv)), Val::Int(u128::from(yv)), Val::Int(u128::from(nv))];
-        let want = match eval::run_in(f.view(), &args, FUEL, ::alloc::alloc::Global) {
+        let want = match eval::run_in(f.view(), &args, FUEL) {
             Ok(Outcome::Returned(vals)) => match vals.as_slice() {
                 [Val::Int(v)] => low_u64(*v),
                 other @ ([] | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }] | [_, _, ..]) => {
@@ -735,7 +735,7 @@ fn x64_bulk_memory_calls_match_evaluator() {
 }
 
 /// Runs `f(x, y) -> i64` on x86-64 and in the evaluator for each pair, asserting they agree.
-fn agrees_on(f: &blaze_lir::Func<::alloc::alloc::Global>, what: &str, pairs: &[(u64, u64)], width: u32) {
+fn agrees_on(f: &blaze_lir::Func, what: &str, pairs: &[(u64, u64)], width: u32) {
     let alloc = test_alloc();
     let emitted = Optimizer::standalone()
         .emit(must_ok(verify(f.view())), &NoNames, LINUX_X64)
@@ -744,7 +744,7 @@ fn agrees_on(f: &blaze_lir::Func<::alloc::alloc::Global>, what: &str, pairs: &[(
     for &(x, y) in pairs {
         let (x, y) = (x & mask(width), y & mask(width));
         let args = [Val::Int(u128::from(x)), Val::Int(u128::from(y))];
-        let want = match eval::run_in(f.view(), &args, FUEL, ::alloc::alloc::Global) {
+        let want = match eval::run_in(f.view(), &args, FUEL) {
             Ok(Outcome::Returned(vals)) => match vals.as_slice() {
                 [Val::Int(v)] => low_u64(*v),
                 other @ ([] | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }] | [_, _, ..]) => {
@@ -783,7 +783,7 @@ fn x64_overflow_ops_match_evaluator() {
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let pairs = edge_pairs(width);
         for op in ops {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -812,7 +812,7 @@ fn x64_saturating_ops_match_evaluator() {
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let pairs = edge_pairs(width);
         for op in [Op::UaddSat, Op::SaddSat, Op::UsubSat, Op::SsubSat] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -832,7 +832,7 @@ fn x64_saturating_ops_match_evaluator() {
 #[test]
 fn x64_stack_parameters_are_read() {
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::I64); 9];
     let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -886,7 +886,7 @@ fn x64_atomics_match_model() {
     let seq = Flags::NONE.with_ordering(Ordering::SeqCst);
     for (width, ty) in [(1u32, Ty::I1), (8, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let attrs = blaze_lir::builder::MemAttrs::aligned(3);
-        let made = |b: &mut Builder<::alloc::alloc::Global, Full>| -> (Value, Value, Value) {
+        let made = |b: &mut Builder<Full>| -> (Value, Value, Value) {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(8, 3, blaze_lir::func::SlotKind::Named);
@@ -905,10 +905,10 @@ fn x64_atomics_match_model() {
             b.store(Flags::NONE, byte, p, 0, attrs);
             (p, x, y)
         };
-        let widen = |b: &mut Builder<::alloc::alloc::Global, Full>, value: Value| {
+        let widen = |b: &mut Builder<Full>, value: Value| {
             if width < 64 { b.convert(Op::Zext, Flags::NONE, Ty::I64, value) } else { value }
         };
-        let finish = |b: &mut Builder<::alloc::alloc::Global, Full>, p: Value, got: Value| {
+        let finish = |b: &mut Builder<Full>, p: Value, got: Value| {
             let left = b.load(if ty == Ty::I1 { Ty::I8 } else { ty }, Flags::NONE, p, 0, attrs);
             let l = widen(b, left);
             let k = b.iconst(Ty::I64, 0x9e37_79b9_7f4a_7c15);
@@ -918,7 +918,7 @@ fn x64_atomics_match_model() {
         };
         let k = 0x9e37_79b9_7f4a_7c15u64;
         let pairs = edge_pairs(width);
-        let run = |f: &blaze_lir::Func<::alloc::alloc::Global>, what: &dyn core::fmt::Display, model: &dyn Fn(u64, u64) -> (u64, u64)| {
+        let run = |f: &blaze_lir::Func, what: &dyn core::fmt::Display, model: &dyn Fn(u64, u64) -> (u64, u64)| {
             let emitted = Optimizer::standalone()
                 .emit(must_ok(verify(f.view())), &NoNames, LINUX_X64)
                 .unwrap_or_else(|e| panic!("{what}: emit: {e:?}"));
@@ -931,7 +931,7 @@ fn x64_atomics_match_model() {
             }
         };
         for kind in AtomicRmw::ALL {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let (p, _, y) = made(&mut b);
             let got = b.atomic_rmw(kind, seq, p, y, attrs);
             let got = widen(&mut b, got);
@@ -940,7 +940,7 @@ fn x64_atomics_match_model() {
             run(&f, &format_args!("atomic_rmw {kind:?}"), &|x, y| (x, rmw_model(kind, x, y, width)));
         }
         for matching in [true, false] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let (p, x, y) = made(&mut b);
             let expected = if matching { x } else { b.binary(Op::Xor, Flags::NONE, x, y) };
             let pair = b.cmpxchg(seq.with_failure(Ordering::SeqCst), p, expected, y, attrs);
@@ -971,12 +971,12 @@ fn x64_opt_matches_evaluator_across_random_lir_programs() {
     let skipped = core::cell::Cell::new(0u32);
 
     blaze_sim::check(Config::cases(300), |tape: &Tape| {
-        let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE, ::alloc::alloc::Global)
+        let program = blaze_lir::random::flat(tape, &blaze_lir::random::BASELINE)
             .map_err(|why| Broke::Harness(format!("build: {why:?}")))?;
         let view = program.func().view();
         let args = program.args();
         let v = verify(view).map_err(|why| Broke::Harness(format!("verify: {why:?}")))?;
-        let vals = match eval::run_in(view, args, FUEL, ::alloc::alloc::Global) {
+        let vals = match eval::run_in(view, args, FUEL) {
             Ok(Outcome::Returned(vals)) => vals,
             Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => return Ok(()),
             Err(why) => return Err(Broke::Harness(format!("eval: {why:?}"))),
@@ -1059,7 +1059,7 @@ fn x64_i128_ops_match_evaluator() {
         pairs.push(p);
     }
     for kind in &kinds {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1095,7 +1095,7 @@ fn x64_i128_ops_match_evaluator() {
         let exec = place_x64(&emitted).unwrap_or_else(|| panic!("{what}: place"));
         for &(xv, yv) in pairs.as_slice() {
             let args = [Val::Int(u128::from(xv)), Val::Int(u128::from(yv))];
-            let want = match eval::run_in(f.view(), &args, FUEL, ::alloc::alloc::Global) {
+            let want = match eval::run_in(f.view(), &args, FUEL) {
                 Ok(Outcome::Returned(vals)) => match vals.as_slice() {
                     [Val::Int(v)] => low_u64(*v),
                     other @ ([] | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }] | [_, _, ..]) => {
@@ -1120,7 +1120,7 @@ fn x64_i128_switch_compares_both_words() {
     let high = 0xfedc_ba98_7654_3210_u64;
     let combined = (u128::from(high) << 64) | u128::from(low);
     for pass_edge_args in [false, true] {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128); 7], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, default, zero, low_only, high_only, full] =
@@ -1205,7 +1205,7 @@ fn x64_i128_load_store_across_disp32_limit() {
     use blaze_lir::builder::MemAttrs;
 
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1256,7 +1256,7 @@ fn x64_shuffle_matches_rule() {
             masks[4].push((i * 3 + 1) % (2 * n));
         }
         for mask in &masks {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1337,7 +1337,7 @@ fn x64_pshufd_encoding_and_byte_results() {
         (broken, false, None),
         (split, false, None),
     ] {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 3], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1390,7 +1390,7 @@ fn x64_shuffle_to_64_bit_vector_stores_8_bytes() {
     let v16 = must_some(Ty::vector(Scalar::I8, 16));
     let v8 = must_some(Ty::vector(Scalar::I8, 8));
     let mask = [0u32, 17, 2, 19, 4, 21, 30, 7];
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1432,7 +1432,7 @@ fn x64_cpuid_asm_matches_core() {
     use blaze_lir::builder::{AsmOperand, AsmPiece, MemAttrs, RegKind};
     use blaze_lir::func::{AsmOperandKind, AsmRec};
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1491,7 +1491,7 @@ fn x64_asm_moves_inputs_and_outputs() {
     use blaze_lir::builder::{AsmOperand, AsmPiece, RegKind};
     use blaze_lir::func::{AsmOperandKind, AsmRec};
     let alloc = test_alloc();
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1549,7 +1549,7 @@ fn x64_asm_moves_inputs_and_outputs() {
 fn x64_bitrev_matches_evaluator() {
     let alloc = test_alloc();
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1584,7 +1584,7 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
         // `reduce_umax` is built for byte lanes only (`pmaxub`).
         let umax: &[Op] = if bits == 8 { &[Op::ReduceUmax] } else { &[] };
         for &op in [Op::ReduceAdd, Op::ReduceAnd, Op::ReduceOr, Op::ReduceXor].iter().chain(umax) {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1639,7 +1639,7 @@ fn x64_vectors_past_the_machine_are_taken_to_lanes() {
     use blaze_lir::builder::MemAttrs;
     let alloc = test_alloc();
     let v64 = must_some(Ty::vector(Scalar::I8, 64));
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1677,7 +1677,7 @@ fn x64_bitmask_of_a_compare_has_each_lanes_bit() {
     for (elem, lanes) in [(Scalar::I8, 16u32), (Scalar::I16, 8), (Scalar::I32, 4), (Scalar::I64, 2), (Scalar::I8, 32)] {
         let ty = must_some(Ty::vector(elem, lanes));
         let out = if lanes > 16 { Ty::I32 } else { must_some(Ty::int(lanes.max(8).next_power_of_two())) };
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1715,7 +1715,7 @@ fn x64_64_bit_vector_add_is_taken_to_lanes() {
     use blaze_lir::builder::MemAttrs;
     let alloc = test_alloc();
     let v8 = must_some(Ty::vector(Scalar::I8, 8));
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1754,7 +1754,7 @@ fn x64_vector_bitcast_keeps_the_bits() {
     use blaze_lir::builder::MemAttrs;
     let alloc = test_alloc();
     let (v16, v4) = (must_some(Ty::vector(Scalar::I8, 16)), must_some(Ty::vector(Scalar::I32, 4)));
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1802,7 +1802,7 @@ fn x64_vector_shifts_not_neg_match_oracle() {
     let counts: [u32; 4] = [0, 7, 12, 37]; // 37 mod 32 == 5
     for &machine in &machines[..n_machines] {
         for op in [Op::Shl, Op::Lshr, Op::Ashr] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -1843,7 +1843,7 @@ fn x64_vector_shifts_not_neg_match_oracle() {
         }
 
         // Verify vector `Not` and `Neg` on `<4 x i32>`.
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1897,7 +1897,7 @@ fn x64_runs_i128_overflow_and_bitrev_oracle() {
         Op::UmulOverflow,
         Op::SmulOverflow,
     ] {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1954,7 +1954,7 @@ fn x64_runs_i128_overflow_and_bitrev_oracle() {
     }
 
     // Verify 128-bit `Op::Bitrev` on real x86-64 hardware.
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -2011,7 +2011,7 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
             ("llvm.x86.sse42.crc32.32.32", Ty::I32, Ty::I32, 32),
             ("llvm.x86.sse42.crc32.64.64", Ty::I64, Ty::I64, 64),
         ] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -2044,7 +2044,7 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
 
     if is_x86_feature_detected!("ssse3") {
         let v16 = must_some(Ty::vector(Scalar::I8, 16));
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2076,7 +2076,7 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
 
     if host_has_avx2() {
         let v32 = must_some(Ty::vector(Scalar::I8, 32));
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2128,7 +2128,7 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
 
     // 1. Naked function: if `rdi == 0` return `0xdead`, else return `rdi + 16`.
     {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         b.set_attrs(FnAttrs(FnAttrs::NAKED));
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2156,7 +2156,7 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
 
     // 2. `rdtsc`: two consecutive calls are monotonic (t2 >= t1 and t1 > 0).
     {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let pair = b.compound(&[Ty::I32, Ty::I32]);
@@ -2192,7 +2192,7 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
 
     // 3. `mov {}, qword ptr fs:[0]` matches native host TLS pointer.
     {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let asm_id = b.asm_block(
@@ -2236,7 +2236,7 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
     let b8: [u8; 16] = [0, 255, 1, 128, 1, 100, 60, 20, 0x7f, 0x80, 0x7f, 0x05, 42, 100, 2, 10];
     let v16i8 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
     for op in [Op::UaddSat, Op::SaddSat, Op::UsubSat, Op::SsubSat] {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2288,7 +2288,7 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
         let b32: [u32; 4] = [1, 200, 10, 0x8000_0000];
         let v4i32 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
         for op in [Op::UaddSat, Op::UsubSat] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2328,7 +2328,7 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
 
         // `Op::Insert` into `<4 x i32>` lane 2.
         {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2360,7 +2360,7 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
         // Vector FP `Fdiv` -> `Fabs` -> `Sqrt` -> `Fneg` on `<4 x f32>`.
         {
             let v4f32 = must_some_msg(Ty::vector(Scalar::F32, 4), "v4f32");
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2403,7 +2403,7 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
             (Op::ReduceUmin, 5u32),
             (Op::ReduceUmax, (-10i32).cast_unsigned()),
         ] {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -2436,7 +2436,7 @@ fn x64_conversion_lanes_and_aliased_spills_run_on_hardware() {
             return;
         }
         for probe in probes(wide) {
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             probe.build(&mut b, Conv::SysV64);
             let function = must_ok(b.finish_verified());
             let emitted = must_ok(emit_opt_x64(

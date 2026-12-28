@@ -119,7 +119,6 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("{what}: the crates: {e}"));
     let crates = inputs.crates();
     // The test's one heap handle, named once (the ambient-heap ratchet counts each line naming it).
-    let g = std::alloc::Global;
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{what}: resolve_crates: {e}"));
     let sources: Vec<SourceFile<'_>> = rel.iter().map(|(path, text)| SourceFile { path, text }).collect();
     let frame = blaze_ladder::front2::locals::LocalSources::default();
@@ -175,7 +174,7 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
             }
             Err(e) => panic!("{what}: {at:?}: not encoded: {e}"),
         };
-        let decoded = decode(&bytes, text, &store.tys, g).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded: {e}"));
+        let decoded = decode(&bytes, text, &store.tys).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded: {e}"));
         let lowered = from_store(&store, at).must("encoded above");
         if let Some(part) = same(lowered, decoded.as_ref(), store.tys.view()) {
             panic!("{what}: {at:?}: the decoded head differs from the lowered one in {part}");
@@ -183,13 +182,13 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
         let again = decoded.encode(store.tys.view()).unwrap_or_else(|e| panic!("{what}: {at:?}: decoded, not encoded again: {e}"));
         assert!(bytes[..] == again[..], "{what}: {at:?}: encoded again, the bytes differ");
         let fresh = stable_tys().must("a fresh stable table");
-        let elsewhere = decode(&bytes, text, &fresh, g).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded into a fresh table: {e}"));
+        let elsewhere = decode(&bytes, text, &fresh).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded into a fresh table: {e}"));
         let from_fresh = elsewhere.encode(fresh.view()).unwrap_or_else(|e| panic!("{what}: {at:?}: not encoded from a fresh table: {e}"));
         assert!(bytes[..] == from_fresh[..], "{what}: {at:?}: encoded from a fresh table, the bytes differ");
         if cuts {
             for cut in 0..bytes.len() {
                 let scratch = stable_tys().must("a fresh stable table");
-                match decode(&bytes[..cut], text, &scratch, g) {
+                match decode(&bytes[..cut], text, &scratch) {
                     Err(HeadRecordError::Short { .. }) => {}
                     Ok(_) => panic!("{what}: {at:?}: cut at {cut} of {} bytes, decoded", bytes.len()),
                     Err(e) => panic!("{what}: {at:?}: cut at {cut} of {} bytes, refused but not as short: {e}", bytes.len()),

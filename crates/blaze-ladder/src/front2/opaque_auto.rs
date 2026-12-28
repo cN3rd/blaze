@@ -117,7 +117,7 @@ impl CoroutineAnswer<'_> {
 /// The hidden types of the opaques defined by the bodies checked clean in this command, and the
 /// running check's leak list. Held in the store (`Store::hidden`).
 pub(crate) struct HiddenTable<'a> {
-    alloc: std::alloc::Global,
+
     /// Every filed type, copied out of its defining record's table (only what the rows reach).
     tys: PortableTys<'a>,
     /// By the defining fn's checker key.
@@ -165,13 +165,11 @@ pub(crate) enum HiddenAnswer<'t> {
 
 impl<'a> HiddenTable<'a> {
     pub(crate) fn new() -> HiddenTable<'a> {
-        let alloc = std::alloc::Global;
         HiddenTable {
-            alloc,
-            tys: PortableTys::new_in(),
+            tys: PortableTys::new(),
             rows: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             opaque_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            definers: super::tait::Definers::new_in(),
+            definers: super::tait::Definers::new(),
             leaking: CapVec::new(),
             defining: CapVec::new(),
             wanted: None,
@@ -180,7 +178,7 @@ impl<'a> HiddenTable<'a> {
     }
 
     pub(crate) fn clear(&mut self) {
-        let HiddenTable { alloc: _, tys, rows, opaque_owner, definers, leaking, defining, wanted, cycle } = self;
+        let HiddenTable { tys, rows, opaque_owner, definers, leaking, defining, wanted, cycle } = self;
         tys.clear();
         rows.clear();
         opaque_owner.clear();
@@ -504,7 +502,6 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
     if !done.diags.is_empty() {
         return Ok(());
     }
-    let alloc = r.store.work_alloc();
     // The witness, its type roots and its ordinal must use the same executable
     // numbering. This hook can run before the front end publishes the record.
     let source = body.verification_body(tc::PTys::EMPTY, done);
@@ -534,7 +531,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
     let head = r.store.fns.get(&owner).ok_or_else(|| gap(owner, HiddenFail::Copy {
         owner, why: "missing function head for the coroutine owner's generic arguments",
     }))?;
-    ({ let alloc = r.store.hidden.alloc;
+    ({
         r.store.hidden.file_row(&view, head, done, exacts.as_ref())
     })
     .map_err(|f| gap(owner, f))
@@ -655,7 +652,6 @@ fn define_with<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
 }
 
 fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(), MakeFail> {
-    let _alloc = r.store.hidden.alloc;
     let mut stack = CapVec::new();
     stack.push(opaque);
     run(r, &mut stack, allow_alias)
@@ -783,7 +779,6 @@ fn check_defining<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: It
     // files nothing to compare.
     let checked = super::body_reads::check_body_filed_as(r, &lowered, &scope, None, None, super::stalled_goals::Stalls::Decide)
         .and_then(|(_, filed)| {
-            let scratch = r.store.work_alloc();
             r.store.reads.file(lowered.typeck.owner, &filed.reads)
         });
     match checked {
@@ -1052,7 +1047,6 @@ fn main() {}
     /// flow, both a sendable candidate tuple and one containing `Rc` leave the obligation open.
     #[test]
     fn an_async_fns_send_bound_waits_for_its_exact_interior() {
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/witness/src/main.rs".to_owned(), EXACT_INTERIOR_SOURCE.to_owned())];
         let user = UserCrate {
@@ -1081,7 +1075,7 @@ fn main() {}
         let producer = world.check_then(body("dropped_before"), Stalls::Gap, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
-            { let alloc = provisional.alloc;
+            {
                 crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");
@@ -1093,7 +1087,7 @@ fn main() {}
         let bytes = world.check_then(body("bytes_only"), Stalls::Gap, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
-            { let alloc = provisional.alloc;
+            {
                 crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");

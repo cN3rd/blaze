@@ -3,14 +3,13 @@
 //! bit operations. Each loads its operands (zero-extended, the cell invariant), computes in
 //! whole 64-bit registers and stores a result zero-extended to its width.
 
-use core::alloc::Allocator;
 
 use blaze_lir::Op;
 
 use super::{BitOp, EmitError, IntBinary, OverflowOp, Pass, mask, unsupported};
 use crate::enc::{self, Cond, X9, X10, X11, X12, ZR};
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// `rotl`, `rotr`, `umulhi`, `smulhi`, `umin`, `umax`, `smin`, `smax` and the saturating
     /// adds and subtracts.
     pub(super) fn int_binary(&mut self, inst: usize, kind: IntBinary) -> Result<(), EmitError> {

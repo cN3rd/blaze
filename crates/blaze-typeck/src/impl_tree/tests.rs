@@ -60,7 +60,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     }
     fx.finish();
     let shape = Shape::Adt(wrap);
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     for &(ty, imp) in other.iter() {
         let arg = ground.copy_from(fx.t.view(), ty, None)?;
         assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), Ok(Some((imp, List::EMPTY))));

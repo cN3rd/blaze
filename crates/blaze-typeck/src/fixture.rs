@@ -336,7 +336,7 @@ impl Fx {
             obligation_cache: None,
             #[cfg(test)]
             impl_scope: None,
-            t: PortableTys::new_in(),
+            t: PortableTys::new(),
             next: 0x5157_0000,
             names: Vec::new(),
             withheld: Vec::new(),
@@ -1884,7 +1884,7 @@ impl Bb {
             region_stmts: Vec::new(),
             with_stmts: Vec::new(),
             pat_regions: Vec::new(),
-            t: PortableTys::new_in(),
+            t: PortableTys::new(),
         }
     }
 

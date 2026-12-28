@@ -47,9 +47,7 @@
 //! The fixture, reader and walk are tests/front2_block_use_types.rs's (one test file cannot use
 //! another's helpers), with the allocator a frame made at the top of the test, and the macro
 //! expansions of the solve kept as the loader serves them (tests/const_fn_pointers.rs `Kept`),
-//! in that frame. The walk makes every body's code records; running `main` for its status is
-//! not done here (see the rows' `want`): the run (`run::run`) takes a `SharedAlloc`, which
-//! no frame gives.
+//! in that frame. The walk makes every body's code records but does not run `main`.
 
 
 use crate::test_assert::Must;
@@ -759,7 +757,7 @@ fn casts_to_inferred_targets_check_over_records() {
         let f = fixture(frame, text.as_str());
         let main = fn_named(reader(frame, &f).records, "main");
         let names = reader(frame, &f);
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let mut maker = Maker::new(names, Some(main), &b);
         let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker);
         let errors = names.records.errors();

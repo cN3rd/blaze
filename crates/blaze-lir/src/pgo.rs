@@ -2,7 +2,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use core::alloc::Allocator;
 
 use crate::guard_vec;
 pub use crate::static_profile::table::{
@@ -12,7 +11,6 @@ pub use crate::static_profile::table::{
     StaleMatchPolicy, StaleMatchStats,
 };
 use crate::static_profile::table::{ParallelStaticProfile, StaticProfile};
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use crate::{
@@ -71,15 +69,14 @@ pub fn cfg_shape_digest_of(view: View<'_>) -> [u8; 32] {
     h.finish().0
 }
 
-impl<A: Allocator + Copy> StaticProfile<A> for ModuleBody<A> {
-    fn estimate(module: &[Self], alloc: A) -> PgoSiteTable<A> {
-        let arena = alloc;
-        let scratch = alloc::alloc::Global;
-        let mut raw_sites = guard_vec(Vec::new(), scratch);
-        let mut raw_bodies = crate::scratch_vec(module.len(), scratch);
+impl StaticProfile for ModuleBody {
+    fn estimate(module: &[Self]) -> PgoSiteTable {
+
+        let mut raw_sites = guard_vec(Vec::new());
+        let mut raw_bodies = crate::scratch_vec(module.len());
         for mb in module {
             let view = mb.func.view();
-            let summary = FnSummary::compute(view, &alloc);
+            let summary = FnSummary::compute(view);
             let is_cold = summary.is_cold;
             let body_w = if is_cold {
                 0
@@ -111,26 +108,25 @@ impl<A: Allocator + Copy> StaticProfile<A> for ModuleBody<A> {
                 }
             }
         }
-        PgoSiteTable::new_in(&raw_sites, &raw_bodies, 1, alloc)
+        PgoSiteTable::new(&raw_sites, &raw_bodies, 1)
     }
 }
 
-impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<alloc::alloc::Global> {
+impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody {
     type Error = crate::simplify::SimplifyError;
 
     fn estimate_parallel(
         module: &[Self],
         runner: &R,
-    ) -> Result<PgoSiteTable<alloc::alloc::Global>, Self::Error> {
-    let alloc = alloc::alloc::Global;
+    ) -> Result<PgoSiteTable, Self::Error> {
 
-        let per_body = runner.par_map(module.len(), |idx, scratch| {
+        let per_body = runner.par_map(module.len(), |idx| {
             let mb = module.get(idx).ok_or(SimplifyError::Refused {
                 inst: 0,
                 what: "PGO runner returned an invalid module index",
             })?;
             let view = mb.func.view();
-            let summary = FnSummary::try_compute(view, &scratch)?;
+            let summary = FnSummary::try_compute(view)?;
             let is_cold = summary.is_cold;
             let body_w = if is_cold {
                 0
@@ -175,7 +171,6 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<alloc::al
                     .ok_or(SimplifyError::Refused { inst: 0, what: "PGO site count overflow" })?;
             }
         }
-        let scratch = alloc;
         let buffer = ({
             {
                 let mut out = alloc::vec::Vec::new();
@@ -183,25 +178,25 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<alloc::al
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause.into()))?;
-        let mut raw_sites = guard_vec(buffer, scratch);
-        let mut raw_bodies = crate::scratch_vec(module.len(), scratch);
+        let mut raw_sites = guard_vec(buffer);
+        let mut raw_bodies = crate::scratch_vec(module.len());
         for result in per_body {
             let (body_entry, sites) = result?;
             raw_bodies.push(body_entry);
             raw_sites.extend_from_slice(sites.as_slice());
         }
-        Ok(PgoSiteTable::new_in(&raw_sites, &raw_bodies, 1, alloc))
+        Ok(PgoSiteTable::new(&raw_sites, &raw_bodies, 1))
     }
 }
 
-impl<A: Allocator> SiteWeights for PgoSiteTable<A> {
+impl SiteWeights for PgoSiteTable {
     #[inline]
     fn weight(&self, caller: BodyId, site_inst: u32) -> u64 {
         self.site_weight(caller, site_inst)
     }
 }
 
-impl<A: Allocator + Copy> crate::lto::IndirectProfiles for PgoSiteTable<A> {
+impl crate::lto::IndirectProfiles for PgoSiteTable {
     #[inline]
     fn indirect_sites(&self, body: BodyId) -> &[IndirectSiteEntry] {
         self.indirect_sites_for(body)
@@ -220,8 +215,8 @@ mod tests {
     use crate::tests::{must_ok_msg, must_some_msg};
     use crate::{Builder, Flags, Full, IntCond, Ty};
 
-    fn make_straight_fn(const_val: u128) -> crate::Func<alloc::alloc::Global> {
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+    fn make_straight_fn(const_val: u128) -> crate::Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -233,8 +228,8 @@ mod tests {
         must_ok_msg(b.finish_checked(), "valid straight fn")
     }
 
-    fn make_branch_fn(const_val: u128) -> crate::Func<alloc::alloc::Global> {
-        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
+    fn make_branch_fn(const_val: u128) -> crate::Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -314,13 +309,12 @@ mod tests {
                 },
             ],
             1,
-            alloc::alloc::Global,
         );
 
         // Encode -> decode round-trip preserves BodyIdentity metadata across restarts.
-        let encoded = table.encode(alloc::alloc::Global);
+        let encoded = table.encode();
         let decoded = must_ok_msg(
-            PgoSiteTable::decode(encoded.as_slice(), alloc::alloc::Global),
+            PgoSiteTable::decode(encoded.as_slice()),
             "decode v3 BPG1",
         );
         assert_eq!(decoded.identity_entries().len(), 4);
@@ -350,7 +344,6 @@ mod tests {
                 },
             ],
             StaleMatchPolicy::DEFAULT,
-            alloc::alloc::Global,
         );
 
         assert_eq!(stats.exact_hits, 1);
@@ -376,7 +369,7 @@ mod tests {
         let row =
             |id| IndirectSiteEntry::monomorphic(caller, 2, BodyId([id; 32]), u64::MAX, u64::MAX);
         let mut rows = [row(4), row(3), row(2), row(4)];
-        let table = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0, alloc::alloc::Global);
+        let table = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0);
         let entry = must_some_msg(table.indirect_site(caller, 2), "merged site");
         assert!(entry.is_canonical());
         assert_eq!(
@@ -388,7 +381,7 @@ mod tests {
             IndirectTargetCount { target: BodyId([2; 32]), count: u64::MAX / 4 }
         );
         rows.rotate_left(1);
-        let rotated = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0, alloc::alloc::Global);
+        let rotated = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0);
         assert_eq!(rotated.indirect_site_entries(), table.indirect_site_entries());
     }
 
@@ -403,17 +396,16 @@ mod tests {
                 IndirectSiteEntry::monomorphic(caller, 2, BodyId([3; 32]), u64::MAX, u64::MAX),
             ],
             0,
-            alloc::alloc::Global,
         );
         let merged = must_some_msg(table.indirect_site(caller, 2), "merged indirect site");
         assert!(merged.is_canonical());
         assert_eq!(merged.top_targets[1].count, u64::MAX / 2);
         assert_eq!(merged.top_targets[0].count, u64::MAX / 2 + 1);
-        let empty = PgoSiteTable::new_in(&[], &[], 0, alloc::alloc::Global);
-        let decayed = table.merge_decayed(&empty, 1_000, 1_000, alloc::alloc::Global);
-        let bytes = decayed.encode(alloc::alloc::Global);
+        let empty = PgoSiteTable::new(&[], &[], 0);
+        let decayed = table.merge_decayed(&empty, 1_000, 1_000);
+        let bytes = decayed.encode();
         let decoded =
-            must_ok_msg(PgoSiteTable::decode(&bytes, alloc::alloc::Global), "canonical BPG1");
+            must_ok_msg(PgoSiteTable::decode(&bytes), "canonical BPG1");
         assert_eq!(decoded.indirect_site_entries(), table.indirect_site_entries());
         assert_eq!(decoded.site_entries(), table.site_entries());
         assert_eq!(decoded.body_entries(), table.body_entries());

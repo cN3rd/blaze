@@ -107,7 +107,7 @@ extern "C" fn counting_free(p: *mut u8) {
 
 /// `code` placed: each fixup (a called import, by place) filled by `import`, each relocation by
 /// `reloc`, plus its addend. Keep the mapping alive for process lifetime because a key's destructor may name it.
-fn place(code: &Code<Global>, import: impl Fn(u32) -> u64, reloc: impl Fn(RelocTo) -> u64) -> u64 {
+fn place(code: &Code, import: impl Fn(u32) -> u64, reloc: impl Fn(RelocTo) -> u64) -> u64 {
     let exec = match Executable::written(code.bytes.len(), 0, |out, _| {
         let base = (out.as_ptr().expose_provenance() as u64);
         out.copy_from_slice(&code.bytes);
@@ -133,11 +133,11 @@ fn place(code: &Code<Global>, import: impl Fn(u32) -> u64, reloc: impl Fn(RelocT
 
 /// The getter emitted and placed against libc; its address.
 fn placed_getter() -> u64 {
-    let get = match getter(Global) {
+    let get = match getter() {
         Ok(get) => get,
         Err(err) => panic!("the getter builds: {err:?}"),
     };
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     if let Err(err) = emit(get.verified(), &[Via::Address; 6], ISA, &mut code) {
         panic!("the getter emits: {err:?}");
     }
@@ -146,11 +146,11 @@ fn placed_getter() -> u64 {
 
 /// The ender emitted and placed, its three imports filled by `import`; its address.
 fn placed_ender(import: impl Fn(u32) -> u64) -> u64 {
-    let end = match ender(Global) {
+    let end = match ender() {
         Ok(end) => end,
         Err(err) => panic!("the ender builds: {err:?}"),
     };
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     if let Err(err) = emit(end.verified(), &[Via::Address; 3], ISA, &mut code) {
         panic!("the ender emits: {err:?}");
     }
@@ -159,8 +159,8 @@ fn placed_ender(import: impl Fn(u32) -> u64) -> u64 {
 
 /// A function of `i: i64` that switches over `places` thread-locals: case `k` takes `tls_addr`
 /// of thread-local place `k` and gives `then(b, p)`.
-fn by_index(places: u32, ret: Ty, then: impl Fn(&mut Builder<Global, Full>, Value) -> Value) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn by_index(places: u32, ret: Ty, then: impl Fn(&mut Builder<Full>, Value) -> Value) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(ret)]);
     b.set_signature(sig);
     let refs: Vec<_> = (0..places).map(|k| b.reference(RefKind::Tls, k)).collect();
@@ -188,8 +188,8 @@ fn by_index(places: u32, ret: Ty, then: impl Fn(&mut Builder<Global, Full>, Valu
 
 /// `func` emitted and placed with the descriptor at `desc` and the getter at `getter_at`;
 /// thread-local place `k` has index `k`. Its address.
-fn placed_access(func: &Func<Global>, desc: u64, getter_at: u64) -> usize {
-    let mut code = Code::new_in(Global);
+fn placed_access(func: &Func, desc: u64, getter_at: u64) -> usize {
+    let mut code = Code::new();
     let verified = match blaze_lir::verify(func.view()) {
         Ok(verified) => verified,
         Err(err) => panic!("the access is LIR: {err:?}"),

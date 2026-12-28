@@ -1044,7 +1044,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     // Bounded top-N per-function compilation stats for `blaze run --stats`.
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
 ) -> Result<u8, OwnError> {
-    let heap = std::alloc::Global;
 
     let package = picked.package;
     let image_opt_storage = ImageOptStorage::default();
@@ -1069,7 +1068,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     // `open_for_command` already pinned this command's store generation via an on-disk session
     // lease (`lent.set_session_pinned(true)`), so lazy per-segment mapping safely reads ONLY the
     // 1-2 segments holding this run's records without O(store_size) `map_all` upfront (Rule 16).
-    let alloc = std::alloc::Global;
 
         let clock = blaze_core::wait::Monotonic::new();
         let pre_front_t0 = clock.now();
@@ -1125,7 +1123,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         };
         let mut needs = Needs::new();
         let mut ahead = wire_out();
-        let mut placed = { Vec::new() };
+        let mut placed = Vec::new();
         let boot_geom = match crate::boot_image::Geometry::for_host() {
             Ok(geom) => Some(geom),
             Err(why @ crate::boot_image::BootImageError::InvalidGeometry { .. }) => {
@@ -1277,7 +1275,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     }
                                 }
                             }
-                            let mut img_buf = { Vec::new() };
+                            let mut img_buf = Vec::new();
                             boot_miss.get_or_insert(BootImageMissReason::OptChanged);
                             boot_build = crate::boot_image::build_from_today_groups_with_opt(
                                 today_head,
@@ -1524,7 +1522,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             }
                             let opt_arg = (!pre_opt.is_empty()).then_some(&pre_opt);
                             let (img_front, img_store) = lazy.image_sources();
-                            let mut img_buf = { Vec::new() };
+                            let mut img_buf = Vec::new();
                             let mut combined_groups = GuardedVec::with_capacity(combined_owned.len() + unchanged_ws.len());
                             for og in combined_owned.iter() {
                                 combined_groups.push(og.as_group());
@@ -1752,7 +1750,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let mut blzlir_cas_keys = CapVec::new();
     let mut pending_typed_batches: GuardedVec<WorkerTypedBatch> = GuardedVec::new();
     let mut pending_dep_air: GuardedVec<DepBodyIrRecord> = GuardedVec::new();
-    let mut hit_program_air = { Vec::new() };
+    let mut hit_program_air = Vec::new();
     let jit_loop_t0 = clock.now();
     let pre_front_ms = u64::try_from(jit_loop_t0.saturating_sub(pre_front_t0).as_millis()).unwrap_or(u64::MAX);
     let overlay_key = |delta: BootOverlay| (delta.len, delta.fingerprint);
@@ -1810,7 +1808,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 tier_storage: &tier_storage,
                 procs,
                 host_cores: std::thread::available_parallelism().map_or(1, core::num::NonZeroUsize::get),
-                heap,
                 wave,
                 startup_spec_jobs: &mut startup_spec_jobs,
                 tier_table: &mut tier_table,
@@ -1826,7 +1823,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                     builder,
                     shelf: shelf.to_str().ok_or(OwnError::WarmPlan("toolchain path is not UTF-8"))?,
                 })).transpose()?,
-                alloc,
             };
             let ran = run_program_tiered(run, &started);
             if let Err(why) = lazy.withdraw_all_in_flight() {
@@ -2016,7 +2012,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     // Encode this run's start list before dropping `lazy` so we can build & persist both the
     // full `Held::Today` and `Closed` prefix `WarmBootImage`s while `lazy.image_sources()` is live.
-    let mut bytes = { Vec::new() };
+    let mut bytes = Vec::new();
     let encoded_list = if reuse_list {
         Ok(())
     } else {
@@ -2107,7 +2103,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 Some(keys)
             } else {
                 let opt = (!image_opts.is_empty()).then_some(image_opts);
-                let mut buf = { Vec::new() };
+                let mut buf = Vec::new();
                 let built = match source {
                     ImageGroups::Full => crate::boot_image::build_from_groups_with_opt(
                         head, needs.first().groups(), img_front, img_store, opt, no_tierup_arg, geom, closed, &mut buf,
@@ -3663,7 +3659,7 @@ struct LiveTieredPool<'l, 's, 'p, 'n, 'h, 'b, 't> {
     tier_storage: &'t TierStorage,
     machine: ExportLtoMachine,
     pool_config: JitConfig,
-    heap: std::alloc::Global,
+
     wake: Option<std::sync::Arc<WakePipe>>,
     pool: Option<TieredJitPool<'s, 'n, 't, crate::run_ids::Runnable, WorkerTypedBatch>>,
     cached_lir_pool: Option<CachedLirTierPool<'s, 't>>,
@@ -4022,7 +4018,7 @@ fn append_tier_up_ready(
     prom: VerifiedPromotion<'_, '_>,
     out: &mut WireOut,
 ) -> Result<(), LoopError> {
-    let mut buf: Vec<u8> = { Vec::new() };
+    let mut buf: Vec<u8> = Vec::new();
     let msg = TierUpDown::Ready(TierUpReady {
         slot,
         symbol: WireSymbol(symbol),
@@ -4043,7 +4039,7 @@ fn append_tier_up_skip(
     symbol: [u8; 32],
     out: &mut WireOut,
 ) -> Result<(), LoopError> {
-    let mut buf: Vec<u8> = { Vec::new() };
+    let mut buf: Vec<u8> = Vec::new();
     let msg = TierUpDown::Skip { slot, symbol: WireSymbol(symbol) };
     msg.encode_into(*seq, &mut buf).map_err(ParentError::Wire).map_err(LoopError::Parent)?;
     *seq = seq.wrapping_add(1);
@@ -4210,7 +4206,7 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, F: Front> {
     tier_storage: &'t TierStorage,
     procs: crate::job_texts::Procs<'n>,
     host_cores: usize,
-    heap: std::alloc::Global,
+
     wave: Option<ReachableWave>,
     startup_spec_jobs: &'s mut CapVec<(run_parent::PooledJob, u64)>,
     tier_table: &'s mut SymbolTierTable<'t>,
@@ -4220,7 +4216,7 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, F: Front> {
     pending_dep_air: &'s mut GuardedVec<DepBodyIrRecord>,
     hit_program_air: &'s mut Vec<CasKey>,
     live_reload: Option<LiveDriver<'s>>,
-    alloc: std::alloc::Global,
+
 }
 
 fn run_program_tiered<'h, 'm, 't, 'b, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
@@ -4271,8 +4267,8 @@ where
 {
     let TieredRun {
         needs, lazy, ahead, lent, builder, machine, tier_storage, procs,
-        host_cores, heap, wave, startup_spec_jobs, tier_table, opt_cas_keys, blzlir_cas_keys,
-        pending_typed_batches, pending_dep_air, hit_program_air, live_reload, alloc,
+        host_cores, wave, startup_spec_jobs, tier_table, opt_cas_keys, blzlir_cas_keys,
+        pending_typed_batches, pending_dep_air, hit_program_air, live_reload
     } = run;
     let isa = builder.isa;
     let dep_air_pool = DepBodyIrPool::new();
@@ -4372,7 +4368,6 @@ where
                     tier_storage,
                     machine,
                     pool_config,
-                    heap,
                     wake: None,
                     pool: eager_pool,
                     cached_lir_pool: None,
@@ -4543,7 +4538,7 @@ where
         let blzlir_bytes = hit.retain(blzlir_cas_keys);
         if let Some(cache) = blzlir_cache {
             cache.insert(CodeSymbol(sym), blzlir_bytes);
-            let mut direct_callees = { Vec::new() };
+            let mut direct_callees = Vec::new();
             scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees);
             for &callee_sym in direct_callees.iter() {
                 if callee_sym.0 == sym || cache.contains(callee_sym) {
@@ -5290,7 +5285,6 @@ where
     P: TieredPool<'r, 'a, 'm, 't, F, StoreD>,
     D: JitDock,
 {
-    let alloc = std::alloc::Global;
 
     let sched = JitScheduler::new(jit_config).map_err(|_| LoopError::Parent(ParentError::NothingAsked))?;
     let run_start = child.clock().now();
@@ -5309,10 +5303,10 @@ where
         tier_up_seq: 1,
         wave,
         replay: needs.replay.take(),
-        pending_compile_jobs: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-        pending_tier_up_jobs: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-        pending_osr_ready: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-        settle_blocked: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+        pending_compile_jobs: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+        pending_tier_up_jobs: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+        pending_osr_ready: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+        settle_blocked: ByHash::with_hasher(foldhash::fast::FixedState::default()),
         effects: GuardedVec::new(),
         follow_effects: GuardedVec::new(),
         new_spec_jobs: CapVec::new(),
@@ -6148,7 +6142,7 @@ mod tests {
     }
 
     fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64) -> Vec<u8> {
-        let mut buf: Vec<u8> = { Vec::new() };
+        let mut buf: Vec<u8> = Vec::new();
         TierUpUp::Request(TierUpRequest { slot, symbol: WireSymbol(sym) })
             .encode_into(id, &mut buf)
             .must("encode TierUpUp::Request");
@@ -6163,7 +6157,7 @@ mod tests {
             line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol(rows[0].symbol.0) },
             personality: None,
         };
-        let mut bytes = { Vec::new() };
+        let mut bytes = Vec::new();
         start_list::encode_lines(&cert, head, rows, &mut bytes).must("encode start list");
         let start_list::Held::Today(today) = start_list::read(bytes.as_slice()).must("read").under(&cert)
         else {
@@ -6597,7 +6591,6 @@ mod tests {
     }
 
     fn test_leaf_blzlir() -> Vec<u8> {
-    let alloc = std::alloc::Global;
 
         use blaze_lir::{
             BlockKind, Builder as LirBuilder, Flags, Full, Op, Ty,
@@ -6605,7 +6598,7 @@ mod tests {
             func::Conv,
         };
 
-        let mut b: LirBuilder<std::alloc::Global, Full> = LirBuilder::new_in(64, alloc);
+        let mut b: LirBuilder<Full> = LirBuilder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -6627,7 +6620,7 @@ mod tests {
             traps: Vec::new(),
             c_text: Vec::new(),
         };
-        let declared = DeclaredList::new_in();
+        let declared = DeclaredList::new();
         let mut encoded = Vec::new();
         crate::code_pool::encode_built_lir_in(&built, &declared, &mut encoded)
             .must("encode_built_lir_in must succeed");
@@ -6718,7 +6711,7 @@ mod tests {
         let tier_storage = TierStorage::default();
         let base_key = [0x99u8; 32];
 
-        let mut cold_store = MemoryStore::new_in();
+        let mut cold_store = MemoryStore::new();
         let cold_front = TierUpFront::new(
             sim_front(),
             &lent,
@@ -6767,7 +6760,7 @@ mod tests {
         ));
 
         // Initialize body IDs for a fresh walk, without dispatching another worker.
-        let mut warm_store = MemoryStore::new_in();
+        let mut warm_store = MemoryStore::new();
         let warm_front = TierUpFront::new(
             sim_front(),
             &lent,
@@ -6885,7 +6878,7 @@ mod tests {
             let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
             let lent = sim_store(seed + 200, seed + 1, &settings, alloc).must("open store");
 
-            let mut code_store = MemoryStore::new_in();
+            let mut code_store = MemoryStore::new();
             let mut lazy = target.pooled(
                 sim_front(), &lent,
                 RecordsDir { dir: root_dir }, &mut code_store
@@ -6942,7 +6935,7 @@ mod tests {
         let root_dir = records.path();
         let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
         let lent = sim_store(889, 100, &settings, alloc).must("open store");
-        let mut code_store = MemoryStore::new_in();
+        let mut code_store = MemoryStore::new();
         let mut lazy = target.pooled(
             sim_front(), &lent,
             RecordsDir { dir: root_dir }, &mut code_store
@@ -7076,7 +7069,7 @@ mod tests {
             front: blaze_ladder::front2::program::lazy::SharedLazyFrontHandle,
             seed: u64,
             refuse_main: bool,
-            shared: std::alloc::Global,
+
             in_flight: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
             compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState>,
             peak_in_flight: usize,
@@ -7145,7 +7138,6 @@ mod tests {
 
         let jit_config = JitConfig::for_cores(18, crate::code_pool::MAX_WORKERS, DEMAND_BOUND);
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let target = SimTarget::new(b"cold-wavefront-dst");
 
         let m_main = encode_need(sym_of(C_MAIN), 1, 1);
@@ -7170,7 +7162,7 @@ mod tests {
             let root_dir = records.path();
             let lent = sim_store(seed + 800, seed + 20, &StoreSettings::default(), alloc).must("open store");
 
-            let mut code_store = MemoryStore::new_in();
+            let mut code_store = MemoryStore::new();
             code_store
                 .put(blaze_ladder::code_records::CodeClass::Toolchain, cached_key, cached_entry.as_slice())
                 .must("seed C_CACHED");
@@ -7186,7 +7178,7 @@ mod tests {
             use blaze_ladder::front2::program::lazy::SharedLazyFront;
             use blaze_ladder::front_words::{At, FnKind};
             use blaze_lir::func::FnAttrs;
-            let front = std::sync::Arc::new(SharedLazyFront::new_in());
+            let front = std::sync::Arc::new(SharedLazyFront::new());
             for (id, path, attrs) in [
                 (C_COLD, "rare", FnAttrs::COLD),
                 (C_COLD + 1, "core::panicking::panic_fmt", 0),
@@ -7201,7 +7193,6 @@ mod tests {
                 front,
                 seed,
                 refuse_main: seed == 8,
-                shared,
                 in_flight: CapVec::new(),
                 compile_counts: ByHash::with_hasher(foldhash::fast::FixedState::default()),
                 peak_in_flight: 0,
@@ -7374,7 +7365,7 @@ mod tests {
         let mut needs = placed_needs([0x55; 32], &[row]);
         assert_eq!(needs.published_record(&sym), Some(rec_id));
 
-        let mut code_store = MemoryStore::new_in();
+        let mut code_store = MemoryStore::new();
         let mut lazy = target.pooled(
             SimFront::empty(sym, &EmptyForm), &lent,
             RecordsDir { dir: root_dir }, &mut code_store
@@ -7427,7 +7418,7 @@ mod tests {
         let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
         let root_dir = records.path();
         let lent = sim_store(158, 42, &StoreSettings::default(), alloc).must("store");
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let caller = sym_of(1);
         let callee = sym_of(2);
         let mut lazy = SimTarget::new(b"inline slots").pooled(
@@ -7709,7 +7700,6 @@ mod tests {
 
     #[test]
     fn cached_lir_tier_pool_compiles_and_drains_outcomes_on_stop() {
-        let alloc = std::alloc::Global;
         let isa = Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true };
         let machine = export_machine(isa);
         let leaf_encoded = test_leaf_blzlir();
@@ -7787,12 +7777,12 @@ mod tests {
         let row = start_list::Row {
             symbol: WireSymbol(sym), key: CodeKey(ContentId([2; 32])), record: RecordId([3; 32]),
         };
-        let mut list = { Vec::new() };
+        let mut list = Vec::new();
         start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list).must("baseline");
         start_list::write(&lent, &name, None, &list).must("keep baseline");
         let code = test_code_record();
         let record_id = *blake3::hash(&code).as_bytes();
-        let mut bytes = { Vec::new() };
+        let mut bytes = Vec::new();
         build_image(head, &[GroupInput {
             symbol: sym, record_id, code_bytes: &code, proof: None, values: &[], datums: &[],
             names_tls_desc: false, slot_flags: SLOT_FLAG_OPT,
@@ -7802,7 +7792,7 @@ mod tests {
         );
         let key = key_for(target.producer_bytes, target.machine.features, &list);
         let keys = save_cas(&lent, key, &bytes).must("publish image");
-        let mut edited = { Vec::new() };
+        let mut edited = Vec::new();
         let changed = start_list::Row { key: CodeKey(ContentId([8; 32])), ..row };
         start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited).must("changed code key");
         let edited_key = key_for(target.producer_bytes, target.machine.features, &edited);
@@ -7881,7 +7871,7 @@ mod tests {
                     CertMatch::Today, &mut probes, current,
                 ).must("no rescan or rebuild"));
                 let mut needs = Needs::new();
-                let mut placed = { Vec::new() };
+                let mut placed = Vec::new();
                 placed.extend(rows.groups());
                 let mut build = BootImageBuild::default();
                 let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers)
@@ -7941,7 +7931,7 @@ mod tests {
             names_tls_desc: false,
             slot_flags: 0,
         };
-        let mut bytes = { Vec::new() };
+        let mut bytes = Vec::new();
         build_image(head, &[group], geom, false, &mut bytes).must("build image");
         let keys = save_cas(&lent, ImageKey(ContentId([2; 32])), &bytes).must("save image");
         let extent = (keys, blaze_core::Mapping::copy(&bytes));
@@ -8017,7 +8007,7 @@ mod tests {
         DemandHint::target(shape, old.isa).save(&lent, &prior).must("save");
         let symbols = DemandHint::target(shape, current.isa).load(&lent).must("same target");
         let mut replay = run_parent::DemandReplay::new(symbols);
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let ids = SimFront::new(&[6], &EmptyForm, [1; 32], [2; 32]).ids().must("ids");
         let stale = blaze_ladder::body_ids::instance_key(
             CodeSymbol(sym_of(6)), ItemKey(6), &name_of(6), &ids, &old.builder, &old.builder.producer

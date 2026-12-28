@@ -721,7 +721,7 @@ mod tests {
     }
 
     fn table() -> PortableTys<'static> {
-        PortableTys::new_in()
+        PortableTys::new()
     }
 
     #[test]

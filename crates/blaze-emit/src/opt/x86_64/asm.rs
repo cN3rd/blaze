@@ -663,7 +663,7 @@ mod tests {
     // Deliberately mislabel hardware reads as pure. Inspect the sealed bytes only,
     // so these fixtures require neither a native x86 host nor the RNG extensions.
     fn assert_markers(text: &str, options: u32, expected: &[&str]) {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let naked = options & AsmRec::NAKED != 0;
@@ -702,7 +702,7 @@ mod tests {
 
     #[test]
     fn general_input_leaves_all_three_abcd_registers_available() {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let operands = ["reg", "reg_abcd", "reg_abcd", "reg_abcd"].map(|reg| AsmOperand {

@@ -70,7 +70,6 @@
 //! close that window (the threads', kqueue's and IOCP's drivers, not this file).
 
 use std::{
-    alloc::Global,
     fs::File,
     io,
     path::Path,

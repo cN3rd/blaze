@@ -1229,7 +1229,7 @@ fn prepare_units(
                 .map(|&(_, one)| usize::try_from(one.plan.end.saturating_sub(one.plan.base)).unwrap_or(usize::MAX))
                 .fold(0usize, usize::saturating_add);
             if asked_bytes < text.len() / 2 {
-                let mut tok_buf = { Vec::new() };
+                let mut tok_buf = Vec::new();
                 lone.iter().any(|&(_, one)| {
                     let unit_holes = blaze_lint::holes_in(one.plan, holes.as_slice());
                     may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf)

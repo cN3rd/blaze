@@ -3,7 +3,6 @@
 
 use core::fmt;
 
-use alloc::alloc::Global;
 
 use blaze_sim::{Broken, Config, Tape};
 
@@ -23,10 +22,9 @@ fn index_payload(index: usize) -> u128 {
 }
 
 /// The inclusive loop must trap on its last iteration.
-fn build_bce_slice_loop<'a>() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+fn build_bce_slice_loop<'a>() -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -206,10 +204,9 @@ fn bce_preserves_out_of_bounds_trap() {
 ///     merge(res): return res;
 /// }
 /// ```
-fn build_colored_diamond_kernel<'a>() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+fn build_colored_diamond_kernel<'a>() -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -383,10 +380,9 @@ fn colored_branch_facts_diamond_and_leak_control() {
 /// - `q = shl(x, 2)` -> `r = q ^ y`, `z = x * 5` (shares `q` via `q + x` for cost 2 instead of 3)
 /// - returns `((w + z) + r) ^ mid`
 fn build_shared_dag_shift_add_kernel<'a>(
-) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+) -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -435,10 +431,9 @@ fn build_shared_dag_shift_add_kernel<'a>(
 /// `+3` DAG cost because `m1` and `m2` are already effect-pinned roots! Exact Treewidth DP keeps
 /// `Add(m1, m2)` and saves `3` exact DAG cost units.
 fn build_shared_dag_distributivity_kernel<'a>(
-) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+) -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -478,7 +473,6 @@ fn count_op(view: View<'_>, target: Op) -> usize {
 
 #[test]
 fn integer_folds_preserve_division_traps_and_masked_shifts() {
-    let alloc = alloc::alloc::Global;
     let mut mem = EvalMem::new();
     let min = i64_payload(i64::MIN);
     let all = i64_payload(-1);
@@ -493,7 +487,7 @@ fn integer_folds_preserve_division_traps_and_masked_shifts() {
         (Op::Ashr, min, all, returned(all)),
         (Op::Lshr, min, all, returned(1)),
     ] {
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -520,8 +514,7 @@ fn integer_folds_preserve_division_traps_and_masked_shifts() {
 
 #[test]
 fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
-    let alloc = alloc::alloc::Global;
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -563,7 +556,6 @@ fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
 
 #[test]
 fn powi_uses_bounded_products_and_a_final_reciprocal() {
-    let alloc = alloc::alloc::Global;
     let mut mem = EvalMem::new();
     for (ty, name) in [
         (Ty::F32, "__powisf2"),
@@ -588,7 +580,7 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
             (17, 0, 0.0),
             (i32::MIN, 0, 0.0),
         ] {
-            let mut b = Builder::new_in(64, alloc);
+            let mut b = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty)], &[Param::of(ty)]);
             b.set_signature(sig);
             let abi = b.sig(
@@ -639,10 +631,9 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
 
 #[test]
 fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
-    let alloc = alloc::alloc::Global;
     let mut mem = EvalMem::new();
     for mask in [0xffu128, 0xffff, 0xff_ffff, 0xffff_ffff] {
-        let mut b = Builder::new_in(64, alloc);
+        let mut b = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -697,10 +688,9 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
     drop(mem);
 }
 
-fn build_dst_enum_tag_phi<'a>() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+fn build_dst_enum_tag_phi<'a>() -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let slot = b.slot(1, 0, crate::func::SlotKind::Temp);
@@ -751,10 +741,9 @@ fn build_dst_enum_tag_phi<'a>() -> Func<alloc::alloc::Global> {
 fn build_dst_pointer_bump<'a>(
     stride: u128,
     flags: Flags,
-) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+) -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -809,10 +798,9 @@ fn rebased_volatile_load_can_return_from_outside_the_allocation() {
     drop(mem);
 }
 
-fn build_dst_slicecmp<'a>() -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+fn build_dst_slicecmp<'a>() -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -842,10 +830,9 @@ fn build_dst_switch_lut<'a>(
     ints: &[u64],
     shape: LutShape,
     min: u128,
-) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+) -> Func {
 
-    let mut b = Builder::new_in(64, alloc);
+    let mut b = Builder::new(64);
     let inputs = [Param::of(Ty::I32)];
     let sig = match shape {
         LutShape::Int(ty) => b.sig(Conv::C, Variadic::No, &inputs, &[Param::of(ty)]),

@@ -22,7 +22,6 @@
 
 // #![blaze::sans_io]
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
@@ -238,7 +237,7 @@ impl core::fmt::Display for Tried<'_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use crate::tests::make_crate;
-    use alloc::alloc::Global;
+
     use alloc::string::String as OwnString;
     use blaze_manifest::lock::LockId;
     use core::fmt::Write as _;

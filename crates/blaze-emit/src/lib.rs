@@ -182,13 +182,10 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 // quad_run_tests.rs calls emitted `f128` functions and names the routines' `f128` signatures.
 #![cfg_attr(test, feature(f128))]
-#![feature(allocator_ext)]
-#![feature(btreemap_alloc)]
 
 
 extern crate alloc;
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_lir::{Op, Verified};
@@ -678,14 +675,14 @@ pub struct PositionFix {
 }
 
 /// One function's machine code.
-pub struct Code<A: Allocator> {
-    pub bytes: Vec<u8, A>,
+pub struct Code {
+    pub bytes: Vec<u8>,
     /// One per literal word, in order. Placement sets each fixup's `at` offset.
-    pub fixups: Vec<Fixup, A>,
+    pub fixups: Vec<Fixup>,
     /// Absolute address words placement fills (after the fixups, in any order).
-    pub relocs: Vec<Reloc, A>,
+    pub relocs: Vec<Reloc>,
     /// Source position fields placement fills, by offset.
-    pub positions: Vec<PositionFix, A>,
+    pub positions: Vec<PositionFix>,
     /// log2 of the alignment placement gives `bytes[0]`: at least [`CODE_ALIGN`] (16), and
     /// the most any data row of the function asks (up to a 4 KiB page), so a row aligned to 64
     /// is at an address that is a multiple of 64.
@@ -695,14 +692,14 @@ pub struct Code<A: Allocator> {
 /// The least alignment, as log2, of a literal-word form's code: 16 bytes.
 pub const CODE_ALIGN: u8 = 4;
 
-impl<A: Allocator + Clone> Code<A> {
-    pub fn new_in(alloc: A) -> Code<A> {
+impl Code {
+    pub fn new() -> Code {
         Code {
             align: CODE_ALIGN,
-            bytes: Vec::new_in(alloc.clone()),
-            fixups: Vec::new_in(alloc.clone()),
-            relocs: Vec::new_in(alloc.clone()),
-            positions: Vec::new_in(alloc),
+            bytes: Vec::new(),
+            fixups: Vec::new(),
+            relocs: Vec::new(),
+            positions: Vec::new(),
         }
     }
 }
@@ -785,7 +782,7 @@ impl core::error::Error for EmitError {}
 /// is the proof `blaze_lir::verify` answered (or a `VerifiedFunc`'s): unchecked LIR cannot be
 /// handed in, and nothing here checks it again (D163, rule 74). `via` has one entry per
 /// function reference place the function names.
-pub fn emit<A: Allocator>(func: Verified<'_>, via: &[Via], isa: Isa, out: &mut Code<A>) -> Result<(), EmitError> {
+pub fn emit(func: Verified<'_>, via: &[Via], isa: Isa, out: &mut Code) -> Result<(), EmitError> {
     emit_with_routines(func, via, &RoutinePlaces::NONE, isa, out).map(|_| ())
 }
 
@@ -795,33 +792,33 @@ pub fn emit<A: Allocator>(func: Verified<'_>, via: &[Via], isa: Isa, out: &mut C
 /// references, as the record path does, front2/builtins_shim.rs `Bound::bind`). Answers the
 /// routines the code calls. The one rule of both paths: the in-process build and the record
 /// emitter legalize with the same table.
-pub fn emit_with_routines<A: Allocator>(func: Verified<'_>, via: &[Via], routines: &RoutinePlaces, isa: Isa, out: &mut Code<A>) -> Result<Called, EmitError> {
+pub fn emit_with_routines(func: Verified<'_>, via: &[Via], routines: &RoutinePlaces, isa: Isa, out: &mut Code) -> Result<Called, EmitError> {
     emit_inline_up_to(func, via, routines, isa, BULK_INLINE_MOST, out)
 }
 
 /// [`emit`], inlining a bulk operation of a constant length up to `inline_most` bytes (the
 /// measurement compares both sides of [`BULK_INLINE_MOST`]).
-pub(crate) fn emit_inline_up_to<A: Allocator>(
+pub(crate) fn emit_inline_up_to(
     func: Verified<'_>,
     via: &[Via],
     bound: &RoutinePlaces,
     isa: Isa,
     inline_most: u64,
-    out: &mut Code<A>,
+    out: &mut Code,
 ) -> Result<Called, EmitError> {
     emit_reaching(func, via, bound, isa, inline_most, pass::Reach::Islands, out)
 }
 
 /// [`emit_inline_up_to`] with the pass's `reach` (pass/reach.rs): [`pass::Reach::ShortOnly`]
 /// is the reach tests' control, the pass with no island and no long form.
-pub(crate) fn emit_reaching<A: Allocator>(
+pub(crate) fn emit_reaching(
     func: Verified<'_>,
     via: &[Via],
     bound: &RoutinePlaces,
     isa: Isa,
     inline_most: u64,
     reach: pass::Reach,
-    out: &mut Code<A>,
+    out: &mut Code,
 ) -> Result<Called, EmitError> {
     // Below the entry the pass reads the view; the proof was the entry's to take.
     let func = func.view();

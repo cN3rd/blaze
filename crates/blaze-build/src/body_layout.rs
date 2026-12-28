@@ -1,7 +1,6 @@
 //! Ground layout and reference resolution for verified AIR lowering.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use crate::u32_to_usize;
 
@@ -265,15 +264,15 @@ pub(crate) struct CoroutineSlotMap<'s> {
 }
 
 /// A verified target function and its function reference directory.
-pub struct AirStageB<A: Allocator, L = VerifiedStageB<A>> {
+pub struct AirStageB<L = VerifiedStageB> {
     pub lir: L,
-    pub refs: Vec<Instance, A>,
-    pub statics: StageBStatics<A>,
-    pub vtables: Vec<crate::vtable::VtableRef, A>,
+    pub refs: Vec<Instance>,
+    pub statics: StageBStatics,
+    pub vtables: Vec<crate::vtable::VtableRef>,
 }
 
-impl<A: Allocator> AirStageB<A> {
-    pub fn into_plain(self) -> Result<AirStageB<A, PlainLir<A>>, BuildError> {
+impl AirStageB {
+    pub fn into_plain(self) -> Result<AirStageB<PlainLir>, BuildError> {
         let Self { lir, refs, statics, vtables } = self;
         let lir = PlainLir::from_stage_b(lir).map_err(BuildError::AirStageB)?;
         Ok(AirStageB { lir, refs, statics, vtables })
@@ -282,18 +281,18 @@ impl<A: Allocator> AirStageB<A> {
 
 /// Static item identities in the two directories addressed by LIR.
 #[derive(Clone)]
-pub struct StageBStatics<A: Allocator> {
-    ordinary: Vec<ItemKey, A>,
-    thread_local: Vec<ItemKey, A>,
+pub struct StageBStatics {
+    ordinary: Vec<ItemKey>,
+    thread_local: Vec<ItemKey>,
 }
 
-impl<A: Allocator> StageBStatics<A> {
+impl StageBStatics {
     pub fn thread_locals(&self) -> &[ItemKey] {
         &self.thread_local
     }
 }
 
-impl<A: Allocator> core::ops::Deref for StageBStatics<A> {
+impl core::ops::Deref for StageBStatics {
     type Target = [ItemKey];
 
     fn deref(&self) -> &[ItemKey] {
@@ -306,62 +305,58 @@ impl<A: Allocator> core::ops::Deref for StageBStatics<A> {
 /// For bodies naming synthesized nominal types, pass [`crate::ComptimeAdts`]
 /// as `adts`. Both direct lowering and Stage B must see the same overlay so
 /// constructor indices, discriminants and layout agree.
-pub fn build_checked_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn build_checked_stage_b(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<AirStageB<A>, BuildError> {
+) -> Result<AirStageB, BuildError> {
     let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
     let air = lower_checked_direct(
-        &exec, sig, subst, adts, alloc, LowerEntry::Build,
+        &exec, sig, subst, adts, LowerEntry::Build,
     )?;
-    build_direct_stage_b(air, Some(body), subst, adts, alloc)
+    build_direct_stage_b(air, Some(body), subst, adts)
 }
 
-pub(crate) fn build_direct<A: Allocator + Copy + core::alloc::AllocatorClone>(
-     air: DirectAirLowering<A>,
+pub(crate) fn build_direct(
+     air: DirectAirLowering,
     reject_do: Option<&BodyView<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    Ok(crate::finish_build(build_direct_stage_b(air, reject_do, subst, adts, alloc)?, alloc))
+) -> Result<Built, BuildError> {
+    Ok(crate::finish_build(build_direct_stage_b(air, reject_do, subst, adts)?))
 }
 
 /// Keep the source columns alive through emission, including on errors.
-fn build_direct_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
-     air: DirectAirLowering<A>,
+fn build_direct_stage_b(
+     air: DirectAirLowering,
     reject_do: Option<&BodyView<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<AirStageB<A>, BuildError> {
+) -> Result<AirStageB, BuildError> {
     let mut lowering = air;
-    let stage = DirectStage::verify(&mut lowering, reject_do, alloc)?;
-    stage.build(subst, adts, None, None, None, alloc)
+    let stage = DirectStage::verify(&mut lowering, reject_do)?;
+    stage.build(subst, adts, None, None, None)
 }
 
 /// Coroutine layout and Stage B share this proof for the duration of the source guard.
-pub(crate) struct DirectStage<'b, A: Allocator> {
-    pub(crate) air: &'b DirectAirLowering<A>,
+pub(crate) struct DirectStage<'b> {
+    pub(crate) air: &'b DirectAirLowering,
     pub(crate) body: VerifiedLowering<'b>,
-    direct: DirectHints<'b, A>,
+    direct: DirectHints<'b>,
 }
 
-impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
+impl<'b> DirectStage<'b> {
     pub(crate) fn verify(
-        air: &'b mut DirectAirLowering<A>,
+        air: &'b mut DirectAirLowering,
         reject_do: Option<&BodyView<'_>>,
-        alloc: A,
     ) -> Result<Self, BuildError> {
         // Move the mutable caches and borrow the completed bitset from the guarded AIR.
         let direct = DirectHints {
-            ground_to_air: core::mem::replace(&mut air.air_types, PtyMap::new_in(alloc)),
-            drop_answers: core::mem::replace(&mut air.drop_answers, PtyMap::new_in(alloc)),
+            ground_to_air: core::mem::replace(&mut air.air_types, PtyMap::new()),
+            drop_answers: core::mem::replace(&mut air.drop_answers, PtyMap::new()),
             array_literal_tys: air.array_tys.as_slice(),
             hints: air.facts.hints(),
         };
@@ -378,8 +373,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
         adts: &'g dyn Adts,
         coroutine: Option<AirCoroutine>,
         slots: Option<CoroutineSlotMap<'b>>,
-        alloc: A,
-    ) -> Result<LowerCx<'b, 'g, 't, A>, BuildError> {
+    ) -> Result<LowerCx<'b, 'g, 't>, BuildError> {
         let Self { air, body, direct } = self;
         #[cfg(test)]
         crate::lowering_counts::direct_run();
@@ -392,7 +386,7 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
             refs: &air.refs,
             callees: &air.callees,
         };
-        LowerCx::new(&input, Some(direct), subst, adts, coroutine, slots, alloc)
+        LowerCx::new(&input, Some(direct), subst, adts, coroutine, slots)
     }
 
     pub(crate) fn build(
@@ -402,49 +396,47 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
         coroutine: Option<AirCoroutine>,
         slots: Option<CoroutineSlotMap<'b>>,
         slot_locals_out: Option<&mut CapVec<(u32, Local)>>,
-        alloc: A,
-    ) -> Result<AirStageB<A>, BuildError> {
-        let cx = self.context(subst, adts, coroutine, slots, alloc)?;
-        materialize_air_stage_b(cx, slot_locals_out, alloc)
+    ) -> Result<AirStageB, BuildError> {
+        let cx = self.context(subst, adts, coroutine, slots)?;
+        materialize_air_stage_b(cx, slot_locals_out)
     }
 }
 
 /// Resolve layout, moves and references for checked AIR, then write one verified
 /// function into the destination allocator. Reference places index the returned directory.
-pub fn build_air_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    air: &LoweredAir<A>,
+pub fn build_air_stage_b(
+    air: &LoweredAir,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     coroutine: Option<AirCoroutine>,
-    alloc: A,
-) -> Result<AirStageB<A>, BuildError> {
-    let _ = core::any::type_name::<A>();
-    let cx = LowerCx::owned(air, subst, adts, coroutine, alloc)?;
-    materialize_air_stage_b(cx, None, alloc)
+) -> Result<AirStageB, BuildError> {
+
+    let _ = core::any::type_name::<::alloc::alloc::Global>();
+    let cx = LowerCx::owned(air, subst, adts, coroutine)?;
+    materialize_air_stage_b(cx, None)
 }
 
 #[cfg(all(test, target_arch = "aarch64"))]
-pub(crate) fn build_owned_coroutine<A: Allocator + Copy>(
-    air: &LoweredAir<A>, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
+pub(crate) fn build_owned_coroutine(
+    air: &LoweredAir, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
     coroutine: AirCoroutine, slots: Option<CoroutineSlotMap<'_>>,
-    locals: &mut CapVec<(u32, Local)>, alloc: A,
-) -> Result<AirStageB<A>, BuildError> {
-    let scratch = alloc::alloc::Global;
+    locals: &mut CapVec<(u32, Local)>
+) -> Result<AirStageB, BuildError> {
 
-    let mut cx = LowerCx::owned(air, subst, adts, Some(coroutine), alloc)?;
+
+    let mut cx = LowerCx::owned(air, subst, adts, Some(coroutine))?;
     cx.coroutine_slots = slots;
-    materialize_air_stage_b(cx, Some(locals), alloc, scratch)
+    materialize_air_stage_b(cx, Some(locals), )
 }
 
-fn materialize_air_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    mut cx: LowerCx<'_, '_, '_, A>,
+fn materialize_air_stage_b(
+    mut cx: LowerCx<'_, '_, '_>,
     slot_locals_out: Option<&mut CapVec<(u32, Local)>>,
-    alloc: A,
-) -> Result<AirStageB<A>, BuildError> {
+) -> Result<AirStageB, BuildError> {
     let body = cx.body;
     let opts = cx.stage_opts();
     let result = if let Some((plan, boundary)) = cx.split_boundary()? {
-        abi_split_result::lower::<Result<VerifiedStageB<A>, StageBError>, A>(
+        abi_split_result::lower::<Result<VerifiedStageB, StageBError>>(
             body, plan, boundary, |overlay, transport, alias| {
                 cx.transport = Some(transport);
                 if let Some((reply, dest)) = alias {
@@ -460,11 +452,11 @@ fn materialize_air_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
                     }
                 }
                 let hints = LoweringHints { root_places: None, ..cx.hints };
-                Ok::<_, BuildError>(lower_lowering_to_b_with_allocator(overlay, hints, &mut cx, opts, alloc))
+                Ok::<_, BuildError>(lower_lowering_to_b_with_allocator(overlay, hints, &mut cx, opts))
             },
         )?
     } else {
-        lower_lowering_to_b_with_allocator(body, cx.hints, &mut cx, opts, alloc)
+        lower_lowering_to_b_with_allocator(body, cx.hints, &mut cx, opts)
     };
     if let Some(out) = slot_locals_out {
         {  out.extend_from_slice(&cx.work.local_slots); }
@@ -480,22 +472,22 @@ trait StageBLir {
     fn lir_view(&self) -> blaze_lir::View<'_>;
 }
 
-impl<A: Allocator> StageBLir for VerifiedStageB<A> {
+impl StageBLir for VerifiedStageB {
     fn lir_view(&self) -> blaze_lir::View<'_> {
         self.view()
     }
 }
 
-impl<A: Allocator> StageBLir for PlainLir<A> {
+impl StageBLir for PlainLir {
     fn lir_view(&self) -> blaze_lir::View<'_> {
         self.verified().view()
     }
 }
 
-fn finish_stage_b<A: Allocator + Copy, L: StageBLir>(
-    cx: LowerCx<'_, '_, '_, A>,
+fn finish_stage_b<L: StageBLir>(
+    cx: LowerCx<'_, '_, '_>,
     lir: L,
-) -> Result<AirStageB<A, L>, BuildError> {
+) -> Result<AirStageB<L>, BuildError> {
     let view = lir.lir_view();
     for reference in view.refs {
         let limit = match RefKind::from_word(reference.kind) {
@@ -520,7 +512,7 @@ fn finish_stage_b<A: Allocator + Copy, L: StageBLir>(
 /// direct selector. Other bodies own one verified function in the caller's arena.
 pub enum ColdAirStageB<'a> {
     Direct(PreparedAirStageB<'a>),
-    Materialized(AirStageB<alloc::alloc::Global, PlainLir<alloc::alloc::Global>>),
+    Materialized(AirStageB<PlainLir>),
 }
 
 /// Before instance resolution each target is a directory index in its own
@@ -681,41 +673,38 @@ pub fn prepare_checked_stage_b_cold<'a>(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
 ) -> Result<ColdAirStageB<'a>, BuildError> {
-    let alloc = alloc::alloc::Global;
 
     let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
     let air = lower_checked_direct(
-        &exec, sig, subst, adts, alloc, LowerEntry::Build,
+        &exec, sig, subst, adts, LowerEntry::Build,
     )?;
     let mut lowering = air;
-    let stage = DirectStage::verify(&mut lowering, Some(body), alloc)?;
-    prepare_cold(stage.context(subst, adts, None, None, alloc)?, selection)
+    let stage = DirectStage::verify(&mut lowering, Some(body))?;
+    prepare_cold(stage.context(subst, adts, None, None)?, selection)
 }
 
 /// Select against symbolic directory indices while live lowering resolves
 /// generated callees, layouts, caller locations and drop facts.
 pub fn prepare_air_stage_b_cold<'a>(
-     air: LoweredAir<alloc::alloc::Global>,
+     air: LoweredAir,
     selection: DirectIselOpts<'a>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
 ) -> Result<ColdAirStageB<'a>, BuildError> {
-    let alloc = alloc::alloc::Global;
 
     let air = air;
-    let cx = LowerCx::owned(&air, subst, adts, None, alloc)?;
+    let cx = LowerCx::owned(&air, subst, adts, None)?;
     prepare_cold(cx, selection)
 }
 
 fn prepare_cold<'a>(
-    mut cx: LowerCx<'_, '_, '_, alloc::alloc::Global>,
+    mut cx: LowerCx<'_, '_, '_>,
     selection: DirectIselOpts<'a>,
 ) -> Result<ColdAirStageB<'a>, BuildError> {
-    let alloc = alloc::alloc::Global;
 
     if cx.needs_const_data()? || cx.split_boundary()?.is_some() {
-        return materialize_air_stage_b(cx, None, alloc)?.into_plain().map(ColdAirStageB::Materialized);
+        return materialize_air_stage_b(cx, None)?.into_plain().map(ColdAirStageB::Materialized);
     }
     let body = cx.body;
     let opts = cx.stage_opts();
@@ -737,17 +726,16 @@ fn prepare_cold<'a>(
     }
 }
 
-pub(crate) fn build_pre_split_machine<A: Allocator + Copy + core::alloc::AllocatorClone>(
-    air: &mut DirectAirLowering<A>,
+pub(crate) fn build_pre_split_machine(
+    air: &mut DirectAirLowering,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     coroutine: AirCoroutine,
-    alloc: A,
-) -> Result<(blaze_lir::Func<A>, blaze_lir::coroutine_machine::MachineShape), BuildError> {
-    let stage = DirectStage::verify(air, None, alloc)?;
-    let mut cx = stage.context(subst, adts, Some(coroutine), None, alloc)?;
+) -> Result<(blaze_lir::Func, blaze_lir::coroutine_machine::MachineShape), BuildError> {
+    let stage = DirectStage::verify(air, None)?;
+    let mut cx = stage.context(subst, adts, Some(coroutine), None)?;
     let opts = cx.stage_opts();
-    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts, alloc);
+    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts);
     if let Some(error) = cx.failure {
         return Err(error);
     }
@@ -762,17 +750,16 @@ pub(crate) fn build_pre_split_machine<A: Allocator + Copy + core::alloc::Allocat
 
 #[cfg(test)]
 pub(crate) fn owned_pre_split<'a>(
-    air: &LoweredAir<alloc::alloc::Global>, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
+    air: &LoweredAir, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
     coroutine: AirCoroutine
-) -> (VerifiedFunc<alloc::alloc::Global>, blaze_lir::coroutine_machine::MachineShape) {
-    let alloc = alloc::alloc::Global;
+) -> (VerifiedFunc, blaze_lir::coroutine_machine::MachineShape) {
 
-    let mut cx = match LowerCx::owned(air, subst, adts, Some(coroutine), alloc) {
+    let mut cx = match LowerCx::owned(air, subst, adts, Some(coroutine)) {
         Ok(cx) => cx,
         Err(err) => panic!("prepare coroutine lowering: {err:?}"),
     };
     let opts = cx.stage_opts();
-    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts, alloc);
+    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts);
     assert!(cx.failure.is_none(), "{:?}", cx.failure);
     match result {
         Ok(machine) => machine,
@@ -780,20 +767,19 @@ pub(crate) fn owned_pre_split<'a>(
     }
 }
 
-pub(crate) fn build_from_stage_b<A: Allocator + Copy>(
-    func: VerifiedFunc<A>,
-    refs: Vec<Instance, A>,
-    statics: StageBStatics<A>,
-    vtables: Vec<crate::vtable::VtableRef, A>,
-    alloc: A,
-) -> Built<A> {
+pub(crate) fn build_from_stage_b(
+    func: VerifiedFunc,
+    refs: Vec<Instance>,
+    statics: StageBStatics,
+    vtables: Vec<crate::vtable::VtableRef>,
+) -> Built {
     Built {
         func,
         refs,
         statics: statics.ordinary,
         thread_locals: statics.thread_local,
         vtables,
-        traps: Vec::new_in(alloc),
+        traps: Vec::new(),
         copy_insts: 0,
     }
 }
@@ -808,11 +794,11 @@ struct StageInput<'b> {
     callees: &'b [CalleeTarget],
 }
 
-struct DirectHints<'b, A: Allocator> {
+struct DirectHints<'b> {
     hints: LoweringHints<'b>,
-    ground_to_air: PtyMap<AirTy, A>,
+    ground_to_air: PtyMap<AirTy>,
     array_literal_tys: &'b [u64],
-    drop_answers: PtyMap<bool, A>,
+    drop_answers: PtyMap<bool>,
 }
 
 enum ArrayLiteralTys<'b> {
@@ -846,7 +832,7 @@ struct LayoutScratch {
     box_drop_calls: CapVec<BoxDropCall>,
 }
 
-struct LowerCx<'b, 'g, 't, A: Allocator + Copy> {
+struct LowerCx<'b, 'g, 't> {
     body: VerifiedLowering<'b>,
     hints: LoweringHints<'b>,
     entry: Option<Instance>,
@@ -855,40 +841,39 @@ struct LowerCx<'b, 'g, 't, A: Allocator + Copy> {
     entry_caps: UsingCapQuery,
     witness_params: u32,
     ground_types: &'b [PTy],
-    ground_to_air: PtyMap<AirTy, A>,
+    ground_to_air: PtyMap<AirTy>,
     array_literal_tys: ArrayLiteralTys<'b>,
     air_refs: &'b [ItemKey],
     callees: &'b [CalleeTarget],
     layout_cx: LayoutCx<'g, 't>,
-    layouts: Layouts<A>,
+    layouts: Layouts,
     target: TargetLayout,
     // This lowering owns one append-only ground table and borrows one set of
     // layout and impl facts. A PTy is a stable key only within that scope.
-    drop_answers: PtyMap<bool, A>,
-    drops: DropAnalysis<A>,
-    transport: Option<Transport<A>>,
+    drop_answers: PtyMap<bool>,
+    drops: DropAnalysis,
+    transport: Option<Transport>,
     work: LayoutScratch,
     adts: &'g dyn Adts,
     coroutine: Option<AirCoroutine>,
     coroutine_slots: Option<CoroutineSlotMap<'b>>,
-    refs: Vec<Instance, A>,
-    ref_slots: crate::instance::IndexSlots<A>,
-    statics: Vec<ItemKey, A>,
-    static_slots: crate::instance::IndexSlots<A>,
-    thread_locals: Vec<ItemKey, A>,
-    thread_local_slots: crate::instance::IndexSlots<A>,
-    vtables: Vec<crate::vtable::VtableRef, A>,
-    vtable_slots: crate::instance::IndexSlots<A>,
+    refs: Vec<Instance>,
+    ref_slots: crate::instance::IndexSlots,
+    statics: Vec<ItemKey>,
+    static_slots: crate::instance::IndexSlots,
+    thread_locals: Vec<ItemKey>,
+    thread_local_slots: crate::instance::IndexSlots,
+    vtables: Vec<crate::vtable::VtableRef>,
+    vtable_slots: crate::instance::IndexSlots,
     failure: Option<BuildError>,
 }
 
-impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 'g, 't, A> {
+impl<'b, 'g, 't> LowerCx<'b, 'g, 't> {
     fn owned(
-        air: &'b LoweredAir<A>,
+        air: &'b LoweredAir,
         subst: &'g mut Subst<'_, 't>,
         adts: &'g dyn Adts,
         coroutine: Option<AirCoroutine>,
-        alloc: A,
     ) -> Result<Self, BuildError> {
         let body = air.body.verify().map_err(BuildError::AirBody)?;
         let input = StageInput {
@@ -900,20 +885,18 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
             refs: &air.refs,
             callees: &air.callees,
         };
-        Self::new(&input, None, subst, adts, coroutine, None, alloc)
+        Self::new(&input, None, subst, adts, coroutine, None)
     }
 
     fn new(
         air: &StageInput<'b>,
-        direct: Option<DirectHints<'b, A>>,
+        direct: Option<DirectHints<'b>>,
         subst: &'g mut Subst<'_, 't>,
         adts: &'g dyn Adts,
         coroutine: Option<AirCoroutine>,
         coroutine_slots: Option<CoroutineSlotMap<'b>>,
-        alloc: A,
     ) -> Result<Self, BuildError> {
         let body = air.body;
-        let scratch = subst.scratch;
         let entry_caps = match air.entry {
             Some(entry) if !air.using_caps.tracks_caller() => {
                 match adts.using_caps(entry, subst.ground)? {
@@ -926,9 +909,9 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
             }
             Some(_) | None => UsingCapQuery::Known(air.using_caps),
         };
-        let mut layout_cx = LayoutCx { ground: subst.ground, facts: adts.facts(), scratch };
+        let mut layout_cx = LayoutCx { ground: subst.ground, facts: adts.facts() };
         let target = adts.target_layout();
-        let mut layouts = Layouts::with_target_layout_in(target, alloc);
+        let mut layouts = Layouts::with_target_layout_in(target);
         let coroutine_state = match coroutine {
             Some(c) if c.plan.do_machine.is_none() => {
                 let local = c.plan.state_param.checked_add(1)
@@ -945,7 +928,7 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
                 direct.drop_answers,
             ),
             None => {
-                let mut ground_to_air = PtyMap::new_in(alloc);
+                let mut ground_to_air = PtyMap::new();
                 // Insert in reverse so the first AIR index wins for duplicate ground types.
                 for (idx, &ty) in air.ground_types.iter().enumerate().rev() {
                     let index = u32::try_from(idx).map_err(|_| BuildError::Malformed { what: "an AIR type index past u32" })?;
@@ -965,13 +948,13 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
                     LoweringHints::default(),
                     ground_to_air,
                     ArrayLiteralTys::Collected(array_literal_tys),
-                    PtyMap::new_in(alloc),
+                    PtyMap::new(),
                 )
             }
         };
         // A local with a contextual destructor must be consumed or receive
         // DropWith. An ordinary DropPlace cannot discharge that obligation.
-        let mut linear_locals = Vec::new_in(alloc);
+        let mut linear_locals = Vec::new();
         for (index, local) in body.view().locals.iter().enumerate() {
             if local.drop_context.is_some() {
                 let index = u32::try_from(index).map_err(|_| BuildError::Malformed {
@@ -990,7 +973,6 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
             coroutine_state.zip(coroutine.map(|c| c.plan.unresumed)),
             hints.has_drop,
             &mut drop_answers,
-            alloc,
         )?;
         // Trivial layout glue may never reach Stage B's drop-state query.
         // Consumption is still mandatory for a live contextual owner.
@@ -1034,14 +1016,14 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
             adts,
             coroutine,
             coroutine_slots,
-            refs: Vec::new_in(alloc),
-            ref_slots: crate::instance::IndexSlots::new_in(alloc),
-            statics: Vec::new_in(alloc),
-            static_slots: crate::instance::IndexSlots::new_in(alloc),
-            thread_locals: Vec::new_in(alloc),
-            thread_local_slots: crate::instance::IndexSlots::new_in(alloc),
-            vtables: Vec::new_in(alloc),
-            vtable_slots: crate::instance::IndexSlots::new_in(alloc),
+            refs: Vec::new(),
+            ref_slots: crate::instance::IndexSlots::new(),
+            statics: Vec::new(),
+            static_slots: crate::instance::IndexSlots::new(),
+            thread_locals: Vec::new(),
+            thread_local_slots: crate::instance::IndexSlots::new(),
+            vtables: Vec::new(),
+            vtable_slots: crate::instance::IndexSlots::new(),
             failure: None,
         })
     }
@@ -1053,7 +1035,7 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
             })
     }
 
-    fn split_boundary(&mut self) -> Result<Option<(SplitColdVariantPlan<A>, Boundary)>, BuildError> {
+    fn split_boundary(&mut self) -> Result<Option<(SplitColdVariantPlan, Boundary)>, BuildError> {
         if !self.has_outline() {
             return Ok(None);
         }
@@ -1182,9 +1164,9 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
         })
     }
 
-    fn emit_caller_location<B: Allocator + Clone, S: Sink<B>>(
+    fn emit_caller_location<S: Sink>(
         &mut self,
-        builder: &mut blaze_lir::Builder<B, S>,
+        builder: &mut blaze_lir::Builder<S>,
         statement: u32,
         layout: LayoutId,
         site: crate::CallerSite<'_>,
@@ -1852,10 +1834,10 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
     }
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, '_, '_, A> {
-    fn target_intrinsic<B: Allocator + Clone, S: Sink<B>>(
+impl LowerCx<'_, '_, '_> {
+    fn target_intrinsic<S: Sink>(
         &mut self,
-        builder: &mut Builder<B, S>,
+        builder: &mut Builder<S>,
         target: Target,
         request: StageBIntrinsic<'_>,
     ) -> Result<IntrinsicResult, StageBError> {
@@ -1916,7 +1898,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, '_, '_, A> {
                 arity(call.func.arity())?;
                 let elem = call.shape.elem();
                 let op = call.func.op();
-                let emit = |builder: &mut Builder<B, S>, values: &[Ssa]| match values {
+                let emit = |builder: &mut Builder<S>, values: &[Ssa]| match values {
                     &[a] => Ok(builder.unary(op, Flags::NONE, a)),
                     &[a, b] => Ok(builder.binary(op, Flags::NONE, a, b)),
                     &[a, b, c] => Ok(builder.ternary(op, Flags::NONE, a, b, c)),
@@ -2046,8 +2028,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, '_, '_, A> {
         }
     }
 
-    fn target_temp<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, ty: AirTy, size: u64,
+    fn target_temp<S: Sink>(
+        &mut self, builder: &mut Builder<S>, ty: AirTy, size: u64,
     ) -> Result<(Ssa, u8), StageBError> {
         let id = self.layout_id(ty)?;
         let layout = self.layouts.get(id);
@@ -2059,15 +2041,15 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, '_, '_, A> {
         Ok((builder.slot_addr(slot), layout.align))
     }
 
-    fn load_target_vector<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, arg: (AirTy, IntrinsicValue), vector: Ty,
+    fn load_target_vector<S: Sink>(
+        &mut self, builder: &mut Builder<S>, arg: (AirTy, IntrinsicValue), vector: Ty,
     ) -> Result<Ssa, StageBError> {
         let (addr, align) = self.target_place(arg, u64::from(vector.bits(builder.ptr_bits()) / 8))?;
         Ok(builder.load(vector, Flags::NONE, addr, 0, MemAttrs::aligned(align)))
     }
 
-    fn store_target_vector<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, ty: AirTy, value: Ssa,
+    fn store_target_vector<S: Sink>(
+        &mut self, builder: &mut Builder<S>, ty: AirTy, value: Ssa,
     ) -> Result<IntrinsicValue, StageBError> {
         let size = u64::from(builder.ty(value).bits(builder.ptr_bits()) / 8);
         let (addr, align) = self.target_temp(builder, ty, size)?;
@@ -2080,7 +2062,7 @@ fn caller_location_error(statement: u32) -> StageBError {
     StageBError::Unsupported { statement, operation: "caller location" }
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerCx<'_, '_, '_, A> {
+impl StageBLowerCx for LowerCx<'_, '_, '_> {
     fn entry_abi(&mut self, conv: Conv) -> Result<CallAbi, StageBError> {
         let Some(entry) = self.entry else { return Ok(CallAbi::rust(conv)) };
         self.item_abi(entry.item).map_err(|why| {
@@ -2117,7 +2099,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         let layout = *self.layouts.get(id);
         let pass = if abi.c_abi {
             let alloc = *self.refs.allocator();
-            crate::cabi::pass_of(&mut self.layouts, layout.ty, &mut self.layout_cx, alloc, abi.conv, None)
+            crate::cabi::pass_of(&mut self.layouts, layout.ty, &mut self.layout_cx, abi.conv, None)
         } else {
             layout.rust_pass(self.layout_cx.ground.view())
                 .map_err(|why| crate::shims::layout_error(crate::layout::LayoutError { ty: layout.ty, why }))
@@ -2190,9 +2172,9 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         })
     }
 
-    fn caller_location_at<B: Allocator + Clone, S: Sink<B>>(
+    fn caller_location_at<S: Sink>(
         &mut self,
-        builder: &mut blaze_lir::Builder<B, S>,
+        builder: &mut blaze_lir::Builder<S>,
         statement: u32,
     ) -> Result<blaze_lir::Value, StageBError> {
         let (layout, site) = self.caller_location_fact(statement)?;
@@ -2260,9 +2242,9 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         })
     }
 
-    fn constant_address<B: Allocator + Clone, S: Sink<B>>(
+    fn constant_address<S: Sink>(
         &mut self,
-        builder: &mut Builder<B, S>,
+        builder: &mut Builder<S>,
         constant: ConstId,
     ) -> Result<Ssa, StageBError> {
         let body = self.body.view();
@@ -2305,9 +2287,9 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         Ty::vector(elem, u32::try_from(lanes.count).map_err(|_| error())?).ok_or_else(error)
     }
 
-    fn inline_asm<B: Allocator + Clone, S: Sink<B>>(
+    fn inline_asm<S: Sink>(
         &mut self,
-        builder: &mut blaze_lir::Builder<B, S>,
+        builder: &mut blaze_lir::Builder<S>,
         asm: StageBAsm<'_>,
     ) -> Result<blaze_lir::Value, StageBError> {
         let StageBAsm { tables, descriptor, arch, inputs, outputs, statement, has_next, unwind } = asm;
@@ -2322,7 +2304,6 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         if (row.options & AsmRec::NORETURN != 0) == has_next {
             return Err(unsupported("inline assembly with inconsistent noreturn control flow"));
         }
-        let scratch = self.layout_cx.scratch;
         let text = |first: u32, len: u32, operation: &'static str| {
             let bytes = asm_rows(tables.asm_text, first, len).ok_or_else(|| unsupported(operation))?;
             core::str::from_utf8(bytes)
@@ -2441,9 +2422,9 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         Ok(builder.asm(id, ty, inputs))
     }
 
-    fn va_start<B: Allocator + Clone, S: Sink<B>>(
+    fn va_start<S: Sink>(
         &mut self,
-        builder: &mut blaze_lir::Builder<B, S>,
+        builder: &mut blaze_lir::Builder<S>,
         ty: AirTy,
         dest: Option<blaze_lir::Value>,
     ) -> Result<Option<blaze_lir::Value>, StageBError> {
@@ -2472,9 +2453,9 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         }
     }
 
-    fn intrinsic<B: Allocator + Clone, S: Sink<B>>(
+    fn intrinsic<S: Sink>(
         &mut self,
-        builder: &mut blaze_lir::Builder<B, S>,
+        builder: &mut blaze_lir::Builder<S>,
         request: StageBIntrinsic<'_>,
     ) -> Result<IntrinsicResult, StageBError> {
         if let Some(transport) = self.transport.as_ref().filter(|transport| transport.handles(request.callee)) {
@@ -2518,7 +2499,6 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
 
         let mut type_args = body.tys().list(args)
             .ok_or_else(|| refuse("an AIR intrinsic's generic arguments past the type table"))?;
-        let scratch = self.layout_cx.scratch;
         let mut generics = { 
             CapVec::with_capacity(type_args.len())
         };
@@ -2739,8 +2719,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
         Ok(DynamicReceiverPlan { wide_pointer_offset, indirect, copies })
     }
 
-    fn dyn_tail_offset<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, ty: AirTy, vtable: Ssa,
+    fn dyn_tail_offset<S: Sink>(
+        &mut self, builder: &mut Builder<S>, ty: AirTy, vtable: Ssa,
     ) -> Result<Ssa, StageBError> {
         Ok(crate::dyn_tail::tail_offset(builder, self.dyn_tail(ty)?, vtable))
     }
@@ -3268,8 +3248,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
 
 // Cache only complete root answers. A visited field may belong to an unfinished
 // walk, and an error (e.g. a missing projection) must remain retryable.
-pub(super) fn cached_drop_answer<A: Allocator + Copy>(
-    answers: &mut PtyMap<bool, A>,
+pub(super) fn cached_drop_answer(
+    answers: &mut PtyMap<bool>,
     ty: PTy,
     query: impl FnOnce() -> Result<bool, BuildError>,
 ) -> Result<bool, BuildError> {
@@ -3412,7 +3392,6 @@ fn wide_tuple_projections_leave_field_directories_empty() {
     use crate::layout::tests::{G, World};
     use crate::UsingCapList;
 
-    let alloc = alloc::alloc::Global;
     {
         let mut tys = PortableTys::new();
         let unit = tys.push(PortableTy::Unit);
@@ -3444,10 +3423,10 @@ fn wide_tuple_projections_leave_field_directories_empty() {
             owner: ItemKey(1), entry: None, using_caps: UsingCapList::EMPTY,
             ground_types: &ground_types, refs: &[], callees: &[],
         };
-        let mut subst = Subst { args: &[], ground: &mut g.t, scratch: alloc };
+        let mut subst = Subst { args: &[], ground: &mut g.t };
         for width in [PtrBytes::B4, PtrBytes::B8] {
             let facts = World { target_layout: TargetLayout::new(width), ..World::default() };
-            let mut cx = match LowerCx::new(&input, None, &mut subst, &facts, None, None, alloc) {
+            let mut cx = match LowerCx::new(&input, None, &mut subst, &facts, None, None) {
                 Ok(cx) => cx,
                 Err(err) => panic!("prepare tuple fixture: {err:?}"),
             };
@@ -3469,7 +3448,7 @@ fn wide_tuple_projections_leave_field_directories_empty() {
 #[cfg(test)]
 #[test]
 fn drop_answers_retry_errors_and_reuse_both_outcomes() -> Result<(), BuildError> {
-    let mut answers = crate::instance::PtyMap::new_in(alloc::alloc::Global);
+    let mut answers = crate::instance::PtyMap::new();
     let a = PTy(1 << 28);
     let b = PTy(1);
     let failed = cached_drop_answer(&mut answers, a, || Err(BuildError::Malformed { what: "missing" }));

@@ -9,7 +9,6 @@
 //! intrinsic" for these operations.
 
 use crate::test_support::must_ok_msg;
-use std::alloc::Global;
 
 use blaze_lir::{
     Builder, Full, Op, Ty,
@@ -20,8 +19,8 @@ use blaze_lir::{
 use crate::{Arch, Code, EmitError, Isa, Os, emit, tests::emitted_for};
 
 /// `f(x) = { <name>(imm); x }`.
-fn calling(name: &str, imm: u128) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn calling(name: &str, imm: u128) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -47,7 +46,7 @@ fn public_emit_refuses_non_arm64_targets() {
     let func = crate::tests::one(&[Ty::I64], Ty::I64, |_, args| args[0]);
     for arch in [Arch::X86_64, Arch::Nvptx64, Arch::Amdgpu] {
         let verified = must_ok_msg(blaze_lir::verify(func.view()), "valid identity function");
-        let mut code = Code::new_in(Global);
+        let mut code = Code::new();
         let result = emit(verified, &[], Isa { arch, ..ISA }, &mut code);
         assert!(matches!(result, Err(EmitError::Record { .. })), "{arch:?}: {result:?}");
         assert!(code.bytes.is_empty());
@@ -75,7 +74,7 @@ fn isb_and_hint_encode_and_run() {
     }
 }
 
-fn refused(func: &Func<Global>) -> &'static str {
+fn refused(func: &Func) -> &'static str {
     match emitted_for(func.view(), &[], ISA) {
         Err(EmitError::Unsupported { op: Op::TargetIntrinsic, why, .. }) => why,
         Err(other) => panic!("refused for another reason: {other}"),

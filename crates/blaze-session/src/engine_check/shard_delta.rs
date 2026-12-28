@@ -14,11 +14,10 @@ pub(super) fn build<'a>(
     old: &[&[u8]],
     updated: &[(ItemKey, u128, &[u8])],
     mut enqueue: impl FnMut(ShardId, &[u8]) -> Result<(), CliError>,
-) -> Result<ShardSet<std::alloc::Global>, CliError> {
-    let alloc = std::alloc::Global;
+) -> Result<ShardSet, CliError> {
 
     if old.is_empty() {
-        let mut builder = ShardSetBuilder::new_in(alloc);
+        let mut builder = ShardSetBuilder::new();
         for &(key, hash, payload) in updated {
             builder.push_item(key, hash, payload);
         }
@@ -29,7 +28,7 @@ pub(super) fn build<'a>(
         }
         return Ok(set);
     }
-    let mut set = ShardSet::from_existing_shards_in(old, alloc)
+    let mut set = ShardSet::from_existing_shards_in(old)
         .map_err(|error| super::EngineCheckError::Shard { what: "invalid standing Names/Heads shard partition", error })?;
     let hashes = {
         let mut hashes = Vec::with_capacity(updated.len());

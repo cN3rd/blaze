@@ -1120,7 +1120,7 @@ fn put(bytes: &mut [u8], at: usize, n: u32) {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{
         Bodies, Bounds, CapVec, CodeIndexEntry, CompactImplRow, ContentId,

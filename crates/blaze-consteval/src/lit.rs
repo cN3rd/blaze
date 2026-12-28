@@ -118,7 +118,6 @@ impl From<LitError> for Refusal {
 pub(crate) fn bytes(
     text: &str, c: bool,
 ) -> Result<Vec<u8>, Refusal> {
-    let alloc = alloc::alloc::Global;
 
     let (byte, rest) = if c {
         u32::try_from(text.len()).map_err(LitError::from)?;

@@ -802,7 +802,7 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
 ) -> Result<Status, DriveError> {
     let alloc = std::alloc::Global;
 
-    let mut effects: Vec<Effect> = { Vec::new() };
+    let mut effects: Vec<Effect> = Vec::new();
     for _ in 0..steps_left {
         if runner.terminated()? {
             let by = runner.stopped_by();
@@ -827,7 +827,7 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
                     }
                     match refuse.refusal(*row).map_err(DriveError::One)? {
                         Some(why) => {
-                            let mut line = { Vec::new() };
+                            let mut line = Vec::new();
                             writeln!(crate::test_loop::Text(&mut line, alloc), "blaze test: {why}").map_err(|_| DriveError::Print)?;
                             machine.row_detail(*row, line);
                             let now = runner.zygotes().now();
@@ -994,14 +994,13 @@ pub(crate) struct RunOutcome {
 #[cfg(test)]
 impl RunOutcome {
     fn untraced(how: How) -> Self {
-        let heap = std::alloc::Global;
         Self {
             how,
             keep: Err(NotKept::Untraced),
             keep_detail: None,
             panic_text: std::string::String::new(),
-            entered: {  Vec::new() },
-            reads: {  Vec::new() },
+            entered: Vec::new(),
+            reads: Vec::new(),
         }
     }
 }
@@ -1234,8 +1233,8 @@ pub(crate) struct OneEach<'b, R: RunOne, C: Fn() -> Nanos> {
     runs: &'b R,
     signals: &'b Signals,
     now: C,
-    alloc: std::alloc::Global,
-    heap: std::alloc::Global,
+
+
     suite: SuiteId,
     width: usize,
     running: std::vec::Vec<Running<'b>>,
@@ -1257,17 +1256,15 @@ pub(crate) struct OneEach<'b, R: RunOne, C: Fn() -> Nanos> {
 
 impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
     pub(crate) fn new(runs: &'b R, signals: &'b Signals, now: C, ) -> Result<OneEach<'b, R, C>, DriveError> {
-    let alloc = std::alloc::Global;
-    let heap = std::alloc::Global;
 
         // Pinning needs proof that this handle's blocks cannot be reset. Validate the
         // caller's heap once, with a zero-sized vector, and retain its typed allocator.
         let proof = Vec::<()>::new();
         let running = std::vec::Vec::new();
         Ok(OneEach {
-            runs, signals, now, alloc, heap, suite: SuiteId(0), width: 0,
-            pending: { Vec::new() }, batch: { Vec::new() }, running, failed: None, failed_unowned: None, longest: None,
-            not_served: { Vec::new() },
+            runs, signals, now, suite: SuiteId(0), width: 0,
+            pending: Vec::new(), batch: Vec::new(), running, failed: None, failed_unowned: None, longest: None,
+            not_served: Vec::new(),
         })
     }
 
@@ -1436,7 +1433,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
         if self.running.len() >= self.width {
             return Err(RunError::Seam { call: "asking for a child beyond the selected worker count", errno: 0, suite: Some(self.suite) });
         }
-        let (runs, signals, heap) = (self.runs, self.signals, self.heap);
+        let (runs, signals, heap) = (self.runs, self.signals, std::alloc::Global);
         let began = (self.now)();
         let child = std::boxed::Box::pin_in(async move {
             let mut output = Output::new();
@@ -1513,10 +1510,9 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             let bin_before = (self.now)();
             let runs = self.runs;
             let not_served = &mut self.not_served;
-            let alloc = self.alloc;
             let pumped = runs.pump_bins(&mut |row, why| { not_served.push((row, why)); });
             // Each test a binary was not served to gets its own NOT RUN first; the others go on.
-            let mut refused = core::mem::replace(&mut self.not_served, { Vec::new() });
+            let mut refused = core::mem::replace(&mut self.not_served, Vec::new());
             refused.reverse();
             while let Some((row, why)) = refused.pop() {
                 if let Err(stop) = self.bin_not_run(row, why) {
@@ -2014,7 +2010,6 @@ mod pool_tests {
         budget: Nanos,
         count: usize,
     ) -> Result<(Status, std::string::String), RunError> {
-        let g = std::alloc::Global;
         let config = LoopConfig {
             plan: blaze_run::plan::Config {
                 width,
@@ -2032,8 +2027,8 @@ mod pool_tests {
             run: blaze_run::CheckoutKey([1; 32]),
             suites: 1,
         };
-        let mut owners: Vec<SuiteId> = {  Vec::new() };
-        let mut asked: Vec<blaze_run::plan::Asked<'_>> = {  Vec::new() };
+        let mut owners: Vec<SuiteId> = Vec::new();
+        let mut asked: Vec<blaze_run::plan::Asked<'_>> = Vec::new();
         for row in 0..count {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x55;
@@ -2058,8 +2053,8 @@ mod pool_tests {
         let heads = [Head::EMPTY];
         let mut runner = Runner::new(pool, &config.plan, TestHost::Macos);
         let mut machine = TestLoop::new(config).expect("test loop");
-        let mut out: Vec<Effect> = {  Vec::new() };
-        let mut effects: Vec<Effect> = {  Vec::new() };
+        let mut out: Vec<Effect> = Vec::new();
+        let mut effects: Vec<Effect> = Vec::new();
         machine
             .begin_inventory(asked, owners_slice, &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut out)
             .expect("begin inventory");
@@ -2348,12 +2343,12 @@ pub(crate) struct EntryCheck<'c, 'h> {
     pub(crate) tests: TestRows<'c>,
     pub(crate) names: NamesRecords<'h>,
     pub(crate) builder: Builder,
-    pub(crate) tables: std::alloc::Global,
+
     /// Its suite's native image's exports (`NativeSend::items`, roots of every row), else why the
     /// image could not be had ([`Suite::native`]): every row's refusal.
     pub(crate) image: Result<&'c [LibKey], &'c str>,
     pub(crate) roots_cache: &'c RefCell<RootsCache>,
-    pub(crate) roots_alloc: std::alloc::Global,
+
     said: std::string::String,
 }
 
@@ -2578,7 +2573,7 @@ struct SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     suites: Vec<Option<PrefetchSuite<'q, 'h>>>,
     caches: &'q [Option<RefCell<suite_cache::SuiteCache<'h>>>],
     lent: &'q CommandLent,
-    tables: std::alloc::Global,
+
 }
 
 impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
@@ -2587,14 +2582,13 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
         caches: &'q [Option<RefCell<suite_cache::SuiteCache<'h>>>],
         lent: &'q CommandLent
     ) -> Self {
-    let tables = std::alloc::Global;
 
         {
             let mut slots = Vec::with_capacity(count);
             slots.extend((0..count).map(|_| None));
             let mut suites = Vec::with_capacity(caches.len());
             suites.extend(caches.iter().map(|_| None));
-            Self { code, base, slots, suites, caches, lent, tables }
+            Self { code, base, slots, suites, caches, lent }
         }
     }
 
@@ -2832,8 +2826,8 @@ pub(crate) struct Launched<'e, 'w, 'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
     pub(crate) lent: &'c CommandLent,
     boot: &'c TestBoot<'c>,
     suite_cert: [u8; 32],
-    pub(crate) tables: std::alloc::Global,
-    pub(crate) shared_alloc: std::alloc::Global,
+
+
     pub(crate) watch: &'c dyn Watch,
     /// Its suite's native library ([`Suite::native`]), as `blaze run` starts its program
     /// (own_process.rs `run_own`): named in the start (`BLAZE_LAUNCH_NATIVE`), told as the first
@@ -2852,7 +2846,7 @@ pub(crate) struct Launched<'e, 'w, 'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
     /// run completion, never across an `.await` (rule 27).
     pub(crate) entered_sink: &'c RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>>,
     /// Allocator matching `entered_sink`'s lifetime.
-    pub(crate) cache_alloc: std::alloc::Global,
+
     /// Suite-wide shared walk, maker, verified set, and publication cache (borrowed strictly
     /// within synchronous calls, never across `.await`, rule 27).
     pub(crate) suite_cache: &'c RefCell<suite_cache::SuiteCache<'h>>,
@@ -3084,7 +3078,6 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
 
         let record = test_row(self.tests, row)?;
         let test = record.key;
-        let alloc = std::alloc::Global;
         // 1. Per-test temporary folder.
         std::fs::create_dir(suite_dir.join(row.to_string())).map_err(OneError::Temp)?;
         let temp = std::fmt::format(core::format_args!("{}/{row}", self.temp));
@@ -3188,7 +3181,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 return Err(test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause));
             }
         }
-        let mut entered_fns: Vec<crate::test_cache::EnteredFn> = { let alloc = self.cache_alloc; Vec::new() };
+        let mut entered_fns: Vec<crate::test_cache::EnteredFn> = Vec::new();
         // If this test is already impure at launch (eager native C image or custom harness), batch
         // pre-publish the suite's warm functions into `ahead` before spawning.
         //
@@ -3219,7 +3212,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         // Borrow `self.bins` strictly synchronously here to materialize per-row read-only stubs
         // (`owner=<suite>:<row>` inside the read-only sidecar — zero extra guest env vars!) and
         // own the `CARGO_BIN_EXE_*` entries before awaiting the child (rule 27).
-        let mut bin_env_pairs = { Vec::new() };
+        let mut bin_env_pairs = Vec::new();
         let mut bin_map_text = None;
         let mut _row_stubs = None;
         if let Some(bins_cell) = self.bins.filter(|_| self.expose_bins) {
@@ -3362,7 +3355,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         let mut reply_at = 0usize;
         let mut write_since: Option<Duration> = None;
         let mut open = true;
-        let mut calls = { Vec::new() };
+        let mut calls = Vec::new();
         let mut published = 0;
         let mut service_time = Duration::ZERO;
         let mut torn = None;
@@ -3910,8 +3903,8 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         if let Some((key, geom)) = probe.filter(|_| !boot_image_hit && !calls.is_empty()) {
             let mut symbols = { Vec::with_capacity(calls.len().min(suite_cache::WARM_CAP)) };
             symbols.extend(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol));
-            let mut image = { Vec::new() };
-            let mut frontier = { Vec::new() };
+            let mut image = Vec::new();
+            let mut frontier = Vec::new();
             let bound = self.suite_cache.borrow().build_warm_boot_image(
                 head, geom, Some(symbols.as_slice()), &mut image, &mut frontier,
             ).map_err(OneError::BootImage)?;
@@ -3923,7 +3916,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             }
         }
         entered_fns.sort_unstable_by_key(|e| e.symbol);
-        let mut entered = { let alloc = self.tables; Vec::with_capacity(entered_fns.len()) };
+        let mut entered = {  Vec::with_capacity(entered_fns.len()) };
         if !entered_fns.is_empty() {
             let mut sink = self.entered_sink.borrow_mut();
             entered_fns.reverse();
@@ -3935,7 +3928,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 {  sink.push((self.suite, entry)); }
             }
         }
-        Ok(RunOutcome { how: ended, keep, keep_detail, panic_text, entered, reads: { let alloc = self.tables; Vec::new() } })
+        Ok(RunOutcome { how: ended, keep, keep_detail, panic_text, entered, reads: Vec::new() })
     }
 
     /// Formats one signaled test child's diagnostic report (shared by `run_captured` and
@@ -4643,7 +4636,7 @@ pub(crate) struct DirtySuites<'a, 'm, D: blaze_core::Driver> {
     dirty_suites: Vec<bool>,
     steps_left: usize,
     most: usize,
-    alloc: std::alloc::Global,
+
     backing_heads: Option<blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
     nocapture: bool,
     explicit_process_mode: bool,
@@ -4730,7 +4723,6 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
     storage: &'a SuitePrepStorage<'a>,
 ) -> Result<PreparedSuites<'a, 'm, D>, DriveError> {
-    let alloc = std::alloc::Global;
     #[cfg(test)]
     let ignore_grants = opts.plant == crate::test_cache::TestCachePlant::IgnoreGrantsDigest;
     let (mut cache, heads_vec, postings_list, moved) =
@@ -4797,10 +4789,10 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
 
     let most = STEPS_FIXED.saturating_add(STEPS_PER_TEST.saturating_mul(rows.len()));
     let mut machine = TestLoop::new(config)?;
-    let mut out_effects: Vec<Effect> = { Vec::new() };
-    let mut effects: Vec<Effect> = { Vec::new() };
-    let mut pending_runs: Vec<Effect> = { Vec::new() };
-    let mut looked_misses: Vec<TestId> = { Vec::new() };
+    let mut out_effects: Vec<Effect> = Vec::new();
+    let mut effects: Vec<Effect> = Vec::new();
+    let mut pending_runs: Vec<Effect> = Vec::new();
+    let mut looked_misses: Vec<TestId> = Vec::new();
     machine.begin_inventory(rows, owners, heads, postings, moved.as_slice(), filtered, now(), &mut out_effects)?;
     machine.step(Event::Checked { errors: check_errors }, now(), &mut out_effects)?;
     let mut steps_used = 0usize;
@@ -4903,7 +4895,6 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
         dirty_suites,
         steps_left: most.saturating_sub(steps_used),
         most,
-        alloc,
         backing_heads: None,
         nocapture: false,
         explicit_process_mode: false,
@@ -5231,7 +5222,7 @@ struct LiveRowSfiProbe<'r, 's, 'h> {
     prior_not_kept: &'r [bool],
     nocapture: bool,
     explicit_process_mode: bool,
-    alloc: std::alloc::Global,
+
 }
 
 impl LiveRowSfiProbe<'_, '_, '_> {
@@ -5317,9 +5308,6 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     steps_left: usize, most: usize, locations: &[Location], prior_not_kept: &[bool], suite_meta: &[SuiteTuiMeta], nocapture: bool, explicit_process_mode: bool, cache: &mut crate::test_cache::TestCache<'a, 'm, D>,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
 ) -> Result<Status, DriveError> {
-    let shared_alloc = std::alloc::Global;
-    let tables = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let one = DriveError::One;
     // 1. The records folder and this command's test folder, under the canonical home root
@@ -5342,7 +5330,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         path: extents,
         visible: true,
         dir: core::cell::OnceCell::new(),
-        roots: RefCell::new({ Vec::new() }),
+        roots: RefCell::new(Vec::new()),
     };
     // 2. The launcher beside this binary, the spawner, the command's environment.
     let exe = std::env::current_exe().map_err(|why| one(OneError::Exe(why)))?;
@@ -5354,7 +5342,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     let command_env: std::vec::Vec<_> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .collect();
-    let mut vars = { Vec::new() };
+    let mut vars = Vec::new();
     vars.extend(command_env.iter().filter(|(key, _)| key != crate::grant_spec::VAR)
         .map(|(key, value)| (key.as_str(), value.as_str())));
     if let Some(wire) = grants_wire {
@@ -5367,7 +5355,6 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         pool,
         suite_base,
         child_base,
-        shared_alloc,
     });
     let bin_server = if !bins.is_empty() && TestHost::THIS.has_runner() {
         Some(RefCell::new(
@@ -5403,8 +5390,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     // 3. Lazy per-suite `SuiteCache` shells (`load_verified` deferred until a suite runs a test),
     // allocated ONLY for dirty suites.
     let mut child_base = 0usize;
-    let entered_sink: RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>> = RefCell::new({ Vec::new() });
-    let read_sink: RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>> = RefCell::new({ Vec::new() });
+    let entered_sink: RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>> = RefCell::new(Vec::new());
+    let read_sink: RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>> = RefCell::new(Vec::new());
     let mut suite_caches = { Vec::with_capacity(suites.len()) };
     let mut roots_caches = { Vec::with_capacity(suites.len()) };
     let share_front = pool.is_some() || backing_heads.is_some();
@@ -5451,7 +5438,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             clock: pool_clock, launcher: launcher.as_str(),
             store: store.to_str().ok_or_else(|| DriveError::One(OneError::Format { why: "store path is not UTF-8".into() }))?,
             temps: dir, temp: temp.as_str(), env: vars.as_slice(), place: suite.place, tests, names: suite.names, ids,
-            builder: suite.builder, lent, tables, shared_alloc, watch,
+            builder: suite.builder, lent, watch,
             boot: &boot,
             suite_cert: cache.suite_cert(suite_id).ok_or_else(|| DriveError::NoSuite { suite: suite_id })?,
             args: if tests.harnessed() { &[] } else { args },
@@ -5461,7 +5448,6 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             suite: suite_id,
             child_base,
             entered_sink: &entered_sink,
-            cache_alloc: alloc,
             suite_cache,
             bins: bin_server.as_ref(),
             expose_bins: unit.expose_bins,
@@ -5472,10 +5458,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             tests,
             names: suite.names,
             builder: suite.builder,
-            tables,
             image: suite.native.map(|native| native.map_or(&[][..], |send| send.items)),
             roots_cache,
-            roots_alloc: alloc,
             said: std::string::String::new(),
         }));
     }
@@ -5493,7 +5477,6 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         prior_not_kept,
         nocapture,
         explicit_process_mode,
-        alloc,
     };
     let pool_width = usize::try_from(config.plan.width).unwrap_or(1).max(1);
     let zygotes = crate::jit_test_runner::HybridJitZygotes::new(one_each, &sfi_probe, pool_width);
@@ -6180,7 +6163,6 @@ mod should_panic_tests {
 
     impl RunOne for Scripted<'_> {
         async fn run(&self, row: u32, _: Nanos, output: &mut Output, _: &Signals) -> Result<RunOutcome, OneError> {
-            let heap = std::alloc::Global;
             let index = usize::try_from(row).unwrap_or(usize::MAX);
             let Some(case) = self.cases.get(index) else {
                 return Err(OneError::NoRow { row });
@@ -6193,8 +6175,8 @@ mod should_panic_tests {
                 keep: Err(NotKept::Untraced),
                 keep_detail: None,
                 panic_text: text,
-                entered: {  Vec::new() },
-                reads: {  Vec::new() },
+                entered: Vec::new(),
+                reads: Vec::new(),
             })
         }
     }
@@ -6219,7 +6201,6 @@ mod should_panic_tests {
         cases: &[(&str, ShouldPanic<'_>)],
         plan: blaze_run::plan::Config<'_>,
     ) -> Result<(Status, std::string::String), RunError> {
-        let g = std::alloc::Global;
         let config = LoopConfig {
             plan,
             style: blaze_run::report::Style::text(80, false),
@@ -6228,9 +6209,9 @@ mod should_panic_tests {
             run: blaze_run::CheckoutKey([2; 32]),
             suites: 1,
         };
-        let mut owners: Vec<SuiteId> = {  Vec::new() };
+        let mut owners: Vec<SuiteId> = Vec::new();
         let heads = [Head::EMPTY];
-        let mut asked: Vec<blaze_run::plan::Asked<'_>> = {  Vec::new() };
+        let mut asked: Vec<blaze_run::plan::Asked<'_>> = Vec::new();
         for (row, &(path, should_panic)) in cases.iter().enumerate() {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
@@ -6260,8 +6241,8 @@ mod should_panic_tests {
         };
         let mut runner = Runner::new(pool, &config.plan, TestHost::Macos);
         let mut machine = TestLoop::new(config)?;
-        let mut out: Vec<Effect> = {  Vec::new() };
-        let mut effects: Vec<Effect> = {  Vec::new() };
+        let mut out: Vec<Effect> = Vec::new();
+        let mut effects: Vec<Effect> = Vec::new();
         machine.begin_inventory(asked, owners_slice, &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut out)?;
         machine.step(Event::Checked { errors: 0 }, runner.zygotes().now(), &mut out)?;
         let mut text = std::string::String::new();

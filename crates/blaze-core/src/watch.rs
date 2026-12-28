@@ -52,7 +52,6 @@ use std::{
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use rustix::io::Errno;
-use std::alloc::Global;
 
 use crate::{Done, FileName, region_alloc::RegionVec, utf8::push_lossy};
 
@@ -1328,7 +1327,7 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::{
-        Batch, Begun, Done, FileName, FixedState, Global, Map, Room, Span, Spare, Strings, Tree,
+        Batch, Begun, Done, FileName, FixedState, Map, Room, Span, Spare, Strings, Tree,
         Visit, Walker,
     };
     use crate::{ok, some};

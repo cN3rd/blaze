@@ -77,7 +77,7 @@ fn check_add_orders(mut front: Front2<'_>) {
 
     let mut digests = Vec::new();
     for head_first in [false, true] {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
+        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new());
         if head_first {
             store.ensure(names, &mut front.keys, Want::Head(add)).unwrap_or_else(|e| panic!("`Add`'s head: {e:?}"));
         }
@@ -120,7 +120,7 @@ fn main() {}
         let spell = Spelling::of(&view).must("spell propagate");
         let scope = body.scope(&spell);
         let mut buckets = None;
-        let mut consts = Consts::new_in();
+        let mut consts = Consts::new();
         let mut records = Records {
             names: front.names, keys: &mut front.keys, index: &front.index, store: &mut store,
             buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)),
@@ -145,13 +145,12 @@ fn main() {}
     with_front(text, |front| {
         let s = key(&front, Namespace::Types, &["S"]);
         let f = key(&front, Namespace::Values, &["f"]);
-        let alloc = std::alloc::Global;
         let sized = front.index.lang("sized");
         let prepared = &Prepares::new();
         let mut evaluator = StoreConsts { names: front.names, index: &front.index, prepared };
         let mut heads = SeededHeads::new(SeededHeadsOpts {
             names: front.names, sized, pointers: Pointers::NOT_LOOKED_UP, frame: front.frame,
-            scratch: alloc, alloc, consts: Some(&mut evaluator), known: None, owners: None,
+            consts: Some(&mut evaluator), known: None, owners: None,
         });
         let store = Store::new(sized, front.frame);
         for want in [Want::Adt(s), Want::Fn(f)] {

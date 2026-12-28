@@ -121,10 +121,8 @@ fn failed(said: &'static str, needs: Option<Want>) -> FailedEntry<'static> {
     FailedEntry { want: cell(), cause, needs, reads: &[], heads: &[] }
 }
 
-/// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> std::alloc::Global {
-    let io = TestWorld::new();
-    opts(&io, 2, false).heap
+    std::alloc::Global
 }
 
 /// Expected: passes. Equal failures: one entry, the second counted; other words, another need,

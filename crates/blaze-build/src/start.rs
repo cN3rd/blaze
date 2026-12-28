@@ -48,7 +48,6 @@
 //! signedness), its `isize` result in one register: the same lowering the walk gives the
 //! callee's own body (walk.rs `rust_pass` and `abi_param`), so the two agree.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, Ext, RefId};
@@ -71,7 +70,7 @@ pub const SIGPIPE_DEFAULT: u8 = 0;
 /// `fn main` at no arguments. Refused by name: a target whose pointers are neither 32 nor 64
 /// bits wide (`isize` is then no width this shim casts to), and any refusal of the builder
 /// itself (a block already begun, a full table), as [`BuildError::Lir`].
-pub fn c_main_shim<A: Allocator + Clone>(b: &mut Builder<A, Full>, lang_start: RefId, main: RefId) -> Result<(), BuildError> {
+pub fn c_main_shim(b: &mut Builder<Full>, lang_start: RefId, main: RefId) -> Result<(), BuildError> {
     let isize_ty = match b.ptr_bits() {
         64 => Ty::I64,
         32 => Ty::I32,

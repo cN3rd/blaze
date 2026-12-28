@@ -841,10 +841,9 @@ mod tests {
         }
     }
 
-    fn build_fn_body_v1(conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_fn_body_v1(conv: Conv, attrs: FnAttrs) -> Func {
 
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b.set_signature(sig);
         b.set_attrs(attrs);
@@ -860,10 +859,9 @@ mod tests {
         }
     }
 
-    fn build_fn_body_v2_edited(conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
-    let alloc = alloc::alloc::Global;
+    fn build_fn_body_v2_edited(conv: Conv, attrs: FnAttrs) -> Func {
 
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b.set_signature(sig);
         b.set_attrs(attrs);
@@ -884,7 +882,6 @@ mod tests {
 
     #[test]
     fn body_edits_and_opt_hints_preserve_fn_sig_hash_identically() {
-        let a = alloc::alloc::Global;
 
         let f1 = build_fn_body_v1(Conv::C, FnAttrs::default());
         let f2 = build_fn_body_v2_edited(
@@ -892,11 +889,11 @@ mod tests {
             FnAttrs(FnAttrs::COLD | FnAttrs::OPT_SIZE).with_inline(blaze_lir::func::Inline::Always),
         );
 
-        let v1 = match verify_in(f1.view(), a) {
+        let v1 = match verify_in(f1.view()) {
             Ok(value) => value,
             Err(err) => panic!("verify v1: {err:?}"),
         };
-        let v2 = match verify_in(f2.view(), a) {
+        let v2 = match verify_in(f2.view()) {
             Ok(value) => value,
             Err(err) => panic!("verify v2: {err:?}"),
         };
@@ -915,10 +912,9 @@ mod tests {
 
     #[test]
     fn param_return_conv_and_abi_attr_changes_mutate_fn_sig_hash() {
-        let a = alloc::alloc::Global;
 
         let sig_hash = |view: blaze_lir::View<'_>| {
-            let verified = match verify_in(view, a) {
+            let verified = match verify_in(view) {
                 Ok(verified) => verified,
                 Err(err) => panic!("verify LIR: {err:?}"),
             };
@@ -942,7 +938,7 @@ mod tests {
         assert_ne!(base_h, nounwind_h);
 
         // 3. Different parameter type (i32 -> i64)
-        let mut b_param = Builder::<_, Full>::new_in(64, a);
+        let mut b_param = Builder::<Full>::new(64);
         let sig = b_param.sig(Conv::C, Variadic::No, &[Param::of(LirTy::I64), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b_param.set_signature(sig);
         let entry = b_param.create_block(BlockKind::Normal);
@@ -958,7 +954,7 @@ mod tests {
         assert_ne!(base_h, diff_param_h);
 
         // 4. Different return type (i32 -> i64)
-        let mut b_ret = Builder::<_, Full>::new_in(64, a);
+        let mut b_ret = Builder::<Full>::new(64);
         let sig = b_ret.sig(Conv::C, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I64)]);
         b_ret.set_signature(sig);
         let entry = b_ret.create_block(BlockKind::Normal);
@@ -975,7 +971,7 @@ mod tests {
         assert_ne!(base_h, diff_ret_h);
 
         // 5. Different extension mode (None -> Sext)
-        let mut b_ext = Builder::<_, Full>::new_in(64, a);
+        let mut b_ext = Builder::<Full>::new(64);
         let p_sext = Param { ext: Ext::Sext, kind: ParamKind::Value, ..Param::of(LirTy::I32) };
         let sig = b_ext.sig(Conv::C, Variadic::No, &[p_sext, Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b_ext.set_signature(sig);
@@ -994,7 +990,7 @@ mod tests {
 
     #[test]
     fn abi_tuple_reserves_budget_for_pending_siblings() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let Ok(ty) = g.intern(PNode::Bool) else {
             panic!("failed to intern ty");
         };
@@ -1030,7 +1026,7 @@ mod tests {
 
     #[test]
     fn using_params_are_order_invariant_and_sensitive_to_type_or_mutability() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let Ok(u32_t) = g.intern(PNode::Uint(UintTy::U32)) else {
             panic!("failed to intern u32_t");
         };

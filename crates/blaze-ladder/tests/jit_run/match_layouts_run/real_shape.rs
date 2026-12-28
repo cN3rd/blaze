@@ -572,7 +572,7 @@ fn real_shape_one_difference_at_a_time() {
     let said = ROWS.map(|(name, source)| {
         let text = source();
         let f = fixture(&text);
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let walked = walk_into(&f, &mut store);
         let ran = run_whole(&text);
         match (&walked, &ran) {

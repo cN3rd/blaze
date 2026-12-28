@@ -12,7 +12,6 @@
 //! `test blaze-emit: exit 0; 4 passed, 0 failed` on an arm64 Mac.
 
 use crate::test_support::{must_ok_msg, must_some_msg};
-use std::alloc::Global;
 
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::Conv;
@@ -23,8 +22,8 @@ use crate::tests::ISA;
 use crate::{Code, EmitError, emit};
 
 /// `fn(a: f128, b: f128) -> f128 { a + b }`, with no reference of its own.
-fn add_f128() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn add_f128() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let q = Param::of(Ty::F128);
     let sig = b.sig(Conv::C, Variadic::No, &[q, q], &[q]);
     b.set_signature(sig);
@@ -38,8 +37,8 @@ fn add_f128() -> Func<Global> {
 
 /// `fn(x: from) -> to { op x }` for a float conversion `op`.
 #[cfg(target_arch = "aarch64")]
-fn convert(op: Op, from: Ty, to: Ty) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn convert(op: Op, from: Ty, to: Ty) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(from)], &[Param::of(to)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -52,7 +51,7 @@ fn convert(op: Op, from: Ty, to: Ty) -> Func<Global> {
 
 /// The code's words, in order (the literal words after the code read as two each).
 #[cfg(target_arch = "aarch64")]
-fn words(code: &Code<Global>) -> alloc::vec::Vec<u32> {
+fn words(code: &Code) -> alloc::vec::Vec<u32> {
     code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
 }
 
@@ -90,7 +89,7 @@ fn quad_and_half_encodings() {
 /// Prints: `test quad_tests::unlegalized_f128_arithmetic_is_refused_by_name ... ok`
 #[test]
 fn unlegalized_f128_arithmetic_is_refused_by_name() {
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     let func = add_f128();
     let refused = emit(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], ISA, &mut code);
     assert!(
@@ -123,7 +122,7 @@ fn an_f128_add_calls_addtf3_in_q_registers() {
         legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with `__addtf3` bound legalizes: {why}"));
     assert!(called.contains(SoftFloat::AddTf3), "{called:?}");
     let legal = must_some_msg(legal, "an f128 add is rewritten");
-    let mut code = Code::new_in(Global);
+    let mut code = Code::new();
     emit(must_ok_msg(blaze_lir::verify(legal.view()), "the legalized function is LIR"), &[Via::Address], ISA, &mut code)
         .unwrap_or_else(|why| panic!("the legalized f128 add emits on the Reference tier: {why:?}"));
     assert_eq!(code.fixups.len(), 1, "one literal word: __addtf3's");
@@ -212,7 +211,7 @@ fn an_f128_add_calls_addtf3_in_q_registers() {
 #[cfg(target_arch = "aarch64")]
 #[test]
 fn f16_moves_and_converts_in_h_registers() {
-    let call = |func: &Func<Global>, bits: u32, half_result: bool| -> u32 {
+    let call = |func: &Func, bits: u32, half_result: bool| -> u32 {
         let code = crate::tests::emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why:?}"));
         let exec = crate::tests::run::place(&code, |_| unreachable!("no literal word"));
         let result: u32;

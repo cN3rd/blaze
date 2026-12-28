@@ -40,17 +40,16 @@ const LINKS: [&str; 3] = [": a body it needs: ", " an array length names: ", ": 
 pub(crate) struct WhyBlock {
     lines: Vec<String>,
     more: usize,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a> WhyBlock {
     #[cfg(test)]
     pub(crate) fn new() -> WhyBlock {
-        let alloc = std::alloc::Global;
         let lines = {
             Vec::with_capacity(MOST_LINES)
         };
-        WhyBlock { lines, more: 0, alloc }
+        WhyBlock { lines, more: 0 }
     }
 
     #[cfg(test)]
@@ -61,7 +60,7 @@ impl<'a> WhyBlock {
             self.more += 1;
             return;
         }
-        { let alloc = self.alloc;
+        { let alloc = std::alloc::Global;
             let mut said = String::new();
             if TextWriter(&mut said, alloc).write_fmt(args).is_err() {
                 said.clear();

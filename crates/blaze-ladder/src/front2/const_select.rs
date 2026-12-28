@@ -27,7 +27,6 @@
 //! default taken in place of an impl that was not found.
 
 use core::cell::RefCell;
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_typeck as tc;

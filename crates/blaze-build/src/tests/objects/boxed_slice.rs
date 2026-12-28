@@ -90,7 +90,7 @@ fn world_slices() -> (World, PTy) {
 fn a_boxed_slice_drops_its_elements_then_frees() {
     let (w, a) = world_slices();
     let bx = &w.boxes;
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let full = "the ground table is full";
     let ga = ground_of(&w.fx, &mut ground, a);
     let Ok(slice_a) = ground.intern(PNode::Slice(ga)) else { panic!("{full}") };
@@ -112,7 +112,7 @@ fn a_boxed_slice_drops_its_elements_then_frees() {
     let five = b.int(None);
     let root = b.block(&[s0, s1], Some(five));
     let main = build(&w, &b, w.main, root, &[(five, 5)], &mut ground);
-    let mut fns: StdVec<(ItemKey, Option<List>, &Built<Global>)> = built.iter().map(|(l, g)| (bx.dip, Some(*l), g)).collect();
+    let mut fns: StdVec<(ItemKey, Option<List>, &Built)> = built.iter().map(|(l, g)| (bx.dip, Some(*l), g)).collect();
     fns.push((w.main, None, &main));
     LOG.with(|l| l.borrow_mut().clear());
     assert_eq!(run_native_vt(&bx.host, &fns, None), 5);

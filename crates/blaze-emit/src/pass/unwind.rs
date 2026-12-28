@@ -29,7 +29,6 @@
 //!
 //! The literal-word form refuses all of it by name: it places no unwind entry.
 
-use core::alloc::Allocator;
 use core::num::NonZeroU32;
 use alloc::vec::Vec;
 
@@ -87,7 +86,7 @@ pub(crate) fn into_record(rows: &Rows, record: &mut Emitted) -> Result<(), EmitE
     Ok(())
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// Before any block: finds the cleanup code. A function with a landing block is refused in
     /// the literal-word form.
     pub(super) fn unwind_begin(&mut self) -> Result<(), EmitError> {

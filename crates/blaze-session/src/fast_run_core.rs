@@ -343,13 +343,13 @@ pub(crate) struct StageBEntry<'a, C: CalleeProvider> {
     pub(crate) callees: &'a C,
 }
 
-type Shared = std::alloc::Global;
-type Instance = (blaze_typeck::ItemKey, std::vec::Vec<u8, Shared>);
+
+type Instance = (blaze_typeck::ItemKey, std::vec::Vec<u8>);
 
 /// The root has index zero. Each discovered callee gets the next function index.
 /// RefId stays local to each caller. Only the external place is relocated.
 pub(crate) struct StageBProgram {
-    functions: Vec<blaze_lir::Func<Shared>>,
+    functions: Vec<blaze_lir::Func>,
 }
 
 impl<'a> StageBProgram {
@@ -357,16 +357,15 @@ impl<'a> StageBProgram {
     pub(crate) fn collect<E: From<FastRunError>>(
         root: blaze_ladder::run::special::RootRow<'_>,
         facts: &mut FastRunProgramFacts,
-        shared: Shared,
         mut lower: impl FnMut(blaze_typeck::ItemKey, &[u8])
-            -> Result<Option<(BuiltLir<Shared>, std::vec::Vec<Instance, Shared>)>, E>,
+            -> Result<Option<(BuiltLir, std::vec::Vec<Instance>)>, E>,
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
-        let mut work: Vec<Instance> = { Vec::new() };
+        let mut work: Vec<Instance> = Vec::new();
         let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher(foldhash::fast::FixedState::default());
         indices.insert(root.symbol.0, 0);
-        let mut program = Self { functions: { Vec::new() } };
+        let mut program = Self { functions: Vec::new() };
         facts.functions = 1;
         while program.functions.len() < facts.functions {
             let (item, name) = match program.functions.len().checked_sub(1) {
@@ -859,7 +858,7 @@ mod tests {
         BuiltCallee, BuiltLir, DeltaRefusal, DirtySlotPatchOutcome, FastRunError,
         FastRunExecution, FastRunGate, FastRunMetrics, FastRunMode, FastRunPolicy,
         FastRunProgramFacts, InprocIneligibleReason, NativeHandoffReason, Op, RefKind,
-        Shared, SimVal, SlotTable, StageBEntry, StageBProgram, Symbol, patch_dirty_code_records,
+        SimVal, SlotTable, StageBEntry, StageBProgram, Symbol, patch_dirty_code_records,
     };
     use blaze_lir::interp::NoCallees;
     use blaze_export::{
@@ -871,10 +870,9 @@ mod tests {
     use blaze_lir::{Flags, IntCond, Ty};
 
     /// Builds a verified Stage-B LIR function returning `a + b` (1-shot eligible fast-path case).
-    fn build_stage_b_add() -> blaze_lir::VerifiedFunc<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn build_stage_b_add() -> blaze_lir::VerifiedFunc {
 
-        let mut b: Builder<std::alloc::Global> = Builder::new_in(64, alloc);
+        let mut b: Builder = Builder::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -892,10 +890,9 @@ mod tests {
     }
 
     /// Builds a verified Stage-B LIR countdown loop (`for i in 0..limit`) to test `OutOfFuel` handoff.
-    fn build_stage_b_loop() -> blaze_lir::VerifiedFunc<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn build_stage_b_loop() -> blaze_lir::VerifiedFunc {
 
-        let mut b: Builder<std::alloc::Global> = Builder::new_in(64, alloc);
+        let mut b: Builder = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -934,8 +931,8 @@ mod tests {
     }
 
     fn verified_body(
-        b: Builder<Shared>, funcs: std::vec::Vec<BuiltCallee, Shared>, shared: Shared,
-    ) -> BuiltLir<Shared> {
+        b: Builder, funcs: std::vec::Vec<BuiltCallee>
+    ) -> BuiltLir {
         use std::vec::Vec;
 
         BuiltLir {
@@ -959,15 +956,14 @@ mod tests {
         use std::vec::Vec;
         use blaze_typeck::ItemKey;
 
-        let shared = std::alloc::Global;
         for ty in [
             Ty::vector(Scalar::I32, 16).unwrap_or_else(|| panic!("512 bits")),
             Ty::vector(Scalar::I1, 8).unwrap_or_else(|| panic!("packed predicates")),
         ] {
             let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
             let mut facts = FastRunProgramFacts { stage_b_air_complete: true, ..Default::default() };
-            let program = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, |_, _| {
-                let mut b = Builder::new_in(64, shared);
+            let program = StageBProgram::collect::<FastRunError>(root, &mut facts, |_, _| {
+                let mut b = Builder::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
@@ -979,7 +975,7 @@ mod tests {
                 }
                 let _ = b.extract(v, 0);
                 b.ret(&[]);
-                Ok(Some((verified_body(b, Vec::new(), shared), Vec::new())))
+                Ok(Some((verified_body(b, Vec::new()), Vec::new())))
             })?;
             assert!(program.is_none(), "{ty:?}");
             assert!(!facts.stage_b_air_complete, "{ty:?}");
@@ -994,13 +990,12 @@ mod tests {
         use std::vec::Vec;
         use blaze_typeck::ItemKey;
 
-        let shared = std::alloc::Global;
         let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
         let mut facts = FastRunProgramFacts::default();
         let mut visited = 0;
-        let Some(program) = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, |item, name| {
+        let Some(program) = StageBProgram::collect::<FastRunError>(root, &mut facts, |item, name| {
             visited += 1;
-            let mut b: Builder<Shared> = Builder::new_in(64, shared);
+            let mut b: Builder = Builder::new(64);
             let mut funcs = Vec::new();
             let mut declared = Vec::new();
             let helper = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
@@ -1028,7 +1023,7 @@ mod tests {
                 let value = b.iconst(Ty::I64, 42);
                 b.ret(&[value]);
             }
-            Ok(Some((verified_body(b, funcs, shared), declared)))
+            Ok(Some((verified_body(b, funcs), declared)))
         })? else { panic!("expected complete AIR") };
         assert_eq!(visited, 2);
         assert!(facts.stage_b_air_complete);

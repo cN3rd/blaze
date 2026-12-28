@@ -12,7 +12,6 @@
 //! The immediate must be a constant (an `iconst`): it is a field of the instruction. A name
 //! outside the four, a non-constant immediate or one past its field is refused by name.
 
-use core::alloc::Allocator;
 
 use blaze_lir::Op;
 
@@ -49,7 +48,7 @@ fn word(name: &[u8], imm: u64) -> Result<u32, &'static str> {
     Ok(e.base | field << e.shift)
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// Emits `rd = base + off` for any 24-bit unsigned offset `off` (`base` may be `FP` or `SP`).
     fn emit_add_off(&mut self, rd: Reg, base: Reg, off: u32) {
         let (hi, lo) = (off >> 12, off & 0xfff);

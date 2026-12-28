@@ -276,7 +276,7 @@ pub(crate) struct CTasks<'e> {
     target: crate::graph::TargetTriple,
     sdk: TargetSdk<'e>,
     workers: u32,
-    heap: std::alloc::Global,
+
     shelf_mode: ShelfMode,
     setup: Option<Setup<'e>>,
     dirs: PackDirs,
@@ -293,9 +293,8 @@ impl<'e> CTasks<'e> {
         workers: u32,
         shelf_mode: ShelfMode,
     ) -> CTasks<'e> {
-    let heap = std::alloc::Global;
 
-        CTasks { home, home_root, checkout_root, target, sdk, workers, heap, shelf_mode, setup: None, dirs: PackDirs::default() }
+        CTasks { home, home_root, checkout_root, target, sdk, workers, shelf_mode, setup: None, dirs: PackDirs::default() }
     }
 
     /// The toolchain, set up once.
@@ -710,7 +709,6 @@ pub(crate) fn built_for<'s, 'm: 's>(
     if requests == 0 {
         return Ok((script, None));
     }
-    let alloc = c.heap;
     let pkg_source = match <CrateList<'_> as CrateTable<'_>>::place(list, r) {
         Place::Fetched { source, files } => PkgSource::Fetched { source, files },
         Place::Checkout | Place::CheckoutDep => {
@@ -2199,7 +2197,7 @@ mod checkout_tests {
             let mut on = OnCStore::new(&mut spy, Some(cache()), true);
             on.put(k1, b"obj-v1").expect("buffered put k1");
             on.put(k2, b"archive-v1").expect("buffered put k2");
-            let mut got = { Vec::new() };
+            let mut got = Vec::new();
             assert!({ on.get(k1, &mut got) }.expect("buffered get k1"), "buffered put must be readable during run");
             assert_eq!(got.as_slice(), b"obj-v1");
             // Simulate `pin.verify_unchanged` refusing commit.
@@ -2225,7 +2223,7 @@ mod checkout_tests {
 
         let mut peer = SpyStore { puts: std::vec::Vec::new() };
         let mut on = OnCStore::new(&mut peer, Some(cache()), false);
-        let mut got = { Vec::new() };
+        let mut got = Vec::new();
         assert!({ on.get(k1, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"obj-v2");
         assert!({ on.get(k2, &mut got) }.expect("peer cache read"));

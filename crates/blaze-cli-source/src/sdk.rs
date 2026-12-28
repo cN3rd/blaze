@@ -1780,8 +1780,7 @@ impl<M: BgMachine> Machine for BgAsMachine<'_, M> {
     }
 }
 
-/// Owned copy of [`XcrunEnv`] allocated in `SharedAlloc<'static>` so it can move to the
-/// background `xcrun` thread.
+/// Owned copy of [`XcrunEnv`] that can move to the background `xcrun` thread.
 struct OwnedXcrunEnv {
     path: Option<String>,
     developer_dir: Option<String>,

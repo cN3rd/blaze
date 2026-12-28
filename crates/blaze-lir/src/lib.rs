@@ -47,13 +47,11 @@
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 extern crate alloc;
 
-use alloc::alloc::Global;
 
 /// Zero-extend a LIR word to a host index.
 #[inline]
@@ -93,20 +91,21 @@ const fn size64(value: usize) -> u64 {
 /// Release scratch columns on every exit, including failed verification.
 struct GuardedVec<T>(alloc::vec::Vec<T>);
 
-fn guard_vec<T>(v: alloc::vec::Vec<T>, _alloc: impl core::alloc::Allocator) -> GuardedVec<T> {
+fn guard_vec<T>(v: alloc::vec::Vec<T>) -> GuardedVec<T> {
     GuardedVec(v)
 }
 
 fn guard_filled<T: Clone>(
     len: usize,
     value: T,
-    alloc: impl core::alloc::Allocator,
 ) -> GuardedVec<T> {
-    guard_vec({ alloc::vec::Vec::from_iter(core::iter::repeat_n(value, len)) }, alloc)
+
+    guard_vec({ alloc::vec::Vec::from_iter(core::iter::repeat_n(value, len)) })
 }
 
-fn scratch_vec<T>(capacity: usize, alloc: impl core::alloc::Allocator) -> GuardedVec<T> {
-    guard_vec({ alloc::vec::Vec::with_capacity(capacity) }, alloc)
+fn scratch_vec<T>(capacity: usize) -> GuardedVec<T> {
+
+    guard_vec({ alloc::vec::Vec::with_capacity(capacity) })
 }
 
 impl<T> core::ops::Deref for GuardedVec<T> {

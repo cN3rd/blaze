@@ -1008,7 +1008,7 @@ mod tests {
 
     fn check_diags(fx: &Fx, bv: &crate::body::BodyView<'_>) -> alloc::vec::Vec<DiagCode> {
         let mut cx = InferCtx::new();
-        match check(bv, fx, &mut cx, &Needs::new_in()) {
+        match check(bv, fx, &mut cx, &Needs::new()) {
             Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
             Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
             Err(e) => panic!("unexpected check error: {e:?}"),
@@ -1251,7 +1251,7 @@ mod tests {
         let x = b.param("x");
         let root = b.local(x);
         let mut cx = InferCtx::new();
-        let result = check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in());
+        let result = check(&b.view(owner, root), &fx, &mut cx, &Needs::new());
         assert!(matches!(result, Err(CheckError::Limit(Limit::Steps))));
 
         // Also verify directly that a depth-exhausted query fails closed without poisoning

@@ -76,7 +76,7 @@ impl ConstWorld for Withheld<'_> {
         self.w.is_static(item)
     }
 
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<alloc::alloc::Global>> {
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord> {
         self.w.record(key)
     }
 
@@ -112,10 +112,9 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
     let c = w.konst("C", "i32", "mk() + one()");
     w.assert_build();
     let (p, mk, one) = (w.key("P"), w.key("mk"), w.key("one"));
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = Layouts::new();
+    let mut codes = Codes::new();
     let withheld = Withheld { w: &w, adt: p };
     let first = answer(value_of_planted(&withheld, &mut layout, &mut codes, c, &mut ground, plant));
     let waits_after_first = codes.waits(mk);
@@ -144,10 +143,9 @@ fn repeated_evaluations_rebuild_literal_provenance_and_reads() -> Result<(), Con
     let text = world.konst("TEXT", "&str", "\"abcde\"");
     let number = world.konst("N", "i32", "37");
     world.assert_build();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = Layouts::new();
+    let mut codes = Codes::new();
     for item in [text, number, text, text] {
         let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT);
         let Answer::Done(record) = out? else { panic!("missing fixture body") };
@@ -172,10 +170,9 @@ fn named_fields_share_a_value_in_declaration_order() {
     let a = world.konst("A", "i32", "{ let p = P { x: 3, y: 4 }; p.x * 10 + p.y }");
     let b = world.konst("B", "i32", "{ let p = P { y: 4, x: 3 }; p.x * 10 + p.y }");
     world.assert_build();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = Layouts::new();
+    let mut codes = Codes::new();
     for item in [a, b] {
         let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT);
         assert_eq!(answer(out), Ok(34));
@@ -193,10 +190,9 @@ fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(
     // The body ignores its arguments so only instance identity can distinguish the slots.
     let item = world.konst("C", "i32", "37");
     world.assert_build();
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut layout = Layouts::new_in(alloc);
-    let mut codes = Codes::new_in(alloc);
+    let mut ground = PortableTys::new();
+    let mut layout = Layouts::new();
+    let mut codes = Codes::new();
     let t = ground.intern(PNode::Bool)?;
     let ty = ground.intern(PNode::Uint(UintTy::U128))?;
     let wide = (1_u128 << 127) | 9;

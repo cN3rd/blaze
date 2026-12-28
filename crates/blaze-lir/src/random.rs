@@ -24,10 +24,8 @@
 //! build. Every buffer is in the allocator the caller names (what `Tape::vec` hands back is
 //! blaze-sim's, copied out at once).
 
-use core::alloc::Allocator;
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
 use blaze_sim::Tape;
 
 use crate::{
@@ -220,10 +218,10 @@ fn select_value(
 }
 
 /// Builds one [`flat`] program.
-struct Flat<'v, A: Allocator + Copy> {
+struct Flat<'v> {
     vocab: &'v Vocab,
-    b: Builder<A, Full>,
-    scratch: alloc::alloc::Global,
+    b: Builder<Full>,
+
     blocks: GuardedVec<Block>,
     block_params: GuardedVec<GuardedVec<Ty>>,
     /// Which blocks loop on themselves, by index.
@@ -241,7 +239,7 @@ struct Flat<'v, A: Allocator + Copy> {
     counters: Value,
 }
 
-impl<'v, A: Allocator + Copy> Flat<'v, A> {
+impl<'v> Flat<'v> {
     fn ty(&self, tape: &Tape, label: &'static str) -> Ty {
         *tape.one_of(self.vocab.ints, label)
     }
@@ -408,7 +406,7 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
             .block_params
             .get(to)
             .ok_or_else(|| generation_error("missing block parameters"))?;
-        let mut args = crate::scratch_vec(tys.len(), self.scratch);
+        let mut args = crate::scratch_vec(tys.len());
         for at in 0..tys.len() {
             let ty = *self
                 .block_params
@@ -502,7 +500,7 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
                 let default = self.forward(tape, at, true)?;
                 let default_args = self.args(tape, default)?;
                 let cases = tape.int_in(0usize..=3, "cases");
-                let mut targets = crate::scratch_vec(cases, self.scratch);
+                let mut targets = crate::scratch_vec(cases);
                 for case in 0..cases {
                     let on = self.forward(tape, at, false)?;
                     // Small, distinct case values, so drawn scrutinees meet them.
@@ -512,7 +510,7 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
                     targets.push((value, on, args));
                 }
                 let mut cases: GuardedVec<(u128, (Block, &[Value]))> =
-                    crate::scratch_vec(targets.len(), self.scratch);
+                    crate::scratch_vec(targets.len());
                 for (value, on, args) in targets.iter() {
                     cases.push((*value, (self.block_id(*on)?, args)));
                 }
@@ -534,13 +532,13 @@ const OVERFLOW: [Op; 6] = [
 ];
 
 /// A generated function paired with arguments allocated by the same allocator.
-pub struct FlatProgram<A: Allocator> {
-    func: Func<A>,
+pub struct FlatProgram {
+    func: Func,
     args: alloc::vec::Vec<Val>,
 }
 
-impl<A: Allocator> FlatProgram<A> {
-    pub fn func(&self) -> &Func<A> {
+impl FlatProgram {
+    pub fn func(&self) -> &Func {
         &self.func
     }
 
@@ -549,9 +547,9 @@ impl<A: Allocator> FlatProgram<A> {
     }
 
     /// Release the arguments and keep the generated function.
-    pub fn into_func(mut self) -> Func<A>
+    pub fn into_func(mut self) -> Func
     where
-        A: Copy,
+        ::alloc::alloc::Global: Copy,
     {
         {
             {
@@ -559,12 +557,12 @@ impl<A: Allocator> FlatProgram<A> {
                 self.args.shrink_to_fit()
             }
         }
-        let empty = Func::new_in(self.func.head, *self.func.allocator());
+        let empty = Func::new(self.func.head);
         core::mem::replace(&mut self.func, empty)
     }
 }
 
-impl<A: Allocator> Drop for FlatProgram<A> {
+impl Drop for FlatProgram {
     fn drop(&mut self) {
         {
             self.args.clear();
@@ -577,11 +575,11 @@ impl<A: Allocator> Drop for FlatProgram<A> {
 /// by construction, so a refusal is the generator's bug. Up to 6 blocks of up to 12
 /// operations, forward edges plus counted self-loops (a counter in a stack slot, run at most 6
 /// times), every value mixed into an accumulator slot the last block returns.
-pub fn flat<A: Allocator + Copy>(
+pub fn flat(
     tape: &Tape,
     vocab: &Vocab,
-    alloc: A,
-) -> Result<FlatProgram<A>, BuildError> {
+) -> Result<FlatProgram, BuildError> {
+
     // Switch terminators draw from stored even in a vocabulary without loads or stores.
     if vocab.ints.is_empty()
         || vocab.stored.is_empty()
@@ -613,13 +611,11 @@ pub fn flat<A: Allocator + Copy>(
     if vocab.stored.iter().any(|ty| ty.bits(64) % 8 != 0) {
         return Err(generation_error("flat memory accesses require whole bytes"));
     }
-    let arena = alloc;
-    let scratch = alloc::alloc::Global;
     let params =
         tape.vec(0..=vocab.most_params, "parameters", |tape| *tape.one_of(vocab.ints, "parameter"));
     let n = tape.int_in(1usize..=6, "blocks");
-    let mut b = Builder::<A, Full>::new_in(64, alloc);
-    let mut sig_params = crate::scratch_vec(params.len(), scratch);
+    let mut b = Builder::<Full>::new(64);
+    let mut sig_params = crate::scratch_vec(params.len());
     sig_params.extend_from_iter(params.iter().map(|&ty| Param::of(ty)));
     let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -629,22 +625,22 @@ pub fn flat<A: Allocator + Copy>(
         return Err(generation_error("invalid counter size"));
     };
     let counter_slot = b.slot(counter_bytes, 3, SlotKind::Temp);
-    let mut blocks = crate::scratch_vec(n, scratch);
+    let mut blocks = crate::scratch_vec(n);
     for _ in 0..n {
         blocks.push(b.create_block(BlockKind::Normal));
     }
-    let mut block_params = crate::scratch_vec(n, scratch);
-    block_params.push(guard_vec({ <[_]>::to_vec(&params) }, scratch));
+    let mut block_params = crate::scratch_vec(n);
+    block_params.push(guard_vec({ <[_]>::to_vec(&params) }));
     for _ in 1..n {
         let drawn =
             tape.vec(0..=3, "block parameters", |tape| *tape.one_of(vocab.ints, "block parameter"));
-        block_params.push(guard_vec({ <[_]>::to_vec(&drawn) }, scratch));
+        block_params.push(guard_vec({ <[_]>::to_vec(&drawn) }));
     }
-    let mut loops = crate::scratch_vec(n, scratch);
+    let mut loops = crate::scratch_vec(n);
     for at in 0..n {
         loops.push(at > 0 && at + 1 < n && tape.bool("loops"));
     }
-    let mut args = guard_vec(alloc::vec::Vec::new(), scratch);
+    let mut args = guard_vec(alloc::vec::Vec::new());
     args.try_reserve_exact(params.len()).map_err(|cause| BuildError::Allocation {
         inst: b.view().len(),
         table: "flat program arguments",
@@ -657,7 +653,7 @@ pub fn flat<A: Allocator + Copy>(
     }
     // The entry block: its parameters, the slots' addresses, the slots' first bytes.
     b.begin(*blocks.first().ok_or_else(|| generation_error("missing entry block"))?);
-    let mut entry = crate::scratch_vec(params.len(), scratch);
+    let mut entry = crate::scratch_vec(params.len());
     for &ty in params.iter() {
         entry.push((b.param(ty), ty));
     }
@@ -672,17 +668,16 @@ pub fn flat<A: Allocator + Copy>(
         let count = b.iconst(Ty::I64, u128::from(tape.int_in(0u64..=5, "loop count")));
         b.store(Flags::NONE, count, counters, word_offset(at)?, MemAttrs::aligned(3));
     }
-    let mut reached = crate::scratch_vec(n, scratch);
+    let mut reached = crate::scratch_vec(n);
     reached.extend_from_iter((0..n).map(|at| at == 0));
     let mut g = Flat {
         vocab,
         b,
-        scratch,
         blocks,
         block_params,
         loops,
         pool: entry,
-        made: guard_vec(alloc::vec::Vec::new(), scratch),
+        made: guard_vec(alloc::vec::Vec::new()),
         reached,
         data,
         acc,
@@ -740,13 +735,13 @@ const ARR_LEN: u32 = 8;
 const MOST_DYNAMIC: u32 = 24;
 
 /// One generated function and the callees its calls reach.
-pub struct PassInput<A: Allocator> {
-    pub func: Func<A>,
-    pub pure: Func<A>,
-    pub log: Func<A>,
+pub struct PassInput {
+    pub func: Func,
+    pub pure: Func,
+    pub log: Func,
 }
 
-impl<A: Allocator> PassInput<A> {
+impl PassInput {
     /// The callees, for `eval::run_calls_in`.
     pub fn callees(&self) -> Callees<'_> {
         Callees { pure: self.pure.view(), log: self.log.view() }
@@ -908,7 +903,7 @@ const PASS_BINARY: [Op; 21] = [
     Op::Xor,
 ];
 
-fn pass_sigs<A: Allocator + Copy>(b: &mut Builder<A, Full>) -> (SigId, SigId) {
+fn pass_sigs(b: &mut Builder<Full>) -> (SigId, SigId) {
     let pure = b.sig(
         Conv::C,
         Variadic::No,
@@ -925,8 +920,8 @@ fn pass_sigs<A: Allocator + Copy>(b: &mut Builder<A, Full>) -> (SigId, SigId) {
 }
 
 /// `pure(a, b) = ((a * 3) ^ b) + 1`.
-fn pure_callee<A: Allocator + Copy>(alloc: A) -> Result<Func<A>, BuildError> {
-    let mut b = Builder::<A, Full>::new_in(64, alloc);
+fn pure_callee() -> Result<Func, BuildError> {
+    let mut b = Builder::<Full>::new(64);
     let (sig, _) = pass_sigs(&mut b);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -943,8 +938,8 @@ fn pure_callee<A: Allocator + Copy>(alloc: A) -> Result<Func<A>, BuildError> {
 
 /// `log(p, x)`: `old = *p; *p = (old ^ x) * MIX; old`: the trace of its calls, in order, is
 /// what `*p` holds after them.
-fn log_callee<A: Allocator + Copy>(alloc: A) -> Result<Func<A>, BuildError> {
-    let mut b = Builder::<A, Full>::new_in(64, alloc);
+fn log_callee() -> Result<Func, BuildError> {
+    let mut b = Builder::<Full>::new(64);
     let (_, sig) = pass_sigs(&mut b);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -960,9 +955,9 @@ fn log_callee<A: Allocator + Copy>(alloc: A) -> Result<Func<A>, BuildError> {
 }
 
 /// Builds one [`pass_input`].
-struct Structured<'t, A: Allocator + Copy> {
+struct Structured<'t> {
     tape: &'t Tape,
-    b: Builder<A, Full>,
+    b: Builder<Full>,
     /// The values that dominate the point being built, with their types. A region that
     /// branches truncates it back on leaving: what it made does not dominate its join.
     pool: GuardedVec<(Value, Ty)>,
@@ -985,7 +980,7 @@ struct Structured<'t, A: Allocator + Copy> {
     log_sig: SigId,
 }
 
-impl<A: Allocator + Copy> Structured<'_, A> {
+impl Structured<'_> {
     fn keep(&mut self, value: Value) -> Value {
         let ty = self.b.ty(value);
         self.pool.push((value, ty));
@@ -1408,7 +1403,7 @@ impl<A: Allocator + Copy> Structured<'_, A> {
             None => None,
         };
         let one = self.b.iconst(Ty::I64, 1);
-        let back = |builder: &mut Builder<A, Full>, acc: Value, i2: Value| match c2 {
+        let back = |builder: &mut Builder<Full>, acc: Value, i2: Value| match c2 {
             Some(c2) => builder.jump((header, &[i2, acc, c2])),
             None => builder.jump((header, &[i2, acc])),
         };
@@ -1728,11 +1723,11 @@ fn generation_error(rule: &'static str) -> BuildError {
 /// Reorders blocks `1..blocks` of `func` according to `order` (a permutation of `0..blocks` with
 /// `order[0] == 0`), keeping SSA dominance and semantics identical while placing dominating defs
 /// at higher block indices than their uses.
-fn permute_non_entry_blocks<A: Allocator + Copy>(
-    func: Func<A>,
+fn permute_non_entry_blocks(
+    func: Func,
     order: &[u32],
-    alloc: A,
-) -> Result<Func<A>, BuildError> {
+) -> Result<Func, BuildError> {
+
     let view = func.view();
     let blocks = view.blocks();
     let len = view.len();
@@ -1740,9 +1735,7 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
         return Err(generation_error("invalid block permutation length or entry"));
     }
 
-    let arena = alloc;
-    let scratch = alloc::alloc::Global;
-    let mut blk_map = crate::guard_filled(blocks, crate::simplify::dce::NONE, scratch);
+    let mut blk_map = crate::guard_filled(blocks, crate::simplify::dce::NONE);
     for (new_idx, &old_blk) in order.iter().enumerate() {
         let slot = blk_map
             .get_mut(crate::index(old_blk))
@@ -1756,7 +1749,7 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
         *slot = new_block;
     }
 
-    let mut out = view.to_func_in(alloc);
+    let mut out = view.to_func_in();
     out.ops.clear();
     out.flags.clear();
     out.tys.clear();
@@ -1767,8 +1760,8 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
     out.block_starts.clear();
     out.block_kinds.clear();
 
-    let mut val_map = crate::guard_filled(len, crate::simplify::dce::NONE, scratch);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, scratch);
+    let mut val_map = crate::guard_filled(len, crate::simplify::dce::NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
     for &old_blk in order {
         let Ok(start) = u32::try_from(out.ops.len()) else {
@@ -1819,7 +1812,7 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
             }
         })?;
     }
-    crate::verify::verify_in(out.view(), alloc).map_err(BuildError::Verify)?;
+    crate::verify::verify_in(out.view()).map_err(BuildError::Verify)?;
     Ok(out)
 }
 
@@ -1827,8 +1820,9 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
 /// The entry block fills `mem`, `arr` and `trace`; the return block mixes every word of them
 /// into the result, so the memory image and the impure callee's trace are part of what `f`
 /// returns. Run it on [`pass_args`] with [`PassInput::callees`].
-pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInput<A>, BuildError> {
-    let mut b = Builder::<A, Full>::new_in(64, alloc);
+pub fn pass_input(tape: &Tape) -> Result<PassInput, BuildError> {
+
+    let mut b = Builder::<Full>::new(64);
     // The references first, so they are rows 0 and 1 (`PURE_REF`, `LOG_REF`).
     let pure_ref = b.reference(RefKind::Func, 0);
     let log_ref = b.reference(RefKind::Func, 1);
@@ -1866,15 +1860,13 @@ pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInpu
     }
     let eight = b.iconst(Ty::I64, 8);
     let alias = b.ptr_add(Flags::NONE, mem, eight);
-    let arena = alloc;
-    let scratch = alloc::alloc::Global;
-    let mut bounds = crate::scratch_vec(8, scratch);
+    let mut bounds = crate::scratch_vec(8);
     for _ in 0..tape.int_in(1usize..=2, "bounds of n") {
         let c = b.iconst(Ty::I64, u128::from(tape.int_in(0..=MOST_TRIPS, "a bound's cap")));
         bounds.push(b.binary(Op::Umin, Flags::NONE, n, c));
     }
     bounds.push(b.iconst(Ty::I64, u128::from(tape.int_in(0..=MOST_TRIPS, "a constant bound"))));
-    let mut pool = crate::scratch_vec(64, scratch);
+    let mut pool = crate::scratch_vec(64);
     let x1 = b.convert(Op::Trunc, Flags::NONE, Ty::I1, x);
     let x8 = b.convert(Op::Trunc, Flags::NONE, Ty::I8, x);
     let x16 = b.convert(Op::Trunc, Flags::NONE, Ty::I16, x);
@@ -1901,7 +1893,7 @@ pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInpu
         arr,
         trace,
         bounds,
-        cold: guard_vec(alloc::vec::Vec::new(), scratch),
+        cold: guard_vec(alloc::vec::Vec::new()),
         regions: tape.int_in(1u32..=8, "regions in all"),
         pure_sig,
         log_sig,
@@ -1930,7 +1922,7 @@ pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInpu
     let func = g.b.finish_checked()?;
     let func = if non_rpo && func.view().blocks() >= 3 {
         let n = func.view().blocks();
-        let mut order = crate::scratch_vec(n, scratch);
+        let mut order = crate::scratch_vec(n);
         for blk in 0..n {
             let Ok(block) = u32::try_from(blk) else {
                 return Err(BuildError::Full { table: "blocks" });
@@ -1949,9 +1941,9 @@ pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInpu
             }
         }
         tape.reach(Shape::NonRpoLayout);
-        permute_non_entry_blocks(func, &order, alloc)?
+        permute_non_entry_blocks(func, &order)?
     } else {
         func
     };
-    Ok(PassInput { func, pure: pure_callee(alloc)?, log: log_callee(alloc)? })
+    Ok(PassInput { func, pure: pure_callee()?, log: log_callee()? })
 }

@@ -1095,7 +1095,7 @@ pub fn status_after<F: GitFiles>(
 ) -> Result<After, Refused> {
     let repo = { find(folder, files) }?;
     let work = repo.work.as_str();
-    let mut rebased = { Vec::new() };
+    let mut rebased = Vec::new();
     let mut proof = None;
     if let Some(covered) = covered {
         for path in covered.changed() {

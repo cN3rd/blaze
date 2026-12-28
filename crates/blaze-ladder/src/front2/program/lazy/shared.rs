@@ -32,7 +32,6 @@
 
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
-use std::alloc::Global;
 use std::sync::Arc;
 
 use blaze_build::data::{DataAlloc, DataRecord, DataTarget};
@@ -96,7 +95,7 @@ pub(crate) const CRATE_MEMBERS_SINGLEFLIGHT_WAIT: Duration = Duration::from_mill
 /// without publishing (Rule 18: guarantees zero permanent stalls).
 pub(crate) const SINGLEFLIGHT_LEASE: Duration = Duration::from_millis(250);
 
-/// Immutable shared byte buffer allocated in [`SharedAlloc`], returned from shard lookups with an
+/// Immutable shared byte buffer returned from shard lookups with an
 /// O(1) atomic refcount increment so shard locks are dropped immediately.
 pub type SharedBytes = Arc<std::vec::Vec<u8>>;
 
@@ -309,8 +308,7 @@ struct MapShard<K, V> {
     count: AtomicUsize,
 }
 
-/// Bounded append-only 64-shard concurrent map using named [`RwLock`]s and explicit
-/// [`SharedAlloc`] (Rules 11, 12, 18).
+/// Bounded append-only 64-shard concurrent map using named [`RwLock`]s (Rules 11, 12, 18).
 struct ShardedMap<K, V> {
     shards: Vec<CachePadded<MapShard<K, V>>>,
     shard_mask: usize,
@@ -697,13 +695,13 @@ impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
 }
 
 /// Immutable self-contained constant or static [`DataRecord`] shared across all workers.
-pub(crate) struct SharedDataRecord(DataRecord<std::alloc::Global>);
+pub(crate) struct SharedDataRecord(DataRecord);
 
 /// Returns `true` iff `record` has zero evaluator-local relocations (`DataTarget::Fn` or
 /// `DataTarget::Vtable`) and zero body-local static relocations (`DataTarget::Static` with
 /// `is_body_local`), so its bytes + relocations can be reused safely on any worker without
 /// consulting the producing worker's `Consts` table or body-local `Keys` entries.
-pub(crate) fn is_self_contained_data_record<A: core::alloc::Allocator>(record: &DataRecord<A>) -> bool {
+pub(crate) fn is_self_contained_data_record(record: &DataRecord) -> bool {
     record.allocs.iter().all(|alloc| {
         alloc.relocs.iter().all(|reloc| match reloc.target {
             DataTarget::Local(_) => true,
@@ -713,17 +711,16 @@ pub(crate) fn is_self_contained_data_record<A: core::alloc::Allocator>(record: &
     })
 }
 
-fn copy_record<A: core::alloc::Allocator, B: core::alloc::Allocator + Copy>(
-    record: &DataRecord<A>,
-    alloc: B,
-) -> DataRecord<B> {
-    let mut allocs = std::vec::Vec::with_capacity_in(record.allocs.len(), alloc);
+fn copy_record(
+    record: &DataRecord,
+) -> DataRecord {
+    let mut allocs = std::vec::Vec::with_capacity(record.allocs.len());
     for a in &record.allocs {
         allocs.push(DataAlloc {
-            bytes: a.bytes.to_vec_in(alloc),
+            bytes: a.bytes.to_vec(),
             align: a.align,
             mutable: a.mutable,
-            relocs: a.relocs.to_vec_in(alloc),
+            relocs: a.relocs.to_vec(),
         });
     }
     DataRecord { allocs }
@@ -731,8 +728,8 @@ fn copy_record<A: core::alloc::Allocator, B: core::alloc::Allocator + Copy>(
 
 impl SharedDataRecord {
     /// Materializes a local copy for a worker's `LazyProgram` const or static table.
-    pub(crate) fn to_global_record(&self) -> DataRecord<Global> {
-        copy_record(&self.0, Global)
+    pub(crate) fn to_global_record(&self) -> DataRecord {
+        copy_record(&self.0)
     }
 }
 
@@ -1064,7 +1061,7 @@ pub(crate) struct SharedAdtParamUse {
 /// Command-scoped shared immutable/sharded front-end cache shared across all parallel export
 /// workers and across worker epoch resets (module docs).
 pub struct SharedLazyFront {
-    alloc: std::alloc::Global,
+
     profile_witness_calls: bool,
     witness_specializations: Vec<crate::run::make_one::CallContextKey>,
     witness_specializations_digest: ContentId,
@@ -1103,7 +1100,7 @@ const _: fn() = || {
 
 impl SharedLazyFront {
     /// Creates an empty command-scoped [`SharedLazyFront`] backed by explicit `alloc` (Rule 11).
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Self::with_caps_in(
             MAX_FROZEN_HEADS,
             MAX_CONST_BITS,
@@ -1121,10 +1118,8 @@ impl SharedLazyFront {
         max_pure_statics: usize,
         max_typed: usize,
     ) -> Self {
-    let alloc = std::alloc::Global;
 
         Self {
-            alloc,
             profile_witness_calls: false,
             witness_specializations: Vec::new(),
             witness_specializations_digest: ContentId([0; 32]),
@@ -1162,7 +1157,7 @@ impl SharedLazyFront {
     /// Shared allocator used by this front-end cache.
     #[inline]
     pub(crate) fn alloc(&self) -> std::alloc::Global {
-        self.alloc
+        std::alloc::Global
     }
 
     /// Attaches a read-only backing store of pre-frozen `BZFZ` dependency heads (e.g. `check`'s
@@ -1194,7 +1189,7 @@ impl SharedLazyFront {
 
     /// Publishes an immutable entry if its key is absent and the shard is below its cap.
     pub(crate) fn put_poly_code_entry(&self, key: SharedPolyCodeKey, entry: SharedPolyCodeEntry) -> bool {
-        self.put_poly_code_handle(key, Arc::new_in(entry, self.alloc))
+        self.put_poly_code_handle(key, Arc::new(entry))
     }
 
     pub(crate) fn put_poly_code_handle(
@@ -1396,7 +1391,6 @@ impl SharedLazyFront {
 
     /// Publishes canonical `BZFZ` frozen head bytes for `key`. Returns `true` if newly inserted.
     pub(crate) fn put_head(&self, key: [u8; WANT_BYTES], bytes: &[u8]) -> bool {
-        let alloc = self.alloc;
         let shard = shard_of_want(&key);
         let inserted = self.heads.insert_if_absent(shard, key, || {
             shared_bytes(bytes)
@@ -1424,7 +1418,7 @@ impl SharedLazyFront {
 
     // ---- Pure evaluated constant `DataRecord`s ----
 
-    pub(crate) fn get_pure_const(&self, key: ItemKey) -> Option<DataRecord<Global>> {
+    pub(crate) fn get_pure_const(&self, key: ItemKey) -> Option<DataRecord> {
         if is_body_local(key) {
             return None;
         }
@@ -1434,19 +1428,18 @@ impl SharedLazyFront {
         counted(found, &row.pure_const_hits, &row.pure_const_misses).map(|rec| rec.to_global_record())
     }
 
-    pub(crate) fn put_pure_const(&self, key: ItemKey, record: &DataRecord<Global>) -> bool {
+    pub(crate) fn put_pure_const(&self, key: ItemKey, record: &DataRecord) -> bool {
         if is_body_local(key) || !is_self_contained_data_record(record) {
             return false;
         }
-        let alloc = self.alloc;
         self.pure_consts.insert_if_absent(shard_of_item_key(key), key, || {
-            Arc::new_in(SharedDataRecord(copy_record(record, alloc)), alloc)
+            Arc::new(SharedDataRecord(copy_record(record)))
         })
     }
 
     // ---- Pure evaluated static `DataRecord`s ----
 
-    pub(crate) fn get_pure_static(&self, key: ItemKey) -> Option<(DataRecord<Global>, StaticItem)> {
+    pub(crate) fn get_pure_static(&self, key: ItemKey) -> Option<(DataRecord, StaticItem)> {
         if is_body_local(key) {
             return None;
         }
@@ -1456,13 +1449,12 @@ impl SharedLazyFront {
         counted(found, &row.pure_static_hits, &row.pure_static_misses).map(|(rec, kind)| (rec.to_global_record(), kind))
     }
 
-    pub(crate) fn put_pure_static(&self, key: ItemKey, record: &DataRecord<Global>, kind: StaticItem) -> bool {
+    pub(crate) fn put_pure_static(&self, key: ItemKey, record: &DataRecord, kind: StaticItem) -> bool {
         if is_body_local(key) || !is_self_contained_data_record(record) {
             return false;
         }
-        let alloc = self.alloc;
         self.pure_statics.insert_if_absent(shard_of_item_key(key), key, || {
-            (Arc::new_in(SharedDataRecord(copy_record(record, alloc)), alloc), kind)
+            (Arc::new(SharedDataRecord(copy_record(record))), kind)
         })
     }
 
@@ -1471,7 +1463,7 @@ impl SharedLazyFront {
     pub(super) fn opaque_catalog(&self, krate: CrateItemKey) -> super::opaque::SharedCatalog {
         self.opaque_catalogs.get_or_insert(
             shard_of_crate_key(krate), krate,
-            || Arc::new_in(super::opaque::Catalog::new(), self.alloc), Arc::clone,
+            || Arc::new(super::opaque::Catalog::new()), Arc::clone,
         )
     }
 
@@ -1488,8 +1480,7 @@ impl SharedLazyFront {
         ix: SharedMemberIndex,
     ) -> Arc<SharedMemberIndex> {
         let shard = shard_of_crate_key(krate);
-        let alloc = self.alloc;
-        let out = self.crate_members.get_or_insert(shard, krate, || Arc::new_in(ix, alloc), Arc::clone);
+        let out = self.crate_members.get_or_insert(shard, krate, || Arc::new(ix), Arc::clone);
         self.crate_members_flight.finish(shard, &krate);
         out
     }
@@ -1551,8 +1542,7 @@ impl SharedLazyFront {
         ix: SharedMemberIndex,
     ) -> Arc<SharedMemberIndex> {
         let shard = shard_of_crate_key(krate);
-        let alloc = self.alloc;
-        self.lang_members.get_or_insert(shard, krate, || Arc::new_in(ix, alloc), Arc::clone)
+        self.lang_members.get_or_insert(shard, krate, || Arc::new(ix), Arc::clone)
     }
 
     // ---- Shared on-the-fly checked dependency/toolchain `Typed` (`Checked`) records ----
@@ -1617,7 +1607,6 @@ impl SharedLazyFront {
         if is_body_local(key) {
             return false;
         }
-        let alloc = self.alloc;
         self.put_slot(key, || super::typed::Slot::staged(shared_bytes(bytes)))
     }
 
@@ -1645,7 +1634,7 @@ impl SharedLazyFront {
 
     pub(super) fn put_slot(&self, key: ItemKey, make: impl FnOnce() -> super::typed::Slot) -> bool {
         let shard = shard_of_item_key(key);
-        let inserted = self.typed.insert_if_absent(shard, key, || Arc::new_in(make(), self.alloc));
+        let inserted = self.typed.insert_if_absent(shard, key, || Arc::new(make()));
         self.typed_flight.finish(shard, &key);
         count_put(inserted, &self.counters.row(shard).typed_puts)
     }
@@ -1697,11 +1686,10 @@ impl SharedLazyFront {
                 return false;
             }
         }
-        let alloc = self.alloc;
         let shard = shard_of_item_key(key);
         let inserted = self.poly_usage.insert_if_absent(shard, key, || {
             let u = (usage).to_vec();
-            Arc::new_in(SharedPolyUsage { usage: u, deps, adt_deps, can_canon }, alloc)
+            Arc::new(SharedPolyUsage { usage: u, deps, adt_deps, can_canon })
         });
         count_put(inserted, &self.counters.row(shard).poly_usage_puts)
     }
@@ -1736,12 +1724,11 @@ impl SharedLazyFront {
         if root_origin.is_body_local() || !root_origin.matches_key(key) {
             return false;
         }
-        let alloc = self.alloc;
         let shard = shard_of_item_key(key);
         let inserted = self.poly_witness_free.insert_if_absent(shard, key, || {
             let u = (usage).to_vec();
             let deps = (adt_deps).to_vec();
-            Arc::new_in(SharedWitnessFreeUsage { usage: u, adt_deps: deps, can_canon }, alloc)
+            Arc::new(SharedWitnessFreeUsage { usage: u, adt_deps: deps, can_canon })
         });
         count_put(inserted, &self.counters.row(shard).poly_witness_puts)
     }
@@ -1773,12 +1760,11 @@ impl SharedLazyFront {
         if root_origin.is_body_local() || !root_origin.matches_key(key) {
             return false;
         }
-        let alloc = self.alloc;
         let shard = shard_of_item_key(key);
         let inserted = self.adt_param_use.insert_if_absent(shard, key, || {
             let u = (uses).to_vec();
             let deps = (adt_deps).to_vec();
-            Arc::new_in(SharedAdtParamUse { uses: u, has_drop_impl, adt_deps: deps }, alloc)
+            Arc::new(SharedAdtParamUse { uses: u, has_drop_impl, adt_deps: deps })
         });
         count_put(inserted, &self.counters.row(shard).adt_param_use_puts)
     }
@@ -1865,13 +1851,12 @@ impl SharedLazyFront {
         export: Option<&str>,
         intrinsic: Option<blaze_build::Intrinsic>,
     ) -> bool {
-        let alloc = self.alloc;
         let shard = shard_of_item_key(key);
         let inserted = self.fn_row_facts.insert_if_absent(shard, (key, of_trait), || {
             let owned_path = (path).to_owned();
             let owned_symbol = (symbol).to_owned();
             let owned_export = export.map(|e| (e).to_owned());
-            Arc::new_in(
+            Arc::new(
                 SharedFnRowFacts {
                     kind,
                     abi,
@@ -1884,7 +1869,6 @@ impl SharedLazyFront {
                     export: owned_export,
                     intrinsic,
                 },
-                alloc,
             )
         });
         count_put(inserted, &self.counters.row(shard).fn_row_facts_puts)
@@ -1915,7 +1899,6 @@ impl SharedLazyFront {
         if self.resolve_cache.contains(shard, key_bytes) {
             return false;
         }
-        let alloc = self.alloc;
         let owned_key = (key_bytes).to_vec();
         let inserted = self.resolve_cache.insert_if_absent(shard, owned_key, || {
             shared_bytes(val_bytes)
@@ -2001,11 +1984,11 @@ impl VerifiedTextCache for SharedLazyFront {
 #[cfg(test)]
 mod tests {
     use std::thread;
-    use super::{Arc, At, AtomicU64, AtomicUsize, BackingHeadsHandle, ContentId, CrateItemKey, DataAlloc, DataRecord, DataTarget, Duration, FnKind, FrozenHeadSource, Global, HeadGuardOutcome, ItemKey, LibKey, MemberKind, Ordering, SHARDS, SharedBytes, SharedKeyOrigin, SharedLazyFront, SharedMemberIndex, SharedPolyItem, SharedVerifiedTexts, SingleflightClaim, VerifiedTextCache, VerifiedTextKey, WANT_BYTES, current_thread_id, is_body_local, is_self_contained_data_record, shard_of_want, shared_bytes};
+    use super::{Arc, At, AtomicU64, AtomicUsize, BackingHeadsHandle, ContentId, CrateItemKey, DataAlloc, DataRecord, DataTarget, Duration, FnKind, FrozenHeadSource, HeadGuardOutcome, ItemKey, LibKey, MemberKind, Ordering, SHARDS, SharedBytes, SharedKeyOrigin, SharedLazyFront, SharedMemberIndex, SharedPolyItem, SharedVerifiedTexts, SingleflightClaim, VerifiedTextCache, VerifiedTextKey, WANT_BYTES, current_thread_id, is_body_local, is_self_contained_data_record, shard_of_want, shared_bytes};
     use blaze_build::data::DataReloc;
     use blaze_build::InstanceKey;
 
-    fn make_pure_record(val: u8) -> DataRecord<Global> {
+    fn make_pure_record(val: u8) -> DataRecord {
         let mut bytes = std::vec::Vec::new();
         bytes.extend_from_slice(&[val; 16]);
         let mut relocs = std::vec::Vec::new();
@@ -2016,7 +1999,7 @@ mod tests {
         DataRecord { allocs }
     }
 
-    fn make_fn_reloc_record() -> DataRecord<Global> {
+    fn make_fn_reloc_record() -> DataRecord {
         let mut bytes = std::vec::Vec::new();
         bytes.extend_from_slice(&[0u8; 8]);
         let mut relocs = std::vec::Vec::new();
@@ -2028,7 +2011,7 @@ mod tests {
 
     #[test]
     fn pure_const_filter_rejects_fn_relocs_and_body_locals() {
-        let shared = SharedLazyFront::new_in();
+        let shared = SharedLazyFront::new();
         let pure = make_pure_record(0xAB);
         let with_fn = make_fn_reloc_record();
         assert!(is_self_contained_data_record(&pure));
@@ -2096,7 +2079,7 @@ mod tests {
 
     #[test]
     fn shared_front_multithreaded_concurrent_inserts_and_reads_are_deterministic() {
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
         let threads = 8usize;
         let items = 128usize;
 
@@ -2137,7 +2120,7 @@ mod tests {
         use crate::front2::keys::{checker_of, member_key_of};
         use crate::front2::poly_canon::ParamUse;
 
-        let shared = SharedLazyFront::new_in();
+        let shared = SharedLazyFront::new();
 
         // Non-local container and ADT LibKeys (byte 8 bit 7 = 0).
         let mut impl_bytes = [0u8; 32];
@@ -2451,7 +2434,7 @@ mod tests {
     fn singleflight_coalesces_concurrent_typed_and_head_misses_and_bounds_waits() {
         use std::sync::Barrier;
 
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
 
         // 1. Concurrent typed-body storm on one key: exactly 1 worker runs the producer while
         //    siblings wait via bounded singleflight and receive the published bytes.
@@ -2573,7 +2556,7 @@ mod tests {
     fn crate_members_singleflight_coalesces_concurrent_builders_and_releases_on_error() {
         use std::sync::Barrier;
 
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
         let krate = CrateItemKey(ContentId([0x42; 32]));
 
         // Error path must release claim immediately so subsequent callers rebuild cleanly.
@@ -2631,7 +2614,7 @@ mod tests {
             StubBacking { target, payload: b"BZFZ-stub-payload", loads: AtomicU64::new(0) }
         );
         let backing_dyn: BackingHeadsHandle = Arc::clone(&backing) as BackingHeadsHandle;
-        let shared = SharedLazyFront::new_in().with_backing_heads(backing_dyn.clone());
+        let shared = SharedLazyFront::new().with_backing_heads(backing_dyn.clone());
 
         // First lookup hits backing and populates the sharded in-memory map.
         let got1 = crate::must_some(shared.get_head_want(target), "backing hit");
@@ -2685,7 +2668,7 @@ mod tests {
 
         // Model a sibling publishing between a cold probe and the backing
         // read finishing. Only the winner may supply bytes for this plan.
-        let race = SharedLazyFront::new_in().with_backing_heads(backing_dyn);
+        let race = SharedLazyFront::new().with_backing_heads(backing_dyn);
         assert!(race.put_head(key, b"winner"));
         let late = crate::must_some(race.load_backing_head(shard_of_want(&key), &key, target), "late read");
         let winner = crate::must_some(race.resident_head(target), "published head");
@@ -2698,7 +2681,7 @@ mod tests {
 
     #[test]
     fn verified_texts_shares_proofs_across_threads_and_bounds_cap() {
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
 
         let entry_a: VerifiedTextKey = (ItemKey(0x101), Some(4), [0xAA; 32], 64, 0x1122_3344_5566_7788);
         let entry_b: VerifiedTextKey = (ItemKey(0x202), None, [0xBB; 32], 128, 0x9988_7766_5544_3322);
@@ -2739,7 +2722,7 @@ mod tests {
 
     #[test]
     fn fn_row_facts_shares_immutable_head_facts_and_distinguishes_of_trait() {
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
 
         let key = ItemKey(0x0000_0001_0000_0000_0000_0000_0000_1234);
         assert!(shared.get_fn_row_facts(key, false).is_none());
@@ -2825,7 +2808,7 @@ mod tests {
 
     #[test]
     fn canonical_query_caches_share_resolve_drop_impl_and_track_caller_concurrently() {
-        let shared = Arc::new(SharedLazyFront::new_in());
+        let shared = Arc::new(SharedLazyFront::new());
 
         // 1. `resolve_cache`: canonical byte-keyed lookup & concurrent sharing.
         let req_key = b"\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10args-u32";
@@ -2888,7 +2871,7 @@ mod tests {
 
     #[test]
     fn sharded_crate_and_lang_members_share_canonical_arcs_concurrently() {
-        let shared = SharedLazyFront::new_in();
+        let shared = SharedLazyFront::new();
         let threads = 8usize;
         let crates = 96usize;
         let arrived = AtomicUsize::new(0);

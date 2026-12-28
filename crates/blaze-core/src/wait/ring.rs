@@ -34,7 +34,6 @@ use core::ffi::{c_int, c_short};
 use libc::{pid_t, siginfo_t};
 use rustix::io::Errno;
 use std::{
-    alloc::Global,
     boxed::Box,
     cell::RefCell,
     io,
@@ -865,7 +864,7 @@ pub(crate) fn sleep_until(
 #[cfg(test)]
 mod tests {
     use super::{
-        AtomicU64, Clock, Deadline, Duration, Errno, FUTEX2_U32_PRIVATE, Futex, Futexes, Global,
+        AtomicU64, Clock, Deadline, Duration, Errno, FUTEX2_U32_PRIVATE, Futex, Futexes,
         Monotonic, Ordering, RING, Timespec, WAITING_MASK, WaitArg, WaitArgKind, WaitRing, Waited,
         inline_wait, linux, sleep_until, wait_arg_of, wait_shared,
     };

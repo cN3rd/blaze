@@ -274,7 +274,7 @@ fn main_body(form: Form, t: Int, a: u128, b: u128, pad: u32) -> (Bb, ExprId, Std
 
 fn checked_of(w: &World, view: &BodyView<'_>) -> Result<Checked<'static>, String> {
     let mut ty = InferCtx::new();
-    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
+    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check of main needed {:?}", n.questions)),
         Err(error) => return Err(format!("the check of main failed: {error:?}")),
@@ -346,16 +346,16 @@ fn run(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<En
     let view = mb.view(w.main, root);
     let checked = checked_of(w, &view)?;
     let sig = w.fx.sig_of(w.main).ok_or_else(|| String::from("no signature for main"))?;
-    let mut ground = PortableTys::new_in();
-    let built: Built<Global> = {
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-        crate::build(&view, &checked, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build of main failed: {error}"))?
+    let mut ground = PortableTys::new();
+    let built: Built = {
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        crate::build(&view, &checked, &sig, &mut subst, &adts).map_err(|error| format!("the build of main failed: {error}"))?
     };
     blaze_lir::verify(built.func.view()).map_err(|error| format!("main does not verify: {error}"))?;
     let host: StdVec<(ItemKey, u64)> = w.panics.iter().zip(HOSTS).map(|(&k, f)| (k, crate::tests::host_address(f))).collect();
     // Emit and map BEFORE `fork()` so the child performs zero heap allocations (calling glibc
     // `malloc` after `fork()` in a multi-threaded test process deadlocks on Linux arena locks).
-    let placed = super::place_native_with(&host, &[(w.main, None, &built)], Global);
+    let placed = super::place_native_with(&host, &[(w.main, None, &built)]);
     let Some((_, _, entry)) = placed.last() else { panic!("one fn to run") };
     // SAFETY: `entry` is emitted and mapped above and remains mapped across `fork()` until dropped
     // after `waitpid`.

@@ -26,21 +26,21 @@ const REFUSED: EmitError = EmitError::TooLarge { what: "a branch or PC-relative 
 
 /// `from + step + step + ...`, `n` adds: straight-line code, at least 12 bytes per add (each
 /// value has its own stack cell: a load, the add, a store).
-fn fill<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, from: Value, step: Value, n: usize) -> Value {
+fn fill<S: Sink>(b: &mut Builder<S>, from: Value, step: Value, n: usize) -> Value {
     (0..n).fold(from, |acc, _| b.binary(Op::Add, Flags::NONE, acc, step))
 }
 
 /// `view` emitted again in `like`'s allocator with the pass's `reach`: the outcome and the code
 /// (whole even when refused: the refusal is `settle`'s, after every byte is written).
-fn emit_with<A: Allocator + Clone>(view: View<'_>, via: &[Via], reach: Reach, like: &Code<A>) -> (Result<(), EmitError>, Code<A>) {
-    let mut out = Code::new_in(like.bytes.allocator().clone());
+fn emit_with(view: View<'_>, via: &[Via], reach: Reach, like: &Code) -> (Result<(), EmitError>, Code) {
+    let mut out = Code::new();
     let got = emit_reaching(must_ok_msg(blaze_lir::verify(view), "the test's function is LIR"), via, &RoutinePlaces::NONE, ISA, BULK_INLINE_MOST, reach, &mut out).map(|_| ());
     (got, out)
 }
 
 /// The control: islands off, `view` is refused as before islands; the ratio of the two sizes
 /// is printed (the islands' cost). Then: a second emission with islands is equal in bytes.
-fn refused_short_only<A: Allocator + Clone>(name: &str, view: View<'_>, via: &[Via], far: &Code<A>) {
+fn refused_short_only(name: &str, view: View<'_>, via: &[Via], far: &Code) {
     let (got, short) = emit_with(view, via, Reach::ShortOnly, far);
     assert_eq!(got, Err(REFUSED), "{name}: the short-only pass refuses it");
     let (far_len, short_len) = (far.bytes.len(), short.bytes.len());
@@ -67,7 +67,7 @@ fn on_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Places `code` (no literal word, no relocation) and calls it with `x`, on a big stack.
-fn run_plain(code: &Code<std::alloc::Global>, x: u64) -> u64 {
+fn run_plain(code: &Code, x: u64) -> u64 {
     on_big_stack(|| {
         let exec = run::place(code, |_| unreachable!("no literal word"));
         run::call(&exec, [x, 0, 0, 0])

@@ -45,11 +45,10 @@ fn match_a_ref(b: &mut BodyBuf, scrutinee: ExprId, name: &str) -> ExprId {
 fn run_with_g_glues(
     w: &TestWorld,
     ground: &mut PortableTys,
-    main: &Built<Global>,
+    main: &Built,
     glue_tys: &[PNode],
     expected_dropped: &[i32],
 ) -> u64 {
-    let heap = alloc::alloc::Global;
     let mut gb = BodyBuf::new();
     let to_drop = gb.bind("to_drop");
     {
@@ -57,14 +56,14 @@ fn run_with_g_glues(
     }
     let groot = gb.block(&[], None);
     let view = gb.view(DROP_IN_PLACE, groot);
-    let checked = crate::tests::checked_fixture(&view, w, heap);
+    let checked = crate::tests::checked_fixture(&view, w);
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
     let mut built_glues = arrayvec::ArrayVec::<_, 4>::new();
     for &t in glue_tys {
         let Ok(ty) = ground.intern(t) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground, scratch: heap };
-        let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
+        let mut subst = Subst { args: &[ty], ground };
+        let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(built_glues.try_push((args, built)).is_ok(), "drop glue fixture exceeds four types");
     }
@@ -172,7 +171,7 @@ fn match_on_deref_with_ref_binding() {
     let sum = b.bin(BinOp::Add, s2, m_e);
     let root = b.block(&stmts, Some(sum));
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let Ok(i32_ty) = ground.intern(I32) else { panic!("intern") };
@@ -270,7 +269,7 @@ fn let_ref_and_ref_mut_over_value_initializers_extend_temporaries() {
     let sum = b.bin(BinOp::Add, s3, k_use);
     let root = b.block(&[s_b, s_m, s_assign, s_g, s_ak, s_r], Some(sum));
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let Ok(i32_ty) = ground.intern(I32) else { panic!("intern") };

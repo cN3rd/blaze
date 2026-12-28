@@ -150,7 +150,6 @@ pub(crate) fn refused(effect: crate::Effect) -> Done {
 mod unix {
     use crate::raw::PollEvents;
     use std::{
-        alloc::Global,
         io,
         net::{SocketAddr, ToSocketAddrs as _, UdpSocket},
         os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd},

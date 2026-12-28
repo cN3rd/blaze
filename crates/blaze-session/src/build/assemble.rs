@@ -62,13 +62,12 @@ pub(super) fn crate_of_item(
     owned_str(crate_name_of_item(list, item))
 }
 
-pub(super) fn build_crate_name_map<'c, A: core::alloc::Allocator + Copy>(
+pub(super) fn build_crate_name_map<'c>(
     list: &'c blaze_world::crate_list::CrateList<'_>,
-    alloc: A,
-) -> Map<[u8; 8], &'c str, FixedState, A> {
+) -> Map<[u8; 8], &'c str, FixedState> {
     let n = blaze_world::crate_list::CrateGraph::len(list);
-    let mut map: Map<[u8; 8], &'c str, FixedState, A> =
-        Map::with_capacity_and_hasher_in(n, FixedState::default(), alloc);
+    let mut map: Map<[u8; 8], &'c str, FixedState> =
+        Map::with_capacity_and_hasher(n, FixedState::default());
     for at in 0..n {
         map.entry(list.key(at).prefix())
             .or_insert_with(|| blaze_world::crate_list::CrateGraph::name(list, at));
@@ -81,13 +80,13 @@ pub(super) fn build_crate_name_map<'c, A: core::alloc::Allocator + Copy>(
     clippy::too_many_arguments,
     reason = "cached symbol formatting over maker, records, caches and retained spellings"
 )]
-pub(super) fn format_symbol_name_fast<'a, 'n, G, T, A>(
+pub(super) fn format_symbol_name_fast<'a, 'n, G, T>(
     symbol: CodeSymbol,
     tabled: ItemKey,
     instance_name: &[u8],
     maker: &Maker<'n, G, T>,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    crate_names: &Map<[u8; 8], &str, FixedState, A>,
+    crate_names: &Map<[u8; 8], &str, FixedState>,
     item_paths: &mut Map<ItemKey, Option<&'a str>, FixedState>,
     lib_paths: &mut CapMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState>,
     // Reuse the buffer required by Maker::format_instance_symbol across all rows.
@@ -97,7 +96,7 @@ pub(super) fn format_symbol_name_fast<'a, 'n, G, T, A>(
 where
     G: blaze_ladder::body_ids::Grant,
     T: Typing<RecordsProgram<'n>>,
-    A: core::alloc::Allocator + Copy,
+
 {
     if let Some(formatted) = maker.format_instance_symbol(
         tabled,
@@ -354,8 +353,7 @@ pub(super) struct AssembleRowInput<'a> {
 }
 
 /// Decoded/materialized `bzcode10` code record produced by one `assemble` worker: zero-copy when
-/// already a position-free `bzcode10` record, otherwise freshly encoded canonical `bzcode10` bytes
-/// in `SharedAlloc`.
+/// already a position-free `bzcode10` record, otherwise freshly encoded canonical `bzcode10` bytes.
 pub(super) enum AssembledRecord<'a> {
     Borrowed(RecordView<'a>),
     Materialized(Vec<u8>),
@@ -1432,11 +1430,10 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     let mut symbol_names = {
         std::vec::Vec::with_capacity(outcomes.len() + 2)
     };
-    let crate_names = build_crate_name_map(list, std::alloc::Global);
+    let crate_names = build_crate_name_map(list);
     let mut data = {
         std::vec::Vec::new()
     };
-    let alloc = std::alloc::Global;
     let mut seen_data = {
         hashbrown::HashSet::with_capacity_and_hasher(
                 outcomes.len() / 4,

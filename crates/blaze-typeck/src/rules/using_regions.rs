@@ -3535,7 +3535,7 @@ mod tests {
         root: crate::ids::ExprId,
     ) -> crate::Checked<'static> {
         let mut cx = InferCtx::new();
-        match check(&bb.view(owner, root), fx, &mut cx, &Needs::new_in()) {
+        match check(&bb.view(owner, root), fx, &mut cx, &Needs::new()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("world missed {:?}", n.questions),
             Err(e) => panic!("check error: {e:?}"),
@@ -4224,7 +4224,7 @@ mod tests {
         let root = bb.block(&[region, binding], Some(tail));
         let mut cx = InferCtx::new();
         assert!(matches!(
-            check(&bb.view(owner, root), &fx, &mut cx, &Needs::new_in()),
+            check(&bb.view(owner, root), &fx, &mut cx, &Needs::new()),
             Err(CheckError::Limit(Limit::RegionAnalysis(blaze_ty::region_ty::RegionAnalysisError::DepthLimit(_))))
         ));
     }

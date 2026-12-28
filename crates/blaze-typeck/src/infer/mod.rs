@@ -562,7 +562,7 @@ fn fill_const_holds<'f, W: World>(
         let answer = seen.row_lacks(Ty(row.0), field)?;
         return facts.keep_const_holds(cond, &args, answer);
     }
-    let mut ground = crate::portable::PortableTys::new_in();
+    let mut ground = crate::portable::PortableTys::new();
     let mut out = alloc::vec::Vec::new();
     {
         out.reserve_exact(args.len().min(INITIAL_ARGS));

@@ -191,7 +191,7 @@ fn walk_lazy_twice(text: &str) {
         producer,
         edition,
     };
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
 
     // First walk: compiles everything including ReifyShims on demand.
     let frame1 = blaze_ladder::front2::locals::LocalSources::default();

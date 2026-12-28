@@ -44,7 +44,6 @@
 //! `f32`, a `bool` and an integer narrower than `c_int` passed to `...` (E0617), so a variable
 //! argument narrower than 32 bits is refused by name as a broken invariant of the input.
 
-use core::alloc::Allocator;
 
 use blaze_lir::op::Values;
 use blaze_lir::{Op, Scalar, Ty};
@@ -171,7 +170,7 @@ pub(crate) fn place_of(os: Os, regs: &mut Regs, slots: &mut u32, ty: Ty) -> Resu
     Ok(VarLoc::Slot(at))
 }
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// Places the variable arguments `extra` of the call at `inst` after the named ones walked
     /// `regs`: the register-placed ones loaded first (every cell at its own offset), then the
     /// outgoing area opened and each slot stored. Call it after the named arguments and BEFORE

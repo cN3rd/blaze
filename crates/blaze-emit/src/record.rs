@@ -132,7 +132,7 @@ pub(crate) fn emit_record_sourced(
         None => func,
         Some(owned) => owned.view(),
     };
-    let mut out = Code::new_in(::alloc::alloc::Global);
+    let mut out = Code::new();
     let mut guarded_form = Form::new();
     let form = &mut guarded_form;
     pass::run(

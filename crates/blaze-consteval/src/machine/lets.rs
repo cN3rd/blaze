@@ -25,7 +25,6 @@
 //! lengths `const MAX_DEC_N: usize = $T::MAX.ilog10() as usize + 1;` (core/src/fmt/num.rs) and
 //! `const SIZE: usize = $unsigned::MAX.ilog10() as usize + 1;` (alloc/src/string.rs) call it.
 
-use core::alloc::Allocator;
 
 use blaze_typeck::{BinOp, Expr, ExprId};
 
@@ -34,7 +33,7 @@ use super::{C, Cc, Code, Kind, Op};
 use crate::ConstWorld;
 use crate::layout::Layout;
 
-impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine<'w, 'l, 'g, 't, 'wk, W, L, K> {
+impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk, W, L> {
     /// Whether `if` condition `cond` is compiled by links: a `let`, or an `&&` chain.
     pub(super) fn cond_by_links(&self, cc: &Cc<'w, '_>, cond: ExprId) -> R<bool> {
         Ok(matches!(self.expr_c(cc, cond)?, Expr::Let { .. } | Expr::Binary { op: BinOp::And, .. }))

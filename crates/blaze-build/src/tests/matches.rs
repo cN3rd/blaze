@@ -3,7 +3,7 @@
 //! natively, the result compared.
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldPat, Global, IntSuffix, Intrinsic, ItemKey,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldPat, IntSuffix, Intrinsic, ItemKey,
     List, Lit, MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, ReprAttrs, SU32, Stmt, TestWorld, Ty, U32, U8,
     UNIT, USIZE, UintTy, build, build_instance, g_lit, g_world, record, variant_pat,
 };
@@ -474,7 +474,7 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
         let k_init = g_lit(&mut b, 9);
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None });
         let root = b.block(&stmts, None);
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("temp={temp} sel={sel}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
@@ -485,12 +485,12 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
             }
             let groot = gb.block(&[], None);
             let view = gb.view(DROP_IN_PLACE, groot);
-            let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+            let checked = crate::tests::checked_fixture(&view, &w);
             let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
             let Ok(ty) = ground.intern(g) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
-            let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
+            let mut subst = Subst { args: &[ty], ground: &mut ground };
+            let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
                 .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
             run_native_with(&[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))], &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)]);
@@ -590,7 +590,7 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let uarms = arms(&mut ub, &[(arm_pat, None, arm_body)]);
     let umatch = ub.e(Expr::Match { scrutinee: scr, arms: uarms });
     let uroot = ub.block(&[], Some(umatch));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let unwrap_pair = build_instance(&w, &ub, UNWRAP_PAIR, uroot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
     blaze_lir::verify(unwrap_pair.func.view()).unwrap_or_else(|e| panic!("unwrap_pair does not verify: {e}"));
     let view = unwrap_pair.func.view();

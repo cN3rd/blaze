@@ -32,7 +32,6 @@
 //! fast path (macOS), no extra branch. Every value lives in its cell, so the getter's call may
 //! take every caller-saved register (as pass/tls.rs's call does).
 
-use core::alloc::Allocator;
 
 use blaze_lir::{Op, func::RefKind};
 
@@ -51,7 +50,7 @@ pub(crate) const TABLE_LEN_WORDS: u32 = blaze_code::tls::TABLE_LEN.cast_unsigned
 /// The table's first slot, in bytes.
 pub(crate) const TABLE_SLOTS: u32 = blaze_code::tls::TABLE_SLOTS.cast_unsigned();
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     pub(super) fn tls_addr_indexed(&mut self, inst: usize, op: Op) -> Result<(), EmitError> {
         self.result_width(inst, op)?;
         let rec = self.view.reference(self.view.operands(inst).reference());

@@ -24,9 +24,7 @@
 //! scope are dropped": the cancel path is the builder's, and the pass must run exactly it.
 
 use crate::tests::must_ok_msg;
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 
 use blaze_sim::{Broke, Config, Tape, check};
 
@@ -632,8 +630,8 @@ fn direct(
 
 /// The pass's outputs, driven as a state machine: `poll` until it is not Pending, or `drop`
 /// where `cancel` says; a state that returned is dropped too, which must do nothing.
-fn machine<A: Allocator>(
-    split: &Split<A>,
+fn machine(
+    split: &Split,
     upvars: [u64; 2],
     cancel: Option<u32>,
     most_polls: u64,
@@ -725,10 +723,10 @@ fn machine<A: Allocator>(
 }
 
 /// Whether the body and its split agree on every schedule.
-fn agree<A: Allocator>(
+fn agree(
     view: View<'_>,
     shape: Shape,
-    split: &Split<A>,
+    split: &Split,
     upvars: [u64; 2],
 ) -> Result<(), Broke> {
     let texts = || {
@@ -803,7 +801,7 @@ enum Open {
 /// statement goes.
 struct Gen<'t> {
     t: &'t Tape,
-    b: Builder<alloc::alloc::Global, Full>,
+    b: Builder<Full>,
     state: Value,
     cx: Value,
     observe: RefId,
@@ -1051,13 +1049,13 @@ impl Gen<'_> {
 
 /// A random body, its shape, and the slots the state must not keep.
 struct Made {
-    func: Func<alloc::alloc::Global>,
+    func: Func,
     shape: Shape,
     temps: Vec<SlotId>,
 }
 
 /// `(state: ptr, cx: i64) -> (i64, i64)`: the returns are `Poll`'s tag and its value.
-fn own_sig<A: Allocator + Clone>(b: &mut Builder<A, Full>) {
+fn own_sig(b: &mut Builder<Full>) {
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -1068,7 +1066,7 @@ fn own_sig<A: Allocator + Clone>(b: &mut Builder<A, Full>) {
 }
 
 fn random_body(t: &Tape) -> Result<Made, BuildError> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -1177,7 +1175,7 @@ fn case(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let made = random_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = made.func.view();
     let upvars = [t.below(50, "an upvar"), t.below(50, "an upvar")];
-    let split = split_planted(view, made.shape, plant, alloc::alloc::Global)
+    let split = split_planted(view, made.shape, plant)
         .map_err(|e| split_error(e, view))?;
     for field in split.layout().fields.iter() {
         if let Saved::Slot(slot) = field.what {
@@ -1216,7 +1214,7 @@ fn a_split_body_runs_as_its_body_on_every_schedule() {
 /// stays on the stack of each function.
 #[test]
 fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -1248,7 +1246,7 @@ fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
     let func = must_ok_msg(b.finish_checked(), "the body is LIR");
     let shape =
         Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
-    let split = must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "the body splits");
+    let split = must_ok_msg(split(func.view(), shape), "the body splits");
     let layout = split.layout();
     assert_eq!(
         (layout.size, layout.align, layout.tag_offset, layout.tag_ty, layout.points),
@@ -1280,7 +1278,7 @@ fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
 #[test]
 fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
     let body = |resume_takes: bool| {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         own_sig(&mut b);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
@@ -1299,7 +1297,7 @@ fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
     let text = print(func.view());
     assert!(text.contains("suspend 0") && text.contains("cancelled"), "{text}");
     assert_eq!(
-        must_ok_msg(parse_in(&text, alloc::alloc::Global), "the text parses").view(),
+        must_ok_msg(parse_in(&text), "the text parses").view(),
         func.view()
     );
     let invalid = body(true);
@@ -1317,7 +1315,7 @@ fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
 #[test]
 fn paths_that_end_the_wrong_way_are_refused() {
     let body = |cancel_returns: bool| {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         own_sig(&mut b);
         let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
@@ -1342,11 +1340,11 @@ fn paths_that_end_the_wrong_way_are_refused() {
     let shape =
         Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
     assert_eq!(
-        format!("{:?}", split(body(true).view(), shape, alloc::alloc::Global).err()),
+        format!("{:?}", split(body(true).view(), shape).err()),
         format!("{:?}", Some(CoroutineError::ReturnOnCancel { block: 2 }))
     );
     assert_eq!(
-        format!("{:?}", split(body(false).view(), shape, alloc::alloc::Global).err()),
+        format!("{:?}", split(body(false).view(), shape).err()),
         format!("{:?}", Some(CoroutineError::CancelledOnResume { block: 1 }))
     );
 }
@@ -1355,7 +1353,7 @@ fn paths_that_end_the_wrong_way_are_refused() {
 /// a stack-allocated state slot of exact `(layout.size, layout.align)`, polling once for each
 /// `cx` in `contexts`, then calling `drop(state)`, and returning every poll's `(tag, val)` pair.
 fn eval_split_polls(
-    split: &Split<alloc::alloc::Global>,
+    split: &Split,
     upvars: [u64; 2],
     contexts: &[u64],
 ) -> Vec<(u64, u64)> {
@@ -1381,7 +1379,7 @@ fn eval_split_polls(
     }
 
     let layout = split.layout();
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let ret_params = vec![Param::of(Ty::I64); contexts.len() * 2];
     let driver_sig = b.sig(Conv::C, Variadic::No, &[], &ret_params);
     b.set_signature(driver_sig);
@@ -1424,7 +1422,7 @@ fn eval_split_polls(
     let driver = must_ok_msg(b.finish_checked(), "eval driver is valid LIR");
     let bodies = SplitBodies { poll: split.poll().view(), drop: split.drop_fn().view() };
     let outcome = must_ok_msg(
-        run_calls_in(driver.view(), DRIVER_ID, &[], FUEL, &bodies, alloc::alloc::Global),
+        run_calls_in(driver.view(), DRIVER_ID, &[], FUEL, &bodies),
         "blaze_lir::eval must run split poll/drop",
     );
     let Outcome::Returned(vals) = outcome else {
@@ -1446,7 +1444,7 @@ fn eval_split_polls(
 }
 
 /// Returns the `(offset, offset + size)` byte range of saved SSA value `value` in `split.layout()`.
-fn value_range_of(split: &Split<alloc::alloc::Global>, value: Value) -> (u32, u32) {
+fn value_range_of(split: &Split, value: Value) -> (u32, u32) {
     let field =
         split.layout().fields.iter().find(|f| f.what == Saved::Value(value)).unwrap_or_else(|| {
             panic!("{value} is not saved in StateLayout: {:?}", split.layout().fields)
@@ -1468,7 +1466,7 @@ fn value_range_of(split: &Split<alloc::alloc::Global>, value: Value) -> (u32, u3
 /// every suspend/resume transition under `crate::eval`.
 #[test]
 fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let [entry, r0, c0, r1, c1, r2, c2, unresumed] =
         [(); 8].map(|_| b.create_block(BlockKind::Normal));
@@ -1518,9 +1516,9 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
     };
 
     let colored =
-        must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "colored split succeeds");
+        must_ok_msg(split(func.view(), shape), "colored split succeeds");
     let naive = must_ok_msg(
-        split_planted(func.view(), shape, Plant::NoOverlap, alloc::alloc::Global),
+        split_planted(func.view(), shape, Plant::NoOverlap),
         "naive split succeeds",
     );
 
@@ -1567,7 +1565,7 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
 /// the dead value's offset cleanly.
 #[test]
 fn interfering_cross_suspend_values_never_alias_same_offset() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let [entry, r0, c0, r1, c1, unresumed] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
@@ -1610,9 +1608,9 @@ fn interfering_cross_suspend_values_never_alias_same_offset() {
     };
 
     let colored =
-        must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "colored split succeeds");
+        must_ok_msg(split(func.view(), shape), "colored split succeeds");
     let naive = must_ok_msg(
-        split_planted(func.view(), shape, Plant::NoOverlap, alloc::alloc::Global),
+        split_planted(func.view(), shape, Plant::NoOverlap),
         "naive split succeeds",
     );
 
@@ -1654,7 +1652,7 @@ fn interfering_cross_suspend_values_never_alias_same_offset() {
 #[test]
 fn same_block_and_def_before_use_values_never_clobber_each_other() {
     // Part 1: branch split from entry.
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let [entry, left, r_left, c_left, right, r_right, c_right, unresumed] =
         [(); 8].map(|_| b.create_block(BlockKind::Normal));
@@ -1701,7 +1699,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
         ),
     };
     let split_branch =
-        must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "branch-split splits");
+        must_ok_msg(split(func.view(), shape), "branch-split splits");
     let r_v0 = value_range_of(&split_branch, v0);
     let r_v1 = value_range_of(&split_branch, v1);
     assert!(
@@ -1724,7 +1722,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
     }
 
     // Part 2: `v1` defined in `r0` before `v0`'s first reload in `r0`.
-    let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b2 = Builder::<Full>::new(64);
     own_sig(&mut b2);
     let [e2, r0, c0, r1, c1, un2] = [(); 6].map(|_| b2.create_block(BlockKind::Normal));
     b2.begin(e2);
@@ -1762,7 +1760,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
         ),
     };
     let split2 =
-        must_ok_msg(split(func2.view(), shape2, alloc::alloc::Global), "def-before-use splits");
+        must_ok_msg(split(func2.view(), shape2), "def-before-use splits");
     let r_w0 = value_range_of(&split2, w0);
     let r_w1 = value_range_of(&split2, w1);
     assert!(
@@ -1787,7 +1785,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
 /// below naive uncolored packing, and evaluate bit-identically under `crate::eval`.
 #[test]
 fn mixed_type_disjoint_values_preserve_alignment_and_eval_bit_exact() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     own_sig(&mut b);
     let [entry, r0, c0, r1, c1, r2, c2, unresumed] =
         [(); 8].map(|_| b.create_block(BlockKind::Normal));
@@ -1836,11 +1834,11 @@ fn mixed_type_disjoint_values_preserve_alignment_and_eval_bit_exact() {
         ),
     };
     let colored = must_ok_msg(
-        split(func.view(), shape, alloc::alloc::Global),
+        split(func.view(), shape),
         "mixed-type colored split succeeds",
     );
     let naive = must_ok_msg(
-        split_planted(func.view(), shape, Plant::NoOverlap, alloc::alloc::Global),
+        split_planted(func.view(), shape, Plant::NoOverlap),
         "mixed-type naive split succeeds",
     );
 

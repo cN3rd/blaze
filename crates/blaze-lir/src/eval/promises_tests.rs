@@ -9,7 +9,6 @@
 //! "`vec.as_ptr().offset(vec.len() as isize)` (for `vec: Vec<T>`) is always safe" (one past
 //! the end is in bounds).
 
-use alloc::alloc::Global;
 
 use super::{EvalError, Outcome, Val, run_in};
 use crate::tests::must_ok_msg;
@@ -42,7 +41,7 @@ fn integer_promises_distinguish_undefined_from_arithmetic_traps() {
         (Op::Ctz, Flags::NONZERO, 0, None),
         (Op::Neg, Flags::NSW, 128, None),
     ] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -58,13 +57,13 @@ fn integer_promises_distinguish_undefined_from_arithmetic_traps() {
         b.ret(&[result]);
         let f = must_ok_msg(b.finish_checked(), "integer promise builds");
         let out =
-            must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "integer promise runs");
+            must_ok_msg(run_in(f.view(), &[], FUEL), "integer promise runs");
         if flags == Flags::NSW && matches!(op, Op::Udiv | Op::Urem) {
             let expected = if op == Op::Udiv { 0 } else { 128 };
             assert_eq!(
                 out,
-                Outcome::<alloc::alloc::Global>::Returned(
-                    [Val::Int(expected)].to_vec_in(alloc::alloc::Global)
+                Outcome::Returned(
+                    [Val::Int(expected)].to_vec()
                 )
             );
         } else if flags == Flags::EXACT && y == Some(0) {
@@ -80,7 +79,7 @@ fn integer_promises_distinguish_undefined_from_arithmetic_traps() {
 #[test]
 fn pointer_steps_wrap_at_target_width_only_without_inbounds() {
     for flags in [Flags::NONE, Flags::INBOUNDS] {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(32);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -95,12 +94,12 @@ fn pointer_steps_wrap_at_target_width_only_without_inbounds() {
         b.ret(&[read]);
         let f = must_ok_msg(b.finish_checked(), "32-bit pointer steps build");
         let out =
-            must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "pointer steps run");
+            must_ok_msg(run_in(f.view(), &[], FUEL), "pointer steps run");
         if flags == Flags::NONE {
             assert_eq!(
                 out,
-                Outcome::<alloc::alloc::Global>::Returned(
-                    [Val::Int(17)].to_vec_in(alloc::alloc::Global)
+                Outcome::Returned(
+                    [Val::Int(17)].to_vec()
                 )
             );
         } else {
@@ -111,7 +110,7 @@ fn pointer_steps_wrap_at_target_width_only_without_inbounds() {
 
 #[test]
 fn allocation_cannot_exceed_target_signed_offset_limit() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(32);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -122,7 +121,7 @@ fn allocation_cannot_exceed_target_signed_offset_limit() {
     b.ret(&[]);
     let f = must_ok_msg(b.finish_checked(), "32-bit dynamic allocation builds");
     assert!(matches!(
-        run_in(f.view(), &[], FUEL, alloc::alloc::Global),
+        run_in(f.view(), &[], FUEL),
         Err(EvalError::Unsupported { op: Op::DynAlloca, .. })
     ));
 }
@@ -130,8 +129,8 @@ fn allocation_cannot_exceed_target_signed_offset_limit() {
 /// `f(by: i64) -> i32`: an 8-byte slot holds `0x11` at byte 0 and `0x22` at byte 4;
 /// `p = ptr_add <flags> base, by`, `q = ptr_add <flags> p, 4 - by` (back to byte 4), and `f`
 /// returns the `i32` at `q`: `0x22` whenever both steps are defined. Also `p`'s instruction.
-fn stepper(flags: Flags) -> (Func<alloc::alloc::Global>, Value) {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn stepper(flags: Flags) -> (Func, Value) {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -152,13 +151,12 @@ fn stepper(flags: Flags) -> (Func<alloc::alloc::Global>, Value) {
     (must_ok_msg(b.finish_checked(), "the stepper builds"), p)
 }
 
-fn run(f: &Func<alloc::alloc::Global>, by: i64) -> Outcome<alloc::alloc::Global> {
+fn run(f: &Func, by: i64) -> Outcome {
     must_ok_msg(
         run_in(
             f.view(),
             &[Val::Int(u128::from(u64::from_ne_bytes(by.to_ne_bytes())))],
             FUEL,
-            alloc::alloc::Global,
         ),
         "the evaluator models `ptr_add inbounds`",
     )
@@ -170,7 +168,7 @@ fn run(f: &Func<alloc::alloc::Global>, by: i64) -> Outcome<alloc::alloc::Global>
 #[test]
 fn ptr_add_inbounds_evaluates_and_a_step_beyond_its_slot_is_undefined() {
     let (f, p) = stepper(Flags::INBOUNDS);
-    let read = Outcome::<alloc::alloc::Global>::Returned([Val::Int(0x22)].to_vec());
+    let read = Outcome::Returned([Val::Int(0x22)].to_vec());
     // In bounds: to byte 4, then a zero step.
     assert_eq!(run(&f, 4), read, "a step inside the slot");
     // To byte 0 and back: a zero step first.
@@ -178,7 +176,7 @@ fn ptr_add_inbounds_evaluates_and_a_step_beyond_its_slot_is_undefined() {
     // One past the end (byte 8) is in bounds; the step back to byte 4 is too.
     assert_eq!(run(&f, 8), read, "a step to one past the end");
     // Byte 9 and byte -1 are outside the slot: undefined at `p`, named.
-    let beyond = Outcome::<alloc::alloc::Global>::Undefined {
+    let beyond = Outcome::Undefined {
         inst: p.index(),
         why: "an `inbounds` step past its slot's bounds",
     };
@@ -196,7 +194,7 @@ fn ptr_add_inbounds_evaluates_and_a_step_beyond_its_slot_is_undefined() {
 #[test]
 fn ptr_add_nuw_is_refused_by_name() {
     let (f, p) = stepper(Flags::INBOUNDS.union(Flags::NUW));
-    let refused = run_in(f.view(), &[Val::Int(4)], FUEL, alloc::alloc::Global);
+    let refused = run_in(f.view(), &[Val::Int(4)], FUEL);
     assert_eq!(
         format!("{:?}", refused.map(|_| ())),
         format!(

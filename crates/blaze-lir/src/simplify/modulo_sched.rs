@@ -23,7 +23,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), bounded (Rule 18),
 //! explicit allocator only.
 
-use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -105,8 +104,8 @@ pub enum NotPipelined {
 
 /// Output of [`swing_modulo_schedule`].
 #[derive(Debug)]
-pub struct ModuloSchedOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct ModuloSchedOutput {
+    pub func: Func,
     pub stats: ModuloSchedStats,
 }
 
@@ -191,7 +190,7 @@ fn is_scalar_value_ty(ty: Ty) -> bool {
 ///
 /// Models every loop-invariant value used in the kernel, every loop-carried header parameter,
 /// double-buffered Stage-0 loads and the peak live temporaries inside each stage.
-fn estimate_kernel_register_pressure<A: Allocator + Copy>(
+fn estimate_kernel_register_pressure(
     view: &View<'_>,
     header_params: core::ops::Range<usize>,
     bound: u32,
@@ -201,13 +200,11 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
     stage1_insts: &[u32],
     back_args: &[u32],
     body: core::ops::Range<usize>,
-    alloc: A,
 ) -> (u32, u32) {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+
     let mut inv_gprs = 0u32;
     let mut inv_fprs = 0u32;
-    let mut seen_inv: Set<u32, FixedState, A> = Set::with_hasher_in(FixedState::default(), alloc);
+    let mut seen_inv: Set<u32, FixedState> = Set::with_hasher(FixedState::default());
 
     let mut count_inv = |v: u32| {
         let vi = to_idx(v);
@@ -267,8 +264,8 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
         if n == 0 {
             return (0, 0);
         }
-        let mut positions = Map::with_capacity_and_hasher_in(n, FixedState::default(), alloc);
-        let mut last_use = crate::simplify::scratch_filled(n, 0usize, wave_alloc);
+        let mut positions = Map::with_capacity_and_hasher(n, FixedState::default());
+        let mut last_use = crate::simplify::scratch_filled(n, 0usize);
         for (pos, &inst) in insts.iter().enumerate() {
             let _ = positions.insert(inst, pos);
             set_at(&mut last_use, pos, pos);
@@ -290,7 +287,7 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
 
         // Closed intervals: count a definition before retiring every last use
         // at that same instruction. Stage-0 loads already count in the base.
-        let mut ends = crate::simplify::scratch_filled(n, (0u32, 0u32), wave_alloc);
+        let mut ends = crate::simplify::scratch_filled(n, (0u32, 0u32));
         let (mut live_g, mut live_f) = (0u32, 0u32);
         let (mut peak_g, mut peak_f) = (0u32, 0u32);
         for (pos, &inst) in insts.iter().enumerate() {
@@ -321,12 +318,11 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
     (base_gprs.saturating_add(peak(s0_g, s1_g)), base_fprs.saturating_add(peak(s0_f, s1_f)))
 }
 
-fn find_pipelinable_loop<'a, A: Allocator + Copy>(
+fn find_pipelinable_loop<'a>(
     view: &'a View<'_>,
     opts: ModuloSchedOpts,
-    alloc: A,
 ) -> Option<PipelinePlan<'a>> {
-    let wave_alloc = alloc::alloc::Global;
+
 
     let blocks = view.blocks();
     let len = view.len();
@@ -337,11 +333,11 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
     // Borrow only complete argument runs.
     let args_at = |start: usize, count: usize| view.extra.get(start..)?.get(..count);
     let inst_block = scratch_owners(view);
-    let preds = AllPreds::build(view, alloc);
+    let preds = AllPreds::build(view);
     // A definition can have at most one other user block inside either loop
     // shape. Record the extrema of all nonlocal users, including edge args.
     // Two distinct user blocks already prove escape, even in non-RPO layout.
-    let mut users = crate::simplify::scratch_filled(len, (NONE, 0u32), wave_alloc);
+    let mut users = crate::simplify::scratch_filled(len, (NONE, 0u32));
     for inst in 0..len {
         let block = at(&inst_block, inst);
         for_each_use(view, inst, |v| {
@@ -670,7 +666,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
         // so neither a store nor an unstaged load can move behind a later load.
         let body = body_start..body_end;
         let mut is_pure_iv_addr = [false; MAX_BODY_INSTS];
-        let mut stage0_loads = super::scratch_vec::<u32>(0, wave_alloc);
+        let mut stage0_loads = super::scratch_vec::<u32>(0);
         for inst in body_start..body_end {
             let op = view.op(inst);
             if op == Op::Load {
@@ -734,7 +730,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
 
         // Check external uses of loop-defined values (outside `header` and `body_block`).
         let mut bad_escape = false;
-        let mut promoted_header_params = super::scratch_vec::<usize>(0, wave_alloc);
+        let mut promoted_header_params = super::scratch_vec::<usize>(0);
         let mut in_stage1 = [false; MAX_BODY_INSTS];
         let can_promote = preds.get(to_idx(exit_block)) == Some(&[header]) && exit_block > header;
         // Visit each definition once. The only non-parameter header value in
@@ -840,8 +836,8 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
             });
         }
 
-        let mut stage0_insts = super::scratch_vec::<u32>(0, wave_alloc);
-        let mut stage1_insts = super::scratch_vec::<u32>(0, wave_alloc);
+        let mut stage0_insts = super::scratch_vec::<u32>(0);
+        let mut stage1_insts = super::scratch_vec::<u32>(0);
         for inst in body_start..body_end {
             if at(&in_stage0, inst - body_start) {
                 {
@@ -983,7 +979,6 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
             &stage1_insts,
             back_args,
             body,
-            alloc,
         );
         if peak_gprs > opts.max_gprs || peak_fprs > opts.max_fprs {
             continue;
@@ -1014,14 +1009,12 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
     None
 }
 
-fn pipeline_one_loop<A: Allocator + Copy>(
+fn pipeline_one_loop(
     view: View<'_>,
     opts: ModuloSchedOpts,
-    alloc: A,
-) -> Result<Option<(Func<A>, ModuloSchedStats)>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let Some(plan) = find_pipelinable_loop(&view, opts, alloc) else {
+) -> Result<Option<(Func, ModuloSchedStats)>, SimplifyError> {
+
+    let Some(plan) = find_pipelinable_loop(&view, opts) else {
         return Ok(None);
     };
 
@@ -1048,7 +1041,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     // Assign new block numbers deterministically.
     // `HeaderBody`: replaces `(header, body)` with `(guard, prologue, kernel, epilogue)`.
     // `SingleBlock`: replaces `(header)` with `(prologue, kernel, epilogue)`.
-    let mut blk_map = crate::simplify::scratch_filled(blocks, NONE, wave_alloc);
+    let mut blk_map = crate::simplify::scratch_filled(blocks, NONE);
     let mut next_blk = 0u32;
     let mut guard_blk = NONE;
     let mut prologue_blk = NONE;
@@ -1081,7 +1074,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     let exit_blk_new = at(&blk_map, to_idx(exit_blk));
     let entry_target_blk = if has_guard { guard_blk } else { prologue_blk };
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -1092,8 +1085,8 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = crate::simplify::scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = crate::simplify::scratch_filled(len, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -1179,7 +1172,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 func.block_kinds.push(BlockKind::Normal.to_byte());
                 let has_any =
                     push_icmp_emit(&mut func, IntCond::Ult, iv_init_emit, bound_emit, &mut fixups);
-                let mut g_exit_args = super::scratch_vec(exit_count, wave_alloc);
+                let mut g_exit_args = super::scratch_vec(exit_count);
                 for &ea in plan.exit_args {
                     let ei = to_idx(ea);
                     if ei >= h_params.start && ei < h_params.end {
@@ -1213,9 +1206,9 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             //    then branches to `kernel` (if `>= 2` iterations) or `epilogue` (`n == 1`).
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut pro_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
+            let mut pro_map = crate::guard_vec({ val_map.clone() });
             let mut pro_aliases = { alloc::vec::Vec::new() };
-            let mut pro_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+            let mut pro_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
             for pos in 0..plan.pre_args.len() {
                 let pa = at(plan.pre_args, pos);
                 let mapped_pa = at(&val_map, to_idx(pa));
@@ -1300,7 +1293,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             let i_next = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, i_k, k1);
 
             // Emit Stage 1 for iteration `i_k` consuming prefetched `k_loaded`.
-            let mut s1_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
+            let mut s1_map = crate::guard_vec({ val_map.clone() });
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut s1_map, h_params.start + pos, at(&k_params, pos));
             }
@@ -1317,7 +1310,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 .rposition(|&i| matches!(view.op(to_idx(i)), Op::Load | Op::Store))
                 .map_or(0, |pos| pos + 1);
             let (prefix, suffix) = plan.stage1_insts.split_at(split);
-            let mut s0_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
+            let mut s0_map = crate::guard_vec({ val_map.clone() });
             set_at(&mut s0_map, to_idx(plan.iv_inst), i_next);
             for (insts, stage0) in
                 [(prefix, false), (plan.stage0_insts.as_slice(), true), (suffix, false)]
@@ -1400,7 +1393,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 ek1,
             );
 
-            let mut e_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
+            let mut e_map = crate::guard_vec({ val_map.clone() });
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut e_map, h_params.start + pos, at(&e_params, pos));
             }
@@ -1421,7 +1414,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 set_at(&mut e_map, si, mapped);
             }
 
-            let mut epi_exit_args = super::scratch_vec(exit_count, wave_alloc);
+            let mut epi_exit_args = super::scratch_vec(exit_count);
             match plan.shape {
                 LoopShape::HeaderBody { .. } => {
                     for &ea in plan.exit_args {
@@ -1527,7 +1520,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     }
 
     apply_val_fixups(&mut func, &val_map, &fixups, "unmapped operand in swing_modulo_schedule")?;
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     let stats = ModuloSchedStats {
         loops_pipelined: 1,
         loads_hoisted: to_u32(plan.stage0_loads.len()),
@@ -1541,15 +1534,14 @@ fn pipeline_one_loop<A: Allocator + Copy>(
 /// Applies Swing Modulo Scheduling (2-stage load-compute software pipelining) to eligible
 /// counted loops in `view`, overlapping iteration `i + 1`'s load(s) with iteration `i`'s compute
 /// while staying strictly within the register-pressure ceiling in `opts`.
-pub fn swing_modulo_schedule<A: Allocator + Copy>(
+pub fn swing_modulo_schedule(
     view: View<'_>,
     opts: ModuloSchedOpts,
-    alloc: A,
-) -> Result<ModuloSchedOutput<A>, SimplifyError> {
-    let mut cur = view.to_func_in(alloc);
+) -> Result<ModuloSchedOutput, SimplifyError> {
+    let mut cur = view.to_func_in();
     let mut stats = ModuloSchedStats::default();
     for _ in 0..MAX_PIPELINED_LOOPS {
-        let Some((next, one)) = pipeline_one_loop(cur.view(), opts, alloc)? else {
+        let Some((next, one)) = pipeline_one_loop(cur.view(), opts)? else {
             break;
         };
         cur = next;
@@ -1567,7 +1559,7 @@ pub fn swing_modulo_schedule<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::{Flags, Func, IntCond, ModuloSchedOpts, Op, Ty, swing_modulo_schedule, verify};
     use crate::tests::must_ok;
@@ -1585,8 +1577,8 @@ mod tests {
     fn build_crypto_mix_header_body(
         cond: IntCond,
         store_first: bool,
-    ) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -1634,8 +1626,8 @@ mod tests {
     }
 
     /// Rotated single-block (do-while) form of the same crypto-mix loop.
-    fn build_crypto_mix_single_block() -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_crypto_mix_single_block() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -1683,7 +1675,6 @@ mod tests {
         let out = must_ok(swing_modulo_schedule(
             func.view(),
             ModuloSchedOpts::apple_m5(),
-            alloc::alloc::Global,
         ));
         assert_eq!(out.stats.loads_hoisted, 0);
     }
@@ -1694,7 +1685,6 @@ mod tests {
         let out = must_ok(swing_modulo_schedule(
             func.view(),
             ModuloSchedOpts::apple_m5(),
-            alloc::alloc::Global,
         ));
         assert_eq!(out.stats.loops_pipelined, 0);
     }
@@ -1705,7 +1695,6 @@ mod tests {
         let out = must_ok(swing_modulo_schedule(
             func.view(),
             ModuloSchedOpts::apple_m5(),
-            alloc::alloc::Global,
         ));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
@@ -1720,7 +1709,7 @@ mod tests {
         // Verify bit-exact equivalence across every edge case including exact slot boundary n=16!
         for &n in &[0u128, 1, 2, 3, 7, 16] {
             let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
             else {
                 panic!("original eval failed at n={n}");
             };
@@ -1728,7 +1717,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(n)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("pipelined eval failed (possible OOB load!) at n={n}");
             };
@@ -1739,7 +1727,6 @@ mod tests {
         let second = must_ok(swing_modulo_schedule(
             out.func.view(),
             ModuloSchedOpts::apple_m5(),
-            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.loops_pipelined, 0);
     }
@@ -1750,7 +1737,6 @@ mod tests {
         let out = must_ok(swing_modulo_schedule(
             func.view(),
             ModuloSchedOpts::apple_m5(),
-            alloc::alloc::Global,
         ));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
@@ -1759,7 +1745,7 @@ mod tests {
 
         for &n in &[0u128, 1, 2, 3, 7, 16] {
             let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
             else {
                 panic!("original rotated eval failed at n={n}");
             };
@@ -1767,7 +1753,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(n)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("pipelined rotated eval failed at n={n}");
             };
@@ -1779,7 +1764,7 @@ mod tests {
     fn sms_respects_register_pressure_ceiling() {
         let func = build_crypto_mix_header_body(IntCond::Ult, false);
         let tight = ModuloSchedOpts { max_gprs: 3, max_fprs: 28, min_compute_latency: 3 };
-        let out = must_ok(swing_modulo_schedule(func.view(), tight, alloc::alloc::Global));
+        let out = must_ok(swing_modulo_schedule(func.view(), tight));
         assert_eq!(
             out.stats.loops_pipelined, 0,
             "must refuse to pipeline when register budget is exceeded"
@@ -1788,7 +1773,7 @@ mod tests {
 
     #[test]
     fn sms_pipelines_inplace_load_compute_store_loop() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -1833,14 +1818,13 @@ mod tests {
         let out = must_ok(swing_modulo_schedule(
             func.view(),
             ModuloSchedOpts::apple_m5(),
-            alloc::alloc::Global,
         ));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
 
         for &n in &[0u128, 1, 2, 3, 7, 16] {
             let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
             else {
                 panic!("orig inplace eval failed at n={n}");
             };
@@ -1848,7 +1832,6 @@ mod tests {
                 out.func.view(),
                 &[Val::Int(n)],
                 50_000,
-                alloc::alloc::Global,
             )) else {
                 panic!("piped inplace eval failed at n={n}");
             };

@@ -238,7 +238,7 @@ pub struct Reading<'c> {
     pub edition: Edition,
     pub atoms: &'c [(&'c str, Option<&'c str>)],
     pub cfg_version: bool,
-    pub alloc: std::alloc::Global,
+
 }
 
 /// What an item's signature says.
@@ -258,7 +258,7 @@ enum Bad {
 struct Walker<'a, 'c> {
     edition: Edition,
     cfg: CrateCfg<'c>,
-    alloc: std::alloc::Global,
+
     library: Option<(CrateItemKey, LibKey)>,
     /// [`walk_every`]: every fn, static and const of every block is listed and every body
     /// walked into, not only the texts that can hold an export.
@@ -319,14 +319,13 @@ fn walk_in<'a, 'c>(
     export_scan: bool,
     top_body: Option<(LibKey, ItemKey)>,
 ) -> Result<Walk<'a>, NestedRefusal> {
-    let alloc = reading.alloc;
     let out = Walk {
         bodies: CapVec::new(),
         exports: CapVec::new(),
         locals: CapVec::new(),
     };
     let cfg = CrateCfg { atoms: reading.atoms, cfg_version: reading.cfg_version, verification };
-    let mut w = Walker { edition: reading.edition, cfg, alloc, library: top.library, every, export_scan, top_body, out };
+    let mut w = Walker { edition: reading.edition, cfg, library: top.library, every, export_scan, top_body, out };
     if !every && !mentions(top.text) {
         return Ok(w.out);
     }
@@ -485,7 +484,6 @@ impl<'a, 'c> Walker<'a, 'c> {
     /// One fn's, const's or static's body: the items of its blocks in row order.
     fn body(&mut self, at: u32) -> Result<(), NestedRefusal> {
         let b = self.out.encloser(at)?;
-        let alloc = self.alloc;
         let nested = { scan(b.text) };
         if nested.end == NestedEnd::Unbalanced {
             return Err(self.unbalanced(at));
@@ -716,7 +714,6 @@ fn tops<'n, S: NamesSource<'n>>(names: S) -> Result<CapVec<LibKey>, Front2Refusa
 /// Walks the top item `key` of crate 0 (module comment), `None` when its text holds no
 /// export's word.
 fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
-    let alloc = std::alloc::Global;
 
     let Some(it) = names.text_of(key) else { return Ok(None) };
     if !mentions(it.text) {
@@ -728,7 +725,7 @@ fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> Result<Option<(Wal
     };
     let top = Top { text: it.text, name, library: Some((crate_key, key)) };
     let cfg_version = names.has_feature(0, "cfg_version").unwrap_or(false);
-    let reading = Reading { edition, atoms, cfg_version, alloc };
+    let reading = Reading { edition, atoms, cfg_version };
     let walked = walk_in(top, reading, names.verification_enabled(0), false, false, None)
         .map_err(|r| rule_refusal(name, r))?;
     Ok(Some((walked, name)))
@@ -739,7 +736,7 @@ fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> Result<Option<(Wal
 /// under its own local item key and shown by its whole path, pushed onto `found` beside the
 /// module-level candidates. One needed as the entry whose key the text does not give is
 /// refused by name ([`Unkeyed`]).
-pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(names: S, found: &mut Vec<(u8, LibKey, Box<str>), A>) -> Result<(), Front2Refusal> {
+pub(super) fn nested_entries<'n, S: NamesSource<'n>>(names: S, found: &mut Vec<(u8, LibKey, Box<str>)>) -> Result<(), Front2Refusal> {
     for &key in tops(names)?.iter() {
         let Some((walked, top)) = walk_top(names, key)? else { continue };
         for e in walked.exports.iter() {
@@ -812,8 +809,7 @@ mod tests {
                     \x20   impl S { #[no_mangle] fn in_impl() {} }\n\
                     }\n";
         let top = Top { text, name: "outer", library: None };
-        let alloc = std::alloc::Global;
-        let walked = walk(top, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc }).unwrap_or_else(|e| panic!("refused: {e}"));
+        let walked = walk(top, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false }).unwrap_or_else(|e| panic!("refused: {e}"));
         let mut symbols: std::vec::Vec<&str> = walked.exports.iter().map(|e| e.symbol).collect();
         symbols.sort_unstable();
         assert_eq!(symbols, ["in_impl", "one", "two"]);
@@ -833,8 +829,7 @@ mod tests {
             { extern "C" { fn same(); } }
         }"#;
         let top = Top { text, name: "outer", library: Some((crate_key, outer)) };
-        let alloc = std::alloc::Global;
-        let walked = walk_every(top, None, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc })
+        let walked = walk_every(top, None, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false })
             .unwrap_or_else(|e| panic!("refused: {e}"));
         let body = body_key(crate_key, outer, checker_of(outer));
         let expected = [(LocalKind::Fn, 0), (LocalKind::Static, 0), (LocalKind::Fn, 1)];
@@ -856,8 +851,7 @@ mod tests {
         let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"cfg_extern"));
         let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
         let top = Top { text, name: "outer", library: Some((crate_key, fn_key)) };
-        let alloc = std::alloc::Global;
-        let walked = walk_every(top, None, Reading { edition: Edition::E2024, atoms: MAC, cfg_version: false, alloc })
+        let walked = walk_every(top, None, Reading { edition: Edition::E2024, atoms: MAC, cfg_version: false })
             .unwrap_or_else(|e| panic!("cfg-disabled extern blocks must be skipped: {e}"));
         let names: std::vec::Vec<&str> = walked.locals.iter().map(|l| l.name).collect();
         assert_eq!(names, ["active_unix_fn", "LIVE"]);
@@ -868,7 +862,6 @@ mod tests {
     fn macro_call_in_written_block_extern_is_skipped_by_walk_every() {
         let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"macro_extern"));
         let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
-        let alloc = std::alloc::Global;
 
         // Written block (`struct Helper;` makes the block a module in `block_modules`): a macro
         // call inside `extern "C"` expands into that module's items, so `walk_every` skips it
@@ -881,7 +874,7 @@ mod tests {
         let walked = walk_every(
             Top { text: written_text, name: "outer", library: Some((crate_key, fn_key)) },
             None,
-            Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc },
+            Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false },
         )
         .unwrap_or_else(|e| panic!("written-block extern macro must be skipped cleanly: {e}"));
         let names: std::vec::Vec<&str> = walked.locals.iter().map(|l| l.name).collect();
@@ -898,7 +891,7 @@ mod tests {
             walk_every(
                 Top { text: unwritten_text, name: "outer", library: Some((crate_key, fn_key)) },
                 None,
-                Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc },
+                Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false },
             ).err(),
             "unwritten-block extern macro must still be refused",
         );
@@ -909,7 +902,6 @@ mod tests {
     fn walk_in_body_exports_preserves_exports_beside_unreadable_extern_block() {
         let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"export_scan"));
         let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
-        let alloc = std::alloc::Global;
         let text = "fn outer() {\n\
                     \x20   extern \"C\" { type Opaque; }\n\
                     \x20   extern \"C\" { unknown_macro!(); }\n\
@@ -918,7 +910,7 @@ mod tests {
         let walked = walk_in_body_exports(
             Top { text, name: "outer", library: Some((crate_key, fn_key)) },
             None,
-            Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc },
+            Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false },
         )
         .unwrap_or_else(|e| panic!("walk_in_body_exports must not fail on unrelated extern blocks: {e}"));
         let syms: std::vec::Vec<&str> = walked.exports.iter().map(|e| e.symbol).collect();

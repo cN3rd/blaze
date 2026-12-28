@@ -7,7 +7,6 @@
 //! receiver to the selected impl's method; on a parameter or `dyn`, nothing at the site.
 
 use core::fmt::Write as _;
-use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
 use std::string::String;
@@ -584,7 +583,6 @@ pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, owner: ItemKey, f
 pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts: Vec<Start<'_, '_, '_, '_>>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
     let items = items_held(r.names);
     let cap = within.most_fns.unwrap_or_else(|| cap_of(items));
-    let alloc = std::alloc::Global;
     let mut seen = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     // Each entry is walked already: a call back to one is no new fn.
     for s in starts.iter() {

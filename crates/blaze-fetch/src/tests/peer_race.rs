@@ -14,7 +14,6 @@
 use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-use alloc::alloc::Global;
 use alloc::string::String as OwnString;
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;

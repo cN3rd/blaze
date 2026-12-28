@@ -1,7 +1,6 @@
 //! Tests for lexical `defer { ... }` blocks (`walk.rs`) and one-shot `.do` suspension
 //! lowering to zero-`Pin` sans-IO machines (`coroutine.rs` -> `blaze_lir::coroutine_machine`).
 
-use core::alloc::Allocator;
 
 use blaze_lir::coroutine::Saved;
 use blaze_lir::coroutine_machine::{MachineEdge, MachineEdgeKind};
@@ -219,14 +218,14 @@ fn defer_runs_in_lifo_order_on_break_from_labeled_block() {
 }
 
 /// Two-function `Bodies` table for evaluating `main` calling `helper` via `run_calls_in`.
-struct TwoBodies<'a, A: Allocator> {
+struct TwoBodies<'a> {
     main_key: ItemKey,
     helper_key: ItemKey,
-    main: &'a Built<A>,
-    helper: &'a Built<A>,
+    main: &'a Built,
+    helper: &'a Built,
 }
 
-impl<A: Allocator> Bodies for TwoBodies<'_, A> {
+impl Bodies for TwoBodies<'_> {
     fn callee(&self, from: BodyId, reference: RefId) -> Option<(BodyId, View<'_>)> {
         let caller = if from == BodyId([0u8; 32]) { self.main } else { self.helper };
         let inst = caller.refs.get(reference.index())?;
@@ -290,7 +289,7 @@ fn defer_runs_in_lifo_order_on_early_return() {
     let v44 = hb.int(44, Some(IntSuffix::Uint(UintTy::U64)));
     let hroot = hb.block(&[hd1, hd2, Stmt::Expr { expr: if_expr, semi: true }, write_8], Some(v44));
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let helper_built = super::build_instance(&w, &hb, helper_key, hroot, &[], &mut ground)
         .unwrap_or_else(|e| panic!("helper build failed: {e}"));
 
@@ -331,8 +330,7 @@ fn defer_runs_in_lifo_order_on_early_return() {
         .unwrap_or_else(|e| panic!("main build failed: {e}"));
 
     let bodies = TwoBodies { main_key: MAIN, helper_key, main: &main_built, helper: &helper_built };
-    let alloc = alloc::alloc::Global;
-    let outcome = run_calls_in(main_built.func.view(), BodyId([0u8; 32]), &[], 10_000_000, &bodies, alloc)
+    let outcome = run_calls_in(main_built.func.view(), BodyId([0u8; 32]), &[], 10_000_000, &bodies)
         .unwrap_or_else(|e| panic!("eval failed: {e:?}"));
     match outcome {
         EvalOutcome::Returned(vals) => assert_eq!(vals.as_slice(), &[Val::Int(721_821_143)]),
@@ -401,7 +399,7 @@ fn bb_bin(b: &mut Bb, op: BinOp, lhs: ExprId, rhs: ExprId) -> ExprId {
 
 fn check_fx(fx: &Fx, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
     let mut ty = InferCtx::new();
-    match blaze_typeck::check(view, fx, &mut ty, &Needs::new_in()) {
+    match blaze_typeck::check(view, fx, &mut ty, &Needs::new()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "unexpected diagnostics: {:?}", c.diags);
             c
@@ -427,11 +425,10 @@ fn do_suspension_outside_machine_harness_returns_typed_error() {
     assert!(checked.suspends, "`.do` body must mark checked.suspends");
 
     let Some(sig) = w.fx.sig_of(w.workflow) else { panic!("workflow sig") };
-    let alloc = alloc::alloc::Global;
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
     let adts = do_fixture(&w, &[]);
-    let Err(err) = crate::build(&view, &checked, &sig, &mut subst, &adts, alloc) else {
+    let Err(err) = crate::build(&view, &checked, &sig, &mut subst, &adts) else {
         panic!("plain build without machine harness must reject `.do`");
     };
     match err {
@@ -456,7 +453,6 @@ fn do_suspension_outside_machine_harness_returns_typed_error() {
 /// ```
 #[test]
 fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
-    let alloc = alloc::alloc::Global;
     let w = do_world();
     let mut b = Bb::new();
     let x = b.param("x");
@@ -494,7 +490,7 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
 
     // 1. Pre-split LIR contains 2 `Op::Suspend` instructions and passes `blaze_lir::verify_in`.
     let (pre_func, shape) = super::direct_lir::compare_machine(&view, &checked, &sig, &adts);
-    if let Err(err) = blaze_lir::verify_in(pre_func.view(), alloc) {
+    if let Err(err) = blaze_lir::verify_in(pre_func.view()) {
         panic!("pre-split `.do` body must verify: {err:?}");
     }
     let suspend_count = (0..pre_func.view().len()).filter(|&i| pre_func.view().op(i) == Op::Suspend).count();
@@ -503,9 +499,9 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
     assert_eq!(shape.grace_max_steps, 2);
 
     // 2. Full `split_do_machine_body` pipeline proves zero-`Pin` and emits verified `step`/`on_cancel`.
-    let mut ground2 = PortableTys::new_in();
-    let mut subst2 = Subst { args: &[], ground: &mut ground2, scratch: alloc };
-    let split = split_do_machine_body(&view, &checked, &sig, &mut subst2, &adts, 2, alloc)
+    let mut ground2 = PortableTys::new();
+    let mut subst2 = Subst { args: &[], ground: &mut ground2 };
+    let split = split_do_machine_body(&view, &checked, &sig, &mut subst2, &adts, 2)
         .unwrap_or_else(|e| panic!("split_do_machine_body failed: {e}"));
     assert!(split.graph().zero_pin_proven, "`.do` machine must prove zero_pin_proven");
     assert_eq!(split.graph().points, 2);
@@ -514,10 +510,10 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
         "zero-Pin machine must not pin stack slots in state: {:?}",
         split.layout().fields
     );
-    if let Err(err) = blaze_lir::verify_in(split.step().view(), alloc) {
+    if let Err(err) = blaze_lir::verify_in(split.step().view()) {
         panic!("split step function must verify: {err:?}");
     }
-    if let Err(err) = blaze_lir::verify_in(split.on_cancel().view(), alloc) {
+    if let Err(err) = blaze_lir::verify_in(split.on_cancel().view()) {
         panic!("split on_cancel function must verify: {err:?}");
     }
     let expected_edges = [
@@ -536,7 +532,6 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
 /// still proves `zero_pin_proven == true`.
 #[test]
 fn do_suspension_with_aggregate_request_kills_temp_slot_for_zero_pin() {
-    let alloc = alloc::alloc::Global;
     let w = do_world();
     let mut b = Bb::new();
     let x = b.param("x");
@@ -553,16 +548,16 @@ fn do_suspension_with_aggregate_request_kills_temp_slot_for_zero_pin() {
     let Some(sig) = w.fx.sig_of(w.ask_agg_fn) else { panic!("ask_agg sig") };
     let adts = do_fixture(&w, &[]);
 
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-    let split = split_do_machine_body(&view, &checked, &sig, &mut subst, &adts, 1, alloc)
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let split = split_do_machine_body(&view, &checked, &sig, &mut subst, &adts, 1)
         .unwrap_or_else(|e| panic!("aggregate `.do` machine split failed: {e}"));
     assert!(split.graph().zero_pin_proven, "aggregate request temporary must be killed before suspend");
     assert_eq!(split.graph().points, 1);
-    if let Err(err) = blaze_lir::verify_in(split.step().view(), alloc) {
+    if let Err(err) = blaze_lir::verify_in(split.step().view()) {
         panic!("step must verify: {err:?}");
     }
-    if let Err(err) = blaze_lir::verify_in(split.on_cancel().view(), alloc) {
+    if let Err(err) = blaze_lir::verify_in(split.on_cancel().view()) {
         panic!("on_cancel must verify: {err:?}");
     }
 }

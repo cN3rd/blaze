@@ -602,12 +602,11 @@ fn surface_task(
     let mut own = vec![model_byte(c)];
     own.extend(world.items[c].iter().map(|item| item.sig));
     let payload = asked.payload(&own, earlier, plants);
-    Ok(record::write_read::<Surface, _>(
+    Ok(record::write_read::<Surface>(
         world.surface_key(c),
         &asked.reads(plants),
         &world.rows(c),
         &payload,
-        TEST_ALLOC,
     )
     .1)
 }
@@ -660,7 +659,7 @@ fn body_task(
     }
     let payload =
         asked.payload(&[model_byte(c), model_byte(i), item.sig, item.body], earlier, plants);
-    Ok(record::write_read::<Body, _>(key, &asked.reads(plants), &facts, &payload, TEST_ALLOC).1)
+    Ok(record::write_read::<Body>(key, &asked.reads(plants), &facts, &payload).1)
 }
 
 fn result_of(bytes: &[u8]) -> Result<ContentId, String> {
@@ -849,13 +848,12 @@ fn plan_task(
     let mut describe = mir.0.to_vec();
     describe.extend(also.iter().flat_map(|also| also.0));
     describe.push(parity);
-    let payload = record::write_plan_payload(&edges, &bytes, &describe, TEST_ALLOC);
-    let (address, record) = record::write_read::<PlanRecord, _>(
+    let payload = record::write_plan_payload(&edges, &bytes, &describe);
+    let (address, record) = record::write_read::<PlanRecord>(
         plan_key(c, i, args),
         &reads,
         &[],
         &payload,
-        TEST_ALLOC,
     );
     Ok((address.id(), record))
 }
@@ -872,7 +870,7 @@ fn code_task(key: Key<CodeRecord>, plan: &[u8]) -> Result<Vec<u8>, String> {
 fn code_bytes(key: Key<CodeRecord>, describe: &[u8]) -> Vec<u8> {
     let mut payload = b"code".to_vec();
     payload.extend_from_slice(describe);
-    record::write_opaque(&key, &payload, TEST_ALLOC)
+    record::write_opaque(&key, &payload)
 }
 
 /// The instances the edges of the plan record `plan` name, sorted, each once.
@@ -906,7 +904,7 @@ fn image_file(state: &[u8]) -> Vec<u8> {
 
 /// The model linker's patch from image `old` to image `new`: each 64-byte block that differs,
 /// over a clone of the old image, or over an empty file when there is none.
-fn patch_between(old: &[u8], new: &[u8]) -> Patch<Global> {
+fn patch_between(old: &[u8], new: &[u8]) -> Patch {
     let (mut writes, mut bytes) = (Vec::new(), Vec::new());
     for at in (0..new.len()).step_by(64) {
         let end = (at + 64).min(new.len());
@@ -928,7 +926,7 @@ fn patch_between(old: &[u8], new: &[u8]) -> Patch<Global> {
 
 /// `patch` applied to `file` as the host applies it: each write over its base, then cut to
 /// length.
-fn apply_patch(file: &mut Vec<u8>, patch: &Patch<Global>) {
+fn apply_patch(file: &mut Vec<u8>, patch: &Patch) {
     if patch.base == PatchBase::Empty {
         file.clear();
     }
@@ -1298,7 +1296,7 @@ struct Sim {
     images: BTreeMap<ContentId, Vec<u8>>,
     /// The patch each program's link step returned in this request, held as the host holds it
     /// until the driver asks the image made.
-    patches: [Option<Patch<Global>>; PROGRAMS],
+    patches: [Option<Patch>; PROGRAMS],
     /// The image each program's path names, the one the user runs.
     paths: [Option<ContentId>; PROGRAMS],
 }
@@ -1795,7 +1793,7 @@ impl Sim {
 
     fn deliver<M: Memo>(
         &mut self,
-        driver: &mut Driver<'_, '_, M, Local, Global, ModelWalk>,
+        driver: &mut Driver<'_, '_, M, Local, ModelWalk>,
         answer: Answer,
     ) {
         match answer {
@@ -1947,7 +1945,6 @@ impl Sim {
             programs,
             walk,
             None,
-            Global,
         )
         .map_err(|error| Broke::Harness(format!("{error:?}")))?;
         let mut flight: Flight<Answer> = Flight::new();
@@ -3130,7 +3127,7 @@ fn an_address_is_its_key_and_its_answers() {
         a,
         record::address(key, &[read(1), Fact { id: sig_fact(0, 1), digest: ContentId([1; 32]) }])
     );
-    let (at, bytes) = record::write_read::<Body, _>(key, &[read(1)], &[], b"payload", TEST_ALLOC);
+    let (at, bytes) = record::write_read::<Body>(key, &[read(1)], &[], b"payload");
     assert_eq!(at, a);
     assert_eq!(
         record::check_read::<Body>(&Aligned::copy_from(&bytes), key).map(|(at, _)| at),

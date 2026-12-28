@@ -88,13 +88,13 @@ fn pin_macro_value_lives_past_its_block() {
     // Sorted, as `BodyView::super_lets` is: the inner blocks' statements came first.
     let super_lets = [super_v, super_w];
     let view = BodyView { super_lets: &super_lets, ..b.view(MAIN, root) };
-    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let main = {
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-        crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+        let mut subst = Subst { args: &[], ground: &mut ground };
+        crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
             .unwrap_or_else(|e| panic!("the build failed: {e}"))
     };
     blaze_lir::verify(main.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
@@ -108,12 +108,12 @@ fn pin_macro_value_lives_past_its_block() {
         }
         let groot = gb.block(&[], None);
         let gview = gb.view(DROP_IN_PLACE, groot);
-        let gchecked = crate::tests::checked_fixture(&gview, &w, alloc::alloc::Global);
+        let gchecked = crate::tests::checked_fixture(&gview, &w);
         let Some(gsig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
-        let glue = crate::build_drop_glue(&gview, &gchecked, &gsig, &mut subst, &test_adts(&w, &gb), Global)
+        let mut subst = Subst { args: &[ty], ground: &mut ground };
+        let glue = crate::build_drop_glue(&gview, &gchecked, &gsig, &mut subst, &test_adts(&w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(

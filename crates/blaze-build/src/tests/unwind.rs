@@ -10,7 +10,7 @@
 //! a scope's variables drop "in reverse order of declaration".
 
 use super::{
-    BodyBuf, Global, MAIN, PortableTys, SU32, Stmt, String, Subst, test_adts,
+    BodyBuf, MAIN, PortableTys, SU32, Stmt, String, Subst, test_adts,
     TestWorld, U32, UNIT, USIZE, format, g_lit, g_world,
 };
 
@@ -37,9 +37,9 @@ fn two_locals_and_a_call(panic: crate::Panic) -> String {
     let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     blaze_lir::print(built.func.view())
@@ -148,9 +148,9 @@ fn an_index_out_of_range_drops_the_live_values_when_it_unwinds() {
     let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b))
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     let text = blaze_lir::print(built.func.view());

@@ -15,7 +15,6 @@
 //! names solved in under a minute, then about 50 to 100 ms a body (core's bodies are larger and
 //! more generic than bstd's 18 ms), so 3 to 6 minutes at the default cap.
 
-#![feature(btreemap_alloc)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;
@@ -40,7 +39,6 @@ fn flow_census_core() {
     // The test's one allocator, made at its top: a frame kept for the process (the store and
     // the front end take `Alloc<'static>`), as tests/front2_core_from_prim.rs keeps it.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));

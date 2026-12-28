@@ -164,7 +164,7 @@ fn interning_is_structural() {
         let mut m = Model::default();
         let a = m.draw(tape, 4, 0, 3);
         let b = if tape.coin("same") { a } else { m.draw(tape, 4, 0, 3) };
-        let mut tys = Tys::new_in();
+        let mut tys = Tys::new();
         let ta = build(&mut tys, &m, a, &[], None);
         let tb = build(&mut tys, &m, b, &[], None);
         let again = build(&mut tys, &m, a, &[], None);

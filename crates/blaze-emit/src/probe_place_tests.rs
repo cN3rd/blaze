@@ -16,7 +16,6 @@
 //! probe_tests.rs's.
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
-use std::alloc::Global;
 
 use blaze_lir::{
     Builder, Flags, Full, Ty,
@@ -53,8 +52,8 @@ impl Names for Nameless {
 /// `f() = ret`, with one stack slot of `slot` bytes aligned to `1 << align` and nothing else:
 /// its frame is the slot at its alignment (`ret` takes 0 cell bytes), rounded to 16, plus
 /// `(1 << align) - 16` for the rounding of `sp` (pass.rs, `run`; pass/probe.rs, `frame_bytes`).
-fn framed(slot: u32, align: u8) -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn framed(slot: u32, align: u8) -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);

@@ -127,9 +127,8 @@
 use alloc::vec::Vec;
 mod program;
 
-use core::alloc::Allocator;
 use core::marker::PhantomData;
-use alloc::{alloc::Global, collections::VecDeque};
+use alloc::{collections::VecDeque};
 
 use blaze_format::Aligned;
 use blaze_ids::ContentId;
@@ -731,23 +730,23 @@ impl Waiter {
 }
 
 /// The maker rows of a unit not asked ([`record::FactKind::Maker`]), as the request has them.
-enum MakerRows<A: Allocator> {
+enum MakerRows {
     /// Not read: nothing was demanded of the unit yet.
     Unread,
     /// Its surface record asked ([`Work::GetMakers`]); the waiters in [`Driver::loading`].
     Asked,
     /// Sorted by id, each once: subject's maker row id to the body's text id (its digest).
-    Read(Vec<Fact, A>),
+    Read(Vec<Fact>),
 }
 
 /// A maker demanded in this request: item `item` of unit `unit`, whose bodies are not asked,
 /// run (or found) as slot `slot` of that unit because a reader asked a fact it makes. Its slot
 /// lies past the unit's files, so nothing of it is in the unit's manifest or mark.
-struct Demand<A: Allocator> {
+struct Demand {
     unit: u32,
     item: StableId,
     slot: u32,
-    waiters: Vec<Waiter, A>,
+    waiters: Vec<Waiter>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -764,12 +763,12 @@ enum Filing {
 }
 
 /// What the last manifest said of an item: where its record was and the shape it asked.
-struct OldEntry<A: Allocator> {
+struct OldEntry {
     address: ContentId,
-    shape: Vec<ContentId, A>,
+    shape: Vec<ContentId>,
 }
 
-struct Slot<'s, A: Allocator> {
+struct Slot<'s> {
     item: StableId,
     /// Its task's key: `steps.key(..)` of the key its unit's key task gave.
     key: ContentId,
@@ -777,7 +776,7 @@ struct Slot<'s, A: Allocator> {
     /// asked ([`Driver::demand`]).
     steps: Steps,
     file: u32,
-    old: Option<OldEntry<A>>,
+    old: Option<OldEntry>,
     state: SlotState,
     examined: bool,
     /// Started without waiting for its known makers: the unit stalled on them.
@@ -787,7 +786,7 @@ struct Slot<'s, A: Allocator> {
     parked: bool,
     settles: u32,
     probing: Probing,
-    probe: Vec<ContentId, A>,
+    probe: Vec<ContentId>,
     /// The address asked last.
     asked: ContentId,
     depth: u32,
@@ -795,8 +794,8 @@ struct Slot<'s, A: Allocator> {
     node: Option<Key<Shape>>,
     address: ContentId,
     result: ContentId,
-    reads: Vec<Fact, A>,
-    made: Vec<Fact, A>,
+    reads: Vec<Fact>,
+    made: Vec<Fact>,
     bytes: Option<Aligned>,
     node_bytes: Option<Aligned>,
     /// Under audit: the bytes found, until the work made again is compared with them.
@@ -811,19 +810,19 @@ struct Slot<'s, A: Allocator> {
 }
 
 /// The last manifest's root, copied out once.
-struct Last<A: Allocator> {
+struct Last {
     address: Key<UnitManifest>,
     text: ContentId,
     surface_key: ContentId,
     surface: ContentId,
     surface_result: ContentId,
-    files: Vec<FileChunk, A>,
-    dictionary: Vec<Fact, A>,
-    readers: Vec<u32, A>,
-    reader_at: Vec<u32, A>,
-    surface_shape: Vec<u32, A>,
-    made: Vec<Fact, A>,
-    makers: Vec<ContentId, A>,
+    files: Vec<FileChunk>,
+    dictionary: Vec<Fact>,
+    readers: Vec<u32>,
+    reader_at: Vec<u32>,
+    surface_shape: Vec<u32>,
+    made: Vec<Fact>,
+    makers: Vec<ContentId>,
 }
 
 fn posting_row<'a>(offsets: &[u32], postings: &'a [u32], row: usize) -> Option<&'a [u32]> {
@@ -831,7 +830,7 @@ fn posting_row<'a>(offsets: &[u32], postings: &'a [u32], row: usize) -> Option<&
     postings.get(crate::index(*start)..crate::index(*end))
 }
 
-impl<A: Allocator> Last<A> {
+impl Last {
     fn readers(&self, row: usize) -> Option<&[u32]> {
         posting_row(&self.reader_at, &self.readers, row)
     }
@@ -842,24 +841,24 @@ impl<A: Allocator> Last<A> {
 }
 
 /// An old chunk, copied out once.
-struct OldChunk<A: Allocator> {
-    entries: Vec<Entry, A>,
-    shapes: Vec<u32, A>,
-    dictionary: Vec<ContentId, A>,
-    postings: Vec<u32, A>,
-    posting_at: Vec<u32, A>,
+struct OldChunk {
+    entries: Vec<Entry>,
+    shapes: Vec<u32>,
+    dictionary: Vec<ContentId>,
+    postings: Vec<u32>,
+    posting_at: Vec<u32>,
 }
 
-impl<A: Allocator + Copy> OldChunk<A> {
+impl OldChunk {
     fn entry(&self, item: &StableId) -> Option<usize> {
         self.entries.binary_search_by(|entry| entry.item.cmp(&item.0)).ok()
     }
 
-    fn shape_of(&self, at: usize, alloc: A) -> Option<Vec<ContentId, A>> {
+    fn shape_of(&self, at: usize) -> Option<Vec<ContentId>> {
         let entry = self.entries.get(at)?;
         let end = entry.shape_at.checked_add(entry.shape_len)?;
         let ords = self.shapes.get(crate::index(entry.shape_at)..crate::index(end))?;
-        let mut ids = Vec::with_capacity_in(ords.len(), alloc);
+        let mut ids = Vec::with_capacity(ords.len());
         for &ord in ords {
             ids.push(*self.dictionary.get(crate::index(ord))?);
         }
@@ -874,11 +873,11 @@ impl<A: Allocator + Copy> OldChunk<A> {
     }
 }
 
-enum ChunkState<A: Allocator> {
+enum ChunkState {
     Unread,
     Wanted,
     Asked,
-    Held(OldChunk<A>),
+    Held(OldChunk),
     Gone,
 }
 
@@ -888,74 +887,74 @@ enum RowAsk {
     Own,
 }
 
-struct Unit<'s, A: Allocator> {
+struct Unit<'s> {
     state: UnitState,
     waiting: u32,
-    deps: Vec<u32, A>,
+    deps: Vec<u32>,
     owner: Owner,
     namespace: Namespace,
     bodies: Bodies,
     plan_last: Option<Key<UnitManifest>>,
     text: Key<UnitManifest>,
     surface_key: Key<Surface>,
-    files: Vec<FileItems, A>,
+    files: Vec<FileItems>,
     /// Its files as span tables read them ([`record::FactKind::SpanFile`]), sorted by id, each
     /// once: from its key task this request, whether or not its bodies are asked, so the
     /// driver answers them with no host and no record.
-    span_files: Vec<Fact, A>,
+    span_files: Vec<Fact>,
     mark: Key<Mark>,
     audit_mark: Option<Aligned>,
-    last: Option<Last<A>>,
+    last: Option<Last>,
     /// Per row of `last`'s dictionary: its digest now, and whether that moved.
-    now: Vec<ContentId, A>,
-    changed: Vec<bool, A>,
+    now: Vec<ContentId>,
+    changed: Vec<bool>,
     row_ask: RowAsk,
-    asked_rows: Vec<u32, A>,
-    asked_ids: Vec<ContentId, A>,
+    asked_rows: Vec<u32>,
+    asked_ids: Vec<ContentId>,
     /// Per new file: the old file it continues.
-    old_of: Vec<Option<u32>, A>,
+    old_of: Vec<Option<u32>>,
     /// Per old file.
-    chunks: Vec<ChunkState<A>, A>,
+    chunks: Vec<ChunkState>,
     /// Facts whose readers are to be walked once the chunks holding them are read.
-    walks: Vec<ContentId, A>,
-    slots: Vec<Slot<'s, A>, A>,
+    walks: Vec<ContentId>,
+    slots: Vec<Slot<'s>>,
     /// Every body slot by stable id.
-    index: Vec<(StableId, u32), A>,
+    index: Vec<(StableId, u32)>,
     /// The unit's own made table now, sorted by id, and each row's maker.
-    made: Vec<Fact, A>,
-    makers: Vec<ContentId, A>,
+    made: Vec<Fact>,
+    makers: Vec<ContentId>,
     /// For a unit whose bodies are not asked: its body items, sorted by text id, so a demanded
     /// maker named by its surface's maker row finds its key. Empty for a unit asked.
-    text_items: Vec<(StableId, Key<Body>), A>,
+    text_items: Vec<(StableId, Key<Body>)>,
     /// Its surface's maker rows, read once a request: of a unit not asked once a maker is
     /// demanded of it, of a unit asked once a body of it is examined or a plan reads one.
-    maker_rows: MakerRows<A>,
+    maker_rows: MakerRows,
     /// The text ids the maker rows name (their digests), sorted, each once: the items the
     /// surface names. A keyed item not here is silent ([`record::SILENT`]). Filled with
     /// `maker_rows`.
-    named: Vec<StableId, A>,
+    named: Vec<StableId>,
     /// The made facts the unit's runs of the current wave read, fixed as the wave starts
     /// ([`Driver::start_wave`]): its surface's the demanded table, its bodies' what `made_for`
     /// gave then. A run of the wave started late (the pool full) reads what one started first
     /// does, not what a wave-mate settled since.
-    wave: Vec<Fact, A>,
+    wave: Vec<Fact>,
     /// What the unit's tasks are answered made facts from while a maker is demanded in the
     /// request: `made` merged with [`Driver::demanded`], as of `answer_epoch`.
-    answer: Vec<Fact, A>,
+    answer: Vec<Fact>,
     answer_epoch: u64,
     /// Its dictionary rows wait for a demanded maker ([`Waiter::Rows`]).
     rows_gated: bool,
-    deps_universe: Vec<TableRef, A>,
-    own_universe: Vec<TableRef, A>,
+    deps_universe: Vec<TableRef>,
+    own_universe: Vec<TableRef>,
     surface_kept: bool,
     surface_result: ContentId,
     manifest: Option<Key<UnitManifest>>,
     universe: Option<ContentId>,
     mark_holds: Option<Holds<'s, Mark>>,
     /// Every table the unit's dependents may read through it: its closure and itself.
-    closure: Vec<TableRef, A>,
+    closure: Vec<TableRef>,
     filing: Filing,
-    chunk_out: Vec<(Key<UnitChunk>, Option<Aligned>), A>,
+    chunk_out: Vec<(Key<UnitChunk>, Option<Aligned>)>,
     manifest_out: Option<Aligned>,
     mark_out: Option<Aligned>,
     puts: u32,
@@ -987,10 +986,10 @@ impl Phase {
         }
     }
 
-    fn fail<A: Allocator>(
+    fn fail(
         &mut self,
         memo: &mut impl Memo,
-        failures: &mut Vec<((u32, u32), Failure), A>,
+        failures: &mut Vec<((u32, u32), Failure)>,
         ran: Ran,
         why: Failure,
     ) {
@@ -1002,7 +1001,7 @@ impl Phase {
     }
 }
 
-impl<A: Allocator> Unit<'_, A> {
+impl Unit<'_> {
     /// Reads see the merged answers once the request has demanded a maker.
     fn made_for(&self, demanded: &[Fact]) -> &[Fact] {
         if demanded.is_empty() { &self.made } else { &self.answer }
@@ -1149,8 +1148,8 @@ fn put_bytes<'b>(bytes: Option<&'b [u8]>, what: &'static str) -> Result<&'b [u8]
     bytes.ok_or(Failure::Misused(what))
 }
 
-fn copy_in<T: Copy, A: Allocator>(from: &[T], alloc: A) -> Vec<T, A> {
-    let mut out = Vec::with_capacity_in(from.len(), alloc);
+fn copy_in<T: Copy>(from: &[T]) -> Vec<T> {
+    let mut out = Vec::with_capacity(from.len());
     out.extend_from_slice(from);
     out
 }
@@ -1177,12 +1176,12 @@ fn copy_in<T: Copy, A: Allocator>(from: &[T], alloc: A) -> Vec<T, A> {
 ///
 /// Programs (`W`, [`crate::program`]): once every unit is complete, each program's plans and
 /// code are found or made as its walker asks, and one link step is given the rows that moved.
-pub struct Driver<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker = NoWalk> {
+pub struct Driver<'s, 'm, M: Memo, X: Executor, W: Walker = NoWalk> {
     walker: W,
-    progs: program::Progs<A>,
+    progs: program::Progs,
     /// Every failure, with its place ([`Driver::failures`]); the first in that order is the
     /// outcome's.
-    failures: Vec<((u32, u32), Failure), A>,
+    failures: Vec<((u32, u32), Failure)>,
     /// Units failed or blocked by a failed dependency.
     failed_units: u32,
     snap: Snapshot<'s>,
@@ -1191,33 +1190,33 @@ pub struct Driver<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker =
     workers: u32,
     running: u32,
     phase: Phase,
-    units: Vec<Unit<'s, A>, A>,
+    units: Vec<Unit<'s>>,
     /// The units whose bodies are not asked, (owner, unit), sorted by owner.
-    unasked: Vec<(Owner, u32), A>,
+    unasked: Vec<(Owner, u32)>,
     /// The makers demanded in this request, sorted by (unit, item).
-    demands: Vec<Demand<A>, A>,
+    demands: Vec<Demand>,
     /// Every fact the settled demanded makers made, sorted by id: the made table of the units
     /// not asked, for this request only (no manifest holds it).
-    demanded: Vec<Fact, A>,
+    demanded: Vec<Fact>,
     /// Bumped each time `demanded` grows.
     demand_epoch: u64,
     /// What waits for a unit's maker rows to be read ([`MakerRows::Asked`]): (unit, waiter).
-    loading: Vec<(u32, Waiter), A>,
+    loading: Vec<(u32, Waiter)>,
     // Drain after the caller has parked. A maker can already have failed when asked.
-    failed_waiters: Vec<(Waiter, Failure), A>,
-    dependents: Vec<Vec<u32, A>, A>,
-    ready: VecDeque<Work, A>,
-    runs: VecDeque<Work, A>,
+    failed_waiters: Vec<(Waiter, Failure)>,
+    dependents: Vec<Vec<u32>>,
+    ready: VecDeque<Work>,
+    runs: VecDeque<Work>,
     /// Runs waiting for the request to be quiet, (unit, slot) ([`SlotState::Held`]); started
     /// together, sorted, by [`Driver::start_wave`].
-    held: Vec<(u32, u32), A>,
-    pending: Vec<(Ticket, Work), A>,
+    held: Vec<(u32, u32)>,
+    pending: Vec<(Ticket, Work)>,
     next_ticket: u64,
-    manifests: Vec<Key<UnitManifest>, A>,
+    manifests: Vec<Key<UnitManifest>>,
     complete: u32,
     ran: Ran,
     asks: Asks,
-    alloc: A,
+
     certificate: Key<Certificate>,
     namespace: Namespace,
     lookup: Lookup<'s, Certificate>,
@@ -1234,7 +1233,7 @@ pub struct Driver<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker =
     places_out: u32,
 }
 
-impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy> Driver<'s, 'm, M, X, A, NoWalk> {
+impl<'s, 'm, M: Memo, X: Executor> Driver<'s, 'm, M, X, NoWalk> {
     /// A driver of one request in `snap` that builds no program, over memo `M` and executor
     /// `X`, both static policies; at most `executor.capacity()` tasks run at once.
     /// `certificate_lookup`: the certificate's lookup made before the driver, which it takes
@@ -1245,9 +1244,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy> Driver<'s, 'm, M, X, A, 
         executor: X,
         plan: Plan<'_>,
         certificate_lookup: Option<CertificateLookup<'s>>,
-        alloc: A,
     ) -> Result<Self, PlanError> {
-        Driver::build(snap, memo, executor, plan, &[], NoWalk, certificate_lookup, alloc)
+        Driver::build(snap, memo, executor, plan, &[], NoWalk, certificate_lookup)
     }
 }
 
@@ -1268,7 +1266,7 @@ pub fn certificate_with(plan: &Plan<'_>, programs: &[ProgramPlan]) -> Key<Certif
     Key::from_id(hasher.finish())
 }
 
-impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm, M, X, A, W> {
+impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     /// A driver of one request in `snap` that builds the units of `plan` and then each of
     /// `programs`, walked by `walker`. `certificate_lookup`: the certificate's lookup made
     /// before the driver; it must be finished and of this request's key ([`certificate_with`]),
@@ -1283,8 +1281,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         programs: &[ProgramPlan],
         walker: W,
         certificate_lookup: Option<CertificateLookup<'s>>,
-        alloc: A,
     ) -> Result<Self, PlanError> {
+
         if u32::try_from(plan.units.len()).is_err() || u32::try_from(programs.len()).is_err() {
             return Err(PlanError::CertificateLookup { what: "too many units or programs for certificate indices" });
         }
@@ -1300,12 +1298,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             Some(early) => early,
         };
         let count = plan.units.len();
-        let mut units = Vec::with_capacity_in(count, alloc);
-        let mut dependents = Vec::with_capacity_in(count, alloc);
+        let mut units = Vec::with_capacity(count);
+        let mut dependents = Vec::with_capacity(count);
         for _ in 0..count {
-            dependents.push(Vec::new_in(alloc));
+            dependents.push(Vec::new());
         }
-        let mut owners = Vec::with_capacity_in(count, alloc);
+        let mut owners = Vec::with_capacity(count);
         for (unit, id) in plan.units.iter().zip(0u32..) {
             if !unit.owner.is_crate() {
                 return Err(PlanError::Owner { unit: id });
@@ -1323,47 +1321,47 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             units.push(Unit {
                 state: UnitState::Waiting,
                 waiting,
-                deps: copy_in(unit.deps, alloc),
+                deps: copy_in(unit.deps),
                 owner: unit.owner,
                 namespace: unit.namespace,
                 bodies: unit.bodies,
                 plan_last: unit.last,
                 text: Key::from_id(ZERO),
                 surface_key: Key::from_id(ZERO),
-                files: Vec::new_in(alloc),
-                span_files: Vec::new_in(alloc),
+                files: Vec::new(),
+                span_files: Vec::new(),
                 mark: Key::from_id(ZERO),
                 audit_mark: None,
                 last: None,
-                now: Vec::new_in(alloc),
-                changed: Vec::new_in(alloc),
+                now: Vec::new(),
+                changed: Vec::new(),
                 row_ask: RowAsk::Deps,
-                asked_rows: Vec::new_in(alloc),
-                asked_ids: Vec::new_in(alloc),
-                old_of: Vec::new_in(alloc),
-                chunks: Vec::new_in(alloc),
-                walks: Vec::new_in(alloc),
-                slots: Vec::new_in(alloc),
-                index: Vec::new_in(alloc),
-                made: Vec::new_in(alloc),
-                makers: Vec::new_in(alloc),
-                text_items: Vec::new_in(alloc),
+                asked_rows: Vec::new(),
+                asked_ids: Vec::new(),
+                old_of: Vec::new(),
+                chunks: Vec::new(),
+                walks: Vec::new(),
+                slots: Vec::new(),
+                index: Vec::new(),
+                made: Vec::new(),
+                makers: Vec::new(),
+                text_items: Vec::new(),
                 maker_rows: MakerRows::Unread,
-                named: Vec::new_in(alloc),
-                wave: Vec::new_in(alloc),
-                answer: Vec::new_in(alloc),
+                named: Vec::new(),
+                wave: Vec::new(),
+                answer: Vec::new(),
                 answer_epoch: STALE,
                 rows_gated: false,
-                deps_universe: Vec::new_in(alloc),
-                own_universe: Vec::new_in(alloc),
+                deps_universe: Vec::new(),
+                own_universe: Vec::new(),
                 surface_kept: false,
                 surface_result: ZERO,
                 manifest: None,
                 universe: None,
                 mark_holds: None,
-                closure: Vec::new_in(alloc),
+                closure: Vec::new(),
                 filing: Filing::Chunks,
-                chunk_out: Vec::new_in(alloc),
+                chunk_out: Vec::new(),
                 manifest_out: None,
                 mark_out: None,
                 puts: 0,
@@ -1374,14 +1372,14 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if let Some((_, duplicate)) = record::adjacent(&owners).find(|(a, b)| a.0 == b.0) {
             return Err(PlanError::Owner { unit: duplicate.1 });
         }
-        let mut unasked = Vec::new_in(alloc);
+        let mut unasked = Vec::new();
         unasked.extend(owners.into_iter().filter_map(|(owner, id, skip)| skip.then_some((owner, id))));
-        let mut manifests = Vec::with_capacity_in(count, alloc);
+        let mut manifests = Vec::with_capacity(count);
         manifests.resize(count, Key::from_id(ZERO));
         Ok(Driver {
             walker,
-            progs: program::Progs::new(programs, alloc),
-            failures: Vec::new_in(alloc),
+            progs: program::Progs::new(programs),
+            failures: Vec::new(),
             failed_units: 0,
             snap,
             memo,
@@ -1391,22 +1389,21 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             phase: Phase::Start,
             units,
             unasked,
-            demands: Vec::new_in(alloc),
-            demanded: Vec::new_in(alloc),
+            demands: Vec::new(),
+            demanded: Vec::new(),
             demand_epoch: 0,
-            loading: Vec::new_in(alloc),
-            failed_waiters: Vec::new_in(alloc),
+            loading: Vec::new(),
+            failed_waiters: Vec::new(),
             dependents,
-            ready: VecDeque::new_in(alloc),
-            runs: VecDeque::new_in(alloc),
-            held: Vec::new_in(alloc),
-            pending: Vec::new_in(alloc),
+            ready: VecDeque::new(),
+            runs: VecDeque::new(),
+            held: Vec::new(),
+            pending: Vec::new(),
             next_ticket: 0,
             manifests,
             complete: 0,
             ran: Ran::default(),
             asks: Asks::default(),
-            alloc,
             certificate,
             namespace: plan.namespace,
             lookup,
@@ -1956,7 +1953,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         let Some(capacity) = self.manifests.len().checked_add(crate::index(self.progs.len())).and_then(|n| n.checked_mul(32)) else {
             return self.fail(Failure::Misused("certificate payload length overflow"));
         };
-        let mut payload = Vec::new_in(self.alloc);
+        let mut payload = Vec::new();
         if payload.try_reserve_exact(capacity).is_err() {
             return self.fail(Failure::Misused("certificate payload does not fit in memory"));
         }
@@ -1968,7 +1965,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             };
             payload.extend_from_slice(&key.id().0);
         }
-        let value = outside::write_value(&settled.address, &[], &payload, self.alloc);
+        let value = outside::write_value(&settled.address, &[], &payload);
         if let Some(found) = self.audit_cert.take() {
             let ran = self.ran;
             return match *found == value[..] {
@@ -2008,7 +2005,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             Want::ReadShape(_) => self.ready.push_back(Work::FileRead),
             Want::PutShape(at) => {
                 let shape = self.cert_shape.as_deref().unwrap_or(&[]);
-                self.cert_shape_record = Some(Aligned::copy_from(&outside::write_shape(&at, shape, self.alloc)));
+                self.cert_shape_record = Some(Aligned::copy_from(&outside::write_shape(&at, shape)));
                 self.ready.push_back(Work::FilePut);
             }
             Want::PutValue(_) => self.ready.push_back(Work::FilePut),
@@ -2060,7 +2057,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if units.checked_add(count).and_then(|n| n.checked_mul(32)) != Some(payload.len()) {
             return Err(bad("a certificate naming another number of manifests than the plan has units and programs"));
         }
-        let mut keys = Vec::with_capacity_in(count, self.alloc);
+        let mut keys = Vec::with_capacity(count);
         for chunk in payload.chunks_exact(32).skip(units) {
             let mut id = [0u8; 32];
             id.copy_from_slice(chunk);
@@ -2086,7 +2083,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         items: &[(StableId, Key<Body>)],
         names: &[ContentId],
     ) {
-        let alloc = self.alloc;
         // Its files as span tables read them, from every file (a span table of an owner of a
         // unit not asked reads its files too): taken before a unit not asked drops its files.
         if items.len() >= crate::index(u32::MAX) || files.len() > crate::index(u32::MAX) {
@@ -2100,7 +2096,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return self.fail(Failure::Misused("key task for an unknown unit"));
         };
         let owner = unit.owner;
-        let mut span_files = Vec::with_capacity_in(files.len(), alloc);
+        let mut span_files = Vec::with_capacity(files.len());
         for (file, name) in files.iter().zip(names) {
             if *name != ZERO {
                 span_files.push(Fact { id: record::span_file_id(owner, name), digest: record::span_file_digest(&file.image) });
@@ -2149,9 +2145,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if crate::index(next) != items.len() {
             return self.fail(Failure::Misused("a key task whose files do not cover its items in order"));
         }
-        let mut closure = Vec::new_in(alloc);
+        let mut closure = Vec::new();
         let view = {
-            let mut uds = Vec::with_capacity_in(unit.deps.len() + 1, alloc);
+            let mut uds = Vec::with_capacity(unit.deps.len() + 1);
             uds.push(owner_key(owner));
             for &dep in &unit.deps {
                 let Some(dependency) = prior.get(crate::index(dep)) else {
@@ -2170,16 +2166,16 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         closure.sort_by_key(|table| table.owner);
         unit.text = manifest;
         unit.surface_key = surface;
-        unit.files = copy_in(files, alloc);
+        unit.files = copy_in(files);
         unit.slots.clear();
-        unit.slots.push(new_slot(SURFACE_ITEM, surface.id(), u32::MAX, alloc));
+        unit.slots.push(new_slot(SURFACE_ITEM, surface.id(), u32::MAX));
         // The checked counts above fit the slot and file ordinals.
         for (file, f) in files.iter().zip(0u32..) {
             let Some(group) = items.get(crate::index(file.at)..crate::index(file.at + file.len)) else {
                 return self.fail(Failure::Misused("a key task with an invalid file range"));
             };
             for &(item, key) in group {
-                unit.slots.push(new_slot(item, key.id(), f, alloc));
+                unit.slots.push(new_slot(item, key.id(), f));
             }
         }
         unit.index.clear();
@@ -2188,7 +2184,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if record::adjacent(&unit.index).any(|(a, b)| a.0 == b.0) {
             return self.fail(Failure::Misused("a key task that gave one item twice"));
         }
-        let mut own = copy_in(&closure, alloc);
+        let mut own = copy_in(&closure);
         own.push(TableRef { unit: u, owner: unit.owner, surface: None, manifest: None });
         own.sort_by_key(|table| table.owner);
         unit.deps_universe = closure;
@@ -2259,18 +2255,17 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             Ok(hit) => hit,
             Err(why) => return self.fail(Failure::Record { tag: UnitManifest::TAG, key: address.id(), why }),
         };
-        let last = match read_last(&hit, self.alloc) {
+        let last = match read_last(&hit) {
             Ok(last) => last,
             Err(why) => return self.fail(Failure::Record { tag: UnitManifest::TAG, key: address.id(), why }),
         };
-        let alloc = self.alloc;
         let unit = &mut self.units[crate::index(u)];
         let rows = last.dictionary.len();
-        unit.now = Vec::with_capacity_in(rows, alloc);
+        unit.now = Vec::with_capacity(rows);
         unit.now.extend(last.dictionary.iter().map(|row| row.digest));
-        unit.changed = Vec::with_capacity_in(rows, alloc);
+        unit.changed = Vec::with_capacity(rows);
         unit.changed.resize(rows, false);
-        unit.chunks = Vec::with_capacity_in(last.files.len(), alloc);
+        unit.chunks = Vec::with_capacity(last.files.len());
         for _ in 0..last.files.len() {
             unit.chunks.push(ChunkState::Unread);
         }
@@ -2335,13 +2330,12 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// The dependency rows answered: the surface stands, or is examined.
     fn after_deps(&mut self, u: u32) {
-        let alloc = self.alloc;
         let unit = &mut self.units[crate::index(u)];
         let Some(last) = unit.last.as_ref() else {
             return self.fail(Failure::Misused("a dictionary answered with no last manifest"));
         };
         let mut moved = unit.surface_key.id() != last.surface_key;
-        let mut shape = Vec::with_capacity_in(last.surface_shape.len(), alloc);
+        let mut shape = Vec::with_capacity(last.surface_shape.len());
         for &row in &last.surface_shape {
             let row = crate::index(row);
             let (Some(fact), Some(&changed)) = (last.dictionary.get(row), unit.changed.get(row)) else {
@@ -2383,7 +2377,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         let Some(last) = unit.last.as_ref() else {
             // Cold: every body is examined.
             unit.state = UnitState::Items;
-            let mut all = Vec::with_capacity_in(unit.slots.len(), self.alloc);
+            let mut all = Vec::with_capacity(unit.slots.len());
             let Ok(end) = u32::try_from(unit.slots.len()) else {
                 return self.fail(Failure::Misused("too many slots for a cold unit"));
             };
@@ -2419,15 +2413,14 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Every row but the made ones answered: which chunks are read, and which facts walked.
     fn after_own(&mut self, u: u32) {
-        let alloc = self.alloc;
         let unit = &mut self.units[crate::index(u)];
         unit.state = UnitState::Chunks;
         let Some(last) = unit.last.as_ref() else {
             return self.fail(Failure::Misused("rows answered with no last manifest"));
         };
-        let mut used = Vec::with_capacity_in(last.files.len(), alloc);
+        let mut used = Vec::with_capacity(last.files.len());
         used.resize(last.files.len(), false);
-        unit.old_of = Vec::with_capacity_in(unit.files.len(), alloc);
+        unit.old_of = Vec::with_capacity(unit.files.len());
         for file in unit.files.iter() {
             let old = (0..u32::MAX).zip(last.files.iter().zip(&mut used))
                 .find(|(_, (chunk, taken))| !**taken && chunk.file == file.image.id());
@@ -2487,7 +2480,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn got_chunk(&mut self, u: u32, o: u32, record: Option<&[u8]>) {
-        let alloc = self.alloc;
         let Some(address) = self.units[crate::index(u)].last.as_ref().and_then(|last| last.files.get(crate::index(o))).map(|file| file.chunk)
         else {
             return self.fail(Failure::Misused("a chunk read of a unit with no such old file"));
@@ -2499,7 +2491,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                     Ok(hit) => hit,
                     Err(why) => return self.fail(Failure::Record { tag: UnitChunk::TAG, key: address, why }),
                 };
-                let chunk = match read_chunk(&hit, alloc) {
+                let chunk = match read_chunk(&hit) {
                     Ok(chunk) => chunk,
                     Err(why) => return self.fail(Failure::Record { tag: UnitChunk::TAG, key: address, why }),
                 };
@@ -2516,8 +2508,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// The first time every chunk asked is held: each file's items whose key moved, or whose
     /// file has no old chunk, are examined; then the walks.
     fn map_files(&mut self, u: u32) {
-        let alloc = self.alloc;
-        let mut examine = Vec::new_in(alloc);
+        let mut examine = Vec::new();
         {
             let unit = &mut self.units[crate::index(u)];
             unit.state = UnitState::Items;
@@ -2548,7 +2539,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                             let flipped = matches!(unit.maker_rows, MakerRows::Read(_))
                                 && was_named != unit.named.binary_search(&slot.item).is_ok();
                             if flipped || entry.key != slot.key {
-                                let Some(shape) = chunk.shape_of(at, alloc) else {
+                                let Some(shape) = chunk.shape_of(at) else {
                                     return self.fail(Failure::Misused("a shape outside its chunk"));
                                 };
                                 slot.old = Some(OldEntry { address: entry.address, shape });
@@ -2566,12 +2557,11 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// Walks the postings of every fact in `walks` whose chunks are held: each kept reader is
     /// examined with its old entry.
     fn walk(&mut self, u: u32) {
-        let alloc = self.alloc;
-        let mut examine = Vec::new_in(alloc);
+        let mut examine = Vec::new();
         {
             let unit = &mut self.units[crate::index(u)];
             let Some(last) = unit.last.as_ref() else { return };
-            let walks = core::mem::replace(&mut unit.walks, Vec::new_in(alloc));
+            let walks = core::mem::replace(&mut unit.walks, Vec::new());
             for id in walks.iter() {
                 let Some(row) = last.row(id) else { continue };
                 let Some(readers) = last.readers(row) else {
@@ -2594,7 +2584,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                             return self.fail(Failure::Misused("a reader outside its unit"));
                         };
                         if slot.state == SlotState::Kept && !slot.examined {
-                            let Some(shape) = chunk.shape_of(crate::index(e), alloc) else {
+                            let Some(shape) = chunk.shape_of(crate::index(e)) else {
                                 return self.fail(Failure::Misused("a shape outside its chunk"));
                             };
                             slot.old = Some(OldEntry { address: entry.address, shape });
@@ -2654,7 +2644,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             (false, Some(old)) => &old.shape,
             (false, None) => return false,
         };
-        let unsettled = |m: usize, slot: &Slot<'_, A>| {
+        let unsettled = |m: usize, slot: &Slot<'_>| {
             m != crate::index(s) && slot.examined && slot.state != SlotState::Settled
         };
         shape.iter().any(|id| {
@@ -2700,7 +2690,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if self.waits_on_maker(u, s, false) {
             return;
         }
-        let alloc = self.alloc;
         let slot = &mut self.units[crate::index(u)].slots[crate::index(s)];
         match slot.old.as_ref() {
             Some(old) if planted(Plant::CacheHitNoReplay) => {
@@ -2710,7 +2699,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 self.ready.push_back(Work::GetAddress(u, s));
             }
             Some(old) => {
-                slot.probe = copy_in(&old.shape, alloc);
+                slot.probe = copy_in(&old.shape);
                 slot.probing = Probing::Old;
                 self.probe(u, s);
             }
@@ -2808,7 +2797,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn probed(&mut self, u: u32, s: u32, now: &[ContentId]) {
-        let alloc = self.alloc;
         let slot = &mut self.units[crate::index(u)].slots[crate::index(s)];
         if now.len() != slot.probe.len() {
             return self.fail(Failure::Misused("a shape answered with another number of facts than it asks"));
@@ -2819,7 +2807,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 return self.fail(why);
             }
         }
-        let mut facts = Vec::with_capacity_in(now.len(), alloc);
+        let mut facts = Vec::with_capacity(now.len());
         facts.extend(slot.probe.iter().zip(now).map(|(id, digest)| Fact { id: *id, digest: *digest }));
         slot.asked = if s == SURFACE {
             record::address::<Surface>(Key::from_id(slot.key), &facts).id()
@@ -2885,7 +2873,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn got_node(&mut self, u: u32, s: u32, record: Option<&[u8]>) {
-        let alloc = self.alloc;
         let slot = &mut self.units[crate::index(u)].slots[crate::index(s)];
         let Some(node) = slot.node else {
             return self.fail(Failure::Misused("a shape node read with no node asked"));
@@ -2906,7 +2893,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if slot.depth > 0 {
             self.ran.walked += 1;
         }
-        slot.probe = copy_in(ids, alloc);
+        slot.probe = copy_in(ids);
         slot.probing = Probing::Node;
         self.probe(u, s);
     }
@@ -2966,7 +2953,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// into the next wave). Cost: a sort of the wave and one copy of each of its units' made
     /// answer, the size of the merge `made_for` does per demand anyway.
     fn start_wave(&mut self) {
-        let mut wave = core::mem::replace(&mut self.held, Vec::new_in(self.alloc));
+        let mut wave = core::mem::replace(&mut self.held, Vec::new());
         wave.sort_unstable();
         // The (unit, whether a surface) last frozen: slot 0, the surface, sorts first.
         let mut frozen = (u32::MAX, false);
@@ -2994,7 +2981,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// name rather than answer one of them from the other's table.
     fn freeze(&mut self, u: u32, s: u32) {
         self.sync_answer(Work::Run(u, s));
-        let mut wave = core::mem::replace(&mut self.units[crate::index(u)].wave, Vec::new_in(self.alloc));
+        let mut wave = core::mem::replace(&mut self.units[crate::index(u)].wave, Vec::new());
         wave.clear();
         let now: &[Fact] = if s == SURFACE {
             &self.demanded
@@ -3006,7 +2993,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn ran_slot(&mut self, u: u32, s: u32, record: &[u8]) {
-        let alloc = self.alloc;
         let owner = self.units[crate::index(u)].owner;
         let slot = &mut self.units[crate::index(u)].slots[crate::index(s)];
         let (key, asked) = (slot.key, slot.asked);
@@ -3044,9 +3030,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         slot.state = SlotState::Putting;
         match slot.node.filter(|_| !same) {
             Some(node) => {
-                let mut ids = Vec::with_capacity_in(reads.len(), alloc);
+                let mut ids = Vec::with_capacity(reads.len());
                 ids.extend(reads.iter().map(|read| read.id));
-                slot.node_bytes = Some(Aligned::copy_from(&record::write_shape(&node, &ids, alloc)));
+                slot.node_bytes = Some(Aligned::copy_from(&record::write_shape(&node, &ids)));
                 self.ready.push_back(Work::PutNode(u, s));
             }
             None => self.ready.push_back(Work::PutRecord(u, s)),
@@ -3084,7 +3070,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
 
     /// Item `s` holds the record at `address`: its shape, its made facts and its result.
     fn settle(&mut self, u: u32, s: u32, address: ContentId, bytes: &[u8]) {
-        let alloc = self.alloc;
         let root = match blaze_format::open::<Traced>(bytes) {
             Ok(root) => root,
             Err(error) => return self.fail(Failure::Record { tag: slot_tag(s), key: address, why: RecordError::Format(error) }),
@@ -3128,10 +3113,10 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         slot.settles += 1;
         slot.address = address;
         slot.result = result;
-        slot.reads = copy_in(reads, alloc);
+        slot.reads = copy_in(reads);
         if s != SURFACE {
             // Every fact is a made fact of this unit: checked above.
-            slot.made = copy_in(facts, alloc);
+            slot.made = copy_in(facts);
         }
         if s == SURFACE {
             // The surface's maker rows are in hand: its bodies need no read to learn which items
@@ -3169,7 +3154,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// bodies went from asked to not asked).
     fn refresh_made(&mut self, u: u32) {
         let unit = &mut self.units[crate::index(u)];
-        let mut rows: Vec<(Fact, ContentId), A> = Vec::new_in(self.alloc);
+        let mut rows: Vec<(Fact, ContentId)> = Vec::new();
         if let Some(last) = unit.last.as_ref() {
             for (fact, maker) in last.made.iter().zip(last.makers.iter()) {
                 let pending = match unit.index.binary_search_by(|(item, _)| item.0.cmp(maker)) {
@@ -3209,8 +3194,8 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// The facts of `ids`, read by slot `s` of unit `u`, that a unit not asked makes, each with
     /// that unit. A surface's reads of its own unit's made facts are none of them: its universe
     /// holds no table of its own unit, so it is answered `GONE` whether the unit is asked or not.
-    fn unasked_reads(&self, u: u32, s: u32, ids: impl Iterator<Item = ContentId>) -> Vec<(u32, ContentId), A> {
-        let mut out = Vec::new_in(self.alloc);
+    fn unasked_reads(&self, u: u32, s: u32, ids: impl Iterator<Item = ContentId>) -> Vec<(u32, ContentId)> {
+        let mut out = Vec::new();
         for id in ids {
             let Ok(Route::Made(owner)) = record::route(&id) else { continue };
             let Ok(at) = self.unasked.binary_search_by_key(&owner, |&(owner, _)| owner) else { continue };
@@ -3270,21 +3255,20 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return Err(Failure::MakerNotKeyed { unit: d, item: text });
         };
         let &(item, key) = unit.text_items.get(at).ok_or(Failure::MakerNotKeyed { unit: d, item: text })?;
-        let by = |demand: &Demand<A>| (demand.unit, demand.item);
+        let by = |demand: &Demand| (demand.unit, demand.item);
         if let Err(at) = self.demands.binary_search_by_key(&(d, item), by) {
-            let alloc = self.alloc;
             let s = ordinal(unit.slots.len())?;
             if s == u32::MAX {
                 return Err(Failure::Misused("too many demanded slots"));
             }
             // A unit not asked is checked by no request: its body is made for its MIR and the
             // facts it makes alone, under the key that says so.
-            let mut slot = new_slot(item, Steps::Mir.key(key, item).id(), u32::MAX, alloc);
+            let mut slot = new_slot(item, Steps::Mir.key(key, item).id(), u32::MAX);
             slot.steps = Steps::Mir;
             slot.examined = true;
             slot.state = SlotState::Waiting;
             unit.slots.push(slot);
-            self.demands.insert(at, Demand { unit: d, item, slot: s, waiters: Vec::new_in(alloc) });
+            self.demands.insert(at, Demand { unit: d, item, slot: s, waiters: Vec::new() });
             self.try_start(d, s);
             if self.done() {
                 return Ok(false);
@@ -3325,9 +3309,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// Whether demand `from`'s maker is slot `to`, or waits, through other demanded makers, on
     /// slot `to`: a cycle if `to` waited on `from`. Bounded: each demand is visited once.
     fn reaches(&self, from: usize, to: (u32, u32)) -> bool {
-        let mut seen = Vec::with_capacity_in(self.demands.len(), self.alloc);
+        let mut seen = Vec::with_capacity(self.demands.len());
         seen.resize(self.demands.len(), false);
-        let mut stack = Vec::new_in(self.alloc);
+        let mut stack = Vec::new();
         stack.push(from);
         while let Some(k) = stack.pop() {
             if seen[k] {
@@ -3352,7 +3336,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// request's demanded table, and what waited on it is resumed.
     fn settled_demand(&mut self, u: u32, s: u32, facts: &[Fact]) {
         let item = self.units[crate::index(u)].slots[crate::index(s)].item;
-        let by = |demand: &Demand<A>| (demand.unit, demand.item);
+        let by = |demand: &Demand| (demand.unit, demand.item);
         let Ok(k) = self.demands.binary_search_by_key(&(u, item), by) else {
             return self.fail(Failure::Misused("a body of a unit not asked settled with no demand of it"));
         };
@@ -3364,7 +3348,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             self.demanded.sort_unstable_by_key(|fact| fact.id);
             self.demand_epoch += 1;
         }
-        let waiters = core::mem::replace(&mut self.demands[k].waiters, Vec::new_in(self.alloc));
+        let waiters = core::mem::replace(&mut self.demands[k].waiters, Vec::new());
         self.resume(&waiters);
     }
 
@@ -3419,10 +3403,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// Keeps unit `d`'s maker rows for the request from its surface's `facts` (sorted by id),
     /// with the text ids they name. Floor: one pass over the facts, one sort of the makers.
     fn keep_makers(&mut self, d: u32, facts: &[Fact]) {
-        let alloc = self.alloc;
-        let mut rows = Vec::new_in(alloc);
+        let mut rows = Vec::new();
         rows.extend(facts.iter().filter(|fact| record::kind_of(&fact.id) == Some(record::FactKind::Maker)).copied());
-        let mut named = Vec::with_capacity_in(rows.len(), alloc);
+        let mut named = Vec::with_capacity(rows.len());
         named.extend(rows.iter().map(|row: &Fact| StableId(row.digest)));
         named.sort_unstable();
         named.dedup();
@@ -3436,7 +3419,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// (its address checked); a record the store does not hold, or that does not open, fails
     /// by name: a demanded fact must not be answered `absent` for want of a read.
     fn got_makers(&mut self, d: u32, record: Option<&[u8]>) {
-        let alloc = self.alloc;
         let Some((_, _, address)) = self.get_of(Work::GetMakers(d)) else {
             return self.fail(Failure::Misused("maker rows read of a unit with no surface"));
         };
@@ -3458,7 +3440,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return self.fail(why);
         }
         self.keep_makers(d, facts);
-        let mut waiters = Vec::new_in(alloc);
+        let mut waiters = Vec::new();
         self.loading.retain(|&(unit, waiter)| {
             if unit == d {
                 waiters.push(waiter);
@@ -3471,7 +3453,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     /// Slot `s` of unit `u` read a demanded fact as another answer than its maker gave (it ran
     /// before the maker settled): examined again from its shape, answered now.
     fn redo_demanded(&mut self, u: u32, s: u32, address: ContentId, reads: &[Fact]) {
-        let alloc = self.alloc;
         let slot = &mut self.units[crate::index(u)].slots[crate::index(s)];
         if slot.redos >= SETTLES_MOST {
             let mut items = Vec::with_capacity(1);
@@ -3479,7 +3460,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return self.fail(Failure::MadeCycle { unit: u, items });
         }
         slot.redos += 1;
-        let mut shape = Vec::with_capacity_in(reads.len(), alloc);
+        let mut shape = Vec::with_capacity(reads.len());
         shape.extend(reads.iter().map(|read| read.id));
         slot.old = Some(OldEntry { address, shape });
         slot.holds = None;
@@ -3576,7 +3557,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if self.done() {
             return;
         }
-        let alloc = self.alloc;
         // The rows of the unit's own made facts, now, against the last manifest's.
         {
             let unit = &mut self.units[crate::index(u)];
@@ -3619,7 +3599,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         }
         // Readers examined in this request against the made table now.
         if !planted(Plant::MakerAfterReader) {
-            let mut redo = Vec::new_in(alloc);
+            let mut redo = Vec::new();
             {
                 let unit = &self.units[crate::index(u)];
                 for (s, slot) in unit.slots.iter().enumerate().skip(1) {
@@ -3649,7 +3629,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
                 }
                 for &s in redo.iter() {
                     let slot = &mut unit.slots[crate::index(s)];
-                    let mut shape = Vec::with_capacity_in(slot.reads.len(), alloc);
+                    let mut shape = Vec::with_capacity(slot.reads.len());
                     shape.extend(slot.reads.iter().map(|read| read.id));
                     slot.old = Some(OldEntry { address: slot.address, shape });
                     slot.holds = None;
@@ -3678,7 +3658,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return;
         }
         // A file whose old chunk is not in the store: its items are found by address instead.
-        let mut gone = Vec::new_in(alloc);
+        let mut gone = Vec::new();
         {
             let unit = &self.units[crate::index(u)];
             for (file, &old) in unit.files.iter().zip(&unit.old_of) {
@@ -3729,10 +3709,9 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     // ---- filing a unit ----
 
     fn write(&mut self, u: u32) {
-        let alloc = self.alloc;
         let deps_uds = {
             let deps = &self.units[crate::index(u)].deps;
-            let mut uds = Vec::with_capacity_in(deps.len() + 1, alloc);
+            let mut uds = Vec::with_capacity(deps.len() + 1);
             // Even an empty table answers differently from a missing owner.
             uds.push(owner_key(self.units[crate::index(u)].owner));
             uds.extend(deps.iter().map(|&dep| self.units[crate::index(dep)].universe.unwrap_or(ZERO)));
@@ -3752,7 +3731,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             unit.chunk_out.clear();
             (last.address, last.surface, last.surface_result, record::table_digest(&last.made))
         } else {
-            match build_manifest(u, unit, alloc) {
+            match build_manifest(u, unit) {
                 Ok((key, bytes)) => {
                     self.ran.manifests += 1;
                     if let Err(why) = add_count(&mut self.ran.chunks, unit.chunk_out.iter().filter(|(_, bytes)| bytes.is_some()).count()) {
@@ -3776,7 +3755,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         };
         let universe = record::universe(surface_result, made_digest, &deps_uds);
         let mark = unit.mark;
-        let mark_bytes = record::write_mark(&mark, manifest.id(), surface, universe, alloc);
+        let mark_bytes = record::write_mark(&mark, manifest.id(), surface, universe);
         if unit.audit_mark.take().is_some_and(|found| *found != mark_bytes[..]) {
             return self.fail(Failure::Audit { tag: Mark::TAG, address: mark.id(), first: First::Payload });
         }
@@ -3872,7 +3851,6 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 
     fn unit_complete(&mut self, u: u32) {
-        let alloc = self.alloc;
         let unit = &mut self.units[crate::index(u)];
         if unit.state == UnitState::Complete {
             return;
@@ -3889,7 +3867,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             Bodies::NotAsked => None,
         };
         let own = TableRef { unit: u, owner: unit.owner, surface, manifest: manifest_ref };
-        let mut closure = copy_in(&unit.deps_universe, alloc);
+        let mut closure = copy_in(&unit.deps_universe);
         closure.push(own);
         closure.sort_by_key(|table| table.owner);
         unit.closure = closure;
@@ -3965,7 +3943,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         if self.done() {
             return;
         }
-        let mut stack = Vec::new_in(self.alloc);
+        let mut stack = Vec::new();
         stack.push(u);
         while let Some(f) = stack.pop() {
             let unit = &mut self.units[crate::index(f)];
@@ -3991,7 +3969,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return self.failed_at((u, s), why);
         }
         let item = self.units[crate::index(u)].slots[crate::index(s)].item;
-        let by = |demand: &Demand<A>| (demand.unit, demand.item);
+        let by = |demand: &Demand| (demand.unit, demand.item);
         let Ok(k) = self.demands.binary_search_by_key(&(u, item), by) else {
             return self.fail(Failure::Misused("a demanded maker failed with no demand of it"));
         };
@@ -4027,7 +4005,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
     }
 }
 
-fn new_slot<'s, A: Allocator + Copy>(item: StableId, key: ContentId, file: u32, alloc: A) -> Slot<'s, A> {
+fn new_slot<'s>(item: StableId, key: ContentId, file: u32) -> Slot<'s> {
     Slot {
         item,
         key,
@@ -4040,14 +4018,14 @@ fn new_slot<'s, A: Allocator + Copy>(item: StableId, key: ContentId, file: u32, 
         parked: false,
         settles: 0,
         probing: Probing::Old,
-        probe: Vec::new_in(alloc),
+        probe: Vec::new(),
         asked: ZERO,
         depth: 0,
         node: None,
         address: ZERO,
         result: ZERO,
-        reads: Vec::new_in(alloc),
-        made: Vec::new_in(alloc),
+        reads: Vec::new(),
+        made: Vec::new(),
         bytes: None,
         node_bytes: None,
         audit: None,
@@ -4057,13 +4035,13 @@ fn new_slot<'s, A: Allocator + Copy>(item: StableId, key: ContentId, file: u32, 
     }
 }
 
-fn want<A: Allocator>(chunks: &mut [ChunkState<A>], o: u32) {
+fn want(chunks: &mut [ChunkState], o: u32) {
     if let Some(chunk @ ChunkState::Unread) = chunks.get_mut(crate::index(o)) {
         *chunk = ChunkState::Wanted;
     }
 }
 
-fn set_own_surface<A: Allocator>(unit: &mut Unit<'_, A>, surface: Key<Surface>) {
+fn set_own_surface(unit: &mut Unit<'_>, surface: Key<Surface>) {
     let owner = unit.owner;
     if let Some(table) = unit.own_universe.iter_mut().find(|table| table.owner == owner) {
         table.surface = Some(surface);
@@ -4090,7 +4068,7 @@ fn file_slots(file: &FileItems) -> Option<core::ops::Range<usize>> {
 }
 
 /// The keys digest of a file's slots, as [`record::keys_digest`] of its items.
-fn slot_keys<A: Allocator>(slots: &[Slot<'_, A>]) -> ContentId {
+fn slot_keys(slots: &[Slot<'_>]) -> ContentId {
     let mut hasher = blaze_ids::Hasher::new("blaze-keyed file keys");
     hasher.update(&crate::wide(slots.len()).to_le_bytes());
     for slot in slots {
@@ -4119,7 +4097,7 @@ fn malformed(at: usize, what: &'static str) -> RecordError {
 }
 
 /// The last manifest's root, checked and copied out: every index in its bounds.
-fn read_last<A: Allocator + Copy>(hit: &proof::Hit<'_, '_, UnitManifest>, alloc: A) -> Result<Last<A>, RecordError> {
+fn read_last(hit: &proof::Hit<'_, '_, UnitManifest>) -> Result<Last, RecordError> {
     let root: &ManifestRoot = hit.root();
     let bytes = hit.bytes();
     let address = hit.holds().key();
@@ -4178,18 +4156,18 @@ fn read_last<A: Allocator + Copy>(hit: &proof::Hit<'_, '_, UnitManifest>, alloc:
         surface_key: root.surface_key,
         surface: root.surface,
         surface_result: root.surface_result,
-        files: copy_in(files, alloc),
-        dictionary: copy_in(dictionary, alloc),
-        readers: copy_in(readers, alloc),
-        reader_at: copy_in(reader_at, alloc),
-        surface_shape: copy_in(surface_shape, alloc),
-        made: copy_in(made, alloc),
-        makers: copy_in(makers, alloc),
+        files: copy_in(files),
+        dictionary: copy_in(dictionary),
+        readers: copy_in(readers),
+        reader_at: copy_in(reader_at),
+        surface_shape: copy_in(surface_shape),
+        made: copy_in(made),
+        makers: copy_in(makers),
     })
 }
 
 /// An old chunk, checked and copied out.
-fn read_chunk<A: Allocator + Copy>(hit: &proof::Hit<'_, '_, UnitChunk>, alloc: A) -> Result<OldChunk<A>, RecordError> {
+fn read_chunk(hit: &proof::Hit<'_, '_, UnitChunk>) -> Result<OldChunk, RecordError> {
     let root: &ChunkRoot = hit.root();
     let bytes = hit.bytes();
     let follow = |error| RecordError::Format(error);
@@ -4260,24 +4238,24 @@ fn read_chunk<A: Allocator + Copy>(hit: &proof::Hit<'_, '_, UnitChunk>, alloc: A
         }
     }
     Ok(OldChunk {
-        entries: copy_in(entries, alloc),
-        shapes: copy_in(shapes, alloc),
-        dictionary: copy_in(dictionary, alloc),
-        postings: copy_in(postings, alloc),
-        posting_at: copy_in(posting_at, alloc),
+        entries: copy_in(entries),
+        shapes: copy_in(shapes),
+        dictionary: copy_in(dictionary),
+        postings: copy_in(postings),
+        posting_at: copy_in(posting_at),
     })
 }
 
 /// One entry being filed: its item's identity and the ids of its shape.
-struct NewEntry<A: Allocator> {
+struct NewEntry {
     entry: Entry,
-    shape: Vec<ContentId, A>,
+    shape: Vec<ContentId>,
 }
 
 /// A chunk of `entries`: its dictionary of every id the entries' shapes ask, their shapes as
 /// ordinals, and the postings. Floor: one sort of the ids, one pass.
-fn build_chunk<A: Allocator + Copy>(unit: ContentId, file: ContentId, entries: &mut [NewEntry<A>], alloc: A) -> Result<(Key<UnitChunk>, Vec<u8, A>), Failure> {
-    let mut dictionary = Vec::new_in(alloc);
+fn build_chunk(unit: ContentId, file: ContentId, entries: &mut [NewEntry]) -> Result<(Key<UnitChunk>, Vec<u8>), Failure> {
+    let mut dictionary = Vec::new();
     for entry in entries.iter() {
         if entry.shape.len() > crate::index(u32::MAX) - dictionary.len() {
             return Err(Failure::Misused("a chunk's shapes exceed its offset range"));
@@ -4289,9 +4267,9 @@ fn build_chunk<A: Allocator + Copy>(unit: ContentId, file: ContentId, entries: &
     if planted(Plant::DictionaryMissesFact) {
         dictionary.pop();
     }
-    let mut shapes = Vec::new_in(alloc);
-    let mut rows = Vec::with_capacity_in(entries.len(), alloc);
-    let mut readers: Vec<(u32, u32), A> = Vec::new_in(alloc);
+    let mut shapes = Vec::new();
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut readers: Vec<(u32, u32)> = Vec::new();
     for (e, entry) in entries.iter_mut().enumerate() {
         let at = ordinal(shapes.len())?;
         for id in entry.shape.iter() {
@@ -4306,8 +4284,8 @@ fn build_chunk<A: Allocator + Copy>(unit: ContentId, file: ContentId, entries: &
         rows.push(entry.entry);
     }
     readers.sort_unstable();
-    let mut postings = Vec::with_capacity_in(readers.len(), alloc);
-    let mut posting_at = Vec::with_capacity_in(dictionary.len() + 1, alloc);
+    let mut postings = Vec::with_capacity(readers.len());
+    let mut posting_at = Vec::with_capacity(dictionary.len() + 1);
     let mut readers = readers.into_iter().peekable();
     for k in 0..ordinal(dictionary.len())? {
         posting_at.push(ordinal(postings.len())?);
@@ -4317,25 +4295,25 @@ fn build_chunk<A: Allocator + Copy>(unit: ContentId, file: ContentId, entries: &
     }
     posting_at.push(ordinal(postings.len())?);
     let parts = ChunkParts { unit, file, entries: &rows, shapes: &shapes, dictionary: &dictionary, postings: &postings, posting_at: &posting_at };
-    record::write_chunk(&parts, alloc).map_err(|why| Failure::Record { tag: UnitChunk::TAG, key: file, why })
+    record::write_chunk(&parts).map_err(|why| Failure::Record { tag: UnitChunk::TAG, key: file, why })
 }
 
 /// The digest now of fact `id` as a kept item read it: its row of the last dictionary.
-fn kept_digest<A: Allocator>(unit: &Unit<'_, A>, id: &ContentId) -> Option<ContentId> {
+fn kept_digest(unit: &Unit<'_>, id: &ContentId) -> Option<ContentId> {
     let last = unit.last.as_ref()?;
     unit.now.get(last.row(id)?).copied()
 }
 
 /// The unit's chunks (each reused when nothing in its file moved, else rebuilt) and its root:
 /// `unit.chunk_out` is filled, and the root's address and bytes returned.
-fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A) -> Result<(Key<UnitManifest>, Vec<u8, A>), Failure> {
+fn build_manifest(u: u32, unit: &mut Unit<'_>) -> Result<(Key<UnitManifest>, Vec<u8>), Failure> {
     let n = unit.files.len();
     let unit_id = owner_key(unit.owner);
-    let mut files = Vec::with_capacity_in(n, alloc);
+    let mut files = Vec::with_capacity(n);
     // (id, digest, reader): every fact a record of the unit read, by the chunk that holds it.
-    let mut rows: Vec<(ContentId, ContentId, u32), A> = Vec::new_in(alloc);
+    let mut rows: Vec<(ContentId, ContentId, u32)> = Vec::new();
     let old_files = unit.last.as_ref().map_or(0, |last| last.files.len());
-    let mut reused: Vec<Option<u32>, A> = Vec::with_capacity_in(old_files, alloc);
+    let mut reused: Vec<Option<u32>> = Vec::with_capacity(old_files);
     reused.resize(old_files, None);
     unit.chunk_out.clear();
     let surface_reader = ordinal(n)?;
@@ -4362,7 +4340,7 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
             },
             None => None,
         };
-        let mut entries = Vec::with_capacity_in(crate::index(file.len), alloc);
+        let mut entries = Vec::with_capacity(crate::index(file.len));
         for slot in slots {
             let entry = |address, result| Entry {
                 item: slot.item.0,
@@ -4376,7 +4354,7 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
                 pad2: 0,
             };
             if slot.examined {
-                let mut shape = Vec::with_capacity_in(slot.reads.len(), alloc);
+                let mut shape = Vec::with_capacity(slot.reads.len());
                 shape.extend(slot.reads.iter().map(|read| read.id));
                 for read in slot.reads.iter() {
                     rows.push((read.id, read.digest, reader));
@@ -4387,7 +4365,7 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
             let Some((chunk, at)) = held.and_then(|chunk| chunk.entry(&slot.item).map(|at| (chunk, at))) else {
                 return Err(Failure::Misused("an item kept with no entry of its last chunk held"));
             };
-            let shape = chunk.shape_of(at, alloc).ok_or(Failure::Misused("a shape outside its chunk"))?;
+            let shape = chunk.shape_of(at).ok_or(Failure::Misused("a shape outside its chunk"))?;
             for id in shape.iter() {
                 let Some(digest) = kept_digest(unit, id) else {
                     return Err(Failure::Misused("a kept item's fact is not in its last dictionary"));
@@ -4397,7 +4375,7 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
             let old = chunk.entries.get(at).ok_or(Failure::Misused("a kept entry outside its chunk"))?;
             entries.push(NewEntry { entry: entry(old.address, old.result), shape });
         }
-        let (address, bytes) = build_chunk(unit_id, file.image.id(), &mut entries, alloc)?;
+        let (address, bytes) = build_chunk(unit_id, file.image.id(), &mut entries)?;
         files.push(FileChunk { file: file.image.id(), chunk: address.id(), keys, items: file.len, pad: 0 });
         unit.chunk_out.push((address, Some(Aligned::copy_from(&bytes))));
     }
@@ -4434,9 +4412,9 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
     if rows.len() > crate::index(u32::MAX) {
         return Err(Failure::Misused("a manifest's readers exceed its offset range"));
     }
-    let mut dictionary = Vec::new_in(alloc);
-    let mut readers = Vec::with_capacity_in(rows.len(), alloc);
-    let mut reader_at = Vec::new_in(alloc);
+    let mut dictionary = Vec::new();
+    let mut readers = Vec::with_capacity(rows.len());
+    let mut reader_at = Vec::new();
     for &(id, digest, reader) in &rows {
         match dictionary.last().map(|fact: &Fact| (fact.id, fact.digest)) {
             Some((last, seen)) if last == id => {
@@ -4455,7 +4433,7 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
         }
     }
     reader_at.push(ordinal(readers.len())?);
-    let mut surface_shape = Vec::new_in(alloc);
+    let mut surface_shape = Vec::new();
     match (unit.surface_kept, unit.last.as_ref()) {
         (true, Some(last)) => {
             for &row in last.surface_shape.iter() {
@@ -4487,7 +4465,7 @@ fn build_manifest<A: Allocator + Copy>(u: u32, unit: &mut Unit<'_, A>, alloc: A)
         made: &unit.made,
         makers: &unit.makers,
     };
-    record::write_manifest(&parts, alloc).map_err(|why| Failure::Record { tag: UnitManifest::TAG, key: unit.text.id(), why })
+    record::write_manifest(&parts).map_err(|why| Failure::Record { tag: UnitManifest::TAG, key: unit.text.id(), why })
 }
 
 #[cfg(test)]
@@ -4505,7 +4483,7 @@ mod driver_tests {
             let mut memo = RecordsOnly;
             let units = [plan(Bodies::Asked, 1)];
             let request = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None, Global).unwrap();
+            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None).unwrap();
             driver.keyed(0, Key::from_id(ZERO), Key::from_id(ZERO), &[], &[], &[]);
             driver.write(0);
             driver.unit_put(0, Work::PutManifest(0), Ok(Put::Written));
@@ -4526,10 +4504,10 @@ mod driver_tests {
             let mut memo = RecordsOnly;
             let units = [plan(Bodies::NotAsked, 1)];
             let request = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None, Global).unwrap();
+            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None).unwrap();
             let key = Key::<Surface>::from_id(ZERO);
             driver.keyed(0, Key::from_id(ZERO), key, &[], &[], &[]);
-            let (address, bytes) = record::write_read(key, &[], &[], &[], Global);
+            let (address, bytes) = record::write_read(key, &[], &[], &[]);
             let bytes = Aligned::copy_from(&bytes);
             let slot = &mut driver.units[0].slots[0];
             slot.holds = Some(proof::hit(snap, address, &bytes).unwrap().holds().into());
@@ -4552,7 +4530,7 @@ mod driver_tests {
             let mut memo = RecordsOnly;
             let units = [plan(Bodies::Asked, 1), plan(Bodies::Asked, 2)];
             let request = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None, Global).unwrap();
+            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None).unwrap();
             for u in 0..2 {
                 driver.keyed(u, Key::from_id(ZERO), Key::from_id(ZERO), &[], &[], &[]);
                 driver.write(u);
@@ -4568,9 +4546,9 @@ mod driver_tests {
         let file = record::span_file_id(Owner([1; 8]), &ZERO);
         for id in [mir, file, ZERO, record::seen_id()] {
             let reads = [Fact { id, digest: ZERO }];
-            let (_, bytes) = record::write_read::<Surface, _>(Key::from_id(ZERO), &reads, &[], &[], Global);
+            let (_, bytes) = record::write_read::<Surface>(Key::from_id(ZERO), &reads, &[], &[]);
             assert!(matches!(read_slot(SURFACE, ZERO, &Aligned::copy_from(&bytes)), Err(RecordError::Malformed { .. })));
-            let (_, bytes) = record::write_read::<Body, _>(Key::from_id(ZERO), &reads, &[], &[], Global);
+            let (_, bytes) = record::write_read::<Body>(Key::from_id(ZERO), &reads, &[], &[]);
             assert_eq!(read_slot(1, ZERO, &Aligned::copy_from(&bytes)).is_ok(), id == record::seen_id());
         }
     }
@@ -4581,11 +4559,11 @@ mod driver_tests {
             let mut memo = RecordsOnly;
             let units = [plan(Bodies::Asked, 1)];
             let request = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None, Global).unwrap();
+            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None).unwrap();
             let surface = Key::from_id(ZERO);
             driver.keyed(0, Key::from_id(ZERO), surface, &[], &[], &[]);
             let id = record::maker_row(&StableId(ContentId([2; 32])));
-            let (_, bytes) = record::write_read(surface, &[], &[Fact { id, digest: ZERO }], &[], Global);
+            let (_, bytes) = record::write_read(surface, &[], &[Fact { id, digest: ZERO }], &[]);
             driver.ran_slot(0, SURFACE, &Aligned::copy_from(&bytes));
             assert!(matches!(driver.next(), Step::Exit(Outcome::Failed { why: Failure::NotMade { .. }, .. })));
         });
@@ -4597,17 +4575,17 @@ mod driver_tests {
             let mut memo = RecordsOnly;
             let units = [plan(Bodies::NotAsked, 1), plan(Bodies::Asked, 2)];
             let request = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None, Global).unwrap();
+            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None).unwrap();
             driver.phase = Phase::Building;
             driver.complete = 1;
             driver.units[0].state = UnitState::Complete;
             driver.units[1].state = UnitState::Surface;
             for unit in &mut driver.units {
-                unit.slots.push(new_slot(SURFACE_ITEM, ZERO, u32::MAX, Global));
+                unit.slots.push(new_slot(SURFACE_ITEM, ZERO, u32::MAX));
             }
             for (slot, waiter) in [(1, Waiter::Probe(0, 2)), (2, Waiter::Settle(1, SURFACE))] {
                 let item = StableId(ContentId([u8::try_from(slot).expect("test slot fits one byte"); 32]));
-                driver.units[0].slots.push(new_slot(item, ZERO, u32::MAX, Global));
+                driver.units[0].slots.push(new_slot(item, ZERO, u32::MAX));
                 let mut waiters = Vec::new();
                 waiters.push(waiter);
                 driver.demands.push(Demand { unit: 0, item, slot, waiters });
@@ -4627,11 +4605,11 @@ mod driver_tests {
             files: &[], dictionary: &[Fact { id: record::late_id(1, b"ENV"), digest: ZERO }],
             readers: &[0], reader_at: &[0, 1], surface_shape: &[], made: &[], makers: &[],
         };
-        let (key, bytes) = record::write_manifest(&parts, Global).expect("encode test manifest");
+        let (key, bytes) = record::write_manifest(&parts).expect("encode test manifest");
         proof::scope(|snap| {
             let bytes = Aligned::copy_from(&bytes);
             let hit = proof::hit(snap, key, &bytes).unwrap();
-            assert!(matches!(read_last(&hit, Global), Err(RecordError::Malformed { .. })));
+            assert!(matches!(read_last(&hit), Err(RecordError::Malformed { .. })));
         });
     }
 
@@ -4645,11 +4623,11 @@ mod driver_tests {
             entry.shape_at = start;
             let (key, bytes) = record::write_chunk(&ChunkParts {
                 unit: ZERO, file: ZERO, entries: &[entry], shapes: &[0], dictionary: &[record::seen_id()], postings: &[], posting_at: &[0, 0],
-            }, Global).expect("encode test chunk");
+            }).expect("encode test chunk");
             proof::scope(|snap| {
                 let bytes = Aligned::copy_from(&bytes);
                 let hit = proof::hit(snap, key, &bytes).unwrap();
-                assert!(matches!(read_chunk(&hit, Global), Err(RecordError::Malformed { .. })));
+                assert!(matches!(read_chunk(&hit), Err(RecordError::Malformed { .. })));
             });
         }
     }
@@ -4660,13 +4638,13 @@ mod driver_tests {
             let mut memo = RecordsOnly;
             let units = [plan(Bodies::Asked, 1)];
             let request = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None, Global).unwrap();
+            let mut driver = Driver::new(snap, &mut memo, Local { workers: 1 }, request, None).unwrap();
             driver.phase = Phase::Building;
             let unit = &mut driver.units[0];
             unit.state = UnitState::Items;
             for i in 0..3 {
                 let digest = ContentId([i; 32]);
-                let mut slot = new_slot(StableId(digest), ZERO, 0, Global);
+                let mut slot = new_slot(StableId(digest), ZERO, 0);
                 slot.settles = 1;
                 slot.state = SlotState::Settled;
                 if i != 0 {

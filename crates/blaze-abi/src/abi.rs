@@ -27,7 +27,7 @@
 //!    parameters passed unchanged across internal SCCs and call chains and pins them to dedicated
 //!    callee-preserved registers (`x19..=x22`, descending) with zero argument moves or reloads.
 
-use alloc::{alloc::Global, vec, vec::Vec};
+use alloc::{vec, vec::Vec};
 
 use blaze_lir::{
     Block, BlockKind, Op, Ty, View,
@@ -1650,7 +1650,7 @@ mod tests {
         func::{BlockKind, Conv, Ext, FnAttrs, Func, ParamKind, RefKind},
         lto::SccOrder,
     };
-    use alloc::{alloc::Global, vec::Vec};
+    use alloc::{vec::Vec};
     use blaze_tier::{CallClobbers, Reg, RegSet};
 
     use super::{
@@ -1666,8 +1666,8 @@ mod tests {
         conv: Conv,
         variadic: Variadic,
         attrs: FnAttrs,
-    ) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    ) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let params = { Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) };
         let rets = { Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) };
         let sig = b.sig(conv, variadic, &params, &rets);
@@ -1689,12 +1689,12 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_i64_fn(n_params: usize, n_rets: usize, attrs: FnAttrs) -> Func<Global> {
+    fn build_i64_fn(n_params: usize, n_rets: usize, attrs: FnAttrs) -> Func {
         build_i64_fn_with_sig(n_params, n_rets, Conv::C, Variadic::No, attrs)
     }
 
-    fn build_f64_fn(n_params: usize) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn build_f64_fn(n_params: usize) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let params = { Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) };
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::F64)]);
         b.set_signature(sig);
@@ -1712,8 +1712,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_sret_and_i64_fn(size_bytes: u32, n_i64_params: usize) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn build_sret_and_i64_fn(size_bytes: u32, n_i64_params: usize) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sret = Param {
             ty: Ty::PTR,
             ext: Ext::None,
@@ -1744,8 +1744,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_cold_trap_fn(attrs: FnAttrs) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn build_cold_trap_fn(attrs: FnAttrs) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         b.set_attrs(attrs);
@@ -1756,8 +1756,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_chain_caller_fn(callee_place: u32) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn build_chain_caller_fn(callee_place: u32) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1775,8 +1775,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_chain_leaf_fn() -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn build_chain_leaf_fn() -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1793,8 +1793,8 @@ mod tests {
         crate::must_ok(b.finish_checked())
     }
 
-    fn build_sret_fn(size_bytes: u32) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn build_sret_fn(size_bytes: u32) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sret = Param {
             ty: Ty::PTR,
             ext: Ext::None,
@@ -1815,7 +1815,7 @@ mod tests {
     #[test]
     fn carry_does_not_consume_a_return_register_or_promote_the_error_buffer() {
         for void in [false, true] {
-            let mut b = Builder::<Global, Full>::new_in(64, Global);
+            let mut b = Builder::<Full>::new(64);
             let mut cold = Param::of(Ty::PTR);
             cold.facts.deref = 65536;
             let returns = [Param::of(Ty::I64), Param::of(Ty::I1)];
@@ -1982,7 +1982,7 @@ mod tests {
 
     #[test]
     fn cold_five_fp_returns_clobber_v4() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::F64); 5];
         let sig = b.sig(Conv::C, Variadic::No, &params, &params);
         b.set_signature(sig);
@@ -2005,7 +2005,7 @@ mod tests {
 
     #[test]
     fn cold_pair_reserves_both_words_on_entry_and_return() {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+        let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::I64), Param::of(Ty::I128), Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I128)]);
         b.set_signature(sig);
@@ -2123,7 +2123,7 @@ mod tests {
         assert_eq!(out.stats.avoided_clobber_regs, 6);
     }
 
-    fn pin_input<'a>(f: &'a Func<Global>, direct_callees: &'a [usize]) -> AbiFnInput<'a> {
+    fn pin_input<'a>(f: &'a Func, direct_callees: &'a [usize]) -> AbiFnInput<'a> {
         AbiFnInput {
             view: f.view(),
             is_exported: false,
@@ -2136,8 +2136,8 @@ mod tests {
     }
 
     // Each call selects its two arguments from [entry parameter 0, entry parameter 1, null].
-    fn pointer_calls(calls: &[(u32, [usize; 2])]) -> Func<Global> {
-        let mut b = Builder::<Global, Full>::new_in(64, Global);
+    fn pointer_calls(calls: &[(u32, [usize; 2])]) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2289,7 +2289,7 @@ mod tests {
         let f_caller = build_chain_caller_fn(2);
         // Second caller passes `null` instead of its own `Op::Param(0)`.
         let f_bad_caller = {
-            let mut b = Builder::<Global, Full>::new_in(64, Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,

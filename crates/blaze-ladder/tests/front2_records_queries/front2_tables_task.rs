@@ -306,14 +306,14 @@ impl<'a> Make<'a> for MapMake {
 /// One body task over `records`.
 fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'static>>, key: ItemKey, frame: &BodyFrame<'static>, make: &dyn Make<'static>) -> BodyOut {
     let g = a();
-    let unused = Recorder::new(RecorderOpts { alloc: g });
+    let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls, lang_crates: LANG, reads: &unused });
     check_body(tables, &task_of(key), frame, make).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 fn body_frame(plant: Option<NameCell>) -> BodyFrame<'static> {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    BodyFrame { frame, alloc: a(), plant_drop: plant, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
+    BodyFrame { frame, plant_drop: plant, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
 }
 
 /// What two runs are compared by: each body's whole result, by key.
@@ -428,7 +428,7 @@ fn several_runs_read_one_shelf() {
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
         assert_eq!(done.name, impl_tables_name(key), "the task's name is its crate's");
         let tables = done.records.must("the task's records");
-        shelf.put_framed(key, &framed(&tables, std::alloc::Global)).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
+        shelf.put_framed(key, &framed(&tables)).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         assert!(shelf.holds(key));
         assert_eq!(shelf.put(key, &tables), Err(ShelvedTwice { krate: key }), "a crate put twice is refused");
     }
@@ -499,7 +499,7 @@ fn a_paged_shelf_answers_as_the_whole_one() {
         let done = impl_tables_task(records, krate, &rows);
         let tables = done.records.must("the task's records");
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
-        let bytes: &'static [u8] = aligned(&framed(&tables, std::alloc::Global), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+        let bytes: &'static [u8] = aligned(&framed(&tables), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
         check_framed(key, bytes).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         // THE CAUSE'S CONTROL (rule 23): the same bytes one byte off an aligned address are
         // refused by name, never handed on to be read in place (where every record's reader
@@ -767,6 +767,6 @@ fn every_head_the_check_touches_is_read() {
 
 /// Whether a result's row is not today's under `edit`: a read whose digest moved.
 fn dirtied(out: &BodyOut, edit: &dyn Make<'static>) -> bool {
-    let mut made = SVec::new_in(std::alloc::Global);
+    let mut made = SVec::new();
     out.done.reads.iter().any(|(id, saw)| edit.make(id, &mut made).must("a digest") != *saw)
 }

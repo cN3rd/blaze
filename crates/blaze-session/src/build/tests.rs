@@ -313,7 +313,6 @@ fn position_record(item: u128, site: u32) -> blaze_tier::record::RecordBytes {
 #[test]
 fn materialize_positionless_patches_line_and_column_slots() {
     let storage = ExportStorage::default();
-    let alloc = std::alloc::Global;
 
     let encoded = position_record(0x1234, 10);
     let raw_view = must_ok(read_record(encoded.as_slice()), "read");
@@ -382,7 +381,6 @@ fn writable_datum(fill: u8, func_target: Target) -> std::vec::Vec<u8> {
 
 #[test]
 fn datum_to_export_converts_words_and_places() {
-    let alloc = std::alloc::Global;
 
     let func_target = Target { space: Space::Func, symbol: CodeSymbol::of_name("f") };
     let bytes = writable_datum(0, func_target);
@@ -805,7 +803,6 @@ fn steal_next_lpt_batch_claims_heavy_head_one_by_one_and_covers_all_indices_once
 #[test]
 fn parallel_assemble_helpers_match_serial_materialize_and_datum_bit_identically() {
     let storage = ExportStorage::default();
-    let alloc = std::alloc::Global;
 
     // 1. `materialize_positionless_shared` matches `materialize_positionless` byte-for-byte.
     let encoded = position_record(0x4567, 22);
@@ -1125,7 +1122,6 @@ impl Bodies for EightBodyBank<'_> {
 #[test]
 fn cli_lto_runner_parallel_workers_match_sequential_lto() {
     let shared = std::alloc::Global;
-    let alloc = shared;
     let workers = must_some(NonZeroU32::new(4), "4 workers");
 
     {
@@ -1141,11 +1137,10 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
             }
             let hits = hit_vec.as_slice();
             let got = must_ok(
-                runner.par_map(count, |idx, scratch| {
+                runner.par_map(count, |idx| {
                     hits[idx].fetch_add(1, Ordering::Relaxed);
                     // Exercise per-worker scratch frame reset/allocation.
                     {
-                        let alloc = scratch;
                         let mut tmp = std::vec::Vec::with_capacity(16);
                         for k in 0..16u64 {
                             tmp.push(
@@ -1180,7 +1175,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
 
         let mut leaf_funcs = Vec::with_capacity(4);
         for i in 0..4u64 {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1189,13 +1184,13 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
             let c = b.iconst(Ty::I64, u128::from(i + 3));
             let y = b.binary(Op::Add, Flags::NONE, x, c);
             b.ret(&[y]);
-            leaf_funcs.push(must_ok(b.finish_checked(), "leaf").view().to_func_in(shared));
+            leaf_funcs.push(must_ok(b.finish_checked(), "leaf").view().to_func_in());
         }
 
         let mut root_funcs = Vec::with_capacity(4);
         let mut root_refs: [(RefId, RefId); 4] = [(RefId(0), RefId(0)); 4];
         for i in 0..4usize {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let r0 = b.reference(RefKind::Func, 0);
@@ -1207,7 +1202,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
             let bb = b.call(Flags::NONE, r1, sig, &[a]);
             b.ret(&[bb]);
             root_refs[i] = (r0, r1);
-            root_funcs.push(must_ok(b.finish_checked(), "root").view().to_func_in(shared));
+            root_funcs.push(must_ok(b.finish_checked(), "root").view().to_func_in());
         }
 
         let bank = EightBodyBank {
@@ -1226,24 +1221,24 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         let mut par_mod = Vec::with_capacity(8);
         for i in 0..4 {
             seq_mod
-                .push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in(alloc) });
+                .push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in() });
             par_mod.push(ModuleBody {
                 id: root_ids[i],
-                func: root_funcs[i].view().to_func_in(shared),
+                func: root_funcs[i].view().to_func_in(),
             });
         }
         for i in 0..4 {
             seq_mod
-                .push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in(alloc) });
+                .push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in() });
             par_mod.push(ModuleBody {
                 id: leaf_ids[i],
-                func: leaf_funcs[i].view().to_func_in(shared),
+                func: leaf_funcs[i].view().to_func_in(),
             });
         }
 
         let policy = InlinePolicy::default();
         let seq =
-            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc), "seq lto");
+            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy), "seq lto");
         let par = must_ok(
             lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, &runner),
             "par lto",
@@ -1282,8 +1277,6 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
     use core::num::NonZeroU32;
     use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    let shared = std::alloc::Global;
-    let alloc = shared;
     let workers = must_some(NonZeroU32::new(4), "4 workers");
 
     {
@@ -1329,7 +1322,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
                 &dependents_offsets,
                 dependents.as_slice(),
                 &priorities,
-                |u, completed, _scratch| {
+                |u, completed| {
                     let cur = active_now.fetch_add(1, Ordering::AcqRel) + 1;
                     peak_active.fetch_max(cur, Ordering::AcqRel);
                     if u % DEPTH > 0 {
@@ -1371,7 +1364,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
             &[0u32, 1, 2],
             &[1u32, 0],
             &[1u64, 1],
-            |u, _, _| u,
+            |u, _| u,
         );
         assert!(cyc_res.is_err(), "cyclic DAG must fail cleanly");
 
@@ -1387,11 +1380,11 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
             bytes[0] = must_ok(u8::try_from(i + 1), "id");
             ids.push(BodyId(bytes));
         }
-        let mut funcs: Vec<blaze_lir::Func<std::alloc::Global>> =
+        let mut funcs: Vec<blaze_lir::Func> =
             Vec::with_capacity(TOTAL_N);
         // Node 0: leaf(x) = x * 3 + 7
         {
-            let mut b = Builder::<_, Full>::new_in(64, shared);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1407,7 +1400,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         // Nodes 1..=RING_N: 64-node mutually-recursive SCC calling leaf + next peer with non-trivial
         // arithmetic chain so LTO simplification/inlining exercises real per-body CPU work.
         for i in 0..RING_N {
-            let mut b = Builder::<_, Full>::new_in(64, shared);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let leaf_ref = b.reference(RefKind::Func, 0);
@@ -1438,7 +1431,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         }
         // 4 roots calling distinct ring entries
         for r in 0..4usize {
-            let mut b = Builder::<_, Full>::new_in(64, shared);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let r0 = b.reference(RefKind::Func, 0);
@@ -1456,7 +1449,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
 
         struct BigRingBank<'a> {
             ids: &'a [BodyId],
-            funcs: &'a [blaze_lir::Func<std::alloc::Global>],
+            funcs: &'a [blaze_lir::Func],
         }
         impl Bodies for BigRingBank<'_> {
             fn callee(&self, from: BodyId, reference: RefId) -> Option<(BodyId, View<'_>)> {
@@ -1509,13 +1502,13 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         let mut seq_mod = Vec::with_capacity(TOTAL_N);
         let mut par_mod = Vec::with_capacity(TOTAL_N);
         for i in 0..TOTAL_N {
-            seq_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(alloc) });
-            par_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in(shared) });
+            seq_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in() });
+            par_mod.push(ModuleBody { id: ids[i], func: funcs[i].view().to_func_in() });
         }
 
         let policy = InlinePolicy::default();
         let seq =
-            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc), "seq big ring");
+            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy), "seq big ring");
 
         let watch = PeakSccWatch { active: AtomicUsize::new(0), peak: AtomicUsize::new(0) };
         let par = must_ok(
@@ -1552,11 +1545,10 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
     use blaze_ladder::code_records::reads::{ReadLog, ReadPlant, Verdict};
     use blaze_ladder::front2::program::lazy::SharedLazyFront;
 
-    let alloc = std::alloc::Global;
     let item = ItemKey(42);
     let log = ReadLog::new(ReadPlant::None);
     log.ask_foreign_fn(item, Some("puts"));
-    let mut ground = blaze_typeck::PortableTys::new_in();
+    let mut ground = blaze_typeck::PortableTys::new();
     let reads = must_ok(log.seal(&mut ground), "seal reads");
     let stub = must_ok(
         make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads),
@@ -1568,7 +1560,7 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
 
     for (cached, holds) in [(None, false), (Some(ContentId([0; 32])), false), (Some(answer), true)]
     {
-        let shared = SharedLazyFront::new_in();
+        let shared = SharedLazyFront::new();
         if let Some(cached) = cached {
             assert!(shared.put_verify_answer(question, cached));
         }
@@ -1576,7 +1568,6 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
         let mut maker = DeferredVerifyMaker {
             verified: &mut verified,
             shared: &shared,
-            alloc: std::alloc::Global,
             deferred: None,
         };
         let verdict =
@@ -2088,8 +2079,6 @@ fn format_lto_and_link_phases_lines_render_expected_fields() -> fmt::Result {
 
 #[test]
 fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
-    let alloc = std::alloc::Global;
-    let shared = std::alloc::Global;
 
     // Build 64 synthetic ARM64 functions with calls + outside import to exercise parallel
     // folding, relocs, __text write, and Mach-O page signing through `CliExportRunner`.
@@ -2206,13 +2195,12 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
     {
         let runner_1 = CliExportRunner {
             workers: must_some(core::num::NonZeroU32::new(1), "1 worker"),
-            shared,
             phases: &phases,
             began,
             progress: None,
         };
         let runner_4 =
-            CliExportRunner { workers: workers_4, shared, phases: &phases, began, progress: None };
+            CliExportRunner { workers: workers_4, phases: &phases, began, progress: None };
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
             let mut out_1 = { std::vec::Vec::new() };
             let mut out_4 = { std::vec::Vec::new() };
@@ -2692,7 +2680,6 @@ fn run_lir_stub_write_before_publish_dst() {
 
 #[test]
 fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt() {
-    let alloc = std::alloc::Global;
 
     let sim = Sim::new(7, Faults::default());
     let mut cfg = config(
@@ -3403,7 +3390,6 @@ fn run_export_walk_concurrent_gc_dst() {
 
 #[test]
 fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
-    let alloc = std::alloc::Global;
 
     // 1. Positionless x86-64 `bzcode10` record (`ret` = 0xC3).
     let mut x64_clean = TierEmitted::new();
@@ -3511,7 +3497,6 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
 #[test]
 fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_read() {
-    let alloc = std::alloc::Global;
 
     // Build a valid minimal Mach-O program + its `BLZSLT01` sidecar via `export_records_with_slots`.
     let sym = CodeSymbol::of_name("delta_stage1_main");
@@ -3794,7 +3779,6 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
 
     use crate::store::plain_place::{Facts, config, open};
 
-    let alloc = std::alloc::Global;
 
     // 1. With no `RowKind::ThreadLocal` rows in `Walk`, `emit_tls_specials_if_row_present`
     //    must perform ZERO CAS reads (old `detect_and_emit_tls_specials` scanned every function
@@ -3808,7 +3792,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     );
     let lent = must_ok(open(sim, cfg, std::alloc::Global), "open sim store");
     let mut codes = HomeCodeStore::new(&lent);
-    let walk = Walk::new_in();
+    let walk = Walk::new();
     let producer = blaze_ids::producer::Producers::for_tests(b"tls-test")
         .get::<blaze_ids::producer::CodeBuilder>();
     let isa =

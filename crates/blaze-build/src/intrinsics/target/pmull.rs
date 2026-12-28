@@ -7,7 +7,6 @@
 //! Built as branchless scalar LIR operations from the Arm Architecture Reference Manual
 //! `PolynomialMult` definition so every backend and the LIR reference evaluator compute exact bits.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::Sink;
 use blaze_lir::{Builder, Flags, Op, Ty, Value};
@@ -41,7 +40,7 @@ pub fn named(link_name: &str) -> Option<PmullFn> {
 }
 
 /// Builds 64x64 -> 128-bit carry-less multiply over GF(2), returning `(lo: i64, hi: i64)`.
-pub fn build_pmull64<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, lhs: Value, rhs: Value) -> (Value, Value) {
+pub fn build_pmull64<S: Sink>(b: &mut Builder<S>, lhs: Value, rhs: Value) -> (Value, Value) {
     let zero = b.iconst(Ty::I64, 0);
     let one = b.iconst(Ty::I64, 1);
 
@@ -69,7 +68,7 @@ pub fn build_pmull64<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, lh
 }
 
 /// Builds one 8x8 -> 16-bit carry-less multiply lane over GF(2) (`i8, i8 -> i16`).
-pub fn build_pmull8<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, lhs: Value, rhs: Value) -> Value {
+pub fn build_pmull8<S: Sink>(b: &mut Builder<S>, lhs: Value, rhs: Value) -> Value {
     let a = b.convert(Op::Zext, Flags::NONE, Ty::I32, lhs);
     let d = b.convert(Op::Zext, Flags::NONE, Ty::I32, rhs);
     let zero = b.iconst(Ty::I32, 0);
@@ -125,7 +124,7 @@ mod tests {
     }
 
     fn run_pmull64_lir(a: u64, b_val: u64) -> u128 {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64), Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -134,11 +133,11 @@ mod tests {
         let vb = b.iconst(Ty::I64, u128::from(b_val));
         let (lo, hi) = build_pmull64(&mut b, va, vb);
         b.ret(&[lo, hi]);
-        let func: Func<alloc::alloc::Global> = match b.finish_checked() {
+        let func: Func = match b.finish_checked() {
             Ok(value) => value,
             Err(err) => panic!("{}: {err:?}", "valid pmull64 LIR"),
         };
-        let outcome = match run_in(func.view(), &[], 1_000_000, alloc::alloc::Global) {
+        let outcome = match run_in(func.view(), &[], 1_000_000) {
             Ok(outcome) => outcome,
             Err(err) => panic!("{}: {err:?}", "LIR eval"),
         };
@@ -160,7 +159,7 @@ mod tests {
     }
 
     fn run_pmull8_lir(a: u8, b_val: u8) -> u16 {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I16)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -169,11 +168,11 @@ mod tests {
         let vb = b.iconst(Ty::I8, u128::from(b_val));
         let res = build_pmull8(&mut b, va, vb);
         b.ret(&[res]);
-        let func: Func<alloc::alloc::Global> = match b.finish_checked() {
+        let func: Func = match b.finish_checked() {
             Ok(value) => value,
             Err(err) => panic!("{}: {err:?}", "valid pmull8 LIR"),
         };
-        let outcome = match run_in(func.view(), &[], 1_000_000, alloc::alloc::Global) {
+        let outcome = match run_in(func.view(), &[], 1_000_000) {
             Ok(outcome) => outcome,
             Err(err) => panic!("{}: {err:?}", "LIR eval"),
         };

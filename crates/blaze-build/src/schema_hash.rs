@@ -290,7 +290,6 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     tys: PTys<'_>,
     root: PTy,
 ) -> Result<[u8; 32], SchemaHashError> {
-    let alloc = alloc::alloc::Global;
 
     let mut h = Hasher::new(SCHEMA_DOMAIN);
     let mut work = Vec::new();
@@ -1009,7 +1008,7 @@ mod tests {
         use crate::comptime_type::{ComptimeSchemaFacts, ComptimeTypes};
 
         let hash = |argument, noise, width| {
-            let mut base = PortableTys::new_in();
+            let mut base = PortableTys::new();
             if noise {
                 if let Err(err) = base.intern(PNode::Bool) {
                     panic!("unrelated type: {err:?}");
@@ -1077,7 +1076,7 @@ mod tests {
     fn deterministic_across_runs_and_independent_of_interner_indices() {
 
         // Table 1: intern target types directly.
-        let mut g1 = PortableTys::new_in();
+        let mut g1 = PortableTys::new();
         let u32_1 = ok(g1.intern(PNode::Uint(UintTy::U32)));
         let u8_1 = ok(g1.intern(PNode::Uint(UintTy::U8)));
         let arr_1 = ok(g1.array_n(u8_1, 4));
@@ -1097,7 +1096,7 @@ mod tests {
         assert_eq!(f1.reads.borrow().as_slice(), &[STRUCT_A, STRUCT_A]);
 
         // Table 2: intern unrelated noise first so every PTy index differs, and stream path in 3 pieces.
-        let mut g2 = PortableTys::new_in();
+        let mut g2 = PortableTys::new();
         let _ = ok(g2.intern(PNode::Bool));
         let _ = ok(g2.intern(PNode::Char));
         let _ = ok(g2.intern(PNode::Int(IntTy::I128)));
@@ -1122,7 +1121,7 @@ mod tests {
 
     #[test]
     fn struct_field_rename_reorder_type_add_remove_and_offset_change_hash() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let i32_t = ok(g.intern(PNode::Int(IntTy::I32)));
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
@@ -1154,7 +1153,7 @@ mod tests {
 
     #[test]
     fn enum_variant_rename_discriminant_and_ctor_change_hash() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let e_ty = ok(g.intern(PNode::Adt(ENUM_E, List::EMPTY)));
 
         let hash_enum = |v0_name: &'static str,
@@ -1194,7 +1193,7 @@ mod tests {
 
     #[test]
     fn repr_attributes_change_hash() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let s_ty = ok(g.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
 
@@ -1228,7 +1227,7 @@ mod tests {
 
     #[test]
     fn nested_struct_field_edit_changes_outer_hash() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let u64_t = ok(g.intern(PNode::Uint(UintTy::U64)));
         let inner_ty = ok(g.intern(PNode::Adt(STRUCT_INNER, List::EMPTY)));
@@ -1246,7 +1245,7 @@ mod tests {
 
     #[test]
     fn arrays_and_slices_distinguished() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let arr4 = ok(g.array_n(u8_t, 4));
         let arr8 = ok(g.array_n(u8_t, 8));
@@ -1263,7 +1262,7 @@ mod tests {
 
     #[test]
     fn structural_record_sorts_fields_canonically() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let i32_t = ok(g.intern(PNode::Int(IntTy::I32)));
@@ -1305,7 +1304,7 @@ mod tests {
 
     #[test]
     fn pattern_types_hash_range_bounds_and_const_sets() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let nz1 = ok(g.pattern(u32_t, u32_t, 32, &[(1, u128::from(u32::MAX))]));
         let nz2 = ok(g.pattern(u32_t, u32_t, 32, &[(2, u128::from(u32::MAX))]));
@@ -1327,7 +1326,7 @@ mod tests {
 
     #[test]
     fn nested_generic_option_and_diamond_dag_succeed_without_false_cycle() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let l_u32 = ok(g.intern_list(&[u32_t]));
         let opt_u32 = ok(g.intern(PNode::Adt(OPTION_K, l_u32)));
@@ -1372,7 +1371,7 @@ mod tests {
 
     #[test]
     fn refuses_non_persistable_types() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
 
@@ -1425,7 +1424,7 @@ mod tests {
 
     #[test]
     fn detects_recursive_adt_cycle() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let node_ty = ok(g.intern(PNode::Adt(NODE_K, List::EMPTY)));
 
         let mut facts = MockFacts::new();
@@ -1439,7 +1438,7 @@ mod tests {
 
     #[test]
     fn enforces_walk_limit_bound() {
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let mut cur = ok(g.intern(PNode::Uint(UintTy::U8)));
         for _ in 0..=MAX_TY_WALK {
             let list = ok(g.intern_list(&[cur]));

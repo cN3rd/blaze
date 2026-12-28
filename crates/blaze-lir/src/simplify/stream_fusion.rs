@@ -23,7 +23,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), bounded loops
 //! (Rule 18), explicit allocator only.
 
-use core::alloc::Allocator;
 
 use super::{
     SimplifyError, at,
@@ -65,8 +64,8 @@ pub struct StreamFusionStats {
 
 /// Output of [`fuse_streams`].
 #[derive(Debug)]
-pub struct StreamFusionOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct StreamFusionOutput {
+    pub func: Func,
     pub stats: StreamFusionStats,
 }
 
@@ -241,7 +240,7 @@ enum TagRewrite {
     },
 }
 
-fn push_zero_const<A: Allocator>(func: &mut Func<A>, ty: Ty, loc: u32) -> u32 {
+fn push_zero_const(func: &mut Func, ty: Ty, loc: u32) -> u32 {
     push_inst_at(func, Op::Iconst, Flags::NONE, ty, 0, 0, loc)
 }
 
@@ -278,15 +277,13 @@ fn resolve_switch_target(
 }
 
 /// Pass A: Collapses `Option`-tag `Select`/`Zext` + `Icmp`/`Switch` and flips negated `Br`s.
-fn fold_option_tags_and_branches<A: Allocator + Copy>(
+fn fold_option_tags_and_branches(
     view: View<'_>,
-    alloc: A,
-) -> Result<(Func<A>, u32, u32, bool), SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<(Func, u32, u32, bool), SimplifyError> {
+
     let len = view.len();
     let blocks = view.blocks();
-    let mut rewrites = super::scratch_vec::<TagRewrite>(len, wave_alloc);
+    let mut rewrites = super::scratch_vec::<TagRewrite>(len);
     for _ in 0..len {
         {
             rewrites.push(TagRewrite::None)
@@ -391,10 +388,10 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     }
 
     if tag_folds == 0 && br_flips == 0 {
-        return Ok((view.to_func_in(alloc), 0, 0, false));
+        return Ok((view.to_func_in(), 0, 0, false));
     }
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -405,8 +402,8 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = super::scratch_filled(len, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
     for b in 0..blocks {
         func.block_starts.push(to_u32(func.ops.len()));
@@ -529,7 +526,7 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     }
 
     apply_val_fixups(&mut func, &val_map, &fixups, "an unresolved stream_fusion tag fixup")?;
-    verify::verify_in(func.view(), alloc).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok((func, tag_folds, br_flips, true))
 }
 
@@ -604,12 +601,11 @@ pub(crate) fn known_defined<'a>(
     view: &View<'_>,
     has_pred: impl Fn(usize) -> bool,
 ) -> crate::GuardedVec<bool> {
-    let wave_alloc = alloc::alloc::Global;
 
-    let mut defined = super::scratch_filled(view.len(), true, wave_alloc);
-    let mut work = super::scratch_vec(0, wave_alloc);
-    let mut heads = super::scratch_filled(view.len(), None::<usize>, wave_alloc);
-    let mut links = super::scratch_vec(0, wave_alloc);
+    let mut defined = super::scratch_filled(view.len(), true);
+    let mut work = super::scratch_vec(0);
+    let mut heads = super::scratch_filled(view.len(), None::<usize>);
+    let mut links = super::scratch_vec(0);
     let mut forwards = |src: u32, dst: usize| {
         let i = to_idx(src);
         {
@@ -782,20 +778,18 @@ fn match_masked_accum(view: &View<'_>, val_inst: u32, base_val: u32) -> Option<(
 
 /// Pass B: Folds one pure filter/map diamond (`Br(pred, T, F)` converging at `J`) into branchless
 /// `Select` / masked associative reductions (`Add(acc, Select(pred, delta, 0))`).
-fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
+fn fold_one_pure_filter_diamond(
     view: View<'_>,
-    alloc: A,
-) -> Result<(Func<A>, bool), SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<(Func, bool), SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 3 || len == 0 {
-        return Ok((view.to_func_in(alloc), false));
+        return Ok((view.to_func_in(), false));
     }
 
     // Map each instruction to its owning block & compute exact predecessor counts across ALL blocks.
-    let mut inst_block = super::scratch_filled(len, 0u32, wave_alloc);
+    let mut inst_block = super::scratch_filled(len, 0u32);
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -803,8 +797,8 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
         }
     }
 
-    let mut pred_count = super::scratch_filled(blocks, 0u32, wave_alloc);
-    let mut sole_pred = super::scratch_filled(blocks, NONE, wave_alloc);
+    let mut pred_count = super::scratch_filled(blocks, 0u32);
+    let mut sole_pred = super::scratch_filled(blocks, NONE);
     for b in 0..blocks {
         let b32 = to_u32(b);
         let term = view.terminator(Block(b32));
@@ -821,7 +815,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     }
 
     // Track which instructions have any use in a DIFFERENT block than their defining block.
-    let mut used_outside_block = super::scratch_filled(len, false, wave_alloc);
+    let mut used_outside_block = super::scratch_filled(len, false);
     for inst in 0..len {
         let use_blk = at(&inst_block, inst);
         for_each_use(&view, inst, |v| {
@@ -835,7 +829,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     // An earlier strict use proves a value defined only on paths through that
     // block. Stamp facts with the branch block so they never leak to a sibling.
     let defined = known_defined(&view, |b| at(&pred_count, b) != 0);
-    let mut observed = super::scratch_filled(len, NONE, wave_alloc);
+    let mut observed = super::scratch_filled(len, NONE);
 
     // Find the first eligible pure filter/map diamond.
     let mut plan: Option<DiamondPlan> = None;
@@ -971,14 +965,14 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     }
 
     let Some(dp) = plan else {
-        return Ok((view.to_func_in(alloc), false));
+        return Ok((view.to_func_in(), false));
     };
 
     // Rebuild `Func`: hoist `dp.hoist_then` / `dp.hoist_else` pure instructions (with `Flags::NONE`
     // so no UB promise widens to the untaken path!) into `dp.br_blk`, emit `Select` / masked
     // associative reductions for differing join args, and replace `dp.br_blk`'s `Br` with `Jump(J)`.
     // The hoisted blocks become unreachable and are immediately deleted by `dead()`.
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -989,13 +983,13 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = super::scratch_filled(len, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
 
     let copy_pure_stripped = |v: &View<'_>,
                               inst: usize,
                               vmap: &[u32],
-                              f: &mut Func<A>,
+                              f: &mut Func,
                               fx: &mut crate::GuardedVec<ValFixup>|
      -> u32 {
         let mapped = copy_remapped_with_fixups(v, inst, vmap, None, f, fx);
@@ -1062,7 +1056,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 &mut fixups,
             ));
         }
-        let mut merged_args = super::scratch_vec::<EmitVal>(dp.argc, wave_alloc);
+        let mut merged_args = super::scratch_vec::<EmitVal>(dp.argc);
         for k in 0..dp.argc {
             let tv = at(view.extra, dp.t_args_start + k);
             let fv = at(view.extra, dp.f_args_start + k);
@@ -1131,17 +1125,16 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     }
 
     apply_val_fixups(&mut func, &val_map, &fixups, "an unresolved stream_fusion diamond fixup")?;
-    verify::verify_in(func.view(), alloc).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok((func, true))
 }
 
 /// Runs algebraic stream / iterator canonicalization and pure filter-diamond fusion on `view`
 /// until fixed point (bounded by `MAX_ROUNDS`), returning verified LIR and [`StreamFusionStats`].
-pub fn fuse_streams<A: Allocator + Copy>(
+pub fn fuse_streams(
     view: View<'_>,
-    alloc: A,
-) -> Result<StreamFusionOutput<A>, SimplifyError> {
-    verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
+) -> Result<StreamFusionOutput, SimplifyError> {
+    verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let init_blocks = view.blocks();
     if init_blocks == 0
         || view.len() == 0
@@ -1151,12 +1144,12 @@ pub fn fuse_streams<A: Allocator + Copy>(
         || view.has_suspend()
     {
         return Ok(StreamFusionOutput {
-            func: view.to_func_in(alloc),
+            func: view.to_func_in(),
             stats: StreamFusionStats::default(),
         });
     }
 
-    let mut cur = view.to_func_in(alloc);
+    let mut cur = view.to_func_in();
     let mut stats = StreamFusionStats::default();
     let mut any_changed = false;
 
@@ -1164,23 +1157,23 @@ pub fn fuse_streams<A: Allocator + Copy>(
         let mut round_changed = false;
 
         let (after_tags, tag_folds, br_flips, tags_changed) =
-            fold_option_tags_and_branches(cur.view(), alloc)?;
+            fold_option_tags_and_branches(cur.view())?;
         if tags_changed {
             stats.tag_checks_folded = stats.tag_checks_folded.saturating_add(tag_folds);
             stats.branches_canonicalized = stats.branches_canonicalized.saturating_add(br_flips);
-            let p = propagate(after_tags.view(), alloc)?;
-            let d = dead(p.view(), alloc)?;
-            cur = coalesce_cfg(d.view(), alloc)?;
+            let p = propagate(after_tags.view())?;
+            let d = dead(p.view())?;
+            cur = coalesce_cfg(d.view())?;
             round_changed = true;
             any_changed = true;
         }
 
-        let (after_diamond, diamond_changed) = fold_one_pure_filter_diamond(cur.view(), alloc)?;
+        let (after_diamond, diamond_changed) = fold_one_pure_filter_diamond(cur.view())?;
         if diamond_changed {
             stats.filter_diamonds_folded = stats.filter_diamonds_folded.saturating_add(1);
-            let p = propagate(after_diamond.view(), alloc)?;
-            let d = dead(p.view(), alloc)?;
-            cur = coalesce_cfg(d.view(), alloc)?;
+            let p = propagate(after_diamond.view())?;
+            let d = dead(p.view())?;
+            cur = coalesce_cfg(d.view())?;
             round_changed = true;
             any_changed = true;
         }
@@ -1200,7 +1193,7 @@ pub fn fuse_streams<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::alloc::Global;
+
 
     use super::fuse_streams;
     use crate::simplify::sound_tests::{must_ok, must_some};
@@ -1214,7 +1207,7 @@ mod tests {
     #[test]
     fn tag_alias_requires_a_stable_condition() {
         for noundef in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let mut input = Param::of(Ty::I1);
             if noundef {
                 input.facts.bits = ParamFactsRec::NOUNDEF;
@@ -1233,7 +1226,6 @@ mod tests {
             let original = must_ok(b.finish_checked());
             let (_, folds, _, _) = must_ok(super::fold_option_tags_and_branches(
                 original.view(),
-                alloc::alloc::Global,
             ));
             assert_eq!(folds, u32::from(noundef));
         }
@@ -1241,7 +1233,7 @@ mod tests {
 
     #[test]
     fn tag_match_keeps_the_first_polls_decision() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let mut input = Param::of(Ty::I1);
         input.facts.bits = ParamFactsRec::NOUNDEF;
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), input], &[Param::of(Ty::I1)]);
@@ -1261,7 +1253,7 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let original = must_ok(b.finish_checked());
-        let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
+        let fused = must_ok(fuse_streams(original.view()));
         // With p = 1 then p = 0, returning the rebound p would lose the saved true result.
         assert_eq!(fused.stats.tag_checks_folded, 0);
         let view = fused.func.view();
@@ -1271,7 +1263,7 @@ mod tests {
     #[test]
     fn diamond_join_shares_one_branch_decision() {
         for direct in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let [entry, take, join] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1290,7 +1282,7 @@ mod tests {
             b.ret(&[sum]);
             let original = must_ok(b.finish_checked());
             let (folded, changed) =
-                must_ok(super::fold_one_pure_filter_diamond(original.view(), alloc::alloc::Global));
+                must_ok(super::fold_one_pure_filter_diamond(original.view()));
             assert_eq!(changed, !direct);
             if changed {
                 let v = folded.view();
@@ -1308,7 +1300,7 @@ mod tests {
 
     #[test]
     fn fusion_rejects_a_dangling_edge_before_analysis() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let [entry, exit] = [(); 2].map(|_| b.create_block(BlockKind::Normal));
@@ -1319,7 +1311,7 @@ mod tests {
         let mut original = must_ok(b.finish_checked());
         *must_some(original.extra.first_mut()) = u32::MAX;
         assert!(matches!(
-            fuse_streams(original.view(), alloc::alloc::Global),
+            fuse_streams(original.view()),
             Err(super::SimplifyError::Verify(_))
         ));
     }
@@ -1327,7 +1319,7 @@ mod tests {
     #[test]
     fn never_speculate_not_of_a_possibly_uninitialized_select() {
         for select_in_arm in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let mut input_param = Param::of(Ty::I32);
             input_param.facts.bits = ParamFactsRec::NOUNDEF;
             let sig = b.sig(
@@ -1355,12 +1347,12 @@ mod tests {
             b.ret(&[result]);
 
             let original = must_ok(b.finish_checked());
-            let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
+            let fused = must_ok(fuse_streams(original.view()));
             assert_eq!(fused.stats.filter_diamonds_folded, 0);
             for (cond, want) in [(0, 7u32), (1, !7u32)] {
                 let args = [Val::Int(cond), Val::Int(7)];
                 for view in [original.view(), fused.func.view()] {
-                    let outcome = must_ok(eval::run_in(view, &args, 64, alloc::alloc::Global));
+                    let outcome = must_ok(eval::run_in(view, &args, 64));
                     assert!(matches!(outcome, Outcome::Returned(vals)
                         if vals.as_slice() == [Val::Int(u128::from(want))]));
                 }
@@ -1371,7 +1363,7 @@ mod tests {
     #[test]
     fn entry_argument_may_forward_uninit_unless_noundef() {
         for noundef in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let mut input = Param::of(Ty::I32);
             if noundef {
                 input.facts.bits = ParamFactsRec::NOUNDEF;
@@ -1392,14 +1384,13 @@ mod tests {
             let result = b.param(Ty::I32);
             b.ret(&[result]);
             let original = must_ok(b.finish_checked());
-            let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
+            let fused = must_ok(fuse_streams(original.view()));
             assert_eq!(fused.stats.filter_diamonds_folded, u32::from(noundef));
             let arg = if noundef { Val::Int(7) } else { Val::Uninit };
             let outcome = must_ok(eval::run_in(
                 fused.func.view(),
                 &[Val::Int(0), arg],
                 64,
-                alloc::alloc::Global,
             ));
             assert!(matches!(outcome, Outcome::Returned(vals) if vals.as_slice() == [Val::Int(0)]));
         }
@@ -1408,7 +1399,7 @@ mod tests {
     #[test]
     fn only_speculate_not_when_the_backedge_preserves_definedness() {
         for pass_uninit in [false, true] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let [entry, header, take, join, exit] =
@@ -1438,9 +1429,9 @@ mod tests {
             let value = b.param(Ty::I32);
             b.ret(&[value]);
             let original = must_ok(b.finish_checked());
-            let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
+            let fused = must_ok(fuse_streams(original.view()));
             assert_eq!(fused.stats.filter_diamonds_folded, u32::from(!pass_uninit));
-            let outcome = must_ok(eval::run_in(fused.func.view(), &[], 64, alloc::alloc::Global));
+            let outcome = must_ok(eval::run_in(fused.func.view(), &[], 64));
             assert!(matches!(outcome, Outcome::Returned(vals) if vals.as_slice() == [Val::Int(7)]));
         }
     }

@@ -175,7 +175,7 @@ fn bounded_layout<'t, T>(
 ) -> Result<T, Stop> {
     const LIMIT: u64 = 1 << 16;
     let facts = BoundedFacts { inner: cx.facts, remaining: core::cell::Cell::new(Some(LIMIT)) };
-    let result = walk(&mut LayoutCx { ground: &mut *cx.ground, facts: &facts, scratch: cx.scratch });
+    let result = walk(&mut LayoutCx { ground: &mut *cx.ground, facts: &facts });
     if facts.remaining.get().is_none() {
         return Err(Refusal::StepLimit { limit: LIMIT }.into());
     }
@@ -184,8 +184,8 @@ fn bounded_layout<'t, T>(
 
 /// Check the static prefix on every layout read. blaze-build bounds sizes at
 /// 64 bits, but CTFE also targets wasm32. Return target isize::MAX for DSTs.
-fn target_layout<A: Allocator + Clone>(
-    layouts: &mut Layouts<A>,
+fn target_layout(
+    layouts: &mut Layouts,
     ty: PTy,
     cx: &mut LayoutCx<'_, '_>,
 ) -> Result<(blaze_build::layout::LayoutId, u64), Stop> {
@@ -206,7 +206,7 @@ fn target_layout<A: Allocator + Clone>(
     Ok((id, max))
 }
 
-impl<A: Allocator + Clone> Layout for Layouts<A> {
+impl Layout for Layouts {
     fn ptr_bytes(&self) -> u64 {
         u64::from(Layouts::ptr_bytes(self))
     }
@@ -530,19 +530,18 @@ fn target_width_agrees_across_layout_memory_predicates_and_records() -> Result<(
     use crate::const_requires::RequiresPredicate;
     use crate::mem::{Memory, Origin, Pointer, Scalar};
 
-    let alloc = alloc::alloc::Global;
     let key = InstanceKey(ContentId([9; 32]));
     let wide = TargetLayout::new(PtrBytes::B8);
-    assert_eq!(Layouts::with_ptr_bytes_in(0, alloc).target_layout(), None);
-    let invalid = RequiresPredicate { item: ItemKey(0), alloc, ptr_bytes: 0, arch: LayoutArch::Other };
+    assert_eq!(Layouts::with_ptr_bytes_in(0).target_layout(), None);
+    let invalid = RequiresPredicate { item: ItemKey(0), ptr_bytes: 0, arch: LayoutArch::Other };
     assert_eq!(invalid.target_layout(), None);
     assert_eq!(Memory::new(8).target_layout(), wide);
     assert_eq!(RecordKey::of(key), RecordKey::for_target_layout(key, wide));
     for (width, bytes, wrong_size) in [(PtrBytes::B4, 4, 8), (PtrBytes::B8, 8, 4)] {
         let target = TargetLayout::new(width);
-        let layouts = Layouts::with_ptr_bytes_in(bytes, alloc);
+        let layouts = Layouts::with_ptr_bytes_in(bytes);
         assert_eq!(layouts.target_layout(), Some(target));
-        let rule = RequiresPredicate { item: ItemKey(0), alloc, ptr_bytes: 0, arch: LayoutArch::Other }
+        let rule = RequiresPredicate { item: ItemKey(0), ptr_bytes: 0, arch: LayoutArch::Other }
             .with_target_layout(target);
         assert_eq!(rule.target_layout(), Some(target));
         assert_eq!(rule.ptr_bytes, bytes);
@@ -583,16 +582,15 @@ fn niche_interval_wraps_at_the_target_word() {
 #[cfg(test)]
 #[test]
 fn null_niche_uses_one_target_word() -> Result<(), alloc::string::String> {
-    let alloc = alloc::alloc::Global;
     let mut world = crate::fixture::World::new();
     let key = world.enum_("Option", None, &[("None", &[], None), ("Some", &["&u8"], None)]);
     world.assert_build();
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let type_error = |e: blaze_typeck::CheckError| alloc::format!("{e:?}");
     let ty = ground.intern(PNode::Adt(key, List::EMPTY)).map_err(type_error)?;
-    let mut cx = LayoutCx { ground: &mut ground, facts: &world, scratch: alloc };
+    let mut cx = LayoutCx { ground: &mut ground, facts: &world };
     for (bytes, high_word_variant) in [(4, 0), (8, 1)] {
-        let mut layouts = Layouts::with_ptr_bytes_in(bytes, alloc);
+        let mut layouts = Layouts::with_ptr_bytes_in(bytes);
         let size = u64::from(bytes);
         let tag = Layout::tag(&mut layouts, ty, &mut cx).map_err(|e| alloc::format!("{e:?}"))?;
         assert_eq!(tag.at, Some((0, size)));
@@ -609,10 +607,9 @@ fn null_niche_uses_one_target_word() -> Result<(), alloc::string::String> {
 #[test]
 fn wasm32_validity_and_slice_metadata_respect_target_bounds() -> Result<(), alloc::string::String> {
     use blaze_build::intrinsics::validity::Check;
-    let alloc = alloc::alloc::Global;
     let world = crate::fixture::World::new();
-    let mut layouts = Layouts::with_ptr_bytes_in(4, alloc);
-    let mut ground = PortableTys::new_in();
+    let mut layouts = Layouts::with_ptr_bytes_in(4);
+    let mut ground = PortableTys::new();
     let type_error = |e: blaze_typeck::CheckError| alloc::format!("{e:?}");
     let byte = ground.intern(PNode::Uint(UintTy::U8)).map_err(type_error)?;
     let huge = ground.array_n(byte, 1u64 << 31).map_err(type_error)?;
@@ -621,7 +618,7 @@ fn wasm32_validity_and_slice_metadata_respect_target_bounds() -> Result<(), allo
     let max_array = ground.array_n(unit, u64::from(u32::MAX)).map_err(type_error)?;
     let invalid_array = ground.array_n(unit, 1u64 << 32).map_err(type_error)?;
     let slice = ground.intern(PNode::Slice(unit)).map_err(type_error)?;
-    let mut cx = LayoutCx { ground: &mut ground, facts: &world, scratch: alloc };
+    let mut cx = LayoutCx { ground: &mut ground, facts: &world };
     assert!(matches!(layouts.permits(Check::Inhabited, huge, &mut cx), Err(Stop::Refused(Refusal::Unsupported { .. }))));
     assert_eq!(layouts.size_align(max_array, &mut cx).map_err(|e| alloc::format!("{e:?}"))?, (0, 0));
     assert!(matches!(layouts.size_align(invalid_array, &mut cx), Err(Stop::Refused(Refusal::Malformed { .. }))));

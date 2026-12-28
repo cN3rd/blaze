@@ -758,8 +758,8 @@ impl MidendError {
 /// until [`Staged::finalize`] verifies it once right before backend emission.
 enum StagedCur {
     AtInput,
-    Verified(VerifiedFunc<::alloc::alloc::Global>),
-    Pending { pass: MidendPass, func: Func<::alloc::alloc::Global> },
+    Verified(VerifiedFunc),
+    Pending { pass: MidendPass, func: Func },
 }
 
 /// Per-pass invocation counters recorded on [`Staged`] for Rule 23 causal tests proving which
@@ -870,7 +870,7 @@ impl<'i> Staged<'i> {
         match &self.cur {
             StagedCur::AtInput => Ok(self.input),
             StagedCur::Verified(f) => Ok(f.verified()),
-            StagedCur::Pending { pass, func } => blaze_lir::verify_in(func.view(), ::alloc::alloc::Global)
+            StagedCur::Pending { pass, func } => blaze_lir::verify_in(func.view())
                 .map_err(|why| MidendError::BrokeVerify { pass: *pass, why }),
         }
     }
@@ -898,7 +898,7 @@ impl<'i> Staged<'i> {
 
     /// Takes `func`, `pass`'s output, as the function the chain stands at. One that does not
     /// verify is a miscompile of `pass`: an error, never replaced by the function before it.
-    fn take(&mut self, pass: MidendPass, mut func: Func<::alloc::alloc::Global>) -> Result<(), MidendError> {
+    fn take(&mut self, pass: MidendPass, mut func: Func) -> Result<(), MidendError> {
         if self.plant == Plant::PassBreaksVerify(pass) {
             func.head.sig = u32::MAX;
         }
@@ -923,40 +923,40 @@ impl<'i> Staged<'i> {
 /// `thread_jumps` left the IR unchanged, and `reorder_blocks_rpo` on `<= 2`-block bodies).
 fn run_sroa_thread_cleanup(st: &mut Staged<'_>) -> Result<(), MidendError> {
     if !st.view().slots.is_empty() || st.plants(MidendPass::ScalarReplace) {
-        let f = st.ran(MidendPass::ScalarReplace, scalar_replace(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::ScalarReplace, scalar_replace(st.view()))?;
         st.take(MidendPass::ScalarReplace, f)?;
     }
-    let f = st.ran(MidendPass::Propagate, propagate(st.view(), ::alloc::alloc::Global))?;
+    let f = st.ran(MidendPass::Propagate, propagate(st.view()))?;
     if !views_equal(f.view(), st.view()) || st.plants(MidendPass::Propagate) {
         st.take(MidendPass::Propagate, f)?;
     }
     let mut threaded = false;
     if st.view().blocks() > 1 || block0_has_cfg_branch(st.view()) || st.plants(MidendPass::ThreadJumps) {
-        let f = st.ran(MidendPass::ThreadJumps, thread_jumps(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::ThreadJumps, thread_jumps(st.view()))?;
         if !views_equal(f.view(), st.view()) || st.plants(MidendPass::ThreadJumps) {
             threaded = true;
             st.take(MidendPass::ThreadJumps, f)?;
         }
     }
     if threaded || st.plants(MidendPass::Propagate) {
-        let f = st.ran(MidendPass::Propagate, propagate(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::Propagate, propagate(st.view()))?;
         if !views_equal(f.view(), st.view()) || st.plants(MidendPass::Propagate) {
             st.take(MidendPass::Propagate, f)?;
         }
     }
-    let f = st.ran(MidendPass::Dead, dead(st.view(), ::alloc::alloc::Global))?;
+    let f = st.ran(MidendPass::Dead, dead(st.view()))?;
     if !views_equal(f.view(), st.view()) || st.plants(MidendPass::Dead) {
         st.take(MidendPass::Dead, f)?;
     }
     if st.view().blocks() > 1 || st.plants(MidendPass::CoalesceCfg) {
-        let f = st.ran(MidendPass::CoalesceCfg, coalesce_cfg(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::CoalesceCfg, coalesce_cfg(st.view()))?;
         if !views_equal(f.view(), st.view()) || st.plants(MidendPass::CoalesceCfg) {
             st.take(MidendPass::CoalesceCfg, f)?;
         }
     }
     // `None`: the blocks are already in reverse post-order (always true for <= 2 reached blocks).
     if st.view().blocks() > 2 || st.plants(MidendPass::ReorderBlocksRpo) {
-        if let Some(rpo) = st.ran(MidendPass::ReorderBlocksRpo, reorder_blocks_rpo(st.view(), ::alloc::alloc::Global))? {
+        if let Some(rpo) = st.ran(MidendPass::ReorderBlocksRpo, reorder_blocks_rpo(st.view()))? {
             st.take(MidendPass::ReorderBlocksRpo, rpo.into_func())?;
         }
     }
@@ -972,26 +972,26 @@ fn run_post_fixpoint_thread_cleanup(
 ) -> Result<(), MidendError> {
     let mut threaded = false;
     if st.view().blocks() > 1 || block0_has_cfg_branch(st.view()) || st.plants(MidendPass::ThreadJumps) {
-        let f = st.ran(MidendPass::ThreadJumps, thread_jumps(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::ThreadJumps, thread_jumps(st.view()))?;
         if !views_equal(f.view(), st.view()) || st.plants(MidendPass::ThreadJumps) {
             threaded = true;
             st.take(MidendPass::ThreadJumps, f)?;
         }
     }
     if threaded {
-        let f = st.ran(MidendPass::Propagate, propagate(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::Propagate, propagate(st.view()))?;
         st.take(MidendPass::Propagate, f)?;
-        let f = st.ran(MidendPass::Dead, dead(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::Dead, dead(st.view()))?;
         st.take(MidendPass::Dead, f)?;
     }
     if st.view().blocks() > 1 || st.plants(MidendPass::CoalesceCfg) {
-        let f = st.ran(MidendPass::CoalesceCfg, coalesce_cfg(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::CoalesceCfg, coalesce_cfg(st.view()))?;
         if !views_equal(f.view(), st.view()) || st.plants(MidendPass::CoalesceCfg) {
             st.take(MidendPass::CoalesceCfg, f)?;
         }
     }
     if st.view().blocks() > 2 || st.plants(MidendPass::ReorderBlocksRpo) {
-        if let Some(rpo) = st.ran(MidendPass::ReorderBlocksRpo, reorder_blocks_rpo(st.view(), ::alloc::alloc::Global))? {
+        if let Some(rpo) = st.ran(MidendPass::ReorderBlocksRpo, reorder_blocks_rpo(st.view()))? {
             st.take(MidendPass::ReorderBlocksRpo, rpo.into_func())?;
         }
     }
@@ -1024,7 +1024,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // `None`: no small constant bulk operation.
     let mut scalarized = false;
     if has_bulk_memop(st.view()) || st.plants(MidendPass::ScalarizeSmallMemops) {
-        if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view(), ::alloc::alloc::Global))? {
+        if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view()))? {
             scalarized = true;
             st.take(MidendPass::ScalarizeSmallMemops, f)?;
         }
@@ -1040,7 +1040,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // filter diamonds collapse into canonical `HeaderBody`/`SingleBlock` loops BEFORE BCE
     // hoisting, loop fusion, and auto-vectorization inspect the CFG.
     if (has_loops || st.view().blocks() >= 3) || st.plants(MidendPass::StreamFusion) {
-        let sf = st.ran(MidendPass::StreamFusion, fuse_streams(st.view(), ::alloc::alloc::Global))?;
+        let sf = st.ran(MidendPass::StreamFusion, fuse_streams(st.view()))?;
         if sf.stats.tag_checks_folded > 0
             || sf.stats.branches_canonicalized > 0
             || sf.stats.filter_diamonds_folded > 0
@@ -1050,7 +1050,7 @@ fn run_opt_loop_and_late_passes_with_loops(
         }
     }
     if st.view().blocks() > 1 || has_assume_or_pure_call(st.view()) || st.plants(MidendPass::ApplySemanticProofs) {
-        let sp = st.ran(MidendPass::ApplySemanticProofs, apply_semantic_proofs_auto(st.view(), ::alloc::alloc::Global))?;
+        let sp = st.ran(MidendPass::ApplySemanticProofs, apply_semantic_proofs_auto(st.view()))?;
         if sp.stats.nonzero_guards_elided > 0
             || sp.stats.range_checks_elided > 0
             || sp.stats.switch_defaults_elided > 0
@@ -1069,7 +1069,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // unchanged otherwise: that is the pass not applying, never an `Err`.
     if st.view().blocks() > 1 || st.plants(MidendPass::EliminateRedundantChecks) {
         st.counters.bce_runs = st.counters.bce_runs.saturating_add(1);
-        let o = st.ran(MidendPass::EliminateRedundantChecks, eliminate_redundant_checks(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::EliminateRedundantChecks, eliminate_redundant_checks(st.view()))?;
         if o.stats.checks_eliminated > 0 || st.plants(MidendPass::EliminateRedundantChecks) {
             st.take(MidendPass::EliminateRedundantChecks, o.func)?;
         }
@@ -1079,7 +1079,7 @@ fn run_opt_loop_and_late_passes_with_loops(
         st.counters.bce_hoist_runs = st.counters.bce_hoist_runs.saturating_add(1);
         let o = st.ran(
             MidendPass::HoistLoopBoundsChecks,
-            hoist_loop_bounds_checks(st.view(), BceHoistOpts::default_opt(), ::alloc::alloc::Global),
+            hoist_loop_bounds_checks(st.view(), BceHoistOpts::default_opt()),
         )?;
         if o.stats.checks_hoisted > 0 {
             did_hoist = true;
@@ -1094,7 +1094,7 @@ fn run_opt_loop_and_late_passes_with_loops(
         } else {
             GemmOpts::neon()
         };
-        let o = st.ran(MidendPass::OptimizeGemmLoops, optimize_gemm_loops(st.view(), gemm_opts, ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::OptimizeGemmLoops, optimize_gemm_loops(st.view(), gemm_opts))?;
         if o.stats.sme2_lowered > 0 || o.stats.neon_blocked > 0 {
             did_gemm = true;
             st.take(MidendPass::OptimizeGemmLoops, o.func)?;
@@ -1106,7 +1106,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     let mut gemm_ir_changed = false;
     let bce_changed = if has_loops && (did_hoist || did_gemm) {
         st.counters.bce_runs = st.counters.bce_runs.saturating_add(1);
-        let o = st.ran(MidendPass::EliminateRedundantChecks, eliminate_redundant_checks(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::EliminateRedundantChecks, eliminate_redundant_checks(st.view()))?;
         let changed = o.stats.checks_eliminated > 0;
         if changed || st.plants(MidendPass::EliminateRedundantChecks) {
             st.take(MidendPass::EliminateRedundantChecks, o.func)?;
@@ -1116,7 +1116,7 @@ fn run_opt_loop_and_late_passes_with_loops(
         false
     };
     let unsw_changed = if has_loops {
-        let o = st.ran(MidendPass::UnswitchLoops, unswitch_loops(st.view(), 2, ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::UnswitchLoops, unswitch_loops(st.view(), 2))?;
         let changed = o.stats.loops_unswitched > 0;
         if changed || st.plants(MidendPass::UnswitchLoops) {
             st.take(MidendPass::UnswitchLoops, o.func)?;
@@ -1127,7 +1127,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     };
     let ifc_changed = if st.view().blocks() >= 3 || st.plants(MidendPass::IfConvert) {
         let cur_view = st.view();
-        let o = st.ran(MidendPass::IfConvert, if_convert(cur_view, 32, ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::IfConvert, if_convert(cur_view, 32))?;
         let changed = o.stats.branches_converted > 0;
         if changed || st.plants(MidendPass::IfConvert) {
             st.take(MidendPass::IfConvert, o.func)?;
@@ -1151,7 +1151,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // Stage 1c: Alias-aware Memory LICM + Dead Store Elimination + post-MemorySSA SROA/jump-thread
     // cleanup + Loop Fusion & 2D Interchange.
     if has_loops || store_count(st.view()) >= 2 || st.plants(MidendPass::OptimizeMemory) {
-        let o = st.ran(MidendPass::OptimizeMemory, optimize_memssa(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::OptimizeMemory, optimize_memssa(st.view()))?;
         let mem_changed = o.stats.loads_hoisted > 0 || o.stats.dead_stores_eliminated > 0;
         if mem_changed || st.plants(MidendPass::OptimizeMemory) {
             st.take(MidendPass::OptimizeMemory, o.func)?;
@@ -1165,19 +1165,19 @@ fn run_opt_loop_and_late_passes_with_loops(
     // auto-vectorization so local (or heap-promoted) struct arrays stream at unit stride!
     if has_loops && auto_vectorize && !st.view().slots.is_empty() {
         st.counters.aos_to_soa_runs = st.counters.aos_to_soa_runs.saturating_add(1);
-        let o = st.ran(MidendPass::RewriteLocalAosToSoa, rewrite_local_aos_to_soa(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::RewriteLocalAosToSoa, rewrite_local_aos_to_soa(st.view()))?;
         if o.stats.columns_created > 0 {
             gemm_ir_changed = true;
             st.take(MidendPass::RewriteLocalAosToSoa, o.func)?;
         }
     }
     if has_loops && auto_vectorize {
-        let o = st.ran(MidendPass::FuseAdjacentLoops, fuse_adjacent_loops(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::FuseAdjacentLoops, fuse_adjacent_loops(st.view()))?;
         if o.stats.loops_fused > 0 {
             gemm_ir_changed = true;
             st.take(MidendPass::FuseAdjacentLoops, o.func)?;
         }
-        let o = st.ran(MidendPass::InterchangeAndTileLoops, interchange_and_tile_loops(st.view(), 0, ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::InterchangeAndTileLoops, interchange_and_tile_loops(st.view(), 0))?;
         if o.stats.loops_interchanged > 0 {
             gemm_ir_changed = true;
             st.take(MidendPass::InterchangeAndTileLoops, o.func)?;
@@ -1218,7 +1218,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                     } else {
                         GemmOpts::neon()
                     };
-                    let o = st.ran(MidendPass::OptimizeGemmLoops, optimize_gemm_loops(st.view(), gemm_opts, ::alloc::alloc::Global))?;
+                    let o = st.ran(MidendPass::OptimizeGemmLoops, optimize_gemm_loops(st.view(), gemm_opts))?;
                     if o.stats.sme2_lowered > 0 || o.stats.neon_blocked > 0 {
                         did_gemm = true;
                         st.take(MidendPass::OptimizeGemmLoops, o.func)?;
@@ -1233,7 +1233,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                     enable_sort_net: machine.arch == Arch::Arm64,
                     enable_crc32: machine.arch == Arch::Arm64 && machine.features & Machine::CRC32 != 0,
                 };
-                let o = st.ran(MidendPass::LowerSimdIdioms, lower_simd_idioms(st.view(), idiom_opts, ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::LowerSimdIdioms, lower_simd_idioms(st.view(), idiom_opts))?;
                 let changed = o.stats.tbl_loops > 0
                     || o.stats.dotprod_loops > 0
                     || o.stats.crc32_loops > 0
@@ -1248,7 +1248,7 @@ fn run_opt_loop_and_late_passes_with_loops(
             }
             if machine.arch == Arch::Arm64 {
                 st.counters.amac_runs = st.counters.amac_runs.saturating_add(1);
-                let o = st.ran(MidendPass::InterleaveAmacLoops, interleave_amac_loops(st.view(), AmacOpts::apple_silicon(), ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::InterleaveAmacLoops, interleave_amac_loops(st.view(), AmacOpts::apple_silicon()))?;
                 if o.stats.nests_interleaved > 0 {
                     did_amac = true;
                     st.take(MidendPass::InterleaveAmacLoops, o.func)?;
@@ -1257,7 +1257,7 @@ fn run_opt_loop_and_late_passes_with_loops(
             if !did_gemm {
                 for _ in 0..PASS_ROUNDS {
                     st.counters.auto_vectorize_runs = st.counters.auto_vectorize_runs.saturating_add(1);
-                    let o = st.ran(MidendPass::AutoVectorizeLoops, auto_vectorize_loops_with_width(st.view(), vec_bytes, ::alloc::alloc::Global))?;
+                    let o = st.ran(MidendPass::AutoVectorizeLoops, auto_vectorize_loops_with_width(st.view(), vec_bytes))?;
                     // This pass proposes one loop at a time. The same input proposes the same loop.
                     if o.stats.loops_vectorized == 0
                         || (!st.plants(MidendPass::AutoVectorizeLoops)
@@ -1280,7 +1280,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 }
             }
             for _ in 0..PASS_ROUNDS {
-                let o = st.ran(MidendPass::VectorizeMemchrLoops, vectorize_memchr_loops(st.view(), ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::VectorizeMemchrLoops, vectorize_memchr_loops(st.view()))?;
                 if o.stats.loops_vectorized == 0
                     || (!st.plants(MidendPass::VectorizeMemchrLoops)
                         && !x64_accepts_vector_pass(&o.func.view(), machine))
@@ -1292,18 +1292,18 @@ fn run_opt_loop_and_late_passes_with_loops(
         } else if machine.arch == Arch::Arm64 && machine.features & Machine::CRC32 != 0 {
             // The loop pipeline already folds unrolled CRCs. Here only the final
             // definition changes, so remove bit steps with no remaining users.
-            let mut crc_func = st.view().to_func_in(::alloc::alloc::Global);
+            let mut crc_func = st.view().to_func_in();
             if lower_crc_unrolled(&mut crc_func) {
                 did_simd_idiom = true;
                 st.take(MidendPass::LowerSimdIdioms, crc_func)?;
-                let cleaned = st.ran(MidendPass::Dead, dead(st.view(), ::alloc::alloc::Global))?;
+                let cleaned = st.ran(MidendPass::Dead, dead(st.view()))?;
                 st.take(MidendPass::Dead, cleaned)?;
             }
         }
         // Straight-line SLP vectorization applies to both loop-free and loop-bearing functions,
         // but requires at least two stores (or existing vectors) to form a packed tree.
         if store_count(st.view()) >= 2 || has_vector_ty(st.view()) || st.plants(MidendPass::SlpVectorize) {
-            let o = st.ran(MidendPass::SlpVectorize, slp_vectorize(st.view(), ::alloc::alloc::Global))?;
+            let o = st.ran(MidendPass::SlpVectorize, slp_vectorize(st.view()))?;
             if st.plants(MidendPass::SlpVectorize)
                 || (o.stats.trees_vectorized > 0 && x64_accepts_vector_pass(&o.func.view(), machine))
             {
@@ -1313,7 +1313,7 @@ fn run_opt_loop_and_late_passes_with_loops(
         if has_loops {
             if machine.arch == Arch::Arm64 {
                 for _ in 0..PASS_ROUNDS {
-                    let o = st.ran(MidendPass::VectorizeIvDivLoops, vectorize_iv_div_loops(st.view(), ::alloc::alloc::Global))?;
+                    let o = st.ran(MidendPass::VectorizeIvDivLoops, vectorize_iv_div_loops(st.view()))?;
                     if o.stats.loops_vectorized == 0 {
                         break;
                     }
@@ -1322,7 +1322,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 }
             }
             if st.view().ops.contains(&Op::Urem.to_byte()) || st.plants(MidendPass::ReduceModIvs) {
-                let o = st.ran(MidendPass::ReduceModIvs, reduce_mod_ivs(st.view(), ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::ReduceModIvs, reduce_mod_ivs(st.view()))?;
                 if o.stats.rem_reduced > 0 || st.plants(MidendPass::ReduceModIvs) {
                     st.take(MidendPass::ReduceModIvs, o.func)?;
                 }
@@ -1330,7 +1330,7 @@ fn run_opt_loop_and_late_passes_with_loops(
             if !did_amac && !did_gemm {
                 for _ in 0..PASS_ROUNDS {
                     st.counters.unroll_runs = st.counters.unroll_runs.saturating_add(1);
-                    let o = st.ran(MidendPass::UnrollScalarLoops, unroll_scalar_loops(st.view(), ::alloc::alloc::Global))?;
+                    let o = st.ran(MidendPass::UnrollScalarLoops, unroll_scalar_loops(st.view()))?;
                     if o.stats.loops_unrolled == 0 {
                         break;
                     }
@@ -1340,14 +1340,14 @@ fn run_opt_loop_and_late_passes_with_loops(
             }
             for _ in 0..PASS_ROUNDS {
                 st.counters.rotate_runs = st.counters.rotate_runs.saturating_add(1);
-                let o = st.ran(MidendPass::RotateLoops, rotate_loops(st.view(), ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::RotateLoops, rotate_loops(st.view()))?;
                 if o.stats.loops_rotated == 0 {
                     break;
                 }
                 st.take(MidendPass::RotateLoops, o.func)?;
             }
             if machine.arch == Arch::Arm64 && !did_amac {
-                let o = st.ran(MidendPass::InsertSoftwarePrefetch, insert_software_prefetch(st.view(), 8, ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::InsertSoftwarePrefetch, insert_software_prefetch(st.view(), 8))?;
                 if o.stats.prefetches_inserted > 0 {
                     st.take(MidendPass::InsertSoftwarePrefetch, o.func)?;
                 }
@@ -1360,7 +1360,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 && !did_unroll
             {
                 st.counters.sms_runs = st.counters.sms_runs.saturating_add(1);
-                let o = st.ran(MidendPass::SwingModuloSchedule, swing_modulo_schedule(st.view(), ModuloSchedOpts::apple_m5(), ::alloc::alloc::Global))?;
+                let o = st.ran(MidendPass::SwingModuloSchedule, swing_modulo_schedule(st.view(), ModuloSchedOpts::apple_m5()))?;
                 if o.stats.loops_pipelined > 0 {
                     did_modulo = true;
                     st.take(MidendPass::SwingModuloSchedule, o.func)?;
@@ -1373,7 +1373,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // 2-block bounded `dispatch -> decode(Switch)` loops).
     let mut did_taildup = false;
     if has_loops && auto_vectorize {
-        let o = st.ran(MidendPass::TailDuplicateDispatch, tail_duplicate_dispatch(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::TailDuplicateDispatch, tail_duplicate_dispatch(st.view()))?;
         if o.stats.arms_duplicated > 0 {
             did_taildup = true;
             st.take(MidendPass::TailDuplicateDispatch, o.func)?;
@@ -1385,7 +1385,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // Gated to loop blocks (`loop_depth > 0`) on loop-bearing functions; loop-free functions with
     // no PGO-hot blocks skip these passes completely.
     if has_loops && (machine.arch == Arch::Arm64 || superopt.is_some()) {
-        let loop_info = blaze_lir::cfg::CfgAnalysis::build(&st.view(), ::alloc::alloc::Global).loops(::alloc::alloc::Global);
+        let loop_info = blaze_lir::cfg::CfgAnalysis::build(&st.view()).loops();
         let any_loop_block = loop_info.depth.iter().any(|&d| d > 0);
         if any_loop_block {
             let mut rvsdg_changed = false;
@@ -1408,7 +1408,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 };
                 let o = st.ran(
                     MidendPass::CoOptimizeRegions,
-                    co_optimize_regions(st.view(), port_model, ::alloc::alloc::Global),
+                    co_optimize_regions(st.view(), port_model),
                 )?;
                 if st.plants(MidendPass::CoOptimizeRegions)
                     || (o.stats.final_cost < o.stats.initial_cost
@@ -1419,7 +1419,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 }
             }
             let loop_info = if rvsdg_changed {
-                blaze_lir::cfg::CfgAnalysis::build(&st.view(), ::alloc::alloc::Global).loops(::alloc::alloc::Global)
+                blaze_lir::cfg::CfgAnalysis::build(&st.view()).loops()
             } else {
                 loop_info
             };
@@ -1431,7 +1431,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 mopts.hot_only = true;
                 let o = st.ran(
                     MidendPass::OptimizeMachEGraph,
-                    optimize_mach_egraph_hot(st.view(), mopts, None, |b| loop_info.depth(b) > 0, ::alloc::alloc::Global),
+                    optimize_mach_egraph_hot(st.view(), mopts, None, |b| loop_info.depth(b) > 0),
                 )?;
                 if o.stats.cost_after < o.stats.cost_before {
                     mach_changed = true;
@@ -1445,15 +1445,15 @@ fn run_opt_loop_and_late_passes_with_loops(
                 }
                 sopts.hot_only = true;
                 let o = if mach_changed {
-                    let post_mach_loops = blaze_lir::cfg::CfgAnalysis::build(&st.view(), ::alloc::alloc::Global).loops(::alloc::alloc::Global);
+                    let post_mach_loops = blaze_lir::cfg::CfgAnalysis::build(&st.view()).loops();
                     st.ran(
                         MidendPass::SuperoptA64,
-                        superopt_a64(st.view(), sopts, |b| post_mach_loops.depth(b) > 0, ::alloc::alloc::Global),
+                        superopt_a64(st.view(), sopts, |b| post_mach_loops.depth(b) > 0),
                     )?
                 } else {
                     st.ran(
                         MidendPass::SuperoptA64,
-                        superopt_a64(st.view(), sopts, |b| loop_info.depth(b) > 0, ::alloc::alloc::Global),
+                        superopt_a64(st.view(), sopts, |b| loop_info.depth(b) > 0),
                     )?
                 };
                 if o.stats.cost_after < o.stats.cost_before {
@@ -1469,7 +1469,7 @@ fn run_opt_loop_and_late_passes_with_loops(
     // inner loop was unrolled; skipped only after GEMM, AMAC, SIMD idioms, modulo pipelining, or
     // dispatch tail-dup.
     if !did_taildup && !did_gemm && !did_amac && !did_simd_idiom && !did_modulo {
-        let o = st.ran(MidendPass::ScheduleDag, schedule_dag(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::ScheduleDag, schedule_dag(st.view()))?;
         if o.stats.insts_reordered > 0 {
             st.take(MidendPass::ScheduleDag, o.func)?;
         }
@@ -1477,7 +1477,7 @@ fn run_opt_loop_and_late_passes_with_loops(
 
     // Stage 1g: Hot/Cold block partitioning (sinks trap/panic/cleanup blocks to tail for L1i density).
     if st.view().blocks() > 2 || st.plants(MidendPass::PartitionColdBlocks) {
-        let o = st.ran(MidendPass::PartitionColdBlocks, partition_cold_blocks(st.view(), |_| false, ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::PartitionColdBlocks, partition_cold_blocks(st.view(), |_| false))?;
         if o.stats.blocks_sunk > 0 || st.plants(MidendPass::PartitionColdBlocks) {
             st.take(MidendPass::PartitionColdBlocks, o.func)?;
         }
@@ -1550,13 +1550,13 @@ pub(crate) fn optimize_midopt_midend_with_verify<'i>(
         }
         let has_bulk = has_bulk_memop(st.view());
         if has_bulk {
-            if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view(), ::alloc::alloc::Global))? {
+            if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view()))? {
                 st.take(MidendPass::ScalarizeSmallMemops, f)?;
             }
         }
         if has_bulk || !st.view().slots.is_empty() {
             st.counters.pre_sroa_runs = st.counters.pre_sroa_runs.saturating_add(1);
-            let f = st.ran(MidendPass::ScalarReplace, scalar_replace(st.view(), ::alloc::alloc::Global))?;
+            let f = st.ran(MidendPass::ScalarReplace, scalar_replace(st.view()))?;
             if !views_equal(f.view(), st.view()) {
                 st.take(MidendPass::ScalarReplace, f)?;
             }
@@ -1568,13 +1568,13 @@ pub(crate) fn optimize_midopt_midend_with_verify<'i>(
     // Pre-`aegraph` SROA ONLY when local stack slots or small bulk memops exist (skip redundant
     // pre-`aegraph` SROA + multi-pass CFG cleanup when already clean).
     if has_bulk_memop(st.view()) || st.plants(MidendPass::ScalarizeSmallMemops) {
-        if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view(), ::alloc::alloc::Global))? {
+        if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view()))? {
             st.take(MidendPass::ScalarizeSmallMemops, f)?;
         }
     }
     if !st.view().slots.is_empty() || st.plants(MidendPass::ScalarReplace) {
         st.counters.pre_sroa_runs = st.counters.pre_sroa_runs.saturating_add(1);
-        let f = st.ran(MidendPass::ScalarReplace, scalar_replace(st.view(), ::alloc::alloc::Global))?;
+        let f = st.ran(MidendPass::ScalarReplace, scalar_replace(st.view()))?;
         if !views_equal(f.view(), st.view()) || st.plants(MidendPass::ScalarReplace) {
             st.take(MidendPass::ScalarReplace, f)?;
         }
@@ -1602,7 +1602,7 @@ pub(crate) fn optimize_midopt_midend_with_verify<'i>(
         st.counters.licm_runs = st.counters.licm_runs.saturating_add(1);
         let (hoisted, hoisted_count) = st.ran(
             MidendPass::OptOptimizeFixpoint,
-            hoist_loop_invariants(st.view(), ::alloc::alloc::Global),
+            hoist_loop_invariants(st.view()),
         )?;
         if hoisted_count > 0 {
             st.take(MidendPass::OptOptimizeFixpoint, hoisted)?;
@@ -1612,7 +1612,7 @@ pub(crate) fn optimize_midopt_midend_with_verify<'i>(
     // Stage 3: Single linear dominator-tree BCE pass.
     if st.view().blocks() > 1 || st.plants(MidendPass::EliminateRedundantChecks) {
         st.counters.bce_runs = st.counters.bce_runs.saturating_add(1);
-        let o = st.ran(MidendPass::EliminateRedundantChecks, eliminate_redundant_checks(st.view(), ::alloc::alloc::Global))?;
+        let o = st.ran(MidendPass::EliminateRedundantChecks, eliminate_redundant_checks(st.view()))?;
         if o.stats.checks_eliminated > 0 || st.plants(MidendPass::EliminateRedundantChecks) {
             st.take(MidendPass::EliminateRedundantChecks, o.func)?;
         }
@@ -1701,7 +1701,6 @@ fn optimize_opt_midend_inner<'i>(
                 st.view(),
                 DEFAULT_MAX_AUTO_TARGETS,
                 ClosedDefault::LastCandidate,
-                ::alloc::alloc::Global,
             ),
         )?;
         if stats.indirect_calls_eliminated > 0 {
@@ -1716,7 +1715,7 @@ fn optimize_opt_midend_inner<'i>(
             let view = st.view();
             let o = st.ran(
                 MidendPass::ForwardReadonlyHeapClones,
-                forward_readonly_heap_clones(view, |r, n| classify_heapfwd_ref(view, names, r, n), ::alloc::alloc::Global),
+                forward_readonly_heap_clones(view, |r, n| classify_heapfwd_ref(view, names, r, n)),
             )?;
             if o.stats.clones_forwarded > 0 || st.plants(MidendPass::ForwardReadonlyHeapClones) {
                 st.take(MidendPass::ForwardReadonlyHeapClones, o.func)?;
@@ -1725,7 +1724,7 @@ fn optimize_opt_midend_inner<'i>(
         let view = st.view();
         let o = st.ran(
             MidendPass::PromoteHeapToStack,
-            promote_heap_to_stack(view, |r| classify_alloc_ref(view, names, r), ::alloc::alloc::Global),
+            promote_heap_to_stack(view, |r| classify_alloc_ref(view, names, r)),
         )?;
         if o.stats.promoted_to_stack > 0 {
             st.take(MidendPass::PromoteHeapToStack, o.func)?;
@@ -1750,7 +1749,7 @@ fn optimize_opt_midend_inner<'i>(
         }
         let has_bulk = has_bulk_memop(st.view());
         if has_bulk {
-            if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view(), ::alloc::alloc::Global))? {
+            if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view()))? {
                 st.take(MidendPass::ScalarizeSmallMemops, f)?;
             }
         }
@@ -1765,7 +1764,7 @@ fn optimize_opt_midend_inner<'i>(
     // Stage 0c (full path): Small-constant `Memcpy`/`Memmove` scalarization + SROA + copy/const
     // propagation + phi-discriminant jump threading + DCE + CFG coalescing.
     if has_bulk_memop(st.view()) || st.plants(MidendPass::ScalarizeSmallMemops) {
-        if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view(), ::alloc::alloc::Global))? {
+        if let Some(f) = st.ran(MidendPass::ScalarizeSmallMemops, scalarize_small_memops(st.view()))? {
             st.take(MidendPass::ScalarizeSmallMemops, f)?;
         }
     }
@@ -1778,7 +1777,7 @@ fn optimize_opt_midend_inner<'i>(
     }
 
     if st.view().blocks() >= 3 || st.plants(MidendPass::StreamFusion) {
-        let sf = st.ran(MidendPass::StreamFusion, fuse_streams(st.view(), ::alloc::alloc::Global))?;
+        let sf = st.ran(MidendPass::StreamFusion, fuse_streams(st.view()))?;
         if sf.stats.tag_checks_folded > 0
             || sf.stats.branches_canonicalized > 0
             || sf.stats.filter_diamonds_folded > 0
@@ -1789,7 +1788,7 @@ fn optimize_opt_midend_inner<'i>(
     }
 
     if st.view().blocks() > 1 || has_assume_or_pure_call(st.view()) || st.plants(MidendPass::ApplySemanticProofs) {
-        let sp = st.ran(MidendPass::ApplySemanticProofs, apply_semantic_proofs_auto(st.view(), ::alloc::alloc::Global))?;
+        let sp = st.ran(MidendPass::ApplySemanticProofs, apply_semantic_proofs_auto(st.view()))?;
         if sp.stats.nonzero_guards_elided > 0
             || sp.stats.range_checks_elided > 0
             || sp.stats.switch_defaults_elided > 0
@@ -1819,7 +1818,7 @@ fn optimize_opt_midend_inner<'i>(
         st.counters.licm_runs = st.counters.licm_runs.saturating_add(1);
         let (hoisted, hoisted_count) = st.ran(
             MidendPass::OptOptimizeFixpoint,
-            hoist_loop_invariants(st.view(), ::alloc::alloc::Global),
+            hoist_loop_invariants(st.view()),
         )?;
         if hoisted_count > 0 {
             st.take(MidendPass::OptOptimizeFixpoint, hoisted)?;
@@ -1844,18 +1843,18 @@ fn optimize_opt_midend_inner<'i>(
         };
         let (pre_func, pre_stats) = st.ran(
             MidendPass::EliminatePartialRedundancies,
-            eliminate_partial_redundancies_with_opts(st.view(), pre_opts, ::alloc::alloc::Global),
+            eliminate_partial_redundancies_with_opts(st.view(), pre_opts),
         )?;
         if pre_stats.redundancies_eliminated > 0
             || st.plants(MidendPass::EliminatePartialRedundancies)
         {
             st.take(MidendPass::EliminatePartialRedundancies, pre_func)?;
             if pre_stats.redundancies_eliminated > 0 {
-                let d = st.ran(MidendPass::Dead, dead(st.view(), ::alloc::alloc::Global))?;
+                let d = st.ran(MidendPass::Dead, dead(st.view()))?;
                 if !views_equal(d.view(), st.view()) || st.plants(MidendPass::Dead) {
                     st.take(MidendPass::Dead, d)?;
                 }
-                let c = st.ran(MidendPass::CoalesceCfg, coalesce_cfg(st.view(), ::alloc::alloc::Global))?;
+                let c = st.ran(MidendPass::CoalesceCfg, coalesce_cfg(st.view()))?;
                 if !views_equal(c.view(), st.view()) || st.plants(MidendPass::CoalesceCfg) {
                     st.take(MidendPass::CoalesceCfg, c)?;
                 }
@@ -1999,7 +1998,7 @@ fn x64_legalized(
     view: View<'_>,
     routines: &RoutinePlaces,
     machine: Machine,
-) -> Result<(VerifiedFunc<::alloc::alloc::Global>, Called), LegalizeError> {
+) -> Result<(VerifiedFunc, Called), LegalizeError> {
     let (owned, called) = crate::routines::bind_and_legalize(view, routines, Some(&X64Vectors(machine)))?;
     Ok((VerifiedFunc::new(owned).map_err(LegalizeError::Verify)?, called))
 }
@@ -2261,7 +2260,7 @@ impl TrapColumns {
     }
 
     fn verified<'v>(&'v self, view: View<'v>) -> Result<Verified<'v>, RecordEmitError> {
-        blaze_lir::verify_in(View { ops: &self.ops, data: &self.data, ..view }, ::alloc::alloc::Global)
+        blaze_lir::verify_in(View { ops: &self.ops, data: &self.data, ..view })
             .map_err(|why| RecordEmitError::Legalize(LegalizeError::Verify(why)))
     }
 
@@ -2827,7 +2826,7 @@ fn try_emit_opt_a64_core(
     // and `assert_unchecked` checks) do not compile into dead machine instructions.
     if (0..st.view().len()).any(|i| st.view().op(i) == Op::Assume) {
         let f = st
-            .ran(MidendPass::DeadStripAssumes, dead_strip_assumes(st.view(), ::alloc::alloc::Global))
+            .ran(MidendPass::DeadStripAssumes, dead_strip_assumes(st.view()))
             .map_err(MidendError::into_record)?;
         st.take(MidendPass::DeadStripAssumes, f).map_err(MidendError::into_record)?;
     }
@@ -3069,7 +3068,7 @@ fn emit_opt_record_planted_inner(
         };
         if (0..st.view().len()).any(|i| st.view().op(i) == Op::Assume) {
             let f = st
-                .ran(MidendPass::DeadStripAssumes, dead_strip_assumes(st.view(), ::alloc::alloc::Global))
+                .ran(MidendPass::DeadStripAssumes, dead_strip_assumes(st.view()))
                 .map_err(MidendError::into_record)?;
             st.take(MidendPass::DeadStripAssumes, f).map_err(MidendError::into_record)?;
         }
@@ -3143,9 +3142,9 @@ fn emit_opt_record_planted_inner(
     let func = bound.bind(func, traps, &mut origins)?;
     let mut pruned = Staged::new(func, plant);
     if !has_fast_abi_req && profile != EmitProfile::Fast && needs_pre_opt_legalize(&func.view()) {
-        let p = pruned.ran(MidendPass::Propagate, propagate(pruned.view(), ::alloc::alloc::Global)).map_err(MidendError::into_record)?;
+        let p = pruned.ran(MidendPass::Propagate, propagate(pruned.view())).map_err(MidendError::into_record)?;
         pruned.take(MidendPass::Propagate, p).map_err(MidendError::into_record)?;
-        let d = pruned.ran(MidendPass::Dead, dead(pruned.view(), ::alloc::alloc::Global)).map_err(MidendError::into_record)?;
+        let d = pruned.ran(MidendPass::Dead, dead(pruned.view())).map_err(MidendError::into_record)?;
         pruned.take(MidendPass::Dead, d).map_err(MidendError::into_record)?;
     }
     let (legal_owned, called) = if !has_fast_abi_req && needs_pre_opt_legalize(&pruned.view()) {
@@ -3265,9 +3264,8 @@ fn loop_free_crc_byte_requires_arm64_crc32() {
         simd_idioms::{A64_CRC32B_INTRINSIC, A64_CRC32CB_INTRINSIC},
     };
 
-    let alloc = ::alloc::alloc::Global;
     for (poly, name) in [(0xEDB8_8320, A64_CRC32B_INTRINSIC), (0x82F6_3B78, A64_CRC32CB_INTRINSIC)] {
-        let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);

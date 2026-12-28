@@ -134,7 +134,6 @@ fn opts_parts<'a>(
         producers,
         workers: core::num::NonZeroU32::new(workers).expect("a worker"),
         toolchain: shelf(home),
-        heap: std::alloc::Global,
         place: engine_check::Place {
             locks,
             checkout: root.file_name().expect("checkout name").to_str().expect("UTF-8 checkout"),
@@ -3100,7 +3099,6 @@ fn corrupt_answer(
     use blaze_ids::ContentId;
     use crate::store::Store as _;
 
-    let alloc = std::alloc::Global;
     let answer_root = crate::engine_answer::scoped_root_name("ws", scope);
     let reach_root = std::fmt::format(core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::REACH_ROOT));
     let answer_index_root = std::fmt::format(core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::ANSWER_ROOT));

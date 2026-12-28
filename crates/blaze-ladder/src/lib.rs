@@ -13,7 +13,6 @@
 
 #![feature(allocator_ext, thread_local, dropck_eyepatch)]
 #![feature(box_into_inner)]
-#![feature(btreemap_alloc)]
 #![feature(str_as_str)]
 
 

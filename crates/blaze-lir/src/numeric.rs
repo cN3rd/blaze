@@ -13,7 +13,7 @@
 //! - [`verify_float_contract`]: verifies that no [`FlagClass::Float`] instruction carries any
 //!   fast-math promise bit outside an allowed [`NumericContractMask`].
 
-use core::{alloc::Allocator, fmt};
+use core::{fmt};
 
 use crate::{
     flags::{FlagClass, Flags, Shown},
@@ -152,8 +152,8 @@ impl core::error::Error for FloatContractViolation {}
 /// Only instructions with `op.info().flags == FlagClass::Float` are modified; integer, pointer,
 /// memory, atomic, and control-flow instructions are skipped so their flag bits are never
 /// corrupted.
-pub fn apply_numeric_contract<A: Allocator>(
-    func: &mut Func<A>,
+pub fn apply_numeric_contract(
+    func: &mut Func,
     contract: NumericContractMask,
 ) -> NumericPassStats {
     let mut stats = NumericPassStats::default();
@@ -184,7 +184,7 @@ pub fn apply_numeric_contract<A: Allocator>(
 ///
 /// Because every bit of [`FlagClass::Float`] is a [`crate::FlagKind::Promise`], clearing them
 /// refines the function's semantics. Returns the number of float instructions whose flags changed.
-pub fn strip_fast_math_promises<A: Allocator>(func: &mut Func<A>) -> u32 {
+pub fn strip_fast_math_promises(func: &mut Func) -> u32 {
     let mut stripped = 0u32;
     for (&byte, flags) in func.ops.iter().zip(func.flags.iter_mut()) {
         let Some(op) = Op::from_byte(byte) else {
@@ -235,7 +235,7 @@ pub fn verify_float_contract(
 mod tests {
     use core::fmt::Write as _;
 
-    use alloc::alloc::Global;
+
 
     use super::{
         FloatContractViolation, NumericContractMask, NumericPassStats, apply_numeric_contract,
@@ -260,8 +260,8 @@ mod tests {
     /// - v8: `fadd f32` (`FlagClass::Float`)
     /// - v9: `fma f32` (`FlagClass::Float`)
     /// - v10: `return f32` (`FlagClass::None`)
-    fn build_mixed_int_float_func(float_flags: Flags) -> Func<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    fn build_mixed_int_float_func(float_flags: Flags) -> Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn apply_annotates_only_float_ops_and_preserves_integer_flags() {
         let mut func = build_mixed_int_float_func(Flags::NONE);
-        must_ok_msg(verify_in(func.view(), alloc::alloc::Global), "initial LIR verifies");
+        must_ok_msg(verify_in(func.view()), "initial LIR verifies");
 
         // Applying STRICT is a no-op on float flags.
         let strict_stats = apply_numeric_contract(&mut func, NumericContractMask::STRICT);
@@ -340,7 +340,7 @@ mod tests {
             NumericPassStats { float_ops_annotated: 3, flags_added: 6, non_float_ops_skipped: 8 },
         );
         must_ok_msg(
-            verify_in(func.view(), alloc::alloc::Global),
+            verify_in(func.view()),
             "LIR verifies after apply_numeric_contract",
         );
 
@@ -370,7 +370,7 @@ mod tests {
             NumericPassStats { float_ops_annotated: 3, flags_added: 12, non_float_ops_skipped: 8 },
         );
         must_ok_msg(
-            verify_in(func.view(), alloc::alloc::Global),
+            verify_in(func.view()),
             "LIR verifies after TENSOR_CORE upgrade",
         );
         assert_eq!(func.view().flags(4), Flags::NSW);
@@ -380,14 +380,14 @@ mod tests {
     #[test]
     fn strip_fast_math_promises_refines_floats_without_touching_integers() {
         let mut func = build_mixed_int_float_func(Flags::NONE);
-        must_ok_msg(verify_in(func.view(), alloc::alloc::Global), "initial LIR verifies");
+        must_ok_msg(verify_in(func.view()), "initial LIR verifies");
 
         apply_numeric_contract(&mut func, NumericContractMask::TENSOR_CORE);
-        must_ok_msg(verify_in(func.view(), alloc::alloc::Global), "annotated LIR verifies");
+        must_ok_msg(verify_in(func.view()), "annotated LIR verifies");
 
         let stripped = strip_fast_math_promises(&mut func);
         assert_eq!(stripped, 3);
-        must_ok_msg(verify_in(func.view(), alloc::alloc::Global), "stripped LIR verifies");
+        must_ok_msg(verify_in(func.view()), "stripped LIR verifies");
 
         // All float ops are back to strict IEEE-754 (`Flags::NONE`).
         assert_eq!(func.view().flags(7), Flags::NONE);
@@ -415,7 +415,7 @@ mod tests {
         // Carry REASSOC on float ops: allowed by REASSOCIATIVE/TENSOR_CORE, rejected by STRICT.
         let reassoc_only = NumericContractMask::from_fast_math_bits(Flags::REASSOC.bits());
         apply_numeric_contract(&mut func, reassoc_only);
-        must_ok_msg(verify_in(func.view(), alloc::alloc::Global), "reassoc LIR verifies");
+        must_ok_msg(verify_in(func.view()), "reassoc LIR verifies");
 
         assert_eq!(verify_float_contract(&func.view(), NumericContractMask::REASSOCIATIVE), Ok(()),);
         assert_eq!(verify_float_contract(&func.view(), NumericContractMask::TENSOR_CORE), Ok(()));

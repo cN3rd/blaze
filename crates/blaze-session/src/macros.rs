@@ -16,7 +16,6 @@
 //! listing is in the part's key ([`MODULE_LISTING`]), so the next command asks again once the
 //! store moves.
 
-use std::alloc::Global;
 
 use blaze_drive::{Input, Kind, Name, Task, TaskFailure, Want, Why};
 use blaze_expand::{Edition, TokenKind};

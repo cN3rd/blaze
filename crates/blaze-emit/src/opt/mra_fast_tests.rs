@@ -707,7 +707,7 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
 /// MUST route through full coalescing `allocate_mfunc` (`stats.mra.fast_ra_hits == 0`)!
 #[test]
 fn mra_fast_misel_wiring_causal_proof() {
-    let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,

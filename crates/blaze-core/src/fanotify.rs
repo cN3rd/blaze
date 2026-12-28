@@ -67,7 +67,7 @@ use std::{
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use rustix::io::Errno;
-use std::alloc::{Allocator, Global};
+use std::alloc::{Allocator};
 
 use crate::{
     Done, FileName,
@@ -1146,7 +1146,6 @@ fn named(error: &io::Error, what: &str) -> io::Error {
 mod tests {
     use rand_xoshiro::rand_core::Rng as _;
     use std::{
-        alloc::Global,
         collections::{BTreeMap, BTreeSet},
         io,
         os::{fd::OwnedFd, unix::ffi::OsStrExt as _},

@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn bump_and_branded_arena_elide_plain_containers() {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let word = success(tys.intern(PNode::Uint(UintTy::U32)));
         let index = success(tys.intern(PNode::Uint(UintTy::Usize)));
         let vec = nominal(&mut tys, 2, &[word, index]);
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn heap_global_erased_and_unrelated_owners_keep_teardown() {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let word = success(tys.intern(PNode::Uint(UintTy::U32)));
         let index = success(tys.intern(PNode::Uint(UintTy::Usize)));
         let vec = nominal(&mut tys, 2, &[word, index]);
@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn destructors_generic_parameters_and_user_containers_keep_teardown() {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let bump = nominal(&mut tys, 0, &[]);
         let index = success(tys.intern(PNode::Uint(UintTy::Usize)));
         let dropping = nominal(&mut tys, 9, &[]);

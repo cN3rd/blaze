@@ -117,7 +117,7 @@ fn record_defaults_tag_changes_fn_sig_and_ptys_digests() {
     };
 
     let build = |tag: u64, pad_first: bool| {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         if pad_first {
             let _ = success(t.intern(PNode::Bool));
         }

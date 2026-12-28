@@ -185,7 +185,7 @@ impl<'a, 'f> SinkLane<'f> {
 /// (rule 70); a row is the engine's alone, so the next request reuses rows, never this.
 pub(crate) struct Sink<'f> {
     lanes: SVec<CachePadded<SinkLane<'f>>>,
-    alloc: std::alloc::Global,
+
     /// The `BodyCheck` rows the bodies' setup decided before any check (engine_bodies.rs
     /// `prepare`: a refusal at the plan, a body no unit holds, a file no member holds), read only:
     /// a run of such a task answers this row, its read list read again through the host (a `Need`
@@ -227,7 +227,6 @@ impl From<KindError> for EngineCheckError {
 impl<'a, 'f> Sink<'f> {
     /// A request's sink over the body rows `prepare` decided.
     pub(crate) fn new(mut decided: blaze_engine::Buffer) -> Sink<'f> {
-    let alloc = std::alloc::Global;
 
         decided.done.sort_unstable_by_key(|row| row.name);
         decided.owed.sort_unstable();
@@ -235,7 +234,7 @@ impl<'a, 'f> Sink<'f> {
         for _ in 0..SINK_LANES {
             lanes.push(CachePadded::new(SinkLane::new()));
         }
-        Sink { lanes, alloc, decided }
+        Sink { lanes, decided }
     }
 
     #[inline]

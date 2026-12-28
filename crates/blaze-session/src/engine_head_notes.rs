@@ -33,7 +33,6 @@ use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{CellFailure, ConstRefused, FreezeError, FreezeFailure, HeadDone, MOST_MAKING, NotTheirs, SeededHeads, want_bytes};
 use blaze_ladder::front2::types::Why;
 use blaze_ladder::resolve::ResolveError;
-use std::alloc::Global;
 
 use crate::engine_heads::HeadsStage;
 use crate::engine_lines::{Class, Last, Lines, head_notes};
@@ -382,9 +381,8 @@ pub(crate) fn root_cause(
     asked: Want,
     mut step: impl FnMut(Want) -> Option<Step>,
     label: impl Fn(Want) -> &'static str,
-    scratch: impl core::alloc::Allocator + Copy,
 ) -> Cause {
-    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), scratch);
+    let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     let mut cell = asked;
     for _ in 0..=MOST_MAKING {
         match step(cell) {
@@ -429,7 +427,7 @@ pub(crate) fn head_result<'n, N: NamesSource<'n>>(
         }
         let (failure, _) = source.failure(cell)?;
         Some(Step::retained(cell, failure, job.records))
-    }, |cell| cause_label(job.records, cell), job.g))
+    }, |cell| cause_label(job.records, cell)))
 }
 
 /// Why a freeze failed, in words that hold no key: two heads refused for one reason print one

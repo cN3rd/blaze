@@ -199,7 +199,7 @@ fn path_verdicts(flow: &Air, st: &Inits, found: &[MoveFinding]) -> Case {
         });
     }
 
-    let mut expected = { Vec::new() };
+    let mut expected = Vec::new();
     for (index, row) in flow.stmts.iter().enumerate() {
         let s = Stmt(must_ok(u32::try_from(index), "tiny statement table"));
         let masks = states.iter().filter_map(|&(at, mask)| (at == s).then_some(mask));

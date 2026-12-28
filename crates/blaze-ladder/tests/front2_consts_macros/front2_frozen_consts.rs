@@ -24,7 +24,6 @@ use blaze_surface::{Namespace, PathKind};
 /// What freezing `A` of `text` gave: its meaning and the value of `N` its head read; or, with
 /// no evaluator, the refusal as printed.
 fn frozen_a(text: &str, evaluate: bool) -> Result<(ContentId, u128), String> {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -45,7 +44,7 @@ fn frozen_a(text: &str, evaluate: bool) -> Result<(ContentId, u128), String> {
     let prepared = &Prepares::new();
     let mut evaluator = StoreConsts { names: &names, index: &front.index, prepared };
     let consts: Option<&mut dyn blaze_ladder::front2::tables::head::ConstValues<'_>> = if evaluate { Some(&mut evaluator) } else { None };
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: &names, sized: front.index.lang("sized"), pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: &frame, scratch: alloc, alloc, consts, known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names: &names, sized: front.index.lang("sized"), pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: &frame, consts, known: None, owners: None });
     let cell = cell_of(&names, Want::Head(a)).unwrap_or_else(|e| panic!("the cell of `A`: {e}"));
     let got = source.cell(cell).map(|(frozen, reads)| (frozen.meaning(), reads.consts.iter().find(|(k, _)| *k == n).map(|(_, b)| *b)));
     match got {

@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 
 use core::fmt::Write as _;
-use std::alloc::Global;
 use std::time::Instant;
 
 use blaze_fetch::PackView;

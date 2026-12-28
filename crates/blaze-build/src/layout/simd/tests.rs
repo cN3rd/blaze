@@ -11,7 +11,6 @@
 //! vector, or classifies a vector as a C composite (or a `f32x4` as an HFA of four
 //! registers), fails the second. The size rule is rustc_abi's (layout/simd_rule.rs's doc).
 
-use alloc::alloc::Global;
 
 use blaze_typeck::{FloatTy, PNode, UintTy};
 
@@ -29,7 +28,7 @@ fn vectors_are_their_array_at_the_vector_alignment() {
     let vector = w.strukt(1, &[F::P(0)], SIMD);
     let holder = w.strukt(1, &[F::Leaf(PNode::Uint(UintTy::U8)), F::AdtP(vector, 0)], ReprAttrs { c: true, ..ReprAttrs::RUST });
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let u8_ = g.n(PNode::Uint(UintTy::U8));
     let u32_ = g.n(PNode::Uint(UintTy::U32));
     let f32_ = g.n(PNode::Float(FloatTy::F32));
@@ -57,10 +56,10 @@ fn other_vectors_and_c_calls_of_vectors_are_refused_by_name() {
     let packed_vector = w.strukt(1, &[F::P(0)], ReprAttrs { packed: Some(0), ..SIMD });
     let two_fields = w.strukt(0, &[F::Leaf(PNode::Uint(UintTy::U32)), F::Leaf(PNode::Uint(UintTy::U32))], SIMD);
     let mut g = G::new();
-    let mut ls = Layouts::new_in(Global);
+    let mut ls = Layouts::new();
     let u8_ = g.n(PNode::Uint(UintTy::U8));
     let bool_ = g.n(PNode::Bool);
-    let refused = |w: &World, g: &mut G, ls: &mut Layouts<Global>, t, part: &str| {
+    let refused = |w: &World, g: &mut G, ls: &mut Layouts, t, part: &str| {
         let error = match lay(w, g, ls, t) {
             Err(error) => error,
             Ok(id) => panic!("refused: got Ok({id:?})"),
@@ -92,9 +91,9 @@ fn other_vectors_and_c_calls_of_vectors_are_refused_by_name() {
     for (elem, n) in [(u8_, 8), (f32_, 4)] {
         let arr = g.array(elem, n);
         let t = g.adt(vector, &[arr]);
-        let mut cls = Layouts::new_in(Global);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
-        let class = class_of(&mut cls, t, &mut cx, Global);
+        let mut cls = Layouts::new();
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
+        let class = class_of(&mut cls, t, &mut cx);
         assert!(matches!(class, Err(CAbiError::Refused { why, .. }) if why.contains("repr(simd)")), "{class:?}");
     }
 }

@@ -282,8 +282,8 @@ mod tests {
         ::alloc::alloc::Global
     }
 
-    fn leaf(bytes: u32) -> blaze_lir::Func<::alloc::alloc::Global> {
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+    fn leaf(bytes: u32) -> blaze_lir::Func {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -316,7 +316,7 @@ mod tests {
             assert!(must_some(analyze_stack_protector(&func.view(), All, bytes)).needs_guard);
         }
 
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let callee = b.reference(RefKind::Func, 0);
@@ -327,7 +327,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         assert!(must_some(analyze_stack_protector(&func.view(), All, 0)).needs_guard);
 
-        let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);

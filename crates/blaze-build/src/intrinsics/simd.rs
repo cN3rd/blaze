@@ -25,7 +25,6 @@
 //! `link_name = "llvm.aarch64.neon.*"` is not an intrinsic of this table: front2 refuses its
 //! ABI by name.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::{Makes, MemAttrs};
 use blaze_lir::func::SlotKind;
@@ -259,7 +258,7 @@ pub(super) fn kind(p: Prim) -> Kind {
 
 /// The lanes of vector type `t`, refused by name when `t` is not a vector. `f16` and `f128`
 /// lanes are float lanes (P2 builds both; blaze-lir's legalize widens or calls for them).
-pub(super) fn lanes<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, t: PTy) -> Result<Lanes, IntrinsicError> {
+pub(super) fn lanes<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, t: PTy) -> Result<Lanes, IntrinsicError> {
     s.cx.layouts.lanes(t, s.cx.cx)?.ok_or(s.shape("a type that should be a vector is not a `repr(simd)` type"))
 }
 
@@ -268,19 +267,19 @@ pub(super) fn at(l: &Lanes, i: u64) -> Option<i32> {
     i32::try_from(i.checked_mul(l.stride)?).ok()
 }
 
-fn load<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, l: &Lanes, base: Value, i: u64) -> Result<Value, IntrinsicError> {
+fn load<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes, base: Value, i: u64) -> Result<Value, IntrinsicError> {
     let off = at(l, i).ok_or_else(|| s.shape("vector offset overflow"))?;
     Ok(s.b.load(lir(l.elem).0, Flags::NONE, base, off, MemAttrs::aligned(l.elem.align())))
 }
 
-fn store<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, l: &Lanes, v: Value, base: Value, i: u64) -> Result<(), IntrinsicError> {
+fn store<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes, v: Value, base: Value, i: u64) -> Result<(), IntrinsicError> {
     let off = at(l, i).ok_or_else(|| s.shape("vector offset overflow"))?;
     s.b.store(Flags::NONE, v, base, off, MemAttrs::aligned(l.elem.align()));
     Ok(())
 }
 
 /// A fresh temporary of the vector's size and alignment: the result the walk copies out.
-pub(super) fn temp_vec<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &mut B<'_, '_, '_, '_, LA, S, A>, l: &Lanes) -> Result<Value, IntrinsicError> {
+pub(super) fn temp_vec<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes) -> Result<Value, IntrinsicError> {
     let size = u32::try_from(l.size).map_err(|_| s.shape("vector too large"))?;
     let slot = s.b.slot(size, l.align, SlotKind::Temp);
     Ok(s.b.slot_addr(slot))
@@ -318,8 +317,8 @@ fn chunk_mem_attrs(l: &Lanes, off: i32) -> MemAttrs {
     MemAttrs::aligned(if off == 0 { l.align } else { l.align.min(4) })
 }
 
-pub(super) fn load_vec128_at<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &mut B<'_, '_, '_, '_, LA, S, A>,
+pub(super) fn load_vec128_at<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
     l: &Lanes,
     ty: Ty,
     at: Value,
@@ -328,8 +327,8 @@ pub(super) fn load_vec128_at<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + 
     s.b.load(ty, Flags::NONE, at, off, chunk_mem_attrs(l, off))
 }
 
-pub(super) fn store_vec128_at<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &mut B<'_, '_, '_, '_, LA, S, A>,
+pub(super) fn store_vec128_at<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
     l: &Lanes,
     v: Value,
     at: Value,
@@ -342,7 +341,7 @@ pub(super) fn store_vec128_at<LA: Allocator + Clone, S: Sink<LA>, A: Allocator +
 /// `simd_insert`'s declarations), read back from the `iconst` the walk built for it (a literal
 /// or a `const { .. }` block, as core_arch's `simd_extract!` writes it). Anything else is
 /// refused by name, as is an index past the lanes ("`idx` must be in-bounds of the vector").
-fn const_index<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &B<'_, '_, '_, '_, LA, S, A>, v: Value, l: &Lanes) -> Result<u64, IntrinsicError> {
+fn const_index<S: Sink>(s: &B<'_, '_, '_, '_, S>, v: Value, l: &Lanes) -> Result<u64, IntrinsicError> {
     let idx = match S::MAKES {
         // The request sink makes no instructions (blaze-lir builder.rs `push`): no constant to
         // read and no code for the lane to reach. The code build of the same body reads it.
@@ -364,8 +363,8 @@ fn const_index<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(s: &B<'
 }
 
 /// Builds `simd_*` call `c` of `op`, its arguments already built.
-pub(super) fn build<LA: Allocator + Clone, S: Sink<LA>, A: Allocator + Clone>(
-    s: &mut B<'_, '_, '_, '_, LA, S, A>,
+pub(super) fn build<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
     c: &Call<'_>,
     op: SimdOp,
 ) -> Result<Out, IntrinsicError> {

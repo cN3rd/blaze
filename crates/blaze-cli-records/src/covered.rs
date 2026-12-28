@@ -324,7 +324,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
     };
     let harness_call = crate_key.map(blaze_scope::task::proc_macro_harness_call);
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
-    let mut calls = { Vec::new() };
+    let mut calls = Vec::new();
     for l in listed.iter().filter(|l| l.entry.is_none()) {
         // From the items row alone (front2 source.rs `Records::text_at`, plus `m.written_by` for a
         // member written by a macro call inside an `impl`/`trait` block): `place_of` reads the
@@ -494,7 +494,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
     // `thread_local_inner!`) IS emitted so its block-module library key and its inner `static`s
     // (`__RUST_STD_INTERNAL_VAL`) are checked and listed in `covers`; `engine_bodies.rs` dedups
     // any duplicate finding already reported via `each_from`.
-    let mut links = { Vec::new() };
+    let mut links = Vec::new();
     for l in listed.iter().filter(|l| l.entry.is_none()) {
         let Some(At::Expansion(call)) = body_text_at(records, l.body) else { continue };
         let Ok(Up::Stopped(block)) = walk_up(texts, call, &mut |_, _| {}, &stop) else { continue };

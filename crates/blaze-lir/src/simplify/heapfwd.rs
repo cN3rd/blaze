@@ -2,11 +2,9 @@
 //! Index all uses (including edge arguments) once, then prove source stability
 //! by walking backwards from reads to the most recent copy.
 
-use core::alloc::Allocator;
 
 use super::{scratch_filled, scratch_vec};
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
 
 use super::{
     SimplifyError,
@@ -41,8 +39,8 @@ pub struct HeapFwdStats {
 }
 
 #[derive(Debug)]
-pub struct HeapFwdOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct HeapFwdOutput {
+    pub func: Func,
     pub stats: HeapFwdStats,
 }
 
@@ -106,15 +104,14 @@ enum Alternate {
 // Each pointer can belong to only one allocation. In RPO, an unresolved
 // incoming pointer (including a cyclic dependency) prevents the join. The
 // subsequent use walk rejects every edge into such an unresolved parameter.
-fn origins<'s, A: Allocator + Copy>(
+fn origins<'s>(
     view: &View<'_>,
-    cfg: &CfgAnalysis<A>,
+    cfg: &CfgAnalysis,
     incoming: &dce::Incoming,
     classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
 ) -> Option<GuardedVec<u32>> {
-    let scratch = alloc::alloc::Global;
 
-    let mut root = scratch_filled(view.len(), NONE, scratch);
+    let mut root = scratch_filled(view.len(), NONE);
     for &b in &cfg.rpo {
         let block = view.block(Block(b));
         for i in block.clone() {
@@ -172,12 +169,11 @@ impl<'s> Clobbers {
         view: &View<'_>,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
     ) -> Option<Self> {
-    let scratch = alloc::alloc::Global;
 
         let len = view.len().checked_add(1)?;
         core::alloc::Layout::array::<u32>(len).ok()?;
-        let mut offsets = scratch_vec(len, scratch);
-        let mut writes = scratch_vec(0, scratch);
+        let mut offsets = scratch_vec(len);
+        let mut writes = scratch_vec(0);
         for i in 0..view.len() {
             {
                 offsets.push(to_u32(writes.len()))
@@ -232,13 +228,12 @@ struct Scratch {
 
 // Kosaraju's second pass. Component ranks increase along all inter-component
 // edges, so an empty bypass upstream of the copy need never be searched.
-fn components<'s, A: Allocator + Copy>(
-    cfg: &CfgAnalysis<A>,
+fn components<'s>(
+    cfg: &CfgAnalysis,
 ) -> Option<GuardedVec<u32>> {
-    let scratch = alloc::alloc::Global;
 
-    let mut rank = scratch_filled(cfg.blocks, NONE, scratch);
-    let mut work = scratch_vec(0, scratch);
+    let mut rank = scratch_filled(cfg.blocks, NONE);
+    let mut work = scratch_vec(0);
     for &b in &cfg.rpo {
         if *rank.get(to_idx(b))? != NONE {
             continue;
@@ -262,32 +257,31 @@ fn components<'s, A: Allocator + Copy>(
     Some(rank)
 }
 
-struct Analysis<'a, A: Allocator> {
+struct Analysis<'a> {
     view: View<'a>,
-    cfg: CfgAnalysis<A>,
+    cfg: CfgAnalysis,
     owner: GuardedVec<u32>,
     root: GuardedVec<u32>,
     clobbers: Clobbers,
     component: GuardedVec<u32>,
 }
 
-impl<A: Allocator + Copy> Analysis<'_, A> {
+impl Analysis<'_> {
     // A nonzero address is not in itself proof of an empty slice. Require
     // size == 0 on each constant arm, or on a branch dominating that arm.
     fn alternates<'s>(
         &self,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
     ) -> Option<GuardedVec<Alternate>> {
-    let scratch = alloc::alloc::Global;
 
         let view = &self.view;
-        let mut alt = scratch_filled(view.len(), Alternate::None, scratch);
+        let mut alt = scratch_filled(view.len(), Alternate::None);
         // Check each argument once, even on a switch carrying many distinct
         // allocations. An unresolved join is an escape for its incoming roots.
         // Scope each zero fact to the subtree reached solely through that
         // branch. Nested proofs of the same fact are counted independently.
-        let mut zeros = scratch_filled(view.len(), 0usize, scratch);
-        let mut work = scratch_vec(0, scratch);
+        let mut zeros = scratch_filled(view.len(), 0usize);
+        let mut work = scratch_vec(0);
         for bi in 0..view.blocks() {
             if bi == 0 || !self.cfg.is_reachable(to_u32(bi)) {
                 {
@@ -696,11 +690,11 @@ impl<A: Allocator + Copy> Analysis<'_, A> {
 
 /// Forward read-only clones in a verified function. The classifier receives
 /// the reference index and actual argument count of each direct call.
-pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
+pub fn forward_readonly_heap_clones(
     view: View<'_>,
     classify_call: impl Fn(u32, usize) -> HeapFwdCallRole,
-    alloc: A,
-) -> Result<HeapFwdOutput<A>, SimplifyError> {
+) -> Result<HeapFwdOutput, SimplifyError> {
+
     let mut stats = HeapFwdStats::default();
     // A resume can replace entry parameters between the allocation and
     // copy, or on a bypass path after the zero test.
@@ -708,19 +702,17 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         || !view.ops.contains(&Op::Call.to_byte())
         || view.has_suspend()
     {
-        return Ok(HeapFwdOutput { func: view.to_func_in(alloc), stats });
+        return Ok(HeapFwdOutput { func: view.to_func_in(), stats });
     }
-    let arena = alloc;
-    let grant = alloc::alloc::Global;
-    let cfg = CfgAnalysis::build(&view, alloc);
-    let block_kept = scratch_filled(view.blocks(), true, grant);
-    let jump = scratch_filled(view.len(), NONE, grant);
+    let cfg = CfgAnalysis::build(&view);
+    let block_kept = scratch_filled(view.blocks(), true);
+    let jump = scratch_filled(view.len(), NONE);
     let incoming = dce::incoming(&view, &block_kept, &jump)?;
     let invalid =
         || SimplifyError::Refused { inst: 0, what: "invalid heap forwarding table index" };
     let root = origins(&view, &cfg, &incoming, &classify_call).ok_or_else(invalid)?;
     if !cfg.dom_settled || root.iter().all(|&r| r == NONE) {
-        return Ok(HeapFwdOutput { func: view.to_func_in(alloc), stats });
+        return Ok(HeapFwdOutput { func: view.to_func_in(), stats });
     }
     let analysis = Analysis {
         view,
@@ -732,8 +724,8 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     };
     let alternates = analysis.alternates(&classify_call).ok_or_else(invalid)?;
     let n = view.len();
-    let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32, grant);
-    let mut users = scratch_vec(0, grant);
+    let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32);
+    let mut users = scratch_vec(0);
     let valid = core::cell::Cell::new(true);
     let complete = build_csr::<usize, _>(
         &mut offsets,
@@ -762,13 +754,13 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         users.get(to_idx(lo)..to_idx(hi)).ok_or_else(invalid)
     };
     let mut scratch = Scratch {
-        reads: scratch_vec(0, grant),
-        pending: scratch_vec(0, grant),
-        checked: scratch_filled(view.blocks(), (usize::MAX, 0usize), grant),
+        reads: scratch_vec(0),
+        pending: scratch_vec(0),
+        checked: scratch_filled(view.blocks(), (usize::MAX, 0usize)),
         budget: n.saturating_add(analysis.cfg.pred_data.len()).saturating_mul(8),
     };
-    let mut source = scratch_filled(n, NONE, grant);
-    let mut unique = scratch_vec(0, grant);
+    let mut source = scratch_filled(n, NONE);
+    let mut unique = scratch_vec(0);
     for (p, &r) in analysis.root.iter().enumerate() {
         if r != to_u32(p) {
             continue;
@@ -789,12 +781,12 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         }
     }
     if stats.clones_forwarded == 0 {
-        return Ok(HeapFwdOutput { func: view.to_func_in(alloc), stats });
+        return Ok(HeapFwdOutput { func: view.to_func_in(), stats });
     }
 
     // DCE numbers the kept instructions before rewriting. Dropping a joined
     // parameter drops the corresponding argument on every incoming edge.
-    let mut stands = scratch_vec(n, grant);
+    let mut stands = scratch_vec(n);
     for value in 0..to_u32(n) {
         {
             stands.push(value)
@@ -802,16 +794,16 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     }
     let mut edit = Edit {
         block_kept,
-        inst_kept: scratch_filled(n, true, grant),
+        inst_kept: scratch_filled(n, true),
         stands,
-        constant: scratch_filled(n, None, grant),
+        constant: scratch_filled(n, None),
         jump,
-        devirt: scratch_filled(n, NONE, grant),
-        merge_next: scratch_vec(0, grant),
-        fma_fuse: scratch_vec(0, grant),
-        flags_and: scratch_filled(n, u8::MAX, grant),
+        devirt: scratch_filled(n, NONE),
+        merge_next: scratch_vec(0),
+        fma_fuse: scratch_vec(0),
+        flags_and: scratch_filled(n, u8::MAX),
     };
-    let mut attrs = guard_vec({ <[_]>::to_vec(view.attrs) }, grant);
+    let mut attrs = guard_vec({ <[_]>::to_vec(view.attrs) });
     for (i, &r) in analysis.root.iter().enumerate() {
         if r == NONE || *source.get(to_idx(r)).ok_or_else(invalid)? == NONE {
             continue;
@@ -846,6 +838,6 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         }
     }
     // rebuild runs verify_in on the final columns, including rewritten edges.
-    let func = dce::rebuild(View { attrs: &attrs, ..view }, &edit, alloc)?;
+    let func = dce::rebuild(View { attrs: &attrs, ..view }, &edit)?;
     Ok(HeapFwdOutput { func, stats })
 }

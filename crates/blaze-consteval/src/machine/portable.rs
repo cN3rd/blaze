@@ -1,7 +1,6 @@
 //! Import only the reachable ground DAG. Ground indices live as long as Codes,
 //! but neither an index nor a list offset is part of a pool key.
 
-use core::alloc::Allocator;
 
 use hashbrown::HashMap;
 use alloc::collections::TryReserveError;
@@ -105,8 +104,8 @@ pub(super) fn intern_bits(
     }
 }
 
-pub(super) fn intern_portable_args<A: Allocator + Copy>(
-    pool: &mut InternPool, tys: PTys<'_>, item: ItemKey, args: List, imports: &mut Imports<A>,
+pub(super) fn intern_portable_args(
+    pool: &mut InternPool, tys: PTys<'_>, item: ItemKey, args: List, imports: &mut Imports<::alloc::alloc::Global>,
 ) -> Result<MonoKeyId> {
     let range = check_range(args)?;
     // Pool imports run outside the instruction loop. Share one work budget
@@ -155,15 +154,15 @@ pub(super) fn intern_portable_args<A: Allocator + Copy>(
     Ok(pool.intern_mono_key_pooled(item_key(item.0), &types, &values, &order))
 }
 
-pub(super) fn intern_portable_ty<A: Allocator + Copy>(
-    pool: &mut InternPool, tys: PTys<'_>, t: PTy, imports: &mut Imports<A>,
+pub(super) fn intern_portable_ty(
+    pool: &mut InternPool, tys: PTys<'_>, t: PTy, imports: &mut Imports<::alloc::alloc::Global>,
 ) -> Result<PoolTyId> {
     let mut fuel = Limits::DEFAULT.steps;
     import_ty(pool, tys, t, imports, &mut fuel)
 }
 
-fn import_ty<A: Allocator + Copy>(
-    pool: &mut InternPool, tys: PTys<'_>, t: PTy, imports: &mut Imports<A>, fuel: &mut u64,
+fn import_ty(
+    pool: &mut InternPool, tys: PTys<'_>, t: PTy, imports: &mut Imports<::alloc::alloc::Global>, fuel: &mut u64,
 ) -> Result<PoolTyId> {
     if let Some(&id) = imports.get(&t) {
         return Ok(id);
@@ -376,7 +375,7 @@ mod tests {
         let alloc = alloc::alloc::Global;
         let mut pool = InternPool::new();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let setup = |err: blaze_typeck::CheckError| alloc::format!("{err:?}");
         let a = tys.intern_record_with_defaults(RecordSchema::EMPTY, List::EMPTY, 1).map_err(setup)?;
         let b = tys.intern_record_with_defaults(RecordSchema::EMPTY, List::EMPTY, 1 | (1 << 63)).map_err(setup)?;

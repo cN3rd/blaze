@@ -18,7 +18,6 @@ use alloc::string::String;
 use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use alloc::alloc::Global;
 
 /// Four-byte packet magic identifying the blaze LAN peer protocol.
 pub const MAGIC: [u8; 4] = *b"BLZP";

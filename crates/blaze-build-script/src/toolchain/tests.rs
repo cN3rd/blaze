@@ -328,7 +328,7 @@ fn the_mode_decides_the_runner() {
 #[test]
 fn nix_sysroot_candidates_parses_isystem_and_idirafter_flags() {
     let collect = |flags: &'static str| {
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         for_each_nix_sysroot_candidate(flags, |dir| {
             out.push(dir)
         });
@@ -359,7 +359,7 @@ fn nix_sysroot_candidates_parses_isystem_and_idirafter_flags() {
 #[test]
 fn nix_lib_candidates_parses_crt_and_library_flags() {
     let collect = |flags: &'static str| {
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         for_each_nix_lib_candidate(flags, |dir| {
             out.push(dir)
         });
@@ -381,7 +381,7 @@ fn nix_lib_candidates_parses_crt_and_library_flags() {
 #[test]
 fn nix_dynamic_linker_and_rpath_flags_parse_raw_ld_and_wl_forms() {
     let rpaths = |flags: &'static str| {
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         for_each_nix_rpath_in_flags(flags, |dir| {
             out.push(dir)
         });

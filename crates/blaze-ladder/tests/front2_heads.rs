@@ -360,7 +360,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut rows: Vec<Row> = Vec::new();
     let mut cfg_skipped = 0usize;
     for (_, at, k, d) in &ordered {

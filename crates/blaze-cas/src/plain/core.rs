@@ -26,7 +26,6 @@
 
 use core::{alloc::Allocator, time::Duration};
 use std::{
-    alloc::Global,
     collections::{BTreeMap, BTreeSet, VecDeque},
 };
 

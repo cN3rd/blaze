@@ -146,7 +146,6 @@ pub(super) fn publish<'a>(
     world: &World<'_, &[u8]>,
     old: &[&[u8]],
 ) -> Result<(SVec<Key>, SVec<Name>, u32), CliError> {
-    let alloc = std::alloc::Global;
 
     // visit_rows applies tombstones before visiting the old pages. A removed
     // row is absent from the updated manifest even when no replacement ran.

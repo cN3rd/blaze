@@ -2,7 +2,6 @@
 //! A marker resets the backing bytes, so even a redundant dead marker must
 //! conflict with every other slot that could be live at that instruction.
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use super::{
@@ -32,8 +31,7 @@ struct Scopes {
 /// back edges. Only changes enqueue work, independent of CFG layout.
 pub fn color_stack<'a>(
     view: View<'_>,
-) -> Result<Option<Func<alloc::alloc::Global>>, VerifyError> {
-    let alloc = alloc::alloc::Global;
+) -> Result<Option<Func>, VerifyError> {
 
     if view.slots.len() < 2 || !view.ops.contains(&Op::SlotLive.to_byte()) {
         return Ok(None);
@@ -46,9 +44,9 @@ pub fn color_stack<'a>(
     if limit == 0 {
         return Ok(None);
     }
-    let alias = AliasAnalysis::analyze(&view, alloc);
+    let alias = AliasAnalysis::analyze(&view);
     let mut ids =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) }, alloc);
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
     let mut selected = 0usize;
     for inst in 0..view.len() {
         if view.op(inst) != Op::SlotLive {
@@ -77,11 +75,10 @@ pub fn color_stack<'a>(
     let words = crate::arith::ceil_div_usize(selected, WIDTH);
     let bit = |id: usize| 1u64 << (id % WIDTH);
     let mut conflicts =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) }, alloc);
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) });
     let mut rejected = [0u64; MAX_WORDS];
     let mut incoming = guard_vec(
         { Vec::from_iter(core::iter::repeat_n(Scopes::default(), view.blocks() * words)) },
-        alloc,
     );
     let entry = incoming.get_mut(..words).ok_or_else(invalid)?;
     for scope in entry.iter_mut() {
@@ -90,7 +87,7 @@ pub fn color_stack<'a>(
     entry.last_mut().ok_or_else(invalid)?.closed >>= words * WIDTH - selected;
     let mut scratch = [Scopes::default(); MAX_WORDS];
     let state = scratch.get_mut(..words).ok_or_else(invalid)?;
-    let mut work = guard_vec({ Vec::with_capacity(view.blocks()) }, alloc);
+    let mut work = guard_vec({ Vec::with_capacity(view.blocks()) });
     work.push(0u32);
     while let Some(block) = work.pop() {
         let start = to_idx(block).checked_mul(words).ok_or_else(invalid)?;
@@ -203,9 +200,9 @@ pub fn color_stack<'a>(
     // across a padding boundary.
     // Verified slot alignments are exponents in 0..32.
     let mut colors =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, to_idx(u32::BITS) * words)) }, alloc);
-    let mut color_of = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, selected)) }, alloc);
-    let mut owner = guard_vec({ Vec::from_iter(core::iter::repeat_n(0usize, selected)) }, alloc);
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, to_idx(u32::BITS) * words)) });
+    let mut color_of = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, selected)) });
+    let mut owner = guard_vec({ Vec::from_iter(core::iter::repeat_n(0usize, selected)) });
     let mut merged = false;
     for (slot, &id) in ids.iter().enumerate() {
         if id == NONE {
@@ -262,10 +259,10 @@ pub fn color_stack<'a>(
 
     // Only slot indices change. Preserve instruction ordinals, locations,
     // reference rows and control flow, including unreachable blocks.
-    let mut out = view.to_func_in(alloc);
+    let mut out = view.to_func_in();
     out.slots.clear();
     let mut remap =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) }, alloc);
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
     for (slot, &row) in view.slots.iter().enumerate() {
         let id = *ids.get(slot).ok_or_else(invalid)?;
         if id != NONE {
@@ -302,7 +299,7 @@ pub fn color_stack<'a>(
     for var in out.variables.iter_mut() {
         var.slot = *remap.get(to_idx(var.slot)).ok_or_else(invalid)?;
     }
-    verify_in(out.view(), alloc)?;
+    verify_in(out.view())?;
     Ok(Some(out))
 }
 
@@ -319,11 +316,10 @@ mod tests {
 
     #[test]
     fn reuse_across_words_respects_live_in_conflicts() {
-        let alloc = alloc::alloc::Global;
         // Exercise a partial final word, an exact word boundary, and a
         // reusable color whose own index lies beyond the first word.
         for (held, disjoint) in [(0u32, 80u32), (64, 64), (65, 128)] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -359,8 +355,7 @@ mod tests {
 
     #[test]
     fn marker_order_can_reverse_slot_order_across_words() {
-        let alloc = alloc::alloc::Global;
-        let mut b = Builder::<_, Full>::new_in(64, alloc);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -393,9 +388,8 @@ mod tests {
 
     #[test]
     fn reuse_requires_disjoint_explicit_lifetimes() {
-        let alloc = alloc::alloc::Global;
         for (overlap, implicit) in [(false, false), (true, false), (false, true)] {
-            let mut b = Builder::<_, Full>::new_in(64, alloc);
+            let mut b = Builder::<Full>::new(64);
             let word = Param::of(Ty::I64);
             let sig = b.sig(Conv::C, Variadic::No, &[word, word], &[word]);
             b.set_signature(sig);
@@ -448,8 +442,8 @@ mod tests {
             assert_eq!(SlotKind::from_byte(output.slots[2].kind), Some(SlotKind::Named));
             assert_eq!(output.variables[0].slot, 2);
             let args = [Val::Int(3), Val::Int(11)];
-            let before = must_ok_msg(run_in(input.view(), &args, 1000, alloc), "input");
-            let after = must_ok_msg(run_in(output.view(), &args, 1000, alloc), "output");
+            let before = must_ok_msg(run_in(input.view(), &args, 1000), "input");
+            let after = must_ok_msg(run_in(output.view(), &args, 1000), "output");
             assert_eq!(before, after);
             assert!(matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(14)]));
         }

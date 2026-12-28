@@ -15,7 +15,7 @@ doctest = false
 
 # The crate is `#![no_std]` and uses `alloc::vec::Vec` for writing buffers.
 [features]
-# Legacy `Global` writer and `Aligned` item for callers that enable this feature.
+# Legacy `Aligned` item for callers that enable this feature.
 alloc = []
 
 [dependencies]

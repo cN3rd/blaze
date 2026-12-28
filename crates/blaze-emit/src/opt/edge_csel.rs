@@ -466,7 +466,6 @@ pub fn optimize_edge_csel_post_ra(func: &mut MFunc) -> EdgeCselStats {
                         emit(succ.0);
                     }
                 },
-                ::alloc::alloc::Global,
             )
         });
         cfg.dominates(join.0, block.0)

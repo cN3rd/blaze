@@ -300,7 +300,7 @@ fn run_whole(text: &str) -> Result<u8, String> {
 fn row(name: &str, tail: &str, want: u8) {
     let text = program(tail);
     let f = fixture(&text);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let counts = walk_into(&f, &mut store).unwrap_or_else(|e| panic!("{name}: {e}"));
     let status = run_whole(&text).unwrap_or_else(|e| panic!("{name}: the whole run refused: {e}"));
     println!("const fn pointers {name}: walk {counts}; status {status}");
@@ -736,7 +736,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
 fn twice(name: &str, tail: &str, want: u8) {
     let text = program(tail);
     let f = fixture(&text);
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let first = walk_into(&f, &mut store).unwrap_or_else(|e| panic!("{name}, first walk: {e}"));
     assert!(first.reached > 1 && first.made == first.reached && first.found == 0, "{name}: the first walk makes every instance, the pointer's too: {first}");
     let second = walk_into(&f, &mut store).unwrap_or_else(|e| panic!("{name}, second walk: {e}"));

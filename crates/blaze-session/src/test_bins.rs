@@ -136,7 +136,7 @@ pub(crate) struct BinPool<'p, 's, 'n> {
     pub(crate) suite_base: u32,
     /// First `Child` id assigned to helper binary peers in `pool` (`test_children`).
     pub(crate) child_base: usize,
-    pub(crate) shared_alloc: std::alloc::Global,
+
 }
 
 impl BinPool<'_, '_, '_> {
@@ -312,7 +312,7 @@ impl fmt::Display for BinStubError {
 struct PrivateSocketDir {
     dir: String,
     socket: String,
-    tables: std::alloc::Global,
+
 }
 
 #[cfg(unix)]
@@ -350,7 +350,7 @@ pub(crate) struct PrivateBinsDir {
     dir: String,
     pkg_dirs: Vec<String>,
     files: Vec<String>,
-    tables: std::alloc::Global,
+
 }
 
 impl PrivateBinsDir {
@@ -376,7 +376,7 @@ impl Drop for PrivateBinsDir {
 struct PrivateSharedStubsDir {
     dir: String,
     files: Vec<String>,
-    tables: std::alloc::Global,
+
 }
 
 #[cfg(unix)]
@@ -662,8 +662,8 @@ struct BinProtocol<S, T> {
     /// The binaries whose code could not be made ([`BinServeWhy::spoils_binary`]), each once:
     /// a later peer of one is refused at its handshake, never served again (no retry).
     unservable: hashbrown::HashSet<usize, foldhash::fast::FixedState>,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
+
+
 }
 
 impl<'a, S, T> BinProtocol<S, T> {
@@ -672,20 +672,16 @@ impl<'a, S, T> BinProtocol<S, T> {
         max_inbox: usize,
         max_outbox: usize,
     ) -> Self {
-    let tables = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
         BinProtocol {
             next_id: 1,
             max_conns,
             max_inbox,
             max_outbox,
-            conns: { Vec::new() },
-            free_slots: { Vec::new() },
-            evidence: { Vec::new() },
+            conns: Vec::new(),
+            free_slots: Vec::new(),
+            evidence: Vec::new(),
             unservable: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            tables,
-            alloc,
         }
     }
 
@@ -706,7 +702,7 @@ impl<'a, S, T> BinProtocol<S, T> {
     }
 
     fn mark_unservable(&mut self, bin_id: usize) {
-        { let _alloc = self.alloc;
+        {
             self.unservable.insert(bin_id);
         }
     }
@@ -726,7 +722,7 @@ impl<'a, S, T> BinProtocol<S, T> {
         let slot = self.free_slots.pop().unwrap_or(self.conns.len());
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
-        { let alloc = self.alloc;
+        {
             self.conns.push(PeerConn {
                 id,
                 slot,
@@ -815,7 +811,6 @@ impl<'a, S, T> BinProtocol<S, T> {
     ) -> Result<bool, BinServeError> {
         let max_inbox = self.max_inbox;
         let max_outbox = self.max_outbox;
-        let tables = self.tables;
         let Some(conn) = self.conns.get_mut(idx) else { return Ok(false) };
         if conn.dead {
             return Ok(false);
@@ -1126,8 +1121,8 @@ struct RealBackend<'r, 'a, 'h, 'm, 'p, 's, 'n> {
     ids: &'r ReadableRunIds<'h>,
     watch: &'r dyn Watch,
     pool: Option<BinPool<'p, 's, 'n>>,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
+
+
 }
 
 impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 's, 'n> {
@@ -1431,8 +1426,8 @@ pub(crate) struct BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// and gives each owner its NOT RUN while every other peer goes on being served.
     not_served: Vec<BinServeError>,
     lent: &'m CommandLent,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
+
+
 }
 
 #[cfg(unix)]
@@ -1469,8 +1464,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         make_watch: MakeWatch<'static>,
         backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
-    let tables = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
         let records_dir = home_root
             .open_subpath(blaze_paths::home::EXTENTS)
@@ -1504,7 +1497,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let mut runtimes = { Vec::with_capacity(bins.len()) };
         #[cfg(target_os = "macos")]
-        let mut natives = { Vec::new() };
+        let mut natives = Vec::new();
         let share_front = pool.is_some() || backing_heads.is_some();
 
         for (idx, bin) in bins.iter().enumerate() {
@@ -1526,7 +1519,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let bin_front = share_front.then(|| {
                 bin_fronts.get(idx).map(SuiteFront::handle).unwrap_or_else(|| {
                     std::sync::Arc::new(
-                        blaze_ladder::front2::program::lazy::SharedLazyFront::new_in()
+                        blaze_ladder::front2::program::lazy::SharedLazyFront::new()
                             .with_backing_heads(backing_heads.cloned())
                     )
                 })
@@ -1555,7 +1548,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                         bin.native.map(|send| send.library.0),
                     )
                 });
-            let mut boot_images = { Vec::new() };
+            let mut boot_images = Vec::new();
             let mut boot_root = None;
             let mut boot_from_cas = false;
             if let (Some(key), Some(geom)) = (boot_key, boot_geom) {
@@ -1644,11 +1637,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             #[cfg(target_os = "macos")]
             natives,
             proto: BinProtocol::new(MAX_CONNS, max_inbox(), MAX_OUTBOX, ),
-            pollfds: { Vec::new() },
+            pollfds: Vec::new(),
             not_served: Vec::new(),
             lent,
-            tables,
-            alloc,
         })
     }
 
@@ -1666,7 +1657,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         lent: &CommandLent,
         certificate: &crate::start_list::Certificate,
     ) -> Result<(), DriveError> {
-        let mut toolchain_keys = { let alloc = self.alloc; Vec::new() };
+        let mut toolchain_keys = Vec::new();
         let mut toolchain_id = None;
         for bin in self.bins.iter() {
             {
@@ -1845,8 +1836,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             return Ok(());
         }
         let head = bin.roots.head();
-        let mut img_buf = { let alloc = self.alloc; Vec::new() };
-        let mut frontier_buf = { let alloc = self.alloc; Vec::new() };
+        let mut img_buf = Vec::new();
+        let mut frontier_buf = Vec::new();
         let make_err = |why: crate::boot_image::BootImageError| BinServeError {
             owner: None,
             package: owned_text(bin.package),
@@ -1940,8 +1931,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             ids,
             watch,
             pool: self.pool,
-            tables: self.tables,
-            alloc: self.alloc,
         };
         let conn_count = self.proto.conns().len();
         for idx in 0..conn_count {
@@ -2244,8 +2233,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 ids,
                 watch,
                 pool: self.pool,
-                tables: self.tables,
-                alloc: self.alloc,
             };
             if let Some(listen_pfd) = self.pollfds.first() {
                 let found = poll_found(listen_pfd);
@@ -2362,7 +2349,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 }
             }
 
-            let mut reaped_bins = { let alloc = self.alloc; Vec::new() };
+            let mut reaped_bins = Vec::new();
             let bins_ref = self.bins.as_slice();
             self.proto.reap_dead_with(|bin_id, session| {
                 release_session_parked(bins_ref, bin_id, session);
@@ -2546,7 +2533,6 @@ fn flush_peer<S>(proto: &mut BinProtocol<S, std::os::fd::OwnedFd>, idx: usize) -
 
 #[cfg(unix)]
 fn create_private_bins_dir(rel_name: &str) -> Result<PrivateBinsDir, BinStubError> {
-    let tables = std::alloc::Global;
 
     let dir = std::fmt::format(format_args!("/tmp/{rel_name}"));
     with_cstr(dir.as_str(), |cdir| {
@@ -2555,9 +2541,8 @@ fn create_private_bins_dir(rel_name: &str) -> Result<PrivateBinsDir, BinStubErro
     })?;
     let guard = PrivateBinsDir {
         dir,
-        pkg_dirs: {  Vec::new() },
-        files: {  Vec::new() },
-        tables,
+        pkg_dirs: Vec::new(),
+        files: Vec::new(),
     };
     chmod_path(guard.dir.as_str(), 0o700)?;
     Ok(guard)
@@ -2565,7 +2550,6 @@ fn create_private_bins_dir(rel_name: &str) -> Result<PrivateBinsDir, BinStubErro
 
 #[cfg(unix)]
 fn create_private_socket_dir(nonce: u64) -> Result<PrivateSocketDir, BinStubError> {
-    let tables = std::alloc::Global;
 
     let dir = std::fmt::format(format_args!("/tmp/bzb-{nonce:016x}"));
     let socket = std::fmt::format(format_args!("{}/s", dir.as_str()));
@@ -2573,7 +2557,7 @@ fn create_private_socket_dir(nonce: u64) -> Result<PrivateSocketDir, BinStubErro
         rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
             .map_err(|errno| BinStubError::Socket { path: owned_text(dir.as_str()), errno })
     })?;
-    let guard = PrivateSocketDir { dir, socket, tables };
+    let guard = PrivateSocketDir { dir, socket };
     chmod_path(guard.dir.as_str(), 0o700).map_err(|err| match err {
         BinStubError::Stub { path, errno } => BinStubError::Socket { path, errno },
         other => other,
@@ -2583,7 +2567,6 @@ fn create_private_socket_dir(nonce: u64) -> Result<PrivateSocketDir, BinStubErro
 
 #[cfg(unix)]
 fn create_private_shared_stubs_dir(nonce: u64) -> Result<PrivateSharedStubsDir, BinStubError> {
-    let tables = std::alloc::Global;
 
     let dir = std::fmt::format(format_args!("/tmp/bzb-{nonce:016x}-s"));
     with_cstr(dir.as_str(), |cdir| {
@@ -2592,8 +2575,7 @@ fn create_private_shared_stubs_dir(nonce: u64) -> Result<PrivateSharedStubsDir, 
     })?;
     let guard = PrivateSharedStubsDir {
         dir,
-        files: {  Vec::new() },
-        tables,
+        files: Vec::new(),
     };
     chmod_path(guard.dir.as_str(), 0o700)?;
     Ok(guard)
@@ -2912,14 +2894,12 @@ mod dst_tests {
         /// Fault injection: emit an oversized `Down::Bytes` frame past `max_outbox`.
         inject_outbox_overflow: bool,
         bug: PlantedBug,
-        tables: std::alloc::Global,
-        alloc: std::alloc::Global,
+
+
     }
 
     impl SimBackend {
         fn new(bin_count: usize, bug: PlantedBug, ) -> Self {
-    let tables = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
             let mut verified = { Vec::with_capacity(bin_count) };
             let mut warm_counts = { Vec::with_capacity(bin_count) };
@@ -2934,8 +2914,6 @@ mod dst_tests {
                 inject_parent_err: false,
                 inject_outbox_overflow: false,
                 bug,
-                tables,
-                alloc,
             }
         }
     }
@@ -3031,7 +3009,7 @@ mod dst_tests {
                     *keep = Err(NotKept::Foreign);
                 }
             } else if keep.is_ok() {
-                { let alloc = self.alloc;
+                {
                     let mut name = Vec::new();
                     name.extend_from_slice(&sym_bytes[..4]);
                     entered_fns.push(EnteredFn {
@@ -3054,7 +3032,7 @@ mod dst_tests {
                 self.inject_outbox_overflow = false;
                 // Push more than `max_outbox` bytes into `outbox` to verify `BinProtocol` catches it.
                 let over = max_outbox.saturating_add(128);
-                let mut big = { let alloc = self.alloc; Vec::with_capacity(over) };
+                let mut big = {  Vec::with_capacity(over) };
                 {
                     big.resize(over, 0xAB);
                 }
@@ -3118,9 +3096,9 @@ mod dst_tests {
         let mut proto: BinProtocol<SimSession, ()> =
             BinProtocol::new(MAX_SIM_CONNS, MAX_SIM_INBOX, MAX_SIM_OUTBOX, );
         let mut backend = SimBackend::new(BIN_COUNT, bug, );
-        let mut peers: Vec<SimPeer> = { Vec::new() };
+        let mut peers: Vec<SimPeer> = Vec::new();
         // Simulated kernel accept queue on the listening socket (`same_uid` for each queued peer).
-        let mut listen_queue: Vec<bool> = { Vec::new() };
+        let mut listen_queue: Vec<bool> = Vec::new();
 
         // Oracle persisted BZTV set per binary (checked across simulated restarts).
         let mut oracle_bztv: Vec<Set<([u8; 32], [u8; 32]), FixedState>> =
@@ -3183,9 +3161,9 @@ mod dst_tests {
                 } else {
                     Some((u32::try_from(rng.range(2)).unwrap_or(0), u32::try_from(rng.range(4)).unwrap_or(0)))
                 };
-                let mut to_send = { Vec::new() };
+                let mut to_send = Vec::new();
                 encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send);
-                let mut frame_ends = { Vec::new() };
+                let mut frame_ends = Vec::new();
                 let frames = 1 + rng.range(4);
                 for f in 0..frames {
                     let mut sym = [0u8; 32];
@@ -3387,7 +3365,7 @@ mod dst_tests {
                     ListenerPoll::Err(_) if bug == PlantedBug::SwallowListenerPollError => ListenerPoll::Queued,
                     poll @ (ListenerPoll::Idle | ListenerPoll::Queued | ListenerPoll::Err(_)) => poll,
                 };
-                let mut drained_entered = { Vec::new() };
+                let mut drained_entered = Vec::new();
                 let mut drained_keep: Result<(), NotKept> = Ok(());
 
                 let drain_res = if bug == PlantedBug::LiveConnStillKeepable {
@@ -3517,7 +3495,7 @@ mod dst_tests {
                 let has_unattributed = !listen_queue.is_empty()
                     || proto.conns().iter().any(|c| !c.dead && c.bin_id.is_none());
                 let mut expected_keep: Result<(), NotKept> = Ok(());
-                let mut expected_entered: Vec<[u8; 32]> = { Vec::new() };
+                let mut expected_entered: Vec<[u8; 32]> = Vec::new();
                 let mut idx = 0;
                 while idx < peers.len() {
                     let matches = peers
@@ -3555,7 +3533,7 @@ mod dst_tests {
                         return Err("purity verdict diverged from oracle");
                     }
                     if drained_keep.is_ok() {
-                        let mut got: Vec<[u8; 32]> = { Vec::new() };
+                        let mut got: Vec<[u8; 32]> = Vec::new();
                         for e in drained_entered.iter() {
                             got.push(e.symbol.0);
                         }
@@ -3572,13 +3550,13 @@ mod dst_tests {
                 for bin_id in 0..BIN_COUNT {
                     let Some(vset) = backend.verified.get(bin_id) else { continue };
                     let Some(oset) = oracle_bztv.get(bin_id) else { continue };
-                    let mut pairs: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+                    let mut pairs: Vec<([u8; 32], [u8; 32])> = Vec::new();
                     for &pair in vset.iter() {
                         pairs.push(pair);
                     }
                     pairs.sort_unstable();
                     dedup_sorted(&mut pairs);
-                    let mut bytes: Vec<u8> = { Vec::new() };
+                    let mut bytes: Vec<u8> = Vec::new();
                     let today = *cert_today.bytes();
                     let stale = *cert_stale.bytes();
                     encode_verified(today, today, pairs.as_slice(), &[], &mut bytes);
@@ -3718,7 +3696,7 @@ mod dst_tests {
     fn a_binary_whose_code_cannot_be_made_is_diagnosed_once() {
         struct Refusing {
             made: u32,
-            tables: std::alloc::Global,
+
         }
 
         impl<'a> BinBackend<'a> for Refusing {
@@ -3770,14 +3748,13 @@ mod dst_tests {
             }
         }
 
-        let alloc = std::alloc::Global;
         let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 512, 2048, );
-        let mut backend = Refusing { made: 0, tables: alloc };
-        let mut causes = { Vec::new() };
+        let mut backend = Refusing { made: 0 };
+        let mut causes = Vec::new();
         for row in 0..3u32 {
             let idx = proto.conns().len();
             proto.accept(true, ()).expect("a slot");
-            let mut hello = { Vec::new() };
+            let mut hello = Vec::new();
             encode_handshake(0, Some((0, row)), &mut hello);
             let err = proto.feed_bytes(idx, hello.as_slice(), &mut backend).expect_err("the binary's code is refused");
             assert!(err.is_tests(), "row {row}: one test's failure, not the suite's: {err}");
@@ -3791,7 +3768,7 @@ mod dst_tests {
 
     #[test]
     fn stub_slot_find_and_patch_roundtrips_and_rejects_duplicates() {
-        let mut fake = { Vec::new() };
+        let mut fake = Vec::new();
         fake.resize(STUB_SLOT_SIZE + 8192, 0u8);
         let off = 4096usize;
         fake[off..off + 16].copy_from_slice(STUB_SLOT_MAGIC);
@@ -3799,7 +3776,7 @@ mod dst_tests {
         assert_eq!(find_stub_slot(fake.as_slice()), Ok(off));
 
         // Duplicate marker must fail closed.
-        let mut dup = { Vec::new() };
+        let mut dup = Vec::new();
         dup.resize(STUB_SLOT_SIZE * 2 + 8192, 0u8);
         dup[off..off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         dup[off + 16..off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
@@ -3830,7 +3807,7 @@ mod dst_tests {
         let slot_off: usize = 8 * 1024;
         let linkedit_off: usize = text_len;
         let sig_off: usize = linkedit_off;
-        let mut macho = { Vec::new() };
+        let mut macho = Vec::new();
         macho.resize(sig_off, 0u8);
 
         // Mach-O 64-bit header: magic, ncmds = 3, sizeofcmds = 72 + 72 + 16 = 160.
@@ -3968,7 +3945,6 @@ mod dst_tests {
         const CHILD_BASE: usize = 507;
         const SLOTS: usize = 4;
 
-        let alloc = std::alloc::Global;
         let opts = RelayOptions {
             hash_seed: 77,
             children: CHILD_BASE + SLOTS,
@@ -3990,7 +3966,7 @@ mod dst_tests {
         struct RelayBackend<'r> {
             relay: &'r mut PoolRelay<u32, ()>,
             now: u64,
-            tables: std::alloc::Global,
+
         }
         impl<'a> BinBackend<'a> for RelayBackend<'_> {
             type Session = RelaySession;
@@ -4053,8 +4029,8 @@ mod dst_tests {
 
         let mut proto: BinProtocol<RelaySession, ()> =
             BinProtocol::new(SLOTS, 256, 256, );
-        let mut backend = RelayBackend { relay: &mut relay, now: 1, tables: alloc };
-        let mut inflight: Vec<(blaze_engine::code_pool::Worker, u32)> = { Vec::new() };
+        let mut backend = RelayBackend { relay: &mut relay, now: 1 };
+        let mut inflight: Vec<(blaze_engine::code_pool::Worker, u32)> = Vec::new();
 
         // Reap two pre-handshake peers out of the middle. A refused peer must leave
         // both holes available, and the swapped survivor must keep its relay slot.
@@ -4090,7 +4066,7 @@ mod dst_tests {
                 // Peer disconnects before handshake completes: never opens or exits relay slot.
                 proto.on_eof(idx);
             } else {
-                let mut hs = { Vec::new() };
+                let mut hs = Vec::new();
                 encode_handshake(0, Some((0, peer_num)), &mut hs);
                 hs.push(peer_num.to_le_bytes()[0]);
                 proto
@@ -4185,7 +4161,7 @@ mod dst_tests {
         conn.dead = true;
         proto.reap_dead_with(|_, _| {});
 
-        let mut entered = { Vec::new() };
+        let mut entered = Vec::new();
         let mut keep = Ok(());
         let mut keep_detail = None;
         proto
@@ -4207,7 +4183,7 @@ mod dst_tests {
         let text_len: usize = 32 * 1024;
         let slot_off: usize = 8 * 1024;
         let sig_off: usize = text_len;
-        let mut macho = { Vec::new() };
+        let mut macho = Vec::new();
         macho.resize(sig_off, 0u8);
         macho[0..4].copy_from_slice(&0xFEED_FACFu32.to_le_bytes());
         macho[16..20].copy_from_slice(&3u32.to_le_bytes());
@@ -4357,8 +4333,8 @@ mod dst_tests {
     struct WarmSlabBackend<'b> {
         img_bytes: &'b [u8],
         seen_gens: Vec<u32>,
-        tables: std::alloc::Global,
-        alloc: std::alloc::Global,
+
+
     }
 
     struct WarmSession<'a> {
@@ -4520,7 +4496,7 @@ mod dst_tests {
         let warm_bytes = make_test_bin_fn(cold_callee, None);
         let mut d = CodeDatum::new(DatumPlace::ReadOnly, 3);
         d.bytes.extend_from_slice(&99u64.to_le_bytes());
-        let mut datum_bytes = { Vec::new() };
+        let mut datum_bytes = Vec::new();
         d.seal().unwrap().encode(&mut datum_bytes);
 
         let datums = [DatumInput { symbol: static_sym, bytes: datum_bytes.as_slice() }];
@@ -4551,7 +4527,7 @@ mod dst_tests {
             personality: None,
         };
         let geom = ok_boot(Geometry::for_page_size(16_384), "16K geom");
-        let mut img_bytes = { Vec::new() };
+        let mut img_bytes = Vec::new();
         ok_boot(build_image(head, &groups, geom, false, &mut img_bytes), "build BZEX01");
         (head, geom, img_bytes)
     }
@@ -4593,7 +4569,7 @@ mod dst_tests {
         assert_ne!(k1, ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, Some([0x77; 32])), "native must change key");
 
         // 2. Verify 16-byte handshake layout (`[bin_id, suite, row, image_gen]`).
-        let mut hs = { Vec::new() };
+        let mut hs = Vec::new();
         encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs);
         assert_eq!(hs.len(), HANDSHAKE_LEN);
         assert_eq!(u32::from_le_bytes([hs[0], hs[1], hs[2], hs[3]]), 3);
@@ -4626,7 +4602,6 @@ mod dst_tests {
 
         use crate::boot_image::{ImageKey, NONE_U32};
 
-        let alloc = std::alloc::Global;
 
         let entry_sym = [0x11u8; 32];
         let warm_callee = [0x22u8; 32];
@@ -4661,14 +4636,12 @@ mod dst_tests {
             BinProtocol::new(4, 512, 4096, );
         let mut backend = WarmSlabBackend {
             img_bytes: &img_bytes,
-            seen_gens: { Vec::new() },
-            tables: alloc,
-            alloc,
+            seen_gens: Vec::new(),
         };
 
         // Cold peer (gen = 0): emits initial wire bytes and stays pure (`Ok(())`).
         proto.accept(true, ()).expect("accept cold");
-        let mut hs0 = { Vec::new() };
+        let mut hs0 = Vec::new();
         encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0);
         proto.feed_bytes(0, hs0.as_slice(), &mut backend).expect("cold handshake");
         assert!(!proto.pending_out(0).is_empty(), "cold peer emits initial frames");
@@ -4677,7 +4650,7 @@ mod dst_tests {
         // Warm BZEX01 peer (gen = 1): ZERO wire bytes emitted at handshake, both warm functions
         // settled in `Needs`, cold callee declared (not settled), and `keep` marked `Untraced`.
         proto.accept(true, ()).expect("accept warm");
-        let mut hs1 = { Vec::new() };
+        let mut hs1 = Vec::new();
         encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1);
         proto.feed_bytes(1, hs1.as_slice(), &mut backend).expect("warm handshake");
         assert!(proto.pending_out(1).is_empty(), "BZEX01 warm-boot handshake must emit 0 wire bytes");
@@ -4691,7 +4664,7 @@ mod dst_tests {
 
         // Invalid generation (gen = 99): refused loudly with typed `BinServeWhy::Protocol` (Rule 3).
         proto.accept(true, ()).expect("accept bad gen");
-        let mut hs_bad = { Vec::new() };
+        let mut hs_bad = Vec::new();
         encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad);
         let bad_err = proto.feed_bytes(2, hs_bad.as_slice(), &mut backend).expect_err("unknown gen must fail");
         assert!(matches!(bad_err.why, BinServeWhy::Protocol(_)), "unknown gen must fail with BinServeWhy::Protocol");

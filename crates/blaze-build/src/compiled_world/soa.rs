@@ -3,7 +3,6 @@
 //! Names and heads are item-indexed prefixes. AIR is a function-indexed prefix of
 //! checked bodies. This also represents a world stopped at any earlier stage.
 
-use core::alloc::Allocator;
 use core::marker::PhantomData;
 
 use alloc::vec::Vec as CapVec;
@@ -683,8 +682,8 @@ const COLUMN_COUNT: usize = 13;
 const DIRECTORY_LEN: usize = 4 * (2 + COLUMN_COUNT);
 
 /// Immutable frame and the column lengths validated at finish.
-pub struct CompiledWorldBuf<A: Allocator + Copy> {
-    alloc: A,
+pub struct CompiledWorldBuf {
+
     bytes: CapVec<u8>,
     outlines: usize,
     names: usize,
@@ -702,13 +701,13 @@ pub struct CompiledWorldBuf<A: Allocator + Copy> {
     index: usize,
 }
 
-impl<A: Allocator + Copy> Drop for CompiledWorldBuf<A> {
+impl Drop for CompiledWorldBuf {
     fn drop(&mut self) {
         drop(core::mem::replace(&mut self.bytes, CapVec::new()));
     }
 }
 
-impl<A: Allocator + Copy> CompiledWorldBuf<A> {
+impl CompiledWorldBuf {
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -753,8 +752,8 @@ impl<A: Allocator + Copy> CompiledWorldBuf<A> {
 }
 
 /// Append-only stage columns. Push methods assign byte offsets and edge spans.
-pub struct CompiledWorldBuilder<A: Allocator + Copy> {
-    alloc: A,
+pub struct CompiledWorldBuilder {
+
     outlines: Column<OutlineRow>,
     names: Column<NameRow>,
     heads: Column<HeadRow>,
@@ -772,7 +771,7 @@ pub struct CompiledWorldBuilder<A: Allocator + Copy> {
     payload: CapVec<u8>,
 }
 
-impl<A: Allocator + Copy> Drop for CompiledWorldBuilder<A> {
+impl Drop for CompiledWorldBuilder {
     fn drop(&mut self) {
         for bytes in [
             &mut self.outlines.bytes,
@@ -796,10 +795,9 @@ impl<A: Allocator + Copy> Drop for CompiledWorldBuilder<A> {
     }
 }
 
-impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
-    pub fn new_in(alloc: A) -> Self {
+impl CompiledWorldBuilder {
+    pub fn new() -> Self {
         Self {
-            alloc: alloc,
             outlines: Column::new(),
             names: Column::new(),
             heads: Column::new(),
@@ -844,7 +842,8 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         Ok(view)
     }
 
-    pub fn finish_in(self, alloc: A) -> WorldResult<CompiledWorldBuf<A>> {
+    pub fn finish_in(self) -> WorldResult<CompiledWorldBuf> {
+
         let mut bytes = CapVec::new();
         let index_bytes = self.pack(
             &[
@@ -883,7 +882,6 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         let air_dep_refs = image.air_dep_refs.as_bytes().len();
         seal_frame(&mut bytes, TAG)?;
         Ok(CompiledWorldBuf {
-            alloc,
             bytes: bytes,
             outlines,
             names,
@@ -1013,7 +1011,7 @@ impl<'a, Image> CompiledWorldView<'a, Image> {
     }
 }
 
-impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
+impl CompiledWorldBuilder {
     fn prepare_index(&mut self) -> WorldResult<()> {
         if !self.index.is_empty() {
             return Ok(());

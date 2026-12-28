@@ -82,8 +82,7 @@ impl<'n> Side<'n> {
     }
 }
 
-fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>, std::alloc::Global)) {
-    let alloc = std::alloc::Global;
+fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>)) {
     let tc = Toolchain::none();
     let opts = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
     let texts = must_ok(ProgramTexts::new(files, "src/main.rs", opts, &tc, Panic::Abort), "fixture texts");
@@ -98,7 +97,7 @@ fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Name
     let new = Side::new(program, entry);
     let mut old_program = must_ok(LazyProgram::new(&names, &old_frame, files, Some(entry)), "oracle program");
     old_program.use_refork_oracle();
-    compare(&names, entry, new, Side::new(old_program, entry), alloc);
+    compare(&names, entry, new, Side::new(old_program, entry));
 }
 
 fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize) -> HashSet<(ItemKey, Vec<u8>)> {
@@ -126,7 +125,7 @@ fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usi
 fn compare(shape: Shape, n: usize) {
     let text = source(shape, n);
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    with_programs(&files, |_, entry, mut new, mut old, alloc| {
+    with_programs(&files, |_, entry, mut new, mut old| {
         compare_call_graph(shape, n, entry, &mut new, &mut old);
     });
 }
@@ -242,7 +241,7 @@ pub extern "C" fn main() -> u32 {
         SourceFile { path: "src/prelude.rs", text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs") },
         SourceFile { path: "src/future.rs", text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs") },
     ];
-    with_programs(&files, |names, entry, mut new, mut old, alloc| {
+    with_programs(&files, |names, entry, mut new, mut old| {
         let key = |name: &str| {
             let (lib, _, _) = must_some(names.items(0).find(|(lib, _, _)| names.item_text(*lib).is_some_and(|t| t.name == Some(name))), "named fixture item");
             checker_of(lib)
@@ -276,7 +275,7 @@ pub extern "C" fn main() -> u32 {
         let seen = walk_equal(&mut new, &mut old, entry, 128);
         let call_once = must_some(new.program.lang_trait_fn(LangItem::FnOnce, "call_once"), "FnOnce::call_once");
         let poll = must_some(must_ok(new.program.lang_item(LangItem::FuturePoll), "resolve poll"), "future poll");
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let mut args_seen = Vec::new();
         let mut functions = HashSet::new();
         for (owner, name) in seen {

@@ -2116,7 +2116,7 @@ fn large_synthetic_flow_checks_cleanly() {
         bbs.extend((0..N_BLOCKS).map(|_| b.block()));
     }
 
-    let mut check_drops = { Vec::new() };
+    let mut check_drops = Vec::new();
     for bi in 0..N_BLOCKS {
         b.start(bbs[bi]);
         // 99 body statements + 1 terminator = 100 statements per block.

@@ -7,7 +7,6 @@
 //! bind is a primitive type when it is one's name (`u8`, `str`), as Rust's primitive types are
 //! read after every scope.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
 use std::vec::Vec;
@@ -1260,7 +1259,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 S::DiscardUnionRegions => temporary = None,
                 S::Visit(t) => {
                     if sink.is_none() && temporary.is_none() && matches!(v.ty(t)?, lf::TypeRef::Union(_)) {
-                        temporary = Some(RegionSink::new_in());
+                        temporary = Some(RegionSink::new());
                         todo.push(S::DiscardUnionRegions);
                     }
                     kids.clear();
@@ -3089,7 +3088,7 @@ pub fn children_of(t: blaze_typeck::PTys<'_>, ty: PTy, out: &mut impl Extend<PTy
 ///
 /// The same numbering is a type alias's (super::tait `alias_opaques`: each `impl` an alias's
 /// type writes is one opaque of the alias), so `out` takes the caller's allocator.
-pub(super) fn return_impls<A: core::alloc::Allocator>(v: &ZirBodyView<'_>, ret: lf::TypeId, out: &mut Vec<lf::TypeId, A>) -> Result<bool, Why> {
+pub(super) fn return_impls(v: &ZirBodyView<'_>, ret: lf::TypeId, out: &mut Vec<lf::TypeId>) -> Result<bool, Why> {
     let mut todo: SmallPath<lf::TypeId, 16> = SmallPath::new(lf::TypeId(0));
     let mut kids: SmallPath<lf::TypeId, 16> = SmallPath::new(lf::TypeId(0));
     let mut macros = false;
@@ -3832,7 +3831,7 @@ const MOST_DEFAULT_DEPTH: u8 = 16;
 /// the walk's own (D148): a type's slots are its children's fragments composed, with its own
 /// first. The head ([`Builder::ty_regions`]'s caller) numbers what is left.
 pub(crate) struct RegionSink {
-    alloc: std::alloc::Global,
+
     slots: CapVec<Slot>,
     frags: CapVec<Frag>,
     /// Each elided lifetime's site, by its id.
@@ -3863,11 +3862,9 @@ pub(crate) struct RegionSink {
 }
 
 impl<'s> RegionSink {
-    pub(crate) fn new_in() -> RegionSink {
-    let alloc = std::alloc::Global;
+    pub(crate) fn new() -> RegionSink {
 
         RegionSink {
-            alloc,
             slots: CapVec::new(),
             frags: CapVec::new(),
             elided: CapVec::new(),
@@ -3888,7 +3885,6 @@ impl<'s> RegionSink {
     /// `Self`'s regions for the types made next (`None`: not known; a `Self` with regions is
     /// then refused by name).
     pub(crate) fn set_self(&mut self, regions: Option<&[Region]>) {
-        let _alloc = self.alloc;
         self.self_slots = regions.map(|r| {
             <[_]>::to_vec(r)
         });
@@ -3930,7 +3926,6 @@ impl<'s> RegionSink {
     /// regions are in (`None`: none or not known; a `Self::Name` of a trait with lifetimes is
     /// then refused by name).
     pub(crate) fn set_impl_trait(&mut self, regions: Option<&[Region]>) {
-        let _alloc = self.alloc;
         self.impl_trait = regions.map(|r| {
             <[_]>::to_vec(r)
         });
@@ -4338,7 +4333,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let mut binders = 0u32;
         let mut origins = origins.iter();
         let mut first = SmallPath::<_, 8>::new((0usize, 0usize, 0u32, 0u32));
-        let alloc = s.alloc;
         let base = s.frags.len().checked_sub(kids.len()).ok_or_else(mismatch)?;
         let fragments = s.frags.as_slice().get(base..).ok_or_else(mismatch)?;
         let output = &mut s.scratch;
@@ -4418,7 +4412,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OtherForm, r)));
         }
         let rows = v.rows(fields)?;
-        let alloc = s.alloc;
         let tv = tys.view();
         let arity = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
         let mut merged = { CapVec::<(&str, Name, u32, u32)>::with_capacity(rows.len()) };
@@ -4512,7 +4505,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     fn path_regions(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, p: PathIdx, made: PTy, args: &[PTy], n: usize, s: &mut RegionSink, r: Range) -> Result<Laid, Why> {
         // The segments as `path_args` reads them (the last one's `Fn(A) -> B` sugar too).
         let (abs, texts, segs, _) = path_texts_of(v, p, true)?;
-        let alloc = s.alloc;
         // Each argument's slots in `args`' order (`path_args`' walk): a written type
         // argument's from its fragment, a one-name or const argument's made here.
         let mut pool: Vec<Slot> = Vec::new();
@@ -4801,7 +4793,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     #[inline(never)]
     #[expect(clippy::too_many_arguments, reason = "one resolved path: its written form, its gathered arguments and the sink")]
     fn path_regions_found<'s>(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, p: PathIdx, (made, args): (PTy, &[PTy]), s: &mut RegionSink, r: Range, found: &crate::resolve::Target, (lifetimes, pool, index): (&[SlotKind], &[Slot], &[(u32, u32, u32)]), whole: Sub) -> Result<Laid, Why> {
-        let alloc = s.alloc;
         match found.kind {
             Kind::Struct | Kind::Enum | Kind::Union => {
                 let Ok(PNode::Adt(k, l)) = tys.view().node(made) else {
@@ -5141,7 +5132,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         r: Range,
         added: &mut CapVec<Slot>,
     ) -> Result<Result<(), RegionRefusal>, Why> {
-        let alloc = s.alloc;
         let decl_param_base: u32 = match owner {
             DefaultOwner::Trait { .. } => 1,
             DefaultOwner::Adt { .. } | DefaultOwner::Alias { .. } => 0,
@@ -5271,7 +5261,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 expanded: None,
                 expanded_marks: None,
             };
-            let mut def_sink = RegionSink::new_in();
+            let mut def_sink = RegionSink::new();
             def_sink.default_depth = s.default_depth + 1;
             let raw_ty = match def_builder.ty_regions(tys, &def_env, dv, default_ty, &mut def_sink) {
                 Ok(t) => t,
@@ -5400,7 +5390,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         s: &mut RegionSink,
         r: Range,
     ) -> Result<Laid, Why> {
-        let alloc = s.alloc;
         let Ok(PNode::Alias { trait_, name, args }) = tys.view().node(made) else {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
         };
@@ -5672,7 +5661,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             } }));
         }
-        let alloc = s.alloc;
         let mut slots: Vec<Slot> = Vec::new();
         let mut trait_lt_kinds: Vec<SlotKind> = Vec::with_capacity(trait_len.min(1024));
         if trait_written.is_empty() {
@@ -5900,7 +5888,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     #[expect(clippy::too_many_arguments, reason = "one made trait object: its bounds, its children and the sink")]
     fn dyn_regions(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, bounds: lf::List, made: PTy, kids: &[PTy], s: &mut RegionSink, r: Range) -> Result<Laid, Why> {
         let n = kids.len();
-        let alloc = s.alloc;
         let mut at = 0usize;
         let mut vars = 0u32;
         let mut object: Option<SlotKind> = None;
@@ -6523,7 +6510,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         s: &mut RegionSink,
         _r: Range,
     ) -> Result<Result<TraitDefaultBound, RegionRefusal>, Why> {
-        let alloc = s.alloc;
         let mut resolved_traits = CapVec::<(LibKey, usize, usize)>::new();
         let mut resolved_args = CapVec::<Option<SlotKind>>::new();
         let mut alias_direct_bounds = CapVec::<SlotKind>::new();
@@ -6580,7 +6566,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         s: &mut RegionSink,
         r: Range,
     ) -> Result<Result<(), RegionRefusal>, Why> {
-        let _alloc = s.alloc;
         let mut work = CapVec::<(LibKey, u32, u32)>::new();
         let mut visited = CapVec::<LibKey>::new();
         work.push((root_key, root_start, root_len));
@@ -6737,7 +6722,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         r: Range,
         depth: u8,
     ) -> Result<Laid, Why> {
-        let alloc = s.alloc;
         let mut cur_alias_key = alias_key;
         let mut cur_lts = { <[_]>::to_vec(use_lifetimes) };
         let mut cur_args = { <[_]>::to_vec(args) };
@@ -6855,7 +6839,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         }
                         None => return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DefaultArg, r))),
                     };
-                    let mut def_sink = RegionSink::new_in();
+                    let mut def_sink = RegionSink::new();
                     def_sink.default_depth = s.default_depth + 1;
                     let raw_def = match alias_builder.ty_regions(tys, &alias_env, av, def_ty_id, &mut def_sink) {
                         Ok(t) => t,
@@ -7219,7 +7203,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             t
                         }
                     };
-                    let mut tmp_sink = RegionSink::new_in();
+                    let mut tmp_sink = RegionSink::new();
                     tmp_sink.default_depth = s.default_depth + 1;
                     let raw_a = match alias_builder.ty_regions(tys, &alias_env, av, at_id, &mut tmp_sink) {
                         Ok(t) => t,
@@ -7363,7 +7347,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     bound_arg_tys.push(t);
                 })?;
             }
-            let mut sub_sink = RegionSink::new_in();
+            let mut sub_sink = RegionSink::new();
             sub_sink.default_depth = s.default_depth + 1;
             let mut sub_kids = { CapVec::<PTy>::with_capacity(bound_arg_tys.len()) };
             for &arg_t in bound_arg_tys.iter() {
@@ -7722,7 +7706,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         s: &mut RegionSink,
         r: Range,
     ) -> Result<Laid, Why> {
-        let alloc = s.alloc;
         let (_, _, segs, _) = path_texts_of(v, p, true)?;
         let Some(last) = segs.last() else {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
@@ -8369,7 +8352,7 @@ mod const_tests {
     #[test]
     fn array_expressions_and_evaluated_lengths_share_target_bounds() {
         let alloc = crate::front2::tables::head_tests::a();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let usize_node = PNode::Uint(tc::UintTy::Usize);
         let usize_ty = crate::must_ok(tys.intern(usize_node), "usize");
         let module = LibKey(ContentId([9; 32]));
@@ -8378,7 +8361,7 @@ mod const_tests {
             self_: SelfTy::None, self_assoc: &[], anon: &[], consts: &[], body: None,
         };
         let r = Range::new(0, 1);
-        let heads = super::super::heads::Maps::new_in();
+        let heads = super::super::heads::Maps::new();
         for (width, max) in [("32", u128::from(u32::MAX)), ("64", u128::from(u64::MAX))] {
             let atoms = [("target_pointer_width", Some(width))];
             let names = CfgOnlySource { krate: Some(0), atoms: Some(&atoms) };
@@ -8401,7 +8384,7 @@ mod const_tests {
         let (names, _, _) = world_of("#![no_std]\npub const N: u8 = 3;\npub const LEN: usize = 3;\n");
         let module = crate::must_some(NamesSource::root_module(names, 0), "app");
         let alloc = a();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let usize_node = PNode::Uint(tc::UintTy::Usize);
         let u8_node = PNode::Uint(tc::UintTy::U8);
         let usize_ty = crate::must_ok(tys.intern(usize_node), "usize");
@@ -8419,7 +8402,7 @@ mod const_tests {
             (None, usize_ty),
             (Some(usize_node), usize_ty),
         ] {
-            let mut heads = super::super::heads::Maps::new_in();
+            let mut heads = super::super::heads::Maps::new();
             let name = if actual == Some(usize_node) { "LEN" } else { "N" };
             let resolver = Paths { names };
             let key = crate::must_ok(resolver.path(module, false, &[name], Ns::Value), "constant").key;
@@ -8470,7 +8453,7 @@ mod const_tests {
 
     #[test]
     fn literal_value_refuses_missing_target_pointer_width_and_enforces_32_bit_overflow() {
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let usize_ty = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::Usize)), "usize");
         let u8_ty = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::U8)), "u8");
         let module = LibKey(ContentId([9; 32]));

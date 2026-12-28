@@ -121,8 +121,8 @@ fn sig_params() -> Vec<Param> {
 }
 
 /// The emitted twin of [`rust_many`].
-fn callee() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn callee() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &sig_params(), &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -150,8 +150,8 @@ fn callee() -> Func<Global> {
 }
 
 /// `caller(a0) = many(a0, 1..7, 0.5..7.5, S, W, T, G, H, U, K)`, `many` its one literal.
-fn caller() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn caller() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -178,7 +178,7 @@ fn caller() -> Func<Global> {
     must_ok_msg(b.finish_checked(), "builds")
 }
 
-fn placed(func: &Func<Global>, callee: u64) -> blaze_launch_rt::exec::Executable {
+fn placed(func: &Func, callee: u64) -> blaze_launch_rt::exec::Executable {
     let code = emitted(func.view(), &[Via::Address]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     run::place(&code, |_: Fixup| callee)
 }
@@ -251,7 +251,7 @@ fn sret_beside_a_stacked_argument_both_ways() {
     let mut nine = vec![SRET];
     nine.extend([Param::of(Ty::I64); 9]);
     // The callee: `*sret = [a8, a0, a7 * 3, a1 ^ a8]`.
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &nine, &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -275,7 +275,7 @@ fn sret_beside_a_stacked_argument_both_ways() {
     assert_eq!(f(10, 11, 12, 13, 14, 15, 16, 17, 1000), rust_nine(10, 11, 12, 13, 14, 15, 16, 17, 1000));
 
     // The caller: `caller(p) = { r = rust_nine(p, 1..7, 1000); r[0] + r[3] }`.
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -350,7 +350,7 @@ fn the_callee_loads_its_slots_by_the_os() {
 fn a_signed_stacked_byte_fills_its_linux_slot() {
     let mut params = vec![Param::of(Ty::I64); 8];
     params.push(Param { ext: Ext::Sext, ..Param::of(Ty::I8) });
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);

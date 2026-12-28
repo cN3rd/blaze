@@ -146,7 +146,7 @@ pub(super) fn compact<'a>(
         closures: &mut closure_map,
         blocks: &mut block_map,
         src: checked.types.view(),
-        dst: PortableTys::new_in(),
+        dst: PortableTys::new(),
         mapped: HashMap::with_hasher(foldhash::fast::FixedState::default()),
         stack: &mut stack,
         children: &mut children,
@@ -170,7 +170,7 @@ pub(super) fn compact<'a>(
     // Diagnostics and check dependency records stay on VerificationBody. In particular,
     // no read of a verification-only callee becomes a runtime dependency.
     let mut out: Checked<'a> = Checked {
-        types: PortableTys::new_in(),
+        types: PortableTys::new(),
         expr_ty: Vec::new(),
         pat_ty: Vec::new(),
         local_ty: Vec::new(),
@@ -189,7 +189,7 @@ pub(super) fn compact<'a>(
         diags: Vec::new(),
         why: Vec::new(),
         reads: ReadList { rows: crate::columns::ReadRows::new() },
-        needs: Needs::new_in(),
+        needs: Needs::new(),
         suggests: crate::rules::suggest::Suggests::new(),
         hidden: Vec::new(),
         promoted: Vec::new(),
@@ -424,7 +424,7 @@ fn erased_closure_does_not_occupy_a_runtime_ordinal_or_capture_slot() {
     let root = b.block(&[ghost_let, keep], None);
     let body = BodyView { ghost_lets: &[ghost_let], ..b.view(owner, root) };
     let mut cx = InferCtx::new();
-    let checked = match crate::tests::success(check(&body, &fx, &mut cx, &Needs::new_in())) {
+    let checked = match crate::tests::success(check(&body, &fx, &mut cx, &Needs::new())) {
         Outcome::Done(c) => c,
         Outcome::Need(n) => panic!("unexpected needs {n:?}"),
     };

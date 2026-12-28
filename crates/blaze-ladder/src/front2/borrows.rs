@@ -26,7 +26,6 @@ use blaze_typeck as tc;
 use blaze_typeck::borrow_air::{
     AdtFacts, CalleeFacts, Facts, FieldLead, FieldRegion, NoRegions, RegionFacts, ShapeRefusal, SigLife,
 };
-use core::alloc::Allocator;
 use core::fmt::Write as _;
 
 use crate::sorted::dedup_sorted;
@@ -786,7 +785,7 @@ impl<'a> BorrowFacts {
             alias_copy: Vec::new(),
             callees: Vec::new(),
             calls: super::call_generics::CallBoundsTable::new(),
-            ties: ties::TiesTable::new_in(),
+            ties: ties::TiesTable::new(),
             shapes: Vec::new(),
             shape_refused: Vec::new(),
             object_traits: Vec::new(),
@@ -2019,9 +2018,9 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
     noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views));
 }
 
-type ViewAlloc = std::alloc::Global;
+
 type ViewRead = super::tables::recorder::TableRead;
-type Summary = Arc<MethodSummary, ViewAlloc>;
+type Summary = Arc<MethodSummary>;
 type ViewCell = std::sync::OnceLock<Option<Summary>>;
 type ViewKey = (blaze_id::ContentId, blaze_id::ContentId, Option<blaze_id::ContentId>, tc::ItemKey, bool, bool);
 
@@ -2029,12 +2028,13 @@ type ViewKey = (blaze_id::ContentId, blaze_id::ContentId, Option<blaze_id::Conte
 /// Never put the owner's exclusion or the bounded transitive closure in this table.
 pub struct MethodViews {
     entries: papaya::HashMap<ViewKey, ViewCell, foldhash::fast::FixedState>,
-    alloc: ViewAlloc,
+
 }
 
 impl MethodViews {
-    pub fn new(alloc: ViewAlloc) -> Self {
-        Self { entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc }
+    pub fn new() -> Self {
+
+        Self { entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 }
 
@@ -2108,12 +2108,12 @@ struct ViewUse {
 
 struct MethodSummary {
     direct: tc::FieldView,
-    uses: Vec<ViewUse, ViewAlloc>,
-    reads: Vec<ViewRead, ViewAlloc>,
+    uses: Vec<ViewUse>,
+    reads: Vec<ViewRead>,
 }
 
-fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, alloc: ViewAlloc) -> Result<MethodSummary, FactUnread> {
-    let scratch = std::alloc::Global;
+fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<MethodSummary, FactUnread> {
+
 
     use super::body::BodyError;
     use super::check::CheckFail;
@@ -2319,16 +2319,15 @@ impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
 /// Every edge carries its signature answer, so a hit needs no foreign type IDs.
 fn shared_view<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, method: Method, records: &'n super::source::Records<'n>,
-    langs: &'n [usize], alloc: ViewAlloc
+    langs: &'n [usize]
 ) -> Result<(Summary, bool), FactUnread> {
-    let scratch = std::alloc::Global;
+
 
     use super::tables::recorder::{Recorder, RecorderOpts, MOST_READS};
     use super::tables::view::{Tables, TablesOpts};
     // The private head store requires item-lifetime handles. Its receiver
     // inference and temporary table recorder only live through this probe.
-    let work = r.store.work_alloc();
-    let reads = Recorder::new(RecorderOpts { alloc: scratch });
+    let reads = Recorder::new(RecorderOpts {  });
     let names = Tables::new(TablesOpts { records, impls: r.names.impl_tables(), lang_crates: langs, reads: &reads });
     let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources);
     // Even a seed or lowering can evaluate a constant with a stalled
@@ -2343,10 +2342,10 @@ fn shared_view<'n, S: NamesSource<'n>>(
     if let Some(seeds) = r.store.seeds.clone() {
         store.seeds = Some(super::tables::seeds::Heads::Shared(std::rc::Rc::new(ViewSeeds { inner: seeds, records })));
     }
-    store.maps.const_text_reads = Some(Recorder::new(RecorderOpts { alloc: work }));
+    store.maps.const_text_reads = Some(Recorder::new(RecorderOpts {  }));
     store.maps.const_proofs = Some(super::heads::ConstProofs::new());
     let mut keys = super::keys::Keys::new_in();
-    let mut consts = super::consts::Consts::new_in();
+    let mut consts = super::consts::Consts::new();
     // check_rounds_as initializes the private bucket index from this same
     // recording view, including the seeded path before round zero.
     let mut buckets = None;
@@ -2365,7 +2364,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
         if source.1.body_holds_items {
             return Ok(None);
         }
-        direct_view(&mut probe, method, alloc).map(Some)
+        direct_view(&mut probe, method).map(Some)
     });
     let seed_failed = store.seed_error.is_some();
     if let Some(error) = store.seed_error.take() {
@@ -2387,7 +2386,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
     };
     let reusable = !seed_failed && records.errors().is_empty() && !host.is_some_and(|h| h.observed.get());
     if reusable { summary.reads.extend(inputs.iter().copied()); }
-    Ok((Arc::new_in(summary, alloc), reusable))
+    Ok((Arc::new(summary), reusable))
 }
 
 /// A dependency freeze can enter another Store on this reader. No nested
@@ -2417,7 +2416,7 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                         let entry = pinned.get_or_insert(identity, ViewCell::new());
                         let mut produced = None;
                         let cached = entry.get_or_init(|| {
-                            let result = shared_view(r, method, records, langs, views.alloc);
+                            let result = shared_view(r, method, records, langs);
                             let publish = match &result {
                                 Ok((summary, true)) => Some(summary.clone()),
                                 Ok((_, false)) | Err(_) => None,
@@ -2434,7 +2433,7 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                             }
                             return Ok(summary.clone());
                         }
-                        return shared_view(r, method, records, langs, views.alloc).map(|(summary, _)| summary);
+                        return shared_view(r, method, records, langs).map(|(summary, _)| summary);
                     }
                 }
             }
@@ -2458,7 +2457,6 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
             return Ok(hit.clone());
         }
     }
-    let alloc = std::alloc::Global;
     let host = if let (true, true, Some(inner)) = (local, unrecorded, r.store.sources) {
         Some(std::rc::Rc::new(ViewSources {
             inner, observed: core::cell::Cell::new(false), parent: r.store.observed_sources.clone(),
@@ -2475,7 +2473,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
         ensure_method(r, method)?;
         r.store.read_const_body(r.names, r.keys, key)
             .map_err(|_| FactUnread::Malformed { item: key, what: "method's defining text" })?;
-        direct_view(r, method, alloc)
+        direct_view(r, method)
     });
     r.store.observed_sources = previous;
     assert_eq!(r.store.method_views.active.pop(), Some(key));
@@ -4003,7 +4001,7 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
         };
         hr.clauses.push(tc::region_facts::ClauseRegions { nth: cl.nth, binders: cl.binders, col });
     }
-    if let Ok(filed) = super::head_record::FiledRegions::new(hr, &arity, r.store.tys.view(), std::alloc::Global) {
+    if let Ok(filed) = super::head_record::FiledRegions::new(hr, &arity, r.store.tys.view()) {
         let publish = || {
             let captures = &r.store.maps.opaque_lifetimes;
             let previous = match src.opaque_captures {
@@ -4424,13 +4422,11 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     done: &tc::Checked<'_>,
     reads: &mut impl Extend<Read>,
 ) -> Decision {
-    let alloc = std::alloc::Global;
 
     if body.typeck.fn_mode != tc::FnMode::Exec || done.stalled.is_empty() || !done.diags.is_empty() {
         return Decision::Nothing;
     }
     {
-        let scratch = alloc;
         // This path also runs directly from body_reads, before publication.
         let source = body.typeck.view(tc::PTys::EMPTY);
         let projected = {  tc::project_exec(&source, done) };
@@ -5114,7 +5110,6 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
     inspection: Inspection<'_, '_>, plant: FactsPlant
 ) -> (BorrowVerdict, Decision) {
-    let alloc = std::alloc::Global;
 
     // Both the fresh and cached check callbacks supply the projected pair
     // for executable owners. Verification owners have no runtime flow.
@@ -5125,7 +5120,6 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     // Only the findings and read certificate outlive this body. The flow, its
     // facts and async witnesses must all die before the next local function.
     {
-        let scratch = alloc;
         let mut interiors = AsyncInteriors::new(done);
         let mut rows = Vec::new();
         let checked = {  borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
@@ -5173,12 +5167,11 @@ pub fn lower_and_encode_air<'a>(
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
 ) -> Result<Vec<u8>, blaze_build::BuildError> {
-    let alloc = std::alloc::Global;
 
     use tc::typed_body::encode_air_record;
 
 
-    let air = blaze_build::lower_checked_to_air(view, checked, sig, subst, adts, alloc)?;
+    let air = blaze_build::lower_checked_to_air(view, checked, sig, subst, adts)?;
     let air = air;
     let body = air.body.verify().map_err(blaze_build::BuildError::AirBody)?;
     Ok(encode_air_record(&body, blaze_format::Own))
@@ -5198,8 +5191,8 @@ mod region_record_tests {
     #[test]
     fn owner_copy_array_lengths_are_compared_across_type_tables() {
         use blaze_typeck::{PNode, PortableTys};
-        let mut owner = PortableTys::new_in();
-        let mut body = PortableTys::new_in();
+        let mut owner = PortableTys::new();
+        let mut body = PortableTys::new();
         let left = crate::must_ok(owner.intern(PNode::Bool), "intern fixture type");
         let right = crate::must_ok(body.intern(PNode::Bool), "intern fixture type");
         let bound = crate::must_ok(owner.array_n(left, 3), "intern fixture type");
@@ -5212,7 +5205,7 @@ mod region_record_tests {
     #[test]
     fn bounded_trait_walk_does_not_mark_pending_roots_as_visited() {
         use blaze_typeck::{PNode, PortableTys};
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let a = crate::must_ok(tys.intern(PNode::Bool), "intern fixture type");
         let b = crate::must_ok(tys.intern(PNode::Char), "intern fixture type");
         let mut walk = super::TypeWalk::new();
@@ -6931,7 +6924,7 @@ fn main() {}
 
     #[test]
     fn syn_toml_and_any_param_outlives_e2e_soundness() {
-        with_single_file_world("w24bsound", "/w24bsound/", "/w24bsound/src/main.rs", SOURCE, |names, world, alloc| {
+        with_single_file_world("w24bsound", "/w24bsound/", "/w24bsound/src/main.rs", SOURCE, |names, world| {
             let bodies = world.bodies();
             let find = |want: &str| {
                 bodies
@@ -8274,7 +8267,7 @@ fn crc_for_loop_ok() -> u32 {
         // world_of gives its records the test process's lifetime. Only
         // immutable summaries survive the two independent worlds.
         static VIEWS: std::sync::OnceLock<super::MethodViews> = std::sync::OnceLock::new();
-        let views = VIEWS.get_or_init(|| super::MethodViews::new(std::alloc::Global));
+        let views = VIEWS.get_or_init(|| super::MethodViews::new());
         let worker = || {
             let (records, _, frame) = world_of("#![no_std]
                 const WIDTH: usize = 1;
@@ -8301,9 +8294,9 @@ fn crc_for_loop_ok() -> u32 {
             crate::must_ok(world.store.ensure(records, keys, Want::MemberFn(lib, key)), "method");
             let receiver = crate::must_ok(super::inferable_receiver(records, &world.store, key), "receiver eligibility");
             let method = crate::must_some(receiver, "private receiver");
-            let reads = Recorder::new(RecorderOpts { alloc: a() });
+            let reads = Recorder::new(RecorderOpts {  });
             let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0, 1], reads: &reads });
-            let mut consts = crate::front2::consts::Consts::new_in();
+            let mut consts = crate::front2::consts::Consts::new();
             let prepared = crate::must_some(world.store.prepared, "prepared macros");
             let mut buckets = None;
             let mut r = super::Records {
@@ -8802,9 +8795,8 @@ fn main() {}
 
     pub(super) fn with_single_file_world<F>(name: &'static str, dir: &'static str, root: &'static str, source: &'static str, f: F)
     where
-        F: for<'n> FnOnce(&'n crate::front2::Names<'n>, &mut ProjectWorld<'n>, std::alloc::Global),
+        F: for<'n> FnOnce(&'n crate::front2::Names<'n>, &mut ProjectWorld<'n>),
     {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
@@ -8817,12 +8809,12 @@ fn main() {}
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
-        f(&names, &mut world, alloc);
+        f(&names, &mut world);
     }
 
     #[test]
     fn an_opaque_output_relates_free_regions_only() {
-        with_single_file_world("opaque_free", "/opaque_free/", "/opaque_free/src/main.rs", SOURCE, |_names, world, alloc| {
+        with_single_file_world("opaque_free", "/opaque_free/", "/opaque_free/src/main.rs", SOURCE, |_names, world| { let alloc = ::std::alloc::Global;
             let bodies = world.bodies();
             let member = |method: &str| {
                 bodies
@@ -8878,7 +8870,7 @@ pub fn moved(v: Value) -> Value {
 }
 fn main() {}
 "#;
-    with_single_file_world("snapshot", "/snapshot/", "/snapshot/src/main.rs", SOURCE, |names, world, alloc| {
+    with_single_file_world("snapshot", "/snapshot/", "/snapshot/src/main.rs", SOURCE, |names, world| {
         let bodies = world.bodies();
         let item = |name: &str| {
             bodies.iter().find_map(|&(body, _)| {
@@ -8938,7 +8930,7 @@ pub fn escape<'b>(writes: &[Write], one: &'b SegmentRef) -> Option<&'b [u8]> {
 pub fn stale<'b>(write: &'b Write<'_>) -> &'b [u8] { bytes_of(write) }
 fn main() {}
 "#;
-    with_single_file_world("write_args", "/write_args/", "/write_args/src/main.rs", SOURCE, |names, world, alloc| {
+    with_single_file_world("write_args", "/write_args/", "/write_args/src/main.rs", SOURCE, |names, world| {
         let bodies = world.bodies();
         let item = |name: &str| {
             bodies.iter().find_map(|&(body, _)| {
@@ -9061,7 +9053,7 @@ fn main() {}
 
     #[test]
     fn verified_text_and_between_as_do_not_refuse_bound() {
-        with_single_file_world("verified_bound", "/verified_bound/", "/verified_bound/src/main.rs", SOURCE, |names, world, alloc| {
+        with_single_file_world("verified_bound", "/verified_bound/", "/verified_bound/src/main.rs", SOURCE, |names, world| {
             let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
@@ -9235,7 +9227,7 @@ fn main() {}
 
     #[test]
     fn miniz_oxide_guard_and_typenum_where_adt_copy() {
-        with_single_file_world("top100_w19c", "/top100_w19c/", "/top100_w19c/src/main.rs", SOURCE, |names, world, alloc| {
+        with_single_file_world("top100_w19c", "/top100_w19c/", "/top100_w19c/src/main.rs", SOURCE, |names, world| {
             let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
@@ -9378,7 +9370,7 @@ fn main() {}
 
     #[test]
     fn typenum_array_size_bucket_skips_non_matching_default_scans() {
-        with_single_file_world("w22d_inst_drop", "/w22d_inst_drop/", "/w22d_inst_drop/src/main.rs", SOURCE, |names, world, alloc| {
+        with_single_file_world("w22d_inst_drop", "/w22d_inst_drop/", "/w22d_inst_drop/src/main.rs", SOURCE, |names, world| {
             let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
@@ -9600,7 +9592,7 @@ fn main() {}
 
     #[test]
     fn wave26c_top1k_front2_borrowck_classes() {
-        with_single_file_world("w26c_top1k", "/w26c_top1k/", "/w26c_top1k/src/main.rs", SOURCE, |names, world, alloc| {
+        with_single_file_world("w26c_top1k", "/w26c_top1k/", "/w26c_top1k/src/main.rs", SOURCE, |names, world| {
             let bodies = world.bodies();
             let by_name = |name: &str| {
                 bodies

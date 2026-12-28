@@ -4,7 +4,6 @@
 //! so the provider must supply records for that ABI. Checking relocation spans
 //! alone cannot distinguish a padded 32-bit record from a 64-bit one.
 
-use core::alloc::Allocator;
 
 use alloc::vec::Vec as CapVec;
 use crate::u32_to_usize;
@@ -56,7 +55,7 @@ enum Allocation {
     Emitted(RefId),
 }
 
-impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, A> {
+impl<'g> LowerCx<'_, 'g, '_> {
     /// The frozen direct selector retains scalar facts and cannot read evaluator records.
     pub(super) fn needs_const_data(&mut self) -> Result<bool, BuildError> {
         let body = self.body;
@@ -90,7 +89,6 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
                     .ok_or(malformed("an AIR constant with no item identity"))?;
                 let args = self.body.tys().list(args)
                     .ok_or(malformed("an AIR constant with invalid arguments"))?;
-                let scratch = self.layout_cx.scratch;
                 let args_buf = {  crate::reserve::exact(args.len()) }
                     .map_err(|cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty: constant.ty, cause: core::convert::identity(cause) }))?;
                 let mut ground = args_buf;
@@ -145,8 +143,8 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
         }
     }
 
-    fn static_reference<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, item: ItemKey,
+    fn static_reference<S: Sink>(
+        &mut self, builder: &mut Builder<S>, item: ItemKey,
     ) -> Result<RefId, BuildError> {
         let hash = crate::instance::hash_item_key(item);
         let existing = self.static_slots.find_by(&self.statics, hash, |&key| key == item);
@@ -162,8 +160,8 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
         Ok(builder.reference(RefKind::Static, place))
     }
 
-    pub(super) fn emit_const_address<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, id: ConstId, constant: ConstDecl,
+    pub(super) fn emit_const_address<S: Sink>(
+        &mut self, builder: &mut Builder<S>, id: ConstId, constant: ConstDecl,
     ) -> Result<Value, StageBError> {
         let result = (|| {
             if let ConstKind::StaticAddr(item) = constant.kind {
@@ -209,11 +207,10 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
         })
     }
 
-    fn emit_const_rows<B: Allocator + Clone, S: Sink<B>>(
-        &mut self, builder: &mut Builder<B, S>, evaluated: Evaluated<'g>, ty: AirTy,
+    fn emit_const_rows<S: Sink>(
+        &mut self, builder: &mut Builder<S>, evaluated: Evaluated<'g>, ty: AirTy,
     ) -> Result<RefId, BuildError> {
         let Evaluated { record, expr } = evaluated;
-        let scratch = self.layout_cx.scratch;
         let mut rows = CapVec::new();
         let count = record.allocs();
         let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });

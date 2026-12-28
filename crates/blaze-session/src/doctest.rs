@@ -189,7 +189,7 @@ pub(crate) fn extract_file(
     default_edition: DoctestEdition,
 ) -> Vec<Doctest> {
     let blocks = collect_doc_blocks(source);
-    let mut out = { Vec::new() };
+    let mut out = Vec::new();
     for block in blocks.iter() {
         extract_fenced_blocks(file_path, block, default_edition, &mut out);
     }
@@ -203,7 +203,7 @@ fn collect_doc_blocks(source: &str) -> Vec<DocBlock> {
     let len = bytes.len();
     let mut i = 0usize;
     let mut line: u32 = 1;
-    let mut blocks = { Vec::new() };
+    let mut blocks = Vec::new();
     // Current contiguous doc block and whether it is inner (`//!`, `/*!`, `#![doc = ...]`).
     let mut cur: Option<(bool, DocBlock)> = None;
 
@@ -977,7 +977,7 @@ pub(crate) fn discover_lib_targets(
         units
     };
 
-    let mut out = { Vec::new() };
+    let mut out = Vec::new();
     let mut selected = {
         let mut names = Vec::with_capacity(selected_packages.len());
         names.extend_from_slice(selected_packages);
@@ -1020,7 +1020,7 @@ pub(crate) fn collect_crate_sources(
 ) -> Result<Vec<(String, String)>, CliError> {
     let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut results = Vec::new();
-    let mut queue = { Vec::new() };
+    let mut queue = Vec::new();
     queue.push((join_rel("", lib_root, "")?, true, false));
 
     // A missing candidate is normal (foo.rs or foo/mod.rs). Once queued,
@@ -1271,7 +1271,7 @@ fn doctest_parents(
     source: &str,
 ) -> impl FnMut(usize) -> (ContentId, usize) {
     let mut items = outline.items().iter().peekable();
-    let mut active: Vec<&blaze_surface::Item> = { Vec::new() };
+    let mut active: Vec<&blaze_surface::Item> = Vec::new();
     let mut crate_hash = None;
     move |at| {
         while active.last().is_some_and(|item| usize::try_from(item.range.end).unwrap_or(usize::MAX) <= at) {
@@ -1324,7 +1324,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
 
     let manifest = located.manifest.as_deref().or(flags.manifest_path);
     let libs = discover_lib_targets(root, selected_packages, manifest)?;
-    let mut cases = { Vec::new() };
+    let mut cases = Vec::new();
     for lib in libs.iter() {
         let files = collect_crate_sources(root, lib.lib_root.as_str())?;
         for (file_rel, source) in &files {

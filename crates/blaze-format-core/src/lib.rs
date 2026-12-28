@@ -26,7 +26,7 @@
 //! This crate uses `alloc::vec::Vec<u8>` for writers and aligned copies, but no `std`.
 //! The expansion of [`record!`] names `::core` and this crate only, with no `unsafe`
 //! (the [`declared`] module says why that is sound).
-//! The `alloc` feature retains the `Global` writer and [`Aligned`] for existing callers.
+//! The `alloc` feature retains [`Aligned`] for existing callers.
 //!
 //! The core is sans-IO: it reaches no clock, environment or IO. `#![blaze::sans_io]` is on each
 //! module, not the root, for the reason the root's comment gives; `declared.rs` and
@@ -38,9 +38,7 @@
 //! |---|---|
 //! | `type_info` | reading a declared record's struct by reflection ([`declared`]) |
 //! | `const_cmp`, `const_trait_impl` | comparing two `TypeId`s in a constant |
-//! | `allocator_api` | the optional `Global` writer |
 #![no_std]
-#![cfg_attr(feature = "alloc", feature(allocator_api))]
 #![feature(type_info, const_cmp, const_trait_impl)]
 #![feature(thread_local, cfg_target_thread_local)]
 // `register_tool` for `#[blaze::args]` (writer.rs) and each module's `#![blaze::sans_io]`.

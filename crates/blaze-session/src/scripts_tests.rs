@@ -270,7 +270,6 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
         target: crate::graph::TargetTriple::host().expect("host"),
         target_given: false,
         target_sysroot_env: None,
-        heap: std::alloc::Global,
     };
     const LINUX: &str = "aarch64-unknown-linux-gnu";
     let key = |sysroot| parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1;
@@ -325,7 +324,6 @@ fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe(
     std::fs::write(sdk.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
     std::fs::create_dir_all(&bin).expect("bin");
     std::fs::write(bin.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n").expect("shim");
-    let heap = std::alloc::Global;
     let sdk_path = sdk.to_str().expect("sysroot utf8");
     let sdk_storage = crate::sdk::SdkStorage::new();
     let linux = crate::sdk::linux_host_with_id(
@@ -353,7 +351,6 @@ fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe(
         target: crate::graph::TargetTriple::host().expect("host"),
         target_given: false,
         target_sysroot_env: None,
-        heap,
     };
     let holder = SharedCommandProbes::new();
     let probes = holder.with_env(&env);

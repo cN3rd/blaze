@@ -215,7 +215,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     let p_e = c.local(p);
     let body = c.call("transmute", &[p_e]);
     let croot = c.block(&[], Some(body));
-    let mut g = PortableTys::new_in();
+    let mut g = PortableTys::new();
     let deref_built = build_instance(&w, &c, BYTES_DEREF, croot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
 
     let mut b = BodyBuf::new();

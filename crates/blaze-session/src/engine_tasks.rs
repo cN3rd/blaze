@@ -60,13 +60,12 @@ pub(crate) fn member_entry(owner: Name, kind: blaze_surface::ItemKind, name: &st
 }
 
 #[cfg(test)]
-fn item_cells<'a, A: core::alloc::Allocator + Copy>(
+fn item_cells<'a>(
     file: crate::signature::SignatureFile,
     view: blaze_surface::FileItemsView<'_>,
     defines: &mut SVec<(Cell, ContentId)>,
-    scratch: A,
 ) {
-    item_cells_in(file, view, defines, 0, scratch).expect("item index fits in an outline");
+    item_cells_in(file, view, defines, 0).expect("item index fits in an outline");
 }
 
 fn member_owner(view: blaze_surface::FileItemsView<'_>, entry: &blaze_surface::FileItem<'_>) -> Option<blaze_surface::ItemIndex> {
@@ -75,12 +74,11 @@ fn member_owner(view: blaze_surface::FileItemsView<'_>, entry: &blaze_surface::F
     (!entry.name.is_empty() && matches!(view.item(up)?.kind(), ItemKind::Trait | ItemKind::Impl)).then_some(up)
 }
 
-fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
+fn item_cells_in<'a>(
     file: crate::signature::SignatureFile,
     view: blaze_surface::FileItemsView<'_>,
     defines: &mut SVec<(Cell, ContentId)>,
     member_hint: usize,
-    scratch: A,
 ) -> Result<(), core::num::TryFromIntError> {
     use blaze_surface::ItemIndex;
     let mut groups = {  std::vec::Vec::with_capacity(member_hint) };
@@ -234,10 +232,9 @@ pub(crate) struct Tasks<'p> {
 impl Tasks<'_> {
     /// Runs `task` into `buffer`, its result's lists in `alloc`; a panic is the task's failure.
     pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer) {
-    let alloc = std::alloc::Global;
 
         let ran = work::unwinding(|| match task.planned.phase.stage {
-            Stage::Outlines => self.outline_in(task, alloc),
+            Stage::Outlines => self.outline_in(task),
             // Not planned yet (engine_check.rs `plan`): a task entered in a stage with no runner
             // here is a failure row, named, never skipped.
             // The units, scripts and names stages run on the coordinator (engine_units.rs,
@@ -253,12 +250,11 @@ impl Tasks<'_> {
     /// The `Outlines` task: the planner's outline of the task's file, published. One code for
     /// both drivers: the phase path's [`Tasks::work`] and the `Ready` kind (engine_ready_check.rs).
     pub(crate) fn outline<'a>(&self, task: &Task) -> Done {
-    let alloc = std::alloc::Global;
 
-        self.outline_in(task, alloc)
+        self.outline_in(task)
     }
 
-    fn outline_in<'a, S: core::alloc::Allocator + Copy>(&self, task: &Task, scratch: S) -> Done {
+    fn outline_in<'a>(&self, task: &Task) -> Done {
         let Ok(at) = self.outlined.binary_search_by(|one| one.name.cmp(&task.planned.name)) else {
             return failed(task);
         };
@@ -288,7 +284,7 @@ impl Tasks<'_> {
             defines.push((SURFACE, surface));
             defines.push((DATA, view.file()));
             let file = crate::signature::SignatureFile::new(&outlined.path);
-            if item_cells_in(file, view, &mut defines, member_count, scratch).is_err() {
+            if item_cells_in(file, view, &mut defines, member_count).is_err() {
                 return failed(task);
             }
             defines
@@ -377,7 +373,7 @@ mod item_text_tests {
             let bytes = outline.to_file_items(&text, ContentId::of("test file", text.as_bytes())).expect("outline serializes");
             let view = FileItemsView::read(&bytes).expect("outline opens");
             let mut defines = SVec::new();
-            item_cells(file, view, &mut defines, std::alloc::Global);
+            item_cells(file, view, &mut defines);
             let mut width = None;
             for (i, item) in outline.items().iter().enumerate() {
                 let chain = blaze_zir::item_chain(&outline, item, &text);

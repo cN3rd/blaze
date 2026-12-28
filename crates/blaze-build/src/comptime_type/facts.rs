@@ -1,6 +1,5 @@
 //! Project one set of synthesized definitions into the builder's fact queries.
 
-use alloc::alloc::Global;
 use core::fmt::Write;
 
 use arrayvec::ArrayString;
@@ -317,7 +316,7 @@ impl<A: Adts + ?Sized> Adts for ComptimeAdts<'_, A> {
         self.inner.static_item(item)
     }
 
-    fn const_value(&self, item: ItemKey, args: &[PTy]) -> Option<&data::DataRecord<Global>> {
+    fn const_value(&self, item: ItemKey, args: &[PTy]) -> Option<&data::DataRecord> {
         self.inner.const_value(item, args)
     }
 
@@ -326,7 +325,7 @@ impl<A: Adts + ?Sized> Adts for ComptimeAdts<'_, A> {
         owner: ItemKey,
         block: ExprId,
         args: &[PTy],
-    ) -> Option<&data::DataRecord<Global>> {
+    ) -> Option<&data::DataRecord> {
         self.inner.const_block_value(owner, block, args)
     }
 
@@ -335,7 +334,7 @@ impl<A: Adts + ?Sized> Adts for ComptimeAdts<'_, A> {
         owner: ItemKey,
         borrow: ExprId,
         args: &[PTy],
-    ) -> Option<&data::DataRecord<Global>> {
+    ) -> Option<&data::DataRecord> {
         self.inner.promoted_value(owner, borrow, args)
     }
 

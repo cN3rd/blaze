@@ -42,7 +42,6 @@
 //! facts (`Ask::facts`, DRIVER runner 17); a checkout file read becomes a read when
 //! `key::content_of` exists; `cargo:warning` lines are not printed yet.
 
-use std::alloc::Global;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -409,7 +408,7 @@ const fn mode_byte(mode: Mode) -> u8 {
 /// What every `Script` job of the command shares on the pool: `Sync`, made once
 /// ([`Scripts::open`]) and held in the request's frame to its end.
 pub(crate) struct Shared<'f> {
-    result_alloc: std::alloc::Global,
+
     runtime: ScriptRuntime,
     /// `<home>/.blaze`.
     store: PathBuf,
@@ -828,7 +827,7 @@ impl<'f> Scripts<'f> {
         let no_sdk = sdk_identity(env).is_none();
         let producer_hex = crate::producers::proc_macro_compiler_id(scripts_producer);
         let producer_id = frame.strings.push_get((producer_hex.as_str()).to_owned());
-        let shared = frame.shared.push_get(Box::new(Shared { result_alloc: env.heap, runtime, store, checkout, spawn, no_sdk, linux_sysroot, producer_id, target: env.target, graph_record }));
+        let shared = frame.shared.push_get(Box::new(Shared { runtime, store, checkout, spawn, no_sdk, linux_sysroot, producer_id, target: env.target, graph_record }));
         Ok(shared)
     }
 
@@ -886,8 +885,8 @@ fn linux_native_setting_for_env<'f>(
 
 /// Shared handle to the single command-level [`blaze_proc_macro::native_setting::NativeRun`]
 /// (pinned clang shelf, resolved macOS SDK / Linux sysroot, placed fact shim, and jobserver fifo).
-/// Stored with [`blaze_own::SharedAlloc`] so the handle is naturally `Send + Sync` across pool
-/// workers, and ends the jobserver once when the last reference drops (Rule 30).
+/// The handle is shared across pool workers and ends the jobserver when the last reference
+/// drops (Rule 30).
 pub(crate) struct SharedNativeRun {
     shelf: String,
     sdk: String,
@@ -1192,7 +1191,7 @@ impl<'a> CommandProbes<'a> {
         audited_source_pack(self.env, unit.name.as_str(), unit.version.as_str(), checksum)
     }
 
-    pub(crate) fn shared(&self) -> std::alloc::Global { self.env.heap }
+    pub(crate) fn shared(&self) -> std::alloc::Global { std::alloc::Global }
     pub(crate) fn sdk(&self) -> Result<blaze_apple_sdk::Sdk<'a>, blaze_apple_sdk::SdkRefused<'a>> { self.sdk }
 
     pub(crate) fn fs_root(&self) -> Result<PathBuf, ProbeSetupError> {
@@ -1368,7 +1367,6 @@ fn open_native_run(
             None,
         )
     };
-    let scratch_alloc: std::alloc::Global = std::alloc::Global;
     let owned = match target_sysroot_kind(host, env.target.as_str()) {
         Ok(TargetSysrootKind::Host(blaze_build_script::toolchain::Sysroot::MacosSdk)) => match sdk {
             Err(refused) => {
@@ -2162,7 +2160,7 @@ pub(crate) struct PooledScript {
 /// script alone (rule 20).
 pub(crate) fn pooled(job: &ScriptJob<'_>) -> PooledScript {
     let began = std::time::Instant::now();
-    let mut checkout = crate::engine_script_reads::ReadList::new_in(job.shared.result_alloc);
+    let mut checkout = crate::engine_script_reads::ReadList::new_in(std::alloc::Global);
     let mut unkept = None;
     let ran = crate::work::unwinding(|| run(job, &mut checkout, &mut unkept));
     let did = ran.map_err(|crate::work::Panicked| blaze_drive::Why::Panicked { used: 0, limit: 0 });

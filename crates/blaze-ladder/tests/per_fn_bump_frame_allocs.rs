@@ -290,7 +290,7 @@ fn per_fn_make_replays_identical_record_bytes() {
 
     let a = alloc();
     let b = builder();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut cap = CaptureGrant { inner: Maker::new(names, Some(main_key), &b), grant: None };
     // Full warmup walk constructs LazyProgram, checks `main`/`mix_loop`/`eval_step`, and captures a `Grant`.
     let _ = must_ok(walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cap), "warmup walk");
@@ -298,7 +298,7 @@ fn per_fn_make_replays_identical_record_bytes() {
     let mut maker = cap.inner;
 
     // Pre-encode instance names for `mix_loop::<Tag0..Tag11>` + `u8/u16/u32/u64`.
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     let mut encoded_names = CapVec::new();
     for &tag in &tag_keys {
         let ty = must_ok(ground.intern(PNode::Adt(tag, List::EMPTY)), "intern tag");

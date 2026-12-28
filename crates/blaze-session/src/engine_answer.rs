@@ -985,7 +985,7 @@ pub(crate) struct Stored<'a> {
     /// header and planner row read from its row's page (blaze-engine headers.rs `Headers`).
     headers: &'a Headers,
     header_pages: HeaderSlots<'a>,
-    alloc: std::alloc::Global,
+
     blocks: std::vec::Vec<OnceLock<PageBlock<'a>>>,
     /// Lazy cache of decoded 256-page radix leaf shards (`bits > RADIX_FLAT_MAX_BITS`); empty
     /// for flat roots. Kept off-stack in a `Vec` so `Stored` stays `<= 1 KiB` by value.
@@ -1107,14 +1107,13 @@ impl<'a> Stored<'a> {
     /// store's proof, plain_place.rs `snapshot_get`), [`pages::Check::Hashed`] for an explicit
     /// verify (every byte hashed, every entry walked: `VerifiedPage::open_whole`).
     pub(crate) fn new(root: &'a Root, snapshot: &'a Snapshot<std::alloc::Global>, headers: &'a Headers, check: pages::Check) -> Self {
-    let alloc = std::alloc::Global;
 
         use crossbeam_utils::CachePadded;
         use core::sync::atomic::{AtomicU64, AtomicUsize};
         let total_pages = root.page_count();
         let blocks = std::vec::Vec::from_iter((0..total_pages.div_ceil(BLOCK)).map(|_| OnceLock::new()));
         let radix_shards = std::vec::Vec::from_iter((0..root.page_shards.len()).map(|_| OnceLock::new()));
-        let metrics = std::boxed::Box::new_in(
+        let metrics = std::boxed::Box::new(
             StoredMetrics {
                 task_reads: CachePadded::new(AtomicUsize::new(0)),
                 header_reads: CachePadded::new(AtomicUsize::new(0)),
@@ -1122,19 +1121,17 @@ impl<'a> Stored<'a> {
                 header_bytes: CachePadded::new(AtomicU64::new(0)),
                 hashed_bytes: CachePadded::new(AtomicU64::new(0)),
             },
-            alloc,
         );
         Self {
-            root, snapshot, headers, header_pages: std::boxed::Box::new_in(core::array::from_fn(|_| OnceLock::new()), alloc), alloc, blocks, radix_shards, task_table: OnceLock::new(), refused: OnceLock::new(), check,
+            root, snapshot, headers, header_pages: std::boxed::Box::new(core::array::from_fn(|_| OnceLock::new())), blocks, radix_shards, task_table: OnceLock::new(), refused: OnceLock::new(), check,
             metrics,
-            asked: std::boxed::Box::new_in(
+            asked: std::boxed::Box::new(
                 core::array::from_fn(|_| {
                     CachePadded::new(AskedShard {
                         asks: AtomicUsize::new(0),
                         entries: parking_lot::Mutex::new(std::vec::Vec::with_capacity(0)),
                     })
                 }),
-                alloc,
             ),
         }
     }
@@ -1327,7 +1324,7 @@ impl<'a> Stored<'a> {
                 },
             );
             match decoded {
-                Ok(table) => Some(std::boxed::Box::new_in(table, self.alloc)),
+                Ok(table) => Some(std::boxed::Box::new(table)),
                 Err(why) => {
                     self.refused.get_or_init(|| read_err.unwrap_or(why));
                     None
@@ -1616,7 +1613,7 @@ impl<'a> Stored<'a> {
         if key == Key::default() {
             return Ok(None);
         }
-        let block = self.blocks[index / BLOCK].get_or_init(|| std::boxed::Box::new_in(core::array::from_fn(|_| OnceLock::new()), self.alloc));
+        let block = self.blocks[index / BLOCK].get_or_init(|| std::boxed::Box::new(core::array::from_fn(|_| OnceLock::new())));
         let compact_tasks = if self.check == pages::Check::Hashed && self.root.is_compact() {
             self.task_table()?
         } else {
@@ -1634,7 +1631,7 @@ impl<'a> Stored<'a> {
                 },
             });
             match opened {
-                Ok(page) => Some(std::boxed::Box::new_in(page, self.alloc)),
+                Ok(page) => Some(std::boxed::Box::new(page)),
                 Err(why) => {
                     self.refused.get_or_init(|| why);
                     None
@@ -4028,7 +4025,6 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
     verified: &mut VerifiedRecords,
     fresh: &[ToolchainRow<R>],
 ) -> Result<(), CliError> {
-    let alloc = std::alloc::Global;
 
     for item in fresh {
         verified.verify(lent, item.name, item.record).map_err(|why| payload_error(item.name, item.record, why))?;
@@ -4054,7 +4050,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
         && !root.files.is_empty()
     {
         existing_reach_ok = true;
-        let snapshot = store.snapshot_in(alloc)?;
+        let snapshot = store.snapshot_in()?;
         let existing = Stored::new(&root, &snapshot, ptr_headers, pages::Check::Store);
         let unchanged = fresh.iter().all(|item| {
             let name = &item.name;
@@ -4084,7 +4080,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
             // Compact cells only carry a prefix. Index full pairs once for large rows
             // so a prefix match never requires a fresh scan of every definition.
             let pairs = (new_row.defines.len() >= 16).then(|| {
-                let mut pairs = hashbrown::HashSet::with_capacity_and_hasher_in(old_row.defines().len(), foldhash::fast::FixedState::default(), alloc);
+                let mut pairs = hashbrown::HashSet::with_capacity_and_hasher(old_row.defines().len(), foldhash::fast::FixedState::default());
                 for pair in old_row.defines() {
                     pairs.insert(pair);
                 }
@@ -5002,7 +4998,6 @@ mod reach_shard_tests {
     fn ready_beside_reuses_the_workspace_index_across_edits_and_folds() {
         use blaze_keyed::kind::{Namespace, ReservedTag};
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 42 }, std::alloc::Global).expect("store");
         let put = |i: usize| {
             let bytes = (i as u32).to_le_bytes();
@@ -5064,7 +5059,6 @@ mod reach_shard_tests {
     #[test]
     fn sharded_reach_roots_renew_unchanged_shards_in_o1_and_keep_every_page_reachable() {
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 41 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
@@ -5148,7 +5142,6 @@ mod reach_shard_tests {
     #[test]
     fn multi_page_edit_across_shards_probes_only_changed_pages_and_folds_cleanly() {
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
@@ -5277,7 +5270,6 @@ mod reach_shard_tests {
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
 
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
@@ -5343,7 +5335,7 @@ mod reach_shard_tests {
         // Open root lazily: 0 task pages read, 0 radix leaf shards loaded at open.
         let dir_v1 = open_root(&mut store, enc_v1.root).expect("store").expect("valid radix root");
         assert!(dir_v1.is_radix());
-        let snap_v1 = store.snapshot_in(alloc).expect("snapshot v1");
+        let snap_v1 = store.snapshot_in().expect("snapshot v1");
         let headers = Headers::Absent { since: Gen(1) };
         let stored_v1 = Stored::new(&dir_v1, &snap_v1, &headers, pages::Check::Store);
         assert_eq!(stored_v1.pages_read(), 0, "open_root + Stored::new reads 0 task pages");
@@ -5526,7 +5518,6 @@ mod reach_shard_tests {
             std::fs::write(checkout.join("Cargo.toml"), manifest_bytes).expect("write Cargo.toml");
             std::fs::write(checkout.join("Cargo.lock"), lock_bytes).expect("write Cargo.lock");
         }
-        let alloc = std::alloc::Global;
         let line_storage = crate::engine_lines::LineStorage::new();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 53 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
@@ -5708,7 +5699,6 @@ mod reach_shard_tests {
         );
 
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let empty = Kept::new();
@@ -5718,7 +5708,7 @@ mod reach_shard_tests {
         }
         lent.commit().expect("commit empty root");
         let root_dir = open_root(&mut store, enc.root).expect("open").expect("valid root");
-        let snap = store.snapshot_in(alloc).expect("snapshot");
+        let snap = store.snapshot_in().expect("snapshot");
         let headers = Headers::Absent { since: Gen(1) };
         let stored = Stored::new(&root_dir, &snap, &headers, pages::Check::Store);
 
@@ -5807,7 +5797,6 @@ mod reach_shard_tests {
         use blaze_engine::{Answer, Cause, Done, Edit, Engine, Everything, Gen, Phase, Planned, Row, Stage};
 
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 88 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
@@ -5875,7 +5864,7 @@ mod reach_shard_tests {
             .expect("verify_reach")
             .expect("compact root + BEXT chunks must be live");
 
-        let snap_cold = store.snapshot_in(alloc).expect("snap_cold");
+        let snap_cold = store.snapshot_in().expect("snap_cold");
         let headers_absent = Headers::Absent { since: Gen(1) };
         let stored_hashed = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Hashed);
         let tasks_loaded = stored_hashed.task_table().expect("task_table").expect("compact task table");
@@ -5948,7 +5937,7 @@ mod reach_shard_tests {
             .expect("verify_reach inc")
             .expect("incremental compact root + BEXT chunks must be live");
 
-        let snap_inc = store.snapshot_in(alloc).expect("snap_inc");
+        let snap_inc = store.snapshot_in().expect("snap_inc");
         let stored_inc = Stored::new(&root_inc, &snap_inc, &headers_absent, pages::Check::Hashed);
         let mut visited_inc = std::vec::Vec::new();
         stored_inc
@@ -5988,7 +5977,6 @@ mod reach_shard_tests {
             std::fs::write(checkout.join("Cargo.toml"), manifest_bytes).expect("write Cargo.toml");
             std::fs::write(checkout.join("Cargo.lock"), lock_bytes).expect("write Cargo.lock");
         }
-        let alloc = std::alloc::Global;
         let line_storage = crate::engine_lines::LineStorage::new();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 59 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
@@ -6133,7 +6121,6 @@ mod reach_shard_tests {
         use blaze_engine::{Answer, Cause, CellId, Done, Edit, Engine, Everything, Gen, ModBloom, Phase, Planned, Row, Stage};
 
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([4; 32]);
@@ -6219,7 +6206,7 @@ mod reach_shard_tests {
         lent.commit().expect("commit cold");
 
         let root_cold = open_root(&mut store, saved_cold.root).expect("store").expect("root_cold");
-        let snap_cold = store.snapshot_in(alloc).expect("snap_cold");
+        let snap_cold = store.snapshot_in().expect("snap_cold");
         let headers_absent = Headers::Absent { since: Gen(1) };
         let stored = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Store);
         assert_eq!(stored.reader_bloom(cell_ids[0], task_reader).expect("read narrow"), Some(ModBloom(1u128)));
@@ -6405,7 +6392,6 @@ mod reach_shard_tests {
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
         let (_dir, home) = test_home();
-        let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 92 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("store");
         let toolchain = blaze_toolchain::ToolchainId([1; 32]);
@@ -6491,7 +6477,6 @@ mod reach_shard_tests {
         use blaze_drive::{Kind, Tool};
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
-        let alloc = std::alloc::Global;
         let (_dir, home) = test_home();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 1 }, std::alloc::Global).expect("open");
         let mut store = CommandStore::new(&lent, false, 0).expect("store");
@@ -6505,7 +6490,7 @@ mod reach_shard_tests {
         let other_scope = Name::new(Kind::CrateScope, ContentId::of("sig-row-other", b"other"));
         let read_cell = blaze_engine::CellId { of: scope, cell: crate::engine_tasks::WHOLE };
         let sig_src = ContentId::of("sig-row-src", b"s");
-        let deps = crate::unused_deps::encode_semantic_deps(&[[7; 8]], alloc);
+        let deps = crate::unused_deps::encode_semantic_deps(&[[7; 8]]);
         let deps_key = crate::unused_deps::semantic_deps_key(&deps);
         store.put(deps_key, &deps).expect("put signature dependencies");
         let part = blaze_drive::Part {
@@ -6559,7 +6544,7 @@ mod reach_shard_tests {
         let index = blaze_cas::plain::beside_key(blaze_cas::Key(page.0));
         let held = lent.get(&index).expect("read signature page index").expect("page index");
         assert!(held.bytes.as_chunks::<32>().0.contains(&deps_key.0.0), "signature page must pin its BSD1 part");
-        let snap = store.snapshot_in(alloc).expect("snap");
+        let snap = store.snapshot_in().expect("snap");
         let stored = Stored::new(&root, &snap, &ptr.headers, pages::Check::Store);
 
         // Causal control: `Headers::planner_row` returns `Ok(None)` for `Kind::Signature`.

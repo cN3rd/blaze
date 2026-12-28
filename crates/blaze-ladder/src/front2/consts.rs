@@ -18,7 +18,6 @@
 //! a row not made yet is made when the layout asks for it ([`adt_row`]): never a guessed
 //! layout.
 
-use std::alloc::Global;
 use std::borrow::Cow;
 use std::boxed::Box;
 use std::format;
@@ -388,9 +387,6 @@ pub enum ConstFail {
     /// Constants whose values need each other (blaze-consteval's `Refusal::Cycle`), in the
     /// order met, the first needed again last; `shown`: each by its path (rule 19). rustc's
     /// E0391, "cycle detected when const-evaluating": no value, the program is refused.
-    /// `chain` stays on `Global` until the error values take a `SharedAlloc<'static>`: a
-    /// `ConstFail` rides in `BodyError`, which must be `Send + 'static` (body.rs `worker_error`),
-    /// and `Alloc` is not `Send`.
     Cycle { chain: Vec<ItemKey>, shown: Box<str> },
 }
 
@@ -874,7 +870,7 @@ fn literal_ranges_borrow_only_the_lowered_source() {
 fn malformed_conversion_never_files_an_anonymous_refusal() {
     let owner = ItemKey(7);
     let key = super::anon::need_key(owner);
-    let mut maps = super::heads::Maps::new_in();
+    let mut maps = super::heads::Maps::new();
     let row = blaze_zir::body::BadRow { column: "expr_ranges", tag: 0 };
     for refused in [Refused::Bad(row), Refused::Text(TextAt::Row(row)), Refused::Check(tc::CheckError::Limit(tc::Limit::Table))] {
         let convert = || BodyError::Convert {
@@ -916,7 +912,7 @@ fn malformed_constant_metadata_survives_required_body_wrapping() {
 fn table_and_scratch_failures_retain_the_cause_and_never_file_a_refusal() {
     let owner = ItemKey(7);
     let item = super::anon::body_need_key(owner);
-    let mut maps = super::heads::Maps::new_in();
+    let mut maps = super::heads::Maps::new();
     let narrowed = u32::try_from(1u64 << 32).unwrap_err();
     for limit in [
         tc::Limit::Table, tc::Limit::SoaLayoutAllocation, tc::Limit::Narrowed(narrowed),
@@ -952,19 +948,18 @@ struct ConstBody<'n> {
 fn const_vtable_rebases_leaf_and_trait_arguments() {
     use blaze_build::vtable::{VtableKey, VtableRef};
 
-    let alloc = std::alloc::Global;
-    let mut unit = PortableTys::new_in();
+    let mut unit = PortableTys::new();
     let leaf = tc::PNode::Adt(ItemKey(13), List::EMPTY);
     let concrete = crate::must_ok(unit.intern(leaf), "intern type");
     let arg = crate::must_ok(unit.intern(tc::PNode::Bool), "intern type");
     let args = crate::must_ok(unit.intern_list(&[arg]), "intern arguments");
     let key = VtableKey(ContentId([1; 32]));
     let table = VtableRef { concrete, principal: ItemKey(17), args, slot_mask: Some(5) };
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     assert!(consts.ensure_index().vtable_by_key.insert(key, table).is_none());
-    consts.unit = Some((unit, ConstLayouts::default(), Codes::new_in(alloc)));
+    consts.unit = Some((unit, ConstLayouts::default(), Codes::new()));
 
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     // Shift both columns so reusing either source index fails this check.
     let filler = crate::must_ok(ground.intern(tc::PNode::Char), "intern type");
     let filler_args = crate::must_ok(ground.intern_list(&[filler]), "intern arguments");
@@ -1055,7 +1050,7 @@ struct ConstLayouts {
     wide: ArchLayouts,
 }
 
-type LayoutTable = std::boxed::Box<Layouts<std::alloc::Global>>;
+type LayoutTable = std::boxed::Box<Layouts>;
 
 #[derive(Default)]
 struct ArchLayouts {
@@ -1065,8 +1060,7 @@ struct ArchLayouts {
 }
 
 impl ConstLayouts {
-    fn for_target(&mut self, (target, arch): (TargetLayout, LayoutArch)) -> &mut Layouts<std::alloc::Global> {
-    let alloc = std::alloc::Global;
+    fn for_target(&mut self, (target, arch): (TargetLayout, LayoutArch)) -> &mut Layouts {
 
         let (ptr_bytes, tables) = match target.ptr_bytes {
             PtrBytes::B4 => (4, &mut self.narrow),
@@ -1077,7 +1071,7 @@ impl ConstLayouts {
             LayoutArch::X86_64 => &mut tables.x86_64,
             LayoutArch::Other => &mut tables.other,
         };
-        slot.get_or_insert_with(|| std::boxed::Box::new(Layouts::with_target_in(ptr_bytes, arch, alloc)))
+        slot.get_or_insert_with(|| std::boxed::Box::new(Layouts::with_target_in(ptr_bytes, arch)))
     }
 }
 
@@ -1107,7 +1101,7 @@ pub struct Consts<'n> {
     bodies: Vec<ConstBody<'n>>,
     records: Vec<Evaluated>,
     index: Option<ConstsIndex<'n>>,
-    unit: Option<(PortableTys<'static>, ConstLayouts, Codes<std::alloc::Global>)>,
+    unit: Option<(PortableTys<'static>, ConstLayouts, Codes)>,
     /// The facts of every closure written in a body checked here ([`Consts::check_one`]: a
     /// constant's, a const block's owner's), made by the build's one rule
     /// (`run::ClosureTable::add`); `None` until the first body with a closure is checked.
@@ -1122,7 +1116,7 @@ pub struct Consts<'n> {
 /// content-keyed record leaves it.
 struct Evaluated {
     instance: blaze_build::Instance,
-    record: ConstRecord<std::alloc::Global>,
+    record: ConstRecord,
     inputs: Option<super::heads::ConstInputs>,
 }
 
@@ -1130,7 +1124,7 @@ impl Consts<'_> {
     /// An evaluator with nothing checked or recorded: its bodies and records in `alloc`, which
     /// outlives the evaluator (a store's `tys.alloc()`, or the program's allocator; never a
     /// body's resettable scratch, as an evaluator is kept across bodies).
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Consts { unspecified_width: PtrBytes::B8, bodies: Vec::new(), records: Vec::new(), index: None, unit: None, closures: None, definers: None }
     }
 }
@@ -1139,7 +1133,7 @@ impl Consts<'_> {
 /// (blaze-real examples/tempo_front.rs); they move to [`Consts::new_in`], then this goes.
 impl Default for Consts<'_> {
     fn default() -> Self {
-        Consts::new_in()
+        Consts::new()
     }
 }
 
@@ -1167,7 +1161,7 @@ struct ConstsWorld<'w, 'c, 'n, S> {
     project: super::const_project::ProjectAsk<'w>,
     /// What a callee's head is lowered in ([`ConstWorld::fn_kind`]): handed down from the
     /// evaluation (D102), never named here.
-    alloc: std::alloc::Global,
+
     /// The closures of the bodies this evaluator checked ([`Consts::closures`]) and of the
     /// build's checked fn bodies (the caller's table: a closure type among the instance's
     /// arguments, `<{closure} as SizedTypeProperties>::SIZE` under `Box::new`), which
@@ -1673,7 +1667,7 @@ impl<'n, S: NamesSource<'n>> ConstWorld for ConstsWorld<'_, '_, 'n, S> {
         self.store.statics.contains_key(&item)
     }
 
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<std::alloc::Global>> {
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord> {
         let &idx = self.tables.and_then(|t| t.record_by_key.get(&key)).ok_or(Missing)?;
         let row = self.records.get(idx).ok_or(Missing)?;
         self.store.maps.read_inputs(row.inputs.as_ref());
@@ -1828,7 +1822,7 @@ impl<'n> Consts<'n> {
         self.has_owner_body(owner, pre)
     }
 
-    fn insert_record(&mut self, instance: blaze_build::Instance, record: ConstRecord<std::alloc::Global>, inputs: Option<super::heads::ConstInputs>) -> RecordKey {
+    fn insert_record(&mut self, instance: blaze_build::Instance, record: ConstRecord, inputs: Option<super::heads::ConstInputs>) -> RecordKey {
         let key = record.key;
         let at = self.records.len();
         let ix = self.ensure_index();
@@ -1855,7 +1849,6 @@ impl<'n> Consts<'n> {
         self_ty: Option<tc::PNode>, mode: HeadEval,
     ) -> Result<Option<u128>, ConstFail> {
         let unspecified = crate_layout(r, item)?.is_none();
-        let alloc = r.store.work_alloc();
         let root = self_ty.map_or(Root::Plain, Root::SelfTy);
         let mut evaluate = |eval: &mut Self| match mode {
             HeadEval::Standalone => eval.value_at(r, prepared, item, root, None, None).map(int_of),
@@ -1867,7 +1860,7 @@ impl<'n> Consts<'n> {
         let bits = evaluate(self)?;
         if bits.is_some() && unspecified {
             // Instance keys alone cannot distinguish B4 records from B8 records.
-            let mut other = Self::new_in();
+            let mut other = Self::new();
             other.unspecified_width = match self.unspecified_width {
                 blaze_ty::PtrBytes::B8 => blaze_ty::PtrBytes::B4,
                 blaze_ty::PtrBytes::B4 => blaze_ty::PtrBytes::B8,
@@ -1880,7 +1873,7 @@ impl<'n> Consts<'n> {
     }
 
     /// The record of constant `item` (a checker key), evaluating every constant it needs first.
-    pub fn value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>,prepared: &Prepares, item: ItemKey) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    pub fn value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>,prepared: &Prepares, item: ItemKey) -> Result<&ConstRecord, ConstFail> {
         self.value_at(r, prepared, item, Root::Plain, None, None)
     }
 
@@ -1891,7 +1884,7 @@ impl<'n> Consts<'n> {
     /// the candidates of (trait, type) it asks for), and what it selects (the impl's
     /// definition, or the trait's default at `[self_ty]`) is evaluated as [`Consts::value`]
     /// evaluates any constant. No impl selected: [`ConstFail::NoImplConst`].
-    pub fn trait_const_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, declared: ItemKey, self_ty: tc::PNode) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    pub fn trait_const_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, declared: ItemKey, self_ty: tc::PNode) -> Result<&ConstRecord, ConstFail> {
         self.value_at(r, prepared, declared, Root::SelfTy(self_ty), None, None)
     }
 
@@ -1904,7 +1897,7 @@ impl<'n> Consts<'n> {
     /// same work list as [`Consts::value`]'s (a cycle is the evaluator's typed refusal).
     /// `build` is the build's table of its checked fn bodies' closures: a closure type among
     /// `args` is laid out from its owner's facts there.
-    pub(crate) fn value_with_args<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    pub(crate) fn value_with_args<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>) -> Result<&ConstRecord, ConstFail> {
         let list = self.args_in_unit(item, from, args, )?;
         let build = build.map(|b| EvalBuild { closures: b.closures, coroutines: b.coroutines.map(|coroutines| BuildCoroutines { coroutines, ground: from }) });
         self.value_at(r, prepared, item, Root::Args(list), build, None)
@@ -1916,7 +1909,7 @@ impl<'n> Consts<'n> {
     /// read from the root expression (`BodyRootEntry`) under `key` (const_at.rs `block_key` /
     /// `promoted_key`), then evaluated as any constant. `build` as [`Consts::value_with_args`]
     /// takes it.
-    pub fn body_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, owner: ItemKey, root: BodyRoot, key: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    pub fn body_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, owner: ItemKey, root: BodyRoot, key: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>) -> Result<&ConstRecord, ConstFail> {
         self.body_value_prechecked(r, prepared, owner, root, key, from, args, build, None)
     }
 
@@ -1934,7 +1927,7 @@ impl<'n> Consts<'n> {
         args: &[tc::PTy],
         build: Option<super::const_at::BuildFacts<'_>>,
         prechecked: Option<PrecheckedBody<'_, '_, 'n>>,
-    ) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    ) -> Result<&ConstRecord, ConstFail> {
         // The owner's body is prepared inside `value_at` (`Root::Body`), never before it: a head
         // that check makes may name a constant, and only inside the count (`Maps::evaluating`)
         // is that a need the work list evaluates first. Checked outside it, a caller whose
@@ -1990,9 +1983,8 @@ impl<'n> Consts<'n> {
     /// one list of it.
     /// `alloc` is the store's: the unit's tables are kept with the evaluator.
     fn args_in_unit(&mut self, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], ) -> Result<List, ConstFail> {
-    let alloc = std::alloc::Global;
 
-        let (mut ground, layout, codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new_in(), ConstLayouts::default(), Codes::new_in(alloc)));
+        let (mut ground, layout, codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new(), ConstLayouts::default(), Codes::new()));
         let list = super::const_at::copy_ground(from, args, &mut ground).map_err(|why| ConstFail::Eval(format!("constant {item:?}: its arguments: {why}").into_boxed_str()));
         self.unit = Some((ground, layout, codes));
         list
@@ -2038,7 +2030,7 @@ impl<'n> Consts<'n> {
     /// [`Consts::value`] (`self_ty` is `None`: `item` at no arguments), or
     /// [`Consts::trait_const_value`] (`item` is a trait's constant, selected for `self_ty`).
     /// `build`: the build's closure facts, when an instance asked (const_at.rs).
-    fn value_at<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    fn value_at<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord, ConstFail> {
         // Counted in and out (`Maps::evaluating`): a head that needs a constant while this
         // runs finds the evaluator BUSY (`ConstFail::Nested`, which the work list below
         // reads), where a caller with no evaluator at all has the head refused by name
@@ -2073,7 +2065,7 @@ impl<'n> Consts<'n> {
     }
 
     /// [`Consts::value_at`]'s work: the root's evaluation, with every constant it needs first.
-    fn value_listed<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
+    fn value_listed<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord, ConstFail> {
         // A work list of the constants to evaluate FIRST, innermost last: a head made while a
         // body of the evaluation was checked names one (front2/const_open.rs `needed_first`:
         // `[u8; size_of::<Self>()]` on a method of `u8`, met when `u8::MAX` is checked). The
@@ -2240,7 +2232,7 @@ impl<'n> Consts<'n> {
     /// One evaluation of [`Consts::value_at`]'s root: the key of its record (kept in
     /// `self.records`), or the refusal.
     fn value_key<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<RecordKey, ConstFail> {
-        let alloc = r.store.work_alloc();
+        let alloc = std::alloc::Global;
         // Plain values and synthetic body roots need no trait selection.
         // Replay proof reads before touching target cfg or moving the unit.
         let direct = match root {
@@ -2270,7 +2262,7 @@ impl<'n> Consts<'n> {
         if let Root::Body { owner, at, .. } = root {
             self.ensure_body_root(r, prepared, owner, at, item, active_pre, build, target)?;
         }
-        let (mut ground, mut layouts, mut codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new_in(), ConstLayouts::default(), Codes::new_in(alloc)));
+        let (mut ground, mut layouts, mut codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new(), ConstLayouts::default(), Codes::new()));
         let root = match root {
             Root::Plain => Ok((item, List::EMPTY)),
             Root::SelfTy(node) => self.select_root(r, item, node, &mut ground),
@@ -2332,7 +2324,7 @@ impl<'n> Consts<'n> {
                 continue;
             }
             let capture = r.store.maps.capture_const();
-            let definers = self.definers.get_or_insert_with(|| super::tait::Definers::new_in());
+            let definers = self.definers.get_or_insert_with(|| super::tait::Definers::new());
             let world = ConstsWorld {
                 names: r.names,
                 code_inputs: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
@@ -2346,7 +2338,6 @@ impl<'n> Consts<'n> {
                 table_error: core::cell::OnceCell::new(),
                 selected: core::cell::Cell::new(None),
                 project: super::const_project::ProjectAsk::new(r.buckets.as_ref()),
-                alloc,
                 closures: Closures { own: self.closures.as_ref(), build: build.map(|b| b.closures) },
                 coroutines: build.and_then(|b| b.coroutines),
                 definers,
@@ -2464,7 +2455,7 @@ impl<'n> Consts<'n> {
                         (Some((_, Err(Err(missing)))), _, _, _, _) => {
                             // The machine caches NotConstFn as final. A missing
                             // row must not leave that instruction in this unit.
-                            codes = Codes::new_in(alloc);
+                            codes = Codes::new();
                             Err(super::const_fn_fact::missing_metadata(r, missing))
                         }
                         (Some((callee, Err(Ok(decision)))), _, _, _, _) => {
@@ -2542,7 +2533,6 @@ impl<'n> Consts<'n> {
         build: Option<EvalBuild<'_>>,
         target: blaze_ty::TargetLayout,
     ) -> Result<(), ConstFail> {
-        let alloc = r.store.work_alloc();
         if let Some(pre) = prechecked.filter(|p| p.owner == owner) {
             first_diag(owner, pre.checked)?;
             let tv = pre.body.typeck.view(body_types(owner, &pre.body.tys, r.store)?);
@@ -2593,7 +2583,6 @@ impl<'n> Consts<'n> {
         if let Some(&existing) = self.index.as_ref().and_then(|ix| ix.body_by_key.get(&item)) {
             return Ok(existing);
         }
-        let alloc = r.store.work_alloc();
         let capture = r.store.maps.capture_const();
         let result = self.checked_body(r, prepared, item);
         let inputs = r.store.maps.finish_capture(capture);
@@ -2645,7 +2634,6 @@ impl<'n> Consts<'n> {
         // written in a constant's body is laid out from the body that holds it, as a fn's is.
         // Its owner's parameters: the head's (a free constant has none and no row).
         if !checked.closures.is_empty() {
-            let alloc = r.store.work_alloc();
             let generics = r.store.fns.get(&item).map_or(0, |h| h.parent + h.own);
             let tys = body_types(item, &lowered.tys, r.store)?;
             let view = lowered.typeck.view(tys);
@@ -2812,7 +2800,7 @@ fn defining_layout_from_cfg<'n, S: NamesSource<'n>, T>(
 }
 
 /// A fully initialized root of at most 16 bytes, read as an unsigned integer.
-pub fn int_of(record: &ConstRecord<std::alloc::Global>) -> Option<u128> {
+pub fn int_of(record: &ConstRecord) -> Option<u128> {
     let root = record.data.allocs.first()?;
     if !root.relocs.is_empty() || root.bytes.len() > 16 || record.init_masks.len() != record.data.allocs.len() {
         return None;
@@ -2840,11 +2828,10 @@ fn int_of_requires_an_initialized_root() {
     use blaze_consteval::DataRecord;
     use std::vec::Vec;
 
-    let alloc = std::alloc::Global;
     let value = (1u128 << 127) | 0x1234;
     let mut record = ConstRecord {
         key: RecordKey(ContentId([0; 32])),
-        data: DataRecord::literal(&value.to_le_bytes(), alloc),
+        data: DataRecord::literal(&value.to_le_bytes()),
         init_masks: Vec::new(),
         mut_statics: Vec::new(),
         reads: Vec::new(),
@@ -2861,13 +2848,13 @@ fn int_of_requires_an_initialized_root() {
         record.init_masks[0][0] = 0xffff ^ (1u64 << byte);
         assert_eq!(int_of(&record), None);
     }
-    record.data = DataRecord::literal(&[0x34, 0x12], alloc);
+    record.data = DataRecord::literal(&[0x34, 0x12]);
     record.init_masks[0][0] = 0b11;
     assert_eq!(int_of(&record), Some(0x1234));
     record.init_masks[0].push(0);
     assert_eq!(int_of(&record), None);
 
-    record.data = DataRecord::literal(&[], alloc);
+    record.data = DataRecord::literal(&[]);
     record.init_masks[0].clear();
     assert_eq!(int_of(&record), Some(0));
     record.init_masks.push(Vec::new());

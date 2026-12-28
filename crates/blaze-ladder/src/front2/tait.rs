@@ -198,15 +198,14 @@ pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers, names: S,
 /// One per command, held by the program (program.rs `Front2Program`, lazy `LazyProgram`).
 pub(crate) struct Definers {
     crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey)>, DefinerMiss>)>>,
-    alloc: std::alloc::Global,
+
 }
 
 impl<'a> Definers {
     /// No crate read yet.
-    pub(crate) fn new_in() -> Definers {
-    let alloc = std::alloc::Global;
+    pub(crate) fn new() -> Definers {
 
-        Definers { crates: core::cell::RefCell::new(Vec::new()), alloc }
+        Definers { crates: core::cell::RefCell::new(Vec::new()) }
     }
 
     pub(crate) fn clear(&mut self) {

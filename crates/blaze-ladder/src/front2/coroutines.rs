@@ -61,7 +61,7 @@ impl CoroutineTable {
 
     /// An empty table, its columns in `alloc` (rule 75).
     pub(crate) fn new() -> CoroutineTable {
-        CoroutineTable { tys: PortableTys::new_in(), rows: Vec::new() }
+        CoroutineTable { tys: PortableTys::new(), rows: Vec::new() }
     }
 
     /// Adds the async blocks of fn `i`'s checked body `done`: the ONE home of a row's making

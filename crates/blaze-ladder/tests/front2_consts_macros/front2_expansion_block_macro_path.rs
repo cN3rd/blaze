@@ -454,10 +454,10 @@ impl<'a> Make<'a> for NoEdit {
 
 fn run(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     let g = a();
-    let unused = Recorder::new(RecorderOpts { alloc: g });
+    let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let body = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let body = BodyFrame { frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
     check_body(tables, &task, &body, &NoEdit).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }

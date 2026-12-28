@@ -446,7 +446,7 @@ fn check_order(case: &str, order: &str, walked: &[Made], got: &[(usize, Result<V
 
 /// The claim of the module doc for `p`; `left_out`: the callee the warm walk makes.
 fn same_bytes_in_every_order(case: &str, p: &dyn Program, left_out: &str) {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let (counts, walked, grant, walk_checks) = walk(p, &EveryItemBut { left_out: None }, &mut store);
     let grant = grant.unwrap_or_else(|| panic!("{case}: the walk made nothing: {counts}"));
     assert!(walked.len() > 1 && counts.found == 0, "{case}: a cold walk makes every entry it reaches: {counts}, {} kept", walked.len());
@@ -496,7 +496,7 @@ fn same_bytes_in_every_order(case: &str, p: &dyn Program, left_out: &str) {
     // The warm run: callers found in the store, one callee made, on a fresh maker.
     let (_, first) = fresh(p);
     let callee = fn_named(first.records, left_out);
-    let mut warm_store = MemoryStore::new_in();
+    let mut warm_store = MemoryStore::new();
     let ids = EveryItemBut { left_out: Some(callee) };
     walk(p, &ids, &mut warm_store);
     let (warm, warm_made, _, _) = walk(p, &ids, &mut warm_store);
@@ -586,7 +586,7 @@ fn test_b() -> u32 {
     let b = builder(prog.panic());
 
     let walk_one_test = |maker: Maker<'static, Grant>, test_key: ItemKey| {
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
         let ids = EveryItemBut { left_out: None };
         let prod = producer();
         let mut rec = Recording { inner: maker, made: Default::default(), grant: None };

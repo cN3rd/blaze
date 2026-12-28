@@ -9,7 +9,6 @@
 //! [`Effect::Unlock`]: crate::Effect::Unlock
 
 use std::{
-    alloc::Global,
     fs::{File, OpenOptions, TryLockError},
     io,
     path::Path,

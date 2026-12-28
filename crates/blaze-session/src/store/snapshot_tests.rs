@@ -38,7 +38,7 @@ fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
         store.put(key(n), &value(n)).expect("a put");
     }
     store.commit_puts().expect("the phase's commit");
-    let snapshot = store.snapshot_in(std::alloc::Global).expect("a snapshot after the phase's commit");
+    let snapshot = store.snapshot_in().expect("a snapshot after the phase's commit");
     // What `Store::get` reads on the command's thread: what every thread must read.
     let mut want: std::vec::Vec<std::vec::Vec<u8>> = std::vec::Vec::new();
     for n in 0..RECORDS {

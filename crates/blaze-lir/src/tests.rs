@@ -6,7 +6,6 @@
 //! The generator draws a plan of plain numbers first and builds it after, so one plan builds
 //! the same function into either sink.
 
-use alloc::alloc::Global;
 use blaze_format::{Aligned, SpanRef};
 use blaze_ids::ContentId;
 use blaze_sim::{Config, Tape};
@@ -153,8 +152,8 @@ struct Tables {
 }
 
 /// Builds a plan into a sink.
-struct Gen<S: Sink<alloc::alloc::Global>> {
-    b: Builder<alloc::alloc::Global, S>,
+struct Gen<S: Sink> {
+    b: Builder<S>,
     pool: Vec<(Value, Ty)>,
     /// How many of `pool` are the entry block's, which dominate every block.
     entry: usize,
@@ -164,9 +163,9 @@ struct Gen<S: Sink<alloc::alloc::Global>> {
     rets: Vec<Ty>,
 }
 
-impl<S: DefaultSink<alloc::alloc::Global>> Gen<S> {
+impl<S: DefaultSink> Gen<S> {
     fn new(plan: &Plan) -> Gen<S> {
-        let mut b = Builder::<alloc::alloc::Global, S>::new_in(plan.ptr_bits, alloc::alloc::Global);
+        let mut b = Builder::<S>::new(plan.ptr_bits);
         let params: Vec<Param> = plan.params.iter().map(|&w| param(pick(&TYS, w), w)).collect();
         let rets: Vec<Ty> = plan.rets.iter().map(|&w| pick(&TYS, w)).collect();
         let ret_params: Vec<Param> = rets.iter().map(|&ty| Param::of(ty)).collect();
@@ -251,7 +250,7 @@ impl<S: DefaultSink<alloc::alloc::Global>> Gen<S> {
             crate::ty::Form::Vector => {
                 let n = crate::index(ty.const_words());
                 let bits = ty.bits(self.b.ptr_bits());
-                let mut words = crate::guard_filled(n, seed, alloc::alloc::Global);
+                let mut words = crate::guard_filled(n, seed);
                 let spare = 32 * ty.const_words() - bits;
                 if spare > 0 {
                     words[n - 1] &= u32::MAX >> spare;
@@ -706,7 +705,7 @@ fn param(ty: Ty, word: u32) -> Param {
     param
 }
 
-fn build<S: DefaultSink<alloc::alloc::Global>>(plan: &Plan) -> Builder<alloc::alloc::Global, S> {
+fn build<S: DefaultSink>(plan: &Plan) -> Builder<S> {
     let mut made = Gen::<S>::new(plan);
     for i in 0..plan.blocks.len() {
         made.block(plan, i);
@@ -714,7 +713,7 @@ fn build<S: DefaultSink<alloc::alloc::Global>>(plan: &Plan) -> Builder<alloc::al
     made.b
 }
 
-fn generated(plan: &Plan) -> Func<alloc::alloc::Global> {
+fn generated(plan: &Plan) -> Func {
     match build::<Full>(plan).finish_checked() {
         Ok(func) => func,
         Err(error) => panic!("the generator made LIR the builder refuses: {error}"),
@@ -726,12 +725,12 @@ fn a_record_reads_back_as_the_function() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let func = generated(&plan(tape));
         let view = func.view();
-        let bytes = persist::to_bytes_in(&view, alloc::alloc::Global);
+        let bytes = persist::to_bytes_in(&view);
         let aligned = Aligned::copy_from(&bytes);
         let read = must_ok_msg(persist::read(&aligned), "a record written reads");
         assert_eq!(read, view);
         assert_eq!(
-            persist::to_bytes_in(&read, alloc::alloc::Global),
+            persist::to_bytes_in(&read),
             bytes,
             "a record read and written again is the same bytes"
         );
@@ -744,7 +743,7 @@ fn the_text_form_reads_back_as_the_function() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let func = generated(&plan(tape));
         let text = print(func.view());
-        let parsed = match parse_in(&text, alloc::alloc::Global) {
+        let parsed = match parse_in(&text) {
             Ok(parsed) => parsed,
             Err(error) => panic!("{error}\n{text}"),
         };
@@ -778,7 +777,7 @@ fn the_walk_requests_what_the_function_refers_to() {
 fn corrupted_bytes_are_refused_without_a_panic() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let func = generated(&plan(tape));
-        let mut bytes = persist::to_bytes_in(&func.view(), alloc::alloc::Global);
+        let mut bytes = persist::to_bytes_in(&func.view());
         let flips = tape
             .vec(1..=4, "flips", |tape| (tape.int::<u32>("flip at"), tape.int::<u8>("flip bits")));
         for (at, byte) in flips {
@@ -790,7 +789,7 @@ fn corrupted_bytes_are_refused_without_a_panic() {
             if verify(view).is_ok() {
                 let text = print(view);
                 assert_eq!(
-                    parse_in(&text, alloc::alloc::Global).map(|it| print(it.view())).as_deref(),
+                    parse_in(&text).map(|it| print(it.view())).as_deref(),
                     Ok(text.as_str())
                 );
             }
@@ -826,8 +825,8 @@ fn corrupted_columns_case(tape: &Tape) {
 }
 
 /// The function of the text form's example, built by hand.
-fn example() -> Func<alloc::alloc::Global> {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+fn example() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -878,12 +877,12 @@ block2 normal:
 fn the_example_prints_as_written_and_parses_as_built() {
     let built = example();
     assert_eq!(print(built.view()), EXAMPLE);
-    let parsed = must_ok_msg(parse_in(EXAMPLE, alloc::alloc::Global), "the example parses");
+    let parsed = must_ok_msg(parse_in(EXAMPLE), "the example parses");
     assert_eq!(parsed.view(), built.view());
 }
 
 /// The rule `verify` refuses `func` by.
-fn refused(func: &Func<alloc::alloc::Global>) -> &'static str {
+fn refused(func: &Func) -> &'static str {
     match verify(func.view()) {
         Ok(_) => panic!("LIR that breaks a rule verified:\n{}", print(func.view())),
         Err(error) => error.rule,
@@ -894,7 +893,7 @@ fn refused(func: &Func<alloc::alloc::Global>) -> &'static str {
 fn naked_asm_requires_a_naked_function() {
     use crate::func::AsmRec;
 
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     b.set_attrs(FnAttrs(FnAttrs::NAKED));
@@ -910,7 +909,7 @@ fn naked_asm_requires_a_naked_function() {
 
 #[test]
 fn a_use_its_value_does_not_dominate_is_refused() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, left, right, join] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -937,7 +936,7 @@ fn each_broken_rule_is_refused() {
     let base = example();
     must_ok_msg(verify(base.view()), "the control verifies");
     // The last instruction of an operation.
-    let at = |func: &Func<alloc::alloc::Global>, op: Op| {
+    let at = |func: &Func, op: Op| {
         must_some_msg(func.ops.iter().rposition(|&it| it == op.to_byte()), "the operation")
     };
 
@@ -1000,7 +999,7 @@ fn each_broken_rule_is_refused() {
 
 #[test]
 fn a_jump_to_a_landing_block_is_refused() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let (entry, landing) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Cleanup));
@@ -1019,7 +1018,7 @@ fn a_jump_to_a_landing_block_is_refused() {
 
 #[test]
 fn atomics_refuse_orderings_their_operation_cannot_have() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1036,7 +1035,7 @@ fn atomics_refuse_orderings_their_operation_cannot_have() {
 
 #[test]
 fn the_builder_names_its_misuse() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1049,7 +1048,7 @@ fn the_builder_names_its_misuse() {
         format!("{:?}", Err::<(), _>(BuildError::LateParam { block: Block(0) }))
     );
 
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let (entry, never) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal));
@@ -1063,7 +1062,7 @@ fn the_builder_names_its_misuse() {
 
 #[test]
 fn constants_take_the_narrowest_form() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -1090,7 +1089,7 @@ fn constants_take_the_narrowest_form() {
 /// after it print `!m0` (`align 2`) and the test fails.
 #[test]
 fn the_access_cap_lowers_later_accesses_only() {
-    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);

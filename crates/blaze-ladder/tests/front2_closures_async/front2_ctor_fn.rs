@@ -282,7 +282,7 @@ fn a_ctor_with_a_drop_field_builds_in_the_census_survey() {
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_scope::names::{self, Written};
     use blaze_surface::{Namespace, PathKind};
-    use std::alloc::Global;
+
     let files = [SourceFile { path: "src/main.rs", text: DROP_PROGRAM }];
     let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
@@ -407,7 +407,7 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
         edition,
     };
     let producer = blaze_ids::producer::Producers::for_tests(b"ctor fn over records").get::<blaze_ids::producer::CodeBuilder>();
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader, Some(main), &builder);
     let walked = walk_records(main, &EveryItem, &mut store, &builder, &producer, &mut maker);
     let logged: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();

@@ -1,4 +1,3 @@
-#![feature(allocator_ext)]
 //! The evaluator on real code (rule 82): every constant of the given source trees that the
 //! evaluator can reach without naming generics, through the driver's path: ZIR (macros
 //! expanded by name), `to_typeck`, the checker, then `value_of` in a `Settle` loop.
@@ -17,7 +16,6 @@
 //! and one location each, and the time.
 
 #![forbid(unsafe_code)]
-#![feature(btreemap_alloc)]
 
 use core::time::Duration;
 use std::{io::Write, path::PathBuf, time::Instant};
@@ -464,7 +462,6 @@ fn main() -> Result<(), Error> {
 fn census(out: &mut impl Write)
     -> Result<(), Error>
 {
-    let alloc = std::alloc::Global;
 
     let trees: Vec<_> = std::env::args().skip(1).collect();
     if trees.is_empty() {
@@ -486,7 +483,7 @@ fn census(out: &mut impl Write)
     let rules = prepared(&defs);
     let mut sites: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
     type Causes = BTreeMap<(&'static str, String), Row>;
-    let mut causes = Causes::new_in(alloc);
+    let mut causes = Causes::new();
     let mut eval_ns = 0u128;
     let mut evals = 0u64;
     for (fi, text) in texts.iter().enumerate() {

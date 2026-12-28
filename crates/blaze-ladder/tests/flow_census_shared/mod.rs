@@ -434,7 +434,6 @@ impl Tally {
 /// by `world.check_borrows`, its verdicts made in a frame reset after it. `frame` is the test's
 /// (the cost meter is placed in it), `alloc` its handle; `start` when the test began.
 pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static blaze_ladder::front2::locals::LocalSources, start: Instant) -> Report {
-    let alloc = std::alloc::Global;
 
     let entries = list(names, world, krate);
     let clock: &'static Clock = &*std::boxed::Box::leak(std::boxed::Box::new(Clock { base: Instant::now() }));

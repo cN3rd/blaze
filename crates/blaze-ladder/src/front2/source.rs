@@ -61,7 +61,7 @@ use crate::seam::PositionGap;
 struct BoundedMemo<K: core::hash::Hash + Eq, V: Copy> {
     map: RefCell<Map<K, V, foldhash::fast::FixedState>>,
     most: usize,
-    alloc: std::alloc::Global,
+
 }
 
 enum BoundedMemoTryError<E> {
@@ -71,9 +71,8 @@ enum BoundedMemoTryError<E> {
 
 impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<K, V> {
     fn new(most: usize) -> Self {
-    let alloc = std::alloc::Global;
 
-        Self { map: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))), most, alloc }
+        Self { map: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))), most }
     }
 
     fn get(&self, key: &K) -> Option<V> {
@@ -1667,10 +1666,7 @@ pub struct Records<'n> {
     /// borrowed snapshot slice identity so repeated `code_id_of` evaluations over one `Records`
     /// reader hash each linked source file at most once.
     code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState>>,
-    /// The allocator the records were opened with, the caller's: a walk's and a digest's
-    /// scratch too.
-    alloc: std::alloc::Global,
-}
+    }
 
 type LocalStarts<'n> = Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
@@ -1721,7 +1717,7 @@ enum ScanCause {
 /// One crate in one immutable native compile. Only keys and offsets cross
 /// worker boundaries. Neither text nor a worker allocator escapes the scan.
 pub struct SharedLocalStarts {
-    alloc: std::alloc::Global,
+
     starts: std::sync::OnceLock<Result<FrozenStarts, (PositionGap, Option<ScanCause>)>>,
     files: parking_lot::RwLock<FrozenLines>,
 }
@@ -1731,7 +1727,6 @@ impl SharedLocalStarts {
     let alloc = std::alloc::Global;
 
         Self {
-            alloc,
             starts: std::sync::OnceLock::new(),
             files: parking_lot::RwLock::new(FrozenLines::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
         }
@@ -1765,7 +1760,7 @@ impl SharedLocalStarts {
                 });
                 (gap, cause)
             })?;
-            let mut kept = FrozenStarts::with_capacity_and_hasher_in(scanned.len(), foldhash::fast::FixedState::default(), self.alloc);
+            let mut kept = FrozenStarts::with_capacity_and_hasher_in(scanned.len(), foldhash::fast::FixedState::default(), std::alloc::Global);
             for (key, start) in scanned {
                 kept.insert(key, start);
             }
@@ -1929,7 +1924,6 @@ impl<'n> Records<'n> {
     /// `keys`: each crate's key by index (index 0 the program's own), as `load` and `log` know
     /// the crates. Nothing is read here.
     pub fn new(keys: &'n [CrateItemKey], load: &'n dyn Load<'n>, log: &'n Log<'n>, storage: &'n RecordsStorage<'n>) -> Records<'n> {
-    let alloc = std::alloc::Global;
 
         let origin_parts = Rc::new(RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
         let loader = storage.loaders.push_get(Box::new(Loader { load, log, origins: Rc::clone(&origin_parts) }));
@@ -1967,7 +1961,6 @@ impl<'n> Records<'n> {
             position_members: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
             position_lines: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
             code_file_ids: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
-            alloc,
         }
     }
 
@@ -2502,7 +2495,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     }
 
     fn code_host_alloc(self) -> Option<std::alloc::Global> {
-        Some(self.alloc)
+        Some(std::alloc::Global)
     }
 
     fn obligation_records(self) -> Option<&'n Records<'n>> {
@@ -2852,7 +2845,6 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             return Some(shared.lookup(self, krate, wanted));
         }
         if !self.local_starts.borrow().contains_key(&krate) {
-            let alloc = self.alloc;
             let built = self.scan_local_starts(krate).map(|starts| {
                 let mut kept = Map::with_capacity_and_hasher(starts.len(), foldhash::fast::FixedState::default());
                 for (key, start) in starts {

@@ -165,7 +165,7 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
     let prepared = &Prepares::new();
     // The evaluator: core's inherent impls of `u32` and `u16` have heads whose array lengths
     // name constants, and `Self::f()` in `impl Tr for u32` reads them (inherent items first).
-    let (mut buckets, mut consts) = (None, Consts::new_in());
+    let (mut buckets, mut consts) = (None, Consts::new());
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut cases = Vec::new();

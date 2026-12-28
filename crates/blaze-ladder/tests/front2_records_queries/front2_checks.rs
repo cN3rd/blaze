@@ -256,7 +256,7 @@ fn deref_and_try_through_front2() {
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut failed = CapVec::new();
     let mut report = CapVec::new();
     let cases = CLEAN.iter().map(|&(n, p)| (n, p, None)).chain(REFUSED.iter().map(|&(n, w)| (n, "must be refused", Some(w))));

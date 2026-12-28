@@ -400,7 +400,6 @@ impl<'a> SourceTexts<'a> for FixtureFiles<'_> {
 fn compare_binding(provider: &'static str, plant: bool) {
     on_checker_stack(move || {
         let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: CALLER }];
         let tc = Toolchain::none();
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -445,14 +444,14 @@ fn compare_binding(provider: &'static str, plant: bool) {
 
         // Empty searches read the items section too. Adding an attributed definition to the
         // provider must invalidate the answer just as moving an existing definition does.
-        let recorder = Recorder::new(RecorderOpts { alloc: a });
+        let recorder = Recorder::new(RecorderOpts {  });
         let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
         let target = definition(view, DROP_PANIC, Panic::Unwind);
         let planned = Planned {
             name: Name::new(Kind::BodyCheck, main.0), phase: Phase::new(Stage::Bodies, 0),
             source: ABSENT, file: Name::new(Kind::FileItems, ABSENT),
         };
-        let body = BodyFrame { frame, alloc: a, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
+        let body = BodyFrame { frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
         heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, &kept)
             .must("the caller's BodyCheck read list");
@@ -479,7 +478,7 @@ fn compare_binding(provider: &'static str, plant: bool) {
         let (i, checked) = checked.must("lazy check").must("main has a body");
         let &[called] = checked.callees.column::<1>() else { panic!("main calls just the declaration") };
         assert_eq!(called, checker_of(declaration));
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let w = whole.resolve(whole.entry().must("whole main"), called, List::EMPTY, &mut ground).must("whole binding");
         let l = lazy.resolve(i, called, List::EMPTY, &mut ground).must("lazy binding");
         assert_eq!(w, (checker_of(lib(1, DROP_PANIC)), List::EMPTY));
@@ -600,7 +599,7 @@ pub extern "C" fn main() -> i32 {
                 let decl = key(0, symbol);
                 assert!(checked.callees.column::<1>().contains(&decl));
                 let expected = key(selected, symbol);
-                let mut ground = PortableTys::new_in();
+                let mut ground = PortableTys::new();
                 let w = whole.resolve(whole.entry().must("whole main"), decl, List::EMPTY, &mut ground).must("whole binding");
                 let l = lazy.resolve(i, decl, List::EMPTY, &mut ground).must("lazy binding");
                 assert_eq!(w, (expected, List::EMPTY), "{panic:?} {symbol}");
@@ -1026,7 +1025,6 @@ mod inner {
 }
 "#;
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none();
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1070,7 +1068,7 @@ mod inner {
         let (li, _) = lazy.check_one(entry).must("lazy check main").must("main has a body");
         let wi = whole.entry().must("whole main");
 
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         // Strong Rust exports resolve identically in whole and lazy to their Rust definitions and become FnKind::Free.
         assert_eq!(whole.resolve(wi, decl_nm, List::EMPTY, &mut ground).must("whole no_mangle"), (def_nm, List::EMPTY));
         assert_eq!(lazy.resolve(li, decl_nm, List::EMPTY, &mut ground).must("lazy no_mangle"), (def_nm, List::EMPTY));
@@ -1094,7 +1092,7 @@ mod inner {
         check_row(&lazy, decl_weak, FnKind::Foreign, "weak_fallback_fn");
 
         // BodyCheck and LazyProgram both record NameCell::Exports for every crate in scope (Rule 21).
-        let recorder = Recorder::new(RecorderOpts { alloc: a });
+        let recorder = Recorder::new(RecorderOpts {  });
         let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
         let planned = Planned {
             name: Name::new(Kind::BodyCheck, main.0),
@@ -1103,7 +1101,7 @@ mod inner {
             file: Name::new(Kind::FileItems, ABSENT),
         };
         let body = BodyFrame {
-            frame: &frame, alloc: a, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
+            frame: &frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
             heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None,
         };
         let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, &kept)
@@ -1293,7 +1291,7 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
         check_row(&lazy, decl_mismatch, FnKind::Foreign, "mismatch_arity");
 
         // Plain extern with matching arity still binds to the same-program Rust export.
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         assert_eq!(whole.resolve(wi, decl_matched, List::EMPTY, &mut ground).must("whole matched_rt"), (def_matched, List::EMPTY));
         assert_eq!(lazy.resolve(li, decl_matched, List::EMPTY, &mut ground).must("lazy matched_rt"), (def_matched, List::EMPTY));
         check_row(&whole, decl_matched, FnKind::Free, "");
@@ -1402,7 +1400,7 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
         let mut ordinary = LazyProgram::from_records(records, &frame, &[0, 2], Some(entry)).must("lang rows from shim_a");
         ordinary.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = ordinary.check_one(entry).must("lazy check main").must("main has a body");
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         assert_eq!(ordinary.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("workspace getenv"), (base_getenv, List::EMPTY));
 
         // Replacing shim_b must also remove it from the link roots or its rt_other
@@ -1412,7 +1410,7 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
         lazy.set_export_override_crates(&[2]);
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(entry).must("lazy check main").must("main has a body");
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         assert_eq!(lazy.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("override getenv"), (shim_a_getenv, List::EMPTY));
         assert_eq!(lazy.resolve(li, decl_other, List::EMPTY, &mut ground).must("fallback other"), (base_other, List::EMPTY));
 
@@ -1640,7 +1638,6 @@ pub extern "C" fn __rust_enable_lse() {}
 "#;
 
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: app_src }];
         let tc = Toolchain::none();
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1728,7 +1725,7 @@ pub extern "C" fn __rust_enable_lse() {}
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(main_key).must("lazy check main").must("main has body");
         let wi = whole.entry().must("whole main");
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
 
         for sym in ["__rust_divhc3", "__powitf2", "__aarch64_cas4_acq_rel", "sqrtf128", "fmaximum"] {
             let decl = checker_of(lib(0, sym));
@@ -1803,9 +1800,9 @@ pub extern "C" fn __rust_enable_lse() {}
             body_sources: None,
             impl_shelf: None,
         };
-        let mut store = blaze_ladder::code_records::MemoryStore::new_in();
+        let mut store = blaze_ladder::code_records::MemoryStore::new();
         let mut maker = blaze_ladder::run::make_one::Maker::new(names_rec, Some(main_key), &builder);
-        let mut walk = blaze_ladder::body_ids::Walk::new_in();
+        let mut walk = blaze_ladder::body_ids::Walk::new();
         let mut main_name = blaze_ladder::body_ids::EntryBuffer::new();
         {
             blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name).must("encode main");

@@ -19,7 +19,6 @@ use blaze_world::PackOrigin;
 use blaze_world::crate_list::{CrateList, TreeRow};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock as Once};
-use std::alloc::Global;
 
 use crate::CliError;
 use crate::store::Store;

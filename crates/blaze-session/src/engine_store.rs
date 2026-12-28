@@ -146,17 +146,17 @@ impl<'r> Listing<'r> {
 
 /// Expansion and D189 readers use independent snapshots. Their owner and reach
 /// index can wait for final publication.
-pub(crate) fn children<A: core::alloc::Allocator + Copy>(
+pub(crate) fn children(
     store: &mut dyn Store<'_>, put: &Put<'_>, parts: &[&[u8]], stage: Stage,
-    ledger: &mut Ledger, alloc: A,
-) -> Result<std::vec::Vec<Key, A>, CliError> {
+    ledger: &mut Ledger
+) -> Result<std::vec::Vec<Key>, CliError> {
     // Strict bottom-up Merkle commit order: write every child expansion record and D189
     // sidecar BEFORE writing the parent record and its `beside` index, so an interrupted run
     // or a mid-loop `COMMIT_BYTES` flush can never commit a parent `CrateScope` record whose
     // child expansion or sidecar records are absent from the store.
     let extra_count = put.extras.map_or(0, |e| e.records.len());
     let sidecar_count = put.sidecars.len();
-    let mut beside = std::vec::Vec::with_capacity_in(extra_count + sidecar_count, alloc);
+    let mut beside = std::vec::Vec::with_capacity(extra_count + sidecar_count);
     if extra_count > 0 || sidecar_count > 0 || put.extras.map_or(false, |e| e.calls > 0) {
         if let Some(extras) = put.extras {
             let (mut written, mut skipped) = (0u32, 0u32);
@@ -192,7 +192,6 @@ pub(crate) fn children<A: core::alloc::Allocator + Copy>(
 /// Puts every record in key order, borrowing a prepared header or building one in `alloc`.
 /// Counts each put in `ledger` under `stage` and returns the number of records.
 pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger) -> Result<u32, CliError> {
-    let alloc = std::alloc::Global;
 
     puts.sort_unstable_by_key(|put| put.key);
     let mut workspace = if stage == Stage::Units {
@@ -240,7 +239,7 @@ pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>,
             }
         };
         let parts = [head, put.payload];
-        let mut beside = children(store, put, &parts, stage, ledger, alloc)?;
+        let mut beside = children(store, put, &parts, stage, ledger)?;
         ledger.put(stage, put.key, &parts, put.payload.len());
         if matches!(stage, Stage::Units | Stage::Outlines | Stage::Names | Stage::Heads) {
             store.put_head_parts(put.key, &parts)?;

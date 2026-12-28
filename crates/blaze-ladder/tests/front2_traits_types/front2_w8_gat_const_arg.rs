@@ -78,7 +78,7 @@ fn run(cases: &[&'static str]) -> Vec<(&'static str, Outcome)> {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let prepared = &Prepares::new();
     let mut buckets = None;
-    let mut consts = Consts::new_in();
+    let mut consts = Consts::new();
     let mut out = Vec::new();
     for &name in cases {
         let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })

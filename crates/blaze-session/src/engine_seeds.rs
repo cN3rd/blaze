@@ -48,7 +48,6 @@
 
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
-use std::alloc::Global;
 use std::sync::OnceLock;
 
 use blaze_cas::plain::Snapshot;
@@ -161,12 +160,11 @@ pub(crate) struct CrateAt {
 
 /// Every crate of `list` by its key's prefix, sorted, with its names record's key, by the names
 /// inputs seam (engine_names.rs `NamesInputs`): on the ready driver a crate's standing row's.
-pub(crate) fn crates_of<A: core::alloc::Allocator>(
+pub(crate) fn crates_of(
     list: &CrateList<'_>,
     names: crate::engine_names::NamesInputs<'_, '_>,
-    alloc: A,
-) -> std::vec::Vec<CrateAt, A> {
-    let mut crates = std::vec::Vec::with_capacity_in(CrateGraph::len(list), alloc);
+) -> std::vec::Vec<CrateAt> {
+    let mut crates = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate(list, names, &mut |one| crates.push(one));
     close(list, &mut crates);
     crates.sort_unstable_by_key(|one| one.prefix);
@@ -281,7 +279,6 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
         &self,
         cell: Want,
     ) -> Option<blaze_ladder::front2::program::lazy::shared::SharedBytes> {
-    let alloc = std::alloc::Global;
 
         let prefix = unit_of(cell);
         let from = self.crates.partition_point(|one| one.prefix < prefix);
@@ -314,7 +311,7 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
                 return None;
             }
         };
-        match dependency_head_decoded(bytes, names_at, cell, alloc) {
+        match dependency_head_decoded(bytes, names_at, cell) {
             Ok(crate::store::record_codec::Decoded::Owned(decoded)) => Some(std::sync::Arc::new(decoded)),
             Ok(crate::store::record_codec::Decoded::Borrowed(raw)) => {
                 let mut owned = std::vec::Vec::with_capacity(raw.len());
@@ -383,19 +380,17 @@ pub(crate) fn dependency_head(bytes: &[u8], names_at: Key, cell: Want) -> Result
 /// stored `BZFZ` payload was compressed at `Level::Fast`. Raw (`< 4 KiB`, incompressible, or
 /// legacy uncompressed) records return [`Decoded::Borrowed`] zero-copy; compressed records return
 /// [`Decoded::Owned`] in `alloc`.
-pub(crate) fn dependency_head_decoded<'b, A: core::alloc::Allocator + Copy>(
+pub(crate) fn dependency_head_decoded<'b>(
     bytes: &'b [u8],
     names_at: Key,
     cell: Want,
-    alloc: A,
-) -> Result<crate::store::record_codec::Decoded<'b, A>, &'static str> {
+) -> Result<crate::store::record_codec::Decoded<'b>, &'static str> {
     if bytes.len() < KEY_BYTES || bytes[..KEY_BYTES] != names_at.0.0 {
         return Err("a dependency head's record does not begin with the names key its key holds (engine_seeds.rs `dependency_key`)");
     }
     let decoded = crate::store::record_codec::decode_if_envelope_in(
         &bytes[KEY_BYTES..],
         crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
-        alloc,
     )
     .map_err(|_| "a dependency head's compressed BZR1 record could not be decoded (engine_seeds.rs `dependency_head_decoded`)")?;
     match FrozenHead::read(decoded.as_slice()) {
@@ -422,22 +417,21 @@ pub(crate) trait HeadRecords: Sync {
     }
     /// Like [`HeadRecords::head`], also transparently decoding a `BZR1` envelope after `KEY_BYTES`
     /// when the stored `BZFZ` payload is compressed while delegating raw records to [`Self::head`].
-    fn head_decoded<'b, A: core::alloc::Allocator + Copy>(
+    fn head_decoded<'b>(
         &self,
         bytes: &'b [u8],
         names_at: Key,
         cell: Want,
-        alloc: A,
-    ) -> Result<crate::store::record_codec::Decoded<'b, A>, &'static str> {
+    ) -> Result<crate::store::record_codec::Decoded<'b>, &'static str> {
         if bytes.len() >= KEY_BYTES && crate::store::record_codec::is_envelope(&bytes[KEY_BYTES..]) {
-            dependency_head_decoded(bytes, names_at, cell, alloc)
+            dependency_head_decoded(bytes, names_at, cell)
         } else {
             self.head(bytes, names_at, cell).map(crate::store::record_codec::Decoded::Borrowed)
         }
     }
 }
 
-impl<A: core::alloc::Allocator + Send + Sync> HeadRecords for Snapshot<A> {
+impl HeadRecords for Snapshot<::std::alloc::Global> {
     fn record(&self, key: Key) -> Result<Option<&[u8]>, Unreadable> {
         self.get(&blaze_cas::Key(key.0)).map_err(|why| {
             drop(why);
@@ -952,7 +946,7 @@ pub(crate) struct RequestTable<'p> {
     /// (`StretchHeads::not_theirs`): a cell a thousand bodies ask is formatted once.
     refused: papaya::HashMap<CellId, NotTheirs, foldhash::fast::FixedState>,
     twice: AtomicU32,
-    heap: std::alloc::Global,
+
     /// Where a body's need of an item declared in that body is made (front2 tables/seeds.rs
     /// `BodyLocals`): the rule, `Lowered`, set by [`RequestTable::build`]; a test plants
     /// `AskTheRequest` through engine_check.rs `Opts::body_locals` (rule 23).
@@ -1037,7 +1031,6 @@ impl<'p> RequestTable<'p> {
         root: &str,
         tool: Tool,
     ) -> Result<RequestTable<'p>, CliError> {
-    let heap = std::alloc::Global;
 
         let (had_root, listed_from_root) = match store.named(root)? {
             Some(keys) => {
@@ -1048,14 +1041,13 @@ impl<'p> RequestTable<'p> {
             }
             None => (false, 0),
         };
-        let shared = std::alloc::Global;
         Ok(RequestTable {
             imports: blaze_ladder::front2::tables::head::FrozenImportPlans::new(),
-            views: blaze_ladder::front2::borrows::MethodViews::new(shared),
+            views: blaze_ladder::front2::borrows::MethodViews::new(),
             world: None,
             globals: None,
             shards: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
-            snapshot: store.snapshot_in(shared)?,
+            snapshot: store.snapshot_in()?,
             heads,
             crates,
             names,
@@ -1075,7 +1067,6 @@ impl<'p> RequestTable<'p> {
             first_past_cap: AtomicU32::new(0),
             refused: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             twice: AtomicU32::new(0),
-            heap,
             body_locals: BodyLocals::Lowered,
         })
     }
@@ -1251,7 +1242,7 @@ impl<'p> RequestTable<'p> {
                 return DependencyRead::Bad(HeadReadFault::StoreRead { dependency: true, key, why: crate::front_load::store_refusal(key, why) });
             }
         };
-        match dependency_head_decoded(bytes, names_at, cell, std::alloc::Global) {
+        match dependency_head_decoded(bytes, names_at, cell) {
             Ok(crate::store::record_codec::Decoded::Borrowed(_)) => DependencyRead::Found,
             Ok(crate::store::record_codec::Decoded::Owned(decoded)) => {
                 let slab = self.decoded_deps.get_or_init(|| crate::engine_heads_once::SliceSlab::new());
@@ -1423,7 +1414,6 @@ impl<'p> RequestTable<'p> {
         if let Some((_, _, why)) = member_error {
             return Err(EngineCheckError::from(why).into());
         }
-        let g = std::alloc::Global;
         let fresh = self.fresh.pin();
         let mut pending = 0u32;
         let not_put = self.visit_pending(|_| pending = pending.saturating_add(1));
@@ -1685,7 +1675,7 @@ pub(crate) struct StretchHeads<'t, 's: 'n, 'n> {
     /// Stretch-local memo of resolved cells in `g` (0 bytes in stretch `frame`, dropped with the
     /// stretch, capped at [`MOST_CELLS`] per rule 18).
     memo: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], CachedKnown<'t>, foldhash::fast::FixedState>>,
-    g: std::alloc::Global,
+
 }
 
 impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
@@ -1694,7 +1684,6 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     where
         't: 'n,
     {
-    let g = std::alloc::Global;
 
         names.share_method_views(&table.views);
         StretchHeads {
@@ -1703,7 +1692,6 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
             names,
             owners: RefCell::new(owners),
             memo: RefCell::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())),
-            g,
         }
     }
 
@@ -1957,7 +1945,6 @@ impl<'t> RequestHeads for StretchHeads<'t, '_, '_> {
     }
 
     fn refused(&self, cell: Want, error: &FreezeError) {
-        let g = self.table.heap;
         let head = crate::engine_head_consts::head_label(self.names, cell);
         let why = crate::engine_head_notes::leak(format_args!("{}", crate::engine_head_notes::Reason(error)));
         self.table.keep_first_failure(cell, FirstFailure { head, why });

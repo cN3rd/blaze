@@ -1325,7 +1325,7 @@ mod tests {
                 &b.view(owner, root),
                 &fx,
                 &mut tc,
-                &crate::world::Needs::new_in(),
+                &crate::world::Needs::new(),
                 crate::machine::Plant::None,
             )? {
                 crate::Outcome::Done(c) => Ok(c),

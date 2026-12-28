@@ -1447,7 +1447,7 @@ pub extern \"C\" fn main() -> i32 {
             producer,
             edition,
         };
-        let mut store = MemoryStore::new_in();
+        let mut store = MemoryStore::new();
 
         let frame1 = blaze_ladder::front2::locals::LocalSources::default();
         let log1 = &(Log::new(&crate_names));

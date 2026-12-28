@@ -8,7 +8,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocation with guarded scratch vectors.
 
-use core::alloc::Allocator;
 
 use super::{
     SimplifyError, at,
@@ -38,8 +37,8 @@ pub struct SoaStats {
 
 /// Output of [`rewrite_local_aos_to_soa`].
 #[derive(Debug)]
-pub struct SoaOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct SoaOutput {
+    pub func: Func,
     pub stats: SoaStats,
 }
 
@@ -61,22 +60,20 @@ enum IvFrame {
 
 /// Decomposes an integer expression into `(iv_scale, const_offset)` representing
 /// `iv_inst * iv_scale + const_offset`, bounded by `MAX_ADDR_DEPTH`.
-fn decompose_iv_int<A: Allocator + Copy>(
+fn decompose_iv_int(
     view: &View<'_>,
     val: u32,
     iv_inst: u32,
     start_depth: u32,
-    alloc: A,
 ) -> Option<(u64, i64)> {
+
     // PtrAdd sign-extends its operand. Rebuilding a narrow IV or constant
     // as an unsigned i64 would change negative displacements.
     if Ty(*view.tys.get(to_idx(val))?) != Ty::I64 {
         return None;
     }
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let mut frames = super::scratch_vec::<IvFrame>(16, wave_alloc);
-    let mut vals = super::scratch_vec::<(u64, i64)>(16, wave_alloc);
+    let mut frames = super::scratch_vec::<IvFrame>(16);
+    let mut vals = super::scratch_vec::<(u64, i64)>(16);
     {
         frames.push(IvFrame::Eval { val, depth: start_depth })
     };
@@ -221,12 +218,12 @@ mod tests {
         func::{Conv, SlotKind},
         simplify::sound_tests::must_ok,
     };
-    use alloc::alloc::Global;
+
 
     #[test]
     fn column_stride_must_not_unwrap_a_wrapped_index() {
         for (start, columns) in [(0u128, 1), (1u128 << 60, 0)] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(32, 3, SlotKind::Named);
@@ -253,14 +250,14 @@ mod tests {
             b.begin(exit);
             b.ret(&[value]);
             let func = must_ok(b.finish_checked());
-            let result = must_ok(rewrite_local_aos_to_soa(func.view(), alloc::alloc::Global));
+            let result = must_ok(rewrite_local_aos_to_soa(func.view()));
             assert_eq!(result.stats.columns_created, columns);
         }
     }
 
     #[test]
     fn or_checks_both_the_stride_and_existing_offset() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -277,7 +274,7 @@ mod tests {
         let overlap = b.binary(Op::Or, Flags::NONE, base, eight);
         b.ret(&[good]);
         let func = must_ok(b.finish_checked());
-        let index = |v| decompose_iv_int(&func.view(), v, i.0, 0, alloc::alloc::Global);
+        let index = |v| decompose_iv_int(&func.view(), v, i.0, 0);
         assert_eq!(index(good.0), Some((24, 6)));
         assert_eq!(index(repeated.0), None);
         assert_eq!(index(overlap.0), None);
@@ -285,14 +282,13 @@ mod tests {
 }
 
 /// Require a unique latch and entry edge, including their argument lists.
-fn find_counted_loops<'a, A: Allocator + Copy>(
+fn find_counted_loops<'a>(
     view: &View<'_>,
-    cfg: &CfgInfo<A>,
+    cfg: &CfgInfo,
 ) -> crate::GuardedVec<CountedLoop> {
-    let wave_alloc = alloc::alloc::Global;
 
-    let mut loops = super::scratch_vec(0, wave_alloc);
-    let mut latches = super::scratch_vec(0, wave_alloc);
+    let mut loops = super::scratch_vec(0);
+    let mut latches = super::scratch_vec(0);
     for &header in &cfg.graph.rpo {
         if header == 0 || view.block_kind(Block(header)) != BlockKind::Normal {
             continue;
@@ -339,8 +335,8 @@ fn find_counted_loops<'a, A: Allocator + Copy>(
     loops
 }
 
-fn push_bin_emit<A: Allocator>(
-    func: &mut Func<A>,
+fn push_bin_emit(
+    func: &mut Func,
     op: Op,
     flags: Flags,
     ty: Ty,
@@ -357,11 +353,11 @@ fn push_bin_emit<A: Allocator>(
 
 /// Cap access alignment at the actual column alignment, which accounts
 /// for both the new element stride and the slot's alignment.
-fn column_mem_attr<A: Allocator>(
+fn column_mem_attr(
     view: &View<'_>,
     orig_attr: u32,
     max_align: u8,
-    func: &mut Func<A>,
+    func: &mut Func,
 ) -> Option<u32> {
     let Some(row) = orig_attr.checked_sub(1) else {
         return Some(0);
@@ -397,13 +393,12 @@ struct LocalFieldSpec {
 }
 
 /// Decomposes a pointer expression + memory offset relative to any `Op::SlotAddr(slot_id)` root.
-fn decompose_local_slot_ptr<A: Allocator + Copy>(
+fn decompose_local_slot_ptr(
     view: &View<'_>,
     ptr_val: u32,
     extra_off: i32,
     slot_id: u32,
     iv_inst: u32,
-    alloc: A,
 ) -> Option<(u64, i64)> {
     let mut cur = ptr_val;
     let mut scale = 0u64;
@@ -419,7 +414,7 @@ fn decompose_local_slot_ptr<A: Allocator + Copy>(
         let idx = to_idx(at(view.data, pi));
         let base = at(view.extra, idx);
         let by = at(view.extra, idx + 1);
-        let (s_by, c_by) = decompose_iv_int(view, by, iv_inst, depth + 1, alloc)?;
+        let (s_by, c_by) = decompose_iv_int(view, by, iv_inst, depth + 1)?;
         scale = scale.checked_add(s_by)?;
         off = off.checked_add(c_by)?;
         cur = base;
@@ -449,16 +444,14 @@ fn scalar_field_bytes(ty: Ty, ptr_bits: u32) -> Option<u32> {
 /// - Rewrites every hot load/store to unit-stride `col_slot + iv * field_size` (unlocking 4x SIMD auto-vectorization),
 /// - Drops **cold** (write-only, never-loaded) field stores completely,
 /// - Keeps the function's signature and external ABI 100% unchanged!
-pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
+pub fn rewrite_local_aos_to_soa(
     view: View<'_>,
-    alloc: A,
-) -> Result<SoaOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<SoaOutput, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 || len == 0 || view.slots.is_empty() {
-        return Ok(SoaOutput { func: view.to_func_in(alloc), stats: SoaStats::default() });
+        return Ok(SoaOutput { func: view.to_func_in(), stats: SoaStats::default() });
     }
 
     // Bound whole-function scans and candidate comparisons by input work.
@@ -466,7 +459,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
     let mut scans_left = 16usize;
     let mut match_work = len.saturating_mul(64);
 
-    let mut cur = view.to_func_in(alloc);
+    let mut cur = view.to_func_in();
     let mut total = SoaStats::default();
     let slot_count = view.slots.len();
 
@@ -488,7 +481,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
 
         let Some(remaining) = scans_left.checked_sub(1) else { break };
         scans_left = remaining;
-        let cfg = CfgInfo::build(&v, alloc);
+        let cfg = CfgInfo::build(&v);
         if !cfg.graph.dom_settled {
             break;
         }
@@ -499,7 +492,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
 
         // Reject slots with explicit lifetime markers (`SlotLive`/`SlotDead`) so lifetime
         // semantics never drift, and seed all `Op::SlotAddr(slot_id)` instructions.
-        let mut derived = super::scratch_filled(v_len, false, wave_alloc);
+        let mut derived = super::scratch_filled(v_len, false);
         let mut has_slot_addr = false;
         for inst in 0..v_len {
             if v.data.get(inst) != Some(&slot_id) {
@@ -542,8 +535,8 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         // non-volatile `Load`/`Store` (as address, NEVER stored value!) inside a counted loop
         // with one consistent `struct_stride >= 16` dividing `slot_size`.
         let mut stride: Option<u64> = None;
-        let mut fields = super::scratch_vec::<LocalFieldSpec>(0, wave_alloc);
-        let mut accesses = super::scratch_vec::<LocalAosAccess>(0, wave_alloc);
+        let mut fields = super::scratch_vec::<LocalFieldSpec>(0);
+        let mut accesses = super::scratch_vec::<LocalAosAccess>(0);
         let mut slot_ok = true;
 
         for inst in 0..v_len {
@@ -629,7 +622,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                     continue;
                 }
                 let Some((scale, total_off)) =
-                    decompose_local_slot_ptr(&v, mem_ptr, mem_off, slot_id, lp.iv_inst, alloc)
+                    decompose_local_slot_ptr(&v, mem_ptr, mem_off, slot_id, lp.iv_inst)
                 else {
                     continue;
                 };
@@ -715,8 +708,8 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         };
 
         // Partition fields into hot (loaded at least once) vs cold (never loaded -> stores elided).
-        let mut field_to_col = super::scratch_filled(fields.len(), NONE, wave_alloc);
-        let mut hot_fields = super::scratch_vec::<LocalFieldSpec>(0, wave_alloc);
+        let mut field_to_col = super::scratch_filled(fields.len(), NONE);
+        let mut hot_fields = super::scratch_vec::<LocalFieldSpec>(0);
         let mut hot_bytes = 0u64;
         for (fi, &f) in fields.iter().enumerate() {
             if f.loaded {
@@ -733,7 +726,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         // A unit step does not prove a trip bound. An out-of-slot cold
         // store may be the first fault, even if the loop also touches a
         // hot field later. Require an earlier retained access to this row.
-        let mut checked_row = super::scratch_filled(v.blocks(), NONE, wave_alloc);
+        let mut checked_row = super::scratch_filled(v.blocks(), NONE);
         for acc in accesses.iter() {
             let Some(&blk) = cfg.inst_block.get(acc.inst) else { continue 'slots };
             let Some(field) = fields.get(acc.field_idx) else { continue 'slots };
@@ -751,7 +744,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         }
 
         // Verify column sizes fit `u32` before mutating.
-        let mut col_sizes = super::scratch_vec::<(u32, u8)>(hot_fields.len(), wave_alloc);
+        let mut col_sizes = super::scratch_vec::<(u32, u8)>(hot_fields.len());
         let mut sizes_ok = true;
         for f in hot_fields.iter() {
             let Some(col_bytes) = elem_count.checked_mul(f.size) else {
@@ -772,7 +765,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         }
 
         // Map each access instruction to its index in `accesses`.
-        let mut access_map = super::scratch_filled(v_len, NONE, wave_alloc);
+        let mut access_map = super::scratch_filled(v_len, NONE);
         for (ai, acc) in accesses.iter().enumerate() {
             set_at(&mut access_map, acc.inst, to_u32(ai));
         }
@@ -780,7 +773,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         // Rebuild `Func` allocating `K = hot_fields.len()` contiguous column `SlotRec`s and
         // rewriting every hot load/store to unit-stride `col_slot_k + iv * field_size` while
         // eliding dead stores to cold-only fields!
-        let mut func = v.to_func_in(alloc);
+        let mut func = v.to_func_in();
         func.ops.clear();
         func.flags.clear();
         func.tys.clear();
@@ -801,9 +794,9 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
             });
         }
 
-        let mut val_map = super::scratch_filled(v_len, NONE, wave_alloc);
-        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
-        let mut col_bases = super::scratch_vec::<u32>(hot_fields.len(), wave_alloc);
+        let mut val_map = super::scratch_filled(v_len, NONE);
+        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+        let mut col_bases = super::scratch_vec::<u32>(hot_fields.len());
         let mut loads_here = 0u32;
 
         for b in 0..v.blocks() {
@@ -959,8 +952,8 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
             &fixups,
             "unmapped operand in rewrite_local_aos_to_soa",
         )?;
-        let cleaned = dead(func.view(), alloc)?;
-        crate::verify::verify_in(cleaned.view(), cleaned.allocator())
+        let cleaned = dead(func.view())?;
+        crate::verify::verify_in(cleaned.view())
             .map_err(SimplifyError::Verify)?;
 
         let saved_pct = u32::try_from(

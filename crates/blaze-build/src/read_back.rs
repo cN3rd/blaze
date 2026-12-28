@@ -24,7 +24,6 @@
 // #![blaze::host_glue]
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use blaze_emit::{Arch, Isa, Named, Names, Os, Outside, RecordEmitError, RoutinePlaces, emit_opt_record_measured};
 use blaze_launch_rt::exec::Executable;
@@ -141,12 +140,12 @@ fn charge_parts(remaining: &mut u64, count: u64, ty: PTy) -> Result<(), ReadBack
 /// The placed allocations, LIR function and returned leaves use `layouts`' allocator.
 /// Emission uses `cx.scratch`. The arm64 harness requires 64-bit target pointers
 /// and refuses walks exceeding 65,536 parts.
-pub fn read_back<A: Allocator + Clone>(
+pub fn read_back(
     ty: PTy,
-    record: &DataRecord<A>,
-    layouts: &mut Layouts<A>,
+    record: &DataRecord,
+    layouts: &mut Layouts,
     cx: &mut LayoutCx<'_, '_>,
-) -> Result<Vec<u64, A>, ReadBackError> {
+) -> Result<Vec<u64>, ReadBackError> {
     // Placement and emitted loads use native arm64 addresses and metadata.
     // Even an empty slice with no relocations contains both words.
     if layouts.ptr_bytes() != crate::layout::DEFAULT_PTR_BYTES {
@@ -199,7 +198,7 @@ pub fn read_back<A: Allocator + Clone>(
         }
     }
 
-    let mut b = Builder::<A, Full>::new_in(64, alloc.clone());
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -213,7 +212,7 @@ pub fn read_back<A: Allocator + Clone>(
     charge_parts(&mut remaining, 1, ty)?;
     enqueue(&mut stack, Part { ty, ptr: root, off: 0, allocation: 0, offset: 0, tbi: false });
     let mut parts = CapVec::new();
-    let leaf = |b: &mut Builder<A, Full>, v: Value, leaves: &mut u32| -> Result<(), ReadBackError> {
+    let leaf = |b: &mut Builder<Full>, v: Value, leaves: &mut u32| -> Result<(), ReadBackError> {
         let wide = match b.ty(v) == Ty::I64 {
             true => v,
             false => b.convert(Op::Zext, Flags::NONE, Ty::I64, v),
@@ -437,7 +436,7 @@ pub fn read_back<A: Allocator + Clone>(
     }
     let exec = Executable::written(emitted.code.len(), 0, |o, _| o.copy_from_slice(&emitted.code))
         .map_err(ReadBackError::Map)?;
-    let mut got: Vec<u64, A> = Vec::new_in(alloc);
+    let mut got: Vec<u64> = Vec::new_in(alloc);
     got.resize(host_size(u64::from(leaves))?, 0);
     #[expect(unsafe_code, reason = "invoke the read-back entry with its checked buffers")]
     // SAFETY: the verified, relocation-free entry has the C signature set above.
@@ -455,7 +454,7 @@ pub fn read_back<A: Allocator + Clone>(
 
 /// Where variant `index`'s fields start in `field_types`' list of a tagged enum: after the
 /// fields of the variants before it.
-fn variant_first<A: Allocator + Clone>(layouts: &Layouts<A>, id: crate::layout::LayoutId, index: u32) -> u64 {
+fn variant_first(layouts: &Layouts, id: crate::layout::LayoutId, index: u32) -> u64 {
     // At most u32::MAX variants, each with at most u32::MAX fields.
     let mut first = 0u64;
     for v in 0..index {
@@ -475,7 +474,7 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn a_tag_cannot_select_an_uninhabited_zst_payload() {
-    use alloc::alloc::Global;
+
     use blaze_typeck::AdtKind;
     use crate::layout::{IntRepr, ReprAttrs, tests::{F, G, World}};
 
@@ -484,9 +483,9 @@ fn a_tag_cannot_select_an_uninhabited_zst_payload() {
     let repr = ReprAttrs { int: Some(IntRepr::Unsigned(UintTy::U8)), ..ReprAttrs::RUST };
     let key = world.def(AdtKind::Enum, 0, &[&[], &[F::Leaf(PNode::Never)]], repr);
     let ty = ground.adt(key, &[]);
-    let mut layouts = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut ground.t, facts: &world, scratch: alloc::alloc::Global };
-    let record = DataRecord::literal(&[1], Global);
+    let mut layouts = Layouts::new();
+    let mut cx = LayoutCx { ground: &mut ground.t, facts: &world };
+    let record = DataRecord::literal(&[1]);
     assert!(matches!(read_back(ty, &record, &mut layouts, &mut cx),
         Err(ReadBackError::Refused { why: "a tag for an uninhabited variant", .. })));
 }

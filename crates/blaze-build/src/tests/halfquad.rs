@@ -4,7 +4,7 @@
 //! legalize (INTRINSICS.md P3) is the piece that rewrites `f16`/`f128` operations for it.
 
 use super::{
-    BodyBuf, Built, Expr, ExprId, Global, InferCtx, ItemKey, Lit, MAIN, Needs, Outcome, PNode, PTy,
+    BodyBuf, Built, Expr, ExprId, InferCtx, ItemKey, Lit, MAIN, Needs, Outcome, PNode, PTy,
     PortableTys, Subst, test_adts, TestWorld, Ty, own_sig, vec_of,
 };
 
@@ -18,19 +18,19 @@ const F128: PNode = PNode::Float(blaze_typeck::FloatTy::F128);
 
 /// As tests.rs `build_instance`, without its `emits` (the module's reason): checks `body` of
 /// `owner` and builds its one instance, verified.
-fn built_unemitted(world: &TestWorld, body: &BodyBuf, owner: ItemKey, root: ExprId) -> Built<Global> {
+fn built_unemitted(world: &TestWorld, body: &BodyBuf, owner: ItemKey, root: ExprId) -> Built {
     let view = body.view(owner, root);
     let mut ty = InferCtx::new();
-    let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new_in()) {
+    let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),
         Err(error) => panic!("the check failed: {error:?}"),
     };
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = world.sig(owner) else { panic!("a signature for the owner") };
-    let mut ground = PortableTys::new_in();
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
-    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(world, body), Global).unwrap_or_else(|error| panic!("the build failed: {error}"));
+    let mut ground = PortableTys::new();
+    let mut subst = Subst { args: &[], ground: &mut ground };
+    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(world, body)).unwrap_or_else(|error| panic!("the build failed: {error}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|error| panic!("does not verify: {error}\n{}", blaze_lir::print(built.func.view())));
     built
 }
@@ -90,9 +90,9 @@ fn f16_f128_lits_and_abi() {
     let (h, q) = (g.n(F16), g.n(F128));
     let q4 = g.adt(quad4, &[]);
     let mut class = |t: PTy| {
-        let mut ls = Layouts::new_in(Global);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &lw, scratch: alloc::alloc::Global };
-        class_of(&mut ls, t, &mut cx, Global).unwrap_or_else(|e| panic!("{t:?}: {e}"))
+        let mut ls = Layouts::new();
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &lw };
+        class_of(&mut ls, t, &mut cx).unwrap_or_else(|e| panic!("{t:?}: {e}"))
     };
     let (ch, cq, cq4) = (class(h), class(q), class(q4));
     assert_eq!((ch, cq, cq4), (Class::Float { size: 2 }, Class::Float { size: 16 }, Class::Hfa { count: 4, size: 16 }));

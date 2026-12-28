@@ -2199,11 +2199,11 @@ fn scan_proj_clauses<'a>(
 fn portable_array_preserves_or_substitutes_both_parameter_kinds() {
     use crate::tests::success;
 
-    let mut src = PortableTys::new_in();
+    let mut src = PortableTys::new();
     let elem = success(src.intern(PNode::Param(0)));
     let len = success(src.intern(PNode::ConstParam(1)));
     let root = success(src.intern(PNode::Array(elem, len)));
-    let mut out = PortableTys::new_in();
+    let mut out = PortableTys::new();
     let boolean = success(out.intern(PNode::Bool));
     let size = success(out.intern(PNode::ConstParam(3)));
     let copied = success(copy_into(src.view(), root, Params::Preserve, &mut out));

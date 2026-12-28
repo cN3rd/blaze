@@ -1,4 +1,3 @@
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     AirTy, BinOp, Block, BlockKind, BorrowKind, CastKind, ConstKind, LocalKind, Operand, Place, PlaceId, Proj,
@@ -33,7 +32,7 @@ enum PatternChildren {
     Skip,
 }
 
-impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+impl Lower<'_, '_, '_, '_, '_, '_> {
     // A move on one edge cannot invalidate the origins on sibling edges or
     // loop backedges. Restore the enclosing depth even when lowering fails.
     pub(super) fn in_control(
@@ -283,14 +282,13 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         };
         // The symbolic walk rejects every nominal field and generic parameter,
         // including ones nested inside tuples, records and arrays.
-        let backing = self.backing;
         let mut selection_error = None;
         let plan = plan_drop_with(
             tys,
             source,
             owner,
             item,
-            |ty| matches!(super::place::symbolic_needs_drop(tys, ty, backing), Ok(false)),
+            |ty| matches!(super::place::symbolic_needs_drop(tys, ty), Ok(false)),
             || {
                 let target = match adts.drop_with_impl(value, context, self.subst.ground) {
                     Ok(target) => target,
@@ -916,7 +914,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         }
         // Each checked row enters once, so there are at most body.pats.len()
         // visits. Keep the index sparse for small patterns in large bodies.
-        let mut slots = IndexSlots::new_in(self.backing);
+        let mut slots = IndexSlots::new();
         let mut visited = Vec::<(PatId, bool)>::new();
         let mut work = Vec::new();
         work.push(Work::Enter(root));
@@ -1133,7 +1131,6 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     fn guard_reads_binding(
         &self, root: ExprId, bindings: &[(Name, PatId)],
     ) -> Result<bool, BuildError> {
-    let alloc = alloc::alloc::Global;
 
         let mut pending = Vec::new();
         let mut seen = alloc::collections::BTreeSet::new();

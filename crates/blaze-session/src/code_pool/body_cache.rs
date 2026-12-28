@@ -1,6 +1,5 @@
 //! Dependency BZAIR01 writeback and cached LIR capture, inlining, and Tier-1 emission.
 
-use core::alloc::Allocator;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_code::record::{Symbol as CodeSymbol, TrapSource};
@@ -173,10 +172,10 @@ pub(crate) enum DepBodyIrWriteback {
 /// canonical 16-byte-aligned `BLZLIR03` wire format via the one home in `blaze_ladder::export_lto`
 /// (Rule 11, Rule 30). The ladder encoder grows the caller's allocator-generic output
 /// directly so the worker can reuse its capacity across jobs.
-pub(crate) fn encode_built_lir_in<A: Allocator, B: Allocator>(
-    built: &BuiltLir<A>,
+pub(crate) fn encode_built_lir_in(
+    built: &BuiltLir,
     declared: &DeclaredList,
-    out: &mut Vec<u8, B>,
+    out: &mut Vec<u8>,
 ) -> Option<()> {
     blaze_ladder::run::make_one::export_lto::encode_built_lir_with_declared_into(
         built,
@@ -187,37 +186,36 @@ pub(crate) fn encode_built_lir_in<A: Allocator, B: Allocator>(
 }
 
 /// Decodes a 16-byte-aligned `BLZLIR03` cached LIR payload into owned columns.
-pub(crate) fn decode_built_lir_in(bytes: &[u8]) -> Option<BuiltLir<std::alloc::Global>> {
-    let alloc = std::alloc::Global;
+pub(crate) fn decode_built_lir_in(bytes: &[u8]) -> Option<BuiltLir> {
 
-    blaze_ladder::run::make_one::export_lto::decode_built_lir_body_in(bytes, alloc)
+    blaze_ladder::run::make_one::export_lto::decode_built_lir_body_in(bytes)
 }
 
 /// Lowers `(tabled, name)` through `maker` into a verified, libm-prepared `BLZLIR03` payload
 /// and writes the encoded bytes into `out`.
 ///
 /// Rejects `NORETURN` functions and any lowering/verification failure cleanly (`false`).
-pub(crate) fn capture_built_lir_in<'n, G, T, B: Allocator>(
+pub(crate) fn capture_built_lir_in<'n, G, T>(
     maker: &mut Maker<'n, G, T>,
     grant: &G,
     tabled: ItemKey,
     name: &[u8],
     machine: ExportLtoMachine,
-    out: &mut Vec<u8, B>,
+    out: &mut Vec<u8>,
 ) -> bool
 where
     G: Grant,
     T: Typing<RecordsProgram<'n>>,
 {
     let scratch = std::alloc::Global;
-    let mut declared = DeclaredList::new_in();
-    let Ok(mut built) = maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), scratch, Some(scratch)) else {
+    let mut declared = DeclaredList::new();
+    let Ok(mut built) = maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), Some(scratch)) else {
         return false;
     };
     let is_noreturn = (built.func.view().head.attrs & blaze_lir::func::FnAttrs::NORETURN) != 0;
     !is_noreturn
         && prepare_built_lir_in_place(&mut built, machine).is_ok()
-        && blaze_lir::verify::verify_in(built.func.view(), scratch).is_ok()
+        && blaze_lir::verify::verify_in(built.func.view()).is_ok()
         && encode_built_lir_in(&built, &declared, out).is_some()
         && !out.is_empty()
 }
@@ -271,7 +269,7 @@ pub(crate) struct BlzlirBodyCache {
     total_bytes: CachePadded<AtomicUsize>,
     max_bytes: usize,
     max_entries: usize,
-    shared: std::alloc::Global,
+
 }
 
 impl BlzlirBodyCache {
@@ -283,7 +281,6 @@ impl BlzlirBodyCache {
         max_bytes: usize,
         max_entries: usize,
     ) -> Self {
-    let shared = std::alloc::Global;
 
         Self {
             admission: Arc::new(super::sched::TierBudget::default()),
@@ -295,7 +292,6 @@ impl BlzlirBodyCache {
             total_bytes: CachePadded::new(AtomicUsize::new(0)),
             max_bytes,
             max_entries,
-            shared,
         }
     }
 
@@ -320,7 +316,7 @@ impl BlzlirBodyCache {
         // Allocate payload outside the shard writer lock (Rule 12).
         let mut copy = Vec::with_capacity(new_len);
         copy.extend_from_slice(blzlir_bytes);
-        let entry = CachedBlzlirEntry { digest, bytes: Arc::new_in(copy, self.shared) };
+        let entry = CachedBlzlirEntry { digest, bytes: Arc::new(copy) };
 
         let [prefix, ..] = symbol.0;
         let Some(writer) = self.writers.get(usize::from(prefix) % self.writers.len()) else {
@@ -426,14 +422,14 @@ pub(crate) struct CompiledOpt<'t> {
 struct DecodedBlzlirCallee {
     sym: CodeSymbol,
     digest: [u8; 32],
-    built: BuiltLir<std::alloc::Global>,
+    built: BuiltLir,
 }
 
 /// Read-only [`Bodies`] provider over decoded `BLZLIR03` callees from
 /// [`BlzlirBodyCache`] for Tier-1 opt `inline_guided_with_cache` (Rules 11, 18, 25).
 struct BlzlirBodies<'r> {
     root_id: BodyId,
-    root: &'r BuiltLir<std::alloc::Global>,
+    root: &'r BuiltLir,
     callees: Vec<DecodedBlzlirCallee>,
     by_id: CapMap<BodyId, usize, foldhash::fast::FixedState>,
 }
@@ -441,7 +437,7 @@ struct BlzlirBodies<'r> {
 impl<'r> BlzlirBodies<'r> {
     fn build(
         root_sym: CodeSymbol,
-        root: &'r BuiltLir<std::alloc::Global>,
+        root: &'r BuiltLir,
         cache: &BlzlirBodyCache,
         machine: ExportLtoMachine,
         is_stopped: &dyn Fn() -> bool,
@@ -485,7 +481,7 @@ impl<'r> BlzlirBodies<'r> {
                     continue;
                 }
                 if prepare_built_lir_in_place(&mut decoded, machine).is_err()
-                    || blaze_lir::verify::verify_in(decoded.func.view(), std::alloc::Global).is_err()
+                    || blaze_lir::verify::verify_in(decoded.func.view()).is_err()
                 {
                     continue;
                 }
@@ -507,7 +503,7 @@ impl<'r> BlzlirBodies<'r> {
     }
 
     #[inline]
-    fn built_of(&self, id: BodyId) -> Option<&BuiltLir<std::alloc::Global>> {
+    fn built_of(&self, id: BodyId) -> Option<&BuiltLir> {
         if id == self.root_id {
             return Some(self.root);
         }
@@ -593,7 +589,7 @@ fn put_at_place<T: Copy>(vec: &mut std::vec::Vec<T>, place: usize, val: T, fill:
 }
 
 fn resolve_built_callee<'b, 'a>(
-    built: &'b BuiltLir<std::alloc::Global>,
+    built: &'b BuiltLir,
     place: usize,
 ) -> Option<Callee<'b>> {
     match *built.funcs.get(place)? {
@@ -614,7 +610,6 @@ fn emit_opt_code_record_with_cache_in<'a>(
     machine: ExportLtoMachine,
     is_stopped: &dyn Fn() -> bool,
 ) -> Option<([u8; 32], EncodedRecord<'a>, Vec<([u8; 32], [u8; 32])>)> {
-    let scratch = std::alloc::Global;
 
     if is_stopped() {
         return None;
@@ -627,7 +622,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
     if is_stopped() {
         return None;
     }
-    let verified_pre = blaze_lir::verify::verify_in(built.func.view(), scratch).ok()?;
+    let verified_pre = blaze_lir::verify::verify_in(built.func.view()).ok()?;
     if is_stopped() {
         return None;
     }
@@ -649,7 +644,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
         return None;
     }
 
-    { let alloc = scratch;
+    {
         let mut funcs = Vec::with_capacity(built.funcs.len());
         for place in 0..built.funcs.len() {
             funcs.push(resolve_built_callee(&built, place)?);
@@ -669,7 +664,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
         tls.extend_from_slice(built.tls.as_slice());
 
         let mut inlined_callees = Vec::new();
-        let mut inlined_func: Option<blaze_lir::Func<std::alloc::Global>> = None;
+        let mut inlined_func: Option<blaze_lir::Func> = None;
 
         if let Some(ref bodies) = bodies_opt {
             let mut summaries: Map<BodyId, FnSummary, FixedState> =
@@ -684,7 +679,6 @@ fn emit_opt_code_record_with_cache_in<'a>(
                 &NoWeights,
                 TIER1_INLINE_POLICY,
                 &mut summaries,
-                scratch,
             ) {
                 Ok(guided) => Some(guided),
                 Err(why) => {
@@ -802,7 +796,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
             return None;
         }
         let verified = match inlined_func.as_ref() {
-            Some(f) => blaze_lir::verify::verify_in(f.view(), scratch).ok()?,
+            Some(f) => blaze_lir::verify::verify_in(f.view()).ok()?,
             None => verified_pre,
         };
         let post_unreachables = verified
@@ -968,7 +962,6 @@ mod tests {
             func::{Conv, RefKind},
         };
 
-        let alloc = std::alloc::Global;
         let machine = crate::own_process::portable_opt_machine(blaze_emit::Isa {
             arch: blaze_emit::Arch::Arm64,
             os: blaze_emit::Os::MacOs,
@@ -978,7 +971,7 @@ mod tests {
         let sym_caller = CodeSymbol(*blake3::hash(b"tier1_opt_test::caller").as_bytes());
         let sym_helper = CodeSymbol(*blake3::hash(b"tier1_opt_test::helper").as_bytes());
 
-        let encode_one = |func: blaze_lir::Func<std::alloc::Global>, funcs: &[BuiltCallee]| {
+        let encode_one = |func: blaze_lir::Func, funcs: &[BuiltCallee]| {
             let mut funcs_v = Vec::with_capacity(funcs.len());
             funcs_v.extend_from_slice(funcs);
             let built = BuiltLir {
@@ -992,7 +985,7 @@ mod tests {
                 traps: Vec::new(),
                 c_text: Vec::new(),
             };
-            let declared = DeclaredList::new_in();
+            let declared = DeclaredList::new();
             let mut out = Vec::new();
             encode_built_lir_in(&built, &declared, &mut out).expect("encode BLZLIR03");
             out
@@ -1000,7 +993,7 @@ mod tests {
 
         // helper_v1(x: i64) -> i64 { x * 7 + 3 }
         let build_helper = |mul_k: u64, add_k: u64| {
-            let mut b = LirBuilder::<_, Full>::new_in(64, alloc);
+            let mut b = LirBuilder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1016,7 +1009,7 @@ mod tests {
 
         // caller(x: i64) -> i64 { helper(x) + 1 }
         let caller_blzlir = {
-            let mut b = LirBuilder::<_, Full>::new_in(64, alloc);
+            let mut b = LirBuilder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let h_ref = b.reference(RefKind::Func, 0);
@@ -1035,7 +1028,7 @@ mod tests {
         assert_ne!(helper_v1.as_slice(), helper_v2.as_slice());
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
-        let mut scanned = { Vec::new() };
+        let mut scanned = Vec::new();
         scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned);
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 

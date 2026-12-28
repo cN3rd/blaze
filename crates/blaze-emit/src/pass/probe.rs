@@ -62,7 +62,6 @@
 //! patch is resolved (`settle`) and before any literal or data row, so no patch, literal or data
 //! offset moves.
 
-use core::alloc::Allocator;
 
 use super::{FRAME_LIMIT, Pass};
 use crate::{
@@ -77,7 +76,7 @@ use crate::{
 /// file's sequence as the table's `glue::PROBE` template (table_gen/arm64_glue.rs).
 pub(crate) const PROBE_STEP: u32 = 4096;
 
-impl<A: Allocator> Pass<'_, '_, A> {
+impl Pass<'_, '_> {
     /// The frame size including alignment slack and the offset of the `byval`
     /// copies. Both are final once the last instruction is lowered.
     fn frame_bytes(&self, most_align: u64) -> Result<(u32, u32), EmitError> {

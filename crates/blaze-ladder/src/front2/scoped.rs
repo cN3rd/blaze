@@ -69,7 +69,7 @@ pub(crate) struct BodyBlocks {
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
     read: core::cell::RefCell<ReadExpansions>,
-    alloc: std::alloc::Global,
+
 }
 
 /// The expansions a [`BodyBlocks`] has read, by index: each one's blocks and the place of its
@@ -108,10 +108,9 @@ pub(crate) fn body_blocks_from<'a>(
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
 ) -> BodyBlocks {
-    let alloc = std::alloc::Global;
 
     let read = ReadExpansions { made: Vec::new(), at: Vec::new() };
-    BodyBlocks { krate, nested, hand, read: core::cell::RefCell::new(read), alloc }
+    BodyBlocks { krate, nested, hand, read: core::cell::RefCell::new(read) }
 }
 
 /// The questions [`ScopedBy`] asks of a body's blocks ([`BodyBlocks`]). It holds them

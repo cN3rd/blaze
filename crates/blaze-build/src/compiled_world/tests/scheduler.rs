@@ -1,4 +1,3 @@
-use alloc::alloc::Global;
 
 use blaze_sim::{Broke, Config, Tape};
 
@@ -16,7 +15,7 @@ fn exercise_dag(tape: &Tape, omit_edge: bool) -> Result<(), Broke> {
     let width = tape.tiny_cap(1usize, 8, "workers");
     let shape = tape.index(5, "shape");
     let critical = tape.coin("critical path");
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let mut order = Vec::new();
     let mut priority = [0u64; 32];
     let mut deps = [0u32; 32];
@@ -125,7 +124,7 @@ fn the_oracle_catches_a_missing_dependency() {
 #[test]
 fn reachable_spine_precedes_heavier_cold_work_only_in_demand_mode() -> Result<(), SchedulerError> {
     for all in [true, false] {
-        let mut dag = DagBuilder::new_in(Global);
+        let mut dag = DagBuilder::new();
         let root = dag.add_node(2);
         let cold = dag.add_node(100);
         let middle = dag.add_node(3);
@@ -158,7 +157,7 @@ fn reachable_spine_precedes_heavier_cold_work_only_in_demand_mode() -> Result<()
 fn promotion_reorders_ready_work_and_counts_unfinished_prerequisites_once()
     -> Result<(), SchedulerError>
 {
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let done = dag.add_node(100);
     let running = dag.add_node(90);
     let cold = dag.add_node(80);
@@ -198,7 +197,7 @@ fn promotion_reorders_ready_work_and_counts_unfinished_prerequisites_once()
 fn admission_reopens_finished_work_and_waits_only_for_unfinished_dependencies()
     -> Result<(), SchedulerError>
 {
-    let mut scheduler = DagBuilder::new_in(Global).build_scheduler(PriorityMode::Lpt)?;
+    let mut scheduler = DagBuilder::new().build_scheduler(PriorityMode::Lpt)?;
     let done = scheduler.add_node_with_deps(1, &[], false)?;
     assert_eq!(scheduler.poll_ready(), Some(done));
     scheduler.complete(done)?;
@@ -234,7 +233,7 @@ fn admission_reopens_finished_work_and_waits_only_for_unfinished_dependencies()
 fn admitted_demand_promotes_only_unfinished_ancestors_across_new_edges()
     -> Result<(), SchedulerError>
 {
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let done = dag.add_node(100);
     let running = dag.add_node(90);
     let cold = dag.add_node(80);
@@ -266,7 +265,7 @@ fn admitted_demand_promotes_only_unfinished_ancestors_across_new_edges()
 #[test]
 fn admission_extends_the_longest_path_once_across_a_diamond() -> Result<(), SchedulerError> {
     for mode in [PriorityMode::CriticalPathLpt, PriorityMode::Lpt] {
-        let mut dag = DagBuilder::new_in(Global);
+        let mut dag = DagBuilder::new();
         let ten = dag.add_node(10);
         let left = dag.add_node(2);
         let nine = dag.add_node(9);
@@ -291,7 +290,7 @@ fn admission_extends_the_longest_path_once_across_a_diamond() -> Result<(), Sche
 
 #[test]
 fn failed_admission_preserves_ids_edges_demand_and_priorities() -> Result<(), SchedulerError> {
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let start = dag.add_node(u64::MAX - 4);
     let middle = dag.add_node(2);
     let peer = dag.add_node(3);
@@ -324,7 +323,7 @@ fn failed_admission_preserves_ids_edges_demand_and_priorities() -> Result<(), Sc
 
 #[test]
 fn fast_branch_wakes_while_slow_branch_is_running() -> Result<(), SchedulerError> {
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let slow = dag.add_node(100);
     let fast = dag.add_node(1);
     let next = dag.add_node(2);
@@ -347,12 +346,12 @@ fn fast_branch_wakes_while_slow_branch_is_running() -> Result<(), SchedulerError
 
 #[test]
 fn empty_graph_is_finished_and_overflowing_critical_path_is_refused() -> Result<(), SchedulerError> {
-    let mut empty = DagBuilder::new_in(Global).build_scheduler(PriorityMode::Lpt)?;
+    let mut empty = DagBuilder::new().build_scheduler(PriorityMode::Lpt)?;
     assert!(empty.is_finished());
     assert_eq!(empty.poll_ready(), None);
     empty.check_progress()?;
 
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let start = dag.add_node(u64::MAX);
     let end = dag.add_node(1);
     dag.add_edge(start, end)?;
@@ -366,7 +365,7 @@ fn empty_graph_is_finished_and_overflowing_critical_path_is_refused() -> Result<
 #[test]
 fn cycles_refused_even_with_an_independent_ready_node() -> Result<(), SchedulerError> {
     for mode in [PriorityMode::Lpt, PriorityMode::CriticalPathLpt] {
-        let mut dag = DagBuilder::new_in(Global);
+        let mut dag = DagBuilder::new();
         let a = dag.add_node(1);
         let b = dag.add_node(2);
         let _independent = dag.add_node(3);
@@ -380,7 +379,7 @@ fn cycles_refused_even_with_an_independent_ready_node() -> Result<(), SchedulerE
 // With no edges the worker finishing earliest can take the next job immediately.
 // Use the same event clock for FIFO and LPT, including simultaneous completions.
 fn simulate_eight_workers(lpt: bool) -> (u64, u64) {
-    let mut dag = DagBuilder::new_in(Global);
+    let mut dag = DagBuilder::new();
     let mut weights = [50u64; 201];
     weights[200] = 14_000;
     for weight in weights {
@@ -440,14 +439,14 @@ fn chunks_include_enclosing_spans_even_when_the_final_item_is_empty() {
         ChunkItem { item_id: 1, byte_start: 3, byte_len: u32::MAX - 3, weight: 1 },
         ChunkItem { item_id: 2, byte_start: 4, byte_len: 0, weight: 1 },
     ];
-    let chunks = split_top_level_chunks(&items, 3, 3, Global);
+    let chunks = split_top_level_chunks(&items, 3, 3);
     assert_eq!(chunks.len(), 1);
     assert_eq!((chunks[0].byte_start, chunks[0].byte_end), (1, u32::MAX));
 }
 
 #[test]
 fn chunks_cover_gapped_source_spans_and_isolate_giant_items() {
-    assert!(split_top_level_chunks(&[], 6, 4, Global).is_empty());
+    assert!(split_top_level_chunks(&[], 6, 4).is_empty());
     let mut items = Vec::new();
     for i in 0..25 {
         items.push(ChunkItem {
@@ -458,7 +457,7 @@ fn chunks_cover_gapped_source_spans_and_isolate_giant_items() {
         });
     }
     for (target, cap, balanced) in [(6, 4, 3), (100, 4, 4)] {
-        let chunks = split_top_level_chunks(&items, target, cap, Global);
+        let chunks = split_top_level_chunks(&items, target, cap);
         let mut cursor = 0;
         for chunk in chunks {
             assert_eq!(chunk.first_item_idx, cursor);

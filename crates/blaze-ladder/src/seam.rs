@@ -8,7 +8,6 @@
 //! ([`crate::front2::program::lazy::LazyProgram`]). A question front2 cannot answer yet is a
 //! typed refusal naming it.
 
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_build::layout::ReprAttrs;
@@ -28,7 +27,7 @@ use crate::run::{Named, RunError};
 /// sweep that hands the seam an allocator changes these three lines.
 pub type CheckedBodies = Vec<Option<Checked<'static>>>;
 /// As [`CheckedBodies`]: a constant's or static's data record as the seam hands it.
-pub type SeamData = blaze_build::data::DataRecord<Global>;
+pub type SeamData = blaze_build::data::DataRecord;
 /// As [`CheckedBodies`]: a coroutine's state recipe as the seam hands it.
 pub type SeamRecipe = blaze_borrow::lower::state_recipe::StateRecipe;
 
@@ -535,7 +534,7 @@ pub trait FrontEnd {
     fn const_record(
         &self,
         item: ItemKey,
-    ) -> Option<&blaze_build::data::DataRecord<std::alloc::Global>>;
+    ) -> Option<&blaze_build::data::DataRecord>;
     /// The value of `need` (a constant read by path, or a `const { .. }` block) at ground
     /// arguments `args` (types of `from`, the build's ground table), evaluated now: the
     /// build's instance loop pulls each need of an instance before it walks it
@@ -550,7 +549,7 @@ pub trait FrontEnd {
         from: blaze_typeck::PTys<'_>,
         args: &[blaze_typeck::PTy],
         build: crate::front2::const_at::BuildFacts<'_>,
-    ) -> Result<blaze_build::data::DataRecord<Global>, crate::front2::const_at::ConstAtWhy>;
+    ) -> Result<blaze_build::data::DataRecord, crate::front2::const_at::ConstAtWhy>;
     /// The fn instance that key `key` names in a constant's record this front end evaluated
     /// (a [`FrontEnd::const_record`] or [`FrontEnd::const_at`] answer holding
     /// `DataTarget::Fn(key)`), its arguments copied into `ground` (the build's): the record
@@ -577,7 +576,7 @@ pub trait FrontEnd {
     /// Every `static` item's record as the front end evaluated it, sorted by key (front2
     /// evaluates every static its bodies name, once, when the program is made: front2
     /// statics.rs); empty where it made none. run.rs `static_image` places them.
-    fn static_records(&self) -> &[(ItemKey, blaze_build::data::DataRecord<std::alloc::Global>)];
+    fn static_records(&self) -> &[(ItemKey, blaze_build::data::DataRecord)];
     /// `format_args!` expression `e` of `owner`'s body as the builder reads its template
     /// ([`blaze_build::Adts::format_template`]); `None` where the front end made none (the
     /// builder refuses it by name).

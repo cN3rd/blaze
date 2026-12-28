@@ -94,7 +94,7 @@ impl Names for AllC {
 
 /// `func` in the record form, sealed, and its bytes of instructions.
 fn sealed_of(func: View<'_>, names: &dyn Names, isa: Isa) -> Result<(Sealed, u32), RecordEmitError> {
-    let (mut record, insts, _) = emit_record_up_to(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), names, &crate::RoutinePlaces::NONE, isa, BULK_INLINE_MOST, ::alloc::alloc::Global)?;
+    let (mut record, insts, _) = emit_record_up_to(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), names, &crate::RoutinePlaces::NONE, isa, BULK_INLINE_MOST)?;
     declare(&mut record, &BasicDeclares).unwrap_or_else(|why| panic!("declare failed: {why}"));
     let sealed = seal(record).unwrap_or_else(|why| panic!("the emitted record does not seal: {why}\n{}", blaze_lir::print(func)));
     Ok((sealed, insts))

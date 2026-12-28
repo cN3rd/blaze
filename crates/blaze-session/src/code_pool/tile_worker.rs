@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn drains_each_crate_module_in_source_order_once() {
-        let mut builder = CompiledWorldBuilder::new_in(std::alloc::Global);
+        let mut builder = CompiledWorldBuilder::new();
         let mut jobs = Batch::new();
         for ticket in 0..CLUSTER_MAX {
             let krate = (ticket % 2) as u128;

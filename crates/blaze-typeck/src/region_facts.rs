@@ -416,7 +416,7 @@ mod tests {
     /// slot are not the same (the planted control).
     #[test]
     fn views_read_what_the_owned_types_read() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let (a, b) = (Region::Param(0), Region::Param(1));
         let col = sig_of(&mut t, &[b, a, a]);
         // The same column laid again: the head below owns one, the view reads the other.
@@ -457,7 +457,7 @@ mod tests {
     /// Two heads are the same part by part; one outlives clause more is not (the control).
     #[test]
     fn heads_compare_part_by_part() {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let a = Region::Param(0);
         let make = |t: &mut PortableTys<'static>| {
             let mut h = HeadRegions::new_in(LifetimeParams::new_in(1));

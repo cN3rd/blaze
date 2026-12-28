@@ -2,7 +2,6 @@
 //! global key covers its inputs. Package its expansion records as well so that
 //! a different checkout never depends on the original answer's reach indexes.
 
-use std::alloc::Global;
 
 use blaze_build::compiled_world::{
     SealedShardBuf, SealedShardView, ShardImportEntry, ShardItem, ShardMountSet,
@@ -56,12 +55,11 @@ fn children(directory: &Directory<'_>) -> Result<GuardedVec<ContentId>, CliError
 pub(crate) fn probe(
     store: &mut dyn Store<'_>, key: Key, task: &Task
 ) -> Result<Option<Resolved>, CliError> {
-    let kept = std::alloc::Global;
 
     let Some(held) = store.get(key)? else { return Ok(None) };
     let view = SealedShardView::from_bytes(held.bytes)
         .map_err(|_| CliError::Text { what: "cannot open sealed global Names shard" })?;
-    let mut mounts = ShardMountSet::new_in(kept);
+    let mut mounts = ShardMountSet::new();
     mounts.mount(key.0, view).map_err(|_| CliError::Text { what: "cannot mount global Names shard" })?;
     let read = |id: ContentId| {
         let import = ShardImportEntry {
@@ -92,7 +90,7 @@ pub(crate) fn probe(
 /// coordinator retains the sealed buffer until the answer commit.
 pub(crate) struct Fresh {
     pub(crate) key: Key,
-    pub(crate) buffer: SealedShardBuf<Global>,
+    pub(crate) buffer: SealedShardBuf,
 }
 
 impl Fresh {
@@ -114,13 +112,13 @@ impl Fresh {
         // Extras already have unique full keys. Refuse collisions of their
         // shortened item keys even if the payloads happen to be identical.
         rows.sort_unstable_by_key(|row| row.key);
-        let buffer = SealedShardBuf::new_in(&rows, &[], Global)
+        let buffer = SealedShardBuf::new(&rows, &[])
             .map_err(|_| CliError::Text { what: "cannot seal global Names and expansions" })?;
         Ok(Self { key, buffer })
     }
 
     pub(crate) fn mount(&self) -> Result<&[u8], CliError> {
-        let mut mounts = ShardMountSet::new_in(Global);
+        let mut mounts = ShardMountSet::new();
         mounts.mount(self.key.0, self.buffer.view())
             .map_err(|_| CliError::Text { what: "cannot mount newly sealed global Names shard" })?;
         let import = ShardImportEntry {

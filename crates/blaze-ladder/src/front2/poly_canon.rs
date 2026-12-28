@@ -1804,7 +1804,6 @@ pub(crate) fn encode_canonical_instance(
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
-    let scratch = std::alloc::Global;
 
     {
         encode_canonical_instance_in(item, canon, ground, out)
@@ -1876,7 +1875,6 @@ pub(crate) struct PolyShapeKey(pub(crate) ContentId);
 
 impl PolyShapeKey {
     pub(crate) fn from_canon(canon: &[CanonTy], ground: PTys<'_>) -> Result<Self, PolyError> {
-    let scratch = std::alloc::Global;
 
         {
             let mut bytes = CapVec::new();
@@ -1897,7 +1895,6 @@ pub(crate) fn canonical_fn_symbol(
     canon: &[CanonTy],
     ground: PTys<'_>,
 ) -> Result<Symbol, PolyError> {
-    let scratch = std::alloc::Global;
 
     {
         let mut bytes = CapVec::new();
@@ -1920,7 +1917,6 @@ pub fn witness_fn_symbol(
     bounds: &[blaze_build::vtable::PolyWitnessBound],
     ground: PTys<'_>,
 ) -> Result<Symbol, PolyError> {
-    let scratch = std::alloc::Global;
 
     let mut h = Hasher::new(WITNESS_FN_DOMAIN);
     h.update(&item.0.to_le_bytes());
@@ -2165,8 +2161,6 @@ fn canonicalize_instance_key_planted<'a>(
     ground: &mut PortableTys<'_>,
     plant: PolyGuardPlant,
 ) -> Result<CanonicalInstance, PolyError> {
-    let scratch = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let GroundArgs { canon: out_canon, reps, is_canonicalized, lir_signature_invariant, rep_changed } =
         ground_args(usage, args, ground, plant)?;
@@ -2386,7 +2380,6 @@ pub(crate) fn poly_body_text_digest(
     abi: blaze_build::Abi,
     verification: Option<parser::VerificationEnabled>,
 ) -> Result<ContentId, PolyError> {
-    let scratch = std::alloc::Global;
 
     let mut h = Hasher::new(POLY_TEXT_DOMAIN);
     h.update(&[super::consts::verification_byte(verification)]);
@@ -2580,8 +2573,6 @@ fn witness_text_usage<'a>(
     source: WitnessSource<'_>,
     phantom_data: Option<ItemKey>,
 ) -> Result<CapVec<ParamUse>, PolyError> {
-    let scratch = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let param_count_u32 = sig.parent_count.saturating_add(sig.own_count);
     if param_count_u32 == 0 {
@@ -3821,8 +3812,6 @@ fn analyze_witness_free_pure_layout<'a>(
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
 ) -> Result<Option<CapVec<ParamUse>>, PolyError> {
-    let scratch = std::alloc::Global;
-    let _alloc = std::alloc::Global;
 
     let parent_count = (sig.parent_count as usize);
     let own_count = (sig.own_count as usize);
@@ -4105,8 +4094,6 @@ fn analyze_witness_free_impl_and_adts<'a>(
     body: &[(&str, parser::SyntaxKind)],
     facts: &dyn AnalysisFacts,
 ) -> Result<Option<(CapVec<ParamUse>, CapVec<ItemKey>)>, PolyError> {
-    let scratch = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let parent_count = (sig.parent_count as usize);
     let own_count = (sig.own_count as usize);
@@ -5075,7 +5062,6 @@ fn mark_all_params_in_ty(
     flag: ParamUse,
     usage: &mut [ParamUse],
 ) -> Result<(), PolyError> {
-    let scratch = std::alloc::Global;
 
     {
         let mut stack = CapVec::with_capacity(16);
@@ -6987,7 +6973,7 @@ impl CanonStats {
 /// Sans-IO canonical instance deduplication table (explicit `Alloc`, deterministic open
 /// addressing keyed by canonical [`Symbol`]).
 pub(crate) struct CanonTable {
-    alloc: std::alloc::Global,
+
     symbols: CapVec<Symbol>,
     /// Open-addressing slots over `symbols`: `0` empty, else `row + 1`.
     slots: CapVec<u32>,
@@ -6997,8 +6983,7 @@ pub(crate) struct CanonTable {
 impl<'a> CanonTable {
     #[cfg(test)]
     pub(crate) fn new() -> CanonTable {
-        let alloc = std::alloc::Global;
-        CanonTable { alloc, symbols: CapVec::new(), slots: CapVec::new(), stats: CanonStats::default() }
+        CanonTable { symbols: CapVec::new(), slots: CapVec::new(), stats: CanonStats::default() }
     }
 
     #[cfg(test)]
@@ -7454,7 +7439,7 @@ mod tests {
         /// Equivalent eligible layouts share, including across independent type tables.
         fn run_poly(tape: &Tape, plant: PolyGuardPlant) -> Result<(), Broken<PolyBroken>> {
             let frame = test_frame();
-            let mut ground = PortableTys::new_in();
+            let mut ground = PortableTys::new();
             let padding = tape.int_in(0..=8u32, "unrelated interned types");
             for i in 0..padding {
                 crate::must_ok(ground.intern(PNode::Foreign(ItemKey(0x9000 + u128::from(i)))), "intern type");
@@ -7548,7 +7533,7 @@ mod tests {
                     continue;
                 }
                 if scenario == 15 {
-                    let mut other = PortableTys::new_in();
+                    let mut other = PortableTys::new();
                     let other_b = crate::must_ok(other.intern(PNode::Adt(ItemKey(0xD002), List::EMPTY)), "intern type");
                     let other_a = crate::must_ok(other.intern(PNode::Adt(ItemKey(0xD001), List::EMPTY)), "intern type");
                     let roots = crate::must_ok(ground.intern_list(&[a, b, a]), "intern type list");
@@ -7655,7 +7640,7 @@ mod tests {
             use crate::code_records::{Builder, PolyKeyParts, Settings, TierName, poly_code_key};
 
             let frame = test_frame();
-            let mut ground = PortableTys::new_in();
+            let mut ground = PortableTys::new();
             let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(1), List::EMPTY)), "intern type");
             let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(2), List::EMPTY)), "intern type");
             let ref_a = crate::must_ok(ground.intern(PNode::Ref(Mutbl::Not, a)), "intern type");
@@ -7740,7 +7725,7 @@ mod tests {
 
         fn causal_guard(plant: PolyGuardPlant, usage: ParamUse, needs_drop: bool, tier: OptTier, reason: PolyOptOutReason) {
             let frame = test_frame();
-            let mut ground = PortableTys::new_in();
+            let mut ground = PortableTys::new();
             let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(0xD001), List::EMPTY)), "intern type");
             let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(0xD002), List::EMPTY)), "intern type");
             let item = ItemKey(0xF001);
@@ -7799,7 +7784,7 @@ mod tests {
         #[test]
         fn decision_validates_arity_and_retains_const_identity() {
             let frame = test_frame();
-            let mut ground = PortableTys::new_in();
+            let mut ground = PortableTys::new();
             let ty = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
             let arg = ArgInfo::sized(ty, LayoutShape::INT64, false);
             let item = ItemKey(0xF001);
@@ -7834,7 +7819,7 @@ mod tests {
     fn adt_graph_discovers_vec_opaque_ptr_and_assoc_concrete() {
         let frame = test_frame();
 
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let usize_ty = crate::must_ok(tys.intern(PNode::Uint(UintTy::Usize)), "intern type");
         let t0_list = crate::must_ok(tys.intern_list(&[t0]), "intern type list");
@@ -7891,7 +7876,7 @@ mod tests {
         let fn_key = ItemKey(0x1001);
         let usage = [ParamUse::PHANTOM];
         // Ground instantiations: u64, String (Drop!), str (unsized!) ALL collapse to ONE symbol!
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let g_u64 = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
         let g_string = crate::must_ok(ground.intern(PNode::Adt(STRING_ADT, List::EMPTY)), "intern type");
         let g_str = crate::must_ok(ground.intern(PNode::Str), "intern type");
@@ -7920,7 +7905,7 @@ mod tests {
     fn transitive_call_graph_propagation_and_drop_edge_soundness() {
         let frame = test_frame();
 
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
 
         let fn_rec_a = ItemKey(0x3001);
@@ -7996,16 +7981,15 @@ mod tests {
     #[test]
     fn determinism_idempotency_and_native_blaze_layout_integration() {
         let frame = test_frame();
-        let alloc = std::alloc::Global;
 
         // Build two ground tables with different insertion order (different PTy ids).
-        let mut g1 = PortableTys::new_in();
+        let mut g1 = PortableTys::new();
         let u64_1 = crate::must_ok(g1.intern(PNode::Uint(UintTy::U64)), "intern type");
         let foo_1 = crate::must_ok(g1.intern(PNode::Adt(FOO, List::EMPTY)), "intern type");
         let pair_1_list = crate::must_ok(g1.intern_list(&[foo_1, u64_1]), "intern type list");
         let pair_1 = crate::must_ok(g1.intern(PNode::Tuple(pair_1_list)), "intern type");
 
-        let mut g2 = PortableTys::new_in();
+        let mut g2 = PortableTys::new();
         // Insert unrelated noise types first so every PTy index differs!
         let _ = crate::must_ok(g2.intern(PNode::Bool), "intern type");
         let _ = crate::must_ok(g2.intern(PNode::Char), "intern type");
@@ -8058,8 +8042,8 @@ mod tests {
 
         // 3. Native integration with `blaze_build::layout::Layouts::of` + `canonical_representative_pty`!
         let target = blaze_build::layout::TargetLayout::new(blaze_build::layout::PtrBytes::B8);
-        let mut layouts = Layouts::with_target_layout_in(target, alloc);
-        let mut g3 = PortableTys::new_in();
+        let mut layouts = Layouts::with_target_layout_in(target);
+        let mut g3 = PortableTys::new();
         let l_u64 = crate::must_ok(g3.intern(PNode::Uint(UintTy::U64)), "intern type");
         let l_f64 = crate::must_ok(g3.intern(PNode::Float(FloatTy::F64)), "intern type");
         let l_ptr = crate::must_ok(g3.intern(PNode::Ptr(Mutbl::Not, l_u64)), "intern type");
@@ -8068,8 +8052,8 @@ mod tests {
         let l_ref_str = crate::must_ok(g3.intern(PNode::Ref(Mutbl::Not, l_str)), "intern type");
 
         let lf = MiniLayoutFacts;
-        let shape_of = |g: &mut PortableTys<'_>, ls: &mut Layouts<std::alloc::Global>, ty: PTy| {
-            let mut cx = LayoutCx { ground: g, facts: &lf, scratch: alloc };
+        let shape_of = |g: &mut PortableTys<'_>, ls: &mut Layouts, ty: PTy| {
+            let mut cx = LayoutCx { ground: g, facts: &lf };
             let id = crate::must_ok(ls.of(ty, &mut cx), "compute type layout");
             LayoutShape::from_layout(ls.get(id), cx.ground.view())
         };
@@ -8103,7 +8087,7 @@ mod tests {
     fn wave26_dedup_table_collapses_monomorphization_blowup() {
         let frame = test_frame();
 
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let mut table = CanonTable::new();
 
         let fn_vec_len = ItemKey(0x5001);
@@ -8146,7 +8130,7 @@ mod tests {
         let frame = test_frame();
         let len_usage = [ParamUse::OPAQUE_PTR];
         let index_usage = [ParamUse::SIZE_ALIGN];
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let g_u8 = crate::must_ok(ground.intern(PNode::Uint(UintTy::U8)), "intern type");
         let g_u64 = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
         let info_u8 = ArgInfo::sized(g_u8, LayoutShape::plain(1, 1, AbiClass::Int8Zext), false);
@@ -8170,7 +8154,7 @@ mod tests {
     fn passing_drop_adt_to_layout_only_callee_promotes_to_concrete() {
         let frame = test_frame();
 
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let t0_list = crate::must_ok(tys.intern_list(&[t0]), "intern type list");
         let vec_t = crate::must_ok(tys.intern(PNode::Adt(VEC, t0_list)), "intern type");
@@ -8200,7 +8184,7 @@ mod tests {
         }
 
         let frame = test_frame();
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let param = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let args = crate::must_ok(tys.intern_list(&[param]), "intern type list");
         let cases = [
@@ -8257,8 +8241,8 @@ mod tests {
             t
         };
 
-        let mut g1 = PortableTys::new_in();
-        let mut g2 = PortableTys::new_in();
+        let mut g1 = PortableTys::new();
+        let mut g2 = PortableTys::new();
         let d40_a = build_dag(&mut g1, 40, false);
         let d40_b = build_dag(&mut g2, 40, true);
         assert_ne!(d40_a, d40_b);
@@ -8279,7 +8263,7 @@ mod tests {
     fn canonicalize_instance_to_ground_refs_and_guards() {
         let frame = test_frame();
 
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let t_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "intern type");
         let t_u32 = crate::must_ok(g.intern(PNode::Uint(UintTy::U32)), "intern type");
         let t_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "intern type");
@@ -8370,7 +8354,7 @@ mod tests {
     fn poly_body_text_digest_trivia_free_and_table_independent() {
         let frame = test_frame();
 
-        let mut t1 = PortableTys::new_in();
+        let mut t1 = PortableTys::new();
         let p0_a = crate::must_ok(t1.intern(PNode::Param(0)), "intern type");
         let sig_a = blaze_typeck::FnSig {
             types: t1.view(),
@@ -8393,7 +8377,7 @@ mod tests {
         };
 
         // Second PortableTys with extra noise nodes so Param(0) gets a different PTy index.
-        let mut t2 = PortableTys::new_in();
+        let mut t2 = PortableTys::new();
         let b = crate::must_ok(t2.intern(PNode::Bool), "intern type");
         let _ = crate::must_ok(t2.intern(PNode::Char), "intern type");
         let p0_b = crate::must_ok(t2.intern(PNode::Param(0)), "intern type");
@@ -8471,7 +8455,7 @@ mod tests {
         // Regression for `Arc<T, A>::drop_slow`: builds & drops `Weak<T, &A>` where `Weak` has a
         // custom `Drop` impl (`impl<T, A: Allocator> Drop for Weak<T, A>`). `A` appears only behind
         // `&A`, so `walk_drop_ty` MUST recurse through `PNode::Ref` when `ctx == WalkCtx::Concrete`!
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let a1 = crate::must_ok(tys.intern(PNode::Param(1)), "intern type");
         let ref_a1 = crate::must_ok(tys.intern(PNode::Ref(Mutbl::Not, a1)), "intern type");
@@ -8529,7 +8513,7 @@ mod tests {
 
         // Ground types: u8, u64, struct A, struct B, Option<&A>, Option<&B>, NonNull<A>, NonNull<B>,
         // HasDropA, HasDropB, Box<A>, Box<B>.
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let g_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let g_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "u64");
         let g_f64 = crate::must_ok(g.intern(PNode::Float(FloatTy::F64)), "f64");
@@ -8778,7 +8762,7 @@ mod tests {
     fn lir_signature_invariant_allows_matching_layouts_and_blocks_ptr_i64_mismatch() {
         let frame = test_frame();
 
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let g_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "intern type");
         let g_i64 = crate::must_ok(g.intern(PNode::Int(IntTy::I64)), "intern type");
         let g_adt_a = crate::must_ok(g.intern(PNode::Adt(ItemKey(0xAA11), List::EMPTY)), "intern type");
@@ -8892,7 +8876,7 @@ mod tests {
         let frame = test_frame();
 
         let phantom_k = ItemKey(0xFACE_0001);
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let p0 = crate::must_ok(t.intern(PNode::Param(0)), "intern type");
         let p1 = crate::must_ok(t.intern(PNode::Param(1)), "intern type");
         let p3 = crate::must_ok(t.intern(PNode::Param(3)), "intern type");
@@ -9212,7 +9196,7 @@ mod tests {
         let frame = test_frame();
 
         let phantom_k = ItemKey(0xFACE_0001);
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let p0 = crate::must_ok(t.intern(PNode::Param(0)), "intern type");
         let p1 = crate::must_ok(t.intern(PNode::Param(1)), "intern type");
         let unit = crate::must_ok(t.intern(PNode::Tuple(List::EMPTY)), "intern type");
@@ -9418,7 +9402,7 @@ mod tests {
         assert!(c_read && u_read[0].level() == CanonLevel::LayoutOnly);
 
         // 8. `AbiClass::Ptr64` makes `*const A` and `*const B` LIR-signature-invariant (`*const ()`)!
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let a_ty = crate::must_ok(g.intern(PNode::Adt(ItemKey(0xAA01), List::EMPTY)), "intern type");
         let b_ty = crate::must_ok(g.intern(PNode::Adt(ItemKey(0xAA02), List::EMPTY)), "intern type");
         let pa = crate::must_ok(g.intern(PNode::Ptr(Mutbl::Not, a_ty)), "intern type");
@@ -9557,7 +9541,7 @@ mod tests {
         }
 
         let frame = test_frame();
-        let mut types = PortableTys::new_in();
+        let mut types = PortableTys::new();
         let usize_ty = crate::must_ok(types.intern(PNode::Uint(UintTy::Usize)), "intern type");
         let bool_ty = crate::must_ok(types.intern(PNode::Bool), "intern type");
         let unit = crate::must_ok(types.intern(PNode::Tuple(List::EMPTY)), "intern type");
@@ -9608,7 +9592,7 @@ mod tests {
         let md_k = ItemKey(0xFACE_0105);
         let outer_sneaky_k = ItemKey(0xFACE_0106);
 
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         let p0 = crate::must_ok(t.intern(PNode::Param(0)), "intern type");
         let u32_ty = crate::must_ok(t.intern(PNode::Uint(UintTy::U32)), "intern type");
         let usize_ty = crate::must_ok(t.intern(PNode::Uint(UintTy::Usize)), "intern type");
@@ -9663,7 +9647,7 @@ mod tests {
         let _ = mk_impl_sig;
 
         // Ground types for canonical symbol equality checks.
-        let mut g = PortableTys::new_in();
+        let mut g = PortableTys::new();
         let g_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "intern type");
         let g_i8 = crate::must_ok(g.intern(PNode::Int(IntTy::I8)), "intern type");
         let g_u32 = crate::must_ok(g.intern(PNode::Uint(UintTy::U32)), "intern type");
@@ -10155,7 +10139,7 @@ mod tests {
         let lock_k = ItemKey(0xDEAD_1001);
         let guard_k = ItemKey(0xDEAD_1002);
 
-        let mut tys = PortableTys::new_in();
+        let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let u64_ty = crate::must_ok(tys.intern(PNode::Uint(UintTy::U64)), "intern type");
         let t0_list = crate::must_ok(tys.intern_list(&[t0]), "intern type list");

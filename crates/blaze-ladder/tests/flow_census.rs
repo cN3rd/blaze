@@ -15,7 +15,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`. About a minute in a debug
 //! build (the census before it: 52 s for 2,898 bodies).
 
-#![feature(btreemap_alloc)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;
@@ -45,7 +44,6 @@ fn flow_census() {
     // the front end take `Alloc<'static>`), as tests/front2_core_from_prim.rs keeps it; 32 GiB of
     // address space, committed only as used.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc_ = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));

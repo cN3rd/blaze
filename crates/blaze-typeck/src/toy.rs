@@ -86,7 +86,7 @@ fn field_pty(t: &mut PortableTys<'_>, f: FieldTy) -> Result<PTy, CheckError> {
 impl ToyWorld {
     /// A world whose owner takes one parameter of each type in `params` and returns `output`.
     pub(crate) fn new(structs: &[ToyStruct], params: &[FieldTy], output: FieldTy) -> Result<ToyWorld, CheckError> {
-        let mut sig = PortableTys::new_in();
+        let mut sig = PortableTys::new();
         let mut sig_inputs = Vec::new();
         for &p in params {
             sig_inputs.push(field_pty(&mut sig, p)?);
@@ -95,7 +95,7 @@ impl ToyWorld {
         let mut adts = Vec::new();
         for (i, s) in structs.iter().enumerate() {
             let i = crate::table_index(i)?;
-            let mut t = PortableTys::new_in();
+            let mut t = PortableTys::new();
             let mut fields = Vec::new();
             for &(name, f) in s.fields.iter() {
                 fields.push(Field { name, ty: field_pty(&mut t, f)? });
@@ -123,7 +123,7 @@ impl ToyWorld {
 
     /// Reveals `opaque` to this world's checks with hidden type `ty` (a scalar: one node).
     pub(crate) fn reveal(&mut self, opaque: ItemKey, ty: FieldTy) -> Result<(), CheckError> {
-        let mut t = PortableTys::new_in();
+        let mut t = PortableTys::new();
         field_pty(&mut t, ty)?;
         self.revealed.retain(|(k, _)| *k != opaque);
         self.revealed.push((opaque, to_owned(t)));

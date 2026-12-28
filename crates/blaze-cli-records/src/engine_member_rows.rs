@@ -623,7 +623,7 @@ use super::{
     }
 
     fn bytes_of(row: &MemberRow<'_>) -> Vec<u8> {
-        let mut out = { Vec::new() };
+        let mut out = Vec::new();
         encode(row, &mut |chunk| { out.extend_from_slice(chunk) });
         out
     }
@@ -667,7 +667,7 @@ use super::{
         for cut in 0..bytes.len() {
             assert!(open(&bytes[..cut]).is_err(), "a row cut at byte {cut} of {} is refused", bytes.len());
         }
-        let mut long = {  Vec::new() };
+        let mut long = Vec::new();
         { 
             long.extend_from_slice(&bytes);
             long.push(0);
@@ -676,14 +676,14 @@ use super::{
         // The written count (after magic, version, uncovered, named count and two named texts)
         // set past what the bytes hold.
         let named_end = 8 + 4 + 4 + 4 + (4 + row.named[0].len()) + (4 + row.named[1].len());
-        let mut counted = {  Vec::new() };
+        let mut counted = Vec::new();
         {  counted.extend_from_slice(&bytes); }
         counted[named_end..named_end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(open(&counted), Err(RowRefused::Count { what: "written bodies", .. })), "a count past the bytes is refused before any list is reserved");
         // Another form on either side of today's, derived from the constant (never a literal: a
         // bump of `VERSION` must not make the planted form the current one).
         for found in [VERSION.wrapping_sub(1), VERSION.wrapping_add(1)] {
-            let mut version = {  Vec::new() };
+            let mut version = Vec::new();
             {  version.extend_from_slice(&bytes); }
             version[8..12].copy_from_slice(&found.to_le_bytes());
             assert_eq!(open(&version), Err(RowRefused::Version { found }), "another form ({found}, today's {VERSION}) is refused, never read");
@@ -708,7 +708,7 @@ use super::{
     /// cleanly as [`RowRefused::Version`], never misread as v3.
     #[test]
     fn previous_version_2_is_refused() {
-        let mut v2 = {  Vec::new() };
+        let mut v2 = Vec::new();
         { 
             v2.extend_from_slice(&MAGIC);
             v2.extend_from_slice(&2u32.to_le_bytes());

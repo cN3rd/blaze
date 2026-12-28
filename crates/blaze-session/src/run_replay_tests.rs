@@ -249,7 +249,7 @@ fn without_the_static_groups_the_replay_resolves_again() {
 /// Prints "run replay (lazy): run 2 built no front end, 4 of 4 placed; without the static groups the front end is built at echo".
 #[test]
 fn the_lazy_parent_replays_statics_with_no_front_end() {
-    let mut store = MemoryStore::new_in();
+    let mut store = MemoryStore::new();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut inbox = need(Needed::Symbol(symbol_of(HUB)));

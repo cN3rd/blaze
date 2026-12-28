@@ -2699,7 +2699,7 @@ mod par_tests {
 
     use super::{
         ALIGN, APPEND, COMPRESSED_MANIFEST_MAGIC, CapVec, Chain, ContentId, DELTA_CHAIN_MAX,
-        DELTA_HEADER, ENTRY, Entry, FOOTER, FORMAT, Global, HEAD_LEN, HEADER, Lease, LostKind,
+        DELTA_HEADER, ENTRY, Entry, FOOTER, FORMAT, HEAD_LEN, HEADER, Lease, LostKind,
         LostMark, MANIFEST_COMPRESS_MIN, MANIFEST_COMPRESSED_HEADER, MANIFEST_HEADER,
         MANIFEST_PREFIX, Manifest, ManifestDelta, NEVER, Namespace, PAR_HASH_THRESHOLD,
         PROBE_WINDOW, Par, PlaceName, RecordRef, Retired, Root, RootFifo, Row, RowFields,

@@ -137,7 +137,7 @@ fn every_wide_rmw_kind_stores_what_rust_computes() {
 
 /// `f(cell, flag_out, expected, new) -> old`: a `cmpxchg` of an `i128`, its flag stored to
 /// `flag_out` as an `i64`.
-fn exchanger(flags: Flags) -> blaze_lir::func::Func<impl core::alloc::Allocator + Clone> {
+fn exchanger(flags: Flags) -> blaze_lir::func::Func {
     one(&[Ty::PTR, Ty::PTR, Ty::I128, Ty::I128], Ty::I128, |b, v| {
         let pair = b.cmpxchg(flags, v[0], v[2], v[3], wide());
         let ok = b.project(pair, 1);
@@ -202,7 +202,7 @@ fn wide_cmpxchg_compares_both_halves() {
 }
 
 /// `f(ptr, n)`: `n` `fetch_add(1)`s of an `i128` at `ptr`, in a loop.
-fn wide_adder(ordering: Ordering) -> blaze_lir::func::Func<impl core::alloc::Allocator + Clone> {
+fn wide_adder(ordering: Ordering) -> blaze_lir::func::Func {
     one(&[Ty::PTR, Ty::I64], Ty::I64, |b, v| {
         let (head, body, exit) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal));
         let zero = b.iconst(Ty::I64, 0);

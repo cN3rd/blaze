@@ -795,7 +795,6 @@ use std::vec::Vec;
 
     #[test]
     fn toolchain_open_target_accepts_blaze_2026_11_edition_and_rejects_unknown_edition() -> Result<(), &'static str> {
-        let alloc = std::alloc::Global;
         let limits = blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
         let mut pb = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0).map_err(|_| "pack builder")?;
         pb.file("src/lib.rs", blaze_fetch::Mode::File, b"#![no_core]\n").map_err(|_| "pack file")?;

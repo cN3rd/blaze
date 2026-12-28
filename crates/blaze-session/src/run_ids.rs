@@ -949,7 +949,7 @@ impl PartialOrd for UnitRoot {
 /// are returned. A member whose root is not a checkout path (`/0/...`) is refused by name
 /// ([`RunIdsError::UnitRootOutside`]), never given another file.
 pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
-    let mut units: Vec<UnitRoot> = { Vec::new() };
+    let mut units: Vec<UnitRoot> = Vec::new();
     for at in 0..CrateGraph::len(list) {
         if !list.member(at) || scoped.map_or(false, |s| !s.allows(at)) {
             continue;
@@ -1102,7 +1102,7 @@ fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(
 /// inside any reached file). Fails closed (`Ok(false)` -> `RunIdsError::NotWalked`) if no unit
 /// reaches the file, any reaching unit does not cut the body, or any outline payload is missing.
 struct CutCache {
-    alloc: std::alloc::Global,
+
     /// Sorted `(child, parent)` for `Edge::Part` where `parent` is `FileItems` and `child` is
     /// `BodyCheck` or `FileItems`.
     parents: Vec<(Name, Name)>,
@@ -1120,9 +1120,8 @@ struct FileCutInfo {
 
 impl CutCache {
     fn new(edges: &[Edge]) -> Self {
-    let alloc = std::alloc::Global;
 
-        let mut parents: Vec<(Name, Name)> = { Vec::new() };
+        let mut parents: Vec<(Name, Name)> = Vec::new();
         for edge in edges.iter().copied() {
             if let Edge::Part { parent, child } = edge {
                 if parent.kind == Kind::FileItems && matches!(child.kind, Kind::BodyCheck | Kind::FileItems) {
@@ -1132,7 +1131,7 @@ impl CutCache {
         }
         parents.sort_unstable();
         dedup_sorted(&mut parents);
-        CutCache { alloc, parents, files: Map::with_hasher(BuildKeyHasher::default()) }
+        CutCache { parents, files: Map::with_hasher(BuildKeyHasher::default()) }
     }
 
     fn parents_of(&self, child: Name) -> impl Iterator<Item = Name> + '_ {
@@ -1149,9 +1148,8 @@ impl CutCache {
         if self.files.contains_key(&file) {
             return Ok(());
         }
-        let alloc = self.alloc;
-        let mut body_places: Vec<(Name, u32)> = { Vec::new() };
-        let mut file_parts: Vec<(Name, u32)> = { Vec::new() };
+        let mut body_places: Vec<(Name, u32)> = Vec::new();
+        let mut file_parts: Vec<(Name, u32)> = Vec::new();
         let mut cuts: Option<crate::engine_plan_cfg::FileCuts> = None;
         let known = opener.open_file(file, &mut |seen| {
             match seen {
@@ -1193,7 +1191,7 @@ impl CutCache {
         ancestors: &Set<Name, BuildKeyHasher>,
     ) -> Result<bool, O::Error> {
         let mut seen = Set::with_hasher(BuildKeyHasher::default());
-        let mut stack: Vec<Name> = { let alloc = self.alloc; Vec::new() };
+        let mut stack: Vec<Name> = Vec::new();
         {  stack.push(root); }
         while let Some(cur) = stack.pop() {
             let fresh = { seen.insert(cur) };
@@ -1226,14 +1224,14 @@ impl CutCache {
         if units.is_empty() || check.kind != Kind::BodyCheck {
             return Ok(false);
         }
-        let mut check_parents: Vec<Name> = { let alloc = self.alloc; Vec::new() };
+        let mut check_parents: Vec<Name> = Vec::new();
         {  check_parents.extend(self.parents_of(check)); }
         if check_parents.is_empty() {
             return Ok(false);
         }
-        let mut body_cuts: Vec<crate::engine_plan_cfg::Cut> = { let alloc = self.alloc; Vec::new() };
+        let mut body_cuts: Vec<crate::engine_plan_cfg::Cut> = Vec::new();
         let mut ancestors = Set::with_hasher(BuildKeyHasher::default());
-        let mut queue: Vec<Name> = { let alloc = self.alloc; Vec::new() };
+        let mut queue: Vec<Name> = Vec::new();
         for file in check_parents.iter().copied() {
             self.load_with(file, opener)?;
             body_cuts.clear();
@@ -1413,11 +1411,11 @@ pub(crate) fn workspace_of<'a>(answer: &mut dyn Answer, tool: Tool, units: &[Uni
 }
 
 pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
-    let mut edges: Vec<Edge> = { Vec::new() };
+    let mut edges: Vec<Edge> = Vec::new();
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
-    let mut frontier: Vec<Name> = { Vec::new() };
-    let mut next: Vec<Name> = { Vec::new() };
-    let mut checks: Vec<Name> = { Vec::new() };
+    let mut frontier: Vec<Name> = Vec::new();
+    let mut next: Vec<Name> = Vec::new();
+    let mut checks: Vec<Name> = Vec::new();
     match from {
         WalkFrom::Workspace => frontier.push(Name::units()),
         WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
@@ -1471,8 +1469,8 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
 
     // Each check's rows: its payload's keys, or `previous`'s rows of it.
     let prefixes = scoped_prefixes(from, units);
-    let mut bodies: Vec<WorkspaceBody> = { Vec::new() };
-    let mut facts: Vec<(ContentId, Checked)> = { Vec::new() };
+    let mut bodies: Vec<WorkspaceBody> = Vec::new();
+    let mut facts: Vec<(ContentId, Checked)> = Vec::new();
     let mut carried: Option<Vec<BodyRow>> = None;
     let mut cut_cache: Option<CutCache> = None;
     let mut scratch = BodyScratch::new();
@@ -1567,11 +1565,11 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     units: &[UnitRoot],
     from: WalkFrom,
 ) -> Result<Walked, RunIdsError<'static>> {
-    let mut edges: Vec<Edge> = { Vec::new() };
+    let mut edges: Vec<Edge> = Vec::new();
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
-    let mut frontier: Vec<Name> = { Vec::new() };
-    let mut next: Vec<Name> = { Vec::new() };
-    let mut checks: Vec<Name> = { Vec::new() };
+    let mut frontier: Vec<Name> = Vec::new();
+    let mut next: Vec<Name> = Vec::new();
+    let mut checks: Vec<Name> = Vec::new();
     match from {
         WalkFrom::Workspace => frontier.push(Name::units()),
         WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
@@ -1624,7 +1622,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     let mut facts: Vec<(ContentId, Checked)> = { Vec::with_capacity(checks.len()) };
     let mut cut_cache: Option<CutCache> = None;
 
-    let mut covers: Vec<ItemKey> = { Vec::new() };
+    let mut covers: Vec<ItemKey> = Vec::new();
     for check in checks.iter().copied() {
             covers.clear();
             if let Some(held) = answer
@@ -1698,11 +1696,11 @@ pub(crate) fn workspace_of_delta<'a>(
     previous: &RunIds<'_>,
     reuse: &dyn ReuseOracle,
 ) -> Result<Walked, RunIdsError<'static>> {
-    let mut edges: Vec<Edge> = { Vec::new() };
+    let mut edges: Vec<Edge> = Vec::new();
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
-    let mut frontier: Vec<Name> = { Vec::new() };
-    let mut next: Vec<Name> = { Vec::new() };
-    let mut checks: Vec<Name> = { Vec::new() };
+    let mut frontier: Vec<Name> = Vec::new();
+    let mut next: Vec<Name> = Vec::new();
+    let mut checks: Vec<Name> = Vec::new();
     match from {
         WalkFrom::Workspace => frontier.push(Name::units()),
         WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
@@ -1823,7 +1821,7 @@ pub(crate) fn workspace_of_delta<'a>(
         // only when BOTH `reuse.unchanged(check)` AND `previous` actually walked that exact check
         // or `(view, prefix)`.
         let prev_edges = previous.all_edges();
-        let mut prev_plain_checks: Vec<Name> = { Vec::new() };
+        let mut prev_plain_checks: Vec<Name> = Vec::new();
         for edge in prev_edges.iter().copied() {
             if let Edge::Part { child, .. } = edge {
                 if matches!(child.kind, Kind::BodyCheck | Kind::Signature) {
@@ -1834,7 +1832,7 @@ pub(crate) fn workspace_of_delta<'a>(
         prev_plain_checks.sort_unstable();
         dedup_sorted(&mut prev_plain_checks);
         let prev_views = views_of_for(prev_edges.as_slice(), units, from);
-        let mut reused_checks: Vec<Name> = { Vec::new() };
+        let mut reused_checks: Vec<Name> = Vec::new();
 
         for check in checks.iter().copied() {
             if reuse.unchanged(check) && prev_plain_checks.binary_search(&check).is_ok() {
@@ -2630,7 +2628,7 @@ fn field<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N], TableError>
     run_shards::field(bytes, at).map_err(TableError::from)
 }
 
-fn put_crate_row<A: core::alloc::Allocator>(out: &mut Vec<u8, A>, row: &CrateRow) {
+fn put_crate_row(out: &mut Vec<u8>, row: &CrateRow) {
     out.extend_from_slice(&row.prefix);
     out.extend_from_slice(&row.key.0.0);
     let read = match row.grain {
@@ -2662,7 +2660,7 @@ fn crate_row(b: &[u8], tag: GrainTag) -> Result<CrateRow, TableError> {
     Ok(CrateRow { prefix, key, grain })
 }
 
-fn put_body_row<A: core::alloc::Allocator>(out: &mut Vec<u8, A>, row: &BodyRow) {
+fn put_body_row(out: &mut Vec<u8>, row: &BodyRow) {
     out.extend_from_slice(&row.item.0.to_be_bytes());
     out.extend_from_slice(&row.key.0);
     out.push(row.check.kind.wire_byte());
@@ -2687,7 +2685,7 @@ fn put_body_row<A: core::alloc::Allocator>(out: &mut Vec<u8, A>, row: &BodyRow) 
     out.extend_from_slice(&row.file.subject.0);
 }
 
-fn put_edge<A: core::alloc::Allocator>(out: &mut Vec<u8, A>, edge: Edge) {
+fn put_edge(out: &mut Vec<u8>, edge: Edge) {
     let (parent, child) = edge.pair();
     out.push(parent.kind.wire_byte());
     out.push(child.kind.wire_byte());
@@ -2857,13 +2855,12 @@ fn table_count(count: u64, what: &'static str) -> Result<u32, TableError> {
 }
 
 /// Encodes one canonical `BZRC` v1 shard into `alloc` and returns `(ShardDirRow, raw_bytes)`.
-fn encode_shard_bytes<A: core::alloc::Allocator>(
+fn encode_shard_bytes(
     bucket: u8,
     bodies: &[BodyRow],
     edges: &[Edge],
     page_mask: [u64; 8],
-    alloc: A,
-) -> Result<(ShardDirRow, Vec<u8, A>), TableError> {
+) -> Result<(ShardDirRow, Vec<u8>), TableError> {
     let body_count = table_count(bodies.len() as u64, "body rows")?;
     let edge_count = table_count(edges.len() as u64, "edges")?;
     let total = SHARD_HEADER as u64 + u64::from(body_count) * BODY_ROW as u64 + u64::from(edge_count) * EDGE as u64;
@@ -2872,7 +2869,7 @@ fn encode_shard_bytes<A: core::alloc::Allocator>(
     if isize::try_from(total).is_err() {
         return Err(TableError::ShardHeader { bucket, what: "byte length exceeds allocation limit" });
     }
-    let mut buf: Vec<u8, A> = Vec::with_capacity_in(total, alloc);
+    let mut buf: Vec<u8> = Vec::with_capacity(total);
     buf.extend_from_slice(&SHARD_MAGIC);
     buf.extend_from_slice(&SHARD_VERSION.to_le_bytes());
     buf.push(bucket);
@@ -2906,7 +2903,7 @@ fn encode_shard_in<'a>(
     page_mask: [u64; 8],
     storage: &'a RunIdsStorage<'a>,
 ) -> Result<(ShardDirRow, VerifiedShard<'a>), TableError> {
-    let (dir, buf) = encode_shard_bytes(bucket, bodies, edges, page_mask, std::alloc::Global)?;
+    let (dir, buf) = encode_shard_bytes(bucket, bodies, edges, page_mask)?;
     let raw: &'a [u8] = storage.bytes.push_get(buf);
     let bodies_end = SHARD_HEADER + bodies.len() * BODY_ROW;
     let verified = VerifiedShard {
@@ -3831,8 +3828,8 @@ impl<'a> RunIds<'a> {
             if roots_unchanged {
                 let mut intersecting = [false; SHARD_COUNT];
                 let mut tree_changed = false;
-                let mut changed_plain: Vec<Name> = { Vec::new() };
-                let mut changed_views: Vec<(Name, [u8; 8])> = { Vec::new() };
+                let mut changed_plain: Vec<Name> = Vec::new();
+                let mut changed_views: Vec<(Name, [u8; 8])> = Vec::new();
                 let mut views_by_prefix = None;
                 let index_views = || {
                     let mut index = Vec::with_capacity(units.len());
@@ -3911,7 +3908,7 @@ impl<'a> RunIds<'a> {
                     // Remove any view entries that are actually plain checks (not view-qualified),
                     // and avoid querying the same check twice: check whether each `chk` is a plain
                     // edge child in the intersecting buckets.
-                    let mut plain_edge_checks: Vec<Name> = { Vec::new() };
+                    let mut plain_edge_checks: Vec<Name> = Vec::new();
                     for (slot_idx, dir) in previous.shards.dir().iter().enumerate() {
                         if !intersecting[usize::from(dir.bucket)] {
                             continue;
@@ -3928,8 +3925,8 @@ impl<'a> RunIds<'a> {
                     plain_edge_checks.sort_unstable();
                     dedup_sorted(&mut plain_edge_checks);
 
-                    let mut pure_plain: Vec<Name> = { Vec::new() };
-                    let mut pure_views: Vec<(Name, [u8; 8])> = { Vec::new() };
+                    let mut pure_plain: Vec<Name> = Vec::new();
+                    let mut pure_views: Vec<(Name, [u8; 8])> = Vec::new();
                     for &chk in changed_plain.iter() {
                         if plain_edge_checks.binary_search(&chk).is_ok() {
                             { pure_plain.push(chk); }
@@ -4025,8 +4022,8 @@ impl<'a> RunIds<'a> {
                     crate_digests.extend_from_slice(previous.crate_digests);
 
                     let mut new_dir: Vec<ShardDirRow> = Vec::new();
-                    let mut pre_verified: Vec<Option<VerifiedShard<'a>>> = { Vec::new() };
-                    let mut mem_slices: Vec<&'a [u8]> = { Vec::new() };
+                    let mut pre_verified: Vec<Option<VerifiedShard<'a>>> = Vec::new();
+                    let mut mem_slices: Vec<&'a [u8]> = Vec::new();
                     let mut dirty_mask = [0u64; 4];
                     let mut total_bodies: u64 = 0;
                     let mut total_edges: u64 = 0;
@@ -4058,8 +4055,8 @@ impl<'a> RunIds<'a> {
                         }
 
                         // DIRTY BUCKET: merge standing rows of `previous` with newly queried rows.
-                        let mut merged_bodies: Vec<BodyRow> = { Vec::new() };
-                        let mut kept_edges: Vec<Edge> = { Vec::new() };
+                        let mut merged_bodies: Vec<BodyRow> = Vec::new();
+                        let mut kept_edges: Vec<Edge> = Vec::new();
                         if let Some(prev_slot) = previous.shards.slot_index(bucket) {
                             let shard = previous.shards.mount_slot(prev_slot).map_err(RunIdsError::Table)?;
                             for (at, row_bytes) in shard.bodies.chunks_exact(BODY_ROW).enumerate() {
@@ -4697,7 +4694,7 @@ impl<'a> RunIds<'a> {
         oracle: &dyn ReuseOracle,
     ) -> Result<Vec<WorkspaceBody>, TableError> {
         let changed = oracle.changed_page_mask().filter(|(bits, _)| self.page_bits == *bits && other.page_bits == *bits);
-        let mut rows = { Vec::new() };
+        let mut rows = Vec::new();
         for (slot, dir) in self.shards.dir().iter().enumerate() {
             if let Some((_, changed)) = changed {
                 if other.shards.dir_row(dir.bucket).map_or(false, |prior| prior.key == dir.key) && dir.page_mask.iter().zip(changed).all(|(&pages, edited)| pages & edited == 0) {
@@ -4730,7 +4727,6 @@ impl<'a> RunIds<'a> {
     /// `table_key(cert, self.toolchain, tools)`, then `store.index_beside(manifest_key, &all_shard_keys)`
     /// so every shard (both freshly written and reused!) survives `Liveness::Reached` GC.
     pub(crate) fn put(&self, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS]) -> Result<(), RunIdsError<'static>> {
-    let scratch = std::alloc::Global;
 
         let dir_rows = self.shards.dir();
         let mut shard_keys: Vec<Key> = {  Vec::with_capacity(dir_rows.len()) };
@@ -5106,10 +5102,10 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
     digests.resize(n, ABSENT.0);
     let mut state: Vec<u8> = { Vec::with_capacity(n) };
     state.resize(n, UNSEEN);
-    let mut deps: Vec<usize> = { Vec::new() };
+    let mut deps: Vec<usize> = Vec::new();
     let mut reads_checkout = false;
     // (row, nearest locked/checkout-dep requester for errors, its dependencies pushed)
-    let mut stack: Vec<(usize, usize, bool)> = { Vec::new() };
+    let mut stack: Vec<(usize, usize, bool)> = Vec::new();
     for root in 0..n {
         if scoped.map_or(false, |s| !s.allows(root))
             || !matches!(crates.place(root), Place::Fetched { .. } | Place::CheckoutDep)
@@ -5866,7 +5862,7 @@ use super::{
         let chk_b = Name::new(Kind::BodyCheck, ContentId([0x22; 32]));
         let chk_s = Name::new(Kind::BodyCheck, ContentId([0x33; 32]));
 
-        let mut edges: Vec<Edge> = { Vec::new() };
+        let mut edges: Vec<Edge> = Vec::new();
         for e in [
             Edge::Walked(a_lib),
             Edge::Part { parent: a_lib, child: chk_a },
@@ -5996,8 +5992,8 @@ use super::{
         add_tree(&mut serial_ans, &mut sync_ans, pkg_a, &[part(a_lib, rust)]);
         add_tree(&mut serial_ans, &mut sync_ans, pkg_b, &[part(b_lib, rust)]);
 
-        let mut a_parts: Vec<blaze_drive::Part> = { Vec::new() };
-        let mut b_parts: Vec<blaze_drive::Part> = { Vec::new() };
+        let mut a_parts: Vec<blaze_drive::Part> = Vec::new();
+        let mut b_parts: Vec<blaze_drive::Part> = Vec::new();
         for i in 0u8..48 {
             let mut sub_a = [0x10u8; 32];
             sub_a[0] = i;
@@ -6234,9 +6230,9 @@ use super::{
         let mut ans_d0 = CoarseAnswer { digests: &d_only_before };
         let mut ans_d1 = CoarseAnswer { digests: &d_only_after };
         let empty_walk = Walked {
-            bodies: { Vec::new() },
-            edges: { Vec::new() },
-            facts: { Vec::new() },
+            bodies: Vec::new(),
+            edges: Vec::new(),
+            facts: Vec::new(),
         };
         let Ok(prev_ids) = RunIds::from_walked(toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d0, None, Most::USUAL, &storage) else {
             panic!("direct baseline");

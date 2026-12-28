@@ -1766,7 +1766,7 @@ mod capability_lifetimes {
         let root = b.call(bare, &[live]);
         let view = BodyView { proof_blocks: &[proof], ..b.view(owner, root) };
         let mut cx = InferCtx::new();
-        let checked = match success(check(&view, &fx, &mut cx, &Needs::new_in())) {
+        let checked = match success(check(&view, &fx, &mut cx, &Needs::new())) {
             Outcome::Done(c) => c,
             Outcome::Need(n) => panic!("unexpected needs {n:?}"),
         };

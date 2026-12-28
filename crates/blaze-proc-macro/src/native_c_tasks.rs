@@ -433,8 +433,8 @@ pub fn run_tasks<'b>(
     // Replay every successful discovery between snapshots. Even a source-only
     // depfile can depend on a negative __has_include probe in a mutable root.
     let mut answers = compile_all(setting, &by_state, roots, &jobs).map_err(|words| no_worker(&words))?;
-    let mut replay = { Vec::new() };
-    let mut snapshots = { Vec::new() };
+    let mut replay = Vec::new();
+    let mut snapshots = Vec::new();
     {
         let discovery = DiskFacts::new(setting.fs_root);
         let before = GuestToday { laid: sources, facts: &discovery };
@@ -812,7 +812,7 @@ pub fn tree_tools(package: &str, host: &'static str, shelf: &str) -> Result<Tree
     let words = |text: std::string::String| String::from(&text);
     let table = host_tools::host_tools(blaze_pins::CLANG_JSON, host).map_err(|e| words(format!("the host tools' table: {e}")))?;
     let tools = host_tools::granted(&table, package);
-    let mut keys = { Vec::new() };
+    let mut keys = Vec::new();
     for tool in tools.iter() {
         for (at, program) in tool.programs_in(shelf).into_iter().enumerate() {
             let program = program.as_str();
@@ -1168,7 +1168,7 @@ impl TreeRunner for ShelfTree<'_> {
         let runs_out_dir = host_tools::runs_out_dir(&self.tools.tools);
         let needs_linker = runs_out_dir || setting.sysroot == Sysroot::LinuxHost;
         let linker: &[&str] = if needs_linker { &["bin/ld64.lld", "bin/ld.lld", "bin/lld"] } else { &[] };
-        let mut held = { Vec::new() };
+        let mut held = Vec::new();
         for name in ["bin/clang-23", "bin/clang", "bin/clang++", "bin/llvm-ar"].iter().chain(linker) {
             let path = { ([shelf, "/", name]).concat() };
             if Path::new(path.as_str()).exists() {

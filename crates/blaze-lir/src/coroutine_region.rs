@@ -28,8 +28,6 @@
 //! suspension, so its bytes need not outlive the poll that wrote them.
 
 use crate::{GuardedVec, guard_vec};
-use alloc::alloc::Global;
-use core::alloc::Allocator;
 
 use super::{
     Body, CoroutineError, Panics, Plant, Shape, Split, View, index_word, successors, try_filled,
@@ -90,15 +88,14 @@ pub struct SlotName {
 }
 
 /// [`super::split_with`] into the state `region` lays out, each slot `names` names at its offset.
-pub fn split_in<A: Allocator + Clone>(
+pub fn split_in(
     view: View<'_>,
     shape: Shape,
     panics: Panics,
     region: Region,
     names: &[SlotName],
-    alloc: A,
-) -> Result<Split<A>, CoroutineError> {
-    super::split_inner(view, shape, panics, Plant::None, Some((region, names)), alloc)
+) -> Result<Split, CoroutineError> {
+    super::split_inner(view, shape, panics, Plant::None, Some((region, names)))
 }
 
 /// Per slot, whether bytes written before some suspension may be read after a suspension (on a
@@ -112,7 +109,6 @@ pub fn split_in<A: Allocator + Clone>(
 pub(super) fn reached_after<'s>(
     body: &Body<'_>,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
-    let alloc = alloc::alloc::Global;
 
     let view = &body.view;
     let blocks = view.blocks();
@@ -191,7 +187,7 @@ pub(super) fn reached_after<'s>(
         Ok(start..end)
     };
     let mut queued = try_filled(blocks, false)?;
-    let mut work: GuardedVec<Block> = guard_vec(alloc::vec::Vec::new(), alloc);
+    let mut work: GuardedVec<Block> = guard_vec(alloc::vec::Vec::new());
     let enqueue = |b: Block,
                    src: &[u64],
                    live_in: &mut [u64],

@@ -198,7 +198,7 @@ fn ground_selection_requires_conversion_for_every_lifetime() {
     let short = Head::Blanket(1, RegionCol::lay(&fx.t.view(), param, &NoLifetimeArgs, &[]).expect("bare T"));
     fx.finish();
     let mut world = WithRegions { fx, heads: [(blanket, ranked), bytes_impl, owned_impl] };
-    let mut ground = PortableTys::new_in();
+    let mut ground = PortableTys::new();
     for (key, expected) in [(bytes, None), (owned, Some(blanket))] {
         let ty = ground.intern(PNode::Adt(key, List::EMPTY)).expect("ground type");
         let selected = crate::instance::select_impl(&world, parse, &[ty], &mut ground).expect("decided");

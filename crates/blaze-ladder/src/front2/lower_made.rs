@@ -21,7 +21,6 @@
 //! cycle, refused as [`HeadError::Cycle`] naming it. No recursion: a head that itself needs a
 //! constant has the constant evaluated by the same loop.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::vec::Vec;
 

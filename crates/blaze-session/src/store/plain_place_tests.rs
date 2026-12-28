@@ -28,7 +28,7 @@ fn small_put_is_visible_to_snapshots_and_survives_answer_commit() {
     place.put(key, false, b"small edit record").expect("put");
     assert!(!place.flush_puts_if_large().expect("flush"));
     assert_eq!(place.commits(), 0);
-    let snap = place.snapshot_in(alloc).expect("snapshot");
+    let snap = place.snapshot_in().expect("snapshot");
     assert_eq!(snap.get(&blaze_cas::Key(key.0)).expect("snapshot read"), Some(&b"small edit record"[..]));
     drop(snap);
     drop(place);
@@ -59,7 +59,7 @@ pub(super) fn small_stage_flush_stays_in_arena_visible_to_snapshots_and_commits_
     place.put(key, false, b"small edit record").expect("put");
     assert!(!place.flush_puts_if_large().expect("flush"));
     assert_eq!(place.commits(), 0);
-    let snap = place.snapshot_in(alloc).expect("snapshot");
+    let snap = place.snapshot_in().expect("snapshot");
     assert_eq!(snap.get(&blaze_cas::Key(key.0)).expect("read"), Some(&b"small edit record"[..]));
     drop(snap);
     drop(place);
@@ -107,7 +107,6 @@ fn a_refused_put_names_its_record_and_where_the_two_differ() -> Result<(), blaze
     use blaze_keyed::store::{Holder, TwoValues};
     use crate::store::{Clash, Form};
 
-    let alloc = std::alloc::Global;
     let name = Name::new(Kind::CrateScope, ContentId([2; 32]));
     let held_record = write_plain(name, ContentId([6; 32]), ContentId([7; 32]), &[], &[1, 2, 3, 4]);
     let other_record = write_plain(name, ContentId([6; 32]), ContentId([7; 32]), &[], &[1, 2, 9, 4]);

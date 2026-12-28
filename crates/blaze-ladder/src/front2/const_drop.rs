@@ -25,7 +25,6 @@
 //! gap, refused by name the same way (`CheckFail::Gap` naming the constant and the gap).
 
 use core::cell::RefCell;
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_build::BuildError;

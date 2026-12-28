@@ -109,7 +109,7 @@ fn kept_view<'s>(own: &'s OwnTys, base: &'s PortableTys<'_>, read: Read) -> Resu
 
 fn overlay_property(tape: &Tape, read: Read) -> Result<(), Broke> {
     let harness = |e: CheckError| Broke::Harness(format!("{e:?}"));
-    let mut base = PortableTys::new_in();
+    let mut base = PortableTys::new();
     let mut scratch: Vec<Op> = Vec::new();
     grow(tape, &mut base, tape.index(40, "base size"), false, &mut scratch).map_err(harness)?;
     let base_len = base.len();
@@ -175,14 +175,14 @@ fn the_oracle_catches_a_later_base_id() {
 /// A kept body read over a base shorter than the one it was made over is refused by name.
 #[test]
 fn a_kept_body_over_a_shorter_base_is_refused() {
-    let mut base = PortableTys::new_in();
+    let mut base = PortableTys::new();
     base.intern(PNode::Bool).unwrap();
     let kept = {
         let mut over = PortableTys::over(&base).unwrap();
         over.intern(PNode::Infer).unwrap();
         over.keep_in().unwrap()
     };
-    let shorter = PortableTys::new_in();
+    let shorter = PortableTys::new();
     let got = kept.view(&shorter).map(|v| v.len());
     assert!(matches!(got, Err(CheckError::Malformed(Malformed::Overlay { base: 1, have: 0 }))), "{got:?}");
 }
@@ -191,7 +191,7 @@ fn a_kept_body_over_a_shorter_base_is_refused() {
 #[test]
 fn an_overlay_borrows_its_base() {
     for base_size in [10, 20_000] {
-        let mut base = PortableTys::new_in();
+        let mut base = PortableTys::new();
         for i in 0..base_size {
             base.intern(PNode::Param(i)).unwrap();
         }

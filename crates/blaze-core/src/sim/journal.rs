@@ -8,7 +8,6 @@
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
-use std::alloc::Global;
 
 use super::SimFile;
 use crate::{Cursor, DirName, FileName, Journaled, Lost, S_IFDIR, S_IFLNK, S_IFREG, Stamp};

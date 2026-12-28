@@ -41,7 +41,7 @@ fn selection_replays_the_same_reads_locally_and_across_pools() {
     fx.impl_scope = Some(1);
     fx.obligation_cache = Some(SharedObligationCache::new());
     let mut first = InferCtx::post_analysis_in();
-    let mut a = PortableTys::new_in();
+    let mut a = PortableTys::new();
     let x = tuple(&mut a);
     let cold = select(&fx, &mut first, tr, imp, &mut a, x);
     assert_eq!(first.obligations.hits, 0);
@@ -57,7 +57,7 @@ fn selection_replays_the_same_reads_locally_and_across_pools() {
     assert_eq!(first.obligations.local_hits, 1);
 
     let mut second = InferCtx::post_analysis_in();
-    let mut b = PortableTys::new_in();
+    let mut b = PortableTys::new();
     b.intern(PNode::Char).expect("offset portable numbering");
     let y = tuple(&mut b);
     assert_ne!(x, y);
@@ -80,7 +80,7 @@ fn selection_replays_the_same_reads_locally_and_across_pools() {
 #[test]
 fn same_crate_stretch_requires_scope_even_without_an_attached_table() {
     let (mut fx, tr, imp) = marker();
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let arg = tuple(&mut types);
     let mut facts = FactCache::new();
     facts.begin_body_reuse(ItemKey(100));
@@ -121,7 +121,7 @@ fn cyclic_where_clause_and_unresolved_input_never_publish_a_selection() {
     fx.finish();
     fx.impl_scope = Some(1);
     fx.obligation_cache = Some(SharedObligationCache::new());
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let arg = types.intern(PNode::Bool).expect("bool");
     let hole = types.intern(PNode::Infer).expect("inference hole");
     for _ in 0..2 {
@@ -297,7 +297,7 @@ fn drop_preserves_header_and_trait_reads_and_rejects_overlap() {
 fn busy_slots_and_colliding_keys_never_return_another_proof() {
     fn shared<T: Send + Sync>() {}
     shared::<SharedObligationCache>();
-    let table = super::Table::new_in();
+    let table = super::Table::new();
     table.put(0, ItemKey(1), ItemKey(10));
     let guard = table.slots[0].try_lock().expect("writer");
     assert_eq!(table.get(0, &ItemKey(1)), None);
@@ -314,7 +314,7 @@ fn busy_slots_and_colliding_keys_never_return_another_proof() {
 fn context_attachment_requires_scope_and_rechecks_holes() {
     let cache = SharedObligationCache::new();
     let (mut fx, tr, imp) = marker();
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let arg = tuple(&mut types);
     let mut first = InferCtx::analysis_in().with_obligation_cache(&cache);
     let cold = select(&fx, &mut first, tr, imp, &mut types, arg);
@@ -351,7 +351,7 @@ fn empty_buckets_prove_only_absence_of_written_impls() {
     fx.impl_scope = Some(11);
     fx.obligation_cache = Some(SharedObligationCache::new());
     fx.finish();
-    let mut types = PortableTys::new_in();
+    let mut types = PortableTys::new();
     let arg = tuple(&mut types);
     assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut types), Ok(None));
     let mut cx = InferCtx::post_analysis_in();

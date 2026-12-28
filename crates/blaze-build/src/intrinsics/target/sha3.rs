@@ -32,7 +32,6 @@
 //! None of them has undefined behaviour: every input is a valid vector of bits. The Reference and
 //! Fast tiers take the function after blaze-lir's legalize, which makes each lane by lane.
 
-use core::alloc::Allocator;
 
 use blaze_lir::builder::Sink;
 use blaze_lir::{Builder, Flags, Op, Ty, Value};
@@ -157,7 +156,7 @@ const MOST_CONVERSIONS: usize = 4;
 /// constant's own value, unsigned at its own width, is the amount; a negative one reads as
 /// 2^(width-1) or more and is refused (a `trunc` of a wide constant to below 64 is refused too:
 /// a refusal, never a wrong amount).
-pub fn rotate_amount<A: Allocator + Clone, S: Sink<A>>(b: &Builder<A, S>, imm: Value) -> Result<u32, ImmRefused> {
+pub fn rotate_amount<S: Sink>(b: &Builder<S>, imm: Value) -> Result<u32, ImmRefused> {
     let view = b.func();
     if b.ty(imm) != Ty::I64 {
         return Err(ImmRefused::NotConstant);
@@ -197,13 +196,13 @@ pub fn rotate_amount<A: Allocator + Clone, S: Sink<A>>(b: &Builder<A, S>, imm: V
 /// rotate amount `imm` (from [`rotate_amount`]): the result, an LIR vector of its shape. See the
 /// module doc for each function's rule. `None` (nothing built) when `ops` is not
 /// [`Sha3Call::vectors`] long.
-pub fn build<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, call: Sha3Call, ops: &[Value], imm: u32) -> Option<Value> {
+pub fn build<S: Sink>(b: &mut Builder<S>, call: Sha3Call, ops: &[Value], imm: u32) -> Option<Value> {
     if ops.len() != call.vectors() {
         return None;
     }
     let ty = call.shape().ty();
     let lane = Ty::scalar(call.shape().elem());
-    let splat = |b: &mut Builder<A, S>, bits: u128| {
+    let splat = |b: &mut Builder<S>, bits: u128| {
         let c = b.iconst(lane, bits);
         b.convert(Op::Splat, Flags::NONE, ty, c)
     };

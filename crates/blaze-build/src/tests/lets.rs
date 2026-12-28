@@ -4,7 +4,7 @@
 //! compared.
 
 use super::{
-    BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, Global, IntSuffix, Mutbl, Name, PNode, Pat, PatId, Stmt,
+    BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, IntSuffix, Mutbl, Name, PNode, Pat, PatId, Stmt,
     TestWorld, U32, UintTy, build, variant_pat,
 };
 #[cfg(target_arch = "aarch64")]

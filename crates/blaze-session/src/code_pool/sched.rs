@@ -205,7 +205,6 @@ impl BatchWalkDriver {
         S: WorkerSource,
         H: BatchWalkHost<S::Grant, S::PendingBatch>,
     {
-    let alloc = std::alloc::Global;
 
         let pool_clock = PoolClock::new();
         let max_workers = config.worker_budget.min(MAX_WORKERS);
@@ -713,7 +712,7 @@ pub(crate) struct TieredJitPool<'s, 'n, 't, G, B> {
     clock: PoolClock,
     hand_wait: Duration,
     procs: Procs<'n>,
-    shared: std::alloc::Global,
+
     channels: Arc<TieredJitChannels<'t, G, B>>,
     admission: TierAdmission,
     compile_spawned: usize,
@@ -911,7 +910,6 @@ impl TieredJitDriver {
         'n: 's,
         't: 's,
     {
-        let shared = std::alloc::Global;
         let (compile_want, tier_up_want) = Self::worker_split(config, wake_override.is_none());
         let total_slots = compile_want.saturating_add(tier_up_want).max(1);
 
@@ -1040,7 +1038,6 @@ impl TieredJitDriver {
             clock,
             hand_wait,
             procs,
-            shared,
             channels,
             compile_spawned,
             tier_up_spawned,
@@ -1088,7 +1085,7 @@ impl CachedLirChannels<'_> {
 pub(crate) struct CachedLirTierPool<'s, 't> {
     clock: PoolClock,
     hand_wait: Duration,
-    shared: std::alloc::Global,
+
     channels: Arc<CachedLirChannels<'t>>,
     admission: TierAdmission,
     spawned: usize,
@@ -1195,7 +1192,6 @@ impl CachedLirTierDriver {
     where
         't: 's,
     {
-        let shared = std::alloc::Global;
         let want = worker_want.clamp(1, MAX_WORKERS);
         let inbox_cap = NonZeroUsize::new(8).unwrap_or(NonZeroUsize::MIN);
         let done_cap = NonZeroUsize::new(want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
@@ -1246,7 +1242,6 @@ impl CachedLirTierDriver {
             admission: TierAdmission::for_pool(blzlir_cache),
             clock,
             hand_wait: INTERACTIVE_HAND_WAIT,
-            shared,
             channels,
             spawned,
             tasks,
@@ -2028,7 +2023,6 @@ mod tests {
 
         }
 
-        let alloc = std::alloc::Global;
         let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
         let machine = export_machine(isa);
         let tier_storage = TierStorage::default();
@@ -2045,7 +2039,7 @@ mod tests {
         };
         let source = StubSource { builder };
         let shared_front: SharedLazyFrontHandle =
-            std::sync::Arc::new(SharedLazyFront::new_in());
+            std::sync::Arc::new(SharedLazyFront::new());
 
         std::thread::scope(|scope| {
             let pool_clock = PoolClock::new();

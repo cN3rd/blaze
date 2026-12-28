@@ -15,7 +15,7 @@ use crate::{ConstWorld, PtrBytes, TargetLayout};
 /// The caller provides scratch storage and the target for this evaluation.
 pub struct RequiresPredicate {
     pub item: ItemKey,
-    pub alloc: alloc::alloc::Global,
+
     pub ptr_bytes: u8,
     pub arch: blaze_build::layout::LayoutArch,
 }

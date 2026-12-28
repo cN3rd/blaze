@@ -400,7 +400,7 @@ mod tests {
         fx: &Fx, bb: &Bb, owner: ItemKey, root: ExprId,
     ) -> Result<alloc::vec::Vec<SemanticLintFinding>, &'static str> {
         let body = bb.view(owner, root);
-        let Outcome::Done(checked) = crate::check_body(&body, fx, &Needs::new_in())
+        let Outcome::Done(checked) = crate::check_body(&body, fx, &Needs::new())
             .map_err(|_| "body check failed")? else { return Err("missing fixture fact") };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
         let mut reads = Reads::new_in(fx);
@@ -421,7 +421,7 @@ mod tests {
         let mut bb = Bb::new();
         let root = bb.tuple(&[]);
         let body = bb.view(owner, root);
-        let Outcome::Done(checked) = crate::check_body(&body, &fx, &Needs::new_in())
+        let Outcome::Done(checked) = crate::check_body(&body, &fx, &Needs::new())
             .map_err(|_| "body check failed")? else { return Err("missing fixture fact") };
         let question = Question::FnSig(owner);
         fx.withhold(question);

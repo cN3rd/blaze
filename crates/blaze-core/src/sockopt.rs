@@ -26,7 +26,7 @@
 //!
 //! Bind and connect pass the address prepared by [`crate::net::sockaddr`] to the kernel.
 
-use std::{alloc::Global, fmt};
+use std::{fmt};
 
 /// How one option is asked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]

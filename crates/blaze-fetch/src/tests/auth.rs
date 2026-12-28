@@ -114,7 +114,6 @@ impl CredentialProcess for ScriptedProcess {
         timeout_ms: u64,
         max_output_bytes: usize,
     ) -> Result<ProcessOutput, ProcessFailure> {
-    let alloc = Global;
 
         let a = self::alloc();
         self.last_program = Some(program.to_owned());
@@ -776,7 +775,7 @@ fn auth_required_sparse_index_attaches_authorization_and_catches_dropped_auth() 
 // ---- blaze-sim: authenticated `.crate` tarball download via `drive::step` ----
 
 struct PrivateCrateIo<'d> {
-    alloc: Global,
+
     expected_url: OwnString,
     expected_token: OwnString,
     archive: &'d [u8],
@@ -833,7 +832,6 @@ impl FetchIo for PrivateCrateIo<'_> {
             .find(|(k, _)| k.eq_ignore_ascii_case(AUTHORIZATION_HEADER))
             .map(|(_, v)| (*v).to_owned());
         {
-            let alloc = self.alloc;
             self.wire.push_back((ask, auth));
         }
     }
@@ -922,7 +920,6 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     );
 
     let mut io = PrivateCrateIo {
-        alloc: a,
         expected_url,
         expected_token: token_val.as_str().to_owned(),
         archive: archive.as_slice(),

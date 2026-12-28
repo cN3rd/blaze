@@ -3,7 +3,6 @@
 //! replacement ([`scalar_replace`]), copy and constant propagation ([`propagate`]) and dead
 //! code and trivial branch removal ([`dead`]), in that order, each once.
 
-use core::alloc::Allocator;
 
 use super::{
     AegraphOpts, AlgebraicLawTable, SimplifyError, aegraph_optimize_with_laws, coalesce_cfg, dead,
@@ -93,39 +92,36 @@ pub fn restore_traps(
 /// Linear intra-procedural simplification (`scalar_replace -> propagate -> dead -> coalesce_cfg`),
 /// without inlining or quadratic CFG transforms. Shrinks straight-line `ColdFast` helpers and
 /// `InlineBody`s before emission and persistence.
-pub fn simplify_linear<A: Allocator + Copy>(
+pub fn simplify_linear(
     view: View<'_>,
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
-    let replaced = scalar_replace(view, alloc)?;
-    let propagated = propagate(replaced.view(), alloc)?;
-    let dced = dead(propagated.view(), alloc)?;
-    coalesce_cfg(dced.view(), alloc)
+) -> Result<Func, SimplifyError> {
+    let replaced = scalar_replace(view)?;
+    let propagated = propagate(replaced.view())?;
+    let dced = dead(propagated.view())?;
+    coalesce_cfg(dced.view())
 }
 
 /// The body `view` (whose identity is `root`; its callees from `bodies`) through the whole
 /// stage, in `alloc`, verified. Retain the inliner's sorted, unique read list.
-pub fn simplify<A: Allocator + Copy>(
+pub fn simplify(
     view: View<'_>,
     root: BodyId,
     bodies: &dyn Bodies,
     bound: Bound,
-    alloc: A,
-) -> Result<Inlined<A>, SimplifyError> {
-    simplify_with_laws(view, root, bodies, bound, AlgebraicLawTable::EMPTY, alloc)
+) -> Result<Inlined, SimplifyError> {
+    simplify_with_laws(view, root, bodies, bound, AlgebraicLawTable::EMPTY)
 }
 
 /// Consume proofs while references still belong to the root body. Inlining
 /// can remove a call or import references from a different namespace.
-pub fn simplify_with_laws<A: Allocator + Copy>(
+pub fn simplify_with_laws(
     view: View<'_>,
     root: BodyId,
     bodies: &dyn Bodies,
     bound: Bound,
     laws: AlgebraicLawTable<'_>,
-    alloc: A,
-) -> Result<Inlined<A>, SimplifyError> {
-    let scratch = alloc;
+) -> Result<Inlined, SimplifyError> {
+
     let laws = laws.for_body(view, root, bodies);
     let optimized;
     let input = if !laws.is_empty() && (0..view.len()).any(|i| laws.binary(&view, i).is_some()) {
@@ -135,10 +131,10 @@ pub fn simplify_with_laws<A: Allocator + Copy>(
     } else {
         view
     };
-    let mut inlined = inline_trivial(input, root, bodies, bound, alloc).map_err(from_inline)?;
-    let replaced = scalar_replace(inlined.func().view(), alloc)?;
-    let propagated = propagate(replaced.view(), alloc)?;
-    inlined.replace_func(dead(propagated.view(), alloc)?);
+    let mut inlined = inline_trivial(input, root, bodies, bound).map_err(from_inline)?;
+    let replaced = scalar_replace(inlined.func().view())?;
+    let propagated = propagate(replaced.view())?;
+    inlined.replace_func(dead(propagated.view())?);
     Ok(inlined)
 }
 

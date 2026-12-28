@@ -1,7 +1,7 @@
 //! Concrete ABI entry for a function compiled with erased value witnesses.
 
 use super::{
-    Abi, AdtKind, Adts, Allocator, BlockKind, BuildError, Built, CapVec, Conv, Ext, Flags, FnSig,
+    Abi, AdtKind, Adts, BlockKind, BuildError, Built, CapVec, Conv, Ext, Flags, FnSig,
     Instance, IntCond, ItemKey, LayoutId, MemAttrs, Op, PNode, PTy, Pass, RefKind, ShimCx, SlotKind,
     Subst, Tail, TrapKind, Ty, Value, Variadic, VtableRef, abi, ground, read_discriminant,
     shim_scratch,
@@ -44,7 +44,7 @@ impl Adapt {
     }
 }
 
-impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
+impl ShimCx<'_, '_, '_> {
     fn adapt_pass(
         &mut self,
         types: PTys<'_>,
@@ -493,16 +493,15 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
 }
 
 /// Builds the concrete entry that adapts value arguments and passes witness tables.
-pub(crate) fn build_witness_trampoline<A: Allocator + Copy>(
+pub(crate) fn build_witness_trampoline(
     owner: ItemKey,
     sig: &FnSig<'_>,
     witness_target: Instance,
     tables: &[VtableRef],
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_witness_trampoline(owner, sig, witness_target, tables)?;
     cx.finish()
 }

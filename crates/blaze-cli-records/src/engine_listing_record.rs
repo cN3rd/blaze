@@ -431,21 +431,21 @@ fn want_of(b: &[u8], at: usize) -> Result<Want, ListingRefused> {
     })
 }
 
-fn put_name(into: &mut Vec<u8, impl core::alloc::Allocator>, name: Name) {
+fn put_name(into: &mut Vec<u8>, name: Name) {
     into.push(name.kind.wire_byte());
     into.extend_from_slice(&name.subject.0);
 }
 
-fn put_text(into: &mut Vec<u8, impl core::alloc::Allocator>, text: &str) {
+fn put_text(into: &mut Vec<u8>, text: &str) {
     into.extend_from_slice(&u32::try_from(text.len()).unwrap_or(u32::MAX).to_le_bytes());
     into.extend_from_slice(text.as_bytes());
 }
 
-fn put_count(into: &mut Vec<u8, impl core::alloc::Allocator>, n: usize) {
+fn put_count(into: &mut Vec<u8>, n: usize) {
     into.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
 }
 
-fn put_rows(rows: &Rows<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
+fn put_rows(rows: &Rows<'_>, into: &mut Vec<u8>) {
     put_count(into, rows.heads.len());
     for one in rows.heads.iter() {
         put_name(into, one.entry);
@@ -486,14 +486,14 @@ fn put_rows(rows: &Rows<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
 }
 
 /// A file's part as bytes, after what `into` holds.
-pub fn encode_part(rows: &Rows<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
+pub fn encode_part(rows: &Rows<'_>, into: &mut Vec<u8>) {
     into.extend_from_slice(&PART_MAGIC);
     into.extend_from_slice(&VERSION.to_le_bytes());
     put_rows(rows, into);
 }
 
 /// A crate's join as bytes, after what `into` holds.
-pub fn encode_join(joined: &Joined<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
+pub fn encode_join(joined: &Joined<'_>, into: &mut Vec<u8>) {
     into.extend_from_slice(&JOIN_MAGIC);
     into.extend_from_slice(&VERSION.to_le_bytes());
     put_rows(&joined.rows, into);

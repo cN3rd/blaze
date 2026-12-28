@@ -56,9 +56,8 @@ pub(crate) use witness::build_witness_trampoline;
 // A sub-union conversion needs a destination for every possible source tag.
 // Resolve the whole mapping before emitting even a single switch arm.
 fn union_remap<'a>(src: &[PTy], dst: &[PTy]) -> Result<CapVec<u32>, BuildError> {
-    let alloc = alloc::alloc::Global;
 
-    let mut index = crate::instance::PtyMap::new_in(alloc);
+    let mut index = crate::instance::PtyMap::new();
     for (i, &ty) in dst.iter().enumerate() {
         let tag = u32::try_from(i).map_err(|_| BuildError::Malformed { what: "a union variant index past u32" })?;
         // Distinct generic members may ground to one type. Preserve the first tag.
@@ -93,12 +92,11 @@ mod shim_plan_tests {
     fn shim_builder_and_wide_pointer_offsets_follow_target() -> Result<(), BuildError> {
         use crate::layout::{PtrBytes, TargetLayout, tests::{G, World}};
 
-        let alloc = alloc::alloc::Global;
         let mut g = G::new();
-        let mut subst = Subst { args: &[], ground: &mut g.t, scratch: alloc };
+        let mut subst = Subst { args: &[], ground: &mut g.t };
         for width in [PtrBytes::B4, PtrBytes::B8] {
             let facts = World { target_layout: TargetLayout::new(width), ..World::default() };
-            let cx = ShimCx::new(&mut subst, &facts, alloc);
+            let cx = ShimCx::new(&mut subst, &facts);
             assert_eq!(cx.b.ptr_bits(), width.bits());
             assert_eq!(cx.layouts.ptr_bytes(), width.bytes());
             assert_eq!(second(0, Prim::Ptr, Prim::Ptr, cx.layouts.ptr_bytes())?, i32::from(width.bytes()));
@@ -156,9 +154,9 @@ pub(crate) fn layout_error(error: LayoutError) -> BuildError {
 }
 
 /// Resolves the owned box pointer through the first field of its storage wrappers.
-pub(crate) fn box_pointer_offset<A: Allocator + Copy>(
+pub(crate) fn box_pointer_offset(
     mut ty: PTy,
-    layouts: &mut Layouts<A>,
+    layouts: &mut Layouts,
     cx: &mut LayoutCx<'_, '_>,
     fields: &mut CapVec<PTy>
 ) -> Result<u64, BuildError> {
@@ -248,45 +246,45 @@ enum DropStep {
 }
 
 /// State for building one synthetic LIR function without a body.
-struct ShimCx<'a, 'g, 't, A: Allocator + Copy> {
+struct ShimCx<'a, 'g, 't> {
     subst: &'a mut Subst<'g, 't>,
     adts: &'a dyn Adts,
-    alloc: A,
-    b: Builder<A, Full>,
-    layouts: Layouts<A>,
+
+    b: Builder<Full>,
+    layouts: Layouts,
     panic: Panic,
-    refs: Vec<Instance, A>,
-    ref_slots: crate::instance::IndexSlots<A>,
-    traps: Vec<TrapSource, A>,
-    vtables: Vec<VtableRef, A>,
-    vtable_slots: crate::instance::IndexSlots<A>,
+    refs: Vec<Instance>,
+    ref_slots: crate::instance::IndexSlots,
+    traps: Vec<TrapSource>,
+    vtables: Vec<VtableRef>,
+    vtable_slots: crate::instance::IndexSlots,
 }
 
-impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
-    fn new(subst: &'a mut Subst<'g, 't>, adts: &'a dyn Adts, alloc: A) -> Self {
+impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
+    fn new(subst: &'a mut Subst<'g, 't>, adts: &'a dyn Adts) -> Self {
+
         let target = adts.target_layout();
         Self {
             subst,
             adts,
-            alloc,
-            b: Builder::new_in(target.ptr_bits(), alloc),
-            layouts: Layouts::with_target_layout_in(target, alloc),
+            b: Builder::new(target.ptr_bits()),
+            layouts: Layouts::with_target_layout_in(target),
             panic: adts.panic(),
-            refs: Vec::new_in(alloc),
-            ref_slots: crate::instance::IndexSlots::new_in(alloc),
-            traps: Vec::new_in(alloc),
-            vtables: Vec::new_in(alloc),
-            vtable_slots: crate::instance::IndexSlots::new_in(alloc),
+            refs: Vec::new(),
+            ref_slots: crate::instance::IndexSlots::new(),
+            traps: Vec::new(),
+            vtables: Vec::new(),
+            vtable_slots: crate::instance::IndexSlots::new(),
         }
     }
 
-    fn finish(self) -> Result<Built<A>, BuildError> {
+    fn finish(self) -> Result<Built, BuildError> {
         let func = self.b.finish_verified().map_err(BuildError::Lir)?;
         Ok(Built {
             func,
             refs: self.refs,
-            statics: Vec::new_in(self.alloc),
-            thread_locals: Vec::new_in(self.alloc),
+            statics: Vec::new(),
+            thread_locals: Vec::new(),
             traps: self.traps,
             vtables: self.vtables,
             copy_insts: 0,
@@ -313,7 +311,6 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let mut cx = LayoutCx {
             ground: self.subst.ground,
             facts: self.adts.facts(),
-            scratch: self.subst.scratch,
         };
         self.layouts.of(g, &mut cx).map_err(layout_error)
     }
@@ -352,9 +349,8 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let mut cx = LayoutCx {
             ground: &mut *self.subst.ground,
             facts: self.adts.facts(),
-            scratch: self.subst.scratch,
         };
-        cabi::pass_of(&mut self.layouts, g, &mut cx, self.alloc, Conv::C, None)
+        cabi::pass_of(&mut self.layouts, g, &mut cx, Conv::C, None)
     }
 
     fn func_ref(&mut self, instance: Instance) -> Result<RefId, BuildError> {
@@ -1753,7 +1749,6 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             let mut cx = LayoutCx {
                 ground: self.subst.ground,
                 facts: self.adts.facts(),
-                scratch: self.subst.scratch,
             };
             let offset = { 
                 box_pointer_offset(g, &mut self.layouts, &mut cx, &mut fields)?
@@ -3413,142 +3408,132 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
 
 /// Builds `core::ptr::drop_in_place::<T>` for the single ground type in `subst.args[0]`,
 /// directly from layout and `Adts` facts.
-pub(crate) fn build_drop_glue<A: Allocator + Copy>(
+pub(crate) fn build_drop_glue(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
+) -> Result<Built, BuildError> {
     if subst.args.len() != 1 {
         return Err(BuildError::Malformed {
             what: "`drop_in_place` requires exactly one type argument",
         });
     }
-    let mut cx = ShimCx::new(subst, adts, alloc);
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_drop_glue()?;
     cx.finish()
 }
 
 /// Builds a thin entry shim calling closure `closure_ty` through weaker `FnTrait` `which`
 /// (`Fn` -> `FnMut`/`FnOnce`, or `FnMut` -> `FnOnce`).
-pub(crate) fn build_closure_shim<A: Allocator + Copy>(
+pub(crate) fn build_closure_shim(
     closure_ty: PTy,
     which: FnTrait,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_closure_shim(closure_ty, which)?;
     cx.finish()
 }
 
 /// Builds the `Fn`/`FnMut`/`FnOnce` shim for a fn item (`FnDef`) or fn pointer (`FnPtr`)
 /// called with argument tuple `tuple`.
-pub(crate) fn build_fn_shim<A: Allocator + Copy>(
+pub(crate) fn build_fn_shim(
     callee: PTy,
     tuple: PTy,
     which: FnTrait,
     sig: Option<&FnSig<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_fn_shim(callee, tuple, which, sig)?;
     cx.finish()
 }
 
 /// Builds the constructor function of tuple struct or tuple enum variant `variant`.
-pub(crate) fn build_ctor_fn<A: Allocator + Copy>(
+pub(crate) fn build_ctor_fn(
     _ctor: ItemKey,
     variant: u32,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_ctor_fn(variant, sig)?;
     cx.finish()
 }
 
 /// Builds the plain fn-pointer `ReifyShim` for a `#[track_caller]` fn `callee`.
-pub(crate) fn build_reify_shim<A: Allocator + Copy>(
+pub(crate) fn build_reify_shim(
     callee: ItemKey,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_reify_shim(callee, sig)?;
     cx.finish()
 }
 
 /// Builds the by-value `self` `VTableShim` for `target`.
-pub(crate) fn build_vtable_shim<A: Allocator + Copy>(
+pub(crate) fn build_vtable_shim(
     target: Instance,
     sig: Option<&FnSig<'_>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_vtable_shim(target, sig)?;
     cx.finish()
 }
 
 /// Builds the language-provided `Clone::clone` shim for `Self` (`subst.args = [Self]`): a tuple,
 /// record, closure, struct, structural union, fn item, or fn pointer.
-pub(crate) fn build_builtin_clone<A: Allocator + Copy>(
+pub(crate) fn build_builtin_clone(
     clone: ItemKey,
     copy: bool,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_builtin_clone(clone, copy)?;
     cx.finish()
 }
 
 /// Builds the language-provided `From::from` shim for structural error unions
 /// (`subst.args = [Dst, Src]`).
-pub(crate) fn build_builtin_from<A: Allocator + Copy>(
+pub(crate) fn build_builtin_from(
     _from: ItemKey,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_builtin_from()?;
     cx.finish()
 }
 
 /// Builds the `#[test]` `Termination::report` C `main` wrapper for monomorphic test fn `test`.
-pub(crate) fn build_test_report_shim<A: Allocator + Copy>(
+pub(crate) fn build_test_report_shim(
     test: ItemKey,
     test_sig: &FnSig<'_>,
     report_fn: ItemKey,
     report_sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_test_report_shim(test, test_sig, report_fn, report_sig)?;
     cx.finish()
 }
 
 /// Builds the `FnPtr` trait's address and pointer conversion methods.
-pub(crate) fn build_builtin_fn_ptr<A: Allocator + Copy>(
+pub(crate) fn build_builtin_fn_ptr(
     _method: ItemKey,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: A,
-) -> Result<Built<A>, BuildError> {
-    let mut cx = ShimCx::new(subst, adts, alloc);
+) -> Result<Built, BuildError> {
+    let mut cx = ShimCx::new(subst, adts);
     cx.run_builtin_fn_ptr(sig)?;
     cx.finish()
 }

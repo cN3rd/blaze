@@ -13,9 +13,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 
-use alloc::alloc::Global;
 
 use super::{
     SimplifyError, at,
@@ -41,8 +39,8 @@ pub struct SlpStats {
 
 /// Output of [`slp_vectorize`].
 #[derive(Debug)]
-pub struct SlpOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct SlpOutput {
+    pub func: Func,
     pub stats: SlpStats,
 }
 
@@ -54,8 +52,8 @@ pub struct MemchrStats {
 
 /// Output of [`vectorize_memchr_loops`].
 #[derive(Debug)]
-pub struct MemchrOutput<A: Allocator> {
-    pub func: Func<A>,
+pub struct MemchrOutput {
+    pub func: Func,
     pub stats: MemchrStats,
 }
 
@@ -221,10 +219,9 @@ fn build_slp_tree(
     elem_bytes: i64,
     nodes: &mut GuardedVec<SlpNode>,
 ) -> Option<usize> {
-    let wave_alloc = alloc::alloc::Global;
 
-    let mut frames: GuardedVec<SlpFrame> = scratch_vec(32, wave_alloc);
-    let mut results: GuardedVec<usize> = scratch_vec(32, wave_alloc);
+    let mut frames: GuardedVec<SlpFrame> = scratch_vec(32);
+    let mut results: GuardedVec<usize> = scratch_vec(32);
     frames.push(SlpFrame::Visit { vals: root_vals, depth: 0 });
 
     while let Some(frame) = frames.pop() {
@@ -336,7 +333,7 @@ fn build_slp_tree(
     results.pop()
 }
 
-fn push_jump<A: Allocator>(func: &mut Func<A>, target: u32, args: &[u32]) {
+fn push_jump(func: &mut Func, target: u32, args: &[u32]) {
     let idx = to_u32(func.extra.len());
     func.extra.push(target);
     func.extra.push(to_u32(args.len()));
@@ -358,26 +355,24 @@ struct SlpPlan {
 
 /// Packs contiguous straight-line 128-bit scalar store trees (`4x i32/f32` or `2x i64/f64`)
 /// into native 128-bit SIMD loads, vector ALU ops, and vector stores.
-pub fn slp_vectorize<A: Allocator + Copy>(
+pub fn slp_vectorize(
     view: View<'_>,
-    alloc: A,
-) -> Result<SlpOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<SlpOutput, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     // A saved address or packed word may predate a suspend. Rebuilding it
     // from entry parameters after resume would read the next poll's arguments.
     if len < 4 || view.head.ptr_bits != 64 || view.has_suspend() {
-        return Ok(SlpOutput { func: view.to_func_in(alloc), stats: SlpStats::default() });
+        return Ok(SlpOutput { func: view.to_func_in(), stats: SlpStats::default() });
     }
-    let mut plans: GuardedVec<SlpPlan> = scratch_vec(0, wave_alloc);
-    let mut skip_store = scratch_filled(len, false, wave_alloc);
+    let mut plans: GuardedVec<SlpPlan> = scratch_vec(0);
+    let mut skip_store = scratch_filled(len, false);
 
     for b in 0..blocks {
         let range = view.block(Block(to_u32(b)));
         // Retain the safe load window for every candidate, including single i128 stores.
-        let mut st_list: GuardedVec<(usize, usize)> = scratch_vec(0, wave_alloc);
+        let mut st_list: GuardedVec<(usize, usize)> = scratch_vec(0);
         let mut seg_start = range.start;
         for inst in range.start..(range.end - 1) {
             let op = view.op(inst);
@@ -483,7 +478,7 @@ pub fn slp_vectorize<A: Allocator + Copy>(
                 i += 1;
                 continue;
             };
-            let mut nodes = scratch_vec(0, wave_alloc);
+            let mut nodes = scratch_vec(0);
             if let Some(root) = build_slp_tree(
                 &view,
                 safe_load_start,
@@ -518,15 +513,15 @@ pub fn slp_vectorize<A: Allocator + Copy>(
     }
 
     if plans.is_empty() {
-        return Ok(SlpOutput { func: view.to_func_in(alloc), stats: SlpStats::default() });
+        return Ok(SlpOutput { func: view.to_func_in(), stats: SlpStats::default() });
     }
 
     let trees_vectorized = to_u32(plans.len());
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     clear_code_columns(&mut func);
 
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
     let mut next_plan = 0;
     for b in 0..blocks {
         func.block_starts.push(to_u32(func.ops.len()));
@@ -535,7 +530,7 @@ pub fn slp_vectorize<A: Allocator + Copy>(
             if let Some(plan) = plans.get(next_plan).filter(|p| p.last_store == inst) {
                 next_plan += 1;
                 // Emit packed 128-bit SIMD tree + single 128-bit vector store!
-                let mut emitted_nodes: GuardedVec<u32> = scratch_vec(plan.nodes.len(), wave_alloc);
+                let mut emitted_nodes: GuardedVec<u32> = scratch_vec(plan.nodes.len());
                 for &node in plan.nodes.iter() {
                     let v = match node {
                         SlpNode::Load { base, off, mem_attr } => {
@@ -611,8 +606,8 @@ pub fn slp_vectorize<A: Allocator + Copy>(
 
     apply_val_fixups(&mut func, &val_map, &fixups, "unmapped operand in slp_vectorize")?;
 
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    let cleaned = dead(func.view(), alloc)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
+    let cleaned = dead(func.view())?;
     Ok(SlpOutput { func: cleaned, stats: SlpStats { trees_vectorized } })
 }
 
@@ -673,22 +668,20 @@ fn memchr_extent(view: &View<'_>, ptr: u32, preheader: Block) -> Option<u64> {
 
 /// Recognizes a scalar `memchr` byte-search loop (`while i < n { if ptr[i] == needle { found(i); } i += 1; }`)
 /// and prepends a SIMD scan of complete 64-byte chunks.
-pub fn vectorize_memchr_loops<A: Allocator + Copy>(
+pub fn vectorize_memchr_loops(
     view: View<'_>,
-    alloc: A,
-) -> Result<MemchrOutput<A>, SimplifyError> {
-    let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
+) -> Result<MemchrOutput, SimplifyError> {
+
     let blocks = view.blocks();
     let len = view.len();
     // The memset proving initialization must refer to the same poll's
     // parameter as the base of the saved pointer in memchr_extent.
     if blocks < 4 || view.head.ptr_bits != 64 || view.has_suspend() {
-        return Ok(MemchrOutput { func: view.to_func_in(alloc), stats: MemchrStats::default() });
+        return Ok(MemchrOutput { func: view.to_func_in(), stats: MemchrStats::default() });
     }
 
     let inst_block = super::dce::scratch_owners(&view);
-    let preds = crate::cfg::AllPreds::build(&view, alloc);
+    let preds = crate::cfg::AllPreds::build(&view);
     let mut found_plan: Option<MemchrPlan> = None;
     for h in 1..blocks {
         let header = to_u32(h);
@@ -847,12 +840,12 @@ pub fn vectorize_memchr_loops<A: Allocator + Copy>(
     }
 
     let Some(plan) = found_plan else {
-        return Ok(MemchrOutput { func: view.to_func_in(alloc), stats: MemchrStats::default() });
+        return Ok(MemchrOutput { func: view.to_func_in(), stats: MemchrStats::default() });
     };
 
     let (Some(vec_ty), Some(mask_ty)) = (Ty::vector(Scalar::I8, 16), Ty::vector(Scalar::I1, 16))
     else {
-        return Ok(MemchrOutput { func: view.to_func_in(alloc), stats: MemchrStats::default() });
+        return Ok(MemchrOutput { func: view.to_func_in(), stats: MemchrStats::default() });
     };
 
     // Splice 3 blocks (`vpre`, `vloop`, `vstep`) right after `plan.preheader`!
@@ -860,13 +853,13 @@ pub fn vectorize_memchr_loops<A: Allocator + Copy>(
     let vpre_blk = to_u32(insert_at);
     let vloop_blk = to_u32(insert_at + 1);
     let vstep_blk = to_u32(insert_at + 2);
-    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks, wave_alloc);
+    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
     for b in 0..blocks {
         blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) });
     }
     let orig_hdr_new = at(&blk_map, to_idx(plan.header));
 
-    let mut func = view.to_func_in(alloc);
+    let mut func = view.to_func_in();
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -877,8 +870,8 @@ pub fn vectorize_memchr_loops<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut val_map = scratch_filled(len, NONE);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         func.block_starts.push(to_u32(func.ops.len()));
@@ -903,7 +896,7 @@ pub fn vectorize_memchr_loops<A: Allocator + Copy>(
             let needle = at(&val_map, to_idx(plan.needle));
             if iv_init == NONE || bound == NONE || base_ptr == NONE || needle == NONE {
                 return Ok(MemchrOutput {
-                    func: view.to_func_in(alloc),
+                    func: view.to_func_in(),
                     stats: MemchrStats::default(),
                 });
             }
@@ -1003,7 +996,7 @@ pub fn vectorize_memchr_loops<A: Allocator + Copy>(
         }
     }
 
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+    verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     Ok(MemchrOutput { func, stats: MemchrStats { loops_vectorized: 1 } })
 }
 
@@ -1025,8 +1018,8 @@ mod tests {
         ty: Ty,
         op: Op,
         offsets: [i32; N],
-    ) -> SlpOutput<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    ) -> SlpOutput {
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1049,12 +1042,12 @@ mod tests {
         }
         b.ret(&[]);
         let func = must_ok(b.finish_checked());
-        must_ok(slp_vectorize(func.view(), alloc::alloc::Global))
+        must_ok(slp_vectorize(func.view()))
     }
 
     #[test]
     fn slp_keeps_the_saved_destination_across_suspend() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1074,7 +1067,7 @@ mod tests {
         b.cancelled();
         let f = must_ok(b.finish_checked());
         assert_eq!(
-            must_ok(slp_vectorize(f.view(), alloc::alloc::Global)).stats.trees_vectorized,
+            must_ok(slp_vectorize(f.view())).stats.trees_vectorized,
             0
         );
     }
@@ -1082,7 +1075,7 @@ mod tests {
     #[test]
     fn slp_packed_f32_pair_stores_require_exact_shifts_and_no_intervening_read() {
         for (shift, read, expected) in [(32, false, 1), (31, false, 0), (32, true, 0)] {
-            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::F32)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -1112,9 +1105,9 @@ mod tests {
             b.store(Flags::NONE, words[1], ptr, 8, MemAttrs::aligned(3));
             b.ret(&[]);
             let f = must_ok(b.finish_checked());
-            let out = must_ok(slp_vectorize(f.view(), alloc::alloc::Global));
+            let out = must_ok(slp_vectorize(f.view()));
             let v = out.func.view();
-            must_ok(verify::verify_in(v, alloc::alloc::Global));
+            must_ok(verify::verify_in(v));
             assert_eq!(out.stats.trees_vectorized, expected);
             let vec_ty = must_some(Ty::vector(Scalar::F32, 4));
             assert_eq!(
@@ -1134,7 +1127,7 @@ mod tests {
 
     #[test]
     fn slp_packed_i128_store_combines_two_wrapping_i64_adds() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1154,9 +1147,9 @@ mod tests {
         b.store(Flags::NONE, packed, ptr, 0, MemAttrs::aligned(3));
         b.ret(&[]);
         let f = must_ok(b.finish_checked());
-        let out = must_ok(slp_vectorize(f.view(), alloc::alloc::Global));
+        let out = must_ok(slp_vectorize(f.view()));
         let v = out.func.view();
-        must_ok(verify::verify_in(v, alloc::alloc::Global));
+        must_ok(verify::verify_in(v));
         assert_eq!(out.stats.trees_vectorized, 1);
         let vec_ty = must_some(Ty::vector(Scalar::I64, 2));
         assert_eq!(
@@ -1210,7 +1203,7 @@ mod tests {
 
     #[test]
     fn decompose_ptr_off_sign_extends_i32() {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1229,8 +1222,8 @@ mod tests {
         offset: u32,
         initialized: u64,
         volatile_header: bool,
-    ) -> MemchrOutput<alloc::alloc::Global> {
-        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    ) -> MemchrOutput {
+        let mut b = Builder::<Full>::new(64);
         let mut base = Param::of(Ty::PTR);
         base.facts.deref = deref;
         base.facts.bits = bits;
@@ -1282,7 +1275,7 @@ mod tests {
         b.begin(not_found);
         b.ret(&[n]);
         let func = must_ok(b.finish_checked());
-        must_ok(vectorize_memchr_loops(func.view(), alloc::alloc::Global))
+        must_ok(vectorize_memchr_loops(func.view()))
     }
 
     #[test]

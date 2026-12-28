@@ -158,7 +158,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
     let put = |key: Key, bytes: &[u8]| {
         lent.put(&cas(key), Namespace::LOCAL, ReservedTag::Drive.tag(), bytes).expect("put scope fixture");
     };
-    let deps = encode_semantic_deps(&[], alloc);
+    let deps = encode_semantic_deps(&[]);
     let deps_key = semantic_deps_key(&deps);
     put(deps_key, &deps);
 

@@ -801,8 +801,8 @@ impl TpdeLivenessPlan {
         let blocks = view.blocks();
         let num_vals = view.len();
 
-        let cfg = CfgAnalysis::build(&view, ::alloc::alloc::Global);
-        let loops = cfg.loops(::alloc::alloc::Global);
+        let cfg = CfgAnalysis::build(&view);
+        let loops = cfg.loops();
 
         // Build loop-contiguous RPO by visiting lower loop-depth successors before higher-depth
         // successors in post-order DFS; reversing places natural loop bodies immediately after
@@ -3798,14 +3798,13 @@ mod tests {
         use blaze_lir::func::{BlockKind, Conv, RefKind};
         use blaze_lir::Ty;
 
-        let alloc = ::alloc::alloc::Global;
         for (align, offset, tls, admitted) in [
             (3, 0, false, true),
             (13, 0, false, false),
             (3, 1, false, false),
             (3, 0, true, false),
         ] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
             b.set_signature(sig);
             let target = if tls { b.reference(RefKind::Tls, 0) } else { b.data(&[7], 0, &[]) };
@@ -3837,9 +3836,8 @@ mod tests {
         use blaze_lir::func::{BlockKind, Conv};
         use blaze_lir::{Flags, Ty, verify};
 
-        let alloc = ::alloc::alloc::Global;
         for with_ok in [false, true] {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let flag = Param::of(Ty::I1);
             let pair = [Param::of(Ty::I8), flag];
             let rets = if with_ok { pair.as_slice() } else { core::slice::from_ref(&flag) };
@@ -3878,9 +3876,8 @@ mod tests {
         use blaze_lir::{Flags, Op, Ty, verify};
         use blaze_tier::record::seal;
 
-        let alloc = ::alloc::alloc::Global;
         let check = |op: Op, from: Ty, to: Ty| {
-            let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(from)], &[Param::of(to)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -3962,14 +3959,13 @@ mod tests {
         use blaze_lir::func::{BlockKind, Conv};
         use blaze_lir::{Flags, Op, Ty};
 
-        let alloc = ::alloc::alloc::Global;
         assert!(
             supports_tpde_stream(crate::tests::sum_func().view()),
             "sum_func must satisfy supports_tpde_stream"
         );
 
         // Float op -> refused cleanly (routes to Optimizer::fast()).
-        let mut bf = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut bf = Builder::<Full>::new(64);
         let sig_f = bf.sig(
             Conv::C,
             Variadic::No,
@@ -3987,7 +3983,7 @@ mod tests {
         assert!(!supports_tpde_stream(f_func.view()), "floats must not take DirectEncodeSink");
 
         // Popcnt uses only the fixed caller-saved SIMD scratch register.
-        let mut bp = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut bp = Builder::<Full>::new(64);
         let sig_p = bp.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         bp.set_signature(sig_p);
         let pb0 = bp.create_block(BlockKind::Normal);
@@ -3999,7 +3995,7 @@ mod tests {
         assert!(supports_tpde_stream(p_func.view()));
 
         // >8 integer params -> refused cleanly.
-        let mut bw = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+        let mut bw = Builder::<Full>::new(64);
         let params9 = [Param::of(Ty::I64); 9];
         let sig_w = bw.sig(Conv::C, Variadic::No, &params9, &[Param::of(Ty::I64)]);
         bw.set_signature(sig_w);
@@ -4602,7 +4598,7 @@ mod tests {
                 for &a in args {
                     vals.push(Val::Int(u128::from(a)));
                 }
-                match must_ok_msg(eval::run_in(view, &vals, 100_000, ::alloc::alloc::Global), "eval succeeds") {
+                match must_ok_msg(eval::run_in(view, &vals, 100_000), "eval succeeds") {
                     Outcome::Returned(out) => match out[0] {
                         Val::Int(v) => {
                             let lo = v.to_le_bytes();
@@ -4618,7 +4614,6 @@ mod tests {
                 }
             };
 
-            let alloc = ::alloc::alloc::Global;
 
             // 1. Live LIR -> `emit_tpde_stream_a64` on `sum_func()`: pins >=2 loop phis, 0 spills!
             let sum = crate::tests::sum_func();
@@ -4646,7 +4641,7 @@ mod tests {
             // 2. Rich scalar LIR: narrow `I8` param (with garbage upper bits), stack slot,
             //    `Sdiv`/`Urem`, `Umin`/`Smax`, `Rotl`/`Rotr`, `SaddSat`/`UsubSat`, `Select`,
             //    and conditional branch edge phis!
-            let mut b = Builder::<::alloc::alloc::Global, Full>::new_in(64, ::alloc::alloc::Global);
+            let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,

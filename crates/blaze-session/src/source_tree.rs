@@ -397,7 +397,7 @@ struct OverlayHolder {
 
 /// A checkout snapshot with live file edits.
 pub(crate) struct SourceTree {
-    heap: std::alloc::Global,
+
     base: BaseIndex,
     overlay: RwLock<OverlayHolder>,
     /// `true` for local checkouts (disk fallback allowed on uncached misses); `false` for
@@ -412,11 +412,9 @@ impl SourceTree {
         base: BaseTree,
         has_disk_backing: bool,
     ) -> Self {
-    let heap = std::alloc::Global;
 
         let BaseTree { index, overlay } = base;
         Self {
-            heap,
             base: index,
             overlay: RwLock::new(OverlayHolder {
                 overlay,

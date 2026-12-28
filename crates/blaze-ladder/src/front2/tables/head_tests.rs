@@ -199,7 +199,7 @@ fn signature_columns_have_one_canonical_shape() {
         key: ItemKey(17), head, preds: None, static_: None, regions: None, misses: &[],
     }, tys.view());
     let bytes = crate::must_ok(encode(&head), "encode signature");
-    let decoded = crate::must_ok(head_record::decode(&bytes, Some(text), &tys, a()), "decode signature");
+    let decoded = crate::must_ok(head_record::decode(&bytes, Some(text), &tys), "decode signature");
     assert_eq!(crate::must_ok(head_record::encode(decoded.as_ref(), tys.view()), "re-encode signature").as_slice(), bytes.as_slice());
     let check_decode = |bytes: &[u8], before: &[u8], after: &[u8], why: &str| {
         let mut positions = bytes.windows(before.len()).enumerate().filter(|(_, slice)| *slice == before);
@@ -207,7 +207,7 @@ fn signature_columns_have_one_canonical_shape() {
         assert!(positions.next().is_none(), "ambiguous marker for {why}");
         let mut corrupt = bytes.to_vec();
         corrupt.splice(at..at + before.len(), after.iter().copied());
-        assert!(matches!(head_record::decode(&corrupt, Some(text), &tys, a()),
+        assert!(matches!(head_record::decode(&corrupt, Some(text), &tys),
             Err(HeadRecordError::Shape { what }) if what == why), "read {why}");
     };
     let check_corruption = |bytes: &[u8], bad: &FnHead<'_>, before: &[u8], after: &[u8], why: &str| {
@@ -311,7 +311,7 @@ fn signature_columns_have_one_canonical_shape() {
         if valid.is_some() {
             head.default_scalars = <[_]>::to_vec(&[None, valid, None, None]);
             let good = crate::must_ok(encode(&head), "scalar default");
-            let decoded = crate::must_ok(head_record::decode(&good, Some(text), &tys, a()), "read scalar default");
+            let decoded = crate::must_ok(head_record::decode(&good, Some(text), &tys), "read scalar default");
             assert!(matches!(decoded.as_ref(), HeadRef::Fn { head, .. }
                 if head.default_scalars.as_slice() == [None, valid, None, None]));
         }
@@ -920,8 +920,8 @@ fn the_two_sources_answer_alike() {
     let cells = cells(names);
     let mut store = Store::new(sized, frame);
     let mut keys = Keys::new_in();
-    let mut by_store = StoreHeads::new(StoreHeadsOpts { names, keys: &mut keys, store: &mut store, alloc: a() });
-    let mut by_freeze = FrozenHeads::new(FrozenHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a() });
+    let mut by_store = StoreHeads::new(StoreHeadsOpts { names, keys: &mut keys, store: &mut store });
+    let mut by_freeze = FrozenHeads::new(FrozenHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame,  });
     let mut reads = 0;
     for w in cells.iter().copied() {
         let x = by_store.frozen(w).unwrap_or_else(|e| panic!("store {w:?}: {e}"));
@@ -962,7 +962,7 @@ fn known_heads_borrow_the_request_buffer_and_are_never_republished() {
     let frozen = crate::must_ok(freeze(names, sized, pointers, want, frame, ), "freeze total");
     let request = Request(&frozen.bytes);
     let mut source = SeededHeads::new(SeededHeadsOpts {
-        names, sized, pointers, frame, scratch: a(), alloc: a(), consts: None, known: Some(&request), owners: None,
+        names, sized, pointers, frame, consts: None, known: Some(&request), owners: None,
     });
     for _ in 0..2 {
         let view = crate::must_ok(source.frozen(want), "borrow known head");
@@ -1012,7 +1012,7 @@ fn publication_unwind_releases_the_active_claim() {
     let publisher = Publisher { active: Cell::new(0), publishing: Cell::new(false) };
     let pointers = crate::front2::receiver::Pointers::NOT_LOOKED_UP;
     let mut source = SeededHeads::new(SeededHeadsOpts {
-        names, sized, pointers, frame, scratch: a(), alloc: a(), consts: None, known: Some(&publisher), owners: None,
+        names, sized, pointers, frame, consts: None, known: Some(&publisher), owners: None,
     });
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source.frozen(want).map(|_| ())));
     assert!(result.is_err());
@@ -1034,7 +1034,7 @@ fn a_recursive_owner_refusal_leaves_no_failed_cell() {
         Ok((names, sized, pointers))
     };
     let mut source = SeededHeads::new(SeededHeadsOpts {
-        names, sized, pointers, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None,
+        names, sized, pointers, frame, consts: None, known: None, owners: None,
     }).with_owner_scope(&scope);
     assert!(matches!(
         source.frozen(root).as_ref().err().and_then(FreezeError::failure),
@@ -1078,7 +1078,7 @@ fn imported_adt_predicate_reads_are_independent_of_prefiled_origins() {
     let frozen = freeze(records, sized, crate::front2::receiver::Pointers::NOT_LOOKED_UP, cell, frame, )
         .unwrap_or_else(|e| panic!("freeze Dispatch: {e}"));
     let import = |cache: &FrozenImportCache<'static>, prefile: bool| {
-        let reads = OwnedRecorder::new(OwnedRecorderOpts { alloc: a(), owning: Owning::Each });
+        let reads = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
         let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &reads });
         let store = Store::new(sized, frame);
         let keys = Keys::new_in();
@@ -1110,7 +1110,7 @@ fn a_store_filed_from_frozen_heads_alone_lowers_nothing() {
     let (names, sized, frame) = world();
     let cells = cells(names);
     let alone = alone(names, sized, frame, &cells, Plant::None);
-    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None });
     let mut store = Store::new(sized, frame);
     let keys = Keys::new_in();
     for w in cells.iter().copied() {
@@ -1245,7 +1245,7 @@ fn a_seeded_store_answers_every_ctor_lookup_as_lowering() {
     for w in cells.iter().copied() {
         lowered.ensure(names, &mut lkeys, w).unwrap_or_else(|e| panic!("ensure {w:?}: {e}"));
     }
-    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None });
     let seeded = Store::new(sized, frame);
     let skeys = Keys::new_in();
     for w in cells.iter().copied() {
@@ -1319,7 +1319,7 @@ fn a_seeded_freeze_lowers_each_item_once() {
     for w in cells.iter().copied() {
         unseeded += freeze(names, sized, crate::front2::receiver::Pointers::NOT_LOOKED_UP, w, frame, ).unwrap_or_else(|e| panic!("freeze {w:?}: {e}")).lowered;
     }
-    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None });
     for (w, bytes) in alone.iter() {
         let f = source.frozen(*w).unwrap_or_else(|e| panic!("seeded {w:?}: {e}"));
         assert_eq!(f.bytes(), bytes.as_slice(), "ORACLE: {w:?} froze to other bytes seeded than alone");
@@ -1359,7 +1359,7 @@ fn head_tasks_are_equal_in_any_order() {
     let cells = cells(names);
     let tool = blaze_drive::key::Tool(ContentId::of("blaze-ladder head task test", b"head"));
     let run = |order: &[Want]| {
-        let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
+        let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None });
         let mut done: Vec<(Want, super::head::HeadDone)> = Vec::new();
         for w in order.iter().copied() {
             let d = head_task(names, &mut source, w, tool);
@@ -1392,7 +1392,7 @@ fn head_tasks_are_equal_in_any_order() {
     }
     // Control: the key is the tool's too; the out is not.
     let other = blaze_drive::key::Tool(ContentId::of("blaze-ladder head task test", b"another"));
-    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None });
     let (w, f) = &fwd[0];
     let d = head_task(names, &mut source, *w, other);
     assert!(d.key != f.key && d.out == f.out, "another tool: another key, the same out");
@@ -1777,7 +1777,7 @@ pub const MADE: u32 = {
     assert_eq!(lowered.owner, dk1);
     let index = crate::front2::index::Index::from_source_in(names, &[APP_AT, CORE_AT]).unwrap_or_else(|_| panic!("fixture index"));
     let mut buckets = None;
-    let mut consts = crate::front2::consts::Consts::new_in();
+    let mut consts = crate::front2::consts::Consts::new();
     let mut records = crate::front2::check::Records {
         names,
         keys: &mut seeded_keys,
@@ -1799,7 +1799,7 @@ pub const MADE: u32 = {
     // In-process cell transfer (`transfer_cell_in_process`) must also file the anon origins.
     let transferred = Store::new(sized, frame);
     let transferred_keys = Keys::new_in();
-    let mut enc = head_record::EncodeScratch::new_in();
+    let mut enc = head_record::EncodeScratch::new();
     let mut buf = blaze_surface::RecordBytes::new_in(a());
     let cache = super::head::FrozenImportCache::new();
     super::head::transfer_cell_in_process(names, Want::Adt(opts), &maker, &maker_keys, &transferred, &transferred_keys, &mut enc, &mut buf, &cache)
@@ -1835,7 +1835,7 @@ pub trait Isa: Super {
     };
     let (owned, isa) = (named("Owned"), named("Isa"));
     for order in [[Want::Head(owned), Want::Members(isa)], [Want::Members(isa), Want::Head(owned)]] {
-        let mut seeded = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
+        let mut seeded = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None });
         for want in order {
             seeded.frozen(want).unwrap_or_else(|e| panic!("order {order:?} failed on {want:?}: {e}"));
         }
@@ -1941,7 +1941,7 @@ impl Show for Num {
     );
 
     // 2. In-process worker transfer (`transfer_cell_in_process`) for both cells.
-    let mut enc = head_record::EncodeScratch::new_in();
+    let mut enc = head_record::EncodeScratch::new();
     let mut buf = blaze_surface::RecordBytes::new_in(a());
     let cache = super::head::FrozenImportCache::new();
 

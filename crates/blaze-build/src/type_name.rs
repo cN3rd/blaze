@@ -18,7 +18,6 @@
 //! text stops at [`MAX_TEXT`] bytes with [`TypeNameError::TooLong`] (a type of shared parts can
 //! print exponentially long).
 
-use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
 use alloc::string::String;

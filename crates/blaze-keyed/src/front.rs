@@ -35,7 +35,6 @@
 // #![blaze::sans_io]
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use blaze_format::Aligned;
 use blaze_ids::ContentId;
@@ -58,31 +57,31 @@ pub struct FileItems {
 
 /// What a key task gives: blaze-unitkey's `UnitKeys`, field for field (its `FileKeys` is
 /// [`FileItems`]), so the adapter moves the item list without a copy.
-pub struct Keyed<A: Allocator> {
+pub struct Keyed {
     /// The unit's text key ([`crate::kind::UnitInputs`]).
     pub manifest: Key<UnitManifest>,
     pub surface: Key<Surface>,
     /// Every file of the unit, in the unit's file order.
-    pub files: Vec<FileItems, A>,
+    pub files: Vec<FileItems>,
     /// Every body of the unit with its key: each file's in a run, in stable-id order, each item
     /// once in the unit.
-    pub items: Vec<(StableId, Key<Body>), A>,
+    pub items: Vec<(StableId, Key<Body>)>,
     /// Per file of `files`, in that order: [`record::printed_name`] of the name the program
     /// prints for it (`file!()`, a panic's location), or `ZERO` for a file it cannot name. The
     /// driver answers each file's [`record::FactKind::SpanFile`] fact from it and the file's
     /// image key ([`record::span_file_id`]), so a span table's read of a file covers both. The
     /// unit's manifest key covers the names (an obligation of the front end's
     /// [`crate::kind::UnitInputs`]): a name moves the key, as a file's text does.
-    pub names: Vec<ContentId, A>,
+    pub names: Vec<ContentId>,
 }
 
 /// What a span task gives ([`Front::spans`]): an owner's span tables, by anchor (sorted, each
 /// once), each one hir-ty-codegen `BZSPANS2` table, and the one read list every table of the
 /// owner is filed with: a [`record::FactKind::SpanFile`] fact of each file a table names (sorted
 /// by id, each once), with the digest [`record::span_file_digest`] gives it now.
-pub struct SpanTables<A: Allocator> {
-    pub reads: Vec<Fact, A>,
-    pub tables: Vec<(ContentId, Vec<u8, A>), A>,
+pub struct SpanTables {
+    pub reads: Vec<Fact>,
+    pub tables: Vec<(ContentId, Vec<u8>)>,
 }
 
 /// One unit's tables as a task or an answer reads them: its surface record (in place), that
@@ -223,7 +222,7 @@ impl<'u> Universe<'u> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::alloc::Global;
+
 
     #[test]
     fn a_malformed_surface_reports_the_unit_and_format_error() {
@@ -234,7 +233,7 @@ mod tests {
     #[test]
     fn a_body_shares_the_traced_layout_but_is_no_surface() {
         let key = Key::<Body>::from_id(ContentId([1; 32]));
-        let (_, bytes) = record::write_read(key, &[], &[], &[], Global);
+        let (_, bytes) = record::write_read(key, &[], &[], &[]);
         let bytes = Aligned::copy_from(&bytes);
         assert_eq!(Table::of(3, Owner([1; 8]), &bytes, &[]).unwrap_err(), Unanswerable::NotASurface { unit: 3 });
     }
@@ -287,7 +286,7 @@ pub trait Front: Sync {
     /// before any work and reading no record; the lists in `frame`.
     ///
     /// Floor: the unit's changed files reparsed and its items' keys hashed (blaze-unitkey).
-    fn key<A: Allocator + Clone>(&self, unit: u32, frame: A) -> Result<Keyed<A>, TaskFailed>;
+    fn key(&self, unit: u32) -> Result<Keyed, TaskFailed>;
 
     /// Unit `unit`'s surface record for `key`: its exported facts and its shape over `universe`
     /// (its dependencies' tables). Returns the record's bytes, 16-aligned.
@@ -389,7 +388,9 @@ pub trait Front: Sync {
     /// comment above an item moves its span tables and nothing of its plan or code.
     ///
     /// Floor: the owner's body lowered from text and its tables made, O(its spans).
-    fn spans<A: Allocator + Clone>(&self, unit: u32, owner: StableId, universe: Universe<'_>, frame: A) -> Result<SpanTables<A>, TaskFailed> {
+    fn spans(&self, unit: u32, owner: StableId, universe: Universe<'_>) -> Result<SpanTables, TaskFailed> {
+    let frame = ::alloc::alloc::Global;
+
         let _ = (unit, owner, universe, frame);
         Err(TaskFailed::Refused { what: "this front end makes no span tables (the code path is not built in it)" })
     }
@@ -411,7 +412,7 @@ pub trait Front: Sync {
     ///
     /// Floor: a patch in proportion to `changes` and `spans` (blaze-link patches in place);
     /// never a relink of the rows that did not move.
-    fn link<A: Allocator + Clone>(
+    fn link(
         &self,
         program: u32,
         changes: &[RowChange],
@@ -419,8 +420,9 @@ pub trait Front: Sync {
         plans: &[(Key<PlanRecord>, &[u8])],
         spans: &[(ContentId, &[u8])],
         payload: &[u8],
-        frame: A,
-    ) -> Result<Linked<A>, TaskFailed> {
+    ) -> Result<Linked, TaskFailed> {
+    let frame = ::alloc::alloc::Global;
+
         let _ = (program, changes, code, plans, spans, payload, frame);
         Err(TaskFailed::Refused { what: "this front end links nothing (blaze-link is not behind it yet)" })
     }
@@ -428,9 +430,9 @@ pub trait Front: Sync {
 
 /// What a link step returns ([`Front::link`]): the linker's new state and the patch from the
 /// old state's image to the new one's.
-pub struct Linked<A: Allocator> {
-    pub payload: Vec<u8, A>,
-    pub patch: Patch<A>,
+pub struct Linked {
+    pub payload: Vec<u8>,
+    pub patch: Patch,
 }
 
 /// The bytes a link step changes in a program's image: what the writes start from (`base`), the
@@ -439,11 +441,11 @@ pub struct Linked<A: Allocator> {
 /// to `len`); what the writes hold is the linker's. A first link's patch, and a whole relink
 /// after an earlier image, writes the whole image over [`PatchBase::Empty`]: never zero runs
 /// written over the old image's bytes below its old length.
-pub struct Patch<A: Allocator> {
+pub struct Patch {
     pub base: PatchBase,
     pub len: u64,
-    pub writes: Vec<PatchWrite, A>,
-    pub bytes: Vec<u8, A>,
+    pub writes: Vec<PatchWrite>,
+    pub bytes: Vec<u8>,
 }
 
 /// What a [`Patch`]'s writes start from, as blaze-link's `PatchBase`.

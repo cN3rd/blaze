@@ -1,7 +1,6 @@
 //! Cold AArch64 instruction selection from verified lowering or verified LIR.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_emit::opt::direct_isel::{
@@ -41,7 +40,7 @@ impl fmt::Display for SinkBridgeError {
 
 impl core::error::Error for SinkBridgeError {}
 
-fn replay_verified_lir<const FIXUPS: bool, A: Allocator + Clone, S: LirSink<A>>(
+fn replay_verified_lir<const FIXUPS: bool, S: LirSink>(
     view: View<'_>,
     sink: &mut S,
 ) -> Result<(), SinkBridgeError> {
@@ -174,7 +173,6 @@ pub fn select_stage_b_cold_direct_isel<'a>(
     names: &'a dyn Names,
     opts: DirectIselOpts<'a>,
 ) -> Result<DirectIselOut, SinkBridgeError> {
-    let alloc = alloc::alloc::Global;
 
     if opts.machine.arch != Arch::Arm64 {
         return Err(SinkBridgeError::UnsupportedMachine(opts.machine));
@@ -185,7 +183,7 @@ pub fn select_stage_b_cold_direct_isel<'a>(
     }
     let mut sink = DirectFastIselSink::new(names, opts);
     // Verified block IDs are in layout order, so selection needs no fixups.
-    replay_verified_lir::<false, alloc::alloc::Global, _>(lir.view(), &mut sink)?;
+    replay_verified_lir::<false, _>(lir.view(), &mut sink)?;
     let out = sink.finish_selection().map_err(SinkBridgeError::Direct)?;
     if out.stats.lir_op_allocs != 0 {
         return Err(SinkBridgeError::LirOpAllocations(out.stats.lir_op_allocs));
@@ -211,13 +209,13 @@ impl AirDirectPlan {
 }
 
 /// Non-coroutine LIR from either ordinary lowering or a rejected direct stream.
-pub struct PlainLir<A: Allocator> {
-    func: blaze_lir::VerifiedFunc<A>,
+pub struct PlainLir {
+    func: blaze_lir::VerifiedFunc,
     stats: StageBStats,
 }
 
-impl<A: Allocator> PlainLir<A> {
-    pub fn from_stage_b(lir: VerifiedStageB<A>) -> Result<Self, StageBError> {
+impl PlainLir {
+    pub fn from_stage_b(lir: VerifiedStageB) -> Result<Self, StageBError> {
         let stats = lir.stats();
         let (func, coroutine) = lir.into_parts();
         if coroutine.is_some() {
@@ -232,7 +230,7 @@ impl<A: Allocator> PlainLir<A> {
 
 pub enum ColdSelection<O = DirectIselOut> {
     Direct(AirDirectPlan, O),
-    Materialized(PlainLir<alloc::alloc::Global>),
+    Materialized(PlainLir),
 }
 
 /// A flat journal keeps borrowed operands and creation-order fixups alive until
@@ -253,9 +251,9 @@ struct Journal {
 
 impl Journal {
     fn materialize<'a>(
-        &self, tables: LirTables<alloc::alloc::Global>, places: &[u32],
-    ) -> Result<PlainLir<alloc::alloc::Global>, BuildError> {
-        let mut sink = FuncSink::new_in(*tables.allocator());
+        &self, tables: LirTables, places: &[u32],
+    ) -> Result<PlainLir, BuildError> {
+        let mut sink = FuncSink::new();
         for &slot in &tables.slots {
             sink.push_slot(slot);
         }
@@ -307,7 +305,7 @@ impl Journal {
 struct ColdAirSink<'a> {
     journal: Journal,
     normal_calls: Vec<u32>,
-    verifier: blaze_lir::StreamVerifier<alloc::alloc::Global>,
+    verifier: blaze_lir::StreamVerifier,
     direct: DirectFastIselSink<'a>,
     os: blaze_tier::Os,
     internal_fast: bool,
@@ -318,7 +316,6 @@ struct ColdAirSink<'a> {
 
 impl<'a> ColdAirSink<'a> {
     fn new(names: &'a dyn Names, opts: DirectIselOpts<'a>) -> Self {
-    let alloc = alloc::alloc::Global;
 
         Self {
             journal: Journal {
@@ -329,7 +326,7 @@ impl<'a> ColdAirSink<'a> {
                 cold_blocks: Vec::new(),
             },
             normal_calls: Vec::new(),
-            verifier: blaze_lir::StreamVerifier::new(alloc),
+            verifier: blaze_lir::StreamVerifier::new(),
             direct: DirectFastIselSink::new(names, opts),
             os: opts.machine.os,
             internal_fast: opts.internal_fast,
@@ -340,17 +337,17 @@ impl<'a> ColdAirSink<'a> {
     }
 }
 
-impl<'a> Sink<alloc::alloc::Global> for ColdAirSink<'a> {
+impl<'a> Sink for ColdAirSink<'a> {
     type State = Self;
 }
 
-impl<'a> LirSink<alloc::alloc::Global> for ColdAirSink<'a> {
+impl<'a> LirSink for ColdAirSink<'a> {
     type Out = ColdSelection<Result<DirectIselOut, DirectIselError>>;
 
     fn create_block(&mut self, kind: BlockKind) -> Block {
         {  self.journal.events.push(Event::Create(kind)) };
         let id = self.verifier.create_block(kind);
-        let direct = <DirectFastIselSink<'a> as LirSink<alloc::alloc::Global>>::create_block(&mut self.direct, kind);
+        let direct = <DirectFastIselSink<'a> as LirSink>::create_block(&mut self.direct, kind);
         // Symbolic branches can use the direct sink only while its IDs agree.
         self.eligible &= id == direct && !kind.is_landing();
         // IDs increase in creation order, even for out-of-order layout.
@@ -369,7 +366,7 @@ impl<'a> LirSink<alloc::alloc::Global> for ColdAirSink<'a> {
         self.current = block;
         self.verifier.begin_block(block, tables);
         if self.eligible && self.verifier.is_valid() {
-            <DirectFastIselSink<'a> as LirSink<alloc::alloc::Global>>::begin_block_with_tables(
+            <DirectFastIselSink<'a> as LirSink>::begin_block_with_tables(
                 &mut self.direct, block, tables,
             );
         }
@@ -377,7 +374,7 @@ impl<'a> LirSink<alloc::alloc::Global> for ColdAirSink<'a> {
 
     fn push_slot(&mut self, rec: SlotRec) -> SlotId {
         self.eligible &= direct_slot_admitted(rec);
-        <DirectFastIselSink<'a> as LirSink<alloc::alloc::Global>>::push_slot(&mut self.direct, rec)
+        <DirectFastIselSink<'a> as LirSink>::push_slot(&mut self.direct, rec)
     }
 
     fn push_op(&mut self, _: Value, op: Op, _: Flags, _: Ty, _: u32, _: &[u32], _: u32, _: u32) {
@@ -439,7 +436,7 @@ impl<'a> LirSink<alloc::alloc::Global> for ColdAirSink<'a> {
                 };
                 self.normal_calls.push(callee.place);
             }
-            <DirectFastIselSink<'a> as LirSink<alloc::alloc::Global>>::push_op_with_tables(
+            <DirectFastIselSink<'a> as LirSink>::push_op_with_tables(
                 &mut self.direct, val, op, flags, ty, data, extra, fixups, attrs, loc, tables,
             );
         }
@@ -452,7 +449,7 @@ impl<'a> LirSink<alloc::alloc::Global> for ColdAirSink<'a> {
     // push_op_with_tables rejects NONE before appending the next instruction.
     fn value_count(&self) -> u32 { u32::try_from(self.journal.tys.len()).unwrap_or(NONE) }
 
-    fn finish(self, tables: LirTables<alloc::alloc::Global>, places: &[u32]) -> Result<Self::Out, BuildError> {
+    fn finish(self, tables: LirTables, places: &[u32]) -> Result<Self::Out, BuildError> {
         use blaze_lir::func::RefKind;
         if let Some(error) = self.error {
             return Err(error);
@@ -492,7 +489,6 @@ pub fn is_verified_lir_direct_eligible(
     os: Option<blaze_tier::Os>,
     internal_fast: bool,
 ) -> bool {
-    let alloc = alloc::alloc::Global;
 
     let view = lir.view();
     let tables = view.tables();
@@ -521,7 +517,7 @@ pub fn is_verified_lir_direct_eligible(
             }
         }
     }
-    !backward_edge || !blaze_lir::summary::FnSummary::compute(view, &alloc).has_loops
+    !backward_edge || !blaze_lir::summary::FnSummary::compute(view).has_loops
 }
 
 fn direct_tables_eligible(tables: &LirTablesView<'_>, internal_fast: bool) -> bool {
@@ -628,7 +624,6 @@ pub fn select_lowering_cold_direct_isel<'a>(
     names: &'a dyn Names,
     selection: DirectIselOpts<'a>,
 ) -> Result<ColdSelection, SinkBridgeError> {
-    let alloc = alloc::alloc::Global;
 
     if selection.machine.arch != Arch::Arm64 {
         return Err(SinkBridgeError::UnsupportedMachine(selection.machine));
@@ -655,7 +650,7 @@ pub fn select_lowering_cold_direct_isel<'a>(
             | StmtKind::FakeRead(_) | StmtKind::Deinit(_) | StmtKind::Defer(_) | StmtKind::TailCall { .. } => false,
         })
     {
-        return lower_lowering_to_b_with_allocator(body, hints, cx, opts, alloc)
+        return lower_lowering_to_b_with_allocator(body, hints, cx, opts)
             .and_then(PlainLir::from_stage_b)
             .map(ColdSelection::Materialized)
             .map_err(SinkBridgeError::StageB);
@@ -771,8 +766,7 @@ mod tests {
 
     #[test]
     fn lir_stream_preserves_metadata_and_switch_arguments() {
-        let alloc = alloc::alloc::Global;
-        let mut builder = Builder::new_in(64, alloc);
+        let mut builder = Builder::new(64);
         let param = [Param::of(Ty::I64)];
         let sig = builder.sig(Conv::C, Variadic::No, &param, &param);
         builder.set_signature(sig);
@@ -792,8 +786,8 @@ mod tests {
         builder.ret(&[result]);
         let tables = builder.tables().clone();
         let verified = fixture_ok(builder.finish_verified(), "verify switch fixture");
-        let mut sink = FuncSink::new_in(alloc);
-        fixture_ok(replay_verified_lir::<true, _, _>(verified.view(), &mut sink), "stream switch fixture");
+        let mut sink = FuncSink::new();
+        fixture_ok(replay_verified_lir::<true, _>(verified.view(), &mut sink), "stream switch fixture");
         // Replay creates both blocks in layout order.
         let output = fixture_ok(sink.finish(tables, &[0, 1]), "finish switch fixture");
         assert_eq!(output.view(), verified.view());
@@ -926,9 +920,8 @@ mod tests {
             fn name(&self, _: Outside) -> Option<Named<'_>> { Some(Named::C("callee")) }
             fn routines(&self) -> RoutinePlaces { RoutinePlaces::NONE }
         }
-        let alloc = alloc::alloc::Global;
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
-        let mut b = Builder::with_sink(64, alloc, ColdAirSink::new(&Calls, opts));
+        let mut b = Builder::with_sink(64, ColdAirSink::new(&Calls, opts));
         let word = [Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &word, &word);
         b.set_signature(sig);
@@ -956,7 +949,7 @@ mod tests {
 
     #[test]
     fn forward_branch_fixups_match_layout_order_selection() {
-        fn branch<'a, S: Sink<alloc::alloc::Global>>(builder: &mut Builder<alloc::alloc::Global, S>) {
+        fn branch<'a, S: Sink>(builder: &mut Builder<S>) {
             let word = [Param::of(Ty::I64)];
             let sig = builder.sig(Conv::C, Variadic::No, &word, &word);
             builder.set_signature(sig);
@@ -976,15 +969,14 @@ mod tests {
             builder.ret(&[no]);
         }
 
-        let alloc = alloc::alloc::Global;
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
-        let mut direct = Builder::with_sink(64, alloc, ColdAirSink::new(&FixtureNames, opts));
+        let mut direct = Builder::with_sink(64, ColdAirSink::new(&FixtureNames, opts));
         branch(&mut direct);
         let ColdSelection::Direct(plan, selected) = fixture_ok(direct.finish_sink(), "verify branches") else {
             panic!("expected eligible branches");
         };
         let selected = fixture_ok(selected, "select symbolic edges");
-        let mut control = Builder::new_in(64, alloc);
+        let mut control = Builder::new(64);
         branch(&mut control);
         let verified = fixture_ok(control.finish_verified(), "materialize branches");
         let control = fixture_ok(
@@ -1001,7 +993,6 @@ mod tests {
         use blaze_lir::builder::MemAttrs;
         use blaze_lir::ty::Scalar;
 
-        let alloc = alloc::alloc::Global;
         let vector = |elem| match Ty::vector(elem, 8) {
             Some(ty) => ty,
             None => panic!("expected eight-lane vector"),
@@ -1028,7 +1019,7 @@ mod tests {
             (Case::Convert(Op::Trunc), Ty::I1, true),
         ] {
             let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
-            let mut builder = Builder::with_sink(64, alloc, ColdAirSink::new(&FixtureNames, opts));
+            let mut builder = Builder::with_sink(64, ColdAirSink::new(&FixtureNames, opts));
             let signature = builder.sig(Conv::C, Variadic::No, &[], &[]);
             builder.set_signature(signature);
             let block = builder.create_block(BlockKind::Normal);
@@ -1072,7 +1063,7 @@ mod tests {
         }
     }
 
-    fn rich_fixture() -> VerifiedStageB<alloc::alloc::Global> {
+    fn rich_fixture() -> VerifiedStageB {
         let body = rich_body().finish();
         let checked = fixture_ok(body.verify(), "verify rich XOR fixture");
         fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER), "lower rich XOR fixture")
@@ -1080,7 +1071,6 @@ mod tests {
 
     #[test]
     fn rejected_loop_materializes_from_one_producer_visit() {
-        let alloc = alloc::alloc::Global;
         let air = {
             let mut builder = rich_body();
             let again = StmtKind::Goto(typed_body::Block(1));
@@ -1102,7 +1092,7 @@ mod tests {
         assert_eq!(facts.visits.get(), 1);
         assert_eq!(lir.stats().verified_func_materializations, 1);
         assert!(lir.stats().func_sink_op_block_allocs > 0);
-        assert!(blaze_lir::summary::FnSummary::compute(lir.verified().view(), &alloc).has_loops);
+        assert!(blaze_lir::summary::FnSummary::compute(lir.verified().view()).has_loops);
         let control = {
             fixture_ok(
                 lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER),
@@ -1192,7 +1182,6 @@ mod tests {
 
     #[test]
     fn cold_and_hot_emit_the_same_air_result() {
-        let alloc = alloc::alloc::Global;
         let rich = rich_fixture();
         assert!(rich.stats().ssa_promoted_locals > 0);
         assert_eq!(rich.stats().address_taken_locals, 1);
@@ -1215,7 +1204,7 @@ mod tests {
             "rewrite rich XOR",
         )
             .unwrap_or(folded.func);
-        let verified = fixture_ok(blaze_lir::verify_in(optimized.view(), alloc), "verify optimized XOR");
+        let verified = fixture_ok(blaze_lir::verify_in(optimized.view()), "verify optimized XOR");
         let (emitted, _, stats) = fixture_ok(
             emit_mfunc_ssa_a64(verified, &FixtureNames, hot_opts()),
             "emit optimized AArch64",
@@ -1235,7 +1224,7 @@ mod tests {
             let input = tape.int_in(-1_000_000_i64..=1_000_000, "input");
             let input_bits = u128::from(input.cast_unsigned());
             let lir = fixture_ok(
-                run_in(optimized.view(), &[Val::Int(input_bits)], 64, alloc),
+                run_in(optimized.view(), &[Val::Int(input_bits)], 64),
                 "interpret optimized LIR",
             );
             let LirOutcome::Returned(values) = lir else {
@@ -1250,7 +1239,7 @@ mod tests {
             }
             let expected = input ^ 15;
             let rich_value = fixture_ok(
-                run_in(rich.view(), &[Val::Int(input_bits)], 64, alloc),
+                run_in(rich.view(), &[Val::Int(input_bits)], 64),
                 "interpret rich Stage B",
             );
             let LirOutcome::Returned(rich_values) = rich_value else {

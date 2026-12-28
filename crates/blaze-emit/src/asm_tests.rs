@@ -3,7 +3,6 @@
 //! `"/* {value} */"`, zeroize 1.9.1 `"# {}"`, zmij `"/*{:v}*/"` and `"/*{0:w}*/"`,
 //! constant_time_eq 0.6.0 `"/* {0} */"`); the unknown-mnemonic case is the refusal's control.
 
-use std::alloc::Global;
 
 use blaze_lir::{
     Ty,
@@ -20,7 +19,7 @@ use crate::{
 
 /// The resolved words of one template, or its source diagnostic.
 pub(crate) fn assembled(dialect: Dialect, text: &str) -> Result<Vec<u32>, crate::asm::AsmError> {
-    let mut code = crate::Code::new_in(::alloc::alloc::Global);
+    let mut code = crate::Code::new();
     let mut reader = Assembler::new(dialect, &mut code, &[]);
     reader.feed(text.as_bytes())?;
     drop(reader.finish()?);
@@ -75,7 +74,7 @@ fn unknown_mnemonic_refused_by_name() {
 }
 
 /// `f(x) = asm(template, inout(class) x)` of `ty`.
-fn barrier(ty: Ty, class: &str, template: &[AsmPiece<'_>]) -> Func<Global> {
+fn barrier(ty: Ty, class: &str, template: &[AsmPiece<'_>]) -> Func {
     one(&[ty], ty, |b, p| {
         let operand = AsmOperand { kind: AsmOperandKind::InOut, reg: class, reg_kind: RegKind::Class, aux: 0 };
         let id = b.asm_block(template, &[operand], 0, "");
@@ -228,7 +227,7 @@ fn naked_fn_emits_bare_instructions_and_sym_call_site() {
         }
     }
 
-    let mut b = Builder::<_, Full>::new_in(64, ::alloc::alloc::Global);
+    let mut b = Builder::<Full>::new(64);
     b.set_attrs(FnAttrs(FnAttrs::NAKED));
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);

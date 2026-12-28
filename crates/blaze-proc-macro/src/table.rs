@@ -1022,7 +1022,7 @@ impl CrateResults {
             return Err(RecordError::Table { krate: self.krate, what: Corrupt::Shape("read list verdict count") });
         }
         let verdict = |list: usize, wanted: u8| verdicts.iter().any(|it| matches!(it.lists.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted));
-        let mut rows: Vec<(&[u8], &[u8], Answer<'_>)> = { Vec::new() };
+        let mut rows: Vec<(&[u8], &[u8], Answer<'_>)> = Vec::new();
         let count = self.table.rows.checked_add(pending.rows.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
         rows.try_reserve_exact(count).map_err(|cause| RecordError::NoRoom { base: self.krate, cause: cause.into() })?;
         for at in 0..self.table.rows {

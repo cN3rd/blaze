@@ -42,7 +42,6 @@
 //!   borrow rows that `check_borrows` files with `file_borrow_reads` (one row per fact; a fact
 //!   with two answers refuses the list by name).
 
-use std::alloc::Global;
 use std::string::String;
 use std::vec::Vec;
 

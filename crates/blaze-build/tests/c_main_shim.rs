@@ -23,7 +23,6 @@
 //! blaze-lir/eval-data-1.md): before that lands the run is refused at the shim's `func_addr`.
 
 
-use std::alloc::Global;
 
 use blaze_build::start::{SIGPIPE_DEFAULT, c_main_shim};
 use blaze_lir::builder::{Param, Variadic};
@@ -47,8 +46,8 @@ const ARGC_ISIZE: u128 = 0xFFFF_FFFF_FFFF_FFFE;
 
 /// The stub `lang_start::<()>`: `(main: ptr, argc: i64, argv: ptr, sigpipe: i8 zext) -> i64`,
 /// returning 7 when `argc == -2` and `sigpipe == 0`, else 1.
-fn stub_lang_start() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn stub_lang_start() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -78,8 +77,8 @@ fn stub_lang_start() -> Func<Global> {
 }
 
 /// The root's `fn main() {}`: no parameters, no result.
-fn unit_main() -> Func<Global> {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+fn unit_main() -> Func {
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -93,8 +92,8 @@ fn unit_main() -> Func<Global> {
 
 /// The shim calls `lang_start` by reference 0 and takes `main`'s address by reference 1.
 struct Program {
-    lang_start: Func<Global>,
-    main: Func<Global>,
+    lang_start: Func,
+    main: Func,
 }
 
 impl Bodies for Program {
@@ -125,7 +124,7 @@ impl Bodies for Program {
 
 #[test]
 fn c_main_shim_passes_argc_and_sigpipe_and_returns_lang_starts_status() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let lang_start = b.reference(RefKind::Func, LANG_START_PLACE);
     let main = b.reference(RefKind::Func, MAIN_PLACE);
     assert_eq!((lang_start, main), (RefId(0), RefId(1)), "the references are rows 0 and 1");
@@ -143,7 +142,7 @@ fn c_main_shim_passes_argc_and_sigpipe_and_returns_lang_starts_status() {
         }
     }
     let argv_null = Val::Ptr { slot: Val::NO_SLOT, offset: 0 };
-    let outcome = match run_calls_in(shim.view(), SHIM, &[Val::Int(ARGC_I32), argv_null], FUEL, &program, Global) {
+    let outcome = match run_calls_in(shim.view(), SHIM, &[Val::Int(ARGC_I32), argv_null], FUEL, &program) {
         Ok(outcome) => outcome,
         Err(err) => panic!("the evaluator runs the shim: {err:?}"),
     };

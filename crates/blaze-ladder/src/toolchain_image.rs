@@ -657,7 +657,6 @@ mod tests {
 
     #[test]
     fn round_trip_encode_open_and_lookup_all_kinds() {
-        let heap = std::alloc::Global;
         {
             let mut builder = ToolchainImageBuilder::new();
             assert!(builder.is_empty());
@@ -713,7 +712,6 @@ mod tests {
 
     #[test]
     fn deterministic_byte_for_byte_regardless_of_insertion_order() {
-        let heap = std::alloc::Global;
         {
             let items: [(EntryKind, ItemKey, ContentId, &[u8]); 6] = [
                 (EntryKind::Head, ItemKey(10), sample_id(10), b"alpha"),
@@ -752,7 +750,6 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_entries_on_encode() {
-        let heap = std::alloc::Global;
         {
             let mut builder = ToolchainImageBuilder::new();
             let k = ItemKey(0xCAFE);
@@ -765,7 +762,6 @@ mod tests {
 
     #[test]
     fn rejects_corruption_truncation_bad_magic_and_unsorted_directory() {
-        let heap = std::alloc::Global;
         {
             let mut builder = ToolchainImageBuilder::new();
             assert_eq!(builder.try_push(EntryKind::Head, ItemKey(1), sample_id(1), b"one"), Ok(()));
@@ -821,7 +817,6 @@ mod tests {
 
     #[test]
     fn empty_image_round_trips() {
-        let heap = std::alloc::Global;
         {
             let builder = ToolchainImageBuilder::new();
             let encoded = crate::must_ok({  builder.try_encode() }, "encode empty image");

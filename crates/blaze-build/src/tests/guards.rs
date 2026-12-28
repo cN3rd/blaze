@@ -21,7 +21,7 @@
 //! `c(p, ..rest) | c(q, ..rest)`."
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, Global, ItemKey, List, Lit, MAIN, Name,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, ItemKey, List, Lit, MAIN, Name,
     PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U32, build, build_instance, g_lit, g_world, one,
     variant_pat,
 };
@@ -311,13 +311,13 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         }
         let root = b.e(Expr::Match { scrutinee: scrut, arms: List { start: outer_start, len: 3 } });
 
-        let mut ground = PortableTys::new_in();
+        let mut ground = PortableTys::new();
         let main = build_instance(&w, &b, MAIN, root, &[], &mut ground)
             .unwrap_or_else(|e| panic!("guarded matches!(e.kind, ..) failed: {e}"));
 
         #[cfg(target_arch = "aarch64")]
         {
-            let glue = |ground: &mut PortableTys<'static>, ty: PTy| -> (List, Built<Global>) {
+            let glue = |ground: &mut PortableTys<'static>, ty: PTy| -> (List, Built) {
                 let mut gb = BodyBuf::new();
                 let gp = gb.bind("to_drop");
                 {
@@ -325,11 +325,11 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
                 }
                 let groot = gb.block(&[], None);
                 let view = gb.view(DROP_IN_PLACE, groot);
-                let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+                let checked = crate::tests::checked_fixture(&view, &w);
                 let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("sig") };
                 let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-                let mut subst = Subst { args: &[ty], ground: &mut *ground, scratch: alloc::alloc::Global };
-                let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
+                let mut subst = Subst { args: &[ty], ground: &mut *ground };
+                let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
                     .unwrap_or_else(|e| panic!("glue: {e}"));
                 (args, built)
             };
@@ -338,7 +338,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
             let Ok(eg) = ground.intern(err_val) else { panic!("ErrVal") };
             let Ok(rg) = ground.intern(res_ty) else { panic!("Res") };
             let glues = [glue(&mut ground, gg), glue(&mut ground, kg), glue(&mut ground, eg), glue(&mut ground, rg)];
-            let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
+            let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
             for (args, built) in glues.iter() {
                 fns.push((DROP_IN_PLACE, Some(*args), built));
             }

@@ -22,7 +22,6 @@
 //! design: no table is renumbered by anything but its own traits' text).
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
@@ -205,9 +204,8 @@ impl<'a> Shape<'a> {
     /// composed arguments: `trait A: B<[u8]>` with `trait B<X>: C<Option<X>>` lays `C` out at
     /// `[Option<[u8]>]`.
     pub fn of<'f>(principal: ItemKey, facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>) -> Result<Shape<'a>, VtableError> {
-    let alloc = alloc::alloc::Global;
 
-        let mut shape = Shape { principal, words: CapVec::new(), prefix: CapVec::new(), tys: PortableTys::new_in() };
+        let mut shape = Shape { principal, words: CapVec::new(), prefix: CapVec::new(), tys: PortableTys::new() };
         // A trait object of auto traits alone (`dyn Send + Sync`, no principal trait) has no
         // methods and no supertrait pointers: its vtable is only the 3-word `[drop, size, align]`
         // header (the Reference, "Auto traits").
@@ -429,12 +427,12 @@ pub enum VtableTarget {
 
 /// One table: its bytes (the header's size and alignment, every other word 0) and relocations
 /// (sorted by offset).
-pub struct Vtable<A: Allocator> {
-    pub bytes: Vec<u8, A>,
-    pub relocs: Vec<(u32, VtableTarget), A>,
+pub struct Vtable {
+    pub bytes: Vec<u8>,
+    pub relocs: Vec<(u32, VtableTarget)>,
 }
 
-impl<A: Allocator + Copy> Vtable<A> {
+impl Vtable {
     /// `concrete`'s table for `shape`'s principal at `args` (the principal's arguments, types of
     /// the ground table, which `concrete` is in too). `size` and `align` are bytes; `drop` the
     /// glue instance when `concrete` needs drop. A witness supplies the selected method slots
@@ -450,8 +448,7 @@ impl<A: Allocator + Copy> Vtable<A> {
         witness: Option<(u64, Layout)>,
         ground: &mut PortableTys<'_>,
         facts: &dyn LayoutFacts,
-        alloc: A,
-    ) -> Result<Vtable<A>, BuildError> {
+    ) -> Result<Vtable, BuildError> {
         // DST projection rounds with `align - 1` and assumes the payload is padded.
         if !align.is_power_of_two() || size % align != 0 {
             return Err(BuildError::Malformed { what: "a vtable with invalid concrete size or alignment" });
@@ -471,12 +468,12 @@ impl<A: Allocator + Copy> Vtable<A> {
             .map_err(|_| BuildError::Malformed { what: "a vtable past the relocation byte limit" })?;
         let words = len / (WORD_BYTES as usize);
         let too_large = |_| BuildError::Malformed { what: "a vtable too large for host storage" };
-        let mut bytes = Vec::new_in(alloc);
+        let mut bytes = Vec::new();
         bytes.try_reserve_exact(len).map_err(too_large)?;
         bytes.extend_from_slice(&0u64.to_le_bytes());
         bytes.extend_from_slice(&size.to_le_bytes());
         bytes.extend_from_slice(&align.to_le_bytes());
-        let mut relocs = Vec::new_in(alloc);
+        let mut relocs = Vec::new();
         relocs.try_reserve_exact(words).map_err(too_large)?;
         if let Some(glue) = drop {
             relocs.push((0, VtableTarget::Fn(glue)));
@@ -549,11 +546,10 @@ impl<A: Allocator + Copy> Vtable<A> {
         &self,
         mut fn_key: impl FnMut(Instance) -> Result<InstanceKey, E>,
         mut super_key: impl FnMut(VtableRef) -> Result<VtableKey, E>,
-        alloc: A,
-    ) -> Result<DataRecord<A>, E> {
-        let mut bytes = Vec::with_capacity_in(self.bytes.len(), alloc);
+    ) -> Result<DataRecord, E> {
+        let mut bytes = Vec::with_capacity(self.bytes.len());
         bytes.extend_from_slice(&self.bytes);
-        let mut relocs = Vec::with_capacity_in(self.relocs.len(), alloc);
+        let mut relocs = Vec::with_capacity(self.relocs.len());
         for &(offset, to) in self.relocs.iter() {
             let target = match to {
                 VtableTarget::Fn(i) | VtableTarget::ByValueShim(i) => DataTarget::Fn(fn_key(i)?),
@@ -561,7 +557,7 @@ impl<A: Allocator + Copy> Vtable<A> {
             };
             relocs.push(DataReloc { offset, target });
         }
-        let mut allocs = Vec::with_capacity_in(1, alloc);
+        let mut allocs = Vec::with_capacity(1);
         allocs.push(DataAlloc { bytes, align: 3, mutable: false, relocs });
         Ok(DataRecord { allocs })
     }
@@ -714,10 +710,10 @@ impl VwtEnumTag {
     }
 
     /// Build a tag leaf as a verified LIR function.
-    pub fn build<A: Allocator + Copy>(self, alloc: A) -> Result<Built<A>, BuildError> {
+    pub fn build(self) -> Result<Built, BuildError> {
         // The caller can replace the public spec after decoding.
         self.check_spec()?;
-        let mut b = Builder::<A, Full>::new_in(u32::from(self.ptr_bytes) * 8, alloc);
+        let mut b = Builder::<Full>::new(u32::from(self.ptr_bytes) * 8);
         let addr = Param::of(Ty::PTR);
         let variant = Param::of(Ty::I32);
         let rets = [Param::of(Ty::I32)];
@@ -805,17 +801,17 @@ impl VwtEnumTag {
         }
         Ok(Built {
             func: b.finish_verified().map_err(BuildError::Lir)?,
-            refs: Vec::new_in(alloc),
-            statics: Vec::new_in(alloc),
-            thread_locals: Vec::new_in(alloc),
-            vtables: Vec::new_in(alloc),
-            traps: Vec::new_in(alloc),
+            refs: Vec::new(),
+            statics: Vec::new(),
+            thread_locals: Vec::new(),
+            vtables: Vec::new(),
+            traps: Vec::new(),
             copy_insts: 0,
         })
     }
 }
 
-fn tag_addr<A: Allocator + Copy>(b: &mut Builder<A, Full>, addr: Value, offset: u32) -> (Value, i32) {
+fn tag_addr(b: &mut Builder<Full>, addr: Value, offset: u32) -> (Value, i32) {
     match i32::try_from(offset) {
         Ok(off) if off <= i32::MAX - 8 => (addr, off),
         Ok(_) | Err(_) => {

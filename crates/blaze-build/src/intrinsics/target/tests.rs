@@ -7,7 +7,6 @@
 //! target intrinsic blaze knows"; `a_barrier_builds_and_the_evaluator_gives_it_no_effect`
 //! prints "isb #15 built, evaluated: Returned([Int(7)])".
 
-use alloc::alloc::Global;
 
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
@@ -54,7 +53,7 @@ fn every_target_is_named_by_its_link_name() {
 /// evaluator's arm the run is `EvalError::Unsupported` and the test fails.
 #[test]
 fn a_barrier_builds_and_the_evaluator_gives_it_no_effect() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -82,7 +81,7 @@ fn a_barrier_builds_and_the_evaluator_gives_it_no_effect() {
     let args = o.values();
     assert_eq!(args.len(), 1);
     assert_eq!(view.op(args.get(0).index()), Op::Iconst);
-    let outcome = match run_in(view, &[], 100, Global) {
+    let outcome = match run_in(view, &[], 100) {
         Ok(value) => value,
         Err(err) => panic!("{}: {err:?}", "the evaluator models a target intrinsic"),
     };
@@ -94,7 +93,7 @@ fn a_barrier_builds_and_the_evaluator_gives_it_no_effect() {
 /// encodes it in the instruction.
 #[test]
 fn an_immediate_that_is_not_a_constant_is_refused() {
-    let mut b = Builder::<Global, Full>::new_in(64, Global);
+    let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);

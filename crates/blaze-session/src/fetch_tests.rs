@@ -58,7 +58,6 @@ fn env<'a>(home: &'a str, cargo_home: &'a str, locks: &'a super::FetchStorage) -
         target: crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
         target_given: false,
         target_sysroot_env: None,
-        heap: std::alloc::Global,
     }
 }
 

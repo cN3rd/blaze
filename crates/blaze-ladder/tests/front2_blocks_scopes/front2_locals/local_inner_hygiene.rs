@@ -374,12 +374,11 @@ impl<'a> Make<'a> for NoEdit {
 
 fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     let g = a();
-    let unused = Recorder::new(RecorderOpts { alloc: g });
+    let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let body = BodyFrame {
         frame,
-        alloc: a(),
         plant_drop: None,
         cost: None,
         needs: blaze_ladder::front2::heads::NeedsMet::All,

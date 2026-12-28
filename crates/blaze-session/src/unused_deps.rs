@@ -114,13 +114,12 @@ pub(crate) fn semantic_deps_key_from_parts(
 
 /// Encodes a sorted, deduplicated list of 8-byte foreign crate prefixes into a `BSD1` CAS record:
 /// `"BSD1" | count u32 LE | count x [u8; 8]`.
-pub(crate) fn encode_semantic_deps<A: core::alloc::Allocator>(
+pub(crate) fn encode_semantic_deps(
     prefixes: &[[u8; 8]],
-    alloc: A,
-) -> std::vec::Vec<u8, A> {
+) -> std::vec::Vec<u8> {
     let count = u32::try_from(prefixes.len()).unwrap_or(u32::MAX);
     let usable = usize::try_from(count).unwrap_or(0);
-    let mut out = std::vec::Vec::with_capacity_in(8 + usable.saturating_mul(8), alloc);
+    let mut out = std::vec::Vec::with_capacity(8 + usable.saturating_mul(8));
     out.extend_from_slice(SEMANTIC_DEPS_MAGIC);
     out.extend_from_slice(&count.to_le_bytes());
     for prefix in prefixes.iter().take(usable) {
@@ -1353,7 +1352,6 @@ pub(crate) fn collect<'a>(
                     }
                     (code_targets.as_slice(), code_used.as_mut_slice(), &mut code_complete)
                 };
-                let task_alloc = std::alloc::Global;
                 let result = {  finished.answer.file_tasks(file_name) };
                 let Ok(tasks) = result else {
                     *complete = false;
@@ -1574,7 +1572,7 @@ mod tests {
         let p1 = [1u8; 8];
         let p2 = [2u8; 8];
         let p3 = [3u8; 8];
-        let encoded = encode_semantic_deps(&[p1, p3], std::alloc::Global);
+        let encoded = encode_semantic_deps(&[p1, p3]);
         assert_eq!(encoded.len(), 8 + 16);
 
         let targets = [p1, p2, p3];
@@ -1583,7 +1581,7 @@ mod tests {
         assert_eq!(used, [true, false, true]);
 
         // Empty record is valid and marks nothing used.
-        let empty = encode_semantic_deps(&[], std::alloc::Global);
+        let empty = encode_semantic_deps(&[]);
         assert_eq!(empty.as_slice(), b"BSD1\0\0\0\0");
         let mut used_empty = [false; 2];
         assert!(match_semantic_deps(&empty, &[p1, p2], &mut used_empty));
@@ -1743,9 +1741,9 @@ mod tests {
         let p19: std::vec::Vec<[u8; 8]> = (1u8..=19).map(mk_prefix).collect();
         let p22: std::vec::Vec<[u8; 8]> = (1u8..=22).map(mk_prefix).collect();
 
-        let bsd_40 = encode_semantic_deps(&p4, std::alloc::Global);
-        let bsd_160 = encode_semantic_deps(&p19, std::alloc::Global);
-        let bsd_184 = encode_semantic_deps(&p22, std::alloc::Global);
+        let bsd_40 = encode_semantic_deps(&p4);
+        let bsd_160 = encode_semantic_deps(&p19);
+        let bsd_184 = encode_semantic_deps(&p22);
         assert_eq!((bsd_40.len(), bsd_160.len(), bsd_184.len()), (40, 160, 184));
 
         let k_40 = semantic_deps_key(&bsd_40);
@@ -1807,8 +1805,8 @@ mod tests {
 
         let b3: std::vec::Vec<[u8; 8]> = (1u8..=3).map(mk_prefix).collect();
         let b1: std::vec::Vec<[u8; 8]> = (1u8..=1).map(mk_prefix).collect();
-        let bsd_32 = encode_semantic_deps(&b3, std::alloc::Global);
-        let bsd_16 = encode_semantic_deps(&b1, std::alloc::Global);
+        let bsd_32 = encode_semantic_deps(&b3);
+        let bsd_16 = encode_semantic_deps(&b1);
         assert_eq!((bsd_32.len(), bsd_16.len()), (32, 16));
         let k_32 = semantic_deps_key(&bsd_32);
         let k_16 = semantic_deps_key(&bsd_16);
@@ -1861,7 +1859,7 @@ mod tests {
         assert_eq!(used_b1, [true, false, false]);
 
         // --- 3. Rule-25 deduplication: identical BSD1 payload re-put under same key succeeds.
-        let bsd_16_dup = encode_semantic_deps(&b1, std::alloc::Global);
+        let bsd_16_dup = encode_semantic_deps(&b1);
         assert_eq!(semantic_deps_key(&bsd_16_dup), k_16);
         store.put(k_16, bsd_16_dup.as_slice())?;
         store.commit_puts()?;

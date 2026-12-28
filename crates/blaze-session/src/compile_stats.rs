@@ -205,17 +205,15 @@ fn insert_bounded(
 pub(crate) struct CompileTopStats {
     pub(crate) slowest: Vec<FnCompileStat>,
     pub(crate) largest: Vec<FnCompileStat>,
-    alloc: std::alloc::Global,
+
 }
 
 impl CompileTopStats {
-    pub(crate) fn new_in() -> Self {
-    let alloc = std::alloc::Global;
+    pub(crate) fn new() -> Self {
 
         Self {
             slowest: Vec::with_capacity(TOP_FN_LIMIT),
             largest: Vec::with_capacity(TOP_FN_LIMIT),
-            alloc,
         }
     }
 
@@ -464,7 +462,7 @@ mod tests {
 
     #[test]
     fn top_slow_and_large_bounds_eviction_and_tie_breaking() {
-        let mut top = CompileTopStats::new_in();
+        let mut top = CompileTopStats::new();
 
         // Insert 25 functions with distinct compile times and LIR sizes.
         for i in 0..25u64 {
@@ -496,7 +494,7 @@ mod tests {
 
         // Tie-breaking (Rule 25): 12 functions with identical total_ns and insts, inserted in
         // reverse alphabetical order; top-10 must keep the lexicographically first 10 names.
-        let mut tied = CompileTopStats::new_in();
+        let mut tied = CompileTopStats::new();
         for c in (b'a'..=b'l').rev() {
             let name = std::format!("tied::fn_{}", char::from(c));
             tied.record_key(&FnCompileKey {
@@ -520,7 +518,7 @@ mod tests {
         }
 
         // Secondary size tie-breaker: equal `insts`, higher `frame_estimate` ranks first.
-        let mut frame_tie = CompileTopStats::new_in();
+        let mut frame_tie = CompileTopStats::new();
         frame_tie.record_key(&FnCompileKey {
             name: "a::small_frame",
             lower_ns: 10,
@@ -553,8 +551,8 @@ mod tests {
             name: "tied", lower_ns: 10, lower_breakdown: zero_lower_breakdown(),
             build_ns: 10, emit_ns: 10, insts: 1, blocks: 1, frame_estimate: 0, entry_bytes: 1,
         };
-        let mut forward = CompileTopStats::new_in();
-        let mut reverse = CompileTopStats::new_in();
+        let mut forward = CompileTopStats::new();
+        let mut reverse = CompileTopStats::new();
         for _ in 0..TOP_FN_LIMIT {
             forward.record_key(&key);
         }
@@ -579,10 +577,10 @@ mod tests {
             let worker_count = tape.int_in(1..=8usize, "workers");
             let fn_count = tape.int_in(0..=64usize, "fns");
 
-            let mut seq = CompileTopStats::new_in();
+            let mut seq = CompileTopStats::new();
             let mut workers: Vec<CompileTopStats> = Vec::with_capacity(worker_count);
             for _ in 0..worker_count {
-                workers.push(CompileTopStats::new_in());
+                workers.push(CompileTopStats::new());
             }
 
             for i in 0..fn_count {
@@ -626,7 +624,7 @@ mod tests {
                 assert!(w.largest.len() <= TOP_FN_LIMIT);
                 opt_workers.push(Some(w));
             }
-            let mut merged = CompileTopStats::new_in();
+            let mut merged = CompileTopStats::new();
             for w in order {
                 if let Some(part) = opt_workers[w].take() {
                     merged.merge(part);
@@ -663,7 +661,7 @@ mod tests {
     #[test]
     fn top_fn_tables_render_dominant_lower_subphase() -> core::fmt::Result {
 
-        let mut top = CompileTopStats::new_in();
+        let mut top = CompileTopStats::new();
         let mut empty_tables = String::new();
         format_top_fn_tables(&mut empty_tables, &top)?;
         assert!(empty_tables.as_str().is_empty());

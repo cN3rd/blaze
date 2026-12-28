@@ -139,7 +139,7 @@ fn body(i: usize, reps: usize, owner: ItemKey) -> (Bb, ExprId, ItemKey) {
 fn check_one<'a>(f: &File, i: usize) -> (Checked<'a>, u64) {
     let (b, root, owner) = &f.bodies[i];
     let mut cx = InferCtx::new();
-    match check(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in()) {
+    match check(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => (c, cx.need_rounds),
         Ok(Outcome::Need(n)) => panic!("body{i}: the world missed {:?}", n.questions),
         Err(e) => panic!("body{i}: {e:?}"),
@@ -151,7 +151,7 @@ fn check_one<'a>(f: &File, i: usize) -> (Checked<'a>, u64) {
 /// the expression column is copied: a checker that knew every answer still writes this.
 fn floor_one(c: &Checked<'_>) -> Result<usize, blaze_typeck::CheckError> {
     let view = c.types.view();
-    let mut out = PortableTys::new_in();
+    let mut out = PortableTys::new();
     for &n in view.nodes() {
         out.intern(n)?;
     }
@@ -234,7 +234,7 @@ fn main() -> Result<(), blaze_typeck::CheckError> {
     for i in 0..BODIES {
         let (b, root, owner) = &f.bodies[i];
         let mut cx = InferCtx::new();
-        let (o, log) = check_logged(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in(), &clock)
+        let (o, log) = check_logged(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new(), &clock)
             .unwrap_or_else(|e| panic!("body{i}: {e:?}"));
         assert!(matches!(o, Outcome::Done(_)), "body{i}: the logged run stopped");
         logs.push(log);

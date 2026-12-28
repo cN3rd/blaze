@@ -19,7 +19,6 @@
 //! that names no function.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use super::{EvalError, Memory, Outcome, Run, Val};
 use crate::{
@@ -57,33 +56,31 @@ pub(super) struct Frame<'a> {
 }
 
 /// Where the run continues after an instruction, or how it ends.
-pub(super) enum Resume<A: Allocator> {
+pub(super) enum Resume {
     /// The next instruction in the active frame.
     At(usize),
     /// The run is over.
-    Done(Outcome<A>),
+    Done(Outcome),
 }
 
 /// Runs `view`, the body `root`, from its entry block with `args` for its parameters, at most
 /// `fuel` instructions over every frame, following each direct `call` whose callee `bodies`
 /// gives, every buffer in `alloc`. Verify each body before reading its layout.
-pub fn run_calls_in<A: Allocator + Clone>(
+pub fn run_calls_in(
     view: View<'_>,
     root: BodyId,
     args: &[Val],
     fuel: u64,
     bodies: &dyn Bodies,
-    alloc: A,
-) -> Result<Outcome<A>, EvalError> {
-    let proof = crate::verify_in(view, &alloc)
+) -> Result<Outcome, EvalError> {
+
+    let proof = crate::verify_in(view)
         .map_err(|error| EvalError::InvalidBody { body: root, error })?;
     let view = proof.view();
     let entry = view.params(Block(0));
     if entry.len() != args.len() {
         return Err(EvalError::Args { want: entry.len(), given: args.len() });
     }
-    let scratch = alloc.clone();
-    let grant = alloc::alloc::Global;
     let mut values = fresh(view)?;
     for (inst, &arg) in entry.zip(args) {
         // The verifier checks the function, not these external values. Arithmetic relies
@@ -132,7 +129,7 @@ pub fn run_calls_in<A: Allocator + Clone>(
             Val::Int(_) | Val::Uninit | Val::Pair(..) | Val::Tuple { .. } => arg,
         });
     }
-    let mut memory = Memory::new_in(alloc.clone());
+    let mut memory = Memory::new();
     memory.reserve_inputs(args).ok_or_else(|| EvalError::Unsupported {
         inst: 0,
         op: view.op(0),
@@ -145,9 +142,9 @@ pub fn run_calls_in<A: Allocator + Clone>(
             what: "stack slots beyond the evaluator's capacity",
         });
     };
-    let frames = crate::guard_vec(alloc::vec::Vec::new(), grant);
-    let tuples = crate::guard_vec(alloc::vec::Vec::new(), grant);
-    let mut verified = crate::guard_vec(alloc::vec::Vec::new(), grant);
+    let frames = crate::guard_vec(alloc::vec::Vec::new());
+    let tuples = crate::guard_vec(alloc::vec::Vec::new());
+    let mut verified = crate::guard_vec(alloc::vec::Vec::new());
     verified.try_reserve_exact(1).map_err(|cause| EvalError::Allocation {
         inst: 0,
         op: view.op(0),
@@ -155,7 +152,7 @@ pub fn run_calls_in<A: Allocator + Clone>(
     })?;
     verified.push((root, proof));
     let mut run =
-        Run { view, values, memory, base, tuples, alloc, body: root, verified, frames, bodies };
+        Run { view, values, memory, base, tuples, body: root, verified, frames, bodies };
     run.go(Block(0), fuel)
 }
 
@@ -163,9 +160,8 @@ pub fn run_calls_in<A: Allocator + Clone>(
 fn fresh<'s>(
     view: View<'_>,
 ) -> Result<crate::GuardedVec<Option<Val>>, EvalError> {
-    let grant = alloc::alloc::Global;
 
-    let mut values = crate::guard_vec(alloc::vec::Vec::new(), grant);
+    let mut values = crate::guard_vec(alloc::vec::Vec::new());
     values.try_reserve_exact(view.len()).map_err(|cause| EvalError::Allocation {
         inst: 0,
         op: view.op(0),
@@ -175,7 +171,7 @@ fn fresh<'s>(
     Ok(values)
 }
 
-impl<'a, A: Allocator + Clone> Run<'a, A> {
+impl<'a> Run<'a> {
     /// Direct and indirect calls share a proof, never applying it to fresh bytes.
     pub(super) fn verified_callee(
         &mut self,
@@ -190,7 +186,7 @@ impl<'a, A: Allocator + Clone> Run<'a, A> {
                 .map(|entry| entry.1.view())
                 .ok_or_else(|| self.refuse(inst, "a missing verification record")),
             Err(at) => {
-                let proof = crate::verify_in(view, &self.alloc)
+                let proof = crate::verify_in(view)
                     .map_err(|error| EvalError::InvalidBody { body, error })?;
                 self.verified.try_reserve(1).map_err(|cause| EvalError::Allocation {
                     inst,
@@ -318,7 +314,7 @@ impl<'a, A: Allocator + Clone> Run<'a, A> {
     }
 
     /// Pass the returned values to the waiting caller, or finish the run at the root.
-    pub(super) fn resume(&mut self, returned: Vec<Val, A>) -> Result<Resume<A>, EvalError> {
+    pub(super) fn resume(&mut self, returned: Vec<Val>) -> Result<Resume, EvalError> {
         let Some(caller) = self.frames.pop() else {
             return Ok(Resume::Done(Outcome::Returned(returned)));
         };
