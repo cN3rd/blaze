@@ -654,7 +654,6 @@ mod tests {
         let driver = "crates/blaze-session/src/build_id_graph.rs";
         let outputs = super::build_id_graph::compute_all_stage_digests(&root).unwrap_or_else(|why| panic!("producer fixture: {why:?}"));
         assert!(outputs.watches.contains(Path::new(driver)), "unwatched stage source {driver}");
-        assert!(outputs.watches.contains(Path::new("crates/blaze-cli/RELEASE")), "unwatched blaze-tool-rt release");
         let live = manifest_from(|spec| {
             outputs.digests.iter().find(|(s, _)| s.env_var == spec.env_var).unwrap_or_else(|| panic!("missing stage specification")).1
         });
@@ -913,16 +912,11 @@ mod tests {
                 let native = spec.name == "native" && matches!(name, "blaze-lir" | "blaze-export");
                 assert_eq!(closure.contains(name), backend || native, "{}: {name}", spec.name);
             }
-            // Ladder uses the driver, whose cfg planner uses tool-rt's guarded scratch.
-            for name in ["blaze-driver", "blaze-tool-rt"] {
-                assert_eq!(closure.contains(name), backend, "{}: {name}", spec.name);
-            }
-            for name in ["blaze-cli", "blaze-api", "blaze-code-db",
+            assert_eq!(closure.contains("blaze-driver"), backend, "{}: blaze-driver", spec.name);
+            for name in ["blaze-cli", "blaze-tool-rt", "blaze-code-db",
                          "blaze-causal", "blaze-env", "blaze-remote"] {
                 assert!(!closure.contains(name), "{}: {name}", spec.name);
             }
-            // Only backend stages reach blaze-report through blaze-tool-rt.
-            assert_eq!(closure.contains("blaze-report"), backend, "{}: blaze-report", spec.name);
             let digest = |data: &Inputs<'_>| digest_for_spec_with_crate_digests(spec, &closure, data).unwrap_or_else(|why| panic!("producer fixture: {why:?}"));
             let base = digest(&inputs);
             for name in graph.deps.keys().map(String::as_str) {

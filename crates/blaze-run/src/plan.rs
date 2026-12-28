@@ -477,7 +477,7 @@ pub struct Plan<'c, 'r> {
     /// Equal-priority ties (notably cold runs where every test has `priority == u64::MAX`) break by
     /// `asked` order so tests from the same suite stay grouped instead of scattering randomly by
     /// `TestId` hash across all suites at once.
-    queue: BinaryHeap<(Reverse<u64>, usize)>,
+    queue: BinaryHeap<Reverse<(Reverse<u64>, usize)>>,
     /// Outstanding Look effects. Queued rows are counted by the heap itself.
     looking: usize,
     /// Only Running rows have a deadline. Killing rows still occupy width until reaped.
@@ -741,7 +741,7 @@ impl<'c, 'r> Plan<'c, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         row.missed = missed;
         row.state = State::Queued;
-        self.queue.push((Reverse(row.priority), at));
+        self.queue.push(Reverse((Reverse(row.priority), at)));
         Ok(())
     }
 
@@ -755,7 +755,7 @@ impl<'c, 'r> Plan<'c, 'r> {
             return;
         }
         self.fail_fast_triggered = true;
-        while let Some((_, at)) = self.queue.pop() {
+        while let Some(Reverse((_, at))) = self.queue.pop() {
             if let Some(row) = self.rows.get_mut(at).filter(|row| row.state == State::Queued) {
                 row.state = State::Done;
                 self.fail_fast_skipped = self.fail_fast_skipped.saturating_add(1);
@@ -769,7 +769,7 @@ impl<'c, 'r> Plan<'c, 'r> {
             return;
         }
         while self.running < self.config.width {
-            let Some((_, at)) = self.queue.pop() else { break };
+            let Some(Reverse((_, at))) = self.queue.pop() else { break };
             let deadline = now.after(self.config.deadline);
             // Only enqueue inserts indices, after get_mut succeeds. Rows never shrink.
             let row = &mut self.rows[at];

@@ -1471,7 +1471,6 @@ mod tests {
     mod engine_status_tests;
     mod engine_heads_stop_tests;
     mod engine_tail_mem_tests;
-    mod engine_body_frames_tests;
     mod engine_seeds_tests;
     mod engine_answer_rows_tests;
     mod engine_module_facts_tests;

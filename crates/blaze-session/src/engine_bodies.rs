@@ -1442,7 +1442,6 @@ thread_local! {
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BodyFault {
-    RowFrame,
     WidenPanic,
     MissingFact,
     OweMissingFact,
@@ -11810,7 +11809,7 @@ where
                         done.reads.retain(|(id, _)| *id != data_reads[0]);
                         (done, stands)
                     }
-                    None | Some(BodyFault::RowFrame | BodyFault::WidenPanic | BodyFault::MissingFact | BodyFault::DropDataLeaf) => (done, stands),
+                    None | Some(BodyFault::WidenPanic | BodyFault::MissingFact | BodyFault::DropDataLeaf) => (done, stands),
                 };
                 let note = Some((said.map_task(|error| std::boxed::Box::new_in(error, at_phase)), head_failed));
                 // Its locals keep the entry's class: a call of one is refused naming it, not

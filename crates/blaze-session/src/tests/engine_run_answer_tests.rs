@@ -170,7 +170,7 @@ fn a_body_the_engine_did_not_finish_is_never_clean() {
     let source = "pub fn other() -> u8 {\n    1\n}\n\npub fn target() -> u8 {\n    2\n}\n";
     let io = TestWorld::new();
     one_crate(&io, source);
-    let previous = crate::engine_bodies::PLANT_BODY_FAULT.with(|plant| plant.replace(Some(("target", crate::engine_bodies::BodyFault::RowFrame))));
+    let previous = crate::engine_bodies::PLANT_BODY_FAULT.with(|plant| plant.replace(Some(("target", crate::engine_bodies::BodyFault::WidenPanic))));
     let _ = super::engine_check_tests::engine_from(&io, 2, true);
     crate::engine_bodies::PLANT_BODY_FAULT.with(|plant| plant.set(previous));
     let (other, target) = (body_of(b"src/lib.rs", source, "other"), body_of(b"src/lib.rs", source, "target"));

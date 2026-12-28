@@ -4344,14 +4344,17 @@ use super::{
         let lookup = || load.file_items(0, 0, path, outline.surface(), Edition::E2021, &storage)
             .expect("file lookup").expect("current file");
         let first = lookup();
-        let name = first.view.items().next().expect("fixture item").name;
-        assert!(!name.is_empty());
+        fn named<'a>(view: &blaze_surface::FileItemsView<'a>) -> &'a str {
+            view.items().map(|item| item.name).find(|name| !name.is_empty()).expect("a named fixture item")
+        }
+        let name = named(&first.view);
+        assert_eq!(name, "Own");
         for _ in 0..256 {
             assert_eq!(load.file(0, path), Some(APP));
             let file = lookup();
             assert_eq!(file.view.file(), digest);
             assert_eq!(file.view.len(), expected.len());
-            assert!(core::ptr::eq(file.view.items().next().expect("fixture item").name, name));
+            assert!(core::ptr::eq(named(&file.view), name));
         }
     }
 
