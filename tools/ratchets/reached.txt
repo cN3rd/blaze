@@ -89,7 +89,7 @@ crates/blaze-machine	0	crates/blaze-fixed
 crates/blaze-manifest	7	crates/blaze-c,crates/blaze-cond,crates/blaze-json-check,crates/blaze-own,crates/edition
 crates/blaze-mem	0	crates/blaze-check,crates/blaze-meter,crates/blaze-own,crates/blaze-reclaim,crates/blaze-sys
 crates/blaze-meter	0	crates/blaze-sys
-crates/blaze-native	0	crates/blaze-ar,crates/blaze-code,crates/blaze-coff,crates/blaze-hash,crates/blaze-native-object,crates/blaze-own,crates/blaze-tbd,crates/blaze-unwind
+crates/blaze-native	0	crates/blaze-ar,crates/blaze-code,crates/blaze-coff,crates/blaze-hash,crates/blaze-native-object,crates/blaze-own,crates/blaze-unwind
 crates/blaze-native-object	0	crates/blaze-ar,crates/blaze-own
 crates/blaze-own	1	crates/blaze-check,crates/blaze-fixed,crates/blaze-int
 crates/blaze-pack	3	crates/blaze-ids,crates/blaze-manifest,crates/blaze-own,crates/blaze-text
@@ -117,7 +117,6 @@ crates/blaze-std	22	crates/blaze-alloc-count,crates/blaze-bytes,crates/blaze-che
 crates/blaze-surface	2	crates/blaze-format,crates/blaze-hash,crates/blaze-id,crates/blaze-own
 crates/blaze-sys	0	-
 crates/blaze-tab	4	crates/blaze-hash,crates/blaze-json-check,crates/blaze-own
-crates/blaze-tbd	0	-
 crates/blaze-text	1	crates/blaze-int,crates/blaze-own
 crates/blaze-tier	0	crates/blaze-code,crates/blaze-ids,crates/blaze-lir,crates/blaze-own
 crates/blaze-tokens	0	crates/blaze-format-core,crates/blaze-hash,crates/blaze-id,crates/blaze-ids,crates/blaze-own,crates/blaze-surface,crates/parser

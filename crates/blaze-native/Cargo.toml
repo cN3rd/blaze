@@ -23,8 +23,6 @@ blaze-native-object.workspace = true
 # `layout`: the one A64 `adrp` and low-12 encoders (blaze-code a64.rs), shared with the
 # whole-program layouts and the launcher's thunks (rule 30).
 blaze-code.workspace = true
-# Install names from macOS SDK text stubs.
-blaze-tbd.workspace = true
 # Mach-O and ELF unwind indexes shared with blaze-export.
 blaze-unwind.workspace = true
 

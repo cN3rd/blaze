@@ -984,7 +984,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-code",
  "blaze-native-object",
- "blaze-tbd",
  "blaze-unwind",
  "foldhash",
  "hashbrown",
@@ -1282,10 +1281,6 @@ dependencies = [
  "hashbrown",
  "unicode-normalization",
 ]
-
-[[package]]
-name = "blaze-tbd"
-version = "0.0.0"
 
 [[package]]
 name = "blaze-tier"

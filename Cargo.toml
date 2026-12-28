@@ -94,7 +94,6 @@ blaze-export.opt-level = 2
 blaze-icf.opt-level = 2
 blaze-native.opt-level = 2
 blaze-native-object.opt-level = 2
-blaze-tbd.opt-level = 2
 blaze-unwind.opt-level = 2
 blaze-manifest.opt-level = 2
 blaze-unit-graph.opt-level = 2
@@ -276,7 +275,6 @@ blaze-scope = { path = "crates/blaze-scope", features = ["records", "build-scrip
 blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
 blaze-surface = { path = "crates/blaze-surface" }
-blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-tier = { path = "crates/blaze-tier" }
 blaze-tokens = { path = "crates/blaze-tokens" }
 blaze-tool-rt = { path = "crates/blaze-tool-rt" }

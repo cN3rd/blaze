@@ -21,13 +21,11 @@
 //! - Any other form (another version, no install name, a relative one, a quoted name with an
 //!   escape in it, a key given twice) is refused by name ([`TbdError`]), never guessed.
 
-#![no_std]
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
-#![forbid(unsafe_code)]
 
 use core::fmt;
 
