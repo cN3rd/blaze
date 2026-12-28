@@ -40,7 +40,6 @@ crates/blaze-cli-store-ops	5	crates/blaze-blake3,crates/blaze-build-script,crate
 crates/blaze-cli-test-cone	0	crates/blaze-cas,crates/blaze-cli-cmd,crates/blaze-core,crates/blaze-ids,crates/blaze-keyed,crates/blaze-own,crates/blaze-run,crates/blaze-tool-rt,crates/blaze-typeck
 crates/blaze-cli-ui	0	crates/blaze-drive,crates/blaze-engine,crates/blaze-ladder,crates/blaze-own,crates/blaze-std
 crates/blaze-code	2	crates/blaze-ids,crates/blaze-own
-crates/blaze-codesign	1	-
 crates/blaze-coff	0	-
 crates/blaze-columns	1	crates/blaze-int,crates/blaze-kit,crates/blaze-own
 crates/blaze-comptime	2	crates/blaze-blake3,crates/blaze-own,crates/blaze-roots
@@ -58,7 +57,7 @@ crates/blaze-enc-x64	0	crates/blaze-code
 crates/blaze-engine	0	crates/blaze-answer,crates/blaze-drive,crates/blaze-hash,crates/blaze-id,crates/blaze-own
 crates/blaze-env	2	crates/blaze-blake3,crates/blaze-lex,crates/blaze-own,crates/blaze-text
 crates/blaze-expand	2	crates/blaze-format,crates/blaze-id,crates/blaze-ids,crates/blaze-mem,crates/blaze-own,crates/blaze-pins,crates/blaze-surface,crates/blaze-tokens,crates/parser,crates/rustc_lexer
-crates/blaze-export	3	crates/blaze-code,crates/blaze-codesign,crates/blaze-dwarf,crates/blaze-hash,crates/blaze-icf,crates/blaze-ids,crates/blaze-native,crates/blaze-own,crates/blaze-text,crates/blaze-tier,crates/blaze-unwind
+crates/blaze-export	3	crates/blaze-code,crates/blaze-dwarf,crates/blaze-hash,crates/blaze-icf,crates/blaze-ids,crates/blaze-native,crates/blaze-own,crates/blaze-text,crates/blaze-tier,crates/blaze-unwind
 crates/blaze-fact-shim	1	crates/blaze-build-script,crates/blaze-core,crates/blaze-ids,crates/blaze-own,crates/blaze-sys
 crates/blaze-fetch	10	crates/blaze-ids,crates/blaze-json-check,crates/blaze-lex,crates/blaze-machine,crates/blaze-manifest,crates/blaze-own,crates/blaze-pack,crates/blaze-text
 crates/blaze-fixed	0	-

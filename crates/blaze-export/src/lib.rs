@@ -66,7 +66,7 @@ pub mod native_merge;
 pub mod par;
 mod inplace_patch;
 pub mod pe;
-use blaze_codesign as sign_core;
+mod sign_core;
 #[path = "sign_adapter.rs"]
 pub mod sign;
 pub mod start;

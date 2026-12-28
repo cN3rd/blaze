@@ -88,7 +88,6 @@ blaze-cas.opt-level = 2
 blaze-engine.opt-level = 2
 blaze-drive.opt-level = 2
 blaze-code.opt-level = 2
-blaze-codesign.opt-level = 2
 blaze-dwarf.opt-level = 2
 blaze-export.opt-level = 2
 blaze-icf.opt-level = 2
@@ -207,7 +206,6 @@ clap = { version = "4.6.10", default-features = false, features = ["std", "help"
 crossterm = { version = "0.29", default-features = false }
 blaze-cli-store-ops = { path = "crates/blaze-cli-store-ops", default-features = false }
 blaze-code = { path = "crates/blaze-code" }
-blaze-codesign = { path = "crates/blaze-codesign" }
 blaze-columns = { path = "crates/blaze-columns" }
 blaze-comptime-sys = { path = "crates/blaze-comptime-sys" }
 blaze-cond = { path = "crates/blaze-cond" }

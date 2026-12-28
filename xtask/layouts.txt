@@ -121,7 +121,7 @@ crates/blaze-cli/src/units.rs	MAGIC	none
 crates/blaze-cli/src/unused_deps.rs	MEMBER_DEPS_MAGIC	none
 crates/blaze-cli/src/unused_deps.rs	SEMANTIC_DEPS_MAGIC	none
 crates/blaze-code/src/datum.rs	DATUM_MAGIC	none
-crates/blaze-codesign/src/lib.rs	VERSION	none
+crates/blaze-export/src/sign_core.rs	VERSION	none
 crates/blaze-columns/src/elias_fano.rs	MAGIC	none
 crates/blaze-drive/src/lib.rs	FORMATS	test earlier_answer_formats_are_rejected
 crates/blaze-drive/src/record.rs	MAGIC	none

@@ -407,13 +407,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-codesign"
-version = "0.0.0"
-dependencies = [
- "sha2",
-]
-
-[[package]]
 name = "blaze-columns"
 version = "0.0.0"
 dependencies = [
@@ -609,7 +602,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-build-script",
  "blaze-code",
- "blaze-codesign",
  "blaze-dwarf",
  "blaze-emit",
  "blaze-export",

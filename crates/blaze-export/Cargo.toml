@@ -22,7 +22,6 @@ foldhash.workspace = true
 hashbrown.workspace = true
 # The code record (`CodeView`, `Symbol`, `Target`) and the AArch64 site encoders (`a64`).
 blaze-code.workspace = true
-blaze-codesign.workspace = true
 blaze-dwarf.workspace = true
 blaze-icf.workspace = true
 # The report's profile and identity digits; a pinned dylib's digest checked as lowercase hex.
