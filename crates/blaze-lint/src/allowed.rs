@@ -65,11 +65,12 @@ pub fn is_fmt_impl_path(path: &str) -> bool {
     rest.starts_with("blaze-text/")
 }
 
-/// Whether `path` (relative to the workspace's root) belongs to `crates/blaze-format-core/**`,
+/// Whether `path` (relative to the workspace's root) belongs to
+/// `crates/blaze-format/src/format_core/**`,
 /// the canonical wire-codec implementation crate exempt from `Rule::ManualWireCodec`.
 pub fn is_format_core_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("crates/") else { return false };
-    rest.starts_with("blaze-format-core/")
+    rest.starts_with("blaze-format/src/format_core/")
 }
 
 /// The allowed static rows and branded allocator ownership bit for a
@@ -93,4 +94,16 @@ pub fn statics_of_path(path: &str) -> u16 {
 /// Whether a static named `name` is one of the rows `mask` gives.
 pub(crate) fn allows(mask: u16, name: &str) -> bool {
     ALLOWED_STATICS.iter().enumerate().any(|(at, row)| mask & (1 << at) != 0 && row.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_format_core_path;
+
+    #[test]
+    fn format_core_path_follows_the_moved_module() {
+        assert!(is_format_core_path("crates/blaze-format/src/format_core/raw.rs"));
+        assert!(!is_format_core_path("crates/blaze-format/src/wire_codec.rs"));
+        assert!(!is_format_core_path("crates/blaze-format-core/src/raw.rs"));
+    }
 }

@@ -11,7 +11,7 @@
 use alloc::vec::Vec;
 use core::mem::{align_of, size_of};
 
-use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
+use crate::format_core::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 
 /// Selects the buffer type for a [`Writer`]. [`Own`] uses `Vec<u8>`.
 pub trait WriterIn: Sized {
@@ -165,7 +165,7 @@ impl<P: WriterIn> Writer<P> {
     /// [`Slice`]: crate::Slice
     pub fn next<T: Record>(&self) -> u64 {
         CheckedAppend::new(self.bytes.len(), align_of::<T>(), 0)
-            .map(|plan| crate::derive_record::usize_to_u64(plan.at))
+            .map(|plan| crate::format_core::derive_record::usize_to_u64(plan.at))
             .unwrap_or(u64::MAX)
     }
 
@@ -184,7 +184,7 @@ impl<P: WriterIn> Writer<P> {
         self.bytes.reserve(plan.additional);
         self.bytes.resize(plan.at, 0);
         self.bytes.extend_from_slice(payload);
-        crate::derive_record::usize_to_u64(plan.at)
+        crate::format_core::derive_record::usize_to_u64(plan.at)
     }
 
     /// Where `value` was written, from the buffer's start.
@@ -217,8 +217,8 @@ impl<P: WriterIn> Writer<P> {
     /// The buffer, with `root` as its root record. An invalid root yields an empty buffer
     /// so even a root inside the final alignment padding cannot pass header validation.
     pub fn finish(mut self, root: u64) -> P::Buffer {
-        if root < crate::derive_record::usize_to_u64(HEADER_LEN)
-            || root >= crate::derive_record::usize_to_u64(self.bytes.len())
+        if root < crate::format_core::derive_record::usize_to_u64(HEADER_LEN)
+            || root >= crate::format_core::derive_record::usize_to_u64(self.bytes.len())
         {
             self.bytes.clear();
             return self.bytes;
@@ -254,7 +254,7 @@ pub trait Persist: Send + Sync + 'static {
     /// The value in `buffer`, checked as [`crate::open_as`] checks, read in place. Bytes this
     /// process did not write are read through [`read_verified`], so a `read` may rely on the
     /// buffer being one some blaze wrote whole.
-    fn read(buffer: &[u8]) -> Result<Self::Ref<'_>, crate::FormatError>;
+    fn read(buffer: &[u8]) -> Result<Self::Ref<'_>, crate::format_core::FormatError>;
 }
 
 /// [`Persist::read`] of bytes from outside this process, after checking they are the buffer
@@ -262,8 +262,8 @@ pub trait Persist: Send + Sync + 'static {
 pub fn read_verified<P: Persist>(
     buffer: &[u8],
     key: blaze_ids::ContentId,
-) -> Result<P::Ref<'_>, crate::FormatError> {
-    crate::verify(buffer, key)?;
+) -> Result<P::Ref<'_>, crate::format_core::FormatError> {
+    crate::format_core::verify(buffer, key)?;
     P::read(buffer)
 }
 

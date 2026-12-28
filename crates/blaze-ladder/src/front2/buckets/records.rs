@@ -1363,7 +1363,7 @@ pub fn check_framed(krate: CrateItemKey, bytes: &[u8]) -> Result<(), ShelfError>
 
 /// Where each part of `bzimpl3`'s form starts: a multiple of this from the payload's first
 /// byte. A part is a blaze-format record, read in place only at an address aligned to 16
-/// (blaze-format-core `header`, `ALIGN`); the store hands a record's payload at an address
+/// (blaze-format `header`, `ALIGN`); the store hands a record's payload at an address
 /// aligned to `PAYLOAD_ALIGN` (blaze-drive record.rs), so a part of it is aligned too.
 const FRAMED_ALIGN: usize = drive::record::PAYLOAD_ALIGN;
 

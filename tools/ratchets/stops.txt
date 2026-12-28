@@ -56,8 +56,7 @@ blaze-export	253
 blaze-fetch	320
 blaze-flow	1134
 blaze-fmt	392
-blaze-format	17
-blaze-format-core	101
+blaze-format	118
 blaze-git	827
 blaze-git-fetch	54
 blaze-git-meta	8

@@ -29,7 +29,7 @@ use core::marker::PhantomData;
 pub use alloc::vec::Vec as ByteVec;
 pub use blaze_ids::ContentId;
 
-use crate::{Part, SchemaHash, schema, schema_of};
+use crate::format_core::{Part, SchemaHash, schema, schema_of};
 
 /// Fixed byte length of the record preamble (`magic + version + flags + total_len + schema_hash`).
 pub const PREAMBLE_LEN: usize = 8 + 4 + 4 + 8 + 32;
@@ -1820,7 +1820,7 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Part, SCHEMA_DOMAIN, SchemaHash, schema_of};
+    use crate::format_core::{Part, SCHEMA_DOMAIN, SchemaHash, schema_of};
 
     use super::{
         ByteVec, Bytes, ContentId, DIGEST_LEN, DeriveRecordError, FLAG_HAS_DIGEST, FieldMeta,

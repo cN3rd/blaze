@@ -3,7 +3,7 @@
 //! function of the tokens alone, and `shown` is for a person and keeps an integer apart from
 //! a `.`. Each passing test prints its one line `test tests::<name> ... ok`.
 
-use blaze_format_core::{FormatError, Record, Slice, open_as};
+use blaze_format::{FormatError, Record, Slice, open_as};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{DefSite, Edition, Transparency};
 use std::{string::String as Text, vec::Vec as List};

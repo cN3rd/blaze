@@ -49,7 +49,7 @@ pub const fn most_probes(n: usize) -> u32 {
 /// only where the words tie.
 #[inline]
 pub fn prefix(key: &[u8]) -> u64 {
-    if let Some(head) = crate::derive_record::read_le_array::<8>(key, 0) {
+    if let Some(head) = crate::format_core::derive_record::read_le_array::<8>(key, 0) {
         return u64::from_be_bytes(head);
     }
     let mut word = [0u8; 8];
@@ -67,11 +67,11 @@ pub fn prefix(key: &[u8]) -> u64 {
 pub fn prefix_in(bytes: &[u8], start: usize, len: usize) -> u64 {
     let Some(tail) = bytes.get(start..) else { return 0 };
     let Some(key) = tail.get(..len) else { return 0 };
-    if let Some(head) = crate::derive_record::read_le_array::<8>(key, 0) {
+    if let Some(head) = crate::format_core::derive_record::read_le_array::<8>(key, 0) {
         return u64::from_be_bytes(head);
     }
     // `len` is below 8 here: the shift is below 64, and at 0 the mask keeps nothing.
-    match crate::derive_record::read_le_array::<8>(tail, 0) {
+    match crate::format_core::derive_record::read_le_array::<8>(tail, 0) {
         Some(eight) => u64::from_be_bytes(eight) & !(u64::MAX >> (8 * len)),
         None => prefix(key),
     }
@@ -147,10 +147,10 @@ pub fn seek_from<'a>(
             // The inclusive span of the whole prefix space is 2^64. Its exact quotient
             // is the high half of the product, including for counts wider than u32.
             let offset = match (most - least).checked_add(1) {
-                None => (u128::from(distance) * u128::from(crate::wire_size(count))) >> u64::BITS,
+                None => (u128::from(distance) * u128::from(crate::format_core::wire_size(count))) >> u64::BITS,
                 Some(span) => match u32::try_from(count) {
                     Ok(n) => u128::from(interpolated_offset(distance, span, n)),
-                    Err(_) => (u128::from(distance) * u128::from(crate::wire_size(count))) / u128::from(span),
+                    Err(_) => (u128::from(distance) * u128::from(crate::format_core::wire_size(count))) / u128::from(span),
                 },
             };
             lo + usize::try_from(offset).unwrap_or(count - 1).min(count - 1)
@@ -234,7 +234,7 @@ mod tests {
     use super::{
         INTERPOLATIONS, Seeker, find_row, most_probes, order_by_prefix, prefix, prefix_in, seek_from,
     };
-    use crate::must_ok;
+    use crate::format_core::must_ok;
     use core::cmp::Ordering;
 
     /// SplitMix64's `i`th output from `start`.
@@ -356,7 +356,7 @@ mod tests {
             .map(|i| {
                 let mut key = [0u8; 32];
                 for w in 0..4 {
-                    key[w * 8..w * 8 + 8].copy_from_slice(&mix(crate::wire_size(w), i).to_be_bytes());
+                    key[w * 8..w * 8 + 8].copy_from_slice(&mix(crate::format_core::wire_size(w), i).to_be_bytes());
                 }
                 key
             })
@@ -392,7 +392,7 @@ mod tests {
             &mut (0..20_000u64).map(|i| {
                 let mut key = [0u8; 32];
                 for w in 0..4 {
-                    key[w * 8..w * 8 + 8].copy_from_slice(&mix(100 + crate::wire_size(w), i).to_be_bytes());
+                    key[w * 8..w * 8 + 8].copy_from_slice(&mix(100 + crate::format_core::wire_size(w), i).to_be_bytes());
                 }
                 key
             }),

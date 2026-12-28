@@ -15,9 +15,9 @@
 
 use core::fmt;
 
-use crate::Record;
+use crate::format_core::Record;
 #[cfg(doc)]
-use crate::{Rel, Slice};
+use crate::format_core::{Rel, Slice};
 
 mod sealed {
     pub trait Sealed {}

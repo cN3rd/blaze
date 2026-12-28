@@ -21,8 +21,8 @@ hashbrown.workspace = true
 # `word`, `word_kind`, `token_word`, `JOINT`, `FRAGMENT`, `SyntaxKind`, `Tokens`, `Input`: a token's
 # kind is the parser's word, handed to it as it is.
 parser = { path = "../parser", default-features = false }
-# `record!`, `Writer`, `Own`, `Placed`, `Slice`, `open_as`: the record, on `core` alone.
-blaze-format-core.workspace = true
+# `record!`, `Writer`, `Own`, `Placed`, `Slice`, `open_as`: token records.
+blaze-format = { workspace = true, default-features = false }
 # `ContentId`, `Hasher`, and `id::{CrateItemKey, ItemKey}`: token digests and definition sites.
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # `DefSite`, `Transparency`, `Edition`: a mark's words, defined once there.

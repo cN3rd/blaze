@@ -53,8 +53,7 @@ blaze-fact-shim	11
 blaze-fetch	106
 blaze-flow	88
 blaze-fmt	150
-blaze-format	2
-blaze-format-core	13
+blaze-format	15
 blaze-git	53
 blaze-git-fetch	21
 blaze-git-meta	6

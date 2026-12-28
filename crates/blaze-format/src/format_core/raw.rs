@@ -12,9 +12,9 @@
 use alloc::{collections::TryReserveError, vec::Vec as CapVec};
 use core::mem::{MaybeUninit, size_of, size_of_val};
 
-use crate::declared::{ByteEnum, FromByte, Layout};
-use crate::writer::Block;
-use crate::{FormatError, Offset, Record, Rel, Slice, Text};
+use crate::format_core::declared::{ByteEnum, FromByte, Layout};
+use crate::format_core::writer::Block;
+use crate::format_core::{FormatError, Offset, Record, Rel, Slice, Text};
 
 /// A type every bit pattern of whose size is a value, viewed in place without a check of its
 /// own: a [`Rel`] or a [`Slice`] (an `i32`, a `u32` and a zero-sized marker), whose targets
@@ -35,7 +35,7 @@ unsafe impl<T, O: Offset> AnyBits for Slice<T, O> {}
 unsafe impl<O: Offset> AnyBits for Text<O> {}
 
 pub(crate) fn offset_in(bytes: &[u8], buffer: &[u8]) -> u64 {
-    crate::derive_record::usize_to_u64(bytes.as_ptr().addr().wrapping_sub(buffer.as_ptr().addr()))
+    crate::format_core::derive_record::usize_to_u64(bytes.as_ptr().addr().wrapping_sub(buffer.as_ptr().addr()))
 }
 
 /// Layout only. A typed read still requires Record validation or AnyBits.
@@ -177,7 +177,7 @@ pub(crate) fn blocks_bytes(blocks: &[Block], len: usize) -> &[u8] {
 /// Round without adding to `len`. Vec checks the array layout against isize::MAX before
 /// allocating, so the returned block count times ALIGN fits even for a partial final block.
 fn block_count(len: usize) -> usize {
-    len / crate::ALIGN + usize::from(len % crate::ALIGN != 0)
+    len / crate::format_core::ALIGN + usize::from(len % crate::format_core::ALIGN != 0)
 }
 
 fn try_block_storage(len: usize) -> Result<CapVec<MaybeUninit<Block>>, TryReserveError> {
@@ -231,7 +231,7 @@ unsafe fn initialize_blocks(bytes: &[u8], mut slots: CapVec<MaybeUninit<Block>>)
 #[cfg(test)]
 mod tests {
     use super::{bytes_of, in_place, try_block_storage};
-    use crate::{FormatError, Record, Rel, Slice, must_ok};
+    use crate::format_core::{FormatError, Record, Rel, Slice, must_ok};
 
     fn view<'a, T: Record, const DEEP: bool>(
         bytes: &'a [u8],
@@ -323,7 +323,7 @@ mod tests {
         struct Empty;
         // SAFETY: an inhabited unit struct with no bytes or references.
         unsafe impl Record for Empty {
-            const SCHEMA: crate::SchemaHash = crate::schema("zero-sized validation probe");
+            const SCHEMA: crate::format_core::SchemaHash = crate::format_core::schema("zero-sized validation probe");
             fn check(bytes: &[u8], _: &[u8]) -> Result<(), FormatError> {
                 assert!(bytes.is_empty());
                 VISITS.fetch_add(1, Ordering::Relaxed);
@@ -352,7 +352,7 @@ mod tests {
         let bytes: [u8; 256] = core::array::from_fn(|n| must_ok(u8::try_from(n), "byte index"));
 
         for len in [0, 1, 15, 16, 17, 255] {
-            let aligned = must_ok(crate::AlignedIn::try_copy_from(&bytes[..len]), "aligned copy");
+            let aligned = must_ok(crate::format_core::AlignedIn::try_copy_from(&bytes[..len]), "aligned copy");
             assert_eq!(&*aligned, &bytes[..len]);
             assert!(aligned.as_ptr().addr() % crate::ALIGN == 0 || len == 0);
         }

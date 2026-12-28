@@ -60,8 +60,7 @@ blaze-fetch	14	4	115	116	78
 blaze-fixed	1	2	3	1	13
 blaze-flow	10	0	63	63	53
 blaze-fmt	49	10	307	492	248
-blaze-format	1	1	4	6	7
-blaze-format-core	5	6	31	48	43
+blaze-format	9	7	51	59	61
 blaze-git	3	6	127	31	52
 blaze-git-fetch	3	2	19	28	19
 blaze-git-meta	0	0	8	1	1

@@ -19,7 +19,7 @@
 
 use core::{fmt, mem::size_of};
 
-use blaze_format_core::derive_record::usize_to_u64;
+use crate::derive_record::usize_to_u64;
 
 #[cfg(any(test, feature = "std"))]
 use self::frame::FrameSink;

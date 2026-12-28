@@ -503,7 +503,7 @@ fn a_paged_shelf_answers_as_the_whole_one() {
         check_framed(key, bytes).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         // THE CAUSE'S CONTROL (rule 23): the same bytes one byte off an aligned address are
         // refused by name, never handed on to be read in place (where every record's reader
-        // refuses its address: blaze-format-core `header`, and the paged answers part).
+        // refuses its address: blaze-format `header`, and the paged answers part).
         let mut shifted: Vec<u8> = vec![0; bytes.len() + 16];
         let off = if shifted.as_ptr().align_offset(16) == 1 { 2 } else { 1 };
         shifted[off..off + bytes.len()].copy_from_slice(bytes);

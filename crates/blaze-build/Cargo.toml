@@ -33,8 +33,6 @@ blaze-lir.workspace = true
 blaze-borrow = { workspace = true, optional = true }
 # `ContentId` and `Hasher`: an instance's key.
 blaze-ids = { path = "../blaze-ids", default-features = false }
-# Shared `SCHEMA_DOMAIN`, `FIELD_ID_DOMAIN`, and `FN_SIG_DOMAIN` for hot-reload state & signature hashes.
-blaze-format-core.workspace = true
 # `tls`: the thread-local descriptor, row and table forms (one home with the emitter and the
 # launcher's run mode).
 blaze-code.workspace = true

@@ -5,7 +5,7 @@
 //! One rule per fact, used by the builder before it writes and by [`crate::Tokens::open`] once
 //! after: [`check_word`], [`needs_lexeme`], [`Ctx::is_in`], [`Origin::from_parts`].
 
-use blaze_format_core::{Part, Record, SchemaHash, Slice};
+use blaze_format::{Part, Record, SchemaHash, Slice};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{DefSite, Edition, Transparency};
 use parser::SyntaxKind;
@@ -16,7 +16,7 @@ use parser::SyntaxKind;
 pub const FORM: u64 = 2;
 
 /// The record's schema: its name, [`FORM`] and the root's layout.
-pub const TOKENS_SCHEMA: SchemaHash = blaze_format_core::schema_of(&[
+pub const TOKENS_SCHEMA: SchemaHash = blaze_format::schema_of(&[
     Part::Str("blaze-tokens Tokens"),
     Part::U64(FORM),
     Part::Schema(<TokensRoot as Record>::SCHEMA),
@@ -36,7 +36,7 @@ pub(crate) const MAX_TOKENS: u32 = u32::MAX - 8;
 const EXTENSIONS_SHIFT: u32 = parser::FRAGMENT.trailing_zeros() + 1;
 const EXTENSION_BITS: u32 = u32::MAX << EXTENSIONS_SHIFT;
 
-blaze_format_core::record! {
+blaze_format::record! {
     /// Tokens `start..end` of a token record (or of a view of one: [`crate::Tokens::slice`]),
     /// counted in tokens. A position inside an expansion is one of these (D122 rule 2): an
     /// item's extent, a body's, a nested call's input, a finding's. There is no conversion from
@@ -220,7 +220,7 @@ const FLAG_HAS_MODULE: u8 = 1 << 1;
 const FLAG_LOCAL_INNER: u8 = 1 << 2;
 const FLAGS_USED: u8 = FLAG_OUTER | FLAG_HAS_MODULE | FLAG_LOCAL_INNER;
 
-blaze_format_core::record! {
+blaze_format::record! {
     /// A node of the context table: its mark's keys (zero where [`FLAG_OUTER`] or
     /// [`FLAG_HAS_MODULE`] is clear), its parent's raw [`Ctx`], and the mark's words.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -308,7 +308,7 @@ impl NodeRow {
     }
 }
 
-blaze_format_core::record! {
+blaze_format::record! {
     /// The root: one column per fact, each a slice of the buffer.
     ///
     /// - `words`: per token its parser word, then [`PAD`] words of `EOF`: n + 4 entries.

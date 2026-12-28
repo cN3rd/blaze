@@ -4,7 +4,7 @@
 //! nothing in it that could make a finding, and refused `ConstBlockUnchecked` otherwise: nine
 //! bodies of blaze's own tree (check-17: blaze-blake3 lanes.rs `columns`, `message_columns`,
 //! `rows_of`: `const { assert!(S.is_power_of_two() && S <= 16) }`; blaze-int `from_masked`,
-//! blaze-own pow2_table.rs `new`, `splat`; blaze-format-core `field`, `enum_byte`, `index_of`)
+//! blaze-own pow2_table.rs `new`, `splat`; blaze-format `field`, `enum_byte`, `index_of`)
 //! and two `thread_local!`s of blaze-shell layout.rs (`Closure/InConstBlock`), which kept every
 //! test reaching them from running.
 //!

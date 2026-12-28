@@ -280,7 +280,7 @@ pub(crate) const FILE_MARKS: [FileMark; 4] = [
     // A file that makes root allocators by design (the scheduler's task frames):
     // `freestanding-bound` does not report its root constructors.
     FileMark { name: "bound_root", reason: true },
-    // A canonical wire-codec implementation file (`blaze-format-core`): `manual-wire-codec` does
+    // A canonical wire-codec implementation file (`blaze-format/src/format_core`): `manual-wire-codec` does
     // not report its primitive endianness decoders.
     FileMark { name: "wire_codec_impl", reason: false },
 ];

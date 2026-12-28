@@ -9,7 +9,7 @@ use core::fmt;
 use core::hash::BuildHasher;
 use core::mem::size_of_val;
 
-use blaze_format_core::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
+use blaze_format::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use alloc::vec::Vec;
@@ -263,8 +263,8 @@ impl TokensBuilder {
             size_of_val(self.groups.as_slice()),
         ];
         let payload = columns.iter().copied().fold(0usize, usize::saturating_add);
-        let overhead = blaze_format_core::HEADER_LEN + size_of::<TokensRoot>()
-            + (columns.len() + 1) * (blaze_format_core::ALIGN - 1);
+        let overhead = blaze_format::HEADER_LEN + size_of::<TokensRoot>()
+            + (columns.len() + 1) * (blaze_format::ALIGN - 1);
         if payload > (i32::MIN.unsigned_abs() as usize)
             || isize::try_from(payload.saturating_add(overhead)).is_err()
         {

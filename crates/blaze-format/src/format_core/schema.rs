@@ -5,7 +5,7 @@
 
 use blaze_ids::ContentId;
 
-use crate::SchemaHash;
+use crate::format_core::SchemaHash;
 
 /// The domain every schema hash is derived under.
 pub const SCHEMA_DOMAIN: &str = "blaze v2 schema 1";
@@ -57,8 +57,8 @@ pub const fn schema_hash_of<T: 'static>() -> SchemaHash {
     #[cfg(not(blaze))]
     {
         schema_of(&[
-            Part::U64(crate::wire_size(core::mem::size_of::<T>())),
-            Part::U64(crate::wire_size(core::mem::align_of::<T>())),
+            Part::U64(crate::format_core::wire_size(core::mem::size_of::<T>())),
+            Part::U64(crate::format_core::wire_size(core::mem::align_of::<T>())),
         ])
     }
 }
@@ -317,7 +317,7 @@ mod tests {
     use super::{
         Input, Part, SCHEMA_DOMAIN, derive_key, schema, schema_hash_of, schema_of, schema_tag_of,
     };
-    use crate::{SchemaHash, must_ok};
+    use crate::format_core::{SchemaHash, must_ok};
     use blaze_ids::ContentId;
 
     fn runtime(material: &[u8]) -> [u8; 32] {
@@ -361,7 +361,7 @@ mod tests {
         let mut rest = framed.as_mut_slice();
         for bytes in [b"node".as_slice(), &1u64.to_le_bytes(), b"kind", &inner.0.0] {
             let (len, payload) = rest.split_at_mut(8);
-            len.copy_from_slice(&crate::wire_size(bytes.len()).to_le_bytes());
+            len.copy_from_slice(&crate::format_core::wire_size(bytes.len()).to_le_bytes());
             let (part, tail) = payload.split_at_mut(bytes.len());
             part.copy_from_slice(bytes);
             rest = tail;
@@ -373,12 +373,12 @@ mod tests {
             schema_of(&[Part::Str("a"), Part::Str("bc")])
         );
         assert_eq!(schema_of(&[]).0.0, runtime(&[]));
-        let many: [Part<'_>; 200] = core::array::from_fn(|n| Part::U64(crate::wire_size(n)));
+        let many: [Part<'_>; 200] = core::array::from_fn(|n| Part::U64(crate::format_core::wire_size(n)));
         let mut framed = [0u8; 200 * 16];
         for (n, frame) in framed.chunks_exact_mut(16).enumerate() {
             let (len, value) = frame.split_at_mut(8);
             len.copy_from_slice(&8u64.to_le_bytes());
-            value.copy_from_slice(&crate::wire_size(n).to_le_bytes());
+            value.copy_from_slice(&crate::format_core::wire_size(n).to_le_bytes());
         }
         assert_eq!(schema_of(&many).0.0, runtime(&framed));
     }

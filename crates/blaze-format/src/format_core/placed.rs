@@ -1,7 +1,7 @@
 //! Where a column of records was written, for the [`Slice`] of a record written after it.
 // #![blaze::sans_io]
 
-use crate::{Offset, Record, Slice, Unfit, WriteBuffer, Writer, WriterIn};
+use crate::format_core::{Offset, Record, Slice, Unfit, WriteBuffer, Writer, WriterIn};
 
 /// A streamed column has no trusted size to reserve up front. Until the
 /// iterator completes, discard its whole prefix on failure or unwind.

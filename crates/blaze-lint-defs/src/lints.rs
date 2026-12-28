@@ -723,7 +723,7 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::verified_by_construction", Deny, "detects verified values constructed outside their verifier")
         .externally_loaded(),
-    l("blaze::manual_wire_codec", Deny, "detects hand-written wire header parsers outside blaze-format-core")
+    l("blaze::manual_wire_codec", Deny, "detects hand-written wire header parsers outside blaze-format's format_core module")
         .externally_loaded(),
     l("blaze::manual_state_machine", Deny, "detects hand-written protocol state machines in sans-IO cores")
         .externally_loaded(),

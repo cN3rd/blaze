@@ -38,9 +38,6 @@
 //! |---|---|
 //! | `type_info` | reading a declared record's struct by reflection ([`declared`]) |
 //! | `const_cmp`, `const_trait_impl` | comparing two `TypeId`s in a constant |
-#![no_std]
-#![feature(type_info, const_cmp, const_trait_impl)]
-#![feature(thread_local, cfg_target_thread_local)]
 // `register_tool` for `#[blaze::args]` (writer.rs) and each module's `#![blaze::sans_io]`.
 // No `#![blaze::trust(unsafe, ..)]` and no `#![blaze::sans_io]` here, though the crate holds
 // `unsafe` (`raw.rs`, the impls of `Record` here and in `declared.rs`) and is a sans-IO core:
@@ -51,8 +48,6 @@
 // defines no exported macro (as blaze-sim does).
 // #![deny(blaze::sans_io_core)]
 
-// Writers and aligned copies use `alloc::vec::Vec`.
-extern crate alloc;
 // Tests use std's collections and printing; the crate itself never sees `std`.
 #[cfg(test)]
 extern crate std;
@@ -92,8 +87,8 @@ mod writer;
 #[cfg(test)]
 mod writer_tests;
 
-use crate::declared::Reflected;
-use crate::derive_record::usize_to_u64 as wire_size;
+use crate::format_core::declared::Reflected;
+use crate::format_core::derive_record::usize_to_u64 as wire_size;
 use core::{
     fmt,
     marker::PhantomData,
@@ -102,20 +97,20 @@ use core::{
 
 use blaze_ids::{ContentId, Fingerprint};
 
-pub use crate::offset::{Offset, Unfit};
-pub use crate::placed::Placed;
-pub use crate::schema::{
+pub use crate::format_core::offset::{Offset, Unfit};
+pub use crate::format_core::placed::Placed;
+pub use crate::format_core::schema::{
     FIELD_ID_DOMAIN, FN_SIG_DOMAIN, Part, SCHEMA_DOMAIN, schema, schema_hash_of, schema_of,
     schema_tag_of,
 };
-pub use crate::verified::{Items, Text, Verified};
-pub use crate::writer::{
+pub use crate::format_core::verified::{Items, Text, Verified};
+pub use crate::format_core::writer::{
     AlignedIn, Own, Persist, WRITER_CAPACITY, WriteBuffer, Writer, WriterIn, WriterOpts,
     read_verified, to_bytes,
 };
 // Deprecated, on the global heap: for the callers not yet ported (writer.rs says which).
 #[cfg(feature = "alloc")]
-pub use crate::writer::Aligned;
+pub use crate::format_core::writer::Aligned;
 
 #[cfg(target_endian = "big")]
 compile_error!("blaze's format is little-endian, as every target blaze runs on is");
@@ -290,7 +285,7 @@ fn field_bytes<'a, F: Record>(
     offset: usize,
     buffer: &[u8],
 ) -> Result<&'a [u8], FormatError> {
-    let at = crate::raw::offset_in(record, buffer);
+    let at = crate::format_core::raw::offset_in(record, buffer);
     let at = at.saturating_add(wire_size(offset));
     let bytes = record
         .get(offset..)
@@ -388,7 +383,7 @@ unsafe impl Record for bool {
         match bytes {
             [0] | [1] => Ok(()),
             _ => Err(FormatError::Invalid {
-                at: crate::raw::offset_in(bytes, buffer),
+                at: crate::format_core::raw::offset_in(bytes, buffer),
                 what: "a bool that is neither 0 nor 1",
             }),
         }
@@ -630,7 +625,7 @@ impl<O: Offset> Slice<u8, O> {
 /// `bytes`, a part of `buffer`, as text, refused when it is not UTF-8.
 fn utf8<'a>(bytes: &'a [u8], buffer: &[u8]) -> Result<&'a str, FormatError> {
     core::str::from_utf8(bytes).map_err(|error| FormatError::Invalid {
-        at: crate::raw::offset_in(bytes, buffer).saturating_add(wire_size(error.valid_up_to())),
+        at: crate::format_core::raw::offset_in(bytes, buffer).saturating_add(wire_size(error.valid_up_to())),
         what: "text that is not UTF-8",
     })
 }
@@ -896,7 +891,7 @@ const _: () = assert!(
     size_of::<SpanRef>() == 36 && size_of::<SpanRef>() == size_of::<ContentId>() + size_of::<u32>()
 );
 
-impl crate::declared::Declared for SpanRef {
+impl crate::format_core::declared::Declared for SpanRef {
     const SCHEMA: SchemaHash = schema_of(&[
         Part::Str("SpanRef"),
         Part::U64(1),
@@ -911,10 +906,10 @@ impl crate::declared::Declared for SpanRef {
         )),
         Part::Schema(<u32 as Record>::SCHEMA),
     ]);
-    type Layout = crate::declared::Fields<(ContentId, (u32, ()))>;
+    type Layout = crate::format_core::declared::Fields<(ContentId, (u32, ()))>;
 }
 
-const _: () = crate::declared::assert_declared::<SpanRef>();
+const _: () = crate::format_core::declared::assert_declared::<SpanRef>();
 
 /// A span of an anchor's span table: bytes from the anchor's start, so an edit that moves
 /// the anchor in its file moves none of its spans.
@@ -929,7 +924,7 @@ const _: () = assert!(
     size_of::<RelSpan>() == 8 && size_of::<RelSpan>() == size_of::<u32>() + size_of::<u32>()
 );
 
-impl crate::declared::Declared for RelSpan {
+impl crate::format_core::declared::Declared for RelSpan {
     const SCHEMA: SchemaHash = schema_of(&[
         Part::Str("RelSpan"),
         Part::U64(1),
@@ -944,10 +939,10 @@ impl crate::declared::Declared for RelSpan {
         )),
         Part::Schema(<u32 as Record>::SCHEMA),
     ]);
-    type Layout = crate::declared::Fields<(u32, (u32, ()))>;
+    type Layout = crate::format_core::declared::Fields<(u32, (u32, ()))>;
 }
 
-const _: () = crate::declared::assert_declared::<RelSpan>();
+const _: () = crate::format_core::declared::assert_declared::<RelSpan>();
 
 /// Why bytes are not a value.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1052,7 +1047,7 @@ mod check_ctx {
 
         fn index(self, kind: NonZeroU8) -> usize {
             let hash = self.target ^ self.count.rotate_left(7) ^ usize::from(kind.get());
-            let mixed = crate::wire_size(hash).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mixed = crate::format_core::wire_size(hash).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             usize::try_from(mixed >> (u64::BITS - MEMO_ENTRIES.ilog2())).unwrap_or(0)
         }
     }
@@ -1200,7 +1195,7 @@ mod check_ctx {
         buffer: &'a [u8],
         count: usize,
     ) -> Result<ScopeGuard<'a>, FormatError> {
-        let at = crate::raw::offset_in(bytes, buffer);
+        let at = crate::format_core::raw::offset_in(bytes, buffer);
         let scope = enter_scope(buffer, at, true)?;
         if count != 0 {
             scope.charge(at, count)?;
@@ -1211,7 +1206,7 @@ mod check_ctx {
     fn enter_scope(buffer: &[u8], at: u64, inline: bool) -> Result<ScopeGuard<'_>, FormatError> {
         let depth_cost = usize::from(!inline);
         let mut guard = ScopeGuard { slot: None, depth_cost, _buffer: PhantomData };
-        if crate::planted::forward() || crate::planted::not_utf8() {
+        if crate::format_core::planted::forward() || crate::format_core::planted::not_utf8() {
             return Ok(guard);
         }
         let worker = core::ptr::addr_of!(WORKER).addr();
@@ -1357,11 +1352,11 @@ mod check_ctx {
         struct Flag {
             value: bool,
         }
-        impl crate::declared::Declared for Flag {
-            const SCHEMA: crate::SchemaHash = u8::SCHEMA;
-            type Layout = crate::declared::Fields<(bool, ())>;
+        impl crate::format_core::declared::Declared for Flag {
+            const SCHEMA: crate::format_core::SchemaHash = u8::SCHEMA;
+            type Layout = crate::format_core::declared::Fields<(bool, ())>;
         }
-        const _: () = crate::declared::assert_declared::<Flag>();
+        const _: () = crate::format_core::declared::assert_declared::<Flag>();
 
         let bytes = [2u8];
         let guard = enter(&bytes, 0)?;
@@ -1381,12 +1376,12 @@ mod check_ctx {
         buffer: &[u8],
     ) -> Result<(), FormatError> {
         let start = dest.start;
-        let guard = enter(buffer, crate::wire_size(start))?;
+        let guard = enter(buffer, crate::format_core::wire_size(start))?;
         let end = start
             .checked_add(dest.layout.bytes().len())
             .ok_or(FormatError::OutOfBounds { at: dest.at })?;
         let invalid =
-            || FormatError::Invalid { at: crate::wire_size(start), what: "text that is not UTF-8" };
+            || FormatError::Invalid { at: crate::format_core::wire_size(start), what: "text that is not UTF-8" };
         let Some(slot) = guard.slot else {
             return super::utf8(dest.layout.bytes(), buffer).map(|_| ());
         };
@@ -1401,7 +1396,7 @@ mod check_ctx {
                 let gap = a.min(end).saturating_sub(cursor);
                 inner.utf8_bytes_left =
                     inner.utf8_bytes_left.checked_sub(gap).ok_or(FormatError::Invalid {
-                        at: crate::wire_size(start),
+                        at: crate::format_core::wire_size(start),
                         what: "text validation exceeds check budget",
                     })?;
                 Ok((a, b))

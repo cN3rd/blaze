@@ -2,7 +2,7 @@
 //! A measurement (rule 82), not a test; the twins' equality is held by the tests in
 //! src/rows.rs, crates/blaze-scope/src/items_record.rs and crates/blaze-surface/src/module_scope.rs.
 //!
-//! `cargo run --release -p blaze-format-core --example cost`
+//! `cargo run --release -p blaze-format --example cost`
 //!
 //! Three sections, one line a size:
 //!
@@ -25,7 +25,7 @@ use std::cmp::Ordering;
 use std::hint::black_box;
 use std::time::Instant;
 
-use blaze_format_core::{derive_record::usize_to_u64, rows};
+use blaze_format::{derive_record::usize_to_u64, rows};
 
 #[track_caller]
 fn index(value: impl Into<u128>) -> usize {

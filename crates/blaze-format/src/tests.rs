@@ -6,8 +6,8 @@ use crate::{
     SpanRef, Str, Writer, WriterOpts, buffer_id, header, must_err, must_ok, must_some, open,
     open_as, open_verified, read_verified, schema, schema_of, to_bytes,
 };
-use blaze_format_core::declared::{self, Fields, Reflected, assert_declared};
-use blaze_format_core::derive_record::usize_to_u64;
+use crate::declared::{self, Fields, Reflected, assert_declared};
+use crate::derive_record::usize_to_u64;
 use blaze_ids::ContentId;
 
 type Spans = crate::Spans;

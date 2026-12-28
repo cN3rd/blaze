@@ -52,8 +52,7 @@ blaze-export	60	7	0	4	22	12	2	2	0	0
 blaze-fetch	105	0	9	103	0	0	0	0	0	0
 blaze-flow	70	0	0	56	0	4	0	0	0	0
 blaze-fmt	4	1	0	25	2	0	0	0	0	1
-blaze-format	6	0	0	33	0	0	0	0	0	0
-blaze-format-core	15	0	0	45	0	0	0	0	0	0
+blaze-format	21	0	0	78	0	0	0	0	0	0
 blaze-git	13	0	0	14	0	0	0	0	0	0
 blaze-git-fetch	2	0	0	15	0	0	0	0	0	0
 blaze-git-meta	1	0	0	0	0	0	0	0	0	0

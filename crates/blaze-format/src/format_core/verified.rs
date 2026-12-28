@@ -45,9 +45,9 @@ use core::mem::size_of;
 use core::mem::type_info::{self, TypeKind};
 use core::ops::Deref;
 
-use crate::declared::Declared;
-use crate::offset::Unfit;
-use crate::{FormatError, Offset, Part, Record, Rel, SchemaHash, Slice, raw, schema_of};
+use crate::format_core::declared::Declared;
+use crate::format_core::offset::Unfit;
+use crate::format_core::{FormatError, Offset, Part, Record, Rel, SchemaHash, Slice, raw, schema_of};
 
 /// A `T` that [`crate::open`] checked with everything it reaches.
 /// It derefs to the `T`; [`Verified::target`], [`Verified::items`],
@@ -406,10 +406,10 @@ unsafe impl<O: Offset> Record for Text<O> {
         let Some(dest) = text.bytes.destination(buffer)? else {
             return Ok(());
         };
-        if crate::planted::not_utf8() {
+        if crate::format_core::planted::not_utf8() {
             return Ok(());
         }
-        crate::check_ctx::check_utf8_range(dest, buffer)
+        crate::format_core::check_ctx::check_utf8_range(dest, buffer)
     }
     fn check_shallow(bytes: &[u8], buffer: &[u8]) -> Result<(), FormatError> {
         raw::in_place::<Text<O>>(bytes, buffer).map(|_| ())

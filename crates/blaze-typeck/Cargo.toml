@@ -31,7 +31,8 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 blaze-comptime-sys = { path = "../blaze-comptime-sys", default-features = false }
 blaze-zir.workspace = true
 blaze-surface.workspace = true
-blaze-format-core.workspace = true
+# Record layouts and their schema hashes.
+blaze-format = { workspace = true, default-features = false }
 blaze-machine = { workspace = true, optional = true }
 blaze-lint-defs = { workspace = true, optional = true }
 regex-automata = { workspace = true, optional = true }

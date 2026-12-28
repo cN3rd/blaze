@@ -43,8 +43,8 @@ use crate::abi::Pass;
 use crate::schema_hash::{SchemaFacts, SchemaHashError, hash_type_schema, u64_len};
 
 /// BLAKE3 derive-key domain for deterministic hot-reload function signature hashes
-/// (single source of truth from `blaze_format_core::FN_SIG_DOMAIN`).
-pub use blaze_format_core::FN_SIG_DOMAIN as HOT_SIG_DOMAIN;
+/// (single source of truth from `blaze_format::FN_SIG_DOMAIN`).
+pub use blaze_format::FN_SIG_DOMAIN as HOT_SIG_DOMAIN;
 
 /// BLAKE3 derive-key domain for ABI-level type hashing (covers references, raw pointers, and fn
 /// pointers in addition to persistable types from `schema_hash`).

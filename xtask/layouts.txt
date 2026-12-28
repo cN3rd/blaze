@@ -163,18 +163,18 @@ crates/blaze-fetch/src/peer.rs	MAGIC	not persisted: LAN UDP peer probe wire magi
 crates/blaze-fetch/src/peer.rs	VERSION	not persisted: LAN UDP peer probe wire version
 crates/blaze-fetch/src/pkg_index.rs	MAGIC	none
 crates/blaze-fetch/src/pkg_index.rs	VERSION	none
-crates/blaze-format-core/src/declared.rs	SCHEMA	none
-crates/blaze-format-core/src/derive_record.rs	MAGIC	none
-crates/blaze-format-core/src/derive_record.rs	MAX_SCHEMA_PARTS	not persisted: compile-time cap on blaze_record! schema parts
-crates/blaze-format-core/src/derive_record.rs	SCHEMA	none
-crates/blaze-format-core/src/derive_record.rs	SCHEMA_HASH	none
-crates/blaze-format-core/src/derive_record.rs	VERSION	none
-crates/blaze-format-core/src/lib.rs	MAGIC	none
-crates/blaze-format-core/src/lib.rs	SCHEMA	none
-crates/blaze-format-core/src/raw.rs	SCHEMA	not persisted: zero-sized validation probe in a unit test
-crates/blaze-format-core/src/schema.rs	SCHEMA_DOMAIN	none
-crates/blaze-format-core/src/verified.rs	SCHEMA	none
-crates/blaze-format-core/src/writer.rs	SCHEMA	none
+crates/blaze-format/src/format_core/declared.rs	SCHEMA	none
+crates/blaze-format/src/format_core/derive_record.rs	MAGIC	none
+crates/blaze-format/src/format_core/derive_record.rs	MAX_SCHEMA_PARTS	not persisted: compile-time cap on blaze_record! schema parts
+crates/blaze-format/src/format_core/derive_record.rs	SCHEMA	none
+crates/blaze-format/src/format_core/derive_record.rs	SCHEMA_HASH	none
+crates/blaze-format/src/format_core/derive_record.rs	VERSION	none
+crates/blaze-format/src/format_core/mod.rs	MAGIC	none
+crates/blaze-format/src/format_core/mod.rs	SCHEMA	none
+crates/blaze-format/src/format_core/raw.rs	SCHEMA	not persisted: zero-sized validation probe in a unit test
+crates/blaze-format/src/format_core/schema.rs	SCHEMA_DOMAIN	none
+crates/blaze-format/src/format_core/verified.rs	SCHEMA	none
+crates/blaze-format/src/format_core/writer.rs	SCHEMA	none
 crates/blaze-format/src/lib.rs	SCHEMA	none
 crates/blaze-format/src/lib.rs	SPANS_SCHEMA	none
 crates/blaze-format/src/wire_codec.rs	MAGIC	test previous_magic_and_version_are_refused

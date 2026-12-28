@@ -53,8 +53,7 @@ blaze-fetch	74
 blaze-fixed	1
 blaze-flow	29
 blaze-fmt	56
-blaze-format	18
-blaze-format-core	42
+blaze-format	60
 blaze-git	61
 blaze-git-fetch	3
 blaze-glob	1

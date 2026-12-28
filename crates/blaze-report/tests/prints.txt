@@ -19,7 +19,7 @@ blaze-expand 13
 blaze-export 13
 blaze-flow 10
 blaze-fmt 42
-blaze-format-core 1
+blaze-format 1
 blaze-git-meta 2
 blaze-graph 5
 blaze-hash 5

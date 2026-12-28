@@ -4,11 +4,9 @@ use core::mem::size_of;
 
 use alloc::vec::Vec;
 
-use crate::declared::{Fields, Reflected, assert_declared};
-use crate::{
-    AlignedIn, FormatError, Own, Part, Persist, Placed, Record, Rel, RelSpan, SchemaHash, Slice,
-    Str, Writer, WriterIn, WriterOpts, must_ok, open, open_as, schema, schema_of, to_bytes,
-};
+use crate::format_core::declared::{Fields, Reflected, assert_declared};
+use crate::format_core::{AlignedIn, FormatError, Own, Part, Persist, Placed, Record, Rel, RelSpan, SchemaHash, Slice,
+Str, Writer, WriterIn, WriterOpts, must_ok, open, open_as, schema, schema_of, to_bytes,};
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -29,18 +27,18 @@ const _: () = assert!(
     "NoteRoot has padding: order its fields by alignment",
 );
 
-impl crate::declared::Declared for NoteRoot {
+impl crate::format_core::declared::Declared for NoteRoot {
     const SCHEMA: SchemaHash = schema_of(&[
         Part::Str("NoteRoot"),
         Part::U64(1),
         Part::Str("spans"),
-        Part::U64(crate::wire_size(Self::SPANS)),
+        Part::U64(crate::format_core::wire_size(Self::SPANS)),
         Part::Schema(<Slice<RelSpan> as Record>::SCHEMA),
         Part::Str("text"),
-        Part::U64(crate::wire_size(Self::TEXT)),
+        Part::U64(crate::format_core::wire_size(Self::TEXT)),
         Part::Schema(<Str as Record>::SCHEMA),
         Part::Str("id"),
-        Part::U64(crate::wire_size(Self::ID)),
+        Part::U64(crate::format_core::wire_size(Self::ID)),
         Part::Schema(<u64 as Record>::SCHEMA),
     ]);
     type Layout = Fields<(Slice<RelSpan>, (Str, (u64, ())))>;
@@ -62,7 +60,7 @@ impl Persist for Note {
         let spans = out.push_slice(&self.spans);
         let text = out.push_str(self.text);
         let at = out.next::<NoteRoot>();
-        let field = |offset: usize| at + crate::derive_record::usize_to_u64(offset);
+        let field = |offset: usize| at + crate::format_core::derive_record::usize_to_u64(offset);
         let root = NoteRoot {
             spans: Slice::between(field(NoteRoot::SPANS), spans, self.spans.len()),
             text: Slice::between(field(NoteRoot::TEXT), text, self.text.len()),
@@ -142,7 +140,7 @@ fn aligned_copy_skips_empty_and_reads_pinned_bytes() {
 
 #[test]
 fn aligned_clone_preserves_bytes_after_original_drops() {
-    let bytes = [7; crate::ALIGN + 1];
+    let bytes = [7; crate::format_core::ALIGN + 1];
     let original = must_ok(AlignedIn::try_copy_from(&bytes), "copy");
     let copy = original.clone();
     drop(original);

@@ -15,15 +15,13 @@ use std::format;
 use blaze_sim::{Broke, Config, Tape};
 use core::mem::{align_of, size_of};
 
-use crate::declared::{
+use crate::format_core::declared::{
     ByteEnum, Declared, Fields, FromByte, Layout, Reflected, Verdict, assert_declared,
 };
-use crate::planted::{self, Plant};
-use crate::{
-    ColumnError, FormatError, HEADER_LEN, Offset, Part, Record, Rel, SchemaHash, Slice, Text,
-    Unfit, Verified, WordTable, Writer, WriterOpts, bytes_of_slice, must_ok, must_some, open,
-    schema, schema_of,
-};
+use crate::format_core::planted::{self, Plant};
+use crate::format_core::{ColumnError, FormatError, HEADER_LEN, Offset, Part, Record, Rel, SchemaHash, Slice, Text,
+Unfit, Verified, WordTable, Writer, WriterOpts, bytes_of_slice, must_ok, must_some, open,
+schema, schema_of,};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -77,16 +75,16 @@ impl Declared for Leaf {
         Part::Str("Leaf"),
         Part::U64(1),
         Part::Str("value"),
-        Part::U64(crate::wire_size(Self::VALUE)),
+        Part::U64(crate::format_core::wire_size(Self::VALUE)),
         Part::Schema(<u32 as Record>::SCHEMA),
         Part::Str("flag"),
-        Part::U64(crate::wire_size(Self::FLAG)),
+        Part::U64(crate::format_core::wire_size(Self::FLAG)),
         Part::Schema(<bool as Record>::SCHEMA),
         Part::Str("kind"),
-        Part::U64(crate::wire_size(Self::KIND)),
+        Part::U64(crate::format_core::wire_size(Self::KIND)),
         Part::Schema(<Kind as Record>::SCHEMA),
         Part::Str("pad"),
-        Part::U64(crate::wire_size(Self::PAD)),
+        Part::U64(crate::format_core::wire_size(Self::PAD)),
         Part::Schema(<[u8; 2] as Record>::SCHEMA),
     ]);
     type Layout = Fields<(u32, (bool, (Kind, ([u8; 2], ()))))>;
@@ -142,31 +140,31 @@ impl Declared for Node {
         Part::Str("Node"),
         Part::U64(1),
         Part::Str("words"),
-        Part::U64(crate::wire_size(Self::WORDS)),
+        Part::U64(crate::format_core::wire_size(Self::WORDS)),
         Part::Schema(<Slice<u32> as Record>::SCHEMA),
         Part::Str("leaves"),
-        Part::U64(crate::wire_size(Self::LEAVES)),
+        Part::U64(crate::format_core::wire_size(Self::LEAVES)),
         Part::Schema(<Slice<Leaf> as Record>::SCHEMA),
         Part::Str("name"),
-        Part::U64(crate::wire_size(Self::NAME)),
+        Part::U64(crate::format_core::wire_size(Self::NAME)),
         Part::Schema(<Text as Record>::SCHEMA),
         Part::Str("leaf"),
-        Part::U64(crate::wire_size(Self::LEAF)),
+        Part::U64(crate::format_core::wire_size(Self::LEAF)),
         Part::Schema(<Rel<Leaf> as Record>::SCHEMA),
         Part::Str("short"),
-        Part::U64(crate::wire_size(Self::SHORT)),
+        Part::U64(crate::format_core::wire_size(Self::SHORT)),
         Part::Schema(<Slice<Leaf, i16> as Record>::SCHEMA),
         Part::Str("near"),
-        Part::U64(crate::wire_size(Self::NEAR)),
+        Part::U64(crate::format_core::wire_size(Self::NEAR)),
         Part::Schema(<Rel<Leaf, i16> as Record>::SCHEMA),
         Part::Str("tiny"),
-        Part::U64(crate::wire_size(Self::TINY)),
+        Part::U64(crate::format_core::wire_size(Self::TINY)),
         Part::Schema(<Slice<u32, i8> as Record>::SCHEMA),
         Part::Str("small"),
-        Part::U64(crate::wire_size(Self::SMALL)),
+        Part::U64(crate::format_core::wire_size(Self::SMALL)),
         Part::Schema(<Text<i8> as Record>::SCHEMA),
         Part::Str("pad"),
-        Part::U64(crate::wire_size(Self::PAD)),
+        Part::U64(crate::format_core::wire_size(Self::PAD)),
         Part::Schema(<[u8; 2] as Record>::SCHEMA),
     ]);
     type Layout = Fields<(
@@ -213,13 +211,13 @@ impl Declared for Root {
         Part::Str("Root"),
         Part::U64(1),
         Part::Str("nodes"),
-        Part::U64(crate::wire_size(Self::NODES)),
+        Part::U64(crate::format_core::wire_size(Self::NODES)),
         Part::Schema(<Slice<Rel<Node>> as Record>::SCHEMA),
         Part::Str("first"),
-        Part::U64(crate::wire_size(Self::FIRST)),
+        Part::U64(crate::format_core::wire_size(Self::FIRST)),
         Part::Schema(<Rel<Node> as Record>::SCHEMA),
         Part::Str("title"),
-        Part::U64(crate::wire_size(Self::TITLE)),
+        Part::U64(crate::format_core::wire_size(Self::TITLE)),
         Part::Schema(<Text as Record>::SCHEMA),
     ]);
     type Layout = Fields<(Slice<Rel<Node>>, (Rel<Node>, (Text, ())))>;
@@ -292,11 +290,11 @@ struct Aims {
     words: Vec<(u64, usize)>,
 }
 
-type Out = Writer<crate::Own>;
+type Out = Writer<crate::format_core::Own>;
 
 /// A writer of `schema` on the test's heap.
 fn out_of(schema: SchemaHash) -> Out {
-    Writer::new(WriterOpts { schema, alloc: crate::Own, capacity: None })
+    Writer::new(WriterOpts { schema, alloc: crate::format_core::Own, capacity: None })
 }
 
 fn leaf_of(model: &LeafModel) -> Leaf {
@@ -312,7 +310,7 @@ fn push_leaves(out: &mut Out, leaves: &[LeafModel]) -> u64 {
 fn aim<O: Offset>(aims: &mut Aims, field_at: u64, slice: bool) {
     aims.words.push((field_at, size_of::<O>()));
     if slice {
-        aims.words.push((field_at + crate::wire_size(size_of::<O>()), size_of::<O>()));
+        aims.words.push((field_at + crate::format_core::wire_size(size_of::<O>()), size_of::<O>()));
     }
 }
 
@@ -326,7 +324,7 @@ fn write_node(out: &mut Out, aims: &mut Aims, node: &NodeModel) -> u64 {
     let tiny = out.push_slice(&node.tiny);
     let small = out.push_str(&node.small);
     let at = out.next::<Node>();
-    let field = |offset: usize| at + crate::wire_size(offset);
+    let field = |offset: usize| at + crate::format_core::wire_size(offset);
     fn rel_to<O: Offset>(field_at: u64, target: Option<u64>) -> Result<Rel<Leaf, O>, Unfit> {
         match target {
             Some(target) => Rel::between_as(field_at, target),
@@ -374,7 +372,7 @@ fn write(model: &RootModel) -> (Aligned, Aims) {
         .iter()
         .enumerate()
         .map(|(index, node)| {
-            let field_at = rels_at + crate::wire_size(index * size_of::<Rel<Node>>());
+            let field_at = rels_at + crate::format_core::wire_size(index * size_of::<Rel<Node>>());
             aims.words.push((field_at, 4));
             match node {
                 Some(node) => must_ok(Rel::between_as(field_at, *node), fit),
@@ -386,7 +384,7 @@ fn write(model: &RootModel) -> (Aligned, Aims) {
     assert!(rels.is_empty() || rels_written == rels_at);
     let title = out.push_str(&model.title);
     let at = out.next::<Root>();
-    let field = |offset: usize| at + crate::wire_size(offset);
+    let field = |offset: usize| at + crate::format_core::wire_size(offset);
     let first = match model.first {
         Some(_) => {
             let target = must_some(nodes.first().copied().flatten(), "first node must exist");
@@ -454,9 +452,9 @@ fn a_zero_sized_root_still_needs_a_position_inside_the_buffer() {
     let mut buffer = Aligned::of(out.finish(at).as_slice());
     let end = must_ok(i64::try_from(buffer.len), "small test buffer");
     const ROOT: usize =
-        Reflected::<crate::Header>::checked_offset::<{ Reflected::<crate::Header>::COUNT }>("root");
+        Reflected::<crate::format_core::Header>::checked_offset::<{ Reflected::<crate::format_core::Header>::COUNT }>("root");
     buffer.set_int(ROOT, 8, end);
-    let end = crate::wire_size(buffer.len);
+    let end = crate::format_core::wire_size(buffer.len);
     let error = FormatError::OutOfBounds { at: end };
     assert_eq!(crate::header(buffer.bytes()).err(), Some(error.clone()));
     assert_eq!(crate::record_at::<Empty>(buffer.bytes(), end).err(), Some(error));
@@ -472,7 +470,7 @@ fn field_offset_overflow_is_an_error() {
 #[should_panic(expected = "too few values for column")]
 fn a_short_iterator_cannot_publish_an_oversized_column() {
     let mut out = out_of(Slice::<u32>::SCHEMA);
-    crate::Placed::push_each(&mut out, 2, core::iter::once(1u32));
+    crate::format_core::Placed::push_each(&mut out, 2, core::iter::once(1u32));
 }
 
 #[test]
@@ -513,10 +511,10 @@ fn distinct_overlapping_slices_share_one_visit_budget() {
     // The root charges 256 visits. Exactly 170 of the distinct slices fit after that.
     let bytes = buffer.bytes();
     let expected = Some(FormatError::Invalid {
-        at: slices + 170 * crate::wire_size(size_of::<Slice<bool>>()),
+        at: slices + 170 * crate::format_core::wire_size(size_of::<Slice<bool>>()),
         what: "record reference graph exceeds check budget",
     });
-    let _scope = must_ok(crate::check_ctx::enter(bytes, at), "outer walk");
+    let _scope = must_ok(crate::format_core::check_ctx::enter(bytes, at), "outer walk");
     assert_eq!(open::<Slice<Slice<bool>>>(bytes).err(), expected);
     // Keeping this exhausted walk alive must not exhaust another worker's budget.
     #[cfg(target_thread_local)]
@@ -546,7 +544,7 @@ fn shifted_text_windows_share_validation_and_forget_it_after_open() {
     assert_eq!(
         open::<Slice<Text>>(buffer.bytes()).err(),
         Some(FormatError::Invalid {
-            at: start + crate::wire_size(payload.len() - '€'.len_utf8()),
+            at: start + crate::format_core::wire_size(payload.len() - '€'.len_utf8()),
             what: "text that is not UTF-8",
         })
     );
@@ -562,7 +560,7 @@ fn cached_text_still_requires_both_utf8_boundaries() {
         let texts = out.next::<Text>();
         out.push(&Text::between(texts, start + 1, 3));
         let at = out.next::<Text>();
-        let target = start + crate::wire_size(begin);
+        let target = start + crate::format_core::wire_size(begin);
         out.push(&Text::between(at, target, end - begin));
         let at = out.next::<Slice<Text>>();
         out.push(&Slice::<Text>::between(at, texts, 2));
@@ -571,7 +569,7 @@ fn cached_text_still_requires_both_utf8_boundaries() {
             .get(begin..end)
             .ok_or(FormatError::Invalid { at: target, what: "text that is not UTF-8" })
             .err();
-        let _scope = must_ok(crate::check_ctx::enter(buffer.bytes(), at), "outer walk");
+        let _scope = must_ok(crate::format_core::check_ctx::enter(buffer.bytes(), at), "outer walk");
         for _ in 0..2 {
             assert_eq!(open::<Slice<Text>>(buffer.bytes()).err(), expected);
         }
@@ -618,7 +616,7 @@ fn a_long_reference_chain_exhausts_depth_before_the_stack() {
         open::<DagNode>(buffer.bytes()),
         Err(FormatError::Invalid { what: "too many active record checks on one buffer", .. })
     ));
-    must_ok(crate::record_at::<DagNode>(buffer.bytes(), leaf), "failed walk released its guards");
+    must_ok(crate::format_core::record_at::<DagNode>(buffer.bytes(), leaf), "failed walk released its guards");
 }
 
 #[repr(C)]
@@ -667,8 +665,8 @@ fn shared_dag(levels: usize) -> (Aligned, u64) {
     for _ in 0..levels {
         let at = out.next::<DagNode>();
         child = out.push(&DagNode {
-            left: Rel::between(at + crate::wire_size(DagNode::LEFT), child),
-            right: Rel::between(at + crate::wire_size(DagNode::RIGHT), child),
+            left: Rel::between(at + crate::format_core::wire_size(DagNode::LEFT), child),
+            right: Rel::between(at + crate::format_core::wire_size(DagNode::RIGHT), child),
             ok: true,
             pad: [0; 3],
         });
@@ -704,7 +702,7 @@ fn shared_dag_targets_are_checked_once_per_open() {
             ..
         }))
     ));
-    let at = leaf + crate::wire_size(DagNode::OK);
+    let at = leaf + crate::format_core::wire_size(DagNode::OK);
     buffer.set(must_ok(usize::try_from(at), "test buffer offset"), 2);
     assert_eq!(
         open::<DagNode>(buffer.bytes()).err(),
@@ -720,7 +718,7 @@ fn column_walk_preserves_aliases() {
     let at = out.next::<Pair>();
     let root = out.push(&[
         Slice::<u32>::between(at, words, 2),
-        Slice::<u32>::between(at + crate::wire_size(size_of::<Slice<u32>>()), words, 2),
+        Slice::<u32>::between(at + crate::format_core::wire_size(size_of::<Slice<u32>>()), words, 2),
     ]);
     let buffer = Aligned::of(out.finish(root).as_slice());
     let pair = must_ok(open::<Pair>(buffer.bytes()), "two aliases of the same words");
@@ -832,7 +830,7 @@ mod reference {
     use std::format;
 
     use super::{Kind, LeafModel, NodeModel, RootModel};
-    use crate::HEADER_LEN;
+    use crate::format_core::HEADER_LEN;
 
     pub(super) struct Reader<'a> {
         pub(super) buffer: &'a [u8],
@@ -1191,7 +1189,7 @@ fn a_narrow_reference_at_its_edge_opens_and_reads() {
             Part::Str("Edge"),
             Part::U64(1),
             Part::Str("word"),
-            Part::U64(crate::wire_size(Self::WORD)),
+            Part::U64(crate::format_core::wire_size(Self::WORD)),
             Part::Schema(<Rel<u32, i8> as Record>::SCHEMA),
         ]);
         type Layout = Fields<(Rel<u32, i8>, ())>;
@@ -1319,9 +1317,9 @@ fn declared_rejects_packed_and_unsound_nested_fields() {
     assert!(<Node as Record>::SOUND);
     assert_eq!(<<Root as Declared>::Layout as Layout<Root>>::VERDICT, Verdict::Sound);
     assert!(<Root as Record>::SOUND);
-    crate::declared::assert_declared::<Leaf>();
-    crate::declared::assert_declared::<Node>();
-    crate::declared::assert_declared::<Root>();
+    crate::format_core::declared::assert_declared::<Leaf>();
+    crate::format_core::declared::assert_declared::<Node>();
+    crate::format_core::declared::assert_declared::<Root>();
     assert!(std::panic::catch_unwind(|| Verdict::MisalignedField.assert()).is_err());
     assert!(std::panic::catch_unwind(|| Verdict::UnsoundField.assert()).is_err());
 }

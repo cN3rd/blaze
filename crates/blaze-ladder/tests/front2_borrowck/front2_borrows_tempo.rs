@@ -1242,7 +1242,7 @@ where
     }
 }
 
-// Class O: GenericSelf(Other) — `blaze-format-core::Slice` derive on struct with associated type field + PhantomData<fn() -> T>
+// Class O: GenericSelf(Other) — `blaze-format::Slice` derive on struct with associated type field + PhantomData<fn() -> T>
 trait MyOffset: Copy + Eq + core::fmt::Debug {
     type Len: Copy + Eq + core::fmt::Debug;
 }
@@ -1319,7 +1319,7 @@ where
 }
 
 // Class Q: Reflexive projection equality `P: WriterIn<Buffer = B>` instantiated at `B = P::Buffer`
-// (`blaze-format-core::Writer::new` calling `Writer::with_buffer`)
+// (`blaze-format::Writer::new` calling `Writer::with_buffer`)
 trait MyWriterIn: Sized {
     type Buffer: MyWriteBuf<In = Self>;
     fn make_buf(self) -> Self::Buffer;

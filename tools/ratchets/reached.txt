@@ -16,10 +16,10 @@ crates/blaze-ask	1	crates/blaze-core,crates/blaze-ids,crates/blaze-own
 crates/blaze-blake3	0	crates/blaze-int
 crates/blaze-borrow	0	crates/blaze-flow,crates/blaze-own,crates/blaze-typeck
 crates/blaze-bpg2	0	crates/blaze-blake3,crates/blaze-code,crates/blaze-lir,crates/blaze-own
-crates/blaze-build	0	crates/blaze-borrow,crates/blaze-code,crates/blaze-emit,crates/blaze-flow,crates/blaze-format,crates/blaze-format-core,crates/blaze-ids,crates/blaze-launch-rt,crates/blaze-lir,crates/blaze-own,crates/blaze-tier,crates/blaze-typeck
+crates/blaze-build	0	crates/blaze-borrow,crates/blaze-code,crates/blaze-emit,crates/blaze-flow,crates/blaze-format,crates/blaze-ids,crates/blaze-launch-rt,crates/blaze-lir,crates/blaze-own,crates/blaze-tier,crates/blaze-typeck
 crates/blaze-build-script	5	crates/blaze-expand,crates/blaze-ids,crates/blaze-json-check,crates/blaze-own,crates/blaze-pins,crates/blaze-spawn,crates/blaze-surface,crates/blaze-unit-graph
 crates/blaze-bytes	0	crates/blaze-mem
-crates/blaze-c	1	crates/blaze-format-core,crates/blaze-hash,crates/blaze-ids,crates/blaze-own
+crates/blaze-c	1	crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-own
 crates/blaze-cas	5	crates/blaze-core,crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-int,crates/blaze-keyed,crates/blaze-machine,crates/blaze-mem,crates/blaze-own,crates/blaze-sys,crates/blaze-trace
 crates/blaze-causal	4	crates/blaze-int,crates/blaze-own,crates/blaze-tab
 crates/blaze-cert	0	crates/blaze-blake3,crates/blaze-int,crates/blaze-own,crates/blaze-solve
@@ -62,8 +62,7 @@ crates/blaze-fetch	10	crates/blaze-ids,crates/blaze-json-check,crates/blaze-lex,
 crates/blaze-fixed	0	-
 crates/blaze-flow	0	crates/blaze-own
 crates/blaze-formal	0	crates/blaze-blake3,crates/blaze-own,crates/blaze-text
-crates/blaze-format	1	crates/blaze-format-core,crates/blaze-ids,crates/blaze-own
-crates/blaze-format-core	0	crates/blaze-ids,crates/blaze-own
+crates/blaze-format	1	crates/blaze-ids,crates/blaze-own
 crates/blaze-hash	3	crates/blaze-check,crates/blaze-own,crates/blaze-reclaim
 crates/blaze-ids	4	crates/blaze-blake3,crates/blaze-check,crates/blaze-hash,crates/blaze-int,crates/blaze-meter,crates/blaze-own,crates/blaze-radix,crates/blaze-rng,crates/blaze-roots
 crates/blaze-int	0	-
@@ -111,12 +110,12 @@ crates/blaze-sys	0	-
 crates/blaze-tab	4	crates/blaze-hash,crates/blaze-json-check,crates/blaze-own
 crates/blaze-text	1	crates/blaze-int,crates/blaze-own
 crates/blaze-tier	0	crates/blaze-code,crates/blaze-ids,crates/blaze-lir,crates/blaze-own
-crates/blaze-tokens	0	crates/blaze-format-core,crates/blaze-hash,crates/blaze-ids,crates/blaze-own,crates/blaze-surface,crates/parser
+crates/blaze-tokens	0	crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-own,crates/blaze-surface,crates/parser
 crates/blaze-tool-rt	1	crates/blaze-cli-spec,crates/blaze-fetch,crates/blaze-own,crates/blaze-paths,crates/blaze-report,crates/blaze-screen,crates/blaze-std,crates/blaze-sys,crates/blaze-text
 crates/blaze-toolchain	1	crates/blaze-own,crates/blaze-pack,crates/blaze-text,crates/blaze-unit-graph
 crates/blaze-trace	0	crates/blaze-own
 crates/blaze-ty	0	crates/blaze-ids,crates/blaze-int,crates/blaze-own
-crates/blaze-typeck	2	crates/blaze-air,crates/blaze-comptime,crates/blaze-flow,crates/blaze-formal,crates/blaze-format-core,crates/blaze-hash,crates/blaze-ids,crates/blaze-lint-defs,crates/blaze-machine,crates/blaze-own,crates/blaze-solve,crates/blaze-surface,crates/blaze-ty,crates/blaze-zir,crates/edition
+crates/blaze-typeck	2	crates/blaze-air,crates/blaze-comptime,crates/blaze-flow,crates/blaze-formal,crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-lint-defs,crates/blaze-machine,crates/blaze-own,crates/blaze-solve,crates/blaze-surface,crates/blaze-ty,crates/blaze-zir,crates/edition
 crates/blaze-unit-graph	3	crates/blaze-cond,crates/blaze-ids,crates/blaze-manifest,crates/blaze-own,crates/blaze-pack,crates/blaze-text,crates/edition
 crates/blaze-unwind	1	crates/blaze-own
 crates/blaze-world	2	crates/blaze-build-script,crates/blaze-core,crates/blaze-fetch,crates/blaze-ids,crates/blaze-lex,crates/blaze-machine,crates/blaze-manifest,crates/blaze-own,crates/blaze-proc-macro,crates/blaze-scope,crates/blaze-surface,crates/blaze-toolchain,crates/blaze-unit-graph

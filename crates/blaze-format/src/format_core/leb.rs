@@ -301,7 +301,7 @@ fn decode_u64(rest: &[u8]) -> Result<(u64, usize), LebError> {
         None => return Err(LebError::Truncated),
         Some(_) => {}
     }
-    let Some(word) = crate::derive_record::read_le_array::<8>(rest, 0) else {
+    let Some(word) = crate::format_core::derive_record::read_le_array::<8>(rest, 0) else {
         return decode_short(rest).map(|(value, len, _)| (value, len));
     };
     let word = u64::from_le_bytes(word);
@@ -335,7 +335,7 @@ fn decode_i64(rest: &[u8]) -> Result<(i64, usize), LebError> {
         None => return Err(LebError::Truncated),
         Some(_) => {}
     }
-    let Some(word) = crate::derive_record::read_le_array::<8>(rest, 0) else {
+    let Some(word) = crate::format_core::derive_record::read_le_array::<8>(rest, 0) else {
         let (value, len, bits) = decode_short(rest)?;
         return Ok((i64::from_le_bytes((value << (64 - bits)).to_le_bytes()) >> (64 - bits), len));
     };
@@ -407,7 +407,7 @@ pub fn read_i32(bytes: &[u8], at: &mut usize) -> Result<i32, LebError> {
 #[inline]
 pub fn skip(bytes: &[u8], at: &mut usize) -> Result<(), LebError> {
     let rest = bytes.get(*at..).ok_or(LebError::Truncated)?;
-    let len = match crate::derive_record::read_le_array::<8>(rest, 0) {
+    let len = match crate::format_core::derive_record::read_le_array::<8>(rest, 0) {
         Some(word) => match !u64::from_le_bytes(word) & STOPS {
             0 => VerifiedTail::read(rest, Encoding::Either)?.len,
             ends => ((ends.trailing_zeros() / 8 + 1) as usize),

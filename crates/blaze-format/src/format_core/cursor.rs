@@ -21,7 +21,7 @@ use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use core::{fmt, mem::size_of};
 
-use crate::leb::{self, LebError};
+use crate::format_core::leb::{self, LebError};
 
 /// Reads fields front to back out of `bytes`, every read bounds-checked.
 #[derive(Clone, Copy, Debug)]
@@ -572,13 +572,13 @@ impl Put for Vec<u8> {
     fn put_bytes_u64(&mut self, bytes: &[u8]) {
         // Reserve before publishing a prefix. The payload is at most isize::MAX bytes.
         self.reserve(bytes.len().saturating_add(size_of::<u64>()));
-        self.put_u64(crate::derive_record::usize_to_u64(bytes.len()));
+        self.put_u64(crate::format_core::derive_record::usize_to_u64(bytes.len()));
         self.extend_from_slice(bytes);
     }
 
     #[inline]
     fn put_bytes_uleb(&mut self, bytes: &[u8]) {
-        let len = crate::derive_record::usize_to_u64(bytes.len());
+        let len = crate::format_core::derive_record::usize_to_u64(bytes.len());
         self.reserve(bytes.len().saturating_add(leb::len_u64(len)));
         leb::write_u64_in(self, len);
         self.extend_from_slice(bytes);
@@ -600,7 +600,7 @@ impl Put for Vec<u8> {
     fn pad_to(&mut self, multiple: usize) -> Result<(), PutError> {
         let len = self.len();
         let error = PutError::Padding { len, multiple };
-        let end = crate::writer::padded_len(len, multiple).ok_or(error)?;
+        let end = crate::format_core::writer::padded_len(len, multiple).ok_or(error)?;
         self.try_reserve(end - len).map_err(PutError::Allocation)?;
         self.resize(end, 0);
         Ok(())

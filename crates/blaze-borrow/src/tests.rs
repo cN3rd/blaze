@@ -2109,7 +2109,7 @@ fn dynamic_co_binder_skolemizes_via_canonical_dyn_placeholder() {
     assert!(rejects(&out.rec, &[], &[3, ph]), "CONTROL: a caller universal at slot 3 cannot equal rigid dyn_placeholder {ph}");
 }
 
-/// Reflexive projection equality (`blaze_format_core::Writer::new` -> `Writer::with_buffer` shape):
+/// Reflexive projection equality (`blaze_format::Writer::new` -> `Writer::with_buffer` shape):
 /// `fn callee<'a, P: Tr<'a, Out = B>, B>()` called with `B = <P as Tr<'b>>::Out` (no impl
 /// selected: `P` is a caller type parameter) satisfies `<P as Tr<'a>>::Out == <P as Tr<'b>>::Out`
 /// reflexively, equating `'a` and `'b` invariantly (`(0, 1)` and `(1, 0)`).

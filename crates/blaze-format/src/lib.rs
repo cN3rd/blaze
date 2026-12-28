@@ -1,11 +1,10 @@
 //! blaze v2's data format (docs/plan/design/bottom.md section 13): **the bytes in memory are the
 //! bytes on disk**.
 //!
-//! The format itself (records, their views, [`Writer`], [`record!`]) is blaze-format-core's,
-//! on `core` alone so a `#![no_std]` crate defines and reads records; this crate re-exports all
-//! of it at the paths it always had, and adds the [`cursor`] codec and the
-//! span side table ([`Spans`]). LEB128 uses crates.io `leb128`. See blaze-format-core's crate
-//! docs for the format.
+//! The format itself (records, their views, [`Writer`], [`record!`]) lives in the `format_core`
+//! module, on `core` alone so a `#![no_std]` crate defines and reads records; this crate
+//! re-exports its API at the paths it always had, and adds the [`cursor`] codec and the span side
+//! table ([`Spans`]). LEB128 uses crates.io `leb128`.
 //!
 //! Spans are never in a record that is hashed: they sit in a side table ([`Spans`]), and a
 //! record names one by [`SpanRef`].
@@ -16,7 +15,9 @@
 //! [`Persist`] takes its writer explicitly. [`Spans`] owns a standard `Vec`.
 // Tests use std's collections and printing; the crate itself sees `std` only under its feature.
 #![cfg_attr(not(test), no_std)]
-#![cfg_attr(not(test), forbid(unsafe_code))]
+#![cfg_attr(not(test), deny(unsafe_code))]
+#![feature(type_info, const_cmp, const_trait_impl)]
+#![feature(thread_local, cfg_target_thread_local)]
 extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
@@ -24,6 +25,8 @@ extern crate alloc;
 #[cfg(all(feature = "std", not(test)))]
 extern crate std;
 
+#[allow(unsafe_code)]
+mod format_core;
 pub mod cursor;
 pub mod wire_codec;
 pub mod zero_copy;
@@ -31,22 +34,21 @@ pub mod zero_copy;
 use alloc::vec::Vec;
 use core::mem::{align_of, size_of, size_of_val};
 
-use blaze_format_core::declared::{Fields, Reflected, assert_declared};
-use blaze_format_core::derive_record::usize_to_u64;
+use format_core::declared::{Fields, Reflected, assert_declared};
+use format_core::derive_record::usize_to_u64;
 use blaze_ids::ContentId;
 
-// Every public item of blaze-format-core, named one by one: a path of this crate is a promise
-// to the hundred crates that use it, so none appears or goes by a glob.
-/// DEPRECATED (the `std` feature): a copy on the global heap; use [`AlignedIn`] directly.
-#[cfg(feature = "std")]
-pub use blaze_format_core::Aligned;
-pub use blaze_format_core::{
-    ALIGN, AlignedIn, BUFFER_DOMAIN, ColumnError, FormatError, HEADER_LEN, Header, Items, MAGIC,
-    Offset, Own, Part, Persist, Placed, Record, Rel, RelSpan, SCHEMA_DOMAIN, SchemaHash, Slice,
-    SpanRef, Str, Text, Unfit, Verified, WRITER_CAPACITY, WordTable, WordTables, WriteBuffer,
-    Writer, WriterIn, WriterOpts, buffer_id, bytes_of_slice, check_field, check_field_shallow,
-    declared, field, field_columns, header, open, open_as, open_verified, read_verified, record,
-    record_at, reopen, row_words, rows, schema, schema_of, to_bytes,
+/// DEPRECATED (the `alloc` feature): a copy on the global heap; use [`AlignedIn`] directly.
+#[cfg(feature = "alloc")]
+pub use format_core::Aligned;
+pub use format_core::{
+    ALIGN, AlignedIn, BUFFER_DOMAIN, ColumnError, FIELD_ID_DOMAIN, FN_SIG_DOMAIN, FormatError,
+    HEADER_LEN, Header, Items, MAGIC, Offset, Own, Part, Persist, Placed, Record, Rel, RelSpan,
+    SCHEMA_DOMAIN, SchemaHash, Slice, SpanRef, Str, Text, Unfit, Verified, WRITER_CAPACITY,
+    WordTable, WordTables, WriteBuffer, Writer, WriterIn, WriterOpts, buffer_id, bytes_of_slice,
+    check_field, check_field_shallow, declared, derive_record, field_columns, header, leb, open,
+    open_as, open_verified, read_verified, record_at, reopen, row_words, rows, schema, schema_hash_of,
+    schema_of, schema_tag_of, to_bytes,
 };
 
 /// A [`Spans`] buffer's root.

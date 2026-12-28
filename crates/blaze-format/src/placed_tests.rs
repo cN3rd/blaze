@@ -1,4 +1,4 @@
-//! Tests of blaze-format-core's `Placed`, here because they use blaze-sim, which is on std.
+//! Tests of the format core's `Placed`, here because they use blaze-sim, which is on std.
 
 use blaze_sim::Config;
 

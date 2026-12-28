@@ -1,7 +1,7 @@
 // #![blaze::spelling_table = "integer endianness decoder spellings checked by manual-wire-codec"]
 //! `manual-wire-codec` (`blaze::manual_wire_codec`, deny-by-default): denies hand-rolled
 //! `u16/u32/u64/u128::from_le_bytes` and `from_be_bytes` wire-header parsers outside
-//! `blaze-format-core` (`#![blaze::wire_codec_impl]`), pointing to `#[repr(wire(v1))]` +
+//! `blaze-format`'s `format_core` module (`#![blaze::wire_codec_impl]`), pointing to `#[repr(wire(v1))]` +
 //! `Verified<T>`.
 //!
 //! Strictly item-local (`whole == split`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero `as` casts.
@@ -20,7 +20,7 @@ pub(crate) const RULE: Module = Module {
     kinds: &[Kind {
         name: "manual-wire-codec",
         message: "hand-rolled integer byte decoding (`from_le_bytes`/`from_be_bytes`) outside \
-                  `blaze-format-core`: declare a `#[repr(wire(v1))]` wire struct and verify it \
+                  `blaze-format`'s `format_core` module: declare a `#[repr(wire(v1))]` wire struct and verify it \
                   once into `Verified<T>` instead (`#[allow(blaze::manual_wire_codec)]` for \
                   audited crypto/hash cores)",
     }],
@@ -102,7 +102,7 @@ mod tests {
             ],
         );
 
-        // Exempt inside `#![blaze::wire_codec_impl]` (`blaze-format-core`).
+        // Exempt inside `#![blaze::wire_codec_impl]` (`blaze-format`'s `format_core` module).
         let marks = RootMarks::read("#![blaze::wire_codec_impl]\n");
         let codec_scope = marks.scope(Scope::file(TestBits::NONE, false, false));
         assert!(found(R, "fn p(b: [u8; 4]) -> u32 { u32::from_le_bytes(b) }", codec_scope).is_empty());

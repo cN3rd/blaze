@@ -4,7 +4,7 @@
 
 use core::fmt;
 
-use blaze_format_core::{FormatError, open_as};
+use blaze_format::{FormatError, open_as};
 use blaze_ids::id::ContentId;
 use blaze_ids::Hasher;
 use blaze_surface::Edition;

@@ -1,7 +1,7 @@
 //! Deterministic, structural BLAKE3 schema hashing for ground Rust/blaze types.
 //!
 //! Computes a 32-byte schema digest under [`SCHEMA_DOMAIN`] (`"blaze-build type schema 1"`,
-//! distinct from `blaze-format-core`'s `"blaze v2 schema 1"` since it hashes structural `PTy`
+//! distinct from `blaze-format`'s `"blaze v2 schema 1"` since it hashes structural `PTy`
 //! tags rather than `Part`-framed descriptions) for any persistable ground [`PTy`]: primitives, arrays
 //! `[T; N]`, slices `[T]`, tuples, structural `Record`s (canonicalized by sorted field name),
 //! structural unions, `Pat` range and const-set types, const-generic value arguments, and

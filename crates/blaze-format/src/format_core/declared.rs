@@ -38,10 +38,8 @@ use core::any::TypeId;
 use core::mem::{align_of, size_of};
 use core::mem::type_info::{self, TypeKind};
 
-use crate::{
-    ColumnError, FormatError, Record, SchemaHash, WordTables, check_field, check_field_shallow,
-    field_columns, raw,
-};
+use crate::format_core::{ColumnError, FormatError, Record, SchemaHash, WordTables, check_field, check_field_shallow,
+field_columns, raw,};
 
 /// A record declared in safe code: its schema, and its layout, which the format checks against
 /// the type itself (the module's comment says how). [`crate::record!`] implements it; so may a
@@ -142,7 +140,7 @@ impl<S: 'static> Reflected<S> {
         };
         let mut remaining: &[(&str, usize)] = &fields;
         while let [(field, offset), rest @ ..] = remaining {
-            if crate::derive_record::bytes_eq(field.as_bytes(), name) {
+            if crate::format_core::derive_record::bytes_eq(field.as_bytes(), name) {
                 return *offset;
             }
             remaining = rest;
@@ -295,7 +293,7 @@ unsafe impl<S: 'static, F: Record, R: FieldList<S>> FieldList<S> for (F, R) {
         if !<Self as FieldList<S>>::COLUMNS {
             return Ok(());
         }
-        let _scope = crate::check_ctx::inline_columns(record, buffer, 0)?;
+        let _scope = crate::format_core::check_ctx::inline_columns(record, buffer, 0)?;
         field_columns::<F, O>(record, <Self as FieldOf<S>>::OFFSET, buffer, out)?;
         R::columns(record, buffer, out)
     }
@@ -400,7 +398,7 @@ unsafe impl<S: FromByte> Layout<S> for ByteEnum {
                 Ok(())
             }
             _ => Err(FormatError::Invalid {
-                at: crate::raw::offset_in(bytes, buffer),
+                at: crate::format_core::raw::offset_in(bytes, buffer),
                 what: S::WHAT,
             }),
         }

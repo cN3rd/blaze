@@ -514,7 +514,7 @@ pub enum Rule {
     /// rules/verified_by_construction.rs.
     VerifiedByConstruction = 87,
     /// Hand-rolled `u16/u32/u64/u128::from_le_bytes` / `from_be_bytes` wire-header parsers
-    /// outside `blaze-format-core` (deny-by-default), pointing to `#[repr(wire(v1))]` +
+    /// outside `blaze-format`'s `format_core` module (deny-by-default), pointing to `#[repr(wire(v1))]` +
     /// `Verified<T>`: `blaze::manual_wire_codec`, rules/manual_wire_codec.rs.
     ManualWireCodec = 88,
     /// Hand-rolled `enum *State` + `match (self.state, ...)` protocol loops in `#![blaze::sans_io]`

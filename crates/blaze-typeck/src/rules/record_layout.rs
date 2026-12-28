@@ -26,8 +26,8 @@ use crate::ids::{FloatTy, IntTy, ItemKey, Mutbl, Name, UintTy};
 use crate::portable::{PNode, PTy, PTys};
 use crate::world::{AdtKind, Field, Reads, World};
 
-/// BLAKE3 key-derivation domain shared bit-for-bit with `blaze_format_core::SCHEMA_DOMAIN`.
-pub(crate) use blaze_format_core::SCHEMA_DOMAIN;
+/// BLAKE3 key-derivation domain shared bit-for-bit with `blaze_format::SCHEMA_DOMAIN`.
+pub(crate) use blaze_format::SCHEMA_DOMAIN;
 
 /// Fixed byte length of the `#[repr(blaze_record)]` preamble
 /// (`magic[8] + version[4] + flags[4] + total_len[8] + schema_hash[32]`).
@@ -42,7 +42,7 @@ pub(crate) const SLICE_DESCRIPTOR_LEN: u64 = 16;
 /// Natural alignment of one trailing slice descriptor (`offset: u64`, `count: u64`).
 pub(crate) const SLICE_DESCRIPTOR_ALIGN: u32 = 8;
 
-/// Maximum supported alignment for a `#[repr(blaze_record)]` header or row slice (matches `blaze_format_core::ALIGN`).
+/// Maximum supported alignment for a `#[repr(blaze_record)]` header or row slice (matches `blaze_format::ALIGN`).
 pub(crate) const MAX_RECORD_ALIGNMENT: u32 = 16;
 
 /// Maximum nesting depth when checking nested POD ADTs (Rule 18).

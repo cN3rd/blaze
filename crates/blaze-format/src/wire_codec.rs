@@ -35,7 +35,7 @@
 use core::fmt;
 
 use alloc::vec::Vec;
-use blaze_format_core::derive_record::usize_to_u64;
+use crate::derive_record::usize_to_u64;
 use blaze_ids::{ContentId, Hasher};
 
 use crate::{AlignedIn, FormatError, Record, open};

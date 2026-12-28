@@ -63,8 +63,7 @@ blaze-fact-shim	35	0	0	0	0	0	26	0	1	6	0	25	1	1	0	1	0	0	0
 blaze-fetch	55	7	2	10	0	0	36	9	3	7	0	50	0	1	0	1	0	0	21
 blaze-flow	0	2	0	23	0	0	0	0	0	0	0	0	0	1	0	1	0	0	28
 blaze-fmt	103	2	6	0	0	0	788	3	3	8	0	86	1	1	0	0	0	0	0
-blaze-format	2	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	1
-blaze-format-core	3	9	3	0	0	0	6	0	1	0	0	6	0	1	0	1	0	0	1
+blaze-format	5	9	3	0	0	0	6	0	1	0	0	6	0	1	0	2	0	0	2
 blaze-git	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	48
 blaze-git-fetch	0	2	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	5
 blaze-git-meta	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	7

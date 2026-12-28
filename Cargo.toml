@@ -104,7 +104,6 @@ blaze-math.opt-level = 2
 blaze-sim.opt-level = 2
 blaze-columns.opt-level = 2
 blaze-cond.opt-level = 2
-blaze-format-core.opt-level = 2
 blaze-core.opt-level = 2
 blaze-tier.opt-level = 2
 blaze-run.opt-level = 2
@@ -225,7 +224,6 @@ blaze-fact-shim = { path = "crates/blaze-fact-shim" }
 blaze-fetch = { path = "crates/blaze-fetch" }
 blaze-flow = { path = "crates/blaze-flow" }
 blaze-format = { path = "crates/blaze-format" }
-blaze-format-core = { path = "crates/blaze-format-core" }
 glob = "0.3.4"
 globset = "0.4.22"
 const-hex = { version = "1.20.0", default-features = false, features = ["alloc", "core-error"] }
