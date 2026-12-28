@@ -18,7 +18,7 @@ doctest = false
 std = []
 # `procs`: a macro crate's module identity and its lookup in the module store (src/procs.rs),
 # without the sandbox runtime.
-procs = ["std", "dep:blaze-proc-macro"]
+procs = ["std", "dep:blaze-proc-macro", "dep:blaze-core"]
 # `procs-run`: the proc-macro hook's registration over the module store, with the runtime.
 procs-run = ["procs", "blaze-proc-macro/runtime", "dep:arrayvec"]
 default = ["std"]
@@ -26,6 +26,7 @@ default = ["std"]
 [dependencies]
 parking_lot.workspace = true
 elsa = "1.11.2"
+self_cell = "1.3.0"
 arrayvec = { workspace = true, optional = true }
 # A stored file's name: its SHA-256's 64 digits (`stored_files`).
 const-hex.workspace = true
@@ -48,6 +49,7 @@ blaze-toolchain.workspace = true
 blaze-build-script.workspace = true
 # src/procs.rs: the hook a macro crate is registered in, and its module lookup.
 blaze-proc-macro = { workspace = true, optional = true }
+blaze-core = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Test unit graphs construct package editions directly.

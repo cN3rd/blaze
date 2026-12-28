@@ -258,7 +258,7 @@ fn a_member_proc_macro_given_the_target_proc_macro_is_refused() {
             *dep = target_pm;
         }
     }
-    w.crates[derive].input.deps = world_storage().deps.push_get(deps);
+    w.crates[derive].input.deps = world_storage().deps(deps);
     let Err(refused) = check_scope_in(&w, derive, false) else { panic!("an edge to the other side's proc_macro is refused") };
     assert_eq!(refused, ScopeError::OtherSide { owner: "derive", from: "derive", krate: "proc_macro", side: Side::Macro });
     let mut words = alloc::string::String::new();

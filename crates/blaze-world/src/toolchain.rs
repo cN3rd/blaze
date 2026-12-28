@@ -173,7 +173,7 @@ const STD_BACKTRACE_DEPS: &[&str] = &["addr2line", "object", "miniz_oxide"];
 impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// Opens toolchain `id`'s manifest on `shelf` and reads the pack of every unit `needs`
     /// reaches for `triple`.
-    pub fn open<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
+    pub fn open<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         Self::open_inner(shelf, id, triple, needs, true, true, storage)
     }
 
@@ -183,19 +183,19 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// executables that emit zero DWARF info; `core`/`alloc`/etc. keep the exact same
     /// [`CrateItemKey`]s as [`Toolchain::open`] while `std` (and crates depending on it) receive
     /// distinct content-addressed keys (Rule 21).
-    pub fn open_without_std_backtrace<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
+    pub fn open_without_std_backtrace<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         Self::open_inner(shelf, id, triple, needs, true, false, storage)
     }
 
     /// Opens toolchain `id`'s manifest on `shelf` and computes every kept toolchain crate's
     /// metadata and key identically to [`Toolchain::open`], without reading or hashing any
     /// toolchain pack from the shelf. Packs are opened on demand through `SyncLazyTrees`.
-    pub fn open_manifest_only<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
+    pub fn open_manifest_only<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         Self::open_inner(shelf, id, triple, needs, false, true, storage)
     }
 
     fn open_inner<S: Shelf<Bytes = B>>(
-        shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, load_packs: bool, std_backtrace: bool, storage: &'w WorldStorage<'w>,
+        shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, load_packs: bool, std_backtrace: bool, storage: &'w WorldStorage,
     ) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         let manifest = blaze_toolchain::shelf::open_manifest(shelf, id).map_err(WorldError::Toolchain)?;
         let location = shelf.at();
@@ -352,9 +352,9 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 sysroot: row.sysroot,
                 root: storage.text(root),
                 shown_from: storage.text(base.as_str()),
-                features: storage.paths.push_get(core::mem::take(features)),
+                features: storage.paths(core::mem::take(features).into_iter().map(alloc::string::String::from).collect()),
                 deps: &[],
-                cfg: storage.cfg.push_get(core::mem::take(cfg)),
+                cfg: storage.cfg(core::mem::take(cfg)),
                 proc_macro,
                 role: krate.role,
                 pack: pack_idx,
@@ -414,7 +414,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             }
         }
         for (c, deps) in crates.iter_mut().zip(core::mem::take(raw_deps)) {
-            c.deps = storage.deps.push_get(deps);
+            c.deps = storage.deps(deps);
         }
         tc.crates = core::mem::take(crates);
         if tc.core().is_none() {

@@ -1393,6 +1393,7 @@ version = "0.0.0"
 dependencies = [
  "arrayvec",
  "blaze-build-script",
+ "blaze-core",
  "blaze-expand",
  "blaze-fetch",
  "blaze-id",
@@ -1410,6 +1411,7 @@ dependencies = [
  "edition",
  "elsa",
  "parking_lot 0.13.0",
+ "self_cell",
 ]
 
 [[package]]

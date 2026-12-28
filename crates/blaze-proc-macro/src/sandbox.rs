@@ -138,20 +138,56 @@ pub const PACKAGE: &str = "/package";
 pub mod seen_env;
 pub use seen_env::SeenMismatch;
 
-/// File bytes in a [`Files::Listed`] sandbox tree: zero-copy static slice for raw files,
-/// owned bytes when decompressed from a `BLZFPK05` pack, or an unpopulated git submodule.
+/// File bytes in a [`Files::Listed`] sandbox tree: a slice or mapping for raw files,
+/// owned decompressed bytes, or an unpopulated git submodule.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ListedBytes {
     Static(&'static [u8]),
+    Mapped(MappedBytes),
     Owned(std::vec::Vec<u8>),
     /// An unpopulated git submodule (`0o160000`) pinned at this 20-byte commit SHA-1.
     Submodule([u8; 20]),
 }
 
+/// A raw file's range in an owned, read-only fetch record mapping.
+#[derive(Debug)]
+pub struct MappedBytes {
+    record: blaze_core::Mapping,
+    range: core::ops::Range<usize>,
+}
+
+impl MappedBytes {
+    fn as_slice(&self) -> &[u8] {
+        &self.record.bytes()[self.range.clone()]
+    }
+}
+
+impl PartialEq for MappedBytes {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for MappedBytes {}
+
 impl ListedBytes {
+    pub fn from_mapping(record: &blaze_core::Mapping, bytes: &[u8]) -> Option<Self> {
+        if bytes.is_empty() {
+            return Some(Self::Static(b""));
+        }
+        let start = bytes.as_ptr().addr().checked_sub(record.bytes().as_ptr().addr())?;
+        let end = start.checked_add(bytes.len())?;
+        let range = start..end;
+        if !core::ptr::eq(record.bytes().get(range.clone())?, bytes) {
+            return None;
+        }
+        Some(Self::Mapped(MappedBytes { record: record.clone(), range }))
+    }
+
     pub fn as_slice(&self) -> &[u8] {
         match self {
             ListedBytes::Static(s) => s,
+            ListedBytes::Mapped(s) => s.as_slice(),
             ListedBytes::Owned(s) => s.as_slice(),
             ListedBytes::Submodule(_) => &[],
         }

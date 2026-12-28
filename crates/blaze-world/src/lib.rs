@@ -89,16 +89,16 @@ type ReadCause = dyn fmt::Display + Send + Sync;
 /// Owns data produced while assembling and reading a world. The world can
 /// lend these entries to the resolver while other readers append new entries.
 #[derive(Default)]
-pub struct WorldStorage<'w> {
+pub struct WorldStorage {
     strings: FrozenVec<String>,
     bytes: FrozenVec<Vec<u8>>,
-    paths: FrozenVec<Vec<&'w str>>,
-    cfg: FrozenVec<Vec<CfgAtom<'w>>>,
-    deps: FrozenVec<Vec<Dependency<'w>>>,
+    paths: FrozenVec<Box<Paths>>,
+    cfg: FrozenVec<Box<Config>>,
+    deps: FrozenVec<Box<Dependencies>>,
     errors: FrozenVec<Box<ReadCause>>,
 }
 
-impl<'w> WorldStorage<'w> {
+impl WorldStorage {
     pub fn new() -> Self {
         Self::default()
     }
@@ -107,7 +107,24 @@ impl<'w> WorldStorage<'w> {
         self.strings.push_get(text.into())
     }
 
-    fn pack_bytes(&self, pack: PackView<'w>, path: &str) -> Result<Option<&[u8]>, blaze_fetch::PackRefused> {
+    pub fn paths(&self, paths: Vec<String>) -> &[&str] {
+        let paths = Paths::new(paths, |paths| paths.iter().map(String::as_str).collect());
+        self.paths.push_get(Box::new(paths)).borrow_dependent()
+    }
+
+    fn cfg(&self, cfg: Vec<CfgAtom<'_>>) -> &[CfgAtom<'_>] {
+        let rows = cfg.into_iter().map(|(key, value)| (String::from(key), value.map(String::from))).collect();
+        let config = Config::new(rows, |rows| rows.iter().map(|(key, value)| (key.as_str(), value.as_deref())).collect());
+        self.cfg.push_get(Box::new(config)).borrow_dependent()
+    }
+
+    fn deps(&self, deps: Vec<Dependency<'_>>) -> &[Dependency<'_>] {
+        let rows = deps.into_iter().map(|(name, index)| (String::from(name), index)).collect();
+        let list = Dependencies::new(rows, |rows| rows.iter().map(|(name, index)| (name.as_str(), *index)).collect());
+        self.deps.push_get(Box::new(list)).borrow_dependent()
+    }
+
+    fn pack_bytes<'a>(&'a self, pack: PackView<'a>, path: &str) -> Result<Option<&'a [u8]>, blaze_fetch::PackRefused> {
         Ok(pack.read(path)?.map(|file| match file.bytes {
             FileBytes::Borrowed(bytes) => bytes,
             FileBytes::Owned(bytes) => self.bytes.push_get(bytes),
@@ -116,6 +133,27 @@ impl<'w> WorldStorage<'w> {
 
     fn unread(&self, path: &str, why: impl fmt::Display + Send + Sync + 'static) -> Unread<'_> {
         Unread { path: self.text(path), why: self.errors.push_get(Box::new(why)) }
+    }
+}
+
+type ConfigInputs = Vec<(String, Option<String>)>;
+type ConfigRows<'w> = Vec<CfgAtom<'w>>;
+type DependencyInputs = Vec<(String, usize)>;
+type DependencyRows<'w> = Vec<Dependency<'w>>;
+
+self_cell::self_cell! {
+    struct Config {
+        owner: ConfigInputs,
+        #[covariant]
+        dependent: ConfigRows,
+    }
+}
+
+self_cell::self_cell! {
+    struct Dependencies {
+        owner: DependencyInputs,
+        #[covariant]
+        dependent: DependencyRows,
     }
 }
 
@@ -129,8 +167,8 @@ fn initial_text(capacity: usize) -> String {
 }
 
 #[cfg(test)]
-fn world_storage() -> &'static WorldStorage<'static> {
-    static STORAGE: std::sync::LazyLock<WorldStorage<'static>> = std::sync::LazyLock::new(WorldStorage::new);
+fn world_storage() -> &'static WorldStorage {
+    static STORAGE: std::sync::LazyLock<WorldStorage> = std::sync::LazyLock::new(WorldStorage::new);
     &STORAGE
 }
 
@@ -191,7 +229,7 @@ fn manifest_view<'b, 'w>(
 pub trait Tree {
     /// Optional checkout inventory for a tree-relative root. Return paths in
     /// [`SourceTexts::dir_modules`] form, held by the tree or the world arena.
-    fn dir_modules<'w>(&'w self, _root: &str, _storage: &'w WorldStorage<'w>) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
+    fn dir_modules<'w>(&'w self, _root: &str, _storage: &'w WorldStorage) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
         Ok(None)
     }
 
@@ -258,10 +296,10 @@ pub struct Fetched<'s, 'l, 'w, R: Records<'w>> {
     /// Each path package in the checkout, by lock id.
     pub paths: &'s [CheckoutPath<'w>],
     pub lock: &'l Lock,
-    pub storage: &'w WorldStorage<'w>,
+    pub storage: &'w WorldStorage,
 }
 
-fn checkout_place<'w>(paths: &[CheckoutPath<'w>], package: LockId, name: &str, storage: &'w WorldStorage<'w>) -> Result<Place<'w>, WorldError<'w>> {
+fn checkout_place<'w>(paths: &[CheckoutPath<'w>], package: LockId, name: &str, storage: &'w WorldStorage) -> Result<Place<'w>, WorldError<'w>> {
     let mut entries = paths.iter().filter(|entry| entry.id == package);
     let Some(first) = entries.next() else {
         return Err(WorldError::PathNotPlaced { package: storage.text(name) });
@@ -482,7 +520,7 @@ pub struct Texts<'w> {
     /// Each crate's environment, by crate index ([`SourceTexts::crate_env`]): what its `env!`
     /// reads, `CARGO_MANIFEST_DIR` the root it sees (D96).
     envs: Vec<CrateEnv<'w>>,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 }
 
 
@@ -537,23 +575,33 @@ fn tree_path(path: &str) -> Option<(usize, &str)> {
 /// Both checkout and pack discovery receive paths relative to the root's parent.
 /// Discovery removes one layout prefix, so even a literal nested src/ survives.
 struct ModuleFiles<'w> {
-    storage: &'w WorldStorage<'w>,
-    files: Vec<&'w str>,
+    storage: &'w WorldStorage,
+    files: Vec<String>,
+}
+
+type ModulePaths<'w> = Vec<&'w str>;
+
+self_cell::self_cell! {
+    struct Paths {
+        owner: Vec<String>,
+        #[covariant]
+        dependent: ModulePaths,
+    }
 }
 
 impl<'w> ModuleFiles<'w> {
-    fn new(storage: &'w WorldStorage<'w>) -> Self {
+    fn new(storage: &'w WorldStorage) -> Self {
         Self { storage, files: Vec::new() }
     }
 
     fn add(&mut self, entry: &str, path: &str) {
         if path != entry && path.ends_with(".rs") {
-            self.files.push(self.storage.text(join("src", path)));
+            self.files.push(join("src", path));
         }
     }
 
     fn finish(self) -> &'w [&'w str] {
-        self.storage.paths.push_get(self.files)
+        self.storage.paths(self.files)
     }
 }
 
@@ -756,7 +804,7 @@ fn correct_pack<'w>(
     unit: &'w blaze_unit_graph::Unit,
     corrected: &mut Vec<(u32, &'w str, &'w str)>,
     used: &mut Vec<Corrected<'w>>,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<(), WorldError<'w>> {
     let path_of = |file: &str| -> alloc::string::String {
         let mut path = crate::initial_text(dir.len() + file.len() + 1);

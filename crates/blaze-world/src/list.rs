@@ -121,7 +121,7 @@ pub fn open_list<'w, S: Shelf, P: Packages<'w>>(
     graph: &'w UnitGraph,
     lock: &'w Lock,
     packages: &mut P,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<Listed<'w, S::Bytes>, WorldError<'w>>
 where
     S::Bytes: AsRef<[u8]>,
@@ -139,7 +139,7 @@ pub fn open_list_light<'w, S: Shelf, P: Packages<'w>>(
     graph: &'w UnitGraph,
     lock: &'w Lock,
     packages: &mut P,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<Listed<'w, S::Bytes>, WorldError<'w>>
 where
     S::Bytes: AsRef<[u8]>,
@@ -156,7 +156,7 @@ fn open_list_inner<'w, S: Shelf, P: Packages<'w>>(
     lock: &'w Lock,
     packages: &mut P,
     load_packs: bool,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<Listed<'w, S::Bytes>, WorldError<'w>>
 where
     S::Bytes: AsRef<[u8]>,
@@ -399,7 +399,7 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     lock: &'w Lock,
     listed: &'w Listed<'w, B>,
     packages: &mut P,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 
 ) -> Result<Keyed<'w>, WorldError<'w>> {
     let list = &listed.list;
@@ -497,7 +497,7 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         cfg_atoms.extend_from_slice(&c.cfg);
         cfg_atoms.sort_unstable();
         cfg_atoms.dedup();
-        let cfg: &'w [(&'w str, Option<&'w str>)] = storage.cfg.push_get(cfg_atoms.to_vec());
+        let cfg: &'w [(&'w str, Option<&'w str>)] = storage.cfg(cfg_atoms.to_vec());
         let (key, script) = match c.origin {
             ListOrigin::Unit(id) => {
                 let unit = units.get(id.index()).ok_or_else(|| missing_unit(c.name, "graph", side == Side::Macro))?;
@@ -604,7 +604,7 @@ pub fn world<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     listed: &'w Listed<'w, B>,
     packages: &mut P,
     checkout: &'w dyn Tree,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<World<'w>, WorldError<'w>> {
     world_inner(graph, lock, listed, None, packages, checkout, storage)
 }
@@ -622,7 +622,7 @@ pub fn world_from_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     stored_list: &crate::crate_list::CrateList<'w>,
     packages: &mut P,
     checkout: &'w dyn Tree,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<World<'w>, WorldError<'w>> {
     world_inner(graph, lock, listed, Some(stored_list), packages, checkout, storage)
 }
@@ -654,7 +654,7 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     stored_list: Option<&crate::crate_list::CrateList<'w>>,
     packages: &mut P,
     checkout: &'w dyn Tree,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 
 ) -> Result<World<'w>, WorldError<'w>> {
     let list = &listed.list;
@@ -925,7 +925,7 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                 root,
                 shown_from,
                 features: &c.features,
-                deps: storage.deps.push_get(deps.to_vec()),
+                deps: storage.deps(deps.to_vec()),
                 cfg: pend.cfg,
                 script: None,
             },
@@ -974,7 +974,7 @@ pub fn script_world<'w, B: AsRef<[u8]>>(
     graph: &'w UnitGraph,
     listed: &'w Listed<'w, B>,
     checkout: &'w dyn Tree,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<ScriptWorld<'w>, WorldError<'w>> {
     script_world_inner(graph, listed, checkout, storage)
 }
@@ -991,7 +991,7 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     graph: &'w UnitGraph,
     listed: &'w Listed<'w, B>,
     checkout: &'w dyn Tree,
-    storage: &'w WorldStorage<'w>,
+    storage: &'w WorldStorage,
 ) -> Result<ScriptWorld<'w>, WorldError<'w>> {
     let list = &listed.list;
     let toolchain = &listed.toolchain;
@@ -1103,7 +1103,7 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
                 root,
                 shown_from,
                 features: &c.features,
-                deps: storage.deps.push_get(deps.to_vec()),
+                deps: storage.deps(deps.to_vec()),
                 cfg: &c.cfg,
                 script: None,
             },
@@ -1131,7 +1131,7 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
         cfg_atoms.extend_from_slice(&c.cfg);
         cfg_atoms.sort_unstable();
         cfg_atoms.dedup();
-        let cfg: &'w [(&'w str, Option<&'w str>)] = storage.cfg.push_get(cfg_atoms.to_vec());
+        let cfg: &'w [(&'w str, Option<&'w str>)] = storage.cfg(cfg_atoms.to_vec());
         candidates.push((subject, side, cfg, is_owner));
     }
 

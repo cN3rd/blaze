@@ -34,6 +34,8 @@ pub enum PackageAt<'a> {
     /// registry crate, whose record is its package; a git package's folder in its commit).
     /// The folder may be written with or without a trailing `/`.
     Pack { view: PackView<'static>, dir: &'a str },
+    /// A fetched package whose raw files retain their record mapping.
+    MappedPack { view: PackView<'a>, dir: &'a str, record: &'a blaze_core::Mapping },
     /// A toolchain crate (core, alloc, std, proc_macro): it calls no proc macro of a package,
     /// so it is shown no files.
     Toolchain,
@@ -54,46 +56,60 @@ pub enum PackageAt<'a> {
 pub fn sandbox_files(at: PackageAt<'_>) -> Result<Files, SandboxFilesError> {
     match at {
         PackageAt::Disk(dir) => Ok(Files::Folder(dir.to_path_buf())),
-        PackageAt::Pack { view, dir } => {
-            let dir = if dir == "/" { dir } else { dir.strip_suffix('/').unwrap_or(dir) };
-            let root = ScriptRoot::git(dir).map_err(|error| SandboxFilesError::RepoDir { dir: error.dir.to_string() })?;
-            // A git package sees its repository (D230): the record whole, by path from its root.
-            let git = view.kind() == blaze_fetch::pack::Kind::Git;
-            let mut prefix = String::with_capacity(dir.len() + 1);
-            if !git && !dir.is_empty() {
-                prefix.push_str(dir);
-                prefix.push('/');
+        PackageAt::Pack { view, dir } => pack_files(view, dir, |bytes| Some(ListedBytes::Static(bytes))),
+        PackageAt::MappedPack { view, dir, record } => {
+            if !core::ptr::eq(view.record_bytes(), record.bytes()) {
+                return Err(SandboxFilesError::Mapping);
             }
-            let mut listed: Vec<(String, ListedBytes)> = Vec::new();
-            for entry in view.entries() {
-                let Some(rel) = entry.path.strip_prefix(prefix.as_str()) else { continue };
-                let bytes = if entry.mode == blaze_fetch::Mode::Submodule {
-                    match entry.submodule_commit() {
-                        Some(commit) => ListedBytes::Submodule(commit),
-                        None => return Err(SandboxFilesError::SubmoduleCommit { path: entry.path.to_string() }),
-                    }
-                } else {
-                    match entry.read_in() {
-                        Ok(FileBytes::Borrowed(s)) => ListedBytes::Static(s),
-                        Ok(FileBytes::Owned(v)) => ListedBytes::Owned(v),
-                        Err(why) => return Err(SandboxFilesError::Unread { path: entry.path.to_string(), why }),
-                    }
-                };
-                listed.push((rel.to_string(), bytes));
-            }
-            if git {
-                return Ok(Files::Repo { files: Arc::from(listed), root });
-            }
-            Ok(Files::Listed(Arc::from(listed)))
+            pack_files(view, dir, |bytes| ListedBytes::from_mapping(record, bytes))
         }
         PackageAt::Toolchain => Ok(Files::Listed(Arc::from(Vec::new()))),
     }
+}
+
+fn pack_files<'b>(
+    view: PackView<'b>,
+    dir: &str,
+    raw: impl Fn(&'b [u8]) -> Option<ListedBytes>,
+) -> Result<Files, SandboxFilesError> {
+    let dir = if dir == "/" { dir } else { dir.strip_suffix('/').unwrap_or(dir) };
+    let root = ScriptRoot::git(dir).map_err(|error| SandboxFilesError::RepoDir { dir: error.dir.to_string() })?;
+    // A git package sees its repository (D230): the record whole, by path from its root.
+    let git = view.kind() == blaze_fetch::pack::Kind::Git;
+    let mut prefix = String::with_capacity(dir.len() + 1);
+    if !git && !dir.is_empty() {
+        prefix.push_str(dir);
+        prefix.push('/');
+    }
+    let mut listed: Vec<(String, ListedBytes)> = Vec::new();
+    for entry in view.entries() {
+        let Some(rel) = entry.path.strip_prefix(prefix.as_str()) else { continue };
+        let bytes = if entry.mode == blaze_fetch::Mode::Submodule {
+            match entry.submodule_commit() {
+                Some(commit) => ListedBytes::Submodule(commit),
+                None => return Err(SandboxFilesError::SubmoduleCommit { path: entry.path.to_string() }),
+            }
+        } else {
+            match entry.read_in() {
+                Ok(FileBytes::Borrowed(s)) => raw(s).ok_or(SandboxFilesError::Mapping)?,
+                Ok(FileBytes::Owned(v)) => ListedBytes::Owned(v),
+                Err(why) => return Err(SandboxFilesError::Unread { path: entry.path.to_string(), why }),
+            }
+        };
+        listed.push((rel.to_string(), bytes));
+    }
+    if git {
+        return Ok(Files::Repo { files: Arc::from(listed), root });
+    }
+    Ok(Files::Listed(Arc::from(listed)))
 }
 
 /// Why a fetched package's sandbox files could not be listed: each names the file by its path
 /// in the package's fetch record.
 #[derive(Debug)]
 pub enum SandboxFilesError {
+    /// The record is not the owner of the verified pack view.
+    Mapping,
     /// The file's bytes could not be read from the record (a compressed file that does not
     /// inflate, the allocator refused): `why` is the pack's refusal.
     Unread { path: String, why: blaze_fetch::PackRefused },
@@ -107,6 +123,7 @@ pub enum SandboxFilesError {
 impl core::fmt::Display for SandboxFilesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            SandboxFilesError::Mapping => f.write_str("the mapped fetch record is not the source of the macro package's files"),
             SandboxFilesError::Unread { path, why } => {
                 write!(f, "the package file `{path}` could not be read from its fetch record ({why:?}), so the macro's files cannot be listed")
             }
@@ -141,6 +158,26 @@ mod tests {
 
     use super::{PackageAt, sandbox_files};
     use crate::fixture::pack;
+
+    #[test]
+    fn sandbox_keeps_raw_files_in_the_verified_mapping() {
+        let contents = crate::fixture::registry_pack(&[("Cargo.toml", "manifest")]);
+        let record = blaze_core::Mapping::copy(&contents);
+        let view = PackView::open(record.bytes()).expect("pack");
+        let file = view.read("Cargo.toml").expect("read").expect("manifest");
+        let super::FileBytes::Borrowed(bytes) = file.bytes else { panic!("raw file was compressed") };
+        let address = bytes.as_ptr();
+        let other = blaze_core::Mapping::copy(&contents);
+        assert!(matches!(
+            sandbox_files(PackageAt::MappedPack { view, dir: "", record: &other }),
+            Err(super::SandboxFilesError::Mapping)
+        ));
+        let files = sandbox_files(PackageAt::MappedPack { view, dir: "", record: &record }).expect("sandbox files");
+        drop(record);
+        let Files::Listed(files) = files else { panic!("not a registry package") };
+        assert_eq!(files[0].1.as_slice(), b"manifest");
+        assert_eq!(files[0].1.as_ptr(), address);
+    }
 
     /// A git commit's record (kind `Git`) of `files`, under a made-up commit.
     fn git_record(files: &[(&str, &str)]) -> Vec<u8> {
@@ -203,7 +240,7 @@ mod tests {
     fn planted(at: PackageAt<'_>, root: &Path) -> Files {
         match at {
             PackageAt::Disk(dir) => Files::Folder(dir.to_path_buf()),
-            PackageAt::Pack { .. } | PackageAt::Toolchain => Files::Folder(root.join("")),
+            PackageAt::Pack { .. } | PackageAt::MappedPack { .. } | PackageAt::Toolchain => Files::Folder(root.join("")),
         }
     }
 

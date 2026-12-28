@@ -135,7 +135,7 @@ fn checkout_path(path: &str) -> bool {
 }
 
 impl Tree for Checkout {
-    fn dir_modules<'w>(&'w self, root: &str, storage: &'w WorldStorage<'w>) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
+    fn dir_modules<'w>(&'w self, root: &str, storage: &'w WorldStorage) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
         if !checkout_path(root) {
             return Err(Unread { path: storage.text(root), why: &"invalid checkout root" });
         }

@@ -1492,6 +1492,11 @@ impl<'b> PackView<'b> {
         self.table.header.data_len()
     }
 
+    /// The exact record verified by this view.
+    pub fn record_bytes(&self) -> &'b [u8] {
+        self.table.header.bytes
+    }
+
     /// Sum of uncompressed lengths across all files.
     pub fn raw_data_len(&self) -> u64 {
         self.table.header.raw_total

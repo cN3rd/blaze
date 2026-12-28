@@ -21,7 +21,7 @@ use blaze_unit_graph::UnitId;
 /// each once, and the record as [`CrateInput::script`]. The key stays the input's own: a
 /// script's output is a read of the task (its `Script` record and out in the read list),
 /// never part of a crate's key. The cfg lives in `alloc`.
-pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, storage: &'w crate::WorldStorage<'w>) -> CrateInput<'w> {
+pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, storage: &'w crate::WorldStorage) -> CrateInput<'w> {
     let mut cfg = Vec::new();
     { 
         cfg.extend_from_slice(input.cfg);
@@ -29,7 +29,7 @@ pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, storage: &'w 
     }
     cfg.sort_unstable();
     cfg.dedup();
-    CrateInput { cfg: storage.cfg.push_get(cfg), script: Some(outputs), ..*input }
+    CrateInput { cfg: storage.cfg(cfg), script: Some(outputs), ..*input }
 }
 
 /// The subject of the `Script` run a crate of the list reads: its package, version, SIDE (the

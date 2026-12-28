@@ -1779,7 +1779,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The toolchain and the world.
     let t1 = Instant::now();
     let home = must_ok(std::env::var("HOME"), "HOME");
-    static WORLD: std::sync::LazyLock<WorldStorage<'static>> = std::sync::LazyLock::new(WorldStorage::new);
+    static WORLD: std::sync::LazyLock<WorldStorage> = std::sync::LazyLock::new(WorldStorage::new);
     let storage = &*WORLD;
     let scope = scope_storage();
     let checkout: &'static Checkout = Box::leak(Box::new(Checkout::new(root.clone())));
