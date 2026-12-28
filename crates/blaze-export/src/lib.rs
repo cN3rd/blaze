@@ -48,7 +48,7 @@ pub mod error;
 pub mod export;
 /// Headerless flat position-independent image exporter with caller-supplied function layout order.
 pub mod flat_pic;
-use blaze_icf as icf_core;
+mod icf_core;
 #[path = "icf_adapter.rs"]
 pub mod icf;
 pub mod input;

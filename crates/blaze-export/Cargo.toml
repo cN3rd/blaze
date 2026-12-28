@@ -23,7 +23,6 @@ gimli.workspace = true
 hashbrown.workspace = true
 # The code record (`CodeView`, `Symbol`, `Target`) and the AArch64 site encoders (`a64`).
 blaze-code.workspace = true
-blaze-icf.workspace = true
 # The report's profile and identity digits; a pinned dylib's digest checked as lowercase hex.
 const-hex.workspace = true
 # The domain-separated BLAKE3 `Hasher`: fold digests, the file's identity (`LC_UUID`, build id).
@@ -44,7 +43,6 @@ blaze-native = { workspace = true, optional = true }
 
 [dev-dependencies]
 blaze-export.workspace = true
-blaze-icf = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 # tests/x86_64_opt_elf.rs: end-to-end LIR -> Optimizer (Arch::X86_64) -> bzcode10 -> Linux x86-64 ELF64.
 blaze-emit.workspace = true

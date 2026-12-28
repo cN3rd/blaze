@@ -1,7 +1,5 @@
 //! Deterministic read-only data deduplication and relocation-normalized function folding.
 
-#![no_std]
-#![forbid(unsafe_code)]
 extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
@@ -974,7 +972,7 @@ impl ClassSpan {
 
 #[derive(Default)]
 pub struct RefinementWork {
-    #[cfg(any(test, feature = "testing"))]
+    #[cfg(test)]
     pub touches: usize,
 }
 
@@ -1285,7 +1283,7 @@ fn refine_splits(
                 let start = *at(rev_off.as_slice(), q)?;
                 let end = *at(rev_off.as_slice(), q + 1)?;
                 for edge in at(rev_edges.as_slice(), start..end)? {
-                    #[cfg(any(test, feature = "testing"))]
+                    #[cfg(test)]
                     {
                         _work.touches = _work.touches.checked_add(1)
                             .ok_or(FoldError::Limit("ICF refinement touches", u64::MAX))?;
@@ -1373,7 +1371,7 @@ pub fn fold_records<J: HashJobs>(
     work: &mut RefinementWork,
 ) -> Result<IcfPlan, J::Error> {
     // Only the exporter's planted-bug control may skip target equivalence.
-    #[cfg(not(any(test, feature = "testing")))]
+    #[cfg(not(test))]
     if !refine {
         return Err(J::Error::from(FoldError::Incomplete("ICF target refinement disabled")));
     }
@@ -1445,7 +1443,7 @@ pub fn fold_records<J: HashJobs>(
     Ok(IcfPlan { rep: rep, param_groups, stats })
 }
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum VerifyError {
     Setup(FoldError),
@@ -1454,7 +1452,7 @@ pub enum VerifyError {
 }
 
 /// Independently compare each folded pair under the final map.
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub fn verify(
     records: &Records<'_, impl Source>, rep: &[u32],
 ) -> Result<(), VerifyError> {

@@ -15,7 +15,7 @@ diff and patch	crates/blaze-std	bstd::diff
 dwarf 4 line tables	crates/blaze-export	crate::dwarf_core
 engine answer indirect store keys	crates/blaze-session	crate::engine_answer_rows::verify_page_record
 gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
-identical code folding and read-only data deduplication	crates/blaze-icf	blaze_icf
+identical code folding and read-only data deduplication	crates/blaze-export	crate::icf_core
 isolated LIR execution	crates/blaze-lir	blaze_lir::interp
 json strict validation	crates/blaze-json-check	blaze_json_check
 key encoding (KeyPart, KeyWriter)	crates/blaze-ids	blaze_ids::key

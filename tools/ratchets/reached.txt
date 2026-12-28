@@ -56,7 +56,7 @@ crates/blaze-enc-x64	0	crates/blaze-code
 crates/blaze-engine	0	crates/blaze-answer,crates/blaze-drive,crates/blaze-hash,crates/blaze-id,crates/blaze-own
 crates/blaze-env	2	crates/blaze-blake3,crates/blaze-lex,crates/blaze-own,crates/blaze-text
 crates/blaze-expand	2	crates/blaze-format,crates/blaze-id,crates/blaze-ids,crates/blaze-mem,crates/blaze-own,crates/blaze-pins,crates/blaze-surface,crates/blaze-tokens,crates/parser,crates/rustc_lexer
-crates/blaze-export	3	crates/blaze-code,crates/blaze-hash,crates/blaze-icf,crates/blaze-ids,crates/blaze-native,crates/blaze-own,crates/blaze-text,crates/blaze-tier,crates/blaze-unwind
+crates/blaze-export	3	crates/blaze-code,crates/blaze-hash,crates/blaze-ids,crates/blaze-native,crates/blaze-own,crates/blaze-text,crates/blaze-tier,crates/blaze-unwind
 crates/blaze-fact-shim	1	crates/blaze-build-script,crates/blaze-core,crates/blaze-ids,crates/blaze-own,crates/blaze-sys
 crates/blaze-fetch	10	crates/blaze-ids,crates/blaze-json-check,crates/blaze-lex,crates/blaze-machine,crates/blaze-manifest,crates/blaze-own,crates/blaze-pack,crates/blaze-text
 crates/blaze-fixed	0	-
@@ -65,7 +65,6 @@ crates/blaze-formal	0	crates/blaze-blake3,crates/blaze-own,crates/blaze-text
 crates/blaze-format	1	crates/blaze-format-core,crates/blaze-ids,crates/blaze-own
 crates/blaze-format-core	0	crates/blaze-ids,crates/blaze-own
 crates/blaze-hash	3	crates/blaze-check,crates/blaze-own,crates/blaze-reclaim
-crates/blaze-icf	0	crates/blaze-code,crates/blaze-own,crates/blaze-tier
 crates/blaze-id	0	crates/blaze-hash,crates/blaze-ids
 crates/blaze-ids	4	crates/blaze-blake3,crates/blaze-check,crates/blaze-hash,crates/blaze-int,crates/blaze-meter,crates/blaze-own,crates/blaze-radix,crates/blaze-rng,crates/blaze-roots
 crates/blaze-impls	0	crates/blaze-format,crates/blaze-id,crates/blaze-int,crates/blaze-surface
