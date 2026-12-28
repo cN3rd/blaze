@@ -1,7 +1,5 @@
 //! DWARF 4 line tables for linked, little-endian executables.
 
-#![no_std]
-#![forbid(unsafe_code)]
 extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]

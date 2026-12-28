@@ -517,15 +517,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-dwarf"
-version = "0.0.0"
-dependencies = [
- "blaze-code",
- "gimli",
- "leb128",
-]
-
-[[package]]
 name = "blaze-effects"
 version = "0.0.0"
 dependencies = [
@@ -602,7 +593,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-build-script",
  "blaze-code",
- "blaze-dwarf",
  "blaze-emit",
  "blaze-export",
  "blaze-icf",
@@ -616,6 +606,7 @@ dependencies = [
  "blaze-unwind",
  "const-hex",
  "foldhash",
+ "gimli",
  "hashbrown",
  "leb128",
  "sha2",

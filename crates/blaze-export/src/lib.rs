@@ -39,7 +39,7 @@ mod bytes;
 pub mod bundle;
 pub mod check;
 mod commands;
-use blaze_dwarf as dwarf_core;
+mod dwarf_core;
 #[path = "dwarf_adapter.rs"]
 pub mod dwarf;
 pub mod eh_out;
