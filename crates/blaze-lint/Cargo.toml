@@ -13,12 +13,17 @@ repository.workspace = true
 [lib]
 doctest = false
 
+[features]
+test-support = []
+
 [dependencies]
 aho-corasick = "1.1.5"
 fnv = "1.0"
 foldhash.workspace = true
 hashbrown.workspace = true
 parser = { path = "../parser", default-features = false }
+blaze-drive.workspace = true
+blaze-ids.workspace = true
 # `tokenize`: an item's own bytes to rustc_lexer's tokens, the one lex every rule shares.
 rustc_lexer.workspace = true
 # `Hasher::new_derive_key`: a rule set's identity, which joins every finding record's key.
@@ -34,6 +39,7 @@ blaze-zir.workspace = true
 blaze-lint-defs.workspace = true
 # Recognizes source opt-ins to the same editions as package manifests.
 edition.workspace = true
+toml_edit.workspace = true
 
 [dev-dependencies]
 arrayvec.workspace = true

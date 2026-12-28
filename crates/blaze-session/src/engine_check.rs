@@ -16311,7 +16311,7 @@ fn record_from_clean_outline(
                 outline,
                 text,
                 path,
-                blaze_cli_lint::lints::LintFile::Verified { subject: file.subject(), digest: expect },
+                blaze_lint::cli::lints::LintFile::Verified { subject: file.subject(), digest: expect },
                 crate::lints::marks_for_file(text),
                 rules,
                 &mut parts,

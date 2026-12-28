@@ -45,6 +45,7 @@
 
 mod allowed;
 mod autofix;
+pub mod cli;
 pub mod complexity_lint;
 pub mod dup;
 mod engine;

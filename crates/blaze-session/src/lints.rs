@@ -1,25 +1,25 @@
 //! Checkout, item identity, driver records and fixes for the CLI lint pass.
 
-use blaze_cli_lint::lints;
+use blaze_lint::cli::lints;
 use blaze_drive::Part;
 use blaze_ids::ContentId;
 use blaze_lint::{Findings, RootMarks, Rule, RuleSet, Scope, Span, TestBits};
 use std::vec::Vec;
 
-pub(crate) use blaze_cli_lint::lints::{
+pub(crate) use blaze_lint::cli::lints::{
     AskedUnit, Keyed, LintCounts, Lints, Splitting, UnitKey, effective_rules,
     file_lints_name, file_part, file_scope, is_lint, level_in, lint_units_sparse,
     marks_of, number_of, own_to_item, reads_own_heads, rule_of, unit_name_of,
 };
 
 #[expect(unused_imports, reason = "keep the lint record codec and planning API available through crate::lints")]
-pub(crate) use blaze_cli_lint::lints::{
+pub(crate) use blaze_lint::cli::lints::{
     COST_BYTES, FileIn, LINT_BASE, SparseFound, SparseLintError, SparseUnit, cost_of,
     file_scope_in, fixes_of, marks_in, unit_name,
 };
 
 #[cfg(test)]
-pub(crate) use blaze_cli_lint::lints::{Batched, ByOffsets, Serial, Split, Structural};
+pub(crate) use blaze_lint::cli::lints::{Batched, ByOffsets, Serial, Split, Structural};
 #[cfg(test)]
 use blaze_drive::{Name, Why};
 #[cfg(test)]

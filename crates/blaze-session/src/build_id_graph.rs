@@ -141,7 +141,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "crates/blaze-cli/src/front_load.rs",
             "crates/blaze-cli-inputs/src/data_include.rs",
             "crates/blaze-cli/src/lints.rs",
-            "crates/blaze-cli-lint/src/lints.rs",
+            "crates/blaze-lint/src/cli/lints.rs",
             "crates/blaze-cli/src/engine_tasks.rs",
             "crates/blaze-cli/src/engine_outlines.rs",
             "crates/blaze-cli/src/sweep.rs",
@@ -157,7 +157,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
         cli_driver_files: &[
             "crates/blaze-cli/src/engine_lints.rs",
             "crates/blaze-cli/src/lints.rs",
-            "crates/blaze-cli-lint/src/lints.rs",
+            "crates/blaze-lint/src/cli/lints.rs",
             "crates/blaze-driver/src/edition.rs",
         ],
     },

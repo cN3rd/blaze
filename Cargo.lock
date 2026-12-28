@@ -294,19 +294,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-cli-lint"
-version = "0.0.0"
-dependencies = [
- "blaze-drive",
- "blaze-ids",
- "blaze-lint",
- "blaze-surface",
- "blaze-zir",
- "rustc_lexer",
- "toml_edit",
-]
-
-[[package]]
 name = "blaze-cli-records"
 version = "0.0.0"
 dependencies = [
@@ -838,6 +825,8 @@ dependencies = [
  "aho-corasick",
  "arrayvec",
  "blake3",
+ "blaze-drive",
+ "blaze-ids",
  "blaze-lint-defs",
  "blaze-sim",
  "blaze-surface",
@@ -849,6 +838,7 @@ dependencies = [
  "memchr",
  "parser",
  "rustc_lexer",
+ "toml_edit",
 ]
 
 [[package]]
@@ -1079,7 +1069,6 @@ dependencies = [
  "blaze-cli-fault",
  "blaze-cli-inputs",
  "blaze-cli-journal",
- "blaze-cli-lint",
  "blaze-cli-records",
  "blaze-cli-source",
  "blaze-cli-store-ops",

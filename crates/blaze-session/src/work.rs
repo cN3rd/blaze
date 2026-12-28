@@ -1225,7 +1225,7 @@ pub(crate) fn outline_file(
                     &outline,
                     text,
                     path,
-                    blaze_cli_lint::lints::LintFile::Verified {
+                    blaze_lint::cli::lints::LintFile::Verified {
                         subject: file.subject(),
                         digest: job.expect,
                     },

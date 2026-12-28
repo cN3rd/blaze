@@ -193,7 +193,6 @@ blaze-cfg-layout = { path = "crates/blaze-cfg-layout" }
 blaze-cli-fault = { path = "crates/blaze-cli-fault" }
 blaze-cli-inputs = { path = "crates/blaze-cli-inputs" }
 blaze-cli-journal = { path = "crates/blaze-cli-journal" }
-blaze-cli-lint = { path = "crates/blaze-cli-lint" }
 blaze-cli-records = { path = "crates/blaze-cli-records" }
 blaze-cli-source = { path = "crates/blaze-cli-source", default-features = false }
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive", "string"] }
