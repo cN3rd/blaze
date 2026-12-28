@@ -1,4 +1,4 @@
-//! The key of a run's record (rules 21 and 65): a blaze-record base key over everything a run's
+//! The key of a run's record (rules 21 and 65): a record base key over everything a run's
 //! outputs can depend on that is known before it runs; the tracked reads are its read list,
 //! filed under the base; the answer is the outputs record ([`crate::outputs`]).
 //!

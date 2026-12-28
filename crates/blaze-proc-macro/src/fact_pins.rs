@@ -22,7 +22,7 @@ use blaze_build_script::{
     };use blaze_pins::CLANG_JSON;
 use blaze_ids::ContentId;
 use std::string::String as CapString;
-use blaze_record::Digest;
+use blaze_build_script::record::Digest;
 
 use crate::{
     script_sandbox::{Tree, answer_now},

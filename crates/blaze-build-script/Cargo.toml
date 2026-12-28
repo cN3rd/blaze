@@ -51,6 +51,8 @@ flate2.workspace = true
 leb128.workspace = true
 
 [dev-dependencies]
+# The moved record simulation's seeded read sequences.
+rand_xoshiro.workspace = true
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.
 blaze-build-script.workspace = true
 # `Alloc::global()` in the tests and the census; `testing::heap()`, a test's root allocator (D102).

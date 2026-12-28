@@ -14,7 +14,7 @@
 //!   are refused (rule 21).
 //!
 //! The store's folder also holds the build scripts' records, one write-once file each
-//! ([`DirStore::build_scripts`], blaze-record's [`Store`]): a put never replaces valid bytes,
+//! ([`DirStore::build_scripts`], `blaze_build_script::record`'s [`Store`]): a put never replaces valid bytes,
 //! and other bytes under a held key are refused.
 
 use std::{
@@ -28,7 +28,7 @@ use blaze_expand::{
     TokenKind, TokenOrigin, TokenStream, Transparency,
 };
 use blaze_ids::{ContentId, Hasher};
-use blaze_record::{Kind, Store, Tally};
+use blaze_build_script::record::{Kind, Store, Tally};
 
 use crate::module::Exported;
 

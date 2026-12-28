@@ -1,4 +1,4 @@
-//! The keys of a record's parts: every hash domain of this crate is here.
+//! The keys of a record's parts: every hash domain of this module is here.
 
 // #![blaze::sans_io]
 

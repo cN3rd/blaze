@@ -15,7 +15,7 @@ blaze-base64	3
 blaze-blake3	17
 blaze-borrow	43
 blaze-build	952
-blaze-build-script	119
+blaze-build-script	50
 blaze-c	4
 blaze-c-front	183
 blaze-cad	105
@@ -84,7 +84,6 @@ blaze-phf	26
 blaze-preview	2
 blaze-proc-macro	193
 blaze-radix	30
-blaze-record	7
 blaze-remote	323
 blaze-report	130
 blaze-rng	3

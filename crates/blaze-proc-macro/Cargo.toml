@@ -46,8 +46,6 @@ blaze-expand.workspace = true
 blaze-ids.workspace = true
 # `CrateItemKey`: the crate a proc macro's definition names (`hook.rs`).
 blaze-id = { workspace = true, optional = true }
-# The record with its reads: base key, read-lists, answers.
-blaze-record.workspace = true
 # The module record's key, as the bootstrap builder computes it.
 sha2.workspace = true
 blake3.workspace = true

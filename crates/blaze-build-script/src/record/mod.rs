@@ -18,7 +18,7 @@
 //! many there were, how many hit, how many read-lists they read and how many reads were
 //! valued. A store's owner takes the counts ([`Counts`]) where it reports.
 //!
-//! The crate owns the key derivations (two domains, both in [`keys`]), the list's encoding and
+//! This module owns the key derivations (two domains, both in [`keys`]), the list's encoding and
 //! layout word, and the chain. It does no IO and holds no clock: the store is a [`Store`] its
 //! caller hands in.
 //!
@@ -52,15 +52,11 @@
 //! A read-list keeps its reads in its filer's order, and the order is part of the list: a
 //! filer that wants one list per set of reads sorts them.
 
-#![no_std]
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
-#![forbid(unsafe_code)]
-
-extern crate alloc;
 
 mod chain;
 mod keys;

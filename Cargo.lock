@@ -191,6 +191,7 @@ dependencies = [
  "const-hex",
  "flate2",
  "leb128",
+ "rand_xoshiro",
  "serde_json",
  "sha1",
 ]
@@ -991,7 +992,6 @@ dependencies = [
  "blaze-manifest",
  "blaze-paths",
  "blaze-pins",
- "blaze-record",
  "blaze-roots",
  "blaze-sim",
  "blaze-surface",
@@ -1025,14 +1025,6 @@ dependencies = [
  "blaze-enc-a64",
  "blaze-sim",
  "blaze-tier",
-]
-
-[[package]]
-name = "blaze-record"
-version = "0.0.0"
-dependencies = [
- "blaze-ids",
- "rand_xoshiro",
 ]
 
 [[package]]

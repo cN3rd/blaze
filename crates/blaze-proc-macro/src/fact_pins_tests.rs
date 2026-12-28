@@ -12,7 +12,7 @@
 
 use blaze_build_script::key::CMode;
 use std::string::String as CapString;
-use blaze_record::Digest;
+use blaze_build_script::record::Digest;
 
 use crate::TestValue;
 use crate::{

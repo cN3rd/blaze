@@ -1,5 +1,5 @@
 //! The chain of read-lists under a base, the lookup through it and the filing into it: the
-//! rule is in the crate's doc.
+//! rule is in the module's doc.
 
 // #![blaze::sans_io]
 
@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use blaze_ids::ContentId;
 use alloc::vec::Vec;
 
-use crate::{
+use crate::record::{
     keys::{AnswerKey, Digest, Slot, list_key},
     list::{ListError, ListRef},
 };
@@ -51,7 +51,7 @@ pub trait Store {
 /// [`Store::tally`]; its owner takes the counts where it reports ([`Tally::take`]). A placing
 /// ([`Filing`]) and a keeping ([`keep_answer`]) count nothing: neither is a lookup.
 ///
-/// Time is not counted: this crate holds no clock. How long a lookup took is in the span its
+/// Time is not counted: this module holds no clock. How long a lookup took is in the span its
 /// caller opens around it.
 ///
 /// Alone on its cache lines: every thread that looks up through the store adds to it.
@@ -508,7 +508,7 @@ impl<'a> Filing<'a> {
         Ok(occupied(store, &self.base, at, &list_key(&self.base, at), || {})?.is_some())
     }
 
-    /// Places `list` (the bytes [`crate::write_list`] wrote for this base) in the chain: in
+    /// Places `list` (the bytes [`crate::record::write_list`] wrote for this base) in the chain: in
     /// generation 0 while it has room or holds the list; else where the generation before the
     /// open one holds it; else in the open generation.
     pub fn place<S: Store>(

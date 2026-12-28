@@ -18,6 +18,8 @@
 
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
 #[cfg(feature = "runner")]
 pub mod c_request;
 #[cfg(feature = "runner")]
@@ -58,6 +60,7 @@ pub mod metadata_ask;
 #[cfg(feature = "runner")]
 pub mod native;
 pub mod outputs;
+pub mod record;
 #[cfg(feature = "runner")]
 pub mod pinned;
 #[cfg(feature = "runner")]

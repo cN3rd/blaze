@@ -510,8 +510,8 @@ fn comptime_sim_case(tape: &Tape, plant: ComptimePlant) -> Result<(), Broken<Tra
         }
         let now = read_now(&tree, &read.subject, None);
         let expected_digest = match read.digest {
-            Some(id) => Some(blaze_record::Digest::Is(id)),
-            None => Some(blaze_record::Digest::Nothing),
+            Some(id) => Some(blaze_build_script::record::Digest::Is(id)),
+            None => Some(blaze_build_script::record::Digest::Nothing),
         };
         if now != expected_digest {
             let _ = fs::remove_dir_all(&root_dir);

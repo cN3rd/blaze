@@ -1,5 +1,5 @@
 use blaze_ids::ContentId;
-use blaze_record::{Kind, Store};
+use blaze_build_script::record::{Kind, Store};
 
 use crate::TestValue as _;
 use super::{DirStore, FilesError};

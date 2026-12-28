@@ -48,7 +48,7 @@ pub fn spawn_receipt(subject: &str) -> Option<(bool, &str)> {
     (key.len() == 64 && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some((grant, key))
 }
 
-/// The kind word a build-script run's read list is filed under (`blaze_record::write_list`).
+/// The kind word a build-script run's read list is filed under (`crate::record::write_list`).
 pub const RUN_KIND: &[u8] = b"build-script run";
 
 /// The kind word of a run that started a host tool: the `host-tool` mark. The origin's sealer

@@ -12,7 +12,7 @@ blaze-alloc-count	0	0	0	2
 blaze-audit	0	0	169	33
 blaze-blake3	0	0	0	7
 blaze-build	0	0	3	0
-blaze-build-script	0	0	0	11
+blaze-build-script	3	0	0	11
 blaze-bytes	0	0	0	3
 blaze-cad-out	0	0	0	1
 blaze-cas	8	0	40	61
@@ -53,7 +53,6 @@ blaze-proc-macro	0	0	30	244
 blaze-queue	0	0	8	0
 blaze-radix	1	0	0	6
 blaze-reclaim	3	0	0	0
-blaze-record	3	0	0	0
 blaze-report	36	0	0	44
 blaze-scope	0	0	0	20
 blaze-shell	0	0	7	236

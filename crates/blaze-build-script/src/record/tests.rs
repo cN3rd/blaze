@@ -15,7 +15,7 @@ use blaze_ids::ContentId;
 use rand_xoshiro::SplitMix64;
 use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
-use crate::{
+use crate::record::{
     AnswerKey, Bounds, Counts, Digest, Error, Filing, Found, Kept, Kind, LAYOUT, ListError,
     ListRef, Placed, Slot, Store, Tally, Walked, WriteError, chain::first_open_for_tests, empty_list,
     keep_answer, list_key, lookup, walk, write_list, write_list_with,

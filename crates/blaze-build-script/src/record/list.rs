@@ -10,7 +10,7 @@
 //!
 //! The **note** is bytes the filer keeps beside the reads (a goal's stable form): part of the
 //! list's bytes, so of its answers' keys, and never read here. A read's **name** is its
-//! filer's encoding of what was read; this crate compares and hashes it and no more.
+//! filer's encoding of what was read; this module compares and hashes it and no more.
 
 // #![blaze::sans_io]
 

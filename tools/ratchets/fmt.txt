@@ -18,7 +18,7 @@ blaze-base64	2	0	7	5	7
 blaze-blake3	1	0	10	40	4
 blaze-borrow	1	0	42	7	3
 blaze-build	26	1	181	150	105
-blaze-build-script	30	2	220	155	115
+blaze-build-script	41	10	254	206	181
 blaze-bytes	1	2	0	2	11
 blaze-c	0	0	100	0	0
 blaze-c-front	3	0	44	26	12
@@ -110,7 +110,6 @@ blaze-proc-macro	49	10	168	1270	218
 blaze-queue	0	4	1	1	14
 blaze-radix	0	1	1	0	5
 blaze-reclaim	0	0	2	1	0
-blaze-record	4	0	15	6	15
 blaze-remote	45	7	158	222	186
 blaze-repl	3	14	10	3	55
 blaze-report	8	0	75	62	44

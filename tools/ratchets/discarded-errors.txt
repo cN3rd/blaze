@@ -12,7 +12,7 @@ blaze-apple-sdk	2
 blaze-audit	27
 blaze-borrow	67
 blaze-build	148
-blaze-build-script	97
+blaze-build-script	51
 blaze-bytes	1
 blaze-c	2
 blaze-c-front	15
@@ -88,7 +88,6 @@ blaze-pqc	78
 blaze-preview	20
 blaze-proc-macro	442
 blaze-radix	1
-blaze-record	3
 blaze-remote	134
 blaze-repl	3
 blaze-report	26
