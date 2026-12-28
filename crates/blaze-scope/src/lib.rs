@@ -10,6 +10,7 @@
 #![no_std]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
 #![feature(box_into_inner)]
+#![feature(portable_simd)]
 
 // The tests' `std` (their collections, threads, `thread_local!` plants); shipped code has none.
 #[cfg(any(test, feature = "records"))]

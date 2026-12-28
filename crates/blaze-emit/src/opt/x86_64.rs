@@ -12220,7 +12220,7 @@ mod tests {
     #[test]
     fn emits_avx2_vpmovx_for_vector_zext_sext_and_trunc() {
         let alloc = test_alloc();
-        // Covers `blaze_columns::enc::bits::unpack` (`Simd<u32, 4>::cast::<u64>()` -> `v4i32` Zext `v4i64`)
+        // Covers `blaze_scope::items_record::enc::bits::unpack` (`Simd<u32, 4>::cast::<u64>()` -> `v4i32` Zext `v4i64`)
         // plus sibling 128->256 widening `Zext`/`Sext` (`vpmov[sz]x*`) and 256->128 narrowing `Trunc`.
         let widen_cases: &[(Scalar, Scalar, u32, Op, u8)] = &[
             (Scalar::I32, Scalar::I64, 4, Op::Zext, 0x35), // vpmovzxdq ymm, xmm

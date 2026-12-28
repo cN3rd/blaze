@@ -35,7 +35,6 @@ blaze-cli	276	6	797	3206	1236
 blaze-cli-spec	1	0	17	14	9
 blaze-code	8	0	30	47	31
 blaze-codemod	1	2	9	21	18
-blaze-columns	5	6	32	43	38
 blaze-comptime	0	0	43	1	0
 blaze-comptime-sys	1	0	23	8	7
 blaze-comptime/rungs/derive-hello	0	0	0	1	0
@@ -114,7 +113,7 @@ blaze-report	8	0	75	62	44
 blaze-rng	0	0	1	0	0
 blaze-roots	0	1	25	0	3
 blaze-run	35	0	254	276	166
-blaze-scope	44	1	339	445	172
+blaze-scope	49	3	395	483	202
 blaze-screen	4	0	81	186	260
 blaze-search	1	0	16	5	5
 blaze-sh	1	0	66	102	29

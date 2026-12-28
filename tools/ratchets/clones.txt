@@ -16,7 +16,6 @@ blaze-cas	110
 blaze-check	7
 blaze-cli	142
 blaze-codemod	1
-blaze-columns	33
 blaze-consteval	47
 blaze-core	108
 blaze-deflate	5
@@ -55,7 +54,7 @@ blaze-radix	5
 blaze-remote	46
 blaze-repl	13
 blaze-report	10
-blaze-scope	32
+blaze-scope	66
 blaze-search	123
 blaze-sh	22
 blaze-shell	316

@@ -31,7 +31,6 @@ blaze-cli	2654
 blaze-cli-spec	17
 blaze-code	3
 blaze-codemod	1
-blaze-columns	25
 blaze-comptime	15
 blaze-comptime-sys	24
 blaze-compute-quic	1
@@ -92,7 +91,7 @@ blaze-repl	3
 blaze-report	26
 blaze-roots	8
 blaze-run	10
-blaze-scope	327
+blaze-scope	304
 blaze-screen	149
 blaze-search	19
 blaze-sfi-verify	3

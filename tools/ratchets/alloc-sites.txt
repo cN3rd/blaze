@@ -18,7 +18,6 @@ blaze-cad-out	0	0	0	1
 blaze-cas	8	0	40	61
 blaze-check	54	0	0	37
 blaze-cli	1	0	354	184
-blaze-columns	0	0	0	3
 blaze-consteval	0	0	0	3
 blaze-core	809	0	245	237
 blaze-drive	0	0	0	1
@@ -54,7 +53,7 @@ blaze-queue	0	0	8	0
 blaze-radix	1	0	0	6
 blaze-reclaim	3	0	0	0
 blaze-report	36	0	0	44
-blaze-scope	0	0	0	20
+blaze-scope	0	0	0	23
 blaze-shell	0	0	7	236
 blaze-sim	0	0	0	31
 blaze-solve	0	0	0	16

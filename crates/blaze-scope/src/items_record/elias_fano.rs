@@ -1,5 +1,5 @@
 //! Nondecreasing offsets, including repeated ends of empty spans. Unlike
-//! [`SortedIds`](crate::enc::ef::SortedIds), the universe is the inclusive last
+//! [`SortedIds`](super::enc::ef::SortedIds), the universe is the inclusive last
 //! value (zero for an empty sequence). Both formats share packing and select.
 //!
 //! Little-endian BZEF01, with offsets relative to the start of the byte slice:
@@ -18,8 +18,8 @@ use core::fmt;
 
 use alloc::vec::Vec;
 
-use crate::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
-use crate::enc::ef::{Bit, QUANTUM};
+use super::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
+use super::enc::ef::{Bit, QUANTUM};
 
 const MAGIC: &[u8; 6] = b"BZEF01";
 const HEADER: usize = 24;
@@ -92,7 +92,7 @@ impl Layout {
 
 /// Append one column. Returns its byte length. Check input before growing
 /// the output so a rejected sequence leaves any earlier columns intact.
-pub fn encode_to<T: crate::Native + Into<u64>>(
+pub fn encode_to<T: Copy + Into<u64>>(
     values: &[T], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
     let n = values.len();
@@ -414,7 +414,7 @@ mod tests {
     fn wire_positions_are_lsb_first_and_include_the_final_zero() {
         // n = 4, U = 17, l = 2. Lows [1,1,2,1], ones at [0,1,3,7].
         let mut out = Vec::new();
-        ({ crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out) }).unwrap();
+        ({ super::super::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out) }).unwrap();
         assert_eq!(out.as_slice(), &[
             b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0,
             4, 0, 0, 0, 9, 0, 0, 0,

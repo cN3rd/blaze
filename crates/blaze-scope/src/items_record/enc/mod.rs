@@ -41,7 +41,7 @@ use foldhash::fast::FixedState;
 use indexmap::IndexMap;
 
 pub use block::{GetCost, Scheme};
-pub use crate::elias_fano::{self, EliasFanoError, EliasFanoView, encode_to as encode_elias_fano};
+pub use super::elias_fano::{EliasFanoError, EliasFanoView, encode_to as encode_elias_fano};
 pub use ids::{IdView, encode_ids};
 pub use ints::{DictUse, IntChoice, IntPolicy, IntView, encode_ints, ints_size};
 pub use strs::{StrChoice, StrPolicy, StrScheme, StrView, encode_strs};
@@ -217,7 +217,7 @@ mod tests {
         encode_ids(&[[]; 3], &mut bytes).unwrap();
         let view = IdView::<0>::open(&bytes).unwrap();
         assert_eq!(view.table().len(), 1);
-        assert_eq!(view.get(2), &[]);
+        assert_eq!(view.get(2), &[] as &[u8; 0]);
     }
 
     #[test]

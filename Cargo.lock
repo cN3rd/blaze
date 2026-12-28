@@ -405,17 +405,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-columns"
-version = "0.0.0"
-dependencies = [
- "flate2",
- "foldhash",
- "indexmap",
- "leb128",
- "rustc_lexer",
-]
-
-[[package]]
 name = "blaze-comptime-sys"
 version = "0.0.0"
 dependencies = [
@@ -1046,7 +1035,6 @@ version = "0.0.0"
 dependencies = [
  "arrayvec",
  "blaze-build-script",
- "blaze-columns",
  "blaze-expand",
  "blaze-format",
  "blaze-ids",
@@ -1066,6 +1054,7 @@ dependencies = [
  "elsa",
  "foldhash",
  "hashbrown",
+ "indexmap",
  "leb128",
  "papaya",
  "parking_lot 0.13.0",

@@ -17,7 +17,6 @@ blaze-check	1
 blaze-cli	14
 blaze-cli-spec	1
 blaze-codemod	1
-blaze-columns	1
 blaze-core	3
 blaze-deflate	1
 blaze-effects	1

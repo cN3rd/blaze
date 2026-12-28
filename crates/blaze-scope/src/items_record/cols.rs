@@ -1,4 +1,4 @@
-//! Column buffers and encoding helpers for [`super::ItemsRecord`] over [`blaze_columns::enc`].
+//! Column buffers and encoding helpers for [`super::ItemsRecord`] over [`super::enc`].
 //!
 //! Each columnar section starts with a fixed `[u32; K]` directory of sub-column byte lengths,
 //! followed by any fixed-width sorted key array (`count * 32` bytes) and the `K` encoded
@@ -7,7 +7,7 @@
 
 use alloc::vec::Vec;
 
-use blaze_columns::enc::{IdView, IntPolicy, IntView, encode_ids, encode_ints};
+use super::enc::{IdView, IntPolicy, IntView, encode_ids, encode_ints};
 use blaze_surface::RecordBytes;
 
 use super::{ItemsRecordError, u32_of};
@@ -17,7 +17,7 @@ static ZERO_ID: [u8; 32] = [0u8; 32];
 /// Proven worst-case byte length written by [`encode_opt_u64`] (`IntPolicy::CONSTANT`,
 /// `DictUse::Never`): 5-byte header + 24-byte directory entry per 1,024-row block + at most
 /// 8 bytes per row (`Scheme::For` at 64-bit width, which the chooser never exceeds) + 8-byte
-/// trailing pad (`blaze_columns::enc::ints`).
+/// trailing pad (`super::enc::ints`).
 pub(super) fn int_col_bound(rows: usize) -> usize {
     if rows == 0 {
         return 0;
@@ -33,7 +33,7 @@ pub(super) fn int_col_bound(rows: usize) -> usize {
 
 /// Proven worst-case byte length written by [`encode_opt_id`]: 6-byte header (`KIND_IDS`, width
 /// 32, distinct count) + at most `32 * rows` bytes for the ID table (when every row is distinct)
-/// + [`int_col_bound`] for the encoded codes column (`blaze_columns::enc::ids`).
+/// + [`int_col_bound`] for the encoded codes column (`super::enc::ids`).
 pub(super) fn id_col_bound(rows: usize) -> usize {
     if rows == 0 {
         return 0;

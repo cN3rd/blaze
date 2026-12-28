@@ -36,6 +36,8 @@
 //! reader over the record names a foreign fn's symbol without expanding anything again.
 
 pub mod buckets;
+mod elias_fano;
+mod enc;
 mod cols;
 pub mod grain;
 pub mod owners;
@@ -89,7 +91,7 @@ const MAGIC: [u8; 4] = *b"BZIT";
 /// 13: an impl row per REFUSED derive ([`each_refused_impl_row`], mark [`REFUSED_CALL`]: D193
 /// point 5): the gap its impls would have filled is a row a question finds, never an absence;
 /// a version-12 record is refused the same way.
-/// 14: columnar encoding (`blaze_columns::enc`) for item, member, impl, bucket and variant
+/// 14: columnar encoding (`enc`) for item, member, impl, bucket and variant
 /// tables (O(1) in-place reads, zero-byte elision for all-default sparse columns, deduplicated
 /// 32-byte ID dictionaries); a version-13 record is refused the same way.
 /// 15: 24-byte crate-prefix-stripped keys in `T_ITEMS`/`T_MEMBERS`/`T_IMPLS`, 8-byte `owners`
@@ -266,7 +268,7 @@ impl From<ItemReadError> for ItemsRecordError {
 #[derive(Clone, Debug)]
 pub enum ItemsRecordError {
     /// The column codec refused to write or open this section.
-    Column { what: &'static str, at: usize, why: blaze_columns::enc::EncError },
+    Column { what: &'static str, at: usize, why: enc::EncError },
     /// The attribute refusal could not be formatted for this item.
     RefusalFormat { item: ItemKey, why: core::fmt::Error },
     /// A section's size does not fit its u32 field.

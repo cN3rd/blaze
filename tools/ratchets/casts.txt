@@ -30,7 +30,6 @@ blaze-cli	815
 blaze-cli-spec	9
 blaze-code	99
 blaze-codemod	6
-blaze-columns	8
 blaze-comptime-sys	186
 blaze-cond	13
 blaze-consteval	369
@@ -87,7 +86,7 @@ blaze-remote	323
 blaze-report	130
 blaze-rng	3
 blaze-run	133
-blaze-scope	758
+blaze-scope	822
 blaze-screen	69
 blaze-search	13
 blaze-sh	145

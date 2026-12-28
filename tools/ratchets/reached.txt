@@ -41,7 +41,6 @@ crates/blaze-cli-test-cone	0	crates/blaze-cas,crates/blaze-cli-cmd,crates/blaze-
 crates/blaze-cli-ui	0	crates/blaze-drive,crates/blaze-engine,crates/blaze-ladder,crates/blaze-own,crates/blaze-std
 crates/blaze-code	2	crates/blaze-ids,crates/blaze-own
 crates/blaze-coff	0	-
-crates/blaze-columns	1	crates/blaze-int,crates/blaze-kit,crates/blaze-own
 crates/blaze-comptime	2	crates/blaze-blake3,crates/blaze-own,crates/blaze-roots
 crates/blaze-comptime-sys	0	crates/blaze-blake3,crates/blaze-comptime,crates/blaze-own
 crates/blaze-cond	0	crates/blaze-blake3,crates/blaze-int,crates/blaze-own
@@ -99,12 +98,12 @@ crates/blaze-report	6	crates/blaze-lex,crates/blaze-own,crates/blaze-text
 crates/blaze-rng	0	-
 crates/blaze-roots	1	crates/blaze-blake3,crates/blaze-own
 crates/blaze-run	1	crates/blaze-blake3,crates/blaze-code,crates/blaze-format,crates/blaze-hash,crates/blaze-own,crates/blaze-sim
-crates/blaze-scope	5	crates/blaze-build-script,crates/blaze-columns,crates/blaze-expand,crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-lib-features,crates/blaze-manifest,crates/blaze-own,crates/blaze-surface,crates/blaze-toolchain,crates/blaze-unit-graph,crates/blaze-zir,crates/edition
+crates/blaze-scope	5	crates/blaze-build-script,crates/blaze-expand,crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-lib-features,crates/blaze-manifest,crates/blaze-own,crates/blaze-surface,crates/blaze-toolchain,crates/blaze-unit-graph,crates/blaze-zir,crates/edition
 crates/blaze-screen	2	crates/blaze-report
 crates/blaze-sim	0	crates/blaze-own,crates/blaze-rng,crates/blaze-text
 crates/blaze-solve	0	crates/blaze-hash,crates/blaze-own
 crates/blaze-spawn	0	crates/blaze-ids,crates/blaze-own,crates/blaze-sys
-crates/blaze-std	22	crates/blaze-alloc-count,crates/blaze-bytes,crates/blaze-check,crates/blaze-columns,crates/blaze-comptime,crates/blaze-core,crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-int,crates/blaze-json-check,crates/blaze-kit,crates/blaze-lex,crates/blaze-machine,crates/blaze-mem,crates/blaze-meter,crates/blaze-own,crates/blaze-phf,crates/blaze-radix,crates/blaze-reclaim,crates/blaze-report,crates/blaze-rng,crates/blaze-roots,crates/blaze-sim,crates/blaze-sys,crates/blaze-tab,crates/blaze-text,crates/blaze-trace
+crates/blaze-std	22	crates/blaze-alloc-count,crates/blaze-bytes,crates/blaze-check,crates/blaze-comptime,crates/blaze-core,crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-int,crates/blaze-json-check,crates/blaze-kit,crates/blaze-lex,crates/blaze-machine,crates/blaze-mem,crates/blaze-meter,crates/blaze-own,crates/blaze-phf,crates/blaze-radix,crates/blaze-reclaim,crates/blaze-report,crates/blaze-rng,crates/blaze-roots,crates/blaze-sim,crates/blaze-sys,crates/blaze-tab,crates/blaze-text,crates/blaze-trace
 crates/blaze-surface	2	crates/blaze-format,crates/blaze-hash,crates/blaze-ids,crates/blaze-own
 crates/blaze-sys	0	-
 crates/blaze-tab	4	crates/blaze-hash,crates/blaze-json-check,crates/blaze-own
