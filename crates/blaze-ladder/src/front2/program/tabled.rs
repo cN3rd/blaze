@@ -75,7 +75,7 @@ pub(super) fn table_one<'n>(
         };
         if let Some(llvm) = lazy::seam_rules::llvm_row(foreign, symbols.link_name.as_deref(), path)? {
             return Ok(finish(None, None, llvm.kind, llvm.build, llvm.track_caller, llvm.symbol.into(),
-                Literals::new(store.tys.alloc()), Some(llvm.intrinsic)));
+                Literals::new(std::alloc::Global), Some(llvm.intrinsic)));
         }
         // The head's ABI, a foreign block's overriding it (head_abi.rs: one rule for the table's
         // rows and for the builder's question of a fn left out): the calling convention AND the
@@ -85,7 +85,7 @@ pub(super) fn table_one<'n>(
         let declared_name = crate::front2::panic_entry::local_name(store, key).map_err(local)?;
         // Core's `#[lang = "panic_impl"]` declaration is no symbol: a call of it is a call of the
         // program's `#[panic_handler]` fn (the walk queued it; `resolve` answers it).
-        let alloc = store.tys.alloc();
+        let alloc = std::alloc::Global;
         let panic_entry = crate::front2::panic_entry::declares(names, store, key, alloc).map_err(local)?;
         // Alloc's `extern "Rust"` allocator declarations are no symbols either: a call of one is a
         // call of its default (the walk queued it; `resolve` answers it), and the marker
@@ -224,7 +224,7 @@ pub(super) fn left_out_or_stop(
 /// one such fn ended the census (survey-left-out-1).
 pub(super) fn lowered_row<'n>(
     names: &'n Names<'n>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     keys: &mut crate::front2::keys::Keys,
     store: &mut Store<'n>,
     body: &Body<'n>,
@@ -236,7 +236,7 @@ pub(super) fn lowered_row<'n>(
         Ok(mut again) => {
             // Relowering changes the shared type table but starts from the original
             // source. Restore the same dense IDs as the already projected record.
-            if !tc::project_owned_body(&mut again.typeck, tys.alloc()) {
+            if !tc::project_owned_body(&mut again.typeck) {
                 return Err((path.into_text(), Front2Refusal::Check(CheckFail::Check {
                     owner: body.owner,
                     error: tc::CheckError::Malformed(tc::Malformed::ExecProjection { owner: body.owner }),
@@ -307,14 +307,13 @@ mod tests {
         let files = [(String::from("/hello-world/src/main.rs"), String::from(HELLO))];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
         let user = crate::crates::UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::crates::Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
         // The store's tables are `'static` (heads.rs `Store::new`): until the test grant hands
         // one down, the global allocator is the only `Alloc<'static>` a test can name.
-        let alloc = blaze_own::Alloc::global();
-        let names = inputs.resolve(&crates, erased.bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let alloc = std::alloc::Global;
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: HELLO }];
         let front = crate::front2::Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let store = Store::new(front.index.lang("sized"), front.frame, alloc);

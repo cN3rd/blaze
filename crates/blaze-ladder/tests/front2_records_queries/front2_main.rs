@@ -21,8 +21,6 @@ use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::front2::world_items::Gap;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_ladder::Covariant;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::Names;
@@ -82,21 +80,21 @@ fn shared_records_hold_no_body_type() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: BODY }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-        let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     let key = |n: &str| {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, Alloc::global())
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
             .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key
     };
     let (sorts, copies) = (key("sorts"), key("copies"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
     // Each fn of `order` lowered and checked in turn over one store; the outcomes by fn.
     let mut run = |order: &[blaze_id::ItemKey]| -> Vec<(blaze_id::ItemKey, String)> {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
         let mut got = Vec::new();
         for &k in order {
             let body = lower_fn(&names, prepared, &mut front.keys, &mut store, k).unwrap_or_else(|e| panic!("lowering {k:x}: {e}"));
@@ -136,22 +134,22 @@ fn a_macro_written_member_checks() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: BODY }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-        let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     assert!(names.notes(0).is_empty(), "crate 0's notes: {:?}", names.notes(0));
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["most"] }, Alloc::global())
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["most"] })
         .unwrap_or_else(|e| panic!("`most`: {e}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`most` not named")).key;
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut buckets = None;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let body = lower_fn(&names, prepared, &mut front.keys, &mut store, main).unwrap_or_else(|e| panic!("lowering `most`: {e}"));
     let view = body.lowered.view();
     let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `most`: {e:?}"));
     let scope = body.scope(&spell);
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
     let checked = check_body(&mut records, &body, &scope);
     let line = format!("u32::MAX through front2: {}", outcome(&checked));
@@ -184,9 +182,9 @@ fn a_plain_main_is_std_mains_input() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(0).is_empty(), "crate 0's notes: {:?}", names.notes(0));
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["main"] }, Alloc::global())
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["main"] })
         .unwrap_or_else(|e| panic!("`main` after std::main: {e}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` not named")).key;
     let text = names.item_text(main).unwrap_or_else(|| panic!("`main` ({main:x}) has no text"));
@@ -213,14 +211,14 @@ fn his_main_through_the_checker() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let resolved = start.elapsed();
     let crate_names: Vec<&str> = crates.iter().map(|c| c.name).collect();
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let survey_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["main"] }, Alloc::global())
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let survey_frame = blaze_ladder::front2::locals::LocalSources::default();
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["main"] })
         .unwrap_or_else(|e| panic!("`main` from his crate root: {e}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` not named")).key;
 
@@ -229,7 +227,7 @@ fn his_main_through_the_checker() {
     // against the keys of the enum's row in the library's `enums` table.
     let root = names.root(0);
     let at = |ns, path: &'static str| {
-        names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[path] }, Alloc::global()).ok().and_then(|f| f.whole(1)).map(|d| d.key)
+        names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[path] }).ok().and_then(|f| f.whole(1)).map(|d| d.key)
     };
     let ok = at(Namespace::Values, "Ok");
     let result = at(Namespace::Types, "Result");
@@ -240,11 +238,11 @@ fn his_main_through_the_checker() {
     out.push_str(&format!("probe: `Ok` is {ok_shown:?}, in some enums row: {in_any:?}; `Result`'s row: {row_keys:?}\n"));
     // The walk: his main lowered and checked, `REACHABLE:` and `BUILDS:`; a lowering that fails
     // is its `WORK LIST (lowering ..)` line and nothing more (the walk returns before any hook).
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let world = World { names: &names, frame: &frame, survey_frame: &survey_frame, prepared, sources: &sources, crate_names: &crate_names, body_sources: None, receivers: Receivers::NotLookedUp };
     let ask = Ask { roots: &[main], build_from: BuildFrom::Main, read: RootRead::Callees, label: "his main" };
     let mut his = HisMain { names: &names, crate_names: &crate_names, frame: &frame, sources: &sources, main, ok };
-    walk(&world, &ask, &mut his, &mut out, Alloc::global()).unwrap_or_else(|e| panic!("{e}"));
+    walk(&world, &ask, &mut his, &mut out, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
     report(out, start);
 }
 
@@ -254,7 +252,7 @@ fn his_main_through_the_checker() {
 struct HisMain<'n> {
     names: &'n Names<'n>,
     crate_names: &'n [&'n str],
-    frame: &'n blaze_mem::Frame,
+    frame: &'n blaze_ladder::front2::locals::LocalSources,
     sources: &'n [SourceFile<'n>],
     main: blaze_id::ItemKey,
     /// `Ok`'s key, from his root.
@@ -274,14 +272,14 @@ impl<'n> WalkHooks<'n> for HisMain<'n> {
         let first = outcome(checked);
         {
             // The command's one frame (the names' lifetime is the frame's).
-            let mut front_r = Front2::new(names, self.frame, self.sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2 (reversed): {e}"));
-            let mut store_r = Store::new(front_r.index.lang("sized"), front_r.frame, blaze_own::Alloc::global());
+            let mut front_r = Front2::new(names, self.frame, self.sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2 (reversed): {e}"));
+            let mut store_r = Store::new(front_r.index.lang("sized"), front_r.frame, std::alloc::Global);
             let mut buckets_r = None;
             let body_r = lower_fn(names, prepared, &mut front_r.keys, &mut store_r, main).unwrap_or_else(|e| panic!("lowering main again: {e}"));
             let view_r = body_r.lowered.view();
             let spell_r = Spelling::of(&view_r).unwrap_or_else(|e| panic!("spelling his main's names again: {e:?}"));
             let scope_r = body_r.scope(&spell_r);
-            let mut consts_r = Consts::new_in(blaze_own::testing::heap().alloc());
+            let mut consts_r = Consts::new_in(std::alloc::Global);
             let mut records_r = Records { names, keys: &mut front_r.keys, index: &front_r.index, store: &mut store_r, buckets: &mut buckets_r, order: BuildOrder::Reversed, consts: Some((&mut consts_r, prepared)) };
             let again = outcome(&check_body(&mut records_r, &body_r, &scope_r));
             assert_eq!(first, again, "his main's check depends on the order its records were made in");
@@ -419,7 +417,7 @@ impl<'n> WalkHooks<'n> for HisMain<'n> {
         // (an alias's bounds are read for this): its head must be made, or refused for another cause.
         if let Some(core) = crate_names.iter().position(|n| *n == "core") {
             let segs = ["ops", "try_trait", "ChangeOutputType"];
-            let found = names::path(names, names.root(core), Namespace::Types, Written { kind: PathKind::Plain, segments: &segs }, Alloc::global());
+            let found = names::path(names, names.root(core), Namespace::Types, Written { kind: PathKind::Plain, segments: &segs });
             let key = found.ok().and_then(|f| f.whole(segs.len()).map(|d| d.key));
             match key.map(|k| (records.store.maps.aliases.get(&k), records.store.maps.alias_gaps.get(&k))) {
                 Some((Some(Some(_)), _)) => out.push_str("T::X rule: core's ChangeOutputType is made, `T::Residual` read through `T: Try`\n"),
@@ -542,10 +540,10 @@ impl<'n> WalkHooks<'n> for HisMain<'n> {
                 // The probe for a name that names nothing: the same text from the item's module,
                 // and its prefixes from his root, through the names library.
                 if let (Some(module), Some(word)) = (names.module_of(k), at) {
-                    let from_item = names::path(names, module, Namespace::Types, Written { kind: PathKind::Plain, segments: &[word] }, Alloc::global());
+                    let from_item = names::path(names, module, Namespace::Types, Written { kind: PathKind::Plain, segments: &[word] });
                     out.push_str(&format!("probe: `{word}` from the item's module: {:?}\n", from_item.as_ref().map(|f| f.whole(1).map(|d| d.key)).map_err(|e| format!("{e}"))));
                     for segs in [&["std"][..], &["std", "ffi"][..], &["std", "ffi", word][..], &["std", "path", "Path"][..], &["std", "alloc", "Allocator"][..], &["Allocator"][..], &["Path"][..]] {
-                        let got = names::path(names, module, Namespace::Types, Written { kind: PathKind::Plain, segments: segs }, Alloc::global());
+                        let got = names::path(names, module, Namespace::Types, Written { kind: PathKind::Plain, segments: segs });
                         out.push_str(&format!("probe: `{}` from the item's module: {:?}\n", segs.join("::"), got.as_ref().map(|f| f.whole(segs.len()).map(|d| d.key)).map_err(|e| format!("{e}"))));
                     }
                 }
@@ -595,27 +593,27 @@ fn second() {
 }
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let crate_names: Vec<&str> = crates.iter().map(|c| c.name).collect();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the walk's frame");
-    let survey_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let survey_frame = blaze_ladder::front2::locals::LocalSources::default();
     let key = |name: &'static str| {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, Alloc::global())
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .unwrap_or_else(|e| panic!("`{name}` from the crate root: {e}"));
         found.whole(1).unwrap_or_else(|| panic!("`{name}` not named")).key
     };
     let (first, second) = (key("first"), key("second"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let world = World { names: &names, frame: &frame, survey_frame: &survey_frame, prepared, sources: &files, crate_names: &crate_names, body_sources: None, receivers: Receivers::Found };
     let ask = Ask { roots: &[first, second, first], build_from: BuildFrom::Roots, read: RootRead::Callees, label: "two roots" };
     let mut out = String::new();
-    let counts = walk(&world, &ask, &mut blaze_ladder::front2::program::walk_report::NoHooks, &mut out, Alloc::global()).unwrap_or_else(|e| panic!("{e}"));
+    let counts = walk(&world, &ask, &mut blaze_ladder::front2::program::walk_report::NoHooks, &mut out, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
     let line = out.lines().find(|l| l.starts_with("REACHABLE:")).unwrap_or_else(|| panic!("no REACHABLE line in:\n{out}"));
     println!("{line}");
     assert_eq!((counts.roots, counts.walked, counts.roots_checked), (2, 2, 2), "`first` given twice is one root; both check:\n{out}");
@@ -657,7 +655,7 @@ fn the_entry_programs_as_far_as_each_gets() {
     ];
     let mut out = String::from("ENTRY PROGRAMS (D104, edition 2024):\n");
     // Every row runs and is printed; what each missed is said at the end, all together.
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let mut missed = CapVec::<String>::new();
     thread::scope(|s| {
@@ -673,9 +671,9 @@ fn the_entry_programs_as_far_as_each_gets() {
                     let inputs = Inputs::new(&user, tc).map_err(blaze_ladder::run::RunError::Crates)?;
                     let crates = inputs.crates();
                     let names = inputs
-                        .resolve(&crates, blaze_own::testing::bump())
+                        .resolve(&crates)
                         .map_err(|e| blaze_ladder::run::RunError::Names { shown: format!("{e}").into_boxed_str() })?;
-                    build_stubbed(&names, &files, &texts, blaze_own::Alloc::global())
+                    build_stubbed(&names, &files, &texts, std::alloc::Global)
                 });
                 let line = match &got {
                     Ok(_) => "BUILT (front, checker and builder: no refusal)".to_string(),

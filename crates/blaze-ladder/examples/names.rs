@@ -16,9 +16,8 @@ use blaze_surface::{Namespace, PathKind};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The program's one allocator, made at its top and handed down: a frame, whose memory comes
     // from the OS (no global heap).
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer)?;
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let alloc = std::alloc::Global;
     let mut args = std::env::args().skip(1);
     let Some(dir) = args.next() else {
         eprintln!("usage: names <project dir> [<path>...]");
@@ -77,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let crates = inputs.crates();
     println!("program crate: edition {:?}, implicit {:?}, deps {:?}", crates[0].edition, crates[0].implicit, crates[0].deps);
-    let names = match inputs.resolve(&crates, erased.bump()) {
+    let names = match inputs.resolve(&crates) {
         Ok(n) => n,
         Err(e) => {
             println!("Names refused: {e}");
@@ -97,7 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for p in &paths {
         let segs: Vec<&str> = p.split("::").collect();
         for ns in [Namespace::Types, Namespace::Values] {
-            match names.path(module, ns, Written { kind: PathKind::Plain, segments: &segs }, alloc) {
+            match names.path(module, ns, Written { kind: PathKind::Plain, segments: &segs }) {
                 Ok(r) => {
                     // Where the definition is: its crate, its module's path and its own name.
                     let krate = names.crate_of(r.def.key);

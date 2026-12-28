@@ -31,7 +31,6 @@ use blaze_expand::{ReadAnswer, ReadKind, Reads};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::body_left::{BodyPlace, file_body_left_reads};
 use blaze_zir::body::call_reads::CallReads;
-use blaze_own::Alloc;
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::include_place::LeftPackage;
 use blaze_scope::left_reads::{CallAt, file_left_reads};
@@ -68,7 +67,7 @@ impl Member {
 
 #[test]
 fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
+    let alloc: std::alloc::Global = std::alloc::Global;
     let facts = EnvFacts {
         crate_name: "user",
         package: Some(("user", "0.1.0")),
@@ -81,12 +80,12 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
         bin_exes: blaze_scope::crate_env::BinNames::NONE,
         meta: None,
     };
-    let env = CrateEnv::of(facts, alloc).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
+    let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
     let member: &'static Member = std::boxed::Box::leak(std::boxed::Box::new(Member { env, told: Mutex::new(Vec::new()) }));
-    let sources: &dyn BodySources = std::boxed::Box::leak(std::boxed::Box::new(Sourced(member)));
+    let sources: &dyn BodySources = std::boxed::Box::leak(std::boxed::Box::new(Sourced::new(member)));
 
     // The body's read list: `sol!`'s run (reads 0..4), then `own!`'s (4..5).
-    let mut reads = Reads::new_in(alloc);
+    let mut reads = Reads::new();
     for subject in ["env:CARGO_MANIFEST_DIR", "file:crates/m/abi/own.json", "file:crates/sibling/x.json", "file:crates/sibling/x.json", "file:crates/m/abi/own.json"] {
         reads.push(ReadKind::ProcMacro, subject, ReadAnswer::Absent).unwrap_or_else(|e| panic!("push: {e:?}"));
     }
@@ -103,7 +102,7 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
 
     // Control 1: the same call at item level, through the item host's filing.
     let item_call = CallAt { from: "/0/crates/m/src/lib.rs", at: 116, call: "macros::sol", shape: CallShape::FnLike };
-    assert_eq!(file_left_reads(member, 0, item_call, &reads, 0..4, alloc), 1);
+    assert_eq!(file_left_reads(member, 0, item_call, &reads, 0..4), 1);
     assert_eq!(member.take(), body_told, "the item host gives the body host's finding, byte for byte");
 
     // Control 2: a call that read only the member's own file gives none.

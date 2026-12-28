@@ -109,18 +109,17 @@ fn run(planted: Planted, cases: &[&'static str]) -> Vec<(&'static str, Outcome)>
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     // A test fixture's allocator, as tests/front2_macro_block_mods.rs takes it.
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     store.locals.plant(planted);
-    let heap = blaze_own::testing::heap();
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     let mut out = Vec::new();
     for &name in cases {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, heap.alloc())
+        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|path| path.whole(1))
             .map(|def| def.key)

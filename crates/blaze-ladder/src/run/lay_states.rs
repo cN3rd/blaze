@@ -36,15 +36,10 @@ use std::vec::Vec as CapVec;
 use blaze_typeck::BodyView;
 
 use super::make_one::{CachedFront, QueryCache};
-use super::{
-    Adts, Alloc, BackLangs, Bodies, BuildError, BuiltParts, CheckedExecBody, ContentId,
-    DataRecord, FrontAdts, FrontEnd, Global, ItemKey, LayoutFacts, List, Mutbl, Named, PNode,
-    PTy, PTys, PortableTys, RunError, Set, Subst, missing_row, published_exec, with_name,
-};
+use super::{Adts, BackLangs, Bodies, BuildError, BuiltParts, CheckedExecBody, ContentId, DataRecord, FrontAdts, FrontEnd, Global, ItemKey, LayoutFacts, List, Mutbl, Named, PNode, PTy, PTys, PortableTys, RunError, Set, Subst, missing_row, published_exec, with_name};
 use crate::code_records::reads::{ReadLog, ReadPlant, Recorded, laid_answer};
 use crate::front2::coroutine_needs::{HOLDS_ITSELF, OrderError, held_coroutines, layout_order, referenced_coroutines};
-use crate::guarded::{Covariant, dedup_sorted};
-
+use crate::sorted::dedup_sorted;
 /// How a lay ended.
 pub(super) enum Lay {
     /// Every state laid and every coroutine built (its three functions in the stash).
@@ -114,7 +109,7 @@ fn ground_saved(
     args: &[PTy],
     ground: &mut PortableTys<'_>,
     facts: &dyn LayoutFacts,
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
 ) -> Result<PTy, BuildError> {
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     // In its own body's record a block (at top level OR nested inside an ADT/combinator/tuple)
@@ -142,8 +137,8 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
     extra_args: Option<List>,
     include_body: bool,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'a>,
-) -> Result<crate::guarded::OwnedVec<'a, CoroutineOf>, RunError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<CoroutineOf>, RunError> {
     let row = program.function(i).ok_or_else(|| missing_row(i))?;
     let name = || row.named();
     let mut roots = { <[_]>::to_vec(args) };
@@ -192,7 +187,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
 }
 
 /// The ground arguments of coroutine `c`'s owner, copied out of the ground table.
-fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, _alloc: Alloc<'a>) -> Result<CapVec<PTy>, BuildError> {
+fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, _alloc: std::alloc::Global) -> Result<CapVec<PTy>, BuildError> {
     let list = ground.view().list(c.owner_args).map_err(|_| BuildError::Malformed { what: "a coroutine's arguments past the ground table" })?;
     Ok(<[_]>::to_vec(list))
 }
@@ -217,8 +212,8 @@ fn body_uses<'a, P: FrontEnd>(
     ci: usize,
     c: CoroutineOf,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'a>,
-) -> Result<crate::guarded::OwnedVec<'a, CoroutineOf>, RunError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<CoroutineOf>, RunError> {
     let row = program.function(ci).ok_or_else(|| missing_row(ci))?;
     let args = args_of(ground, c, alloc).map_err(|error| build_error(program, row.named(), error, None))?;
     roots_of_instance(program, bodies, adts, ci, &args, None, true, ground, alloc)
@@ -251,8 +246,8 @@ pub(super) fn lay_and_build<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     asking: usize,
     roots: &[CoroutineOf],
     pull_plain: bool,
-    kept: Alloc<'static>,
-    alloc: Alloc<'a>,
+    kept: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Lay, RunError> {
     build_states(program, consts, langs, bodies, query_cache, ground, layouts, stash, asking, BuildScope::All(roots), pull_plain, kept, alloc)
 }
@@ -274,8 +269,8 @@ pub(super) fn lay_and_build_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clo
     asking: usize,
     of: CoroutineOf,
     pull_plain: bool,
-    kept: Alloc<'static>,
-    alloc: Alloc<'a>,
+    kept: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Lay, RunError> {
     build_states(program, consts, langs, bodies, query_cache, ground, layouts, stash, asking, BuildScope::One(of), pull_plain, kept, alloc)
 }
@@ -293,8 +288,8 @@ fn build_states<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     asking: usize,
     scope: BuildScope<'_>,
     pull_plain: bool,
-    kept: Alloc<'static>,
-    alloc: Alloc<'a>,
+    kept: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Lay, RunError> {
     let row = program.function(asking).ok_or_else(|| missing_row(asking))?;
     let (roots, include_uses) = match &scope {
@@ -382,7 +377,7 @@ pub(super) fn relay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     layouts: &mut Layouts<L>,
     asking: usize,
     roots: &[CoroutineOf],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Relaid, RunError> {
     let recorded = match order_and_lay(program, &[], langs, bodies, query_cache, ground, layouts, asking, roots, false, alloc)? {
         Ordered::Laid { all, .. } => all,
@@ -435,7 +430,7 @@ pub(super) fn lay_only<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     layouts: &mut Layouts<L>,
     asking: usize,
     roots: &[CoroutineOf],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<LaidOnly, RunError> {
     match order_and_lay(program, consts, langs, bodies, query_cache, ground, layouts, asking, roots, false, alloc)? {
         Ordered::Laid { all, .. } => Ok(LaidOnly::Done(all)),
@@ -482,7 +477,7 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     asking: usize,
     roots: &[CoroutineOf],
     include_uses: bool,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Ordered, RunError> {
     let states = &bodies.coroutines.states;
     let unchecked: Cell<Option<ItemKey>> = Cell::new(None);
@@ -500,8 +495,8 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     let mut all = CapVec::new();
     // Keep first-seen order in the vectors, with constant-time membership across rounds.
     let key = |c: CoroutineOf| (c.owner, c.owner_args, c.ordinal);
-    let mut ordered = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-    let mut queued = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut ordered = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut queued = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut pending = { <[_]>::to_vec(roots) };
     let mut rounds = 0usize;
     while !pending.is_empty() {
@@ -622,17 +617,17 @@ fn build_laid<'a, P: FrontEnd>(
     all: &[CoroutineOf],
     laid_all: &[LaidRows<'a>],
     pull_plain: bool,
-    kept: Alloc<'static>,
-    alloc: Alloc<'a>,
+    kept: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Lay, RunError> {
     // Ensure every coroutine owner's constants (promoted borrows, const blocks, generic consts,
     // and plain constants when `pull_plain`) are in `bodies.const_at` before `build_laid` walks
     // its body: a callee coroutine laid and built ahead of its own owner fn has not been pulled
     // by the caller's own `pull_constants`.
     if program.evaluates_at_args() {
-        let mut seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut seen = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut missing = CapVec::new();
-        let mut needs = crate::front2::const_at::Needs::new_in(alloc);
+        let mut needs = crate::front2::const_at::Needs::new();
         for &c in all.iter() {
             let key = (c.owner, c.owner_args);
             if all.len() > 1 && !({ seen.insert(key) }) {
@@ -731,7 +726,7 @@ fn held_types<'a, P: FrontEnd>(
     ci: usize,
     c: CoroutineOf,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<CapVec<PTy>, BuildError> {
     let function = program.function(ci).ok_or_else(not_answered)?;
     let (Some((body, _)), Some(done)) = (function.body, bodies.checked.get(ci).and_then(Option::as_ref)) else {
@@ -768,7 +763,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     c: CoroutineOf,
     ground: &mut PortableTys<'_>,
     layouts: &mut Layouts<L>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<LaidRows<'a>, BuildError> {
     let types = held_types(program, bodies, adts, ci, c, &mut *ground, alloc)?;
     let recipe = match program.coroutine_recipe(c.owner, c.ordinal) {
@@ -847,7 +842,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
             .map_err(|_| BuildError::Malformed { what: "a coroutine environment past the ground table" })?;
         {
             let env_tys = { <[_]>::to_vec(env_slice) };
-            let mut named = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+            let mut named = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
             for (f, &ty) in done.env_fields_by::<blaze_build::layout::BuildEnv>(block).zip(env_tys.iter()) {
                 if !f.is_whole() || f.how != blaze_typeck::CaptureKind::ByValue {
                     continue;

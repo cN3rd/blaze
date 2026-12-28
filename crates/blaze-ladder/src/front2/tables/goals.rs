@@ -12,7 +12,6 @@
 use core::alloc::Allocator;
 
 use core::sync::atomic::{AtomicUsize, Ordering};
-use crate::guarded::SharedVec;
 use blaze_solve::{Certainty, Def};
 use blaze_solve::assembly::Via;
 use blaze_solve::facts::{Question, Read};
@@ -81,13 +80,13 @@ pub struct GoalTableOpts {
 }
 
 /// One shared goal, owned.
-struct Row<A: Allocator + Copy> {
-    words: SharedVec<u32, A>,
+struct Row {
+    words: Vec<u32>,
     ans: Option<(Certainty, Via)>,
-    ans_words: SharedVec<u32, A>,
+    ans_words: Vec<u32>,
     required_depth: u32,
     overflow: bool,
-    reads: SharedVec<Read, A>,
+    reads: Vec<Read>,
     reads_digest: u64,
 }
 
@@ -97,7 +96,7 @@ struct Row<A: Allocator + Copy> {
 /// and dropped when `Bodies` ends (rule 70).
 pub struct GoalTable<A: Allocator + Copy> {
     opts: GoalTableOpts,
-    rows: papaya::HashMap<u128, Row<A>, foldhash::fast::FixedState>,
+    rows: papaya::HashMap<u128, Row, foldhash::fast::FixedState>,
     slots: AtomicUsize,
     alloc: A,
 }
@@ -174,9 +173,9 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalShare for GoalTable<A> {
                 Err(updated) => count = updated,
             }
         }
-        let words = SharedVec::from_slice_in(key.words, self.alloc);
-        let ans_words = SharedVec::from_slice_in(goal.ans.map_or(&[][..], |a| a.words), self.alloc);
-        let reads = SharedVec::from_slice_in(goal.reads, self.alloc);
+        let words = (key.words).to_vec();
+        let ans_words = (goal.ans.map_or(&[][..], |a| a.words)).to_vec();
+        let reads = (goal.reads).to_vec();
         let row = Row {
             words,
             ans: goal.ans.map(|a| (a.certainty, a.via)),
@@ -207,7 +206,7 @@ mod tests {
 
     #[test]
     fn goal_table_contains_same_scope_and_skips_inner() {
-        let alloc = blaze_own::testing::heap().shared();
+        let alloc = std::alloc::Global;
         let table = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS }, alloc);
         assert_eq!(table.opts(), share_opts_same_scope());
         assert_eq!(table.opts().replay, ReplayMode::SameScope);
@@ -248,7 +247,7 @@ mod tests {
 
     #[test]
     fn goal_table_shards_distribute_and_enforce_cap() {
-        let alloc = blaze_own::testing::heap().shared();
+        let alloc = std::alloc::Global;
         let goal = SharedGoal {
             ans: None,
             required_depth: 1,
@@ -309,7 +308,7 @@ mod tests {
 
     #[test]
     fn concurrent_goal_inserts_never_exceed_cap() {
-        let alloc = blaze_own::testing::heap().shared();
+        let alloc = std::alloc::Global;
         let table = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: 31 }, alloc);
         std::thread::scope(|threads| {
             for worker in 0u32..8 {

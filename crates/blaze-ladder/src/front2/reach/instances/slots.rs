@@ -37,13 +37,12 @@
 
 use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::string::String;
 use std::vec::Vec as CapVec;
 use crate::front2::heads::Want;
 use crate::front2::keys::{Origin, checker_of};
 use crate::front2::program::method_dispatch;
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 
 /// How a trait fn was met (a bit of `Met::how`, beside `AT_INSTANCE`, `AT_OBJECT` and
 /// `BY_BUILDER`): a slot of a table some coercion makes. Asked at the shapes coerced to a
@@ -71,7 +70,7 @@ pub(super) struct Tables {
 
 impl Default for Tables {
     fn default() -> Self {
-        let _alloc = Alloc::global();
+        let _alloc = std::alloc::Global;
         Self { slots: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), shapes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 }
@@ -88,7 +87,7 @@ impl Tables {
         let open_all = coerced.iter().any(|c| c.open_all);
         // (principal, the shape coerced to it, or `None` for a coercion from a type the site
         // does not know), sorted so each principal's entries are together.
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         let mut made = CapVec::new();
         for c in coerced {
             made.extend(c.tables.iter().map(|&(p, s)| (p, Some(s))));
@@ -156,7 +155,7 @@ pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), 
 /// The slots of `principal`'s tables: each dispatchable method of the principal and of every
 /// trait its supertrait clauses name, transitively. Order is the closure's; it is a set to its
 /// readers.
-fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) -> CapVec<Slot> {
+fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: std::alloc::Global) -> CapVec<Slot> {
     let mut out = CapVec::new();
     let mut traits = CapVec::new();
     // A closure that is not whole stopped at a trait whose head was not made (or past the

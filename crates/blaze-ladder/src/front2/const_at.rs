@@ -47,8 +47,6 @@ use blaze_consteval::ConstRecord;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use blaze_typeck::{BodyView, Checked, Def, Expr, ExprId, ItemKey, List, PNode, PTy, PTys, PortableTys};
 
 use super::consts::{BodyRoot, ConstFail};
@@ -129,14 +127,14 @@ impl fmt::Display for ConstAtRefusal {
 
 /// The needs of one instance, each with its ground arguments (types of the build's ground
 /// table), once each, in the order met.
-pub(crate) struct Needs<'a> {
+pub(crate) struct Needs {
     /// The need and its arguments' range in `args`.
-    rows: OwnedVec<'a, (ConstNeed, u32, u32)>,
-    args: OwnedVec<'a, PTy>,
+    rows: Vec<(ConstNeed, u32, u32)>,
+    args: Vec<PTy>,
     /// Hash index from `(ConstNeed, &[PTy])` digest to the head row index in `rows`, paired with
     /// `next` for collision chaining (`u32::MAX` terminates a chain), giving O(1) dedup in `push`.
-    by_hash: Map<u64, u32, FixedState, Alloc<'a>>,
-    next: OwnedVec<'a, u32>,
+    by_hash: Map<u64, u32, FixedState, std::alloc::Global>,
+    next: Vec<u32>,
 }
 
 fn hash_need(need: ConstNeed, args: &[PTy]) -> u64 {
@@ -146,12 +144,12 @@ fn hash_need(need: ConstNeed, args: &[PTy]) -> u64 {
     h.finish()
 }
 
-impl<'a> Needs<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Needs<'a> {
+impl Needs {
+    pub(crate) fn new() -> Needs {
         Needs {
             rows: Vec::new(),
             args: Vec::new(),
-            by_hash: Map::with_hasher_in(FixedState::default(), alloc),
+            by_hash: Map::with_hasher(FixedState::default()),
             next: Vec::new(),
         }
     }
@@ -228,15 +226,15 @@ pub(crate) fn needs_of(
     args: &[PTy],
     ground: &mut PortableTys<'_>,
     facts: &dyn LayoutFacts,
-    scratch: Alloc<'_>,
-    out: &mut Needs<'_>,
+    scratch: std::alloc::Global,
+    out: &mut Needs,
 ) -> Result<(), BuildError> {
     out.clear();
     let malformed = |what| BuildError::Malformed { what };
     let types = done.types.view();
     let def_exprs = done.expr_defs.column::<0>();
     let defs = done.expr_defs.column::<1>();
-    let mut grounded: OwnedVec<'_, PTy> = Vec::new();
+    let mut grounded: Vec<PTy> = Vec::new();
     for (&e, &list) in done.const_args.column::<0>().iter().zip(done.const_args.column::<1>().iter()) {
         let at = def_exprs.binary_search(&e).map_err(|_| malformed("a constant path's arguments with no definition for the path"))?;
         let Some(&Def::Const(item)) = defs.get(at) else {
@@ -313,7 +311,7 @@ pub(crate) fn needs_of(
 /// verifier, which pulls a read list's `Const` rows here (`verify_instance`), asks the same
 /// table: one answer per constant, never the program's record at the build and this table's at
 /// the check (rule 30).
-pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs<'_>) -> Result<(), BuildError> {
+pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs) -> Result<(), BuildError> {
     let at_args = done.const_args.column::<0>();
     for (e, d) in done.expr_defs.column::<0>().iter().zip(done.expr_defs.column::<1>().iter()) {
         if let &Def::Const(item) = d {
@@ -336,13 +334,13 @@ pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs<'_>) -> Result<
 /// The values of one build's needs, by need and ground arguments (types of the build's ground
 /// table, interned: equal types have one id): filled by [`pull`] before each instance's walk,
 /// read by the builder's `Adts` during it.
-pub(crate) struct ConstTable<'a> {
-    rows: Map<ConstNeed, OwnedVec<'a, (OwnedVec<'a, PTy>, DataRecord<Global>)>, FixedState, Alloc<'a>>,
-    alloc: Alloc<'a>,
+pub(crate) struct ConstTable {
+    rows: Map<ConstNeed, Vec<(Vec<PTy>, DataRecord<Global>)>, FixedState, std::alloc::Global>,
+    alloc: std::alloc::Global,
 }
 
-impl<'a> ConstTable<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> ConstTable<'a> {
+impl<'a> ConstTable {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> ConstTable {
         ConstTable {
             rows: Map::with_hasher_in(FixedState::default(), alloc),
             alloc,
@@ -397,7 +395,7 @@ impl<'a> BuildFacts<'a> {
 /// in `table` yet, and files each answer. The first need refused is the instance's refusal.
 /// `facts`: the build's closure and coroutine facts, which closure or coroutine types among the
 /// arguments are laid out from ([`FrontEnd::const_at`]).
-pub(crate) fn pull<P: FrontEnd>(program: &mut P, needs: &Needs<'_>, from: PTys<'_>, table: &mut ConstTable<'_>, facts: BuildFacts<'_>) -> Result<(), ConstAtRefusal> {
+pub(crate) fn pull<P: FrontEnd>(program: &mut P, needs: &Needs, from: PTys<'_>, table: &mut ConstTable, facts: BuildFacts<'_>) -> Result<(), ConstAtRefusal> {
     for (need, args) in needs.iter() {
         if table.get(need, args).is_some() {
             continue;
@@ -436,7 +434,7 @@ fn in_body_key(domain: &'static str, owner: ItemKey, at: ExprId, owner_text: &st
 
 /// The evaluator's record as the builder's data record (the same form, in the build's
 /// allocator).
-pub(crate) fn data_record(record: &ConstRecord<Alloc<'_>>) -> DataRecord<Global> {
+pub(crate) fn data_record(record: &ConstRecord<std::alloc::Global>) -> DataRecord<Global> {
     let mut allocs = DataVec::with_capacity_in(record.data.allocs.len(), Global);
     for a in record.data.allocs.iter() {
         let mut bytes = DataVec::with_capacity_in(a.bytes.len(), Global);
@@ -474,14 +472,14 @@ impl fmt::Display for CopyFail {
 /// node's children have smaller indices, so a sparse DFS collecting only reachable nodes and
 /// mapping them in ascending index order needs no recursion and runs in `O(K log K)` in the
 /// reachable subgraph size `K` rather than `O(|args| · |from|)`), as one list of `into`.
-pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, CopyFail> {
+pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Result<List, CopyFail> {
     if args.is_empty() {
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }
-    let mut mapped: Map<PTy, PTy, FixedState, Alloc<'_>> =
+    let mut mapped: Map<PTy, PTy, FixedState, std::alloc::Global> =
         Map::with_capacity_and_hasher_in(args.len(), FixedState::default(), scratch);
-    let mut stack: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
-    let mut order: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
+    let mut stack: Vec<PTy> = Vec::with_capacity(args.len());
+    let mut order: Vec<PTy> = Vec::with_capacity(args.len());
     // blaze-build each_child requires a stored-allocator output.
     let mut children = std::vec::Vec::new();
     for &ty in args {
@@ -504,7 +502,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
         }
     }
     order.sort_unstable();
-    let mut list: OwnedVec<'_, PTy> = Vec::new();
+    let mut list: Vec<PTy> = Vec::new();
     for &at_pty in order.iter() {
         let raw_node = from.node(at_pty).map_err(|_| CopyFail::Malformed)?;
         if let PNode::Record(s, _) = raw_node {
@@ -512,7 +510,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
                 into.register_record_schema(s, names).map_err(|_| CopyFail::Full)?;
             }
         }
-        let map_list = |l: List, list: &mut OwnedVec<'_, PTy>, mapped: &Map<PTy, PTy, FixedState, Alloc<'_>>, into: &mut PortableTys<'_>| -> Result<List, CopyFail> {
+        let map_list = |l: List, list: &mut Vec<PTy>, mapped: &Map<PTy, PTy, FixedState, std::alloc::Global>, into: &mut PortableTys<'_>| -> Result<List, CopyFail> {
             list.clear();
             for t in from.list(l).map_err(|_| CopyFail::Malformed)? {
                 let id = mapped.get(t).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
@@ -520,7 +518,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
             }
             into.intern_list(list).map_err(|_| CopyFail::Full)
         };
-        let m = |t: PTy, mapped: &Map<PTy, PTy, FixedState, Alloc<'_>>| {
+        let m = |t: PTy, mapped: &Map<PTy, PTy, FixedState, std::alloc::Global>| {
             mapped.get(&t).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)
         };
         if let PNode::Record(s, l) = raw_node {
@@ -563,7 +561,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
         let id = into.intern(node).map_err(|_| CopyFail::Full)?;
         mapped.insert(at_pty, id);
     }
-    let mut out: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
+    let mut out: Vec<PTy> = Vec::with_capacity(args.len());
     for &ty in args {
         let id = mapped.get(&ty).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
         out.push(id);
@@ -573,17 +571,15 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
 
 #[cfg(test)]
 mod tests {
-    use blaze_mem::Frame as MemFrame;
     use blaze_typeck::{Mutbl, UintTy};
 
-    use super::{ConstNeed, CopyFail, ExprId, ItemKey, Needs, OwnedVec, PNode, PTy, PortableTys, copy_ground};
+    use super::{ConstNeed, CopyFail, ExprId, ItemKey, Needs, PNode, PTy, PortableTys, copy_ground};
 
     #[test]
     fn copy_ground_sparse_copies_high_index_and_shared_subtrees() {
-        let Ok(frame) = MemFrame::new(blaze_mem::tag::Tag::Infer) else { unreachable!() };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut from = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut from = PortableTys::new_in();
         let empty = from.intern_list(&[]).ok().unwrap_or_else(|| unreachable!());
         for i in 0..2048u128 {
             let _ = from.intern(PNode::Adt(ItemKey(i + 1), empty)).ok().unwrap_or_else(|| unreachable!());
@@ -595,7 +591,7 @@ mod tests {
         let adt_args = from.intern_list(&[tup, ptr_u8]).ok().unwrap_or_else(|| unreachable!());
         let adt = from.intern(PNode::Adt(ItemKey(99_999), adt_args)).ok().unwrap_or_else(|| unreachable!());
 
-        let mut into = PortableTys::new_in(alloc);
+        let mut into = PortableTys::new_in();
         let copied_list = copy_ground(from.view(), &[adt, tup, adt], &mut into, alloc).ok().unwrap_or_else(|| unreachable!());
         let copied = into.view().list(copied_list).ok().unwrap_or_else(|| unreachable!());
         assert_eq!(copied.len(), 3);
@@ -620,10 +616,9 @@ mod tests {
 
     #[test]
     fn needs_push_dedups_in_insertion_order() {
-        let Ok(frame) = MemFrame::new(blaze_mem::tag::Tag::Infer) else { unreachable!() };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut needs = Needs::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut needs = Needs::new();
         let item = ConstNeed::Item(ItemKey(7));
         let promo_a = ConstNeed::Promoted { owner: ItemKey(1), borrow: ExprId(10) };
         let promo_b = ConstNeed::Promoted { owner: ItemKey(1), borrow: ExprId(11) };
@@ -635,7 +630,7 @@ mod tests {
         assert!(needs.push(promo_b, &[PTy(1), PTy(2)]).is_ok());
         assert!(needs.push(promo_a, &[PTy(1), PTy(2)]).is_ok());
 
-        let got: OwnedVec<'_, (ConstNeed, OwnedVec<'_, PTy>)> = {
+        let got: Vec<(ConstNeed, Vec<PTy>)> = {
             let mut v = Vec::new();
             for (n, a) in needs.iter() {
                 let slice = <[_]>::to_vec(a);

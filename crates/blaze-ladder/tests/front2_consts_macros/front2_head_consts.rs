@@ -30,9 +30,7 @@
 //! tests/front2_const_open.rs does. NOT RUN by the writer (a write-only lane, uncompiled).
 
 
-use blaze_own::BoxCompat;
 use crate::test_assert::Must;
-use blaze_ladder::Covariant;
 use std::vec::Vec as CapVec;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -43,7 +41,6 @@ use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -52,8 +49,8 @@ const EDITION: &str = "2024";
 /// The most constants one fn's lowering may need evaluated before it converts.
 const MOST_LENS: u32 = 8;
 
-fn test_alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn test_alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn open_toolchain() -> Toolchain {
@@ -74,16 +71,16 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
+    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -774,9 +771,9 @@ fn main() {}
         let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
@@ -786,7 +783,7 @@ fn main() {}
             .find(|i| i.header.contains("line!()"))
             .must("impl Check<{ line!() }> for S")
             .key;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let mut evaluator = StoreConsts { names: &names, index: &front.index, prepared };
         let sized = front.index.lang("sized");
         let mut source = SeededHeads::new(SeededHeadsOpts {
@@ -839,14 +836,14 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
             Some(inputs.environment_inventory(core::iter::empty(), core::iter::empty()))
         }
         fn folder(&self, _: usize) -> Option<&str> { None }
-        fn shown_file<'b>(&self, _: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
+        fn shown_file<'b>(&self, _: usize, path: &str, alloc: std::alloc::Global) -> Option<String> {
             Some(str::to_owned(path))
         }
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> { None }
-        fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition<'_>, _: blaze_expand::ProcCall<'_>, _: Alloc<'b>) -> Result<blaze_expand::Produced<'b>, blaze_expand::HostError> {
+        fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition, _: blaze_expand::ProcCall<'_>, _: std::alloc::Global) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
             Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
         }
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 { 0 }
+        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: std::alloc::Global) -> u32 { 0 }
         fn left_package(&self, _: usize, _: blaze_scope::include_place::LeftPackage<'_>) {}
     }
     struct SourcedEval<'r, 'n, S> {
@@ -881,13 +878,13 @@ impl Check<{ file!().len() }> for S {}
         let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let mod_path = format!("src/{mod_file}");
         let sources = [
             SourceFile { path: "src/main.rs", text: root_text.as_str() },
             SourceFile { path: mod_path.as_str(), text: MOD_TEXT },
         ];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
@@ -897,7 +894,7 @@ impl Check<{ file!().len() }> for S {}
             .find(|i| i.header.contains("file!().len()"))
             .must("impl Check<{ file!().len() }> for S")
             .key;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let mut evaluator = SourcedEval {
             inner: StoreConsts { names: &names, index: &front.index, prepared },
             sources: &SHOWN_SOURCES,
@@ -1138,11 +1135,11 @@ fn main() {}
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let opts = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Opts"] }, alloc)
+    let opts = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Opts"] })
         .unwrap_or_else(|e| panic!("Opts: {e}"))
         .whole(1)
         .must("Opts key")
@@ -1157,7 +1154,7 @@ fn main() {}
     let mut seeded_keys = Keys::new();
     file_frozen(&names, Want::Adt(opts), frozen, &seeded, &seeded_keys, alloc).unwrap_or_else(|e| panic!("file_frozen Opts: {e}"));
     let dk = seeded.field_defaults.get(&checker_of(opts)).must("field_defaults")[0].must("first default key");
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut r = Records { names: &names, index: &front.index, store: &mut seeded, keys: &mut seeded_keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
     let val = consts.value(&mut r, prepared, dk).unwrap_or_else(|e| panic!("eval frozen field default: {e}"));
@@ -1244,9 +1241,9 @@ fn main() {}
         let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
@@ -1256,7 +1253,7 @@ fn main() {}
             .find(|i| i.header.contains("column!()"))
             .must("impl Check<{ ... column!() }> for S")
             .key;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let mut evaluator = StoreConsts { names: &names, index: &front.index, prepared };
         let sized = front.index.lang("sized");
         let mut source = SeededHeads::new(SeededHeadsOpts {
@@ -1334,9 +1331,9 @@ fn main() {}
         let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
@@ -1366,7 +1363,7 @@ fn main() {}
                 Some(cond)
             })
             .must("PClause::Const");
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let (mut buckets, mut consts) = (None, Consts::default());
         let mut r = Records { names: &names, index: &front.index, store: &mut seeded, keys: &mut seeded_keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
         let val = consts.value(&mut r, prepared, cond_key).unwrap_or_else(|e| panic!("eval frozen where const: {e}"));
@@ -1408,11 +1405,11 @@ fn main() {}
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let cfg = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Config"] }, alloc)
+    let cfg = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Config"] })
         .unwrap_or_else(|e| panic!("Config: {e}"))
         .whole(1)
         .must("Config key")
@@ -1433,7 +1430,7 @@ fn main() {}
         let head_ref = head_record::from_store(&maker, HeadAt::Fn(dk)).unwrap_or_else(|e| panic!("from_store dk: {e}"));
         head_record::encode(head_ref, maker.tys.view(), alloc).unwrap_or_else(|e| panic!("encode dk: {e}"))
     };
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     {
         let (mut buckets, mut consts) = (None, Consts::default());
         let mut r = Records { names: &names, index: &front.index, store: &mut maker, keys: &mut maker_keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
@@ -1444,9 +1441,10 @@ fn main() {}
     // Seeded/frozen store: empty `locals.head_anons` and empty `anon_marks`, carrying only the
     // decoded frozen `Head::Fn(dk)` and the structural record's `field_defaults` row (under `rk`,
     // NOT `checker_of(cfg)`).
+    let strings = elsa::FrozenVec::<String>::new();
     let mut seeded = Store::new(sized, &frame, alloc);
     let mut seeded_keys = Keys::new();
-    let mut keep_text = |s: &str| -> &str { frame.alloc_str(s) };
+    let mut keep_text = |s: &str| -> &str { strings.push_get(s.to_owned()) };
     let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &seeded.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
         .unwrap_or_else(|e| panic!("decode dk: {e}"));
     seeded
@@ -1464,6 +1462,7 @@ fn main() {}
 /// marks into `anon_marks` in BOTH fresh stores and frozen/seeded stores.
 #[test]
 fn exported_macro_field_default_and_where_const_preserve_dollar_crate_hygiene() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_ladder::front2::consts::int_of;
@@ -1475,7 +1474,7 @@ fn exported_macro_field_default_and_where_const_preserve_dollar_crate_hygiene() 
     use blaze_typeck::PClause;
 
     struct WithDep<'t> {
-        base: &'t blaze_ladder::crates::Texts<'t>,
+        base: blaze_ladder::crates::Texts<'t>,
         dep: usize,
         files: &'t [(&'t str, &'t str)],
     }
@@ -1556,12 +1555,12 @@ fn main() {}
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep: dep_at, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
 
     // 1. Fresh store check (`ok_all` clean with `DEF_VAL == 5 + 2 == 7`, `bad_len` reports E0308).
     let sized = front.index.lang("sized");
@@ -1569,7 +1568,7 @@ fn main() {}
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["ok_all", "bad_len"] {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -1602,7 +1601,7 @@ fn main() {}
     expect("exported macro $crate field default + where const", &got, &[true, false]);
 
     // 2. Frozen/seeded store check for BOTH the macro-emitted field default AND the `where const`.
-    let opts = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["MacroOpts"] }, alloc)
+    let opts = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["MacroOpts"] })
         .unwrap_or_else(|e| panic!("MacroOpts: {e}"))
         .whole(1)
         .must("MacroOpts key")
@@ -1652,13 +1651,14 @@ fn main() {}
 /// and the `const_value_bits_owned` path (no `Self` remains).
 #[test]
 fn macro_head_const_with_inherent_const_and_dollar_crate_preserves_hygiene() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
 
     struct WithDep<'t> {
-        base: &'t blaze_ladder::crates::Texts<'t>,
+        base: blaze_ladder::crates::Texts<'t>,
         dep: usize,
         files: &'t [(&'t str, &'t str)],
     }
@@ -1732,17 +1732,17 @@ fn main() {}
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep: dep_at, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["self_ok", "self_bad", "tag_ok", "tag_bad"] {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -1888,38 +1888,35 @@ fn main() {}
         }
     }
 
-    fn leak<T>(v: T, alloc: Alloc<'static>) -> &'static mut T {
-        std::boxed::Box::leak_static(std::boxed::Box::new_in(v, alloc))
-    }
     let alloc = test_alloc();
-    let bump = blaze_own::testing::bump();
-    let tc: &'static Toolchain = leak(open_toolchain(), alloc);
-    let files: &'static [(String, String)] = leak([("/hello-world/src/main.rs".to_string(), TEXT.to_string())], alloc).as_slice();
+    let bump = &blaze_scope::resolve::ScopeStorage::default();
+    let tc = open_toolchain();
+    let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user: &'static UserCrate<'static> = leak(UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files, edition, panic: blaze_build::Panic::Unwind }, alloc);
-    let inputs: &'static Inputs<'static> = leak(Inputs::new(user, tc).unwrap_or_else(|e| panic!("the crates: {e}")), alloc);
-    let crates = bump.alloc_slice_copy(&inputs.crates());
-    let solved: &'static blaze_scope::resolve::Names<'static> = leak(inputs.resolve(crates, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}")), alloc);
+    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
+    let crates = inputs.crates();
+    let solved = &inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let mut loaded = CapVec::new();
     let mut crate_keys = CapVec::new();
     let mut crate_names = CapVec::new();
     for i in 0..solved.crates().len() {
         let k = solved.krate(i);
-        let nb = aligned(&encode_names(blaze_own::Arena::of(bump), k).must("encode names"), bump);
-        let ib = aligned(&encode_items(k, alloc).must("encode items"), bump);
+        let nb = aligned(&encode_names(k).must("encode names"), bump);
+        let ib = aligned(&encode_items(k).must("encode items"), bump);
         loaded.push((nb, ib));
         crate_keys.push(k.key);
         crate_names.push(k.name);
     }
-    let load: &'static SolvedLoad<'static> = leak(SolvedLoad { solved, records: bump.alloc_slice_copy(&loaded) }, alloc);
-    let rec_frame: &'static blaze_mem::Frame = leak(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("rec frame"), alloc);
-    let log: &'static Log<'static> = leak(Log::new(bump.alloc_slice_copy(&crate_names), alloc), alloc);
-    let records: &'static SourceRecords<'static> = leak(SourceRecords::new(bump.alloc_slice_copy(&crate_keys), load, log, rec_frame, alloc), alloc);
+    let load = SolvedLoad { solved, records: &loaded };
+    let log = Log::new(&crate_names, alloc);
+    let storage = blaze_ladder::front2::source::RecordsStorage::default();
+    let records = &SourceRecords::new(&crate_keys, &load, &log, &storage, alloc);
 
     let line_impl = solved.krate(0).tables.impls.iter().find(|i| i.header.contains("LineEnum")).must("line impl").key;
     let plain_impl = solved.krate(0).tables.impls.iter().find(|i| i.header.contains("PlainTr")).must("plain impl").key;
-    let line_opts = names::path(solved, solved.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["LineOpts"] }, alloc)
+    let line_opts = names::path(solved, solved.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["LineOpts"] })
         .unwrap_or_else(|e| panic!("LineOpts: {e}"))
         .whole(1)
         .must("LineOpts key")
@@ -1927,7 +1924,7 @@ fn main() {}
     let prefix = solved.krate(0).key.prefix();
 
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame: &'static blaze_mem::Frame = leak(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame"), alloc);
+    let frame = &blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(solved, frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let sized = front.index.lang("sized");
 
@@ -1936,7 +1933,7 @@ fn main() {}
         let rec = Recorder::new(RecorderOpts { alloc });
         {
             let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &rec });
-            let prepared = Prepares::new_in(blaze_own::testing::bump());
+            let prepared = &Prepares::new();
             let mut evaluator = StoreConsts { names: view, index: &front.index, prepared };
             let mut source = SeededHeads::new(SeededHeadsOpts {
                 names: view,
@@ -2027,16 +2024,16 @@ fn main() {}
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
 
     let impl_key = names.krate(0).tables.impls.iter().find(|i| i.header.contains("impl S")).must("impl S").key;
-    let trait_key = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] }, alloc)
+    let trait_key = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] })
         .unwrap_or_else(|e| panic!("Tr: {e}"))
         .whole(1)
         .must("Tr key")
@@ -2210,13 +2207,14 @@ fn main() {}
 /// contained inner edit so both `HeadOwner` block mapping and `$crate` hygiene stay intact.
 #[test]
 fn nested_inherent_const_inside_qpath_const_preserves_head_owner_and_hygiene() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{SourceTexts, resolve_crates};
 
     struct WithDep<'t> {
-        base: &'t blaze_ladder::crates::Texts<'t>,
+        base: blaze_ladder::crates::Texts<'t>,
         dep: usize,
         files: &'t [(&'t str, &'t str)],
     }
@@ -2287,17 +2285,17 @@ fn main() {}
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep: dep_at, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["ok_len", "bad_len"] {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -2649,12 +2647,12 @@ fn main() {}
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let lookup = |ns, segs: &[&str]| {
-        names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: segs }, alloc)
+        names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: segs })
             .unwrap_or_else(|e| panic!("{segs:?}: {e}"))
             .whole(segs.len())
             .must("key")
@@ -2685,7 +2683,7 @@ fn main() {}
     // Verify structural interchangeability: `a::Rec` and `b::Rec` unify cleanly despite distinct
     // owner-scoped defaults tags.
     {
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let (mut buckets, mut consts) = (None, Consts::default());
         let fn_key = lookup(Namespace::Values, &["structural_interchange"]);
         let body = lower_fn(&names, prepared, &mut keys, &mut store, fn_key).unwrap_or_else(|e| panic!("lower structural_interchange: {e}"));
@@ -2716,7 +2714,7 @@ fn main() {}
     // Check bodies for BOTH `a::Rec` and `b::Rec` AFTER `b::Rec` has been registered:
     // `World::field_defaults` must resolve `dk_a` for `a::mk` / `mk_a_root` and `dk_b` for
     // `b::mk` / `mk_b_root` (NOT overwritten by `b::Rec`!).
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let (mut buckets, mut consts) = (None, Consts::default());
     let cases: [(&[&str], u128, &str); 6] = [
         (&["a", "mk"], 1, "a::mk must pick a::Rec default (N == 1)"),
@@ -2896,18 +2894,18 @@ fn main() {}
     let user_before = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files_before, edition, panic: blaze_build::Panic::Unwind };
     let inputs_before = Inputs::new(&user_before, &tc).unwrap_or_else(|e| panic!("crates before: {e}"));
     let crates_before = inputs_before.crates();
-    let names_before = inputs_before.resolve(&crates_before, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve before: {e}"));
+    let names_before = inputs_before.resolve(&crates_before).unwrap_or_else(|e| panic!("resolve before: {e}"));
 
     let files_after = [("/hello-world/src/main.rs".to_string(), AFTER.to_string())];
     let user_after = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files_after, edition, panic: blaze_build::Panic::Unwind };
     let inputs_after = Inputs::new(&user_after, &tc).unwrap_or_else(|e| panic!("crates after: {e}"));
     let crates_after = inputs_after.crates();
-    let names_after = inputs_after.resolve(&crates_after, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve after: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let names_after = inputs_after.resolve(&crates_after).unwrap_or_else(|e| panic!("resolve after: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front_before = Front2::new(&names_before, &frame, &[SourceFile { path: "src/main.rs", text: BEFORE }], alloc).unwrap_or_else(|e| panic!("front before: {e}"));
     let front_after = Front2::new(&names_after, &frame, &[SourceFile { path: "src/main.rs", text: AFTER }], alloc).unwrap_or_else(|e| panic!("front after: {e}"));
     let find_opts = |names: &blaze_scope::resolve::Names<'_>| {
-        names::path(names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Opts"] }, alloc)
+        names::path(names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Opts"] })
             .unwrap_or_else(|e| panic!("Opts: {e}"))
             .whole(1)
             .must("Opts key")
@@ -2927,7 +2925,7 @@ fn main() {}
         let head_ref = head_record::from_store(&maker, HeadAt::Fn(dk_before)).unwrap_or_else(|e| panic!("from_store dk_before: {e}"));
         head_record::encode(head_ref, maker.tys.view(), alloc).unwrap_or_else(|e| panic!("encode dk_before: {e}"))
     };
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let val_before = {
         let (mut buckets, mut consts) = (None, Consts::default());
         let mut r = Records { names: &names_before, index: &front_before.index, store: &mut maker, keys: &mut maker_keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
@@ -2945,9 +2943,10 @@ fn main() {}
     );
 
     // 2) Even if seeded directly via `file_heads`, `ensure_field_default_site` must refuse the stale key.
+    let strings = elsa::FrozenVec::<String>::new();
     let mut direct = Store::new(front_after.index.lang("sized"), &frame, alloc);
     let mut direct_keys = Keys::new();
-    let mut keep_text = |s: &str| -> &str { frame.alloc_str(s) };
+    let mut keep_text = |s: &str| -> &str { strings.push_get(s.to_owned()) };
     let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &direct.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
         .unwrap_or_else(|e| panic!("decode dk_before: {e}"));
     direct
@@ -2976,13 +2975,14 @@ fn main() {}
 /// `pattern_ty.rs::macro_ty` (`type A = dep::ty!();`) and `heads.rs::fn_head` (`fn ret() -> dep::ty!()`).
 #[test]
 fn cross_crate_type_macro_in_head_preserves_dollar_crate_hygiene_and_block_owner() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{SourceTexts, resolve_crates};
 
     struct WithDep<'t> {
-        base: &'t blaze_ladder::crates::Texts<'t>,
+        base: blaze_ladder::crates::Texts<'t>,
         dep: usize,
         files: &'t [(&'t str, &'t str)],
     }
@@ -3064,17 +3064,17 @@ fn main() {}
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep: dep_at, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["alias_ok", "alias_bad", "ret_ok", "ret_bad", "gen_ret_ok", "gen_ret_bad"] {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -3115,13 +3115,14 @@ fn main() {}
 /// macro-generated items, and even when `Builder::owner` is `None` (no const block).
 #[test]
 fn outer_path_wrapping_type_macro_does_not_fail_mark_not_in_text_and_keeps_const_marks() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{SourceTexts, resolve_crates};
 
     struct WithDep<'t> {
-        base: &'t blaze_ladder::crates::Texts<'t>,
+        base: blaze_ladder::crates::Texts<'t>,
         dep: usize,
         files: &'t [(&'t str, &'t str)],
     }
@@ -3262,12 +3263,12 @@ fn main() {}
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep: dep_at, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
     let cases = [
@@ -3288,7 +3289,7 @@ fn main() {}
     let mut got = CapVec::new();
     let mut wants = CapVec::new();
     for &(n, want) in &cases {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {

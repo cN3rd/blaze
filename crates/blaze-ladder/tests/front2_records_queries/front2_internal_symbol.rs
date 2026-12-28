@@ -62,7 +62,6 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, build_survey};
 use blaze_ladder::seam::FrontEnd;
-use blaze_own::Alloc;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
@@ -144,8 +143,9 @@ impl<'t> SourceTexts<'t> for Files<'t> {
 /// each, every one a dependency of the program, as std depends on both runtimes), and passes
 /// the resolved names and program files to the test while the backing texts are alive.
 fn with_program(libs: &[(&str, &str)], body: impl FnOnce(&Names<'_>, &[SourceFile<'_>])) {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let files = [SourceFile { path: "src/main.rs", text: ROOT }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -183,13 +183,13 @@ fn with_program(libs: &[(&str, &str)], body: impl FnOnce(&Names<'_>, &[SourceFil
         });
     }
     let sources = Files { user: user.files, libs: &roots };
-    let names = resolve_crates(&crates, Sysroot::default(), &sources, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &sources, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     body(&names, &files);
 }
 
 /// The crate the definition `name` binds to under `panic`, by its name.
 fn bound_crate(names: &Names<'_>, panic: Panic) -> Result<String, InternalRefused> {
-    let key = definition(names, START_PANIC, panic, Alloc::global())?;
+    let key = definition(names, START_PANIC, panic, std::alloc::Global)?;
     let krate = names.crate_of(key).must("a definition's crate");
     Ok(names.krate(krate).name.to_string())
 }
@@ -209,9 +209,9 @@ fn unwind_binds_panic_unwind_abort_binds_panic_abort() {
         assert_eq!(bound_crate(names, Panic::Unwind).as_deref(), Ok("panic_unwind"), "unwind binds panic_unwind");
         assert_eq!(bound_crate(names, Panic::Abort).as_deref(), Ok("panic_abort"), "abort binds panic_abort");
 
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Vec::new();
-        let mut program = Front2Program::survey(names, &frame, files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
+        let mut program = Front2Program::survey(names, &frame, files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("no survey: {e}"));
         let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
         assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
         // Each row with the crate it comes from, asked by the crate's identity: the crate whose
@@ -232,7 +232,7 @@ fn unwind_binds_panic_unwind_abort_binds_panic_abort() {
         assert_eq!(defined.len(), 1, "one runtime entry tabled with its body: {rows:?}");
         assert_eq!(defined[0], Some("panic_unwind"), "panic_unwind's `__rust_start_panic` tabled with its body, not panic_abort's: {rows:?}");
         let mut refused = Vec::new();
-        let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+        let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, std::alloc::Global).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
         let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
         assert!(refusals.is_empty(), "every body builds, the call bound to a known instance: {refusals:?}");
         assert_eq!((counts.built, counts.tried), (2, 2), "`main` and panic_unwind's `__rust_start_panic`");
@@ -253,9 +253,9 @@ fn a_graph_without_the_runtime_is_refused_by_name() {
     with_program(&[], |names, files| {
         assert_eq!(bound_crate(names, Panic::Unwind), Err(InternalRefused::NoPanicRuntime { strategy: Panic::Unwind }));
         assert_eq!(bound_crate(names, Panic::Abort), Err(InternalRefused::NoPanicRuntime { strategy: Panic::Abort }));
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Vec::new();
-        let made = Front2Program::survey(names, &frame, files, &mut left_out, blaze_own::Alloc::global());
+        let made = Front2Program::survey(names, &frame, files, &mut left_out, std::alloc::Global);
         let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
         let refusal = match made {
             Err(e) => format!("{e}"),

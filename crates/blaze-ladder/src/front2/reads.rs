@@ -39,10 +39,8 @@
 
 use blaze_ids::ContentId;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
-use crate::guarded::guard;
 use blaze_typeck as tc;
 use blaze_typeck::{BodyPath, Question, Segment, StableHasher};
 
@@ -268,7 +266,7 @@ pub struct BodyReads {
 
 impl<'a> BodyReads {
     /// The list of a body whose check did not run.
-    pub(crate) fn not_checked(_alloc: Alloc<'a>) -> BodyReads {
+    pub(crate) fn not_checked(_alloc: std::alloc::Global) -> BodyReads {
         BodyReads { rows: Vec::new(), reach: Reach::NotChecked }
     }
 
@@ -293,7 +291,7 @@ impl<'a> BodyReads {
 
     /// The list's one digest: its reach, then each row's fact bytes, whether it has an answer
     /// and the answer (little-endian), in the list's order.
-    pub(crate) fn digest(&self, _alloc: Alloc<'_>) -> ContentId {
+    pub(crate) fn digest(&self, _alloc: std::alloc::Global) -> ContentId {
         // One allocation: the reach byte, then per row its fact (25), the answer flag (1) and
         // the answer (a `u64`, 8): 34. Capacity changes no byte hashed.
         {
@@ -317,13 +315,13 @@ impl<'a> BodyReads {
 pub struct Asked {
     /// The read list of a check that finished but is returned as a failure (diagnostics, or a
     /// gap answered as missing): a finished clean check hands its list back in its `Checked`.
-    pub(crate) finished: Option<tc::ReadList<'static>>,
+    pub(crate) finished: Option<tc::ReadList>,
     /// Every question the last round that ended in a need asked, sorted, without duplicates.
     pub questions: Vec<Question>,
 }
 
 impl<'a> Asked {
-    pub fn new_in(_alloc: Alloc<'a>) -> Asked {
+    pub fn new_in(_alloc: std::alloc::Global) -> Asked {
         Asked { finished: None, questions: Vec::new() }
     }
 }
@@ -353,7 +351,7 @@ impl core::hash::Hasher for Fixed {
         self.write(&v.to_le_bytes());
     }
     fn write_usize(&mut self, v: usize) {
-        self.write(&blaze_own::Int::widen_to::<u64>(v).to_le_bytes());
+        self.write(&((v) as u64).to_le_bytes());
     }
     fn write_i8(&mut self, v: i8) {
         self.write(&v.to_le_bytes());
@@ -371,7 +369,7 @@ impl core::hash::Hasher for Fixed {
         self.write(&v.to_le_bytes());
     }
     fn write_isize(&mut self, v: isize) {
-        self.write(&blaze_own::Int::widen_to::<i64>(v).to_le_bytes());
+        self.write(&((v) as i64).to_le_bytes());
     }
     fn finish(&self) -> u64 {
         self.0.finish()
@@ -445,7 +443,7 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
 /// The rows of `questions` (each with its answer's digest in `answers`, or none of them with
 /// one), sorted by fact, one row per fact. Two questions that are one fact must have one
 /// answer.
-pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: Alloc<'a>) -> Result<Vec<Read>, ReadsError> {
+pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: std::alloc::Global) -> Result<Vec<Read>, ReadsError> {
     facts_with_buckets(questions, answers, module, paths, segments, None, alloc)
 }
 
@@ -467,13 +465,13 @@ pub(crate) fn facts_with_buckets<'a>(
     paths: &[BodyPath],
     segments: &[Segment],
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Vec<Read>, ReadsError> {
     let mut rows = { Vec::with_capacity(questions.len()) };
     let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
     let mut unread_added = false;
-    let mut traits_added = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut traits_added = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for (i, &q) in questions.iter().enumerate() {
         let answer = answers.and_then(|all| all.get(i).copied());
         let fact = fact_of(q, module, paths, segments)?;
@@ -508,7 +506,7 @@ pub(crate) fn facts_with_buckets<'a>(
                                 unread_added = true;
                                 rows.extend(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
-                            if traits_added.0.insert(trait_) {
+                            if traits_added.insert(trait_) {
                                 rows.extend(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
                         }
@@ -592,7 +590,7 @@ mod tests {
         let segments = [segment("a"), segment("f"), segment("g"), segment("a"), segment("f")];
         let paths = [path(0, 0, 2), path(0, 2, 1), path(0, 3, 2)];
         let questions = [Question::FnSig(G), Question::FnSig(F), Question::Path(ScopeId(0), PathIdx(0)), Question::Path(ScopeId(0), PathIdx(2))];
-        let rows = crate::must_ok(facts_of(&questions, Some(&[20, 10, 5, 5]), MODULE, &paths, &segments, blaze_own::testing::heap().alloc()), "every question names a fact");
+        let rows = crate::must_ok(facts_of(&questions, Some(&[20, 10, 5, 5]), MODULE, &paths, &segments, std::alloc::Global), "every question names a fact");
         assert_eq!(rows.len(), 3, "one path written twice is one fact: {rows:?}");
         assert!(rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()), "sorted by the fact's bytes, no duplicate: {rows:?}");
         assert_eq!(rows[1].fact, Fact { kind: FactKind::Head, key: F.0, detail: 0 });
@@ -603,11 +601,11 @@ mod tests {
 
         // The planted bug: the two writings of `a::f` answered differently. One fact with two
         // answers is refused, never merged.
-        let two = facts_of(&questions, Some(&[20, 10, 5, 6]), MODULE, &paths, &segments, blaze_own::testing::heap().alloc());
+        let two = facts_of(&questions, Some(&[20, 10, 5, 6]), MODULE, &paths, &segments, std::alloc::Global);
         assert!(matches!(two, Err(ReadsError::TwoAnswers { first: 5, second: 6, .. })), "two answers to one fact: {two:?}");
 
         // A path the table does not hold is refused by name.
-        let none = facts_of(&[Question::Path(ScopeId(0), PathIdx(9))], None, MODULE, &paths, &segments, blaze_own::testing::heap().alloc());
+        let none = facts_of(&[Question::Path(ScopeId(0), PathIdx(9))], None, MODULE, &paths, &segments, std::alloc::Global);
         assert_eq!(none.err(), Some(ReadsError::UnnamedPath(Question::Path(ScopeId(0), PathIdx(9)))));
         println!("READS: {} facts from {} questions; one path written twice is one fact; two answers to one fact refused", rows.len(), questions.len());
     }

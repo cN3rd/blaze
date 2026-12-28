@@ -11,22 +11,20 @@ use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, Producers};
 use blaze_native::Platform;
 use std::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
 
 use super::{ProgramCrate, Source, Table, open_table, program_image, program_key, program_libraries, table_digest, write_table};
 use crate::front2::links::{CrateLinks, LinkKind, text_links};
 
-fn table_of<'a>(text: &'a str, bump: Bump<'a>) -> Vec<u8> {
+fn table_of<'a>(text: &'a str, bump: &'a elsa::FrozenVec<String>) -> Vec<u8> {
     let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
-    let _alloc = bump.alloc();
+    let _alloc = std::alloc::Global;
     let mut out = Vec::new();
     ({ write_table(&links, &mut out) })
         .unwrap_or_else(|e| panic!("the table writes: {e:?}"));
     out
 }
 
-fn links_of<'a>(table: &'a [u8], alloc: Alloc<'a>) -> CrateLinks<'a> {
+fn links_of<'a>(table: &'a [u8], alloc: std::alloc::Global) -> CrateLinks<'a> {
     match open_table(table, alloc).unwrap_or_else(|e| panic!("the table reads back: {e:?}")) {
         Table::Links(links) => links,
         Table::Refused(words) => panic!("a refused table: {words}"),
@@ -43,11 +41,8 @@ const ONE_LINK: &str = "#[link(name = \"z\")]\nextern \"C\" { fn deflate(); }\n\
 /// Prints `native_links: table of one crate: link z (Dylib), foreign [deflate], exports [rust_cb]`.
 #[test]
 fn a_links_table_holds_link_z_and_a_no_mangle_export() {
-    // The test's one allocator, made at its top: a frame, its memory from the OS.
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let bump = &elsa::FrozenVec::new();
+    let alloc = std::alloc::Global;
     let table = table_of(ONE_LINK, bump);
     let links = links_of(&table, alloc);
     assert_eq!(links.decls.len(), 1, "one #[link]");
@@ -72,11 +67,8 @@ fn a_links_table_holds_link_z_and_a_no_mangle_export() {
 /// Prints `native_links: digest equal after a body edit and a private fn; moved by a private #[no_mangle] fn (exports [hidden, rust_cb])`.
 #[test]
 fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
-    // The test's one allocator, made at its top: a frame, its memory from the OS.
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let bump = &elsa::FrozenVec::new();
+    let alloc = std::alloc::Global;
     let body = "#[link(name = \"z\")]\nextern \"C\" { fn deflate(); }\n\
                 #[unsafe(no_mangle)] pub extern \"C\" fn rust_cb() -> i32 { let two = 2; two - 1 }\n";
     let private_fn = "#[link(name = \"z\")]\nextern \"C\" { fn deflate(); }\n\
@@ -103,11 +95,8 @@ fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
 /// Prints `native_links: a program with no C input: 0 inputs, <n> bytes, key <16 hex>`.
 #[test]
 fn a_program_with_no_c_input_gets_a_system_only_image() {
-    // The test's one allocator, made at its top: a frame, its memory from the OS.
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let bump = &elsa::FrozenVec::new();
+    let alloc = std::alloc::Global;
     let producers = Producers::for_tests(b"native_links");
     let producer = producers.get::<Native>();
     let plain = "pub fn main() { let _ = 1 + 1; }\n";
@@ -123,7 +112,8 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
     let installs = [at.linked(stub).unwrap_or_else(|e| panic!("the stub: {e}"))];
     let key = program_key(&crates, &installs, Platform::MacosArm64, &producer, alloc).unwrap_or_else(|e| panic!("the key: {e:?}"));
     let mut bytes = Vec::new();
-    let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState::default(), &mut bytes, bump)
+    let symbols = elsa::FrozenVec::new();
+    let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState::default(), &mut bytes, &symbols)
         .unwrap_or_else(|e| panic!("a program with no C input is refused: {e:?}"));
     assert_eq!(summary.inputs, 0, "no archive or object on the link line");
     assert!(!bytes.is_empty(), "no empty case: the image is written");
@@ -136,10 +126,8 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
 /// inits, and pointer rows, instead of failing with `Write(NotMac)`.
 #[test]
 fn linux_arm64_no_c_input_writes_elf_so() {
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let bump = &elsa::FrozenVec::new();
+    let alloc = std::alloc::Global;
     let producers = Producers::for_tests(b"native_links_linux");
     let producer = producers.get::<Native>();
     let table = table_of("pub fn main() { let _ = 1 + 1; }\n", bump);
@@ -149,7 +137,8 @@ fn linux_arm64_no_c_input_writes_elf_so() {
     let [one] = asked.as_slice() else { panic!("a program with no C input asks for c alone: {:?}", asked.as_slice()) };
     assert!(matches!(one.source, Source::Linked(_)), "Linux resolves c directly without SDK stubs");
     let mut bytes = Vec::new();
-    let summary = program_image(&crates, &[], Platform::LinuxArm64, &producer, FixedState::default(), &mut bytes, bump)
+    let symbols = elsa::FrozenVec::new();
+    let summary = program_image(&crates, &[], Platform::LinuxArm64, &producer, FixedState::default(), &mut bytes, &symbols)
         .unwrap_or_else(|e| panic!("linux arm64 image refused: {e:?}"));
     assert_eq!(summary.inputs, 0);
     assert!(bytes.starts_with(b"\x7fELF"), "expected ELF header");

@@ -12,7 +12,6 @@ use std::vec::Vec;
 
 use blaze_borrow::lower::state_recipe::StateRecipe;
 use blaze_borrow::lower::{Refusal, lower_async_witness};
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 
 use super::body::Body;
@@ -23,7 +22,7 @@ use super::source::NamesSource;
 
 /// One recipe row: the owner fn, the block's ordinal (blaze-build `coroutines_in`), the recipe
 /// or why the block's flow was refused.
-pub(crate) type RecipeRow = (tc::ItemKey, u32, Result<StateRecipe<Global>, Refusal>);
+pub(crate) type RecipeRow = (tc::ItemKey, u32, Result<StateRecipe, Refusal>);
 
 /// Appends to `rows` the recipe of every async block of `body`, checked as `done`, read over
 /// the body's types as its check read them (`body.tys` with the store's table: exact_interior.rs
@@ -34,10 +33,10 @@ pub(crate) fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     rows: &mut Vec<RecipeRow, A>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), tc::CheckError> {
     let source = body.typeck.view(tc::PTys::EMPTY);
-    let projected = { tc::project_exec(&source, done, alloc) };
+    let projected = { tc::project_exec(&source, done) };
     let Some(exec) = projected? else {
         return Ok(());
     };
@@ -58,7 +57,7 @@ pub(crate) fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
         // The WITNESS lowering (`one_call::Erased`), matching `exact_interior.rs`: what the state
         // stores needs no region, so a region refusal of the borrow lowering never leaves an async
         // block without its state recipe.
-        let recipe = lower_async_witness(&view, done, block, &nested, alloc).and_then(|w| w.state_recipe(&view, Global));
+        let recipe = lower_async_witness(&view, done, block, &nested).and_then(|w| w.state_recipe(&view));
         rows.push((owner, ordinal, recipe));
     }
     Ok(())
@@ -71,7 +70,7 @@ pub(crate) fn sort(rows: &mut Vec<RecipeRow, Global>) {
 
 /// The row of block `ordinal` of `owner` in sorted `rows`: `None` when the owner has no such
 /// block or was not checked.
-pub(crate) fn find(rows: &[RecipeRow], owner: tc::ItemKey, ordinal: u32) -> Option<Result<&StateRecipe<Global>, Refusal>> {
+pub(crate) fn find(rows: &[RecipeRow], owner: tc::ItemKey, ordinal: u32) -> Option<Result<&StateRecipe, Refusal>> {
     let at = rows.binary_search_by_key(&(owner, ordinal), |r| (r.0, r.1)).ok()?;
     Some(rows.get(at)?.2.as_ref().map_err(|e| *e))
 }

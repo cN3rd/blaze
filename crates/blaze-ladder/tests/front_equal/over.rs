@@ -14,7 +14,6 @@ use blaze_ladder::code_records::Builder;
 use blaze_ladder::run::RunError;
 use blaze_ladder::run::make_one::{CheckCount, MakerState, SecondCheck, make_instance};
 use blaze_ladder::seam::FrontEnd;
-use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
 use super::asked::Asked;
@@ -30,11 +29,11 @@ pub(super) struct Over<P> {
     overflow: OverflowChecks,
     ub: UbChecks,
     panic: Panic,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 }
 
 impl<P: FrontEnd> Over<P> {
-    pub(super) fn new(program: Asked<P>, builder: &Builder, alloc: Alloc<'static>) -> Over<P> {
+    pub(super) fn new(program: Asked<P>, builder: &Builder, alloc: std::alloc::Global) -> Over<P> {
         Over {
             program,
             state: None,

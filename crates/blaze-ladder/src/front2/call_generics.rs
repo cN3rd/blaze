@@ -34,7 +34,6 @@
 //! ([`call_bounds_read`]: `FactKind::BorrowHead` with `detail` [`DETAIL`]): the digest of the
 //! resolved bounds, `unread_below` and the trait-bounded parameters, or why none was filed.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
@@ -42,7 +41,7 @@ use blaze_typeck::borrow_air::{CallBounds, OutlivesType};
 use blaze_typeck::region_facts::{Outlives, RegionFacts, UnreadWhy};
 use blaze_typeck::regions::Region;
 
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 
 use super::heads::FnHead;
 use super::reads::{Fact, FactKind, Read};
@@ -89,7 +88,7 @@ pub(crate) struct CallBoundsTable {
 }
 
 impl<'a> CallBoundsTable {
-    pub(crate) fn new_in(_alloc: Alloc<'a>) -> CallBoundsTable {
+    pub(crate) fn new_in(_alloc: std::alloc::Global) -> CallBoundsTable {
         CallBoundsTable {
             rows: Vec::new(),
             reads: Vec::new(),
@@ -121,7 +120,7 @@ impl<'a> CallBoundsTable {
         regions: &dyn RegionFacts,
         future: Option<blaze_id::ItemKey>,
         extra_outlives: &[(u32, Region)],
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) {
         let made = match (head, clauses) {
             (None, _) => Err(CallBoundsRefusal::NoHead),
@@ -168,14 +167,14 @@ fn make<'a>(
     regions: &dyn RegionFacts,
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
-    _alloc: Alloc<'a>,
+    _alloc: std::alloc::Global,
 ) -> Result<CallBoundsBuf, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
     // Every row the region facts give names a `T: 'r` clause of the list with its region.
     for o in declared.iter() {
         if let Outlives::Type { clause, region } = *o {
-            if !matches!(clauses.get(blaze_own::blaze_int::idx(clause)), Some(&tc::PClause::TypeOutlives { region: r, .. }) if r == region) {
+            if !matches!(clauses.get((clause as usize)), Some(&tc::PClause::TypeOutlives { region: r, .. }) if r == region) {
                 return Err(CallBoundsRefusal::Malformed { clause });
             }
         }
@@ -235,7 +234,7 @@ pub(crate) fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoun
                 h.u32(outlives);
             } else {
                 h.tag(3);
-                h.u64(blaze_own::Int::widen_to::<u64>(b.outlives.len()));
+                h.u64(((b.outlives.len()) as u64));
             }
             for &(subject, r) in b.outlives.iter() {
                 h.tag(match subject {
@@ -250,7 +249,7 @@ pub(crate) fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoun
             if let (Ok(_), Ok(trait_bounded)) = counts {
                 h.u32(trait_bounded);
             } else {
-                h.u64(blaze_own::Int::widen_to::<u64>(b.trait_bounded.len()));
+                h.u64(((b.trait_bounded.len()) as u64));
             }
             for &p in b.trait_bounded.iter() {
                 h.u32(p);
@@ -297,10 +296,7 @@ mod tests {
     //! whose regions are unread files nothing (never an empty list); a region-facts row that
     //! names a clause the list does not hold is refused.
 
-    use super::{
-        Alloc, CallBoundsBuf, CallBoundsRefusal, Outlives, OutlivesType, Region, RegionFacts, UnreadWhy,
-        call_bounds_read, make, tc,
-    };
+    use super::{CallBoundsBuf, CallBoundsRefusal, Outlives, OutlivesType, Region, RegionFacts, UnreadWhy, call_bounds_read, make, tc};
     use blaze_typeck::region_facts::{ClauseView, ColView, ParamsView, RegionsUnread, SigRegions};
 
     /// Region facts that answer `outlives` only.
@@ -334,14 +330,14 @@ mod tests {
 
     const G: u128 = 0x67;
 
-    fn a() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn a() -> std::alloc::Global {
+        std::alloc::Global
     }
 
     /// `fn g<T: 'static>(t: T)`'s bounds, read through `make` as `gather` reads them, with the
     /// region facts `facts`.
     fn g(facts: &Facts<'_>) -> Result<CallBoundsBuf, CallBoundsRefusal> {
-        let mut tys = tc::PortableTys::new_in(a());
+        let mut tys = tc::PortableTys::new_in();
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
         { let alloc = a();
@@ -379,7 +375,7 @@ mod tests {
     /// A subject that is no parameter (`&'b U: 'static`) makes every parameter unread.
     #[test]
     fn a_non_param_subject_reads_every_parameter_unread() {
-        let mut tys = tc::PortableTys::new_in(a());
+        let mut tys = tc::PortableTys::new_in();
         let u = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];

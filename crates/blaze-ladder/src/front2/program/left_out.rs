@@ -82,8 +82,7 @@ impl LeftOut {
                 | CheckFail::Const { .. }
                 | CheckFail::Resolve { .. }
                 | CheckFail::ReadsDiffer { .. }
-                | CheckFail::InlineFor { .. }
-                | CheckFail::Frame { .. },
+                | CheckFail::InlineFor { .. },
             )
             | Front2Refusal::Front(..)
             | Front2Refusal::MissingModule { .. }

@@ -26,19 +26,15 @@
 //! reads the log after each body ([`Records::errors`]) and, when it is not empty, prints those
 //! INSTEAD of the body's result: the result of a body checked over a logged error is void.
 
-use blaze_own::hash_tables::ReservedMap as _;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey};
 use std::vec::Vec;
-use blaze_own::ARc;
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use blaze_own::Erased;
-use blaze_own::LocalShare;
-use blaze_scope::GuardedVec;
+use elsa::FrozenMap;
+use std::rc::Rc;
+
 use blaze_scope::attr_values::RowValue;
 use blaze_scope::blocks::ModuleOrigin;
 use blaze_scope::crate_roots::RootsLost;
@@ -48,7 +44,7 @@ use blaze_scope::items_record::{CodeBody, CodeFile, IncompleteReason, Inventory,
 use blaze_scope::names::{self, PathError, Resolved, Unheld, VariantHit, Why, World, Written};
 use blaze_scope::names_record::{Decoded, NamesRecord, NamesRecordError, Verified};
 use blaze_scope::package_path::PackagePath;
-use blaze_scope::resolve::{Names, Place};
+use blaze_scope::resolve::{Names, Place, ScopeStorage};
 use blaze_scope::task::{ItemText, MacroBody, MacroSrc, Variant};
 use blaze_surface::{CrateRootView, Def, Edition, ItemDetail, ItemIndex, ItemKind, Namespace, ScopeView, ThroughScratch};
 
@@ -56,17 +52,16 @@ mod item_grain;
 
 use super::index::ImplAt;
 use super::item_site::{MarksLost, marks_of_column};
-use crate::guarded::Covariant;
 use crate::seam::PositionGap;
 
 /// Single-threaded bounded memoization map in [`Records`]'s allocator (Rule 11, Rule 18).
 ///
 /// Drops its `RefCell` borrow before invoking `compute` so re-entrant lookups on `&Records` never
 /// collide, and enforces `most` and fallible insertion (`try_insert`) so growth stays bounded.
-struct BoundedMemo<'n, K: core::hash::Hash + Eq, V: Copy> {
-    map: RefCell<Covariant<'n, Map<K, V, foldhash::fast::FixedState>>>,
+struct BoundedMemo<K: core::hash::Hash + Eq, V: Copy> {
+    map: RefCell<Map<K, V, foldhash::fast::FixedState>>,
     most: usize,
-    alloc: Alloc<'n>,
+    alloc: std::alloc::Global,
 }
 
 enum BoundedMemoTryError<E> {
@@ -74,13 +69,13 @@ enum BoundedMemoTryError<E> {
     Memo,
 }
 
-impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
-    fn new(most: usize, alloc: Alloc<'n>) -> Self {
-        Self { map: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)), most, alloc }
+impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<K, V> {
+    fn new(most: usize, alloc: std::alloc::Global) -> Self {
+        Self { map: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))), most, alloc }
     }
 
     fn get(&self, key: &K) -> Option<V> {
-        self.map.borrow().get().0.get(key).copied()
+        self.map.borrow().get(key).copied()
     }
 
     fn get_or_compute(&self, key: K, compute: impl FnOnce(&K) -> V) -> Result<V, ()> {
@@ -97,16 +92,14 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         }
         let value = compute(&key).map_err(BoundedMemoTryError::Failed)?;
         let mut map = self.map.borrow_mut();
-        if let Some(&found) = map.get().0.get(&key) {
+        if let Some(&found) = map.get(&key) {
             return Ok(found);
         }
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = map.reserve_and_insert(key, value);
-        if inserted.is_err() {
-            return Err(BoundedMemoTryError::Memo);
-        }
+        map.try_reserve(1).map_err(|_| BoundedMemoTryError::Memo)?;
+        map.insert(key, value);
         Ok(value)
     }
 }
@@ -190,8 +183,8 @@ pub trait NamesSource<'n>: Copy {
 
     /// Only bare record readers can reuse a store-local private method
     /// result without replaying table reads.
-    fn unrecorded_frame(self) -> Option<&'n blaze_mem::Frame> {
-        None
+    fn unrecorded(self) -> bool {
+        false
     }
 
     /// The solved names, for a caller of a function not yet switched to a source; `None` over
@@ -199,7 +192,7 @@ pub trait NamesSource<'n>: Copy {
     fn solved(self) -> Option<&'n Names<'n>>;
 
     /// Complete code reflection inputs, including the current file snapshot.
-    fn code_unit<'a>(self, _krate: usize, _alloc: Alloc<'a>) -> Inventory<'a>
+    fn code_unit<'a>(self, _krate: usize, _alloc: std::alloc::Global) -> Inventory<'a>
     where
         'n: 'a,
     {
@@ -207,7 +200,7 @@ pub trait NamesSource<'n>: Copy {
     }
 
     /// Body host queries need storage lasting for the names session.
-    fn code_host_alloc(self) -> Option<Alloc<'n>> {
+    fn code_host_alloc(self) -> Option<std::alloc::Global> {
         None
     }
 
@@ -288,7 +281,7 @@ pub trait NamesSource<'n>: Copy {
     /// rule): each crate's extern prelude and each `extern crate` it writes, transitively, a
     /// proc-macro unit reached never linked. `None`: a fact of a crate's links not answered
     /// (filed in the log).
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
+    fn linked<'a>(self, roots: &[usize], alloc: std::alloc::Global) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
 
     /// The index of Rust's `std` among the crates (`Some(None)`: the program has none).
     fn sysroot_std(self) -> Option<Option<usize>>;
@@ -317,11 +310,11 @@ pub trait NamesSource<'n>: Copy {
     }
 
     /// Question 2: the traits method resolution may use in `module`, sorted.
-    fn traits_in_scope<'b>(self, module: ItemKey, alloc: Alloc<'b>) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError>;
+    fn traits_in_scope<'b>(self, module: ItemKey, alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError>;
 
     /// Traits a glob of `target` can import at `caller`. Sources must establish
     /// visibility from the caller before returning any traits.
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<GuardedVec<'b, ItemKey>, PathError>;
+    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError>;
 
     /// Question 3: an enum's variants, in declaration order, as the source holds them: read in
     /// place, never copied per question ([`VariantRows`]).
@@ -608,11 +601,11 @@ pub trait NamesSource<'n>: Copy {
     fn module_path(self, module: ItemKey) -> Option<&'n str>;
 
     /// Question 20b: the macro call `call` whose expansion failed (a [`Why::Refused`]'s `call`
-    /// with `RefusedWhy::Expansion`): the macro's path as written and the matcher's reason,
-    /// decoded into `bump`. `None`: no crate's notes
+    /// with `RefusedWhy::Expansion`): the macro's path as written and the matcher's reason.
+    /// `None`: no crate's notes
     /// hold a failure of that call (over records, a row that did not decode is filed in the
     /// log). Read only on an error's path, for its words (path_miss_shown.rs).
-    fn failed_call<'b>(self, call: ItemKey, bump: Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>
+    fn failed_call<'b>(self, call: ItemKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
     where
         'n: 'b;
 
@@ -637,7 +630,7 @@ pub trait NamesSource<'n>: Copy {
     /// `no_mangle` or `export_name`, in key order, passing `(key, name, has_no_mangle, has_export_name)`.
     /// Over records this scans only the `meta` column of `ItemsRecord` (zero file reads); under a
     /// read recorder (`Tables`) it records `NameCell::Exports { krate }`.
-    fn each_export_candidate(self, krate: usize, alloc: Alloc<'_>, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool;
+    fn each_export_candidate(self, krate: usize, alloc: std::alloc::Global, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool;
 
     /// A block's direct binding, before globs. The outer option says whether the scope was read.
     fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>>;
@@ -700,18 +693,18 @@ impl<'n> MacroAt<'n> {
 }
 
 impl<'n> NamesSource<'n> for &'n Names<'n> {
-    fn code_unit<'a>(self, krate: usize, alloc: Alloc<'a>) -> Inventory<'a>
+    fn code_unit<'a>(self, krate: usize, alloc: std::alloc::Global) -> Inventory<'a>
     where
         'n: 'a,
     {
         match self.try_krate(krate) {
-            Some(c) => c.code_unit(alloc),
+            Some(c) => c.code_unit(),
             None => Inventory::Unavailable(IncompleteReason::IncompleteSolve),
         }
     }
 
-    fn code_host_alloc(self) -> Option<Alloc<'n>> {
-        Some(self.alloc())
+    fn code_host_alloc(self) -> Option<std::alloc::Global> {
+        Some(std::alloc::Global)
     }
 
     fn head_lowerings(self) -> Option<&'n super::heads::HeadLowerings> {
@@ -762,10 +755,10 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
     }
 
     fn has_feature(self, krate: usize, name: &str) -> Option<bool> {
-        self.crates().get(krate).map(|c| c.crate_root.as_ref().features.binary_search(&name).is_ok())
+        self.crates().get(krate).map(|c| c.crate_root.features.binary_search(&name).is_ok())
     }
 
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: std::alloc::Global) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         Some(super::linked::Linked::of(self, roots, alloc))
     }
 
@@ -787,7 +780,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
     fn walk(self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
         // The solved names' own allocator, the one they were resolved in (rule 75): a glob walk's
         // scratch is made in it per call, and allocates only when the walk reaches a glob.
-        names::path(self, module, ns, written, Names::alloc(self))
+        names::path(self, module, ns, written)
     }
 
     fn written_module(self, module: ItemKey, n: u8) -> Result<ItemKey, PathError> {
@@ -799,12 +792,12 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         Some(if self.anonymous(module) { ModuleOrigin::AnonBlock } else { ModuleOrigin::Named })
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey, alloc: Alloc<'b>) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
-        Names::traits_in_scope(self, module, alloc)
+    fn traits_in_scope<'b>(self, module: ItemKey, alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+        Names::traits_in_scope(self, module)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<GuardedVec<'b, ItemKey>, PathError> {
-        Names::traits_exported_for(self, target, caller, alloc)
+    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError> {
+        Names::traits_exported_for(self, target, caller)
     }
 
     fn variants(self, owner: ItemKey) -> Option<VariantRows<'n>> {
@@ -870,9 +863,8 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         let holds = |detail| matches!(detail, ItemDetail::Fn { body_holds_items: true }
             | ItemDetail::Const { body_holds_items: true } | ItemDetail::Static { body_holds_items: true });
         // Neither the texts nor the members table has a stable traversal order.
-        blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
-            let scratch = blaze_own::Erased::new(frame);
-            let _alloc = scratch.handle();
+        (|| {
+            let _alloc = std::alloc::Global;
             let mut keys = Vec::new();
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
@@ -888,7 +880,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
                 visit(key)?;
             }
             Ok(())
-        })
+        })()
     }
 
     fn expansion_text(self, krate: usize, call: ItemKey) -> Option<&'n str> {
@@ -1029,18 +1021,16 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
     }
 
     fn body_macro_at(self, module: ItemKey, cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let found = blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
-            let scratch = blaze_own::Erased::new(frame);
-            self.macro_at_cut(module, written, cut, scratch.handle())
-        })?;
+        let found = (|| {
+            self.macro_at_cut(module, written, cut)
+        })()?;
         MacroAt::solved(self, module, written.segments.len(), found)
     }
 
     fn macro_at(self, module: ItemKey, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let found = blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
-            let scratch = blaze_own::Erased::new(frame);
-            self.item_at(module, Namespace::Macros, written, scratch.handle())
-        })?;
+        let found = (|| {
+            self.item_at(module, Namespace::Macros, written)
+        })()?;
         MacroAt::solved(self, module, written.segments.len(), found)
     }
 
@@ -1049,13 +1039,13 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         c.path_of(module)
     }
 
-    fn failed_call<'b>(self, call: ItemKey, bump: Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>
+    fn failed_call<'b>(self, call: ItemKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
     where
         'n: 'b,
     {
         // The crate that stored the call refused, joined as its record's writer joins it
         // (blaze-scope names_record.rs `refused_row`, the one join).
-        self.crates().iter().copied().find_map(|krate| blaze_scope::names_record::refused_row(krate, call, bump))
+        self.crates().iter().copied().find_map(|krate| blaze_scope::names_record::refused_row(krate, call))
     }
 
     fn each_item(self, krate: usize, each: &mut dyn FnMut(ItemKey, ItemKey)) -> bool {
@@ -1064,20 +1054,19 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         }
         // The texts table has no order of its own: sorted here, so both sources give one order.
         // The sorted copy is a task frame's, given back when every row is handed out.
-        blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
-            let scratch = blaze_own::Erased::new(frame);
-            let _alloc = scratch.handle();
+        (|| {
+            let _alloc = std::alloc::Global;
             let mut rows = Vec::new();
             rows.extend(self.items(krate).map(|(key, module, _)| (key, module)));
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
                 each(key, module);
             }
-        });
+        })();
         true
     }
 
-    fn each_export_candidate(self, krate: usize, _alloc: Alloc<'_>, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(self, krate: usize, _alloc: std::alloc::Global, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
         let Some(c) = self.crates().get(krate).copied() else {
             return false;
         };
@@ -1111,7 +1100,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
 
     fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>> {
         let scope = &self.try_krate(Names::crate_of(self, module)?)?.done.get(&module)?.scope;
-        Some(scope.as_ref().get(ns, name).copied())
+        Some(scope.get(ns, name).copied())
     }
 
     fn binds(self, module: ItemKey, ns: Namespace, name: &'n str) -> bool {
@@ -1159,7 +1148,7 @@ pub(crate) enum Which {
 #[derive(Debug)]
 pub enum SourceError<'n> {
     /// A diagnostic from a different reader of this same frozen source generation.
-    LocalScan { message: &'n str },
+    LocalScan { message: String },
     /// No record of this kind is kept for the crate.
     NoRecord { krate: usize, name: &'n str, which: Which },
     /// The crate's items record did not read, or a text it points into is gone or changed.
@@ -1232,7 +1221,7 @@ pub struct Log<'n> {
 }
 
 impl<'n> Log<'n> {
-    pub fn new(crate_names: &'n [&'n str], _alloc: Alloc<'n>) -> Log<'n> {
+    pub fn new(crate_names: &'n [&'n str], _alloc: std::alloc::Global) -> Log<'n> {
         let errors = { Vec::with_capacity(8) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
@@ -1308,8 +1297,8 @@ pub trait Load<'n> {
     }
     /// The current FileItems snapshot. Text-backed sources produce it once per file.
     #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_id::ContentId, edition: Edition, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
-        self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, bump)).transpose()
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+        self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, storage)).transpose()
     }
     /// Only loaders with a frozen source generation can share lexical starts
     /// between independent readers. Return one distinct cell per crate and generation.
@@ -1357,7 +1346,7 @@ pub struct LoadedExpansion<'n> {
 /// key). Bounded by the expansion rows of the records' items records (each call is read
 /// through the items memo once, `ItemsRecord::whole`'s `seen`); an entry is two slices of a
 /// record, so keeping it costs a map row a read text.
-type OriginParts<'n> = RefCell<Covariant<'n, Map<(usize, ItemKey), Option<(&'n [u8], &'n [u8])>, foldhash::fast::FixedState>>>;
+type OriginParts<'n> = RefCell<Map<(usize, ItemKey), Option<(&'n [u8], &'n [u8])>, foldhash::fast::FixedState>>;
 
 /// The loader the two readers hold: the caller's, with "no record kept" filed in the log, and
 /// each expansion read's origin parts kept for its marks ([`OriginParts`]).
@@ -1365,14 +1354,21 @@ type OriginParts<'n> = RefCell<Covariant<'n, Map<(usize, ItemKey), Option<(&'n [
 pub(crate) struct Loader<'n> {
     load: &'n dyn Load<'n>,
     log: &'n Log<'n>,
-    origins: ARc<'n, OriginParts<'n>>,
+    origins: Rc<OriginParts<'n>>,
+}
+
+/// Owns the file data and loader state lent to record readers.
+#[derive(Default)]
+pub struct RecordsStorage<'n> {
+    scope: ScopeStorage<'n>,
+    loaders: elsa::FrozenVec<Box<Loader<'n>>>,
 }
 
 /// Keep the large opened header out of untouched slots. Asking for the
 /// content key alone need not open a dependency's names or items.
 #[derive(Default)]
 struct CrateSlot<'n> {
-    names: OnceCell<Option<&'n NamesRecord<'n>>>,
+    names: OnceCell<Option<Box<NamesRecord<'n>>>>,
     content: OnceCell<Option<blaze_id::ContentId>>,
 }
 
@@ -1382,8 +1378,8 @@ impl<'n> Records<'n> {
         *self.slots.get(krate)?.content.get_or_init(|| self.load.content_id(krate))
     }
 
-    fn names_of(&self, krate: usize) -> Option<&'n NamesRecord<'n>> {
-        *self.slots.get(krate)?.names.get_or_init(|| {
+    fn names_of(&self, krate: usize) -> Option<&NamesRecord<'n>> {
+        self.slots.get(krate)?.names.get_or_init(|| {
             let proof = match self.load.names_verified(krate) {
                 // Keep a loader's shared bitmap. For an unbound lazy proof, scope_of
                 // already caches each validated view. A bitmap per reader would
@@ -1412,23 +1408,22 @@ impl<'n> Records<'n> {
             decoded.crates += 1;
             decoded.bytes += proof.byte_len();
             self.names_decoded.set(decoded);
-            Some(&*self.bump.alloc_val(NamesRecord::open(proof)))
-        })
+            Some(Box::new(NamesRecord::open(proof)))
+        }).as_deref()
     }
 
-    fn names_for_key(&self, key: ItemKey) -> Option<&'n NamesRecord<'n>> {
+    fn names_for_key(&self, key: ItemKey) -> Option<&NamesRecord<'n>> {
         self.names_of(self.items.crate_of(key)?)
     }
 
     // Cache only present rows, bounding both maps by the immutable input.
     // Release the map borrow before the loader can call back into this reader.
-    fn scope_of(&self, module: ItemKey) -> Option<&'n ScopeView<'n>> {
-        if let Some(&view) = self.scopes.borrow().get(&module) {
+    fn scope_of(&self, module: ItemKey) -> Option<&ScopeView<'n>> {
+        if let Some(view) = self.scopes.get(&module) {
             return Some(view);
         }
-        let view = &*self.bump.alloc_val(self.names_for_key(module)?.scope(module)?);
-        self.scopes.borrow_mut().insert(module, view);
-        Some(view)
+        let view = self.names_for_key(module)?.scope(module)?;
+        Some(self.scopes.insert(module, Box::new(view)))
     }
 
     fn variants_of(&self, owner: ItemKey) -> Option<blaze_scope::names_record::Variants<'n>> {
@@ -1508,13 +1503,13 @@ impl<'n> LoadItems<'n> for Loader<'n> {
     fn expansion(&self, krate: usize, call: ItemKey) -> Option<&'n str> {
         let read = self.load.expansion(krate, call)?;
         let mut origins = self.origins.borrow_mut();
-        let _alloc = origins.get().1;
+        let _alloc = std::alloc::Global;
         origins.insert((krate, call), read.origins);
         Some(read.text)
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_id::ContentId, edition: Edition, bump: Bump<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
-        self.load.file_items(krate, index, path, surface, edition, bump)
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+        self.load.file_items(krate, index, path, surface, edition, storage)
     }
 }
 
@@ -1602,21 +1597,20 @@ impl ExactSizeIterator for VariantIter<'_> {}
 pub struct Records<'n> {
     /// A verified trait item's block-bearing header length, including
     /// negative answers. Positions are relative to this reader's item text.
-    trait_headers: RefCell<HashMap<ItemKey, Option<usize>, foldhash::fast::FixedState, Alloc<'n>>>,
+    trait_headers: RefCell<HashMap<ItemKey, Option<usize>, foldhash::fast::FixedState, std::alloc::Global>>,
     method_views: Cell<Option<&'n super::borrows::MethodViews>>,
     method_views_active: Cell<bool>,
-    view_langs: Cell<Option<(&'n [usize], blaze_id::ContentId)>>,
-    slots: &'n [CrateSlot<'n>],
-    scopes: RefCell<HashMap<ItemKey, &'n ScopeView<'n>, foldhash::fast::FixedState, Alloc<'n>>>,
-    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState, Alloc<'n>>>,
+    view_langs: OnceCell<(Vec<usize>, blaze_id::ContentId)>,
+    slots: Vec<CrateSlot<'n>>,
+    scopes: FrozenMap<ItemKey, Box<ScopeView<'n>>, foldhash::fast::FixedState>,
+    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState, std::alloc::Global>>,
     names_decoded: Cell<Decoded>,
-    bump: Bump<'n>,
-    items: RecordItems<'n, Loader<'n>>,
+    items: RecordItems<'n>,
     keys: &'n [CrateItemKey],
     /// The origin parts the items reader's loader brought with each expansion text it read, the
     /// same table its [`Loader`] fills: [`NamesSource::text_marks`] takes a call's parts here,
     /// never by a second read of its record (F4).
-    origin_parts: ARc<'n, OriginParts<'n>>,
+    origin_parts: Rc<OriginParts<'n>>,
     /// The caller's loader for snapshot metadata and [`Records::plant_reread_origins`].
     load: &'n dyn Load<'n>,
     /// A test's planted bug: [`NamesSource::text_marks`] reads the record again for its origin
@@ -1625,14 +1619,9 @@ pub struct Records<'n> {
     log: &'n Log<'n>,
     /// Signature lowerings made through this records reader, including unsuccessful attempts.
     head_lowerings: super::heads::HeadLowerings,
-    /// The command's frame: what is made ONCE per records and kept for them (the lang crates'
-    /// list, [`Records::name_lang_crates`]). Nothing is put here per question: a frame is never
-    /// reset under the records, so a per-lookup copy would grow it by every body checked over
-    /// them (the guard: blaze-cli engine_bodies.rs measures it per body).
-    frame: &'n blaze_mem::Frame,
     /// What [`NamesSource::key_beginning`] answered, by the 16 bytes asked: one search per key
     /// per command, a search that could not answer not kept. At most [`MOST_BEGINNINGS`].
-    beginnings: BoundedMemo<'n, [u8; 16], Option<ItemKey>>,
+    beginnings: BoundedMemo<[u8; 16], Option<ItemKey>>,
     /// A test's planted bug: the crate whose impl rows are withheld ([`Records::plant_no_impls`]).
     no_impls: Cell<Option<usize>>,
     /// A test's planted bug: the impl whose bucket row is withheld
@@ -1640,13 +1629,11 @@ pub struct Records<'n> {
     no_bucket_impl: Cell<Option<ItemKey>>,
     /// The crates that may write incoherent impls and the fact's digest
     /// ([`Records::name_lang_crates`]); `None` until the lang crates are named.
-    incoherent: Cell<Option<(&'n [usize], blaze_id::ContentId)>>,
+    incoherent: OnceCell<(Vec<usize>, blaze_id::ContentId)>,
     /// Pre-built impl tables (front2 buckets/records.rs, `TableSet::paged`) attached directly to
     /// these records so `LazyProgram` reads `check`'s `ImplBucket` tables in place instead of
     /// scanning crate `ItemsRecord` buckets.
-    impl_tables: Cell<Option<&'n super::buckets::TableSet<'n>>>,
-    // This reader may live in a no-drop frame. Only memoize borrowed inputs
-    // and their digest here, never heap-owned proof slots.
+    impl_tables: OnceCell<super::buckets::TableSet<'n>>,
     solver_snapshot: Cell<Option<SolverSnapshot<'n>>>,
     stale_scratch: Cell<bool>,
     /// A test's planted bug: the item whose row is withheld ([`Records::plant_no_item`]).
@@ -1658,7 +1645,7 @@ pub struct Records<'n> {
     /// column opened and verified ONCE (rule 74), its view handed out after in O(1). Before
     /// (tempo `engine-check`, 2026-11-17): every head and body site of an expansion re-opened
     /// the column, each open reading every mark and row. At most [`MOST_MARKED_TEXTS`].
-    marks: RefCell<Covariant<'n, Map<(usize, ItemKey), Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>, foldhash::fast::FixedState>>>,
+    marks: RefCell<Map<(usize, ItemKey), Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>, foldhash::fast::FixedState>>,
     /// Origin columns opened so far ([`Opened::origins`]).
     origins_opened: Cell<u64>,
     /// The ONE glob walk's working memory of every path these records resolve
@@ -1667,44 +1654,44 @@ pub struct Records<'n> {
     /// `engine-check`, 2026-11-18 stack sample): `names::path` made a fresh scratch per path, per
     /// segment and per lexical layer. Records are one thread's (they hold `RefCell`s), and a walk
     /// calls nothing that walks again, so the borrow is never contended.
-    scratch: RefCell<ThroughScratch<'n>>,
+    scratch: RefCell<ThroughScratch>,
     /// Per-crate syntax settings read once from file 0. A root that did not read is not kept.
-    extensions: BoundedMemo<'n, usize, (parser::Extensions, parser::VerificationEnabled)>,
+    extensions: BoundedMemo<usize, (parser::Extensions, parser::VerificationEnabled)>,
     /// Per-crate written-local item start cache (`local_position::in_source`), built lazily once
     /// per crate on the first written-local source-position lookup so repeated publications do
     /// not rescan every enclosing body in the crate.
-    local_starts: RefCell<Covariant<'n, Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>, foldhash::fast::FixedState>>>,
+    local_starts: RefCell<Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>, foldhash::fast::FixedState>>,
     /// Each member's current text borrows this reader's checked file snapshot.
-    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState, Alloc<'n>>, foldhash::fast::FixedState, Alloc<'n>>>,
-    position_lines: RefCell<HashMap<(usize, u32), PositionLines<Alloc<'n>>, foldhash::fast::FixedState, Alloc<'n>>>,
+    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState, std::alloc::Global>, foldhash::fast::FixedState, std::alloc::Global>>,
+    position_lines: RefCell<HashMap<(usize, u32), PositionLines, foldhash::fast::FixedState, std::alloc::Global>>,
     /// Per-(crate, file) source-domain digest (`blaze_scope::resolve::file_id`) memoized by
     /// borrowed snapshot slice identity so repeated `code_id_of` evaluations over one `Records`
     /// reader hash each linked source file at most once.
-    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState, Alloc<'n>>>,
+    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState, std::alloc::Global>>,
     /// The allocator the records were opened with, the caller's: a walk's and a digest's
     /// scratch too.
-    alloc: Alloc<'n>,
+    alloc: std::alloc::Global,
 }
 
-type LocalStarts<'n> = Covariant<'n, Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>>;
+type LocalStarts<'n> = Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
-type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>;
+type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState, std::alloc::Global>;
 
 /// Store only line starts and the extra bytes of multi-byte characters.
 /// Even a single generated line with many positions needs just one scan.
-struct PositionLines<A: core::alloc::Allocator + Copy> {
-    lines: super::inspect::LineIndex<A>,
-    continuation: crate::guarded::SharedVec<usize, A>,
+struct PositionLines {
+    lines: super::inspect::LineIndex,
+    continuation: Vec<usize>,
 }
 
-impl<A: core::alloc::Allocator + Copy> PositionLines<A> {
-    fn new(text: &str, alloc: A) -> Self {
-        let lines = super::inspect::LineIndex::new(text, alloc);
-        let mut continuation = crate::guarded::SharedVec::new_in(alloc);
+impl PositionLines {
+    fn new(text: &str) -> Self {
+        let lines = super::inspect::LineIndex::new(text);
+        let mut continuation = Vec::new();
         if !text.is_ascii() {
             for (i, byte) in text.bytes().enumerate() {
                 if byte & 0xc0 == 0x80 {
-                    continuation.push_in(i);
+                    continuation.push(i);
                 }
             }
         }
@@ -1725,23 +1712,23 @@ impl<A: core::alloc::Allocator + Copy> PositionLines<A> {
     }
 }
 
-type FrozenLines = HashMap<u32, PositionLines<blaze_own::SharedAlloc<'static>>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>;
+type FrozenLines = HashMap<u32, PositionLines, foldhash::fast::FixedState, std::alloc::Global>;
 
 enum ScanCause {
     Items(usize, ItemsRecordError),
-    Diagnostic(blaze_own::String<blaze_own::SharedAlloc<'static>>),
+    Diagnostic(std::string::String),
 }
 
 /// One crate in one immutable native compile. Only keys and offsets cross
 /// worker boundaries. Neither text nor a worker allocator escapes the scan.
 pub struct SharedLocalStarts {
-    alloc: blaze_own::SharedAlloc<'static>,
+    alloc: std::alloc::Global,
     starts: std::sync::OnceLock<Result<FrozenStarts, (PositionGap, Option<ScanCause>)>>,
     files: parking_lot::RwLock<FrozenLines>,
 }
 
 impl SharedLocalStarts {
-    pub fn new(alloc: blaze_own::SharedAlloc<'static>) -> Self {
+    pub fn new(alloc: std::alloc::Global) -> Self {
         Self {
             alloc,
             starts: std::sync::OnceLock::new(),
@@ -1763,15 +1750,15 @@ impl SharedLocalStarts {
             return Err(PositionGap::NoItem);
         }
         let starts = self.starts.get_or_init(|| {
-            let scanned = records.scan_local_starts(krate, self.alloc.local()).map_err(|gap| {
+            let scanned = records.scan_local_starts(krate, self.alloc).map_err(|gap| {
                 let errors = records.errors();
                 // Match first_failure's preference for a stale file.
                 let first = errors.iter().find(|e| e.stale_file().is_some()).or_else(|| errors.first());
                 let cause = first.map(|e| match e {
                     SourceError::Items { krate, error, .. } => ScanCause::Items(*krate, error.clone()),
                     other => {
-                        let mut message = blaze_own::String::new_in(self.alloc);
-                        blaze_own::text::format_into(&mut message, format_args!("{other}"));
+                        let mut message = String::new();
+                        std::fmt::write(&mut message, format_args!("{other}")).expect("formatting into a String");
                         ScanCause::Diagnostic(message)
                     }
                 });
@@ -1792,7 +1779,7 @@ impl SharedLocalStarts {
                             krate: *index, name: records.log.name(*index), error: error.clone(),
                         },
                         ScanCause::Diagnostic(message) => SourceError::LocalScan {
-                            message: records.bump.alloc_str(message.as_str()),
+                            message: message.to_string(),
                         },
                     });
                 }
@@ -1844,10 +1831,10 @@ impl<'n> Records<'n> {
         &self.method_views_active
     }
 
-    pub(super) fn method_views(&self, scope: &[usize]) -> Option<(&'n super::borrows::MethodViews, &'n [usize], blaze_id::ContentId, &'n blaze_mem::Frame)> {
+    pub(super) fn method_views(&'n self, scope: &[usize]) -> Option<(&'n super::borrows::MethodViews, &'n [usize], blaze_id::ContentId)> {
         let views = self.method_views.get()?;
         let (langs, identity) = match self.view_langs.get() {
-            Some((langs, identity)) if langs == scope => (langs, identity),
+            Some((langs, identity)) if langs == scope => (langs.as_slice(), *identity),
             Some(_) => return None,
             None => {
                 // The solver snapshot covers records and shelves, while the
@@ -1856,20 +1843,18 @@ impl<'n> Records<'n> {
                 for &krate in scope {
                     hash.id(&self.keys.get(krate)?.0);
                 }
-                let langs: &'n [usize] = self.frame.alloc_slice_copy(scope);
-                let identity = hash.finish();
-                self.view_langs.set(Some((langs, identity)));
-                (langs, identity)
+                let (langs, identity) = self.view_langs.get_or_init(|| (scope.to_vec(), hash.finish()));
+                (langs.as_slice(), *identity)
             }
         };
-        Some((views, langs, identity, self.frame))
+        Some((views, langs, identity))
     }
 
     /// Bind this stretch's reader and table view to one member group's lazy digest.
     /// The group must have a single ordered crate inventory, immutable records,
     /// proc-macro flags and shelf generation. Never keep the slot in a BSF1 front
     /// or reuse it in another request, even for the same member.
-    pub fn share_solver_snapshot(&'n self, tables: &'n super::buckets::TableSet<'n>, group: &'n std::sync::OnceLock<Option<blaze_id::ContentId>>) {
+    pub fn share_solver_snapshot(&self, tables: &'n super::buckets::TableSet<'n>, group: &'n std::sync::OnceLock<Option<blaze_id::ContentId>>) {
         self.solver_snapshot.set(Some(SolverSnapshot::Shared { tables, group }));
     }
 
@@ -1882,7 +1867,7 @@ impl<'n> Records<'n> {
 
     /// Bind the proof to this reader, even when a BSF1 front survives an edit.
     /// Reference equality only validates the memo. No address enters the key.
-    pub fn solver_snapshot(&'n self, tables: Option<&'n super::buckets::TableSet<'n>>) -> Option<blaze_id::ContentId> {
+    pub fn solver_snapshot(&self, tables: Option<&'n super::buckets::TableSet<'n>>) -> Option<blaze_id::ContentId> {
         if !self.solver_snapshot_intact() {
             return None;
         }
@@ -1893,7 +1878,7 @@ impl<'n> Records<'n> {
             h.update(&[u8::from(tables.is_some())]);
             for (i, key) in self.keys.iter().enumerate() {
                 h.id(&key.0).id(&self.content_id(i)?);
-                let proc_macro = self.proc_macro(i)?;
+                let proc_macro = self.is_proc_macro(i)?;
                 h.update(&[u8::from(proc_macro)]);
                 // Same inventory as the member group's SharedAnyFilter.
                 // Host-only macro dependencies have no target impl table.
@@ -1942,45 +1927,43 @@ impl<'n> Records<'n> {
 
     /// `keys`: each crate's key by index (index 0 the program's own), as `load` and `log` know
     /// the crates. Nothing is read here.
-    pub fn new(keys: &'n [CrateItemKey], load: &'n dyn Load<'n>, log: &'n Log<'n>, frame: &'n blaze_mem::Frame, alloc: Alloc<'n>) -> Records<'n> {
-        let origin_parts: ARc<'n, OriginParts<'n>> = ARc::new_in(RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)), alloc);
-        let bump = frame.alloc(Erased::new(frame)).bump();
-        let slots = frame.alloc_slice_from_iter(keys.iter().map(|_| CrateSlot::default()));
+    pub fn new(keys: &'n [CrateItemKey], load: &'n dyn Load<'n>, log: &'n Log<'n>, storage: &'n RecordsStorage<'n>, alloc: std::alloc::Global) -> Records<'n> {
+        let origin_parts = Rc::new(RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let loader = storage.loaders.push_get(Box::new(Loader { load, log, origins: Rc::clone(&origin_parts) }));
+        let slots = keys.iter().map(|_| CrateSlot::default()).collect();
         Records {
-            trait_headers: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
+            trait_headers: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
             method_views: Cell::new(None),
             method_views_active: Cell::new(false),
-            view_langs: Cell::new(None),
+            view_langs: OnceCell::new(),
             slots,
-            scopes: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
-            enums: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
+            scopes: FrozenMap::default(),
+            enums: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
             names_decoded: Cell::new(Decoded::default()),
-            bump,
-            items: RecordItems::new(keys, Loader { load, log, origins: origin_parts.local_share() }, bump),
+            items: RecordItems::new(keys, loader, &storage.scope),
             keys,
             origin_parts,
             load,
             reread_origins: Cell::new(false),
             log,
             head_lowerings: super::heads::HeadLowerings::default(),
-            frame,
             beginnings: BoundedMemo::new(MOST_BEGINNINGS, alloc),
             no_impls: Cell::new(None),
             no_bucket_impl: Cell::new(None),
-            incoherent: Cell::new(None),
-            impl_tables: Cell::new(None),
+            incoherent: OnceCell::new(),
+            impl_tables: OnceCell::new(),
             solver_snapshot: Cell::new(None),
             stale_scratch: Cell::new(false),
             no_item: Cell::new(None),
             no_lifetimes: Cell::new(None),
-            marks: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            marks: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             origins_opened: Cell::new(0),
-            scratch: RefCell::new(ThroughScratch::new_in(alloc)),
+            scratch: RefCell::new(ThroughScratch::new()),
             extensions: BoundedMemo::new(keys.len(), alloc),
-            local_starts: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
-            position_members: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
-            position_lines: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
-            code_file_ids: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
+            local_starts: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
+            position_members: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
+            position_lines: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
+            code_file_ids: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
             alloc,
         }
     }
@@ -2007,7 +1990,7 @@ impl<'n> Records<'n> {
     /// one untouched: the oracle tests/front2_walk_scratch.rs compares the held walk with.
     #[doc(hidden)]
     pub fn walk_fresh(&'n self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
-        names::path(self, module, ns, written, self.alloc)
+        names::path(self, module, ns, written)
     }
 
     /// The held scratch's walks through globs so far, and its buffers' capacities (a warm pass
@@ -2095,8 +2078,8 @@ impl<'n> Records<'n> {
 
     /// Attaches check-built paged impl tables (`TableSet::paged`) so [`NamesSource::impl_tables`]
     /// answers directly from them without reading `ItemsRecord` bucket sections.
-    pub(crate) fn set_impl_tables(&self, tables: &'n super::buckets::TableSet<'n>) {
-        self.impl_tables.set(Some(tables));
+    pub(crate) fn set_impl_tables(&self, tables: super::buckets::TableSet<'n>) {
+        assert!(self.impl_tables.set(tables).is_ok(), "paged impl tables already installed");
     }
 
     /// The whole text `at` of crate `krate`, as the loader has it today and the items record
@@ -2182,15 +2165,15 @@ impl<'n> Records<'n> {
     }
 
     /// [`NamesSource::traits_in_scope`] with every cell consulted put in `sink`.
-    pub(crate) fn traits_in_scope_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, alloc: Alloc<'b>) -> Result<blaze_scope::GuardedVec<'b, ItemKey>, PathError> {
+    pub(crate) fn traits_in_scope_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
-        names::traits_in_scope::<&'n str, _>(&logged, module, alloc)
+        names::traits_in_scope::<&'n str, _>(&logged, module)
     }
 
     /// [`NamesSource::traits_exported_for`] with every cell consulted put in `sink`.
-    pub(crate) fn traits_exported_for_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<GuardedVec<'b, ItemKey>, PathError> {
+    pub(crate) fn traits_exported_for_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
-        names::traits_exported_for::<&'n str, _>(&logged, target, caller, alloc)
+        names::traits_exported_for::<&'n str, _>(&logged, target, caller)
     }
 
     /// What was opened and decoded so far.
@@ -2207,9 +2190,13 @@ impl<'n> Records<'n> {
         self.no_impls.set(Some(krate));
     }
 
-    fn items_of(&'n self, krate: usize) -> Option<&'n ItemsRecord<'n>> {
+    fn items_of(&self, krate: usize) -> Option<&ItemsRecord<'n>> {
         // No record: the loader filed `NoRecord` the one time it was asked.
         self.read(krate, self.items.checked_record(krate)).flatten()
+    }
+
+    fn is_proc_macro(&self, krate: usize) -> Option<bool> {
+        self.load.proc_macro(krate).or_else(|| Some(self.items_of(krate)?.proc_macro()))
     }
 
     /// Crate `krate`'s items record as these records opened it: opened at the first question
@@ -2344,10 +2331,7 @@ impl<'n> Records<'n> {
             return;
         }
         let marked = |krate: usize| self.items_of(krate).is_some_and(|record| record.may_write_incoherent());
-        let count = lang_crates.iter().filter(|krate| marked(**krate)).count();
-        let mut each = lang_crates.iter().copied().filter(|krate| marked(*krate));
-        let frame: &'n blaze_mem::Frame = self.frame;
-        let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
+        let crates = lang_crates.iter().copied().filter(|&krate| marked(krate)).collect();
         // The fact's digest: each crate asked, by key, with its answer.
         let mut bytes = Vec::new();
         { 
@@ -2358,7 +2342,7 @@ impl<'n> Records<'n> {
                 }
             }
         };
-        self.incoherent.set(Some((crates, blaze_id::ContentId::of("blaze-ladder front2 incoherent crates 1", &bytes))));
+        let _ = self.incoherent.set((crates, blaze_id::ContentId::of("blaze-ladder front2 incoherent crates 1", &bytes)));
     }
 
     /// PLANTED BUG, for tests/front2_records.rs only: the bucket row of impl `key` is withheld
@@ -2393,7 +2377,7 @@ impl<'n> Records<'n> {
     pub(in crate::front2) fn linked_logged<'a>(
         &'n self,
         roots: &[usize],
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
         touch: impl Fn(usize),
     ) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         let closure = super::linked::Linked::closure(
@@ -2454,7 +2438,7 @@ enum Beginning {
 }
 
 impl<'n> NamesSource<'n> for &'n Records<'n> {
-    fn code_unit<'a>(self, krate: usize, alloc: Alloc<'a>) -> Inventory<'a>
+    fn code_unit<'a>(self, krate: usize, alloc: std::alloc::Global) -> Inventory<'a>
     where
         'n: 'a,
     {
@@ -2465,20 +2449,18 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 return Err(Reason::WrongCrateKey);
             }
             let name = self.read(krate, record.name()).ok_or(Reason::UnreadableName)?;
-            let inventory = record.code_inventory_checked(alloc)?;
+            let inventory = record.code_inventory_checked()?;
 
             // Body-only edits can reuse the items section. FileItems' id is
             // in a different domain, so memoize the current source slice's id.
-            let mut files = GuardedVec::new_in(alloc);
-            files.reserve(record.files());
+            let mut files = Vec::with_capacity(record.files());
             for i in 0..record.files() {
                 let file = u32::try_from(i).map_err(|_| Reason::FileIndexOverflow)?;
                 let package = self.file_paths(krate, file).ok_or(Reason::MissingFilePath)?.package.as_str();
                 let text = self.file_text(krate, file).ok_or(Reason::MissingFileText)?;
                 files.push(CodeFile { package, id: self.code_file_id(krate, file, text) });
             }
-            let mut macros = GuardedVec::new_in(alloc);
-            macros.reserve(record.macros());
+            let mut macros = Vec::with_capacity(record.macros());
             for i in 0..record.macros() {
                 let row = self.read(krate, record.macro_at(i)).flatten().ok_or(Reason::UnreadableMacro)?;
                 let definition = self.read(krate, self.items.macro_src(row.key)).flatten()
@@ -2488,8 +2470,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
 
             // Walk the sorted member index once. Generated members have
             // separate text but use their container's host call site.
-            let mut bodies = GuardedVec::new_in(alloc);
-            bodies.reserve(record.items());
+            let mut bodies = Vec::with_capacity(record.items());
             let mut cursor = 0;
             for i in 0..record.items() {
                 let row = self.read(krate, record.item_at(i)).flatten().ok_or(Reason::UnreadableItem)?;
@@ -2519,7 +2500,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
     }
 
-    fn code_host_alloc(self) -> Option<Alloc<'n>> {
+    fn code_host_alloc(self) -> Option<std::alloc::Global> {
         Some(self.alloc)
     }
 
@@ -2527,8 +2508,8 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         Some(self)
     }
 
-    fn unrecorded_frame(self) -> Option<&'n blaze_mem::Frame> {
-        self.solver_snapshot_intact().then_some(self.frame)
+    fn unrecorded(self) -> bool {
+        self.solver_snapshot_intact()
     }
 
     fn head_lowerings(self) -> Option<&'n super::heads::HeadLowerings> {
@@ -2569,10 +2550,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     }
 
     fn proc_macro(self, krate: usize) -> Option<bool> {
-        if let Some(pm) = self.load.proc_macro(krate) {
-            return Some(pm);
-        }
-        Some(self.items_of(krate)?.proc_macro())
+        self.is_proc_macro(krate)
     }
 
     fn std_is(self, krate: usize) -> Option<blaze_unit_graph::StdIs> {
@@ -2635,7 +2613,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// the names library's, already made) adds no link. `extern crate name as _;` binds no
     /// name, so no scope holds it: such a crate is linked only if something else names it
     /// (the end form: the items record's `extern crate` row with its target crate).
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: std::alloc::Global) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         self.linked_logged(roots, alloc, |_| {})
     }
 
@@ -2689,12 +2667,12 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         names::written_module::<&'n str, _>(self, module, n)
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey, alloc: Alloc<'b>) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
-        names::traits_in_scope::<&'n str, _>(self, module, alloc)
+    fn traits_in_scope<'b>(self, module: ItemKey, alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+        names::traits_in_scope::<&'n str, _>(self, module)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<GuardedVec<'b, ItemKey>, PathError> {
-        names::traits_exported_for::<&'n str, _>(self, target, caller, alloc)
+    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError> {
+        names::traits_exported_for::<&'n str, _>(self, target, caller)
     }
 
     fn module_origin(self, module: ItemKey) -> Option<ModuleOrigin> {
@@ -2800,14 +2778,14 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         };
         let Some(shared) = self.load.shared_local_starts(krate) else {
             let mut files = self.position_lines.borrow_mut();
-            let index = files.entry((krate, file)).or_insert_with(|| PositionLines::new(text, self.bump.alloc()));
+            let index = files.entry((krate, file)).or_insert_with(|| PositionLines::new(text));
             return Some(index.at(text, byte));
         };
         if let Some(index) = shared.files.read().get(&file) {
             return Some(index.at(text, byte));
         }
         let mut files = shared.files.write();
-        let index = files.entry(file).or_insert_with(|| PositionLines::new(text, shared.alloc));
+        let index = files.entry(file).or_insert_with(|| PositionLines::new(text));
         Some(index.at(text, byte))
     }
 
@@ -2844,7 +2822,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         // rows once, not once for each of those locals.
         // Publish only complete runs. A missing macro key in a complete run
         // is a cached miss, so looking up many invocations stays linear.
-        let mut rows = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.bump.alloc());
+        let mut rows = HashMap::with_hasher(foldhash::fast::FixedState::default());
         if !self.each_member(owner, &mut |member| {
             rows.insert(member.key, member);
         }) || !self.log.is_empty() {
@@ -2875,7 +2853,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         if !self.local_starts.borrow().contains_key(&krate) {
             let alloc = self.alloc;
             let built = self.scan_local_starts(krate, alloc).map(|starts| {
-                let mut kept = Covariant::new(Map::with_capacity_and_hasher(starts.len(), foldhash::fast::FixedState::default()), alloc);
+                let mut kept = Map::with_capacity_and_hasher(starts.len(), foldhash::fast::FixedState::default());
                 for (key, start) in starts {
                     kept.insert(key, start);
                 }
@@ -2884,9 +2862,9 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             self.local_starts.borrow_mut().insert(krate, built);
         }
         let guard = self.local_starts.borrow();
-        let entry = guard.get().0.get(&krate)?;
+        let entry = guard.get(&krate)?;
         Some(match entry {
-            Ok(map) => match map.get().0.get(&wanted) {
+            Ok(map) => match map.get(&wanted) {
                 Some(Some(hit)) => Ok(*hit),
                 Some(None) | None => Err(PositionGap::NoItem),
             },
@@ -2906,7 +2884,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         // 2026-11-21): refused here by name, so no item a derive or an attribute macro wrote
         // had a `#[track_caller]` place over records (132 tests not run).
         use super::expansion_origin::Unmapped;
-        let kept = self.origin_parts.borrow().get().0.get(&(krate, call)).copied();
+        let kept = self.origin_parts.borrow().get(&(krate, call)).copied();
         let parts = match kept {
             Some(parts) => parts,
             None => self.load.expansion(krate, call).ok_or(Unmapped::NotServed { call })?.origins,
@@ -2927,7 +2905,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         // expansion's record keeps: the parts the text's read brought (`Loader`'s
         // `LoadItems::expansion`), peeked as `text_marks` peeks them; a call whose text was not
         // read here needs only its directory entry, even for a chain of nested calls.
-        let kept = self.origin_parts.borrow().get().0.get(&(krate, call)).copied();
+        let kept = self.origin_parts.borrow().get(&(krate, call)).copied();
         let header = match kept {
             Some(parts) => parts.map(|(header, _)| header),
             None => self.load.expansion_call_part(krate, call)?,
@@ -2957,7 +2935,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
 
     fn text_marks(self, krate: usize, call: ItemKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost> {
         // Asked before: the opened view, O(1) (the field's docs).
-        if let Some(answer) = self.marks.borrow().get().0.get(&(krate, call)) {
+        if let Some(answer) = self.marks.borrow().get(&(krate, call)) {
             return *answer;
         }
         if self.marks.borrow().len() >= MOST_MARKED_TEXTS {
@@ -2979,7 +2957,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             // Peeked, never taken (`OriginParts`): a second computation of these marks finds
             // the same parts. Before (2026-11-27): taken here, so it found none, filed a gap and
             // answered `NoExpansion`, disagreeing with the first.
-            let kept = self.origin_parts.borrow().get().0.get(&(krate, call)).copied();
+            let kept = self.origin_parts.borrow().get(&(krate, call)).copied();
             // The planted bug (tests/front2_token_mark_bodies.rs): the second read F4 removed.
             let kept = if self.reread_origins.get() { self.load.expansion(krate, call).map(|read| read.origins) } else { kept };
             let Some(parts) = kept else {
@@ -3181,7 +3159,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 }
             }
         }
-        self.read(krate, record.bucket_digest(key, self.alloc))
+        self.read(krate, record.bucket_digest(key))
     }
 
     fn unfiled(self, krate: usize, each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_id::ContentId> {
@@ -3194,11 +3172,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 i += 1;
             }
         }
-        self.read(krate, record.unfiled_digest(self.alloc))
+        self.read(krate, record.unfiled_digest())
     }
 
     fn incoherent_crates(self) -> Option<(&'n [usize], blaze_id::ContentId)> {
-        self.incoherent.get()
+        self.incoherent.get().map(|(crates, id)| (crates.as_slice(), *id))
     }
 
     fn impl_tables(self) -> Option<&'n super::buckets::TableSet<'n>> {
@@ -3254,10 +3232,9 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     }
 
     fn body_macro_at(self, module: ItemKey, cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let found = blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
-            let scratch = blaze_own::Erased::new(frame);
-            names::body_macro_path(self, module, cut, written, scratch.handle())
-        })?;
+        let found = (|| {
+            names::body_macro_path(self, module, cut, written)
+        })()?;
         self.resolved_macro(module, written.segments.len(), found)
     }
 
@@ -3270,12 +3247,12 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// From the failed-calls section of the names record of the call's crate, by its key's
     /// prefix (blaze-scope names_record.rs `NamesRecord::failed`): no other crate's record is
     /// opened for it.
-    fn failed_call<'b>(self, call: ItemKey, bump: Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>
+    fn failed_call<'b>(self, call: ItemKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
     where
         'n: 'b,
     {
         let names = self.names_of(self.items.crate_of(call)?)?;
-        match names.failed(call, bump) {
+        match names.failed(call) {
             Ok(row) => row,
             Err(_) => {
                 self.gap("failed_call: a names record's failed-call row did not decode", Some(call));
@@ -3305,7 +3282,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         true
     }
 
-    fn each_export_candidate(self, krate: usize, _alloc: Alloc<'_>, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(self, krate: usize, _alloc: std::alloc::Global, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
         let Some(record) = self.items_of(krate) else { return false };
         if record.proc_macro() {
             return true;
@@ -3378,17 +3355,15 @@ mod tests {
     use core::cell::Cell;
 
     use blaze_id::{ContentId, CrateItemKey};
-    use blaze_own::Alloc;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::items_record;
     use blaze_scope::names_record::{self, Verified};
     use blaze_scope::resolve::{CrateInput, SourceTexts, aligned, resolve_crates};
     use blaze_surface::Edition;
     use blaze_unit_graph::{Implicit, Prelude, StdIs};
-    use blaze_mem::Frame;
 
     use super::{
-        Decoded, Erased, ItemKey, ItemsRecordError, Load, LoadedExpansion, Log, MOST_ERRORS,
+        Decoded, ItemKey, ItemsRecordError, Load, LoadedExpansion, Log, MOST_ERRORS,
         ModuleOrigin, NamesSource, Namespace, PackagePath, PathError, PositionLines, Records,
         SourceError, Why, World, Written,
     };
@@ -3400,7 +3375,7 @@ mod tests {
     fn indexed_positions_count_scalars_and_refuse_interior_bytes() {
         use crate::seam::PositionGap::PastText;
         let text = "é\nλ🙂x\n";
-        let lines = PositionLines::new(text, blaze_own::testing::heap().shared());
+        let lines = PositionLines::new(text);
         assert_eq!(lines.at(text, 0), Ok((1, 1)));
         assert_eq!(lines.at(text, 2), Ok((1, 2)));
         assert_eq!(lines.at(text, 3), Ok((2, 1)));
@@ -3461,6 +3436,7 @@ mod tests {
 
     #[test]
     fn declaration_marks_and_module_origins_survive_the_names_record() {
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         struct Source;
         impl<'a> SourceTexts<'a> for Source {
             fn read(&self, _: usize, path: &str) -> Option<&'a str> {
@@ -3469,10 +3445,9 @@ mod tests {
                 )
             }
         }
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "source test");
-        let erased = Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let alloc = std::alloc::Global;
         let keys = [CrateItemKey(ContentId::of("front2 declaration marks", b"lib"))];
         let inputs = [CrateInput {
             name: "lib",
@@ -3488,14 +3463,15 @@ mod tests {
         }];
         let solved = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &Source, &blaze_scope::task::Serial, bump), "solve");
         let root = crate::must_some(solved.try_root(0), "root module");
-        let names = aligned(&crate::must_ok(names_record::encode(blaze_own::testing::arena(), &solved.crates()[0]), "names"), bump);
+        let names = aligned(&crate::must_ok(names_record::encode(&solved.crates()[0]), "names"), bump);
         let load = FastLoad {
             names_bytes: &[names], proofs: &[], items_bytes: &[], proc_macros: &[], use_fast: false,
             names_calls: Cell::new(0), items_calls: Cell::new(0),
         };
-        let log = frame.alloc(Log::new(&["lib"], alloc));
-        let records = frame.alloc(Records::new(&keys, &load, log, &frame, alloc));
-        fn inspect<'n, S: NamesSource<'n>>(source: S, root: ItemKey, alloc: Alloc<'_>) {
+        let log = &(Log::new(&["lib"], alloc));
+        let reader_storage = crate::front2::source::RecordsStorage::default();
+        let records = &(Records::new(&keys, &load, log, &reader_storage, alloc));
+        fn inspect<'n, S: NamesSource<'n>>(source: S, root: ItemKey, alloc: std::alloc::Global) {
             let lookup = |ns, name| {
                 let segments = [name];
                 let path = Written { kind: blaze_surface::PathKind::SelfMod, segments: &segments };
@@ -3519,15 +3495,16 @@ mod tests {
 
     #[test]
     fn trait_headers_memoize_nested_scans_including_absence() {
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "reader");
-        let erased = Erased::new(&frame);
-        let alloc = erased.bump().alloc();
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let load = FastLoad {
             names_bytes: &[], proofs: &[], items_bytes: &[], proc_macros: &[], use_fast: false,
             names_calls: Cell::new(0), items_calls: Cell::new(0),
         };
-        let log = frame.alloc(Log::new(&[], alloc));
-        let records = Records::new(&[], &load, log, &frame, alloc);
+        let log = &(Log::new(&[], alloc));
+        let reader_storage = crate::front2::source::RecordsStorage::default();
+        let records = Records::new(&[], &load, log, &reader_storage, alloc);
         let outer = ItemKey(ContentId::of("trait header test", b"outer"));
         let inner = ItemKey(ContentId::of("trait header test", b"inner"));
         let len = records.trait_header_len(outer, || {
@@ -3541,13 +3518,14 @@ mod tests {
 
     #[test]
     fn solver_snapshot_once_per_member_generation() {
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use crate::front2::buckets::{ImplShelf, ImplShelfOpts, TableSet, finish_impl_tables};
         use std::sync::OnceLock;
 
-        let g = blaze_own::testing::heap().alloc();
+        let g = std::alloc::Global;
         let keys = [CrateItemKey(ContentId::of("solver test", b"lib"))];
         let mut shelf = ImplShelf::new(ImplShelfOpts {});
-        let tables = crate::must_ok(finish_impl_tables::<Alloc<'_>>(keys[0], &[], g), "empty impls");
+        let tables = crate::must_ok(finish_impl_tables(keys[0], &[], g), "empty impls");
         crate::must_ok(shelf.put(keys[0], &tables.records), "shelf");
         let mut previous = None;
         for items in [b"before".as_slice(), b"after".as_slice()] {
@@ -3559,10 +3537,11 @@ mod tests {
                 names_calls: Cell::new(0), items_calls: Cell::new(0),
             };
             for stretch in 0..3 {
-                let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "stretch");
-                let view = &*frame.alloc(TableSet::lent(&shelf, g));
-                let log = frame.alloc(Log::new(&["lib"], g));
-                let records = frame.alloc(Records::new(&keys, &load, log, &frame, g));
+                let frame = crate::front2::locals::LocalSources::default();
+                let view = &TableSet::lent(&shelf, g);
+                let log = &(Log::new(&["lib"], g));
+                let reader_storage = crate::front2::source::RecordsStorage::default();
+                let records = &(Records::new(&keys, &load, log, &reader_storage, g));
                 records.share_solver_snapshot(view, &group);
                 if stretch == 0 {
                     records.plant_no_impls(0);
@@ -3588,6 +3567,7 @@ mod tests {
 
     #[test]
     fn changed_unpinned_file_retains_the_first_stale_read_for_head_diagnostics() {
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         struct Changed<'n>(&'n [u8]);
         impl<'n> Load<'n> for Changed<'n> {
             fn names(&self, _: usize) -> Option<&'n [u8]> { None }
@@ -3599,10 +3579,9 @@ mod tests {
             fn expansion(&self, _: usize, _: ItemKey) -> Option<LoadedExpansion<'n>> { None }
         }
 
-        let g = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "test frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
+        let g = std::alloc::Global;
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
         let inputs = [CrateInput {
             name: "lib",
             key: CrateItemKey(ContentId::of("front2 source test", b"lib")),
@@ -3616,11 +3595,12 @@ mod tests {
             script: None,
         }];
         let solved = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &MemTexts, &blaze_scope::task::Serial, bump), "outline Alpha");
-        let bytes = aligned(&crate::must_ok(items_record::encode(&solved.crates()[0], g), "encode Alpha"), bump);
+        let bytes = aligned(&crate::must_ok(items_record::encode(&solved.crates()[0]), "encode Alpha"), bump);
         let changed = Changed(bytes);
         let keys = [inputs[0].key];
-        let log = frame.alloc(Log::new(&["lib"], bump.alloc()));
-        let records = frame.alloc(Records::new(&keys, &changed, log, &frame, bump.alloc()));
+        let log = &(Log::new(&["lib"], std::alloc::Global));
+        let reader_storage = crate::front2::source::RecordsStorage::default();
+        let records = &(Records::new(&keys, &changed, log, &reader_storage, std::alloc::Global));
         assert!(records.first_failure().is_none());
         for _ in 0..MOST_ERRORS {
             log.put(SourceError::Gap { question: "earlier lookup", key: None });
@@ -3630,7 +3610,7 @@ mod tests {
             // A retained diagnostic must not keep the log borrowed. This
             // lookup replaces the last row of the full log with a stale file.
             assert!(records.current_file(0, 0).is_none());
-            assert!(crate::format_covariant(g, format_args!("{first}")).contains("earlier lookup"));
+            assert!(format!("{first}").contains("earlier lookup"));
         }
         let Err(ItemsRecordError::Stale { file: Some(0), saw, found, .. }) = records.try_file_now(0, 0) else {
             panic!("Alpha's file now declares Beta");
@@ -3638,17 +3618,17 @@ mod tests {
         assert_ne!(saw, found);
         assert_eq!(log.stale_files(), 1);
         let why = crate::must_some(records.first_failure(), "the changed file outlives the log bound");
-        let message = crate::format_covariant(g, format_args!("{why}"));
+        let message = std::fmt::format(format_args!("{why}"));
         assert!(message.contains("0/lib/lib.rs"));
-        assert!(message.contains(crate::format_covariant(g, format_args!("expected {saw:x}, observed {found:x}")).as_str()));
+        assert!(message.contains(format!("expected {saw:x}, observed {found:x}").as_str()));
     }
 
     #[test]
     fn names_verified_and_proc_macro_fast_paths_skip_recheck_and_items_open() {
-        let g = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "test frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let g = std::alloc::Global;
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
         let plain = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let pm = Implicit { proc_macro: true, ..plain };
         let inputs = [
@@ -3681,10 +3661,10 @@ mod tests {
             resolve_crates(&inputs, Sysroot::default(), &MemTexts, &blaze_scope::task::Serial, bump),
             "solve test crates",
         );
-        let n0 = aligned(&crate::must_ok(names_record::encode(blaze_own::testing::arena(), &solved.crates()[0]), "encode n0"), bump);
-        let n1 = aligned(&crate::must_ok(names_record::encode(blaze_own::testing::arena(), &solved.crates()[1]), "encode n1"), bump);
-        let i0 = aligned(&crate::must_ok(items_record::encode(&solved.crates()[0], g), "encode i0"), bump);
-        let i1 = aligned(&crate::must_ok(items_record::encode(&solved.crates()[1], g), "encode i1"), bump);
+        let n0 = aligned(&crate::must_ok(names_record::encode(&solved.crates()[0]), "encode n0"), bump);
+        let n1 = aligned(&crate::must_ok(names_record::encode(&solved.crates()[1]), "encode n1"), bump);
+        let i0 = aligned(&crate::must_ok(items_record::encode(&solved.crates()[0]), "encode i0"), bump);
+        let i1 = aligned(&crate::must_ok(items_record::encode(&solved.crates()[1]), "encode i1"), bump);
         let p0 = crate::must_ok(Verified::check(n0), "verify n0");
         let p1 = crate::must_ok(Verified::check(n1), "verify n1");
         let keys = [inputs[0].key, inputs[1].key];
@@ -3697,11 +3677,12 @@ mod tests {
         let root0 = solved.crates()[0].root;
         // Fast path: `names_verified` and `proc_macro` provided.
         let fast_pm = {
-            let fast_frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "fast frame");
+            let fast_frame = crate::front2::locals::LocalSources::default();
             let swapped = [keys[1], keys[0]];
             let fast_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: true, names_calls: Cell::new(0), items_calls: Cell::new(0) };
-            let fast_log = fast_frame.alloc(Log::new(&crate_names, g));
-            let fast = fast_frame.alloc(Records::new(&keys, &fast_load, fast_log, &fast_frame, g));
+            let fast_log = &(Log::new(&crate_names, g));
+            let reader_storage = crate::front2::source::RecordsStorage::default();
+            let fast = &(Records::new(&keys, &fast_load, fast_log, &reader_storage, g));
             let pm0 = NamesSource::proc_macro(&*fast, 0);
             let pm1 = NamesSource::proc_macro(&*fast, 1);
             assert_eq!(pm0, Some(false));
@@ -3719,7 +3700,8 @@ mod tests {
             let mut lookalike = keys[0].0;
             lookalike.0[31] ^= 1;
             assert!(World::<&str>::root(&*fast, CrateItemKey(lookalike)).is_none());
-            let wrong = fast_frame.alloc(Records::new(&swapped, &fast_load, fast_log, &fast_frame, g));
+            let reader_storage = crate::front2::source::RecordsStorage::default();
+            let wrong = &(Records::new(&swapped, &fast_load, fast_log, &reader_storage, g));
             assert!(wrong.names_of(0).is_none());
             assert!(wrong.names_of(0).is_none());
             assert_eq!(wrong.opened().names.crates, 0);
@@ -3730,10 +3712,11 @@ mod tests {
 
         // Fallback path: default `None` for both hooks matches byte-for-byte.
         {
-            let slow_frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "slow frame");
+            let slow_frame = crate::front2::locals::LocalSources::default();
             let slow_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: false, names_calls: Cell::new(0), items_calls: Cell::new(0) };
-            let slow_log = slow_frame.alloc(Log::new(&crate_names, g));
-            let slow = slow_frame.alloc(Records::new(&keys, &slow_load, slow_log, &slow_frame, g));
+            let slow_log = &(Log::new(&crate_names, g));
+            let reader_storage = crate::front2::source::RecordsStorage::default();
+            let slow = &(Records::new(&keys, &slow_load, slow_log, &reader_storage, g));
             assert_eq!(NamesSource::proc_macro(&*slow, 0), fast_pm.0);
             assert_eq!(NamesSource::proc_macro(&*slow, 1), fast_pm.1);
             assert_eq!(slow_load.items_calls.get(), 2, "fallback opens ItemsRecord for each crate");

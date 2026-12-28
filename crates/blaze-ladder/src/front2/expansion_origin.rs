@@ -9,13 +9,11 @@
 //! [`MOST_LEVELS`] (rule 18), no recursion. Mapping at the making, not the printing, so a kept
 //! finding and a fresh one are equal.
 
-use blaze_own::blaze_int::idx as u32_idx;
 use std::alloc::Global;
 use std::boxed::Box;
 
 use blaze_expand::origin_column::{InputShape, Mapped, NotInput, input_places, map_range};
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use blaze_scope::expansion_origins::{OriginsError, OriginsView};
 use blaze_scope::resolve::At;
 use blaze_surface::Edition;
@@ -110,7 +108,7 @@ impl core::fmt::Display for Filed {
 
 /// The 1-based line and column of byte `at` of `text` (columns in chars).
 fn line_col(text: &str, at: u32) -> (u32, u32) {
-    let head = text.get(..u32_idx(at)).unwrap_or(text);
+    let head = text.get(..(at as usize)).unwrap_or(text);
     let line = head.bytes().filter(|&b| b == b'\n').count();
     let col = head.rsplit('\n').next().map_or(0, |l| l.chars().count());
     (u32::try_from(line + 1).unwrap_or(u32::MAX), u32::try_from(col + 1).unwrap_or(u32::MAX))
@@ -122,7 +120,7 @@ fn line_col(text: &str, at: u32) -> (u32, u32) {
 /// member's text is, and filed as the container's ([`file_range`]). Before this every finding of
 /// an impl's or a trait's fn printed "not mapped to its source: NoPlace" (lane RF13: core's
 /// `<impl ErrorKind>::from_prim`).
-pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range, alloc: Alloc<'_>) -> Filed {
+pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range, alloc: std::alloc::Global) -> Filed {
     let Some(whole) = names.text_of(container) else { return Filed::Unmapped(Unmapped::NoPlace) };
     let Some(offset) = blaze_scope::expansion_origins::offset_in(whole.text, member) else {
         return Filed::Unmapped(Unmapped::MemberText { container });
@@ -133,7 +131,7 @@ pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: Lib
 
 /// Files a finding of item `lib` at `range` (relative to the item's first byte, as the checker's
 /// ranges are). `alloc` holds the input's places while one level is mapped.
-pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range, alloc: Alloc<'_>) -> Filed {
+pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range, alloc: std::alloc::Global) -> Filed {
     let Some(lib) = lib else { return Filed::Unmapped(Unmapped::NoPlace) };
     let (Some(place), Some((at, first))) = (names.place_of(lib), names.item_start(lib)) else {
         return Filed::Unmapped(Unmapped::NoPlace);
@@ -152,9 +150,9 @@ pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, 
         (start, end) = match map_range(origin.view.column, start, end) {
             Mapped::Input { first, last } => {
                 let input_at = origin.entry.0.saturating_add(origin.view.input_start);
-                let input = origin.text.get(u32_idx(input_at)..u32_idx(input_at.saturating_add(origin.view.input_len)));
-                let places = input.and_then(|input| input_places(input, origin.view.shape, origin.edition, alloc).ok());
-                let bytes = places.as_ref().and_then(|p| Some((p.get(u32_idx(first))?.0, p.get(u32_idx(last))?.1)));
+                let input = origin.text.get((input_at as usize)..(input_at.saturating_add(origin.view.input_len) as usize));
+                let places = input.and_then(|input| input_places(input, origin.view.shape, origin.edition).ok());
+                let bytes = places.as_ref().and_then(|p| Some((p.get((first as usize))?.0, p.get((last as usize))?.1)));
                 match bytes {
                     Some((a, b)) => (input_at + a, input_at + b),
                     None => return Filed::Unmapped(Unmapped::Input { call }),

@@ -109,7 +109,6 @@
 //! another symbol is not bound.
 
 use blaze_zir::body::head;
-use blaze_own::Alloc;
 use super::source::NamesSource;
 use blaze_typeck::ItemKey;
 use std::boxed::Box;
@@ -245,7 +244,7 @@ impl core::fmt::Display for Refused {
 /// named one of [`Shim::ALL`]'s symbols with no `#[link_name]` naming another. `Ok(None)` for
 /// every other item (a fn of an `extern "C"` block named so is a C symbol like any other).
 /// `alloc` holds the signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: Alloc<'_>) -> Result<Option<Shim>, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: std::alloc::Global) -> Result<Option<Shim>, Refused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if h.has_body || h.container.is_some() {
         return Ok(None);
@@ -260,7 +259,7 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
     let krate = names.crate_of(h.lib).ok_or_else(refuse)?;
     let atoms = names.cfg_atoms(krate).ok_or_else(unanswered)?;
     let edition = names.edition_of(krate).ok_or_else(unanswered)?;
-    let sig = blaze_zir::body::lower_signature(h.text, edition, &mut CrateCfg::of(names, krate, atoms), alloc).map_err(|_| refuse())?;
+    let sig = blaze_zir::body::lower_signature(h.text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| refuse())?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| refuse())? {
         let a = v.attr(n).map_err(|_| refuse())?;
@@ -327,7 +326,7 @@ const INTERNAL_SYMBOL: &str = "rustc_std_internal_symbol";
 /// writes its fns: a fn item outside every `extern` block and every trait or impl (so it has a
 /// body), whose attributes, `cfg_attr` evaluated under the crate's cfg, hold
 /// `#[rustc_std_internal_symbol]`. `alloc` holds the signature's lowering, dropped on return.
-fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, shim: Shim, alloc: Alloc<'_>) -> Result<bool, Refused> {
+fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, shim: Shim, alloc: std::alloc::Global) -> Result<bool, Refused> {
     let unanswered = || Refused::Unanswered { shim };
     if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) || names.member_owner(key).is_some() {
         return Ok(false);
@@ -346,7 +345,7 @@ fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, 
     let refuse = || Refused::Attrs { shim };
     let atoms = names.cfg_atoms(krate).ok_or_else(unanswered)?;
     let edition = names.edition_of(krate).ok_or_else(unanswered)?;
-    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms), alloc).map_err(|_| refuse())?;
+    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| refuse())?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| refuse())? {
         let a = v.attr(n).map_err(|_| refuse())?;
@@ -362,7 +361,7 @@ fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, 
 /// declaration that [`is_expansion_fn`] says the expansion wrote. rustc's expansion writes it in
 /// the static's own crate, so no other crate is read. None is [`Refused::NotExpanded`]; two are
 /// [`Refused::ExpandedTwice`] naming the two smallest keys, the same in any walk order.
-fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim, alloc: Alloc<'_>) -> Result<LibKey, Refused> {
+fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim, alloc: std::alloc::Global) -> Result<LibKey, Refused> {
     let krate = names.crate_of(own).ok_or(Refused::Unanswered { shim })?;
     let name = shim.declared();
     let mut found: Option<LibKey> = None;
@@ -410,7 +409,7 @@ fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim, alloc
                     let offset = usize::try_from(lang.loc.offset).ok()?;
                     let text = names.file_text(krate, lang.loc.file)?;
                     let name = super::static_shown::static_name(text.get(offset..)?)?;
-                    let full = crate::format_covariant(alloc, format_args!("{}::{name}", c.name));
+                    let full = std::fmt::format(format_args!("{}::{name}", c.name));
                     Some(full.as_str().into())
                 });
                 expanded.unwrap_or_else(|| shown.boxed())
@@ -423,7 +422,7 @@ fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim, alloc
 /// The fn a call of the declaration `shim` runs: with a `#[global_allocator]` static in the
 /// graph, for the allocator's four the fn its expansion wrote; otherwise its default; or the
 /// refusal. `alloc` holds the lowerings [`expansion_fn`] reads, dropped on return.
-fn target<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, shim: Shim, alloc: Alloc<'_>) -> Result<Option<LibKey>, Refused> {
+fn target<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, shim: Shim, alloc: std::alloc::Global) -> Result<Option<LibKey>, Refused> {
     if let Some(own) = index.lang(OWN_ALLOCATOR_ROW) {
         if shim.of_allocator() {
             return expansion_fn(names, own, shim, alloc).map(Some);
@@ -439,7 +438,7 @@ fn target<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, shim: Shim, alloc
 /// `#[global_allocator]` expansion's fn (not generic: no arguments). `None` for every other
 /// item, the marker, and a declaration [`reached`] refused (it is then in no table, and its
 /// caller is refused with that cause).
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: Alloc<'_>) -> Option<ItemKey> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: std::alloc::Global) -> Option<ItemKey> {
     let shim = match declares(names, store, item, alloc) {
         Ok(Some(shim)) => shim,
         Ok(None) | Err(_) => return None,
@@ -473,7 +472,7 @@ fn failed(why: &Refused) -> Reached {
 /// `#[global_allocator]` expansion's fn; its key filed; none for the marker), or the refusal
 /// naming why there is none. `None` for every other fn: the next binding's
 /// ([`super::panic_entry::reached`]) to say.
-pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: std::alloc::Global) -> Option<(Reached, Option<ItemKey>)> {
     let shim = match declares(r.names, r.store, k, alloc) {
         Ok(None) => return None,
         Err(why) => return Some((failed(&why), None)),

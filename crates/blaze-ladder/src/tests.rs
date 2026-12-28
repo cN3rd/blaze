@@ -14,7 +14,7 @@ const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", sh
 /// The refusals of the program of `files` (crate root `src/main.rs`): none when it builds, else
 /// its build's error as findings ([`crate::run::RunError::refusals`]).
 fn refusals(files: &[SourceFile<'_>]) -> Vec<Refusal, Global> {
-    match build_new(files, "src/main.rs", NEW, blaze_own::testing::heap().shared().local()) {
+    match build_new(files, "src/main.rs", NEW, std::alloc::Global) {
         Ok(_) => Vec::new(),
         Err(error) => error.refusals(),
     }
@@ -55,7 +55,7 @@ fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
              trait Flat {{ fn flat(&self) -> i32 {{ 42 }} }}\nimpl<T> Flat for T where const {{ small::<T>() }} {{}}\n\
              fn main() {{ let x = 0u8; let _ = x.flat(); }}"
         );
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/where-const/src/main.rs";
         let app_files = [(root.to_owned(), text.clone())];
@@ -67,10 +67,9 @@ fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
             panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
-        let names = crate::must_ok(inputs.resolve(&inputs.crates(), erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&inputs.crates()), "fixture names");
         let files = [SourceFile { path: "src/main.rs", text: &text }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "project world");
         let main = names.items(0).find_map(|(key, _, _)| {

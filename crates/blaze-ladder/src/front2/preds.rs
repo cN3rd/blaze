@@ -10,14 +10,12 @@
 //! keeps what it was written as ([`Src`]: its `Self`, its bound's path, its `for<..>`
 //! binders), which heads_regions.rs lays the clause's region column from.
 
-use crate::guarded::OwnedVec;
 use std::format;
 use std::vec::Vec;
 
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_scope::names::PathError;
-use blaze_own::Alloc;
 use blaze_surface::Range;
 use blaze_typeck::{List, Name, PClause, PNode, PTy, PortableTys};
 
@@ -25,7 +23,7 @@ use super::heads_regions::{self, Binders, On, Scope, Src};
 use super::types::{Bounded, Bounds, Builder, Env, Heads, ParamBound, SelfTy, Why, intern, intern_list, path_texts, path_texts_of, subst_clause};
 
 /// The allocator a head's clause sources are kept in: the store's.
-type Mem = Alloc<'static>;
+type Mem = std::alloc::Global;
 
 /// What one bound says of its type's sizedness ([`Builder::bound`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,9 +41,9 @@ pub(crate) enum Sizing {
 /// evaluate. `sources[i]` is what `clauses[i]` was written as (one each, kept in step by
 /// [`Preds::push`] and [`Preds::remove_clause`]); `scope` names the item's lifetimes.
 pub struct Preds {
-    pub clauses: OwnedVec<'static, PClause>,
-    pub conds: OwnedVec<'static, lf::ConstIdx>,
-    pub(crate) sources: OwnedVec<'static, Src>,
+    pub clauses: Vec<PClause>,
+    pub conds: Vec<lf::ConstIdx>,
+    pub(crate) sources: Vec<Src>,
     pub(crate) scope: Scope,
     /// Why the sources could not all be read as written (a bound's arguments the regions'
     /// reader refuses, bindings that do not line up with them): the clauses are whole and the
@@ -57,7 +55,7 @@ pub struct Preds {
     /// to keep as its own finding (heads.rs `fn_head`, type_miss.rs `TypeMiss::of_trait`).
     /// `None` (every item but a fn, which has no body to say it) keeps such a bound the
     /// head's error, as before.
-    pub(crate) trait_misses: Option<OwnedVec<'static, (PathError, Range)>>,
+    pub(crate) trait_misses: Option<Vec<(PathError, Range)>>,
 }
 
 impl Preds {
@@ -82,7 +80,7 @@ impl Preds {
 
     /// The clauses of a filed head (head_record.rs): their region columns were filed beside
     /// them, so each one's source is [`Src::Derived`] and its scope names nothing.
-    pub(crate) fn decoded(clauses: OwnedVec<'static, PClause>, conds: OwnedVec<'static, lf::ConstIdx>, alloc: Mem) -> Preds {
+    pub(crate) fn decoded(clauses: Vec<PClause>, conds: Vec<lf::ConstIdx>, alloc: Mem) -> Preds {
         let mut sources = Vec::with_capacity(clauses.len());
         for _ in 0..clauses.len() {
             sources.push(Src::Derived);
@@ -208,11 +206,10 @@ pub(super) fn lifetime_args(v: &ZirBodyView<'_>, args: lf::List) -> Result<bool,
 
 /// A trait's type arguments after `Self`, its `Name = T` bindings, and its associated type
 /// bounds `Name: Bounds` (the bounds' rows of [`lf::Bound`], made by the caller), as one bound's
-/// last segment writes them, in `'a`'s allocator (the caller's type table's).
-pub(super) type SegArgs<'a> = (Vec<PTy>, Vec<(Name, PTy)>, Vec<(Name, lf::List)>);
+/// last segment writes them.
+pub(super) type SegArgs = (Vec<PTy>, Vec<(Name, PTy)>, Vec<(Name, lf::List)>);
 
-/// No arguments, bindings or bounds, kept in `alloc` as they are pushed.
-pub(super) fn seg_args_in(alloc: Alloc<'_>) -> SegArgs<'_> {
+pub(super) fn seg_args() -> SegArgs {
     (Vec::new(), Vec::new(), Vec::new())
 }
 
@@ -223,8 +220,8 @@ pub(super) fn seg_args_in(alloc: Alloc<'_>) -> SegArgs<'_> {
 /// gives each type argument and each `Name = T`, and a lifetime is erased. `make` makes each
 /// written type, in the order [`super::dyn_ty::dyn_arg_types`] lists them (the inputs, then the
 /// output; else in writing order).
-pub(super) fn segment_args<'t>(tys: &mut PortableTys<'t>, v: &ZirBodyView<'_>, seg: &lf::Segment, r: Range, make: &mut dyn FnMut(&mut PortableTys<'t>, lf::TypeId) -> Result<PTy, Why>) -> Result<SegArgs<'t>, Why> {
-    let (mut given, mut binds, nested) = seg_args_in(tys.alloc());
+pub(super) fn segment_args<'t>(tys: &mut PortableTys<'t>, v: &ZirBodyView<'_>, seg: &lf::Segment, r: Range, make: &mut dyn FnMut(&mut PortableTys<'t>, lf::TypeId) -> Result<PTy, Why>) -> Result<SegArgs, Why> {
+    let (mut given, mut binds, nested) = seg_args();
     if seg.return_notation {
         return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
     }
@@ -282,7 +279,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         // item constraints, RFC 2289): `T: Tr<Assoc: Bounds>` is `T: Tr` and
         // `<T as Tr>::Assoc: Bounds`; core: `R: [const] Try<Output = T, Residual: Residual<..>>`.
         const MOST_NESTED: usize = 256;
-        let mut todo: OwnedVec<'static, (lf::Bound, PTy, On, Binders)> = Vec::new();
+        let mut todo: Vec<(lf::Bound, PTy, On, Binders)> = Vec::new();
         let first = self.one_bound(tys, env, v, b, (self_ty, on, binders), sized, out, &mut todo)?;
         let mut i = 0;
         while let Some(&(nb, nty, non, nbinders)) = todo.as_slice().get(i) {
@@ -311,7 +308,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         (self_ty, on, outer): (PTy, On, Binders),
         sized: Option<LibKey>,
         out: &mut Preds,
-        todo: &mut OwnedVec<'static, (lf::Bound, PTy, On, Binders)>,
+        todo: &mut Vec<(lf::Bound, PTy, On, Binders)>,
     ) -> Result<Sizing, Why> {
         let (ty, binder, mods) = match b {
             lf::Bound::Trait { ty, binder, mods } => (ty, binder, mods),
@@ -366,7 +363,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         };
         let (given, binds, nested) = match segs.last() {
             Some(last) => self.bound_segment_args(tys, env, v, target, last, pr)?,
-            None => seg_args_in(tys.alloc()),
+            None => seg_args(),
         };
         let key = match target {
             Bounded::Trait(key) => key,
@@ -508,7 +505,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     }
 
     /// [`Builder::param_bounds`] into an arena-backed [`OwnedVec`].
-    pub(crate) fn param_bounds_in(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, out: &mut OwnedVec<'static, ParamBound>) -> Result<(), Why> {
+    pub(crate) fn param_bounds_in(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, out: &mut Vec<ParamBound>) -> Result<(), Why> {
         self.param_bounds_out(tys, env, v, base, out, None)
     }
 
@@ -521,7 +518,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         v: &ZirBodyView<'n>,
         base: u32,
         out: &mut Vec<ParamBound>,
-        misses: Option<&mut OwnedVec<'static, (PathError, Range)>>,
+        misses: Option<&mut Vec<(PathError, Range)>>,
     ) -> Result<(), Why> {
         self.param_bounds_out(tys, env, v, base, out, misses)
     }
@@ -533,7 +530,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         v: &ZirBodyView<'n>,
         base: u32,
         out: &mut O,
-        mut misses: Option<&mut OwnedVec<'static, (PathError, Range)>>,
+        mut misses: Option<&mut Vec<(PathError, Range)>>,
     ) -> Result<(), Why> {
         let mut i = base;
         for &n in v.rows(v.list(head::GENERICS))? {
@@ -572,7 +569,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     }
 
     #[expect(clippy::too_many_arguments, reason = "one bound, where it is written, and the out lists")]
-    fn param_bound<O: ParamBoundOut>(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, b: lf::Bound, param: u32, out: &mut O, misses: Option<&mut OwnedVec<'static, (PathError, Range)>>) -> Result<(), Why> {
+    fn param_bound<O: ParamBoundOut>(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, b: lf::Bound, param: u32, out: &mut O, misses: Option<&mut Vec<(PathError, Range)>>) -> Result<(), Why> {
         let lf::Bound::Trait { ty, mods, .. } = b else { return Ok(()) };
         // `?Sized` and `!Trait` declare no associated type of the parameter.
         if mods.maybe || mods.negative {
@@ -780,8 +777,8 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         // place) does not take the clause away: it relaxes it to `MetaSized`
         // ([`Self::implied_size`]; `relax`, applied at the end); a written sizedness trait
         // (`Sized`, `MetaSized`, `PointeeSized`) takes it away (`dropped`).
-        let mut own: OwnedVec<'static, (PTy, Option<usize>)> = Vec::new();
-        let mut relax: OwnedVec<'static, usize> = Vec::new();
+        let mut own: Vec<(PTy, Option<usize>)> = Vec::new();
+        let mut relax: Vec<usize> = Vec::new();
         let mut i = base;
         for &n in v.rows(v.list(head::GENERICS))? {
             // A const parameter takes an index too (`heads::param_names`) and is never `Sized`.

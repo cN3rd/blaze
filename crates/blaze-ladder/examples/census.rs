@@ -26,9 +26,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use blaze_own::Alloc;
-use blaze_own::Int;
-use blaze_own::blaze_int::idx;
 use blaze_surface::{Edition, ItemDetail};
 use blaze_zir::body::{Cfg, CfgAnswer, ZirBody};
 
@@ -113,7 +110,7 @@ impl Tally {
     }
 
     fn print(&self, title: &str) {
-        let percent = |part: usize, total: usize| (part.widen_to::<u128>() * 100).checked_div(total.widen_to::<u128>()).unwrap_or(0);
+        let percent = |part: usize, total: usize| ((part as u128) * 100).checked_div((total as u128)).unwrap_or(0);
         println!("### {title}\n");
         println!(
             "{} files ({} the outline refuses), {} items ({} turned off by `cfg`, not counted), {} pass every stage ({}%); {} fns, {} pass ({}%)\n",
@@ -212,7 +209,7 @@ enum Seen {
 }
 
 /// The causes in one lowering: what it did not lower, and what it diagnosed.
-fn seen(lowered: &ZirBody<'_, '_>, item_start: u32) -> Seen {
+fn seen(lowered: &ZirBody<'_>, item_start: u32) -> Seen {
     let view = lowered.view();
     if view.cfg_out() {
         return Seen::CfgOut;
@@ -242,13 +239,13 @@ fn seen(lowered: &ZirBody<'_, '_>, item_start: u32) -> Seen {
     if out.is_empty() { Seen::Clean } else { Seen::Refused(out) }
 }
 
-fn tally(root: &Path, alloc: Alloc<'_>) -> Tally {
+fn tally(root: &Path, alloc: std::alloc::Global) -> Tally {
     let mut t = Tally::default();
     for path in rust_files(root) {
         let shown = path.display().to_string();
         let text = read_source(&path);
         t.files += 1;
-        let outline = blaze_zir::file_items::outline(&text, EDITION, alloc);
+        let outline = blaze_zir::file_items::outline(&text, EDITION);
         let errors = outline.errors();
         t.unparsed += usize::from(!errors.is_empty());
         for item in outline.items() {
@@ -286,8 +283,8 @@ fn tally(root: &Path, alloc: Alloc<'_>) -> Tally {
                 let stages: &[Stage] = if has_body { &[Stage::Signature, Stage::Body] } else { &[Stage::Signature] };
                 for &stage in stages {
                     let lowered = match stage {
-                        Stage::Body => blaze_zir::body::lower_body(item_text, EDITION, &mut HostCfg, &mut blaze_zir::body::NoModule, alloc),
-                        Stage::Signature => blaze_zir::body::lower_signature(item_text, EDITION, &mut HostCfg, alloc),
+                        Stage::Body => blaze_zir::body::lower_body(item_text, EDITION, &mut HostCfg, &mut blaze_zir::body::NoModule),
+                        Stage::Signature => blaze_zir::body::lower_signature(item_text, EDITION, &mut HostCfg),
                         Stage::Outline => continue, // Already handled above.
                     };
                     let lowered = match lowered {
@@ -463,7 +460,7 @@ struct Found {
 }
 
 /// The first refusal of an enabled function.
-fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bool, alloc: Alloc<'_>) -> Option<Found> {
+fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bool, alloc: std::alloc::Global) -> Option<Found> {
     let start = item.range.start;
     if !outline_ok {
         return Some(Found { at: place(shown, text, start), stage: "outline", cause: "a syntax error in the file".into() });
@@ -471,8 +468,8 @@ fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bo
     let item_text = item.range.of(text);
     for stage in [Stage::Signature, Stage::Body] {
         let lowered = match stage {
-            Stage::Body => blaze_zir::body::lower_body(item_text, EDITION, &mut HostCfg, &mut blaze_zir::body::NoModule, alloc),
-            Stage::Signature => blaze_zir::body::lower_signature(item_text, EDITION, &mut HostCfg, alloc),
+            Stage::Body => blaze_zir::body::lower_body(item_text, EDITION, &mut HostCfg, &mut blaze_zir::body::NoModule),
+            Stage::Signature => blaze_zir::body::lower_signature(item_text, EDITION, &mut HostCfg),
             Stage::Outline => continue, // Already handled above.
         };
         let Ok(lowered) = lowered else {
@@ -497,7 +494,7 @@ fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bo
 }
 
 /// The census of one measured list: per function, the first stage that refuses it and why.
-fn functions(list: &Path, roots: &[String], alloc: Alloc<'_>) {
+fn functions(list: &Path, roots: &[String], alloc: std::alloc::Global) {
     let list = std::fs::read_to_string(list).unwrap_or_else(|error| {
         eprintln!("census: {}: {error}", list.display());
         std::process::exit(2);
@@ -510,7 +507,7 @@ fn functions(list: &Path, roots: &[String], alloc: Alloc<'_>) {
             files.push((path.display().to_string(), text));
         }
     }
-    let outlines: Vec<_> = files.iter().map(|(_, text)| blaze_zir::file_items::outline(text, EDITION, alloc)).collect();
+    let outlines: Vec<_> = files.iter().map(|(_, text)| blaze_zir::file_items::outline(text, EDITION)).collect();
     let mut found: Vec<Found> = Vec::new();
     for w in &wanted {
         let mut hit = None;
@@ -589,11 +586,8 @@ fn main() {
     }
     // The program's one allocator, made here at its top and handed down: a frame, whose memory
     // comes from the OS (no global heap).
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).unwrap_or_else(|error| {
-        eprintln!("census: the frame: {error}");
-        std::process::exit(2);
-    });
-    let alloc = Alloc::of(&frame);
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let alloc = std::alloc::Global;
     if args[0] == "--fns" {
         functions(Path::new(&args[1]), &args[2..], alloc);
         return;

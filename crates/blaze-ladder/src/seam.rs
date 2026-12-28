@@ -15,7 +15,6 @@ use blaze_build::layout::ReprAttrs;
 use blaze_build::{Abi, Intrinsic, PanicConst, StaticItem};
 use blaze_ids::ContentId;
 use blaze_typeck::zir::TypeckBody;
-use blaze_own::Alloc;
 use blaze_typeck::{
     Adt, Checked, ExprId, FnSig, ItemKey, LangItem, List, PTy, PTys, PatId, PortableTys,
     ResolveError,
@@ -31,7 +30,7 @@ pub type CheckedBodies = Vec<Option<Checked<'static>>, Global>;
 /// As [`CheckedBodies`]: a constant's or static's data record as the seam hands it.
 pub type SeamData = blaze_build::data::DataRecord<Global>;
 /// As [`CheckedBodies`]: a coroutine's state recipe as the seam hands it.
-pub type SeamRecipe = blaze_borrow::lower::state_recipe::StateRecipe<Global>;
+pub type SeamRecipe = blaze_borrow::lower::state_recipe::StateRecipe;
 
 /// Why [`FrontEnd::source_position`] gave no line and column: one home in blaze-build (rule 30),
 /// where a caller site's [`blaze_build::SiteGap::Placement`] names it too.
@@ -244,7 +243,7 @@ pub trait FrontEnd {
         i: usize,
         drop_trait: ItemKey,
         adt: ItemKey,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<Option<ItemKey>, ResolveError>;
     /// Makes what the instance questions (`resolve`, `selects`, `adt_drop_impl`, `normalize`)
     /// asked and found unmade since the last call, as the body check makes its world's fills
@@ -272,7 +271,7 @@ pub trait FrontEnd {
     /// name (front2/builtins_shim.rs `find`, INTRINSICS.md 3.5): asked once a run by the record
     /// walk's maker; `alloc` holds the scratch. `Builtins::NOT_LOOKED_UP`: an `f128` operation
     /// is refused naming its routine.
-    fn soft_float_routines(&self, alloc: Alloc<'_>) -> crate::front2::builtins_shim::Builtins;
+    fn soft_float_routines(&self, alloc: std::alloc::Global) -> crate::front2::builtins_shim::Builtins;
     /// The ABI fn `key` is declared with: a fact of its head, never of its body (the
     /// Reference, "Functions": "Functions may qualify their signatures with an ABI"). The
     /// builder asks it of every fn it builds or calls (`Adts::abi`), a dynamic call's trait fn
@@ -349,7 +348,7 @@ pub trait FrontEnd {
         &self,
         _i: usize,
         _adt: ItemKey,
-        _alloc: Alloc<'_>,
+        _alloc: std::alloc::Global,
     ) -> Result<bool, ResolveError> {
         Ok(false)
     }
@@ -366,8 +365,8 @@ pub trait FrontEnd {
         _i: usize,
         _drop_with_trait: ItemKey,
         _shape: blaze_typeck::Shape,
-        _alloc: Alloc<'a>,
-    ) -> Result<crate::guarded::OwnedVec<'a, crate::front2::drop_with::ImplPattern>, ResolveError>
+        _alloc: std::alloc::Global,
+    ) -> Result<Vec<crate::front2::drop_with::ImplPattern>, ResolveError>
     {
         Ok(Vec::new())
     }
@@ -491,7 +490,7 @@ pub trait FrontEnd {
         _ordinal: u32,
     ) -> Option<
         Result<
-            &blaze_borrow::lower::state_recipe::StateRecipe<Global>,
+            &blaze_borrow::lower::state_recipe::StateRecipe,
             blaze_borrow::lower::Refusal,
         >,
     >;
@@ -565,7 +564,7 @@ pub trait FrontEnd {
         &self,
         key: blaze_build::InstanceKey,
         ground: &mut PortableTys<'_>,
-        scratch: Alloc<'_>,
+        scratch: std::alloc::Global,
     ) -> Option<blaze_build::Instance>;
     /// The vtable reference that key `key` names in a constant's or static's record this front
     /// end evaluated (`DataTarget::Vtable(key)`), its types copied into `ground`: the record
@@ -574,7 +573,7 @@ pub trait FrontEnd {
         &self,
         key: blaze_build::vtable::VtableKey,
         ground: &mut PortableTys<'_>,
-        scratch: Alloc<'_>,
+        scratch: std::alloc::Global,
     ) -> Option<blaze_build::vtable::VtableRef>;
     /// Whether the build pulls each instance's constants at its ground arguments from
     /// [`FrontEnd::const_at`] (front2), or the front end evaluates constants only at no
@@ -675,7 +674,7 @@ pub trait FrontEnd {
     fn key_origin(
         &self,
         _key: ItemKey,
-        _alloc: blaze_own::SharedAlloc<'static>,
+        _alloc: std::alloc::Global,
     ) -> Option<crate::front2::program::lazy::shared::SharedKeyOrigin> {
         None
     }

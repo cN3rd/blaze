@@ -55,7 +55,7 @@ fn main() { let _ = E::Two(2); }
 #[test]
 fn a_variant_ctor_has_a_row_path() {
     let files = [SourceFile { path: "src/main.rs", text: A_VARIANT_CTOR }];
-    let said = match run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
+    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
         Err(e) => format!("{e}"),
         Ok(status) => format!("ran to status {status}"),
     };
@@ -66,7 +66,7 @@ fn a_variant_ctor_has_a_row_path() {
 
 #[test]
 fn a_variant_is_shown_by_its_path() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -75,12 +75,12 @@ fn a_variant_is_shown_by_its_path() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: AN_ENUM }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let _front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let _front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["E", "Two"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments }, alloc.clone())
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
         .unwrap_or_else(|e| panic!("`E::Two`: {e}"));
     let k = found.whole(segments.len()).unwrap_or_else(|| panic!("`E::Two` not named")).key;
     let shown = ItemShown::of_lib(&names, k).to_string();

@@ -316,7 +316,7 @@ impl<'n> Store<'n> {
                 })
             };
             for (slot, &arg) in args.iter().enumerate() {
-                let params = argument_params(tys, arg, &caller.consts, self.work_alloc())?;
+                let params = argument_params(tys, arg, &caller.consts)?;
                 if params.is_empty() {
                     continue;
                 }
@@ -439,7 +439,7 @@ mod tests {
             }");
         let mut front = crate::must_ok(Front2::from_records(names, frame, &[1], a()), "construct front end");
         let mut store = Store::new(sized, frame, a());
-        let prepared = blaze_scope::body_macros::Prepares::new_in(blaze_own::testing::bump());
+        let prepared = blaze_scope::body_macros::Prepares::new();
         let mut checked_fn = |name: &str| {
             let mut lib = None;
             names.each_item(0, &mut |key, _| {
@@ -448,7 +448,7 @@ mod tests {
                 }
             });
             let lib = crate::must_some(lib, name);
-            let body = crate::must_ok(lower_fn(names, prepared, &mut front.keys, &mut store, lib), "lower fixture function");
+            let body = crate::must_ok(lower_fn(names, &prepared, &mut front.keys, &mut store, lib), "lower fixture function");
             let checked = {
                 let spell = crate::must_ok(Spelling::of_in(&body.lowered.view(), a()), "read body spelling");
                 let mut buckets = None;

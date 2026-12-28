@@ -20,11 +20,9 @@
 //! Removing the `"linkage"` arm of `symbols_of` fails the fourth (the `weak` fn reads clean);
 //! making `Linkage::carried` true for every value fails the second.
 
-use blaze_own::BoxCompat;
 use blaze_expand::seen::SeenRoot;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_zir::body::AttrMeta;
-use blaze_own::Alloc;
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
@@ -97,8 +95,8 @@ impl SourceTexts<'static> for OneCrate {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 /// `text` solved as a `no_core` crate named `crate_name` (as ring_in_body_tests.rs `solved` does ring).
@@ -116,7 +114,7 @@ fn solved_as(crate_name: &'static str, text: &str) -> &'static Names<'static> {
         bin_exes: blaze_scope::crate_env::BinNames::NONE,
         meta: None,
     };
-    let sources = OneCrate { text, env: CrateEnv::of(facts, a()).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
+    let sources = OneCrate { text, env: CrateEnv::of(facts).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
     let input = CrateInput {
         name: crate_name,
         key: CrateItemKey(ContentId::of("blaze-ladder linkage test crate", crate_name.as_bytes())),
@@ -129,11 +127,11 @@ fn solved_as(crate_name: &'static str, text: &str) -> &'static Names<'static> {
         cfg: &[],
         script: None,
     };
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, a()));
-    let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
+    let frame = crate::front2::locals::LocalSources::default();
+    let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let names = resolve_crates(&[input], Sysroot::default(), &sources, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    std::boxed::Box::leak_static(std::boxed::Box::new_in(names, a()))
+    &*std::boxed::Box::leak(std::boxed::Box::new(names))
 }
 
 /// `text` solved as a `no_core` crate `linkage` (as ring_in_body_tests.rs `solved` does ring).
@@ -144,7 +142,7 @@ fn solved(text: &str) -> &'static Names<'static> {
 /// `symbols_of` of the item named `name`, as tabled.rs and lazy/fill.rs ask it of a library fn.
 fn symbols(names: &'static Names<'static>, name: &str) -> Result<super::Symbols, Front2Refusal> {
     let item = names.crates()[0].tables.texts.values().find(|(t, _)| t.name == Some(name)).map(|(t, _)| *t).unwrap_or_else(|| panic!("no item `{name}`"));
-    super::symbols_of(names, item.key, item.key, item.text, name, blaze_own::testing::heap().alloc())
+    super::symbols_of(names, item.key, item.key, item.text, name, std::alloc::Global)
 }
 
 #[test]

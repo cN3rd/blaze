@@ -34,7 +34,6 @@ use std::vec::Vec;
 
 use blaze_build::StaticItem;
 use blaze_build::data::{DataRecord, DataTarget};
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use blaze_typeck::ItemKey;
 use blaze_zir::body::head;
@@ -76,11 +75,11 @@ impl Statics {
 /// The stack fixes visit order. Membership never shifts a sorted prefix.
 pub(crate) struct StaticWorklist {
     todo: Vec<ItemKey>,
-    done: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'static>>,
+    done: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, std::alloc::Global>,
 }
 
 impl StaticWorklist {
-    pub(crate) fn new(keys: impl IntoIterator<Item = ItemKey>, lists: Alloc<'static>) -> Self {
+    pub(crate) fn new(keys: impl IntoIterator<Item = ItemKey>, lists: std::alloc::Global) -> Self {
         let mut todo = Vec::new();
         todo.extend(keys);
         todo.sort_unstable_by(|a, b| b.cmp(a));
@@ -119,7 +118,7 @@ pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
     keys: impl IntoIterator<Item = ItemKey>,
 ) -> (Statics, Vec<(ItemKey, Box<str>)>) {
     // Head creation may reset per-body scratch while walking relocations.
-    let lists = r.store.tys.alloc();
+    let lists = std::alloc::Global;
     let mut work = StaticWorklist::new(keys, lists);
     let mut values: Vec<(ItemKey, DataRecord<Global>), Global> = Vec::new();
     let mut kinds: Vec<(ItemKey, StaticItem), Global> = Vec::new();
@@ -134,7 +133,7 @@ pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
                 break;
             }
         };
-        let mut out = String::new_in(lists);
+        let mut out = String::new();
         match foreign_static_of(r, k, &mut out) {
             Ok(Some(kind)) => {
                 kinds.push((k, kind));
@@ -177,7 +176,7 @@ enum StaticHeadError {
 pub(crate) fn foreign_static_of<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     k: ItemKey,
-    out: &mut String<Alloc<'a>>,
+    out: &mut std::string::String,
 ) -> Result<Option<StaticItem>, ()> {
     out.clear();
     if let Err(err) = ensure_static_head(r, k) {
@@ -325,7 +324,6 @@ pub(super) fn static_attrs_of<'n, S: NamesSource<'n>>(
         f.text,
         edition,
         &mut CrateCfg::of(r.names, krate, atoms),
-        r.store.work_alloc(),
     )
     .map_err(|_| refuse(String::from("its signature needs a `cfg` the crate does not answer")))?;
     let v = sig.view();

@@ -14,35 +14,33 @@ use core::cell::RefCell;
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use blaze_scope::macro_effect::EffectNames;
 use blaze_scope::names::{PathError, Why, Written};
 use blaze_scope::surface::{BodyAt, BodyNames, FileSurface, PlacedBodyAt, Plant, file_surface_placed, surface_key_placed};
 use blaze_scope::task::MacroSrc;
 use blaze_surface::{Namespace, PathKind};
 
-use crate::guarded::Covariant;
 
 use super::source::{MacroAt, NamesSource};
 
 /// The finished names as the surface pass reads them. A macro's source is kept from the
 /// question that named it ([`NamesSource::macro_at`] answers both at once), so
 /// [`EffectNames::source`] reads no record of its own.
-pub(crate) struct SurfaceNames<'n, 's, S> {
+pub(crate) struct SurfaceNames<'n, S> {
     names: S,
-    sources: RefCell<Covariant<'s, Map<ItemKey, MacroSrc<'n>, foldhash::fast::FixedState>>>,
+    sources: RefCell<Map<ItemKey, MacroSrc<'n>, foldhash::fast::FixedState>>,
 }
 
-impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
-    pub(crate) fn new(names: S, alloc: Alloc<'s>) -> SurfaceNames<'n, 's, S> {
-        SurfaceNames { names, sources: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)) }
+impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, S> {
+    pub(crate) fn new(names: S, alloc: std::alloc::Global) -> SurfaceNames<'n, S> {
+        SurfaceNames { names, sources: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))) }
     }
 
     /// The definition `at` names, its source kept.
     fn keep(&self, at: MacroAt<'n>) -> ItemKey {
         if let Some(src) = at.src {
             let mut sources = self.sources.borrow_mut();
-            { let _alloc = sources.get().1;
+            { let _alloc = std::alloc::Global;
                 sources.insert(at.def.key, src);
             }
         }
@@ -50,7 +48,7 @@ impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
     }
 }
 
-impl<'n, S: NamesSource<'n>> EffectNames<'n> for SurfaceNames<'n, '_, S> {
+impl<'n, S: NamesSource<'n>> EffectNames<'n> for SurfaceNames<'n, S> {
     fn root_of(&self, def: ItemKey) -> Option<ItemKey> {
         self.names.crate_of(def).and_then(|krate| self.names.root_module(krate))
     }
@@ -67,16 +65,16 @@ impl<'n, S: NamesSource<'n>> EffectNames<'n> for SurfaceNames<'n, '_, S> {
     }
 
     fn source(&self, def: ItemKey) -> Option<MacroSrc<'n>> {
-        self.sources.borrow().get().0.get(&def).copied()
+        self.sources.borrow().get(&def).copied()
     }
 }
 
-impl<'n, S: NamesSource<'n>> BodyNames<'n> for SurfaceNames<'n, '_, S> {
+impl<'n, S: NamesSource<'n>> BodyNames<'n> for SurfaceNames<'n, S> {
     fn owner_cut(&self, module: ItemKey, owner: ItemKey) -> Option<u32> {
         self.names.body_cut(module, owner)
     }
 
-    fn body_cut(&self, body: BodyAt, text: &'n str, alloc: Alloc<'_>) -> Option<u32> {
+    fn body_cut(&self, body: BodyAt, text: &'n str) -> Option<u32> {
         use blaze_zir::body_paths::item_name;
         use blaze_zir::nested::NestedKind;
 
@@ -86,9 +84,9 @@ impl<'n, S: NamesSource<'n>> BodyNames<'n> for SurfaceNames<'n, '_, S> {
         // each_item would scan the crate per body. Leave members unplaced.
         let values = [NestedKind::Fn, NestedKind::Const, NestedKind::Static];
         let types = [NestedKind::TypeAlias, NestedKind::Struct, NestedKind::Enum, NestedKind::Union, NestedKind::Trait];
-        let (ns, name) = match values.iter().find_map(|&kind| item_name(text, kind, alloc)) {
+        let (ns, name) = match values.iter().find_map(|&kind| item_name(text, kind)) {
             Some(name) => (Namespace::Values, name),
-            None => (Namespace::Types, types.iter().find_map(|&kind| item_name(text, kind, alloc))?),
+            None => (Namespace::Types, types.iter().find_map(|&kind| item_name(text, kind))?),
         };
         let segments = [blaze_scope::task::unraw(name)];
         let written = Written { kind: PathKind::SelfMod, segments: &segments };
@@ -147,10 +145,10 @@ impl core::fmt::Display for SurfaceError {
 /// body's range, module and placement) and the record (its surface bodies and its read list). `text` is
 /// the file's text in crate `krate`; `bodies` the bodies in it the caller lowers, each with its
 /// module. Scratch and the record are in `alloc`.
-pub fn surface_of<'n, 'o, S: NamesSource<'n>>(names: S, krate: usize, text: &'n str, bodies: &[PlacedBodyAt], plant: Plant, alloc: Alloc<'o>) -> Result<(ContentId, FileSurface<'o>), SurfaceError> {
+pub fn surface_of<'n, 'o, S: NamesSource<'n>>(names: S, krate: usize, text: &'n str, bodies: &[PlacedBodyAt], plant: Plant, alloc: std::alloc::Global) -> Result<(ContentId, FileSurface), SurfaceError> {
     let root = names.root_module(krate).ok_or(SurfaceError::NoRoot { krate })?;
     let read = SurfaceNames::new(names, alloc);
-    let record = file_surface_placed(&read, root, text, bodies, plant, alloc);
+    let record = file_surface_placed(&read, root, text, bodies, plant);
     Ok((surface_key_placed(root, text, bodies), record))
 }
 
@@ -221,7 +219,8 @@ pub fn main() {}
     /// Prints `surface: g: Emits`, `surface: h: no` and `surface: reads N`.
     #[test]
     fn a_renamed_macro_makes_a_surface_body_on_real_names() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -249,14 +248,13 @@ pub fn main() {}
             cfg,
             script: None,
         });
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let texts = WithDep { base: &inputs.texts, dep, files: &dep_files };
-        let par = crate::crates::ScratchSerial::new();
-        let solved = resolve_crates(&crates, sysroot, &texts, &par, erased.bump()).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
+        let frame = crate::front2::locals::LocalSources::default();
+        let texts = WithDep { base: &inputs.texts(), dep, files: &dep_files };
+        let par = blaze_scope::task::Serial;
+        let solved = resolve_crates(&crates, sysroot, &texts, &par, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
         let root = crate::must_some(solved.try_root(0), "user root");
         // `g` and `h` are in the root module: their module is the root.
-        let named = names::path(&solved, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["g"] }, alloc).unwrap_or_else(|e| panic!("`g`: {e}"));
+        let named = names::path(&solved, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["g"] }).unwrap_or_else(|e| panic!("`g`: {e}"));
         let early = crate::must_some(named.whole(1), "`g` is named in the user crate").key;
         {
             use crate::front2::scoped::ScopedBy;
@@ -265,17 +263,17 @@ pub fn main() {}
 
             // lower_at shares prepared definitions even for an anonymous
             // constant with no library blocks. Only a known owner bounds n!
-            let prepared = blaze_scope::body_macros::Prepares::new_in(erased.bump());
-            let scoped = ScopedBy { names: &solved, module: root, prepared: Some(prepared), blocks: None };
+            let prepared = blaze_scope::body_macros::Prepares::new();
+            let scoped = ScopedBy { names: &solved, module: root, prepared: Some(&prepared), blocks: None };
             let kind = blaze_expand::ProcKind::FnLike;
-            assert!(matches!(scoped.resolve("n", PathAt::default(), kind, alloc), Ok(Resolved::Prepared(_))));
+            assert!(matches!(scoped.resolve("n", PathAt::default(), kind), Ok(Resolved::Prepared(_))));
             assert!(matches!(
-                scoped.with_owner(early).resolve("n", PathAt::default(), kind, alloc),
+                scoped.with_owner(early).resolve("n", PathAt::default(), kind),
                 Err(NoMacro::Names(MacroLookupError::NotFound(_)))
             ));
         }
         let h = crate::must_ok(
-            solved.path(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["h"] }, alloc),
+            solved.path(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["h"] }),
             "resolve h",
         );
         let bodies = [

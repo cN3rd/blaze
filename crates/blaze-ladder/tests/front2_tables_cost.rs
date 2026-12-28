@@ -39,7 +39,6 @@ use blaze_scope::body_macros::Prepares;
 use blaze_ladder::front2::tables::seeds::{Freezing, FrozenTable, TableView};
 use blaze_ladder::front2::tables::task::{BodyFrame, Make, MakeRefused, check_body};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
-use blaze_own::Alloc;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
@@ -52,13 +51,13 @@ struct Counting;
 // SAFETY: every call is forwarded to `System` unchanged; only a counter is added.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        BYTES.fetch_add(blaze_own::Int::widen_to::<u64>(layout.size()), Ordering::Relaxed);
+        BYTES.fetch_add(((layout.size()) as u64), Ordering::Relaxed);
         // SAFETY: the caller supplies a valid nonzero layout, forwarded unchanged.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        BYTES.fetch_add(blaze_own::Int::widen_to::<u64>(layout.size()), Ordering::Relaxed);
+        BYTES.fetch_add(((layout.size()) as u64), Ordering::Relaxed);
         // SAFETY: the same nonzero layout reaches the zeroing allocator.
         unsafe { System.alloc_zeroed(layout) }
     }
@@ -69,7 +68,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        BYTES.fetch_add(blaze_own::Int::widen_to::<u64>(new_size.saturating_sub(layout.size())), Ordering::Relaxed);
+        BYTES.fetch_add(((new_size.saturating_sub(layout.size())) as u64), Ordering::Relaxed);
         // SAFETY: System owns this block and receives the original layout and requested size.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -461,13 +460,13 @@ fn task_of(key: ItemKey) -> Task {
 struct NameMake;
 
 impl<'a> Make<'a> for NameMake {
-    fn make(&self, want: &CellId, _made: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
+    fn make(&self, want: &CellId, _made: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
         Ok(ContentId::of("blaze-ladder tables cost test cell", format!("{want:?}").as_bytes()))
     }
 }
 
-fn frame() -> &'static blaze_mem::Frame {
-    Box::leak(Box::new(must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "a frame")))
+fn frame() -> &'static blaze_ladder::front2::locals::LocalSources {
+    Box::leak(Box::new(blaze_ladder::front2::locals::LocalSources::default()))
 }
 
 /// One line of parts: µs and KB each, heads and impl questions counted.
@@ -525,15 +524,15 @@ fn cost_of_one_body() {
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = must_some(crate_names.iter().position(|n| *n == "core"), "a crate named core");
     let lang: &'static [usize] = Vec::leak(vec![0, core]);
-    let g = Alloc::global();
+    let g = std::alloc::Global;
 
     let start = Instant::now();
     let kept = {
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-            kept.items.push(aligned(&items_record::encode_with(c, &names, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
             kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
             kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
@@ -543,7 +542,8 @@ fn cost_of_one_body() {
     let load: &'static Kept = Box::leak(Box::new(kept));
     let reader = || -> &'static Records<'static> {
         let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
-        Box::leak(Box::new(Records::new(keys, load, log, frame(), g)))
+        let storage = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
+        Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
     };
     say(&mut said, &format!("SOLVED {} crates in {} ms", crate_names.len(), start.elapsed().as_millis()));
 
@@ -608,7 +608,7 @@ fn cost_of_one_body() {
     let task_records = reader();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let view = Tables::new(TablesOpts { records: task_records, impls: Some(tables), lang_crates: lang, reads: &unused });
-    let shared = blaze_own::testing::heap().shared();
+    let shared = std::alloc::Global;
     let (mut clean, mut with_whole, mut sum, mut answers) = (0usize, 0usize, Spent::default(), ContentId::of("cost answers", b""));
     let mut whole_sections: HashMap<String, usize> = HashMap::new();
     // The costliest heads (inclusive), each body's four: (bodies, ns in all).
@@ -710,7 +710,7 @@ fn cost_of_one_body() {
     //     body; then THE PLANTED BUG (a hit without its read) must be caught by the audit.
     let shared_pass = |opts: blaze_solve::share::ShareOpts, reversed: bool| -> (Vec<String>, usize, Vec<(String, usize)>) {
         use blaze_ladder::front2::tables::goals::{GoalTable, GoalTableOpts, MOST_GOALS};
-        let table: &'static GoalTable<blaze_own::SharedAlloc<'static>> = Box::leak(Box::new(GoalTable::new_in(GoalTableOpts { share: opts, most: MOST_GOALS }, blaze_own::testing::heap().shared())));
+        let table: &'static GoalTable<std::alloc::Global> = Box::leak(Box::new(GoalTable::new_in(GoalTableOpts { share: opts, most: MOST_GOALS }, std::alloc::Global)));
         let mut order: Vec<&(ItemKey, Vec<u8>, String)> = kept_outs.iter().collect();
         if reversed {
             order.reverse();
@@ -756,7 +756,7 @@ fn cost_of_one_body() {
     // program's index and no prepared macros, as a `ProjectWorld` sets it up.
     let const_world: &'static ProjectWorld<'static, &'static Records<'static>> =
         Box::leak(Box::new(ProjectWorld::from_records(freeze_records, frame(), lang, g).unwrap_or_else(|e| panic!("the world did not start: {e}"))));
-    let prepared: &'static Prepares<'static> = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &*Box::leak(Box::new(Prepares::new()));
     let evaluator: &'static mut (dyn ConstValues<'static> + 'static) = Box::leak(Box::new(StoreConsts { names: freeze_records, index: &const_world.front.index, prepared }));
     let start = Instant::now();
     let freezing: &'static Freezing<'static, 'static, &'static Records<'static>> = Box::leak(Box::new(Freezing::new(
@@ -767,7 +767,7 @@ fn cost_of_one_body() {
     // type: counted with its reason, and left out of the seeded run.
     let mut refused: HashMap<ItemKey, String> = HashMap::new();
     for (key, _, _) in kept_outs.iter() {
-        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::All, heads: Some(freezing), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(freezing)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         if let Err(e) = check_body(view, &task_of(*key), &body_frame, &NameMake, shared) {
             let label = NamesSource::name_of(task_records, *key).unwrap_or("?");
             note(&mut said, &format!("SEED REFUSED `{label}`: {e}"));
@@ -782,10 +782,10 @@ fn cost_of_one_body() {
     let mut reasons: Vec<(String, usize)> = reasons.into_iter().collect();
     reasons.sort();
     say(&mut said, &format!("SEED REFUSED {} of {} bodies (record form limits); by reason {reasons:?}", refused.len(), kept_outs.len()));
-    let frozen: &'static FrozenTable<'static> = Box::leak(Box::new(FrozenTable::of(freezing, g).unwrap_or_else(|e| panic!("the frozen table: {e:?}"))));
+    let frozen: &'static FrozenTable = Box::leak(Box::new(FrozenTable::of(freezing, g).unwrap_or_else(|e| panic!("the frozen table: {e:?}"))));
     // Read through the BODIES' own names, not the freezer's: one table of frozen bytes serves
     // every reader (seeds.rs `TableView`).
-    let table: &'static TableView<'static, 'static, &'static Records<'static>> = Box::leak(Box::new(frozen.view(task_records)));
+    let table: &'static TableView<'static, &'static Records<'static>> = Box::leak(Box::new(frozen.view(task_records)));
     let (froze_lowered, reentered, attempts) = { let h = freezing.heads.borrow(); (h.lowered, h.reentered, h.attempts) };
     say(&mut said, &format!("FREEZE ONCE: {} cells in {} ms ({} wants lowered in all, {} met up the stack, {attempts} freeze attempts)", frozen.len(), start.elapsed().as_millis(), froze_lowered, reentered));
     let (mut seeded_sum, mut seeded_differ, mut seeded_wrong) = (Spent::default(), Vec::new(), Vec::new());
@@ -798,7 +798,7 @@ fn cost_of_one_body() {
     // `Part::Heads` entries) and its impl questions filed (`Part::Impls` entries), its name.
     let mut per_body: Vec<(u64, u64, u64, String)> = Vec::new();
     for (key, bytes, _) in kept_outs.iter().filter(|(k, _, _)| !refused.contains_key(k)) {
-        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: Some(table), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(table)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let (before, t0) = (cost.spent(), Instant::now());
         let out = check_body(view, &task_of(*key), &body_frame, &NameMake, shared).unwrap_or_else(|e| panic!("seeded, the body task of {key:x}: {e}"));
         let spent = cost.spent().since(&before);

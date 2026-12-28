@@ -45,7 +45,6 @@ use blaze_ladder::front2::locals::LocalKind;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -73,24 +72,24 @@ fn a_body_local_fn_checks_as_a_root() {
     let user = UserCrate { name: "localroot", dir: "/localroot/", root: "/localroot/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let prepared = &Prepares::new();
     let mut buckets = None;
 
     // The enclosing body, lowered first as program.rs lowers an entry's enclosing bodies: its
     // local items are kept (locals.rs `Locals::keep`), each key filed with its kind.
-    let holder = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["holder"] }, Alloc::global())
+    let holder = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["holder"] })
         .ok()
         .and_then(|f| f.whole(1))
         .map(|d| d.key)
         .unwrap_or_else(|| panic!("`holder` (written by `write_pair!`) from the crate root"));
     store.ensure(&names, &mut front.keys, Want::Fn(holder)).unwrap_or_else(|e| panic!("holder's head: {e:?}"));
     lower_fn(&names, prepared, &mut front.keys, &mut store, holder).unwrap_or_else(|e| panic!("holder's body: {e}"));
-    let rows = store.locals.body(checker_of(holder)).map(|b| b.rows).unwrap_or_else(|| panic!("holder's body keeps its local items"));
+    let rows = store.locals.body(checker_of(holder)).map(|b| b.rows.as_slice()).unwrap_or_else(|| panic!("holder's body keeps its local items"));
     let local = |name: &str| rows.iter().find(|r| r.name == name && r.kind == LocalKind::Fn).map(|r| r.key).unwrap_or_else(|| panic!("`{name}` among holder's local fns"));
     let (caller, answer) = (local("caller"), local("answer"));
 

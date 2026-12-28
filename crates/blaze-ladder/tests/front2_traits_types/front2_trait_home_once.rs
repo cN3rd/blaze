@@ -30,7 +30,6 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 use blaze_typeck::Shape;
@@ -48,16 +47,16 @@ fn with_front(text: &str, check: impl FnOnce(Front2<'_>)) {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let front = Front2::new(&names, &frame, &sources, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     check(front);
 }
 
 fn key<'n>(front: &Front2<'n>, ns: Namespace, path: &[&'n str]) -> blaze_id::ItemKey {
     let names = front.names;
-    let found = names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments: path }, Alloc::global())
+    let found = names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments: path })
         .unwrap_or_else(|e| panic!("`{path:?}`: {e}"));
     found.whole(path.len()).unwrap_or_else(|| panic!("`{path:?}` not named")).key
 }
@@ -73,12 +72,12 @@ fn check_add_orders(mut front: Front2<'_>) {
     let add = key(&front, Namespace::Types, &["core", "ops", "Add"]);
     let p = key(&front, Namespace::Types, &["P"]);
     let shape = Shape::Adt(checker_of(p));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
 
     let mut digests = Vec::new();
     for head_first in [false, true] {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
         if head_first {
             store.ensure(names, &mut front.keys, Want::Head(add)).unwrap_or_else(|e| panic!("`Add`'s head: {e:?}"));
         }
@@ -113,16 +112,16 @@ fn main() {}
     with_front(text, |mut front| {
         let propagate = key(&front, Namespace::Values, &["propagate"]);
         let io = key(&front, Namespace::Types, &["std", "Io"]);
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let body = lower_fn(front.names, prepared, &mut front.keys, &mut store, propagate).must("lower propagate");
         assert!(!store.made(Want::Adt(io)), "the question must start with Io's ADT row absent");
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spell propagate");
         let scope = body.scope(&spell);
         let mut buckets = None;
-        let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+        let mut consts = Consts::new_in(std::alloc::Global);
         let mut records = Records {
             names: front.names, keys: &mut front.keys, index: &front.index, store: &mut store,
             buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)),
@@ -147,9 +146,9 @@ fn main() {}
     with_front(text, |front| {
         let s = key(&front, Namespace::Types, &["S"]);
         let f = key(&front, Namespace::Values, &["f"]);
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         let sized = front.index.lang("sized");
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let mut evaluator = StoreConsts { names: front.names, index: &front.index, prepared };
         let mut heads = SeededHeads::new(SeededHeadsOpts {
             names: front.names, sized, pointers: Pointers::NOT_LOOKED_UP, frame: front.frame,

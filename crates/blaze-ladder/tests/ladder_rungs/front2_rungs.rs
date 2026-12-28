@@ -47,7 +47,7 @@ use rungs::{ladder, x};
 fn verdict_of(rung: &str) -> (&'static str, String) {
     let dir = ladder().join("front2").join(rung);
     let shelf = x::shelf();
-    let verdict = x::run_one(&dir, Some(shelf.as_str()), |views, new| run(views, x::ROOT, None, new, blaze_own::testing::heap().shared()));
+    let verdict = x::run_one(&dir, Some(shelf.as_str()), |views, new| run(views, x::ROOT, None, new, std::alloc::Global));
     x::verdict_line(&dir, verdict)
 }
 
@@ -125,7 +125,7 @@ fn every_x_rung_runs_right() {
         fs::write(&path, format!("FRONT2 X RUNGS: started, {} rungs, {secs} s each at most\n", all.len()))
             .must("starting FRONT2_RUNGS_OUT");
     }
-    let a = blaze_own::testing::heap().alloc();
+    let a = std::alloc::Global;
     let mut wrong = std::vec::Vec::new();
     let mut counts = x::Counts::default();
     for rung in &all {

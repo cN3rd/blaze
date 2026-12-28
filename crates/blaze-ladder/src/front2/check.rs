@@ -21,7 +21,6 @@ use blaze_typeck::{BodyView, InferCtx, ItemKey, Name, Needs, Outcome, Question};
 
 use super::buckets::{AdmitError, Ask, Buckets, ImplQuestionError, Seen, TablesReadError, Unfilled, inherent_home, prepare_coherence, trait_home};
 use super::heads::{HeadError, Store, Want};
-use crate::guarded::{Covariant, OwnedVec};
 use super::index::Index;
 use super::keys::{Keys, Origin, checker_of};
 use super::source::NamesSource;
@@ -130,31 +129,6 @@ pub enum CheckFail {
     ReadsDiffer { owner: ItemKey, diff: Box<super::body_reads::ReadsDiff> },
     /// Comptime `inline for` unrolling failed on `owner` at `at`.
     InlineFor { owner: ItemKey, at: tc::Range, why: &'static str },
-    /// A check round's scratch frame (`Store::round_scratch`, [`ROUND_SCRATCH`]) could not be made.
-    Frame { owner: ItemKey, error: blaze_mem::MemError },
-}
-
-/// The most a body's check round holds in its scratch (`Store::round_scratch`): committed as
-/// used, never reserved. Derived from the body's own scratch bound (blaze-cli engine_bodies.rs
-/// `BODY_SCRATCH`, 1 GiB, sized by the recorder's `MOST_READS` cells), since a round is one
-/// body's check. Still a root of its own, and a bound no parent holds: the scratch lives in the
-/// long-lived `Store` (front2 heads.rs), which no body's task frame outlives, so it cannot be
-/// that frame's child until the store takes its scratch from the body's frame
-/// (docs/plan/design/bounds-have-parents.md, "Not built").
-const ROUND_SCRATCH: usize = 1 << 30;
-
-pub(super) fn with_round_scratch<R>(
-    slot: &mut Option<blaze_mem::Frame>,
-    f: impl FnOnce(blaze_own::Alloc<'_>) -> R,
-) -> Result<R, blaze_mem::MemError> {
-    let frame = match slot {
-        Some(frame) => frame,
-        None => slot.insert(blaze_mem::Frame::with_reserve(ROUND_SCRATCH, blaze_mem::Tag::Infer)?),
-    };
-    Ok(frame.scope(|frame| {
-        let erased = blaze_own::Erased::new(frame);
-        f(erased.handle())
-    }))
 }
 
 impl core::fmt::Display for CheckFail {
@@ -197,7 +171,6 @@ impl core::fmt::Display for CheckFail {
             CheckFail::Resolve { owner, item, error, args } => write!(f, "in {owner:?}, the call of {item:?} at [{args}]: {error}"),
             CheckFail::Const { owner, key, shown, error } => write!(f, "checking {owner:?}: the constant {key:?} ({shown}) an array length names: {error:?}"),
             CheckFail::InlineFor { owner, at, why } => write!(f, "checking {owner:?} at {}..{}: inline for: {why}", at.start, at.end),
-            CheckFail::Frame { owner, error } => write!(f, "checking {owner:?}: its round's scratch frame was not made: {error:?}"),
         }
     }
 }
@@ -216,7 +189,7 @@ pub struct Records<'r, 'n, S = &'n Names<'n>> {
     /// The constant evaluator and the build's prepared macros, for an array length in a head
     /// that names a constant; `None` while a constant is being evaluated (and where a caller
     /// has none: such a length is then [`ConstFail::Nested`]).
-    pub consts: Option<(&'r mut Consts<'n>, &'r Prepares<'n>)>,
+    pub consts: Option<(&'r mut Consts<'n>, &'r Prepares)>,
 }
 
 impl<'r, 'n, S> Records<'r, 'n, S> {
@@ -236,7 +209,7 @@ impl<'r, 'n, S> Records<'r, 'n, S> {
     /// Prepared macros available for lowering a defining body (e.g. an `impl Trait` auto-trait
     /// reveal or `_`-returning fn inference), even while `&mut Consts` is borrowed by an active
     /// constant evaluation.
-    pub(super) fn prepared(&self) -> Option<&'r Prepares<'n>> {
+    pub(super) fn prepared(&self) -> Option<&'r Prepares> {
         self.consts.as_ref().map(|c| c.1).or(self.store.prepared)
     }
 }
@@ -291,7 +264,7 @@ fn signature_misses<'r, 'n, S: NamesSource<'n>>(r: &'r Records<'_, 'n, S>, owner
 
 /// The body `owner` finished with the findings `diags`: each filed where its tokens came from,
 /// before it leaves the task that made it (drive.md), in `alloc` (the store's).
-pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>), Global>, alloc: blaze_own::Alloc<'_>) -> CheckFail {
+pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>), Global>, alloc: std::alloc::Global) -> CheckFail {
     let lib = r.keys.library_in(r.names, owner);
     // A member of a trait or an impl has no library key (keys.rs `library_in`): it is placed by
     // its container's, its text found in the container's (expansion_origin.rs
@@ -362,21 +335,20 @@ pub(super) fn visit_labels(
 /// One round's inference context, made in this frame and boxed in `alloc`: the caller's frame
 /// holds the box's two words ([`check_rounds_as`]).
 #[inline(never)]
-fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> std::boxed::Box<tc::InferCtxIn<'r, 'r>> {
-    std::boxed::Box::new_in(InferCtx::analysis_in(alloc), alloc)
+fn infer_boxed_fresh<'r>(alloc: std::alloc::Global) -> std::boxed::Box<tc::InferCtxIn<'r>> {
+    std::boxed::Box::new_in(InferCtx::analysis_in(), alloc)
 }
 
 /// One round's inference context reusing a stretch [`tc::infer::FactCache<'static>`] while keeping
 /// all per-round scratch tables (`Terms`, `Solver`, `Fulfill`) in the round's own frame `alloc`.
 #[inline(never)]
 fn infer_boxed_reused<'r>(
-    alloc: blaze_own::Alloc<'r>,
-    facts: tc::infer::FactCache<'static>,
-) -> std::boxed::Box<tc::InferCtxIn<'r, 'static>> {
-    std::boxed::Box::new_in(tc::InferCtxIn::analysis_with_facts_in(alloc, facts), alloc)
+    alloc: std::alloc::Global,
+    facts: tc::infer::FactCache,
+) -> std::boxed::Box<tc::InferCtxIn<'r>> {
+    std::boxed::Box::new_in(tc::InferCtxIn::analysis_with_facts_in(facts), alloc)
 }
 
-const _: () = assert!(core::mem::size_of::<std::boxed::Box<InferCtx<'static>, blaze_own::Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
 
 /// Per-round inference context that optionally borrows `store.stretch_facts` (strictly
 /// single-threaded inside one worker's stretch, zero TLS/statics/unsafe). Recursive checks see
@@ -384,16 +356,16 @@ const _: () = assert!(core::mem::size_of::<std::boxed::Box<InferCtx<'static>, bl
 /// and returns the cache to `store.stretch_facts`.
 enum RoundCx<'r> {
     Reused {
-        cx: std::boxed::Box<tc::InferCtxIn<'r, 'static>>,
+        cx: std::boxed::Box<tc::InferCtxIn<'r>>,
         committed: bool,
     },
     Fresh {
-        cx: std::boxed::Box<tc::InferCtxIn<'r, 'r>>,
+        cx: std::boxed::Box<tc::InferCtxIn<'r>>,
     },
 }
 
 /// The checked columns and their plans share the work allocator.
-pub(crate) type CallReport = Option<Covariant<'static, tc::CheckExtrasReport>>;
+pub(crate) type CallReport = Option<tc::CheckExtrasReport>;
 
 /// The signature-only part of BodyView::check_with_zir_signature. The body
 /// entry point must also keep the inference context, label plans and target.
@@ -422,7 +394,7 @@ pub(super) fn check_result_signature(
 }
 
 impl<'r> RoundCx<'r> {
-    fn new(alloc: blaze_own::Alloc<'r>, owner: ItemKey, allow_reuse: bool, slot: &mut Option<tc::infer::FactCache<'static>>) -> Self {
+    fn new(alloc: std::alloc::Global, owner: ItemKey, allow_reuse: bool, slot: &mut Option<tc::infer::FactCache>) -> Self {
         if let Some(mut reused) = allow_reuse.then(|| slot.take()).flatten() {
             reused.begin_body_reuse(owner);
             RoundCx::Reused { cx: infer_boxed_reused(alloc, reused), committed: false }
@@ -431,7 +403,7 @@ impl<'r> RoundCx<'r> {
         }
     }
 
-    fn reused_facts(&self) -> Option<&tc::infer::FactCache<'static>> {
+    fn reused_facts(&self) -> Option<&tc::infer::FactCache> {
         match self {
             RoundCx::Reused { cx, .. } => Some(&cx.facts),
             RoundCx::Fresh { .. } => None,
@@ -483,18 +455,18 @@ impl<'r> RoundCx<'r> {
         &mut self,
         view: &BodyView<'_>,
         world: &'w W,
-        hints: &Needs<'_>,
+        hints: &Needs,
         specs: &[tc::CallArgSpec],
         target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
         count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
         stalls: super::stalled_goals::Stalls,
-        alloc: blaze_own::Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<(Outcome<'static>, CallReport), tc::CheckError> {
         fn run<C: tc::TypeCtx>(
-            cx: &mut C, view: &BodyView<'_>, world: &impl tc::World, hints: &Needs<'_>,
+            cx: &mut C, view: &BodyView<'_>, world: &impl tc::World, hints: &Needs,
             specs: &[tc::CallArgSpec], count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
             target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
-            stalls: super::stalled_goals::Stalls, alloc: blaze_own::Alloc<'static>,
+            stalls: super::stalled_goals::Stalls, alloc: std::alloc::Global,
         ) -> Result<(Outcome<'static>, CallReport), tc::CheckError> {
             let empty_hints = hints.questions.is_empty();
             // Keep native hash timing whenever no extras are required. An absent
@@ -503,24 +475,24 @@ impl<'r> RoundCx<'r> {
                 if stalls == super::stalled_goals::Stalls::Decide {
                     return match count {
                         Some((tally, clock)) => Counted::run(world, tally, *clock, empty_hints, |counted| {
-                            tc::check_deferring(view, counted, cx, hints, alloc)
+                            tc::check_deferring(view, counted, cx, hints)
                         }),
-                        None => tc::check_deferring(view, world, cx, hints, alloc),
+                        None => tc::check_deferring(view, world, cx, hints),
                     }.map(|outcome| (outcome, None));
                 }
                 return match count {
-                    Some((tally, clock)) => tc::check_counted(view, world, cx, hints, tally, *clock, alloc),
-                    None => tc::check(view, world, cx, hints, alloc),
+                    Some((tally, clock)) => tc::check_counted(view, world, cx, hints, tally, *clock),
+                    None => tc::check(view, world, cx, hints),
                 }.map(|outcome| (outcome, None));
             }
             let extras = tc::CheckExtras { named_specs: Some(specs), target_ptr_bits, ..tc::CheckExtras::default() };
             let (outcome, report) = match count {
                 Some((tally, clock)) => Counted::run(world, tally, *clock, empty_hints, |counted| {
-                    tc::check_with_extras(view, counted, cx, hints, extras, alloc)
+                    tc::check_with_extras(view, counted, cx, hints, extras)
                 }),
-                None => tc::check_with_extras(view, world, cx, hints, extras, alloc),
+                None => tc::check_with_extras(view, world, cx, hints, extras),
             }?;
-            Ok((outcome, Some(Covariant::new(report, alloc))))
+            Ok((outcome, Some(report)))
         }
         match self {
             RoundCx::Reused { cx, .. } => run(&mut **cx, view, world, hints, specs, count, target_ptr_bits, stalls, alloc),
@@ -528,7 +500,7 @@ impl<'r> RoundCx<'r> {
         }
     }
 
-    fn restore_to(self, slot: &mut Option<tc::infer::FactCache<'static>>) {
+    fn restore_to(self, slot: &mut Option<tc::infer::FactCache>) {
         if let RoundCx::Reused { cx, committed } = self {
             let mut facts = std::boxed::Box::into_inner(cx).into_facts();
             facts.end_body_reuse(committed);
@@ -538,7 +510,7 @@ impl<'r> RoundCx<'r> {
 }
 
 impl RoundCx<'static> {
-    fn take_trace(&mut self) -> Option<blaze_solve::witness::Trace<'static>> {
+    fn take_trace(&mut self) -> Option<blaze_solve::witness::Trace> {
         match self {
             RoundCx::Reused { cx, .. } => cx.take_trace(),
             RoundCx::Fresh { cx } => cx.take_trace(),
@@ -554,9 +526,9 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
     scope: &BodyScope<'_>,
     owner: ItemKey,
     done: &mut tc::Checked<'static>,
-    facts: &tc::infer::FactCache<'static>,
-    alloc: blaze_own::Alloc<'static>,
-    _round_alloc: blaze_own::Alloc<'_>,
+    facts: &tc::infer::FactCache,
+    alloc: std::alloc::Global,
+    _round_alloc: std::alloc::Global,
 ) -> Result<(), CheckFail> {
     if !facts.has_replayed_reads() {
         return Ok(());
@@ -692,9 +664,9 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
 }
 
 fn merge_read_rows(
-    reads: &mut tc::ReadList<'static>,
-    mut replayed: OwnedVec<'_, (Question, u64)>,
-    alloc: blaze_own::Alloc<'static>,
+    reads: &mut tc::ReadList,
+    mut replayed: Vec<(Question, u64)>,
+    alloc: std::alloc::Global,
     mut replay: impl FnMut(Question, bool) -> Result<(), CheckFail>,
 ) -> Result<(), CheckFail> {
     if replayed.is_empty() {
@@ -724,8 +696,7 @@ fn merge_read_rows(
         replay(q, bucket_read && !bucket_read_seen)?;
         bucket_read_seen |= bucket_read;
     }
-    let mut merged: blaze_own::Soa<(Question, u64), blaze_own::Alloc<'static>> =
-        blaze_own::Soa::with_capacity_in(orig_q.len() + replayed.len(), alloc);
+    let mut merged = tc::ReadList { rows: Default::default() };
     let (mut i, mut j) = (0usize, 0usize);
     while i < orig_q.len() && j < replayed.len() {
         let (Some(&oq), Some(&oh), Some(&(rq, rh))) = (orig_q.get(i), orig_h.get(i), replayed.as_slice().get(j)) else {
@@ -733,29 +704,29 @@ fn merge_read_rows(
         };
         match oq.cmp(&rq) {
             core::cmp::Ordering::Less => {
-                merged.push((oq, oh));
+                merged.rows.push((oq, oh));
                 i += 1;
             }
             core::cmp::Ordering::Greater => {
-                merged.push((rq, rh));
+                merged.rows.push((rq, rh));
                 j += 1;
             }
             core::cmp::Ordering::Equal => {
-                merged.push((oq, oh));
+                merged.rows.push((oq, oh));
                 i += 1;
                 j += 1;
             }
         }
     }
     while let (Some(&oq), Some(&oh)) = (orig_q.get(i), orig_h.get(i)) {
-        merged.push((oq, oh));
+        merged.rows.push((oq, oh));
         i += 1;
     }
     while let Some(&(rq, rh)) = replayed.as_slice().get(j) {
-        merged.push((rq, rh));
+        merged.rows.push((rq, rh));
         j += 1;
     }
-    reads.rows = merged;
+    *reads = merged;
     Ok(())
 }
 
@@ -793,7 +764,7 @@ enum RoundStep {
     Done(tc::Checked<'static>, CallReport),
     DoneDiags(tc::Checked<'static>),
     DoneGaps(tc::Checked<'static>),
-    Need { needs: Needs<'static>, fills: Vec<Fill, Global> },
+    Need { needs: Needs, fills: Vec<Fill, Global> },
     CheckErr(tc::CheckError),
 }
 
@@ -807,13 +778,13 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
     patched: Option<&super::body_const_gaps::PatchedConsts>,
     specs: &[tc::CallArgSpec],
     target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
-    hints: &Needs<'_>,
+    hints: &Needs,
     count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
     stalls: super::stalled_goals::Stalls,
     root_keys: &mut Option<&mut Vec<u64, Global>>,
     all_gaps: &mut Vec<Gap, Global>,
-    alloc: blaze_own::Alloc<'static>,
-    round_alloc: blaze_own::Alloc<'r>,
+    alloc: std::alloc::Global,
+    round_alloc: std::alloc::Global,
     capture_trace: Option<blaze_solve::witness::TraceAsk>,
     on_trace: impl FnOnce(&mut RoundCx<'r>, &mut Records<'_, 'n, S>),
 ) -> Result<RoundStep, CheckFail> {
@@ -962,7 +933,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         }));
     let stalls = if defer { stalls } else { super::stalled_goals::Stalls::Gap };
     let target_ptr_bits = if defer { None } else { target.map(super::target_ptr_bits) };
-    let mut hints = Needs::new_in(alloc);
+    let mut hints = Needs::new_in();
     // The records made between rounds, for a refusal past the last ([`rounds_fail`]).
     let mut made = 0u64;
     let mut all_gaps: Vec<Gap, Global> = Vec::new();
@@ -1029,31 +1000,26 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
                 },
             )?
         } else {
-            let mut slot = r.store.round_scratch.take();
-            let result = with_round_scratch(&mut slot, |scratch| {
-                run_one_round(
-                    r,
-                    body,
-                    scope,
-                    owner,
-                    round,
-                    allow_diags,
-                    patched.as_ref(),
-                    &specs,
-                    target_ptr_bits,
-                    &hints,
-                    &mut count,
-                    stalls,
-                    &mut root_keys,
-                    &mut all_gaps,
-                    alloc,
-                    scratch,
-                    None,
-                    |_, _| {},
-                )
-            });
-            r.store.round_scratch = slot;
-            result.map_err(|error| CheckFail::Frame { owner, error })??
+            run_one_round(
+                r,
+                body,
+                scope,
+                owner,
+                round,
+                allow_diags,
+                patched.as_ref(),
+                &specs,
+                target_ptr_bits,
+                &hints,
+                &mut count,
+                stalls,
+                &mut root_keys,
+                &mut all_gaps,
+                alloc,
+                alloc,
+                None,
+                |_, _| {},
+            )?
         };
         if let (Some(from), Some(watch)) = (start, r.store.round_watch.as_mut()) {
             watch.rounds += 1;
@@ -1136,7 +1102,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
             questions.extend_from_slice(&needs.questions);
             return Err(CheckFail::NothingToFill { owner, questions });
         }
-        let mut inferred_targets: OwnedVec<'static, ItemKey> = Vec::new();
+        let mut inferred_targets: Vec<ItemKey> = Vec::new();
         fills.retain(|fill| match *fill {
             Fill::InferredOutput(target) => {
                 if !inferred_targets.contains(&target) {
@@ -1215,7 +1181,7 @@ fn rounds_exhausted<'n, S: NamesSource<'n>>(
     owner: ItemKey,
     made: u64,
     rounds: u32,
-    hints: &Needs<'static>,
+    hints: &Needs,
     holes: &RoundHoles,
 ) -> CheckFail {
     let mut last = Vec::new();
@@ -1234,9 +1200,9 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     owner: ItemKey,
     error: tc::CheckError,
-    leaks: &mut OwnedVec<'static, ItemKey>,
+    leaks: &mut Vec<ItemKey>,
     asked: Option<&mut super::reads::Asked>,
-    alloc: blaze_own::Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<(), CheckFail> {
     match super::opaque_auto::after_auto_gap(r, owner, &error, leaks) {
         Ok(true) => return Ok(()),
@@ -1268,7 +1234,7 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
     owner: ItemKey,
     done: tc::Checked<'static>,
     asked: Option<&mut super::reads::Asked>,
-    alloc: blaze_own::Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> CheckFail {
     let mut diags = Vec::with_capacity(body.type_misses.len() + done.diags.len());
     diags.extend(signature_misses(r, owner));
@@ -1299,13 +1265,13 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
 /// that does not make what is asked). Questions are `Copy` and `Ord`: no text is made per round.
 struct RoundHoles {
     /// `(holes, new)` of each round, in order.
-    per_round: OwnedVec<'static, (usize, usize)>,
+    per_round: Vec<(usize, usize)>,
     /// Each distinct hole and the first round it was met in, sorted by the question.
-    seen: OwnedVec<'static, (Question, u32)>,
+    seen: Vec<(Question, u32)>,
 }
 
 impl RoundHoles {
-    fn new_in(_alloc: blaze_own::Alloc<'static>) -> RoundHoles {
+    fn new_in(_alloc: std::alloc::Global) -> RoundHoles {
         RoundHoles { per_round: Vec::new(), seen: Vec::new() }
     }
 
@@ -1617,7 +1583,7 @@ fn adt_args_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<
 
 /// Whether `t` of `tys` reaches no parameter, hole or error type (a work list, capped: a
 /// malformed table is "names one").
-fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: blaze_own::Alloc<'_>) -> bool {
+fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: std::alloc::Global) -> bool {
     // The spelling budget counts occurrences. Charge a shared subtree its full
     // size on every use, but expand it only once. Zero marks an active node.
     let mut sizes = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -2029,7 +1995,7 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
         None => None,
     };
     let concat = |parts: &[&str]| {
-        let mut buf = String::new_in(r.store.work_alloc());
+        let mut buf = String::new();
         for p in parts {
             buf.push_str(p);
         }
@@ -2638,7 +2604,7 @@ fn name_about<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'
 /// expected and the name looked up (spelled by [`name_about`]), each only where the finding
 /// holds it. A finding holding none of them is not built (blaze-typeck diag/about.rs); one met
 /// anyway is said to be empty, never printed as `None`s.
-fn node_about(why: Option<String>, found: Option<String>, expected: Option<String>, name: Option<String>, alloc: blaze_own::Alloc<'_>) -> String {
+fn node_about(why: Option<String>, found: Option<String>, expected: Option<String>, name: Option<String>, alloc: std::alloc::Global) -> String {
     let mut parts: Vec<String> = Vec::new();
     parts.extend(why);
     parts.extend(found.map(|t| format!("found `{t}`")));
@@ -2826,7 +2792,7 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
         // A callee resolved at ground types after its body has checked is post-analysis: it
         // sees every opaque's hidden type, not only the body's leak list.
         let world = BodyWorld { reveal: super::opaque_auto::Reveal::All, ..world_at(r, scope) };
-        let mut out = tc::resolve_instance(&world, item, args, ground, alloc);
+        let mut out = tc::resolve_instance(&world, item, args, ground);
         // A trait the LANGUAGE implements at this self type (the Reference, "Special types and
         // traits": `Clone` of a tuple, a closure, a fn item, a fn pointer): no impl's text holds
         // it, the solver's builtin rule does. Its fn is built at the instance (blaze-ladder
@@ -2835,11 +2801,11 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
         if let Err(tc::ResolveError::NoImpl { trait_, .. }) = out {
             if builtin {
                 let args_slice = ground.view().list(args).map_err(|error| CheckFail::Check { owner, error })?;
-                let mut asked: OwnedVec<'static, tc::PTy> = Vec::with_capacity(args_slice.len());
+                let mut asked: Vec<tc::PTy> = Vec::with_capacity(args_slice.len());
                 asked.extend_from_slice(args_slice);
-                let given = tc::holds(&world, trait_, &asked, ground, alloc).and_then(|given| match (given, copy) {
+                let given = tc::holds(&world, trait_, &asked, ground).and_then(|given| match (given, copy) {
                     (true, Some(copy)) => match asked.as_slice().get(..1) {
-                        Some(receiver) => tc::holds(&world, copy, receiver, ground, alloc).map(|_| true),
+                        Some(receiver) => tc::holds(&world, copy, receiver, ground).map(|_| true),
                         None => Ok(false),
                     },
                     (given, _) => Ok(given),
@@ -2885,25 +2851,20 @@ pub(crate) fn resolve_instance_full<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     item: ItemKey,
     args: &[tc::PTy],
-) -> Result<Option<(ItemKey, OwnedVec<'static, tc::PTy>)>, CheckFail> {
+) -> Result<Option<(ItemKey, Vec<tc::PTy>)>, CheckFail> {
     let Some(module) = instance_module(r, item)? else {
         return Ok(None);
     };
     let alloc = r.store.work_alloc();
-    let mut slot = r.store.round_scratch.take();
-    let result = with_round_scratch(&mut slot, |scratch| {
-        resolve_instance_in(r, item, module, args, alloc, scratch)
-    });
-    r.store.round_scratch = slot;
-    result.map_err(|error| CheckFail::Frame { owner: item, error })?
+    resolve_instance_in(r, item, module, args, alloc, alloc)
 }
 
 pub(super) fn resolve_instance_with_scratch<'n, 's, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     item: ItemKey,
     args: &[tc::PTy],
-    scratch: blaze_own::Alloc<'s>,
-) -> Result<Option<(ItemKey, OwnedVec<'s, tc::PTy>)>, CheckFail> {
+    scratch: std::alloc::Global,
+) -> Result<Option<(ItemKey, Vec<tc::PTy>)>, CheckFail> {
     let Some(module) = instance_module(r, item)? else {
         return Ok(None);
     };
@@ -2928,13 +2889,13 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
     item: ItemKey,
     module: LibKey,
     args: &[tc::PTy],
-    _output: blaze_own::Alloc<'a>,
-    scratch: blaze_own::Alloc<'_>,
-) -> Result<Option<(ItemKey, OwnedVec<'a, tc::PTy>)>, CheckFail> {
+    _output: std::alloc::Global,
+    scratch: std::alloc::Global,
+) -> Result<Option<(ItemKey, Vec<tc::PTy>)>, CheckFail> {
     // The existing type copier requires a static-backed destination. Its traversal buffers
     // and the solver can use lexical scratch while the store keeps its own work allocator.
     let work = r.store.work_alloc();
-    let mut ground = tc::PortableTys::new_in(work);
+    let mut ground = tc::PortableTys::new_in();
     let mut g_args = Vec::with_capacity(args.len());
     // `copy_ty_into` refuses a node it cannot copy (an inference hole, an error, a future) or a
     // walk past its bound: a ground call's arguments hold none, so this names the node.
@@ -2962,7 +2923,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
     let (mut made, mut hole) = (0u64, None);
     for _ in 0..MOST_ROUNDS {
         let world = BodyWorld { reveal: super::opaque_auto::Reveal::All, ..world_at(r, &scope) };
-        let mut out = tc::resolve_instance(&world, item, args_list, &mut ground, scratch);
+        let mut out = tc::resolve_instance(&world, item, args_list, &mut ground);
         // A trait the LANGUAGE implements at these arguments (a closure's, a fn item's or a fn
         // pointer's `Fn*`, a tuple's `Clone`, an async block's `Future`: the Reference, "Special
         // types and traits"): no impl's text holds it, the solver's builtin rule does, as
@@ -2974,7 +2935,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
         if let Err(tc::ResolveError::NoImpl { trait_, .. }) = out {
             let trait_args = r.store.maps.traits.get(&module).and_then(|t| usize::try_from(t.generics).ok()).and_then(|n| g_args.as_slice().get(..n));
             if let Some(trait_args) = trait_args {
-                match tc::holds(&world, trait_, trait_args, &mut ground, scratch) {
+                match tc::holds(&world, trait_, trait_args, &mut ground) {
                     Ok(true) if world.gaps.borrow().is_empty() => return Ok(None),
                     Ok(_) => {}
                     Err(e) => out = Err(e),
@@ -3046,7 +3007,7 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
         return Ok(());
     }
     let Some(&e) = usize::try_from(ordinal).ok().and_then(|i| c.closures.column::<0>().get(i)) else { return Ok(()) };
-    let mut held: OwnedVec<'static, tc::PTy> = Vec::new();
+    let mut held: Vec<tc::PTy> = Vec::new();
     for (p, by) in blaze_build::layout::captures(c, e) {
         if matches!(by, tc::CaptureKind::ByValue) {
             if let Some(&t) = c.local_ty.get(p.ix()) {
@@ -3064,7 +3025,7 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
         let (mut made, mut hole) = (0u64, None);
         for _ in 0..MOST_ROUNDS {
             let world = BodyWorld { reveal: super::opaque_auto::Reveal::All, ..world_at(r, scope) };
-            let out = tc::holds(&world, copy, &[t], &mut c.types, alloc);
+            let out = tc::holds(&world, copy, &[t], &mut c.types);
             let mut fills = world.fills.into_inner();
             if r.order == BuildOrder::Reversed {
                 fills.reverse();
@@ -3097,7 +3058,7 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
 
 /// Whether any type of `args` holds a type or const parameter (or a projection or opaque type,
 /// which name one in a generic body), by a work list.
-fn holds_param(v: tc::PTys<'_>, args: tc::List, alloc: blaze_own::Alloc<'static>) -> Result<bool, tc::CheckError> {
+fn holds_param(v: tc::PTys<'_>, args: tc::List, alloc: std::alloc::Global) -> Result<bool, tc::CheckError> {
     any_type_node(v, v.list(args)?, alloc, |node| {
         matches!(node, tc::PNode::Param(_) | tc::PNode::ConstParam(_) | tc::PNode::Alias { .. } | tc::PNode::Opaque(..))
     })
@@ -3106,15 +3067,15 @@ fn holds_param(v: tc::PTys<'_>, args: tc::List, alloc: blaze_own::Alloc<'static>
 /// Mark on enqueue so even a wide list of repeated children occupies one slot.
 /// Children precede parents in the table. Keep the 64 IDs below and including
 /// the last root inline, and never size scratch by the shared table's length.
-struct TypeWork<'a> {
+struct TypeWork {
     top: u32,
     seen: u64,
-    distant: hashbrown::HashSet<tc::PTy, foldhash::fast::FixedState, blaze_own::Alloc<'a>>,
-    pending: blaze_own::FixedVec<tc::PTy, 16>,
-    spill: OwnedVec<'a, tc::PTy>,
+    distant: hashbrown::HashSet<tc::PTy, foldhash::fast::FixedState, std::alloc::Global>,
+    pending: arrayvec::ArrayVec<tc::PTy, 16>,
+    spill: Vec<tc::PTy>,
 }
 
-impl Extend<tc::PTy> for TypeWork<'_> {
+impl Extend<tc::PTy> for TypeWork {
     fn extend<I: IntoIterator<Item = tc::PTy>>(&mut self, items: I) {
         for ty in items {
             let offset = self.top.wrapping_sub(ty.0);
@@ -3127,8 +3088,8 @@ impl Extend<tc::PTy> for TypeWork<'_> {
                 self.distant.insert(ty)
             };
             if fresh {
-                if let Err(full) = self.pending.push(ty) {
-                    self.spill.push(full.value);
+                if let Err(full) = self.pending.try_push(ty) {
+                    self.spill.push(full.element());
                 }
             }
         }
@@ -3138,7 +3099,7 @@ impl Extend<tc::PTy> for TypeWork<'_> {
 fn any_type_node(
     tys: tc::PTys<'_>,
     roots: &[tc::PTy],
-    alloc: blaze_own::Alloc<'_>,
+    alloc: std::alloc::Global,
     mut matches_node: impl FnMut(tc::PNode) -> bool,
 ) -> Result<bool, tc::CheckError> {
     let Some(last) = roots.last() else { return Ok(false) };
@@ -3146,7 +3107,7 @@ fn any_type_node(
         top: last.0,
         seen: 0,
         distant: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-        pending: blaze_own::FixedVec::new(),
+        pending: arrayvec::ArrayVec::new(),
         spill: Vec::new(),
     };
     work.extend(roots.iter().copied());
@@ -3163,9 +3124,9 @@ fn any_type_node(
 #[cfg(test)]
 #[test]
 fn holds_param_visits_each_shared_tuple_once() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     for (leaf, expected) in [(tc::PNode::Bool, false), (tc::PNode::Param(0), true)] {
-        let mut tys = tc::PortableTys::new_in(alloc);
+        let mut tys = tc::PortableTys::new_in();
         let mut root = crate::must_ok(tys.intern(leaf), "intern fixture type");
         for depth in 1..=40 {
             let pair = crate::must_ok(tys.intern_list(&[root, root]), "intern fixture type");
@@ -3191,8 +3152,8 @@ fn holds_param_visits_each_shared_tuple_once() {
 #[cfg(test)]
 #[test]
 fn holds_param_spills_wide_roots_and_deduplicates_distant_ids() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut tys = tc::PortableTys::new_in(alloc);
+    let alloc = std::alloc::Global;
+    let mut tys = tc::PortableTys::new_in();
     let mut ty = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
     let mut roots = [ty; 81];
     for slot in &mut roots[1..] {
@@ -3400,8 +3361,8 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
     // `anon_failed` so they propagate cleanly and can never poison a cached `AliasGap`.
     let anonymous = |k: LibKey| super::anon::need_key(checker_of(k)) == k;
     let _eval_alloc = r.store.work_alloc();
-    let mut more: OwnedVec<'static, (LibKey, u128, Option<tc::PNode>)> = Vec::new();
-    let mut failed: OwnedVec<'static, (LibKey, Box<str>)> = Vec::new();
+    let mut more: Vec<(LibKey, u128, Option<tc::PNode>)> = Vec::new();
+    let mut failed: Vec<(LibKey, Box<str>)> = Vec::new();
     let mut infra_err: Option<ConstFail> = None;
     for &o in asked.iter() {
         if o == c || r.store.maps.const_bits.contains_key(&o) || r.store.maps.anon_failed.contains_key(&o) {
@@ -3472,7 +3433,7 @@ pub(super) fn make_all<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(r: &mu
 /// Makes the answer to `ImplsOf(trait_, shape)` from the one impl index (the same buckets the
 /// checker's questions fill) and returns the impls it holds; `None` when a candidate's header
 /// refused: the question then stays a gap, so the back half's asking it refuses by name.
-pub fn answer_impls<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,trait_: ItemKey, shape: tc::Shape) -> Option<OwnedVec<'static, ItemKey>> {
+pub fn answer_impls<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,trait_: ItemKey, shape: tc::Shape) -> Option<Vec<ItemKey>> {
     // Selection reads the trait's head too (`TraitDef`): made with its answer.
     if matches!(r.store.trait_defs.probe(trait_), super::heads::CacheHit::Unknown) {
         let want = super::fill::want_of_key(r.names, r.keys, trait_).ok()?;
@@ -3583,7 +3544,7 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
     const MOST_INFER_OUTPUTS: u32 = 256;
     let alloc = r.store.work_alloc();
     let base_caller = r.store.has_unresolved_inferred_output(caller).then_some(caller);
-    let mut stack: OwnedVec<'static, ItemKey> = Vec::new();
+    let mut stack: Vec<ItemKey> = Vec::new();
     for &t in targets.iter().rev() {
         if !stack.contains(&t) {
             stack.push(t);
@@ -3724,7 +3685,7 @@ impl<'n, S: NamesSource<'n>> ImplHeads<'n> for Lowering<'_, 'n, S> {
 pub(super) struct Importing<'a, 'n> {
     pub(crate) keys: &'a Keys,
     pub(crate) store: &'a Store<'n>,
-    pub(crate) seeds: &'n dyn super::tables::seeds::HeadSeed<'n>,
+    pub(crate) seeds: &'a dyn super::tables::seeds::HeadSeed<'n>,
 }
 
 impl<'n> ImplHeads<'n> for Importing<'_, 'n> {
@@ -3843,14 +3804,9 @@ fn lower_heads<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S, heads: &mut H
         // header no text makes, so the question's answer is unknown, by the refusal's own
         // words, never "no impl". Only an unread candidate can be one (its row's trait is
         // unread), and the names say which calls were refused.
-        if b.is_unread(k) {
-            if let Ok(frame) = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer) {
-                let erased = blaze_own::Erased::new(&frame);
-                if let Some(row) = names.failed_call(k, erased.bump()) {
-                    b.fail(k, refused_derive_words(&row));
-                    continue;
-                }
-            }
+        if b.is_unread(k) && let Some(row) = names.failed_call(k) {
+            b.fail(k, refused_derive_words(&row));
+            continue;
         }
         let made = heads.make(Want::Impl(k));
         if !matches!(made, Ok(Made::Later(_))) {
@@ -3896,7 +3852,7 @@ mod round_cap_tests {
 
     #[test]
     fn round_holes_distinguishes_progress_from_stalled_loops() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut progressing = RoundHoles::new_in(alloc);
         let mut stalled_rounds = 0u32;
         for r in 0..500u32 {
@@ -3929,17 +3885,15 @@ mod round_cap_tests {
 #[cfg(test)]
 mod replay_read_tests {
     use super::{ItemKey, Name, Question, merge_read_rows};
-    use blaze_own::Soa;
-    use blaze_own::testing::heap;
 
     use blaze_typeck::{ReadList, Shape};
 
-    fn reads(rows: &[(Question, u64)]) -> ReadList<'static> {
-        let mut list = Soa::with_capacity_in(rows.len(), heap().alloc());
+    fn reads(rows: &[(Question, u64)]) -> ReadList {
+        let mut list = ReadList { rows: Default::default() };
         for &row in rows {
-            list.push(row);
+            list.rows.push(row);
         }
-        ReadList { rows: list }
+        list
     }
 
     #[test]
@@ -3949,7 +3903,7 @@ mod replay_read_tests {
         let replayed_hash = 99;
         let mut actual = reads(&[(q, direct_hash)]);
         let before = actual.rows.column::<0>().as_ptr();
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let replayed = <[_]>::to_vec(&[(q, replayed_hash)]);
         crate::must_ok(merge_read_rows(&mut actual, replayed, alloc, |_, _| panic!("overlap must not replay side effects")),
             "overlap merge");
@@ -3967,7 +3921,7 @@ mod replay_read_tests {
         let direct_hash = 20;
         let replayed_hash = 99;
         let mut actual = reads(&[(trait_read, direct_hash)]);
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let replayed = <[_]>::to_vec(&[(second_inherent, 50), (inherent, 40), (trait_read, replayed_hash), (second_trait, 30), (first, 10), (inherent, 40)]);
         let mut events = Vec::new();
         crate::must_ok(merge_read_rows(&mut actual, replayed, alloc, |q, sight| {

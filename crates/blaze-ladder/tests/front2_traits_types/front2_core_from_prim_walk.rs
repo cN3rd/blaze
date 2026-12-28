@@ -39,8 +39,6 @@ use blaze_ladder::front2::receiver::Pointers;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_mem::Frame;
-use blaze_own::Erased;
 use blaze_scope::resolve::Names;
 use blaze_solve::Def;
 use blaze_solve::assembly::Source;
@@ -90,7 +88,7 @@ fn args_text<'n>(names: &'n Names<'n>, keys: &Keys, args: &[Option<TyKind>; TRAC
     format!("[{}]", shown.join(", "))
 }
 
-fn print_trace<'n>(names: &'n Names<'n>, keys: &Keys, t: &Trace<'_>) {
+fn print_trace<'n>(names: &'n Names<'n>, keys: &Keys, t: &Trace) {
     for g in t.goals() {
         println!(
             "goal #{} {}: {} (frames {}, candidates kept {}, past the cap {})",
@@ -144,7 +142,7 @@ impl core::fmt::Write for Stdout {
 /// checked by `check_body` with `r`. Prints its name, key, outcome and every diagnostic, then
 /// each of its casts and (`all_exprs`) every expression with its kind, range and shape, then
 /// the trace when one was asked. `true` when it checked clean.
-fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, target: LowerTarget, what: &str, all_exprs: bool) -> bool {
+fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarget, what: &str, all_exprs: bool) -> bool {
     let body = match lower_made(r, prepared, target) {
         Ok(b) => b,
         Err(e) => {
@@ -221,9 +219,8 @@ fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, target: Lower
 #[test]
 fn core_from_prim_the_walks_way() {
     // The test's one allocator, as RF11's: a frame kept for the process, 32 GiB reserved.
-    let frame: &'static Frame = Box::leak(Box::new(Frame::with_reserve(32 << 30, blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let a = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -232,7 +229,7 @@ fn core_from_prim_the_walks_way() {
     let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let core = crates.iter().position(|c| c.name == "core").must("the toolchain's `core`");
     let std_ = crates.iter().position(|c| c.name == "std").must("the toolchain's `std`");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
@@ -249,7 +246,7 @@ fn core_from_prim_the_walks_way() {
         Some(k) => println!("the caller found by its text: {}", names.item_text(k).map_or("?", |t| t.text.lines().next().unwrap_or("?"))),
         None => println!("no free fn of core or std calls `from_prim(` in its text: part 2 is skipped"),
     }
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
 
     // 1. Fresh store; the impl's head made as an inherent lookup makes it; `from_prim` the
     //    walk's way; then its local items and the inner `const _` as its own body.
@@ -257,7 +254,7 @@ fn core_from_prim_the_walks_way() {
         let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame, a);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
+        let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");
@@ -308,7 +305,7 @@ fn core_from_prim_the_walks_way() {
         let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame, a);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
+        let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
         let caller_clean = {
             let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
             walks_way(&mut r, prepared, LowerTarget::Free(caller), "2 decode_repr (the caller, first)", false)
@@ -382,9 +379,8 @@ fn core_from_prim_in_the_walks_program() {
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_ladder::run::{NewFront, OverflowChecks};
 
-    let frame: &'static Frame = Box::leak(Box::new(Frame::with_reserve(32 << 30, blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let a = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
@@ -395,7 +391,7 @@ fn core_from_prim_in_the_walks_program() {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     println!("3 the walk's program: {} crates", names.crates().len());
     let core = crates.iter().position(|c| c.name == "core").must("the toolchain's `core`");
     let imp = names
@@ -403,7 +399,7 @@ fn core_from_prim_in_the_walks_program() {
         .map(|(k, _, _)| k)
         .find(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for ")) && t.text.contains("fn from_prim")))
         .must("core's `impl ErrorKind` with `from_prim`");
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
 
     // Every impl header of the program naming both `PartialEq` and `u32`, with its crate (a
     // header a macro wrote shows its expansion's text, `$t` replaced).
@@ -428,13 +424,13 @@ fn core_from_prim_in_the_walks_program() {
         let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame, a);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let mut buckets = Some(Buckets::for_source_in(&names, &front.index, blaze_own::testing::heap().alloc()));
+        let mut buckets = Some(Buckets::for_source_in(&names, &front.index, std::alloc::Global));
         if planted {
             if let Some(b) = buckets.as_mut() {
                 b.plant_whole_program_sight();
             }
         }
-        let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+        let mut consts = Consts::new_in(std::alloc::Global);
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");

@@ -90,6 +90,7 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("bin_a", "/bin_a/main.rs", &[("shared", 2)]),
         input("bin_b", "/bin_b/main.rs", &[("shared", 2)]),
@@ -97,7 +98,7 @@ fn names() -> &'static Names<'static> {
         input("bin_c", "/bin_c/main.rs", &[("alloc_lib", 4)]),
         input("alloc_lib", "/alloc_lib/lib.rs", &[]),
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -105,9 +106,9 @@ fn names() -> &'static Names<'static> {
 /// (`None`: no row), or the refusal's text.
 fn allocator_of(roots: &[usize]) -> Result<Option<usize>, String> {
     let names = names();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let linked = Linked::of(names, roots, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the roots {roots:?}: {e}"));
-    match Front2::for_program_in(names, &frame, &[], &linked, blaze_own::testing::heap().alloc()) {
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let linked = Linked::of(names, roots, std::alloc::Global).unwrap_or_else(|e| panic!("the roots {roots:?}: {e}"));
+    match Front2::for_program_in(names, &frame, &[], &linked, std::alloc::Global) {
         Ok(front) => Ok(front.index.lang("global_allocator").map(|key| names.crate_of(key).unwrap_or_else(|| panic!("the row {key:?} is of no crate")))),
         Err(e) => Err(format!("{e}")),
     }
@@ -126,7 +127,7 @@ fn each_binary_has_its_own_allocator() {
 #[test]
 fn the_closure_is_the_link_graph() {
     let names = names();
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let crates = |roots: &[usize]| Linked::of(names, roots, alloc).unwrap_or_else(|e| panic!("{e}")).crates().collect::<Vec<usize>>();
     assert_eq!(crates(&[0]), [0, 2]);
     assert_eq!(crates(&[3]), [3, 4]);
@@ -139,9 +140,9 @@ fn the_closure_is_the_link_graph() {
 #[test]
 fn a_dependency_s_allocator_beside_the_binary_s_is_declared_twice() {
     let names = names();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let linked = Linked::of(names, &[3], blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("{e}"));
-    match Front2::for_program_in(names, &frame, &[], &linked, blaze_own::testing::heap().alloc()) {
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let linked = Linked::of(names, &[3], std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+    match Front2::for_program_in(names, &frame, &[], &linked, std::alloc::Global) {
         Ok(_) => panic!("bin_c's program has two `#[global_allocator]` and started"),
         Err(FrontError::Lang(twice)) => {
             assert_eq!(twice.name, "global_allocator");
@@ -167,6 +168,7 @@ fn a_library_only_survey_has_no_allocator_row() {
 /// `sized`, the target core's. Control: both sides' crates as one table clash.
 #[test]
 fn the_macro_side_is_not_joined_into_the_target_program() {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     const APP: &str = "#![no_core]\npub fn main() {}\n";
     const TARGET_CORE: &str = "#![no_core]\n#![feature(lang_items)]\n#[lang = \"sized\"]\npub trait Sized {}\npub struct Word;\nimpl Word {\n    pub fn get() {}\n}\n";
     const WASM_CORE: &str = "#![no_core]\n#![feature(lang_items)]\n#[lang = \"sized\"]\npub trait Sized {}\npub struct Word;\nimpl Word {\n    pub fn get() {}\n}\n";
@@ -192,13 +194,13 @@ fn the_macro_side_is_not_joined_into_the_target_program() {
         input("wasm_core", "/wasm_core/lib.rs", &[]),
     ];
     let names: &'static Names<'static> = Box::leak(Box::new(
-        resolve_crates(&crates, Sysroot::default(), &Sides, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}")),
+        resolve_crates(&crates, Sysroot::default(), &Sides, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}")),
     ));
-    let alloc = blaze_own::testing::heap().alloc();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
+    let alloc = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let app = Linked::of(names, &[0], alloc).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(app.crates().collect::<Vec<usize>>(), [0, 1], "app links the target core, never the proc macro or its core");
-    match Front2::for_program_in(names, &frame, &[], &app, blaze_own::testing::heap().alloc()) {
+    match Front2::for_program_in(names, &frame, &[], &app, std::alloc::Global) {
         Ok(front) => {
             assert_eq!(front.index.lang("sized").and_then(|k| names.crate_of(k)), Some(1), "app's `sized` is the target core's");
             // The impls likewise: the target core's `impl Word` is filed, the macro side's is not.
@@ -209,7 +211,7 @@ fn the_macro_side_is_not_joined_into_the_target_program() {
     }
     // CONTROL: both sides' cores in one table (what joining every crate did).
     let both = Linked::of(names, &[1, 3], alloc).unwrap_or_else(|e| panic!("{e}"));
-    match Front2::for_program_in(names, &frame, &[], &both, blaze_own::testing::heap().alloc()) {
+    match Front2::for_program_in(names, &frame, &[], &both, std::alloc::Global) {
         Ok(_) => panic!("both cores in one table started"),
         Err(e) => assert!(format!("{e}").contains("the lang item `sized` is declared twice"), "{e}"),
     }

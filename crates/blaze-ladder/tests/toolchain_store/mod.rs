@@ -63,8 +63,6 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::crates::{CratesError, DirShelf, Inputs, Texts, Toolchain, UserCrate};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
 use blaze_ladder::front2::{Front2, FrontError};
-use blaze_mem::{Frame, MemError};
-use blaze_own::Alloc;
 use blaze_scope::crate_scope::{CrateScopeError, Ready, resolve_by_records, resolve_crate};
 use blaze_scope::expansion_origins::OriginsError;
 use blaze_scope::graph::{CrateId, Sysroot};
@@ -72,7 +70,7 @@ use blaze_scope::items_record::{self, ItemsRecordError};
 use blaze_scope::names_record::{self, NamesRecordError};
 use blaze_scope::package_path::PackagePath;
 use blaze_scope::prepares::Prepares;
-use blaze_scope::resolve::{CrateInput, CrateNames, Names, NamesError, SourceTexts, aligned};
+use blaze_scope::resolve::{CrateInput, CrateNames, Names, SourceTexts, aligned};
 use blaze_scope::task::Serial;
 use blaze_toolchain::{PINNED, ToolchainId};
 
@@ -135,11 +133,11 @@ pub enum TestStoreError {
     /// The test store at `root` refused.
     Store { root: PathBuf, why: LentError },
     /// The by-records solve of the toolchain stopped at crate `krate`.
-    Solve { krate: &'static str, why: CrateScopeError<'static> },
+    Solve { krate: &'static str, why: String },
     /// The program crate's solve over the toolchain's records stopped.
     Program { why: CrateScopeError<'static> },
     /// The toolchain's names (for the items records' heads) could not be put together.
-    Names(NamesError<'static>),
+    Names(String),
     /// A crate's names record could not be written.
     NamesRecord { krate: &'static str, why: NamesRecordError },
     /// A crate's items record could not be written.
@@ -151,8 +149,6 @@ pub enum TestStoreError {
     Missing { krate: &'static str, section: &'static str },
     /// A section the store lends is not 16-aligned, as the record readers require.
     Unaligned { krate: &'static str, section: &'static str },
-    /// The command's frame could not be made.
-    Frame(MemError),
     /// front2 over the records did not start.
     Front(FrontError),
 }
@@ -166,7 +162,7 @@ impl core::fmt::Display for TestStoreError {
             TestStoreError::Script { krate } => write!(f, "the toolchain crate `{krate}` has a build script's outputs, which the test store's key does not cover"),
             TestStoreError::BuildId(why) => write!(f, "the test world's code identity: {why}"),
             TestStoreError::Store { root, why } => write!(f, "the test store at {}: {why}", root.display()),
-            TestStoreError::Solve { krate, why } => write!(f, "the toolchain's by-records solve, at crate `{krate}`: {why:?}"),
+            TestStoreError::Solve { krate, why } => write!(f, "the toolchain's by-records solve, at crate `{krate}`: {why}"),
             TestStoreError::Program { why } => write!(f, "the program crate over the toolchain's records: {why:?}"),
             TestStoreError::Names(why) => write!(f, "the toolchain's names: {why}"),
             TestStoreError::NamesRecord { krate, why } => write!(f, "the names record of `{krate}`: {why:?}"),
@@ -176,7 +172,6 @@ impl core::fmt::Display for TestStoreError {
                 write!(f, "the test store says the world is written but holds no `{section}` for crate `{krate}`")
             }
             TestStoreError::Unaligned { krate, section } => write!(f, "the test store lent `{section}` of crate `{krate}` unaligned (records need 16)"),
-            TestStoreError::Frame(why) => write!(f, "the command's frame: {why:?}"),
             TestStoreError::Front(why) => write!(f, "front2 over the records: {why}"),
         }
     }
@@ -195,7 +190,7 @@ pub enum Made {
 pub struct OverRecords {
     pub front: Front2<'static, &'static Records<'static>>,
     pub records: &'static Records<'static>,
-    pub frame: &'static Frame,
+    pub frame: &'static blaze_ladder::front2::locals::LocalSources,
     /// Each crate's name by index, the program's at 0.
     pub crate_names: &'static [&'static str],
     /// The crates that may declare a lang item (the program's and the standard library's), as
@@ -229,15 +224,15 @@ impl OverRecords {
 /// The open test store: the command's own owner of every lent byte, leaked so each lend lives
 /// for the test. `Lent` is not `Sync`: each construction opens its own.
 struct TestStore {
-    lent: &'static Lent<blaze_core::Native, Alloc<'static>>,
+    lent: &'static Lent<blaze_core::Native, std::alloc::Global>,
     root: PathBuf,
 }
 
 impl TestStore {
-    fn open(root: PathBuf, alloc: Alloc<'static>) -> Result<TestStore, TestStoreError> {
+    fn open(root: PathBuf, alloc: std::alloc::Global) -> Result<TestStore, TestStoreError> {
         let driven = Driven::open(&root, &Settings::default(), alloc)
             .map_err(|why| TestStoreError::Store { root: root.clone(), why: LentError::Store { doing: "opening the test store", why } })?;
-        let lent: &'static Lent<blaze_core::Native, Alloc<'static>> = Box::leak(Box::new(Lent::new(driven, alloc)));
+        let lent: &'static Lent<blaze_core::Native, std::alloc::Global> = Box::leak(Box::new(Lent::new(driven, alloc)));
         Ok(TestStore { lent, root })
     }
 
@@ -317,7 +312,7 @@ fn done_key(world: ContentId) -> ContentId {
 
 /// Whether the store already holds the world `world`, without making a store where none is:
 /// what a lookup under a key finds before anything is solved.
-pub fn is_made(world: ContentId, alloc: Alloc<'static>) -> Result<bool, TestStoreError> {
+pub fn is_made(world: ContentId, alloc: std::alloc::Global) -> Result<bool, TestStoreError> {
     let root = store_root(world)?;
     if !root.exists() {
         return Ok(false);
@@ -374,13 +369,13 @@ pub fn toolchain_only(crates: &[CrateInput<'static>]) -> Result<&'static [CrateI
 /// The world's texts, crate `k` of a solve at `shift` read as crate `k + shift` of `Inputs`,
 /// each read of a toolchain file counted: the guard's measure that a read world parses none.
 struct Counted<'t> {
-    texts: &'t Texts<'t>,
+    texts: Texts<'t>,
     shift: usize,
     reads: &'t AtomicUsize,
 }
 
-impl<'t> SourceTexts<'t> for Counted<'t> {
-    fn read(&self, krate: usize, path: &str) -> Option<&'t str> {
+impl<'t, 'a> SourceTexts<'a> for Counted<'t> where 't: 'a {
+    fn read(&self, krate: usize, path: &str) -> Option<&'a str> {
         let at = krate + self.shift;
         if at != 0 {
             self.reads.fetch_add(1, Ordering::Relaxed);
@@ -396,19 +391,19 @@ fn write_toolchain(
     toolchain: &'static [CrateInput<'static>],
     texts: &Counted<'static>,
     sysroot: Sysroot,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<usize, TestStoreError> {
-    let bump = blaze_own::testing::bump();
+    let bump = &blaze_scope::resolve::ScopeStorage::default();
     let (scopes, _needs) = resolve_by_records(toolchain, sysroot, texts, &Serial, &Ready::serial(SOLVE_WAIT), bump)
-        .map_err(|(krate, why)| TestStoreError::Solve { krate: toolchain[krate].name, why })?;
+        .map_err(|(krate, why)| TestStoreError::Solve { krate: toolchain[krate].name, why: format!("{why:?}") })?;
     let all: Vec<&CrateNames<'_>> = scopes.iter().map(|s| s.names).collect();
-    let names = Names::of_crates(toolchain, sysroot, &all, alloc).map_err(TestStoreError::Names)?;
+    let names = Names::of_crates(toolchain, sysroot, &all).map_err(|why| TestStoreError::Names(why.to_string()))?;
     for (scope, c) in scopes.iter().zip(toolchain.iter()) {
         let krate = c.name;
         store.put(section_key(world, c.key, "exports"), &scope.record)?;
-        let n = names_record::encode(blaze_own::testing::arena(), scope.names).map_err(|why| TestStoreError::NamesRecord { krate, why })?;
+        let n = names_record::encode(scope.names).map_err(|why| TestStoreError::NamesRecord { krate, why })?;
         store.put(section_key(world, c.key, "names"), &n)?;
-        let i = items_record::encode_with(scope.names, &names, alloc).map_err(|why| TestStoreError::ItemsRecord { krate, why })?;
+        let i = items_record::encode_with(scope.names, &names).map_err(|why| TestStoreError::ItemsRecord { krate, why })?;
         store.put(section_key(world, c.key, "items"), &i)?;
         for (call, e) in scope.names.expansions.iter() {
             let Some(m) = e.made else { continue };
@@ -439,7 +434,7 @@ fn ensure_made(
     toolchain: &'static [CrateInput<'static>],
     texts: &Counted<'static>,
     sysroot: Sysroot,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<(Made, Option<TestStore>), TestStoreError> {
     let mut made = MADE.lock();
     if *made == Some(world) {
@@ -463,7 +458,7 @@ struct StoreLoad {
     /// The reader's crates: the program's at 0, then the toolchain's.
     crates: &'static [CrateInput<'static>],
     inputs: &'static Inputs<'static>,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
     names: &'static [u8],
     items: &'static [u8],
     files: Vec<(&'static str, &'static str)>,
@@ -503,9 +498,9 @@ impl Load<'static> for StoreLoad {
         }
         // As the command's loader (blaze-cli front_load.rs `StoreLoad::file`): the path joined
         // onto the directory the crate's package is shown from, read from its pack.
-        let at = path.in_package(self.crates.get(krate)?.shown_from, self.alloc)?;
+        let at = path.in_package(self.crates.get(krate)?.shown_from)?;
         self.question_reads.fetch_add(1, Ordering::Relaxed);
-        self.inputs.texts.read(krate, &at)
+        self.inputs.texts().read(krate, &at)
     }
 
     /// The text and its origins. The test store keeps them under two keys (`expansion`,
@@ -550,7 +545,7 @@ pub fn build_id_self() -> std::io::Result<[u8; 32]> {
 /// leaked: a `Records` borrows its loader and log for its whole life, as in front2_records.rs.
 /// `alloc` is the test's root heap (`blaze_own::testing::heap().alloc()`): any thread may use
 /// it, as the by-records solve needs.
-pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, alloc: Alloc<'static>) -> Result<OverRecords, TestStoreError> {
+pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, alloc: std::alloc::Global) -> Result<OverRecords, TestStoreError> {
     let start = Instant::now();
     let tc: &'static Toolchain = Box::leak(Box::new(
         Toolchain::open(&mut DirShelf::new(shelf_dir.to_owned())).map_err(|why| TestStoreError::Toolchain { shelf: shelf_dir.to_owned(), why })?,
@@ -564,7 +559,7 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, al
     let root = store_root(world)?;
 
     let reads: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
-    let shifted = Counted { texts: &inputs.texts, shift: 1, reads };
+    let shifted = Counted { texts: inputs.texts(), shift: 1, reads };
     let (made, opened) = ensure_made(world, &root, toolchain, &shifted, sysroot, alloc)?;
     let store = match opened {
         Some(store) => store,
@@ -576,18 +571,18 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, al
     for c in toolchain {
         deps.push(store.section(c.name, section_key(world, c.key, "exports"), "exports")?);
     }
-    let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).map_err(TestStoreError::Frame)?));
-    let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let prepares = Prepares::new_in(bump);
-    let own_texts = Counted { texts: &inputs.texts, shift: 0, reads };
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let prepares = &Prepares::new();
+    let own_texts = Counted { texts: inputs.texts(), shift: 0, reads };
     let program_start = Instant::now();
     // Crate 0 reads the program's files (crates.rs `Texts::read`); a toolchain file it read
     // would be counted.
     let scope = resolve_crate(&crates[0], &deps, sysroot, &own_texts, 0, &Serial, prepares, bump).map_err(|why| TestStoreError::Program { why })?;
     let own: &'static CrateNames<'static> = scope.names;
     let krate = own.name;
-    let names = aligned(&names_record::encode(blaze_own::testing::arena(), own).map_err(|why| TestStoreError::NamesRecord { krate, why })?, bump);
-    let items = aligned(&items_record::encode(own, alloc).map_err(|why| TestStoreError::ItemsRecord { krate, why })?, bump);
+    let names = aligned(&names_record::encode(own).map_err(|why| TestStoreError::NamesRecord { krate, why })?, bump);
+    let items = aligned(&items_record::encode(own).map_err(|why| TestStoreError::ItemsRecord { krate, why })?, bump);
     let program_took = program_start.elapsed();
     let files = own.files.iter().map(|f| (leak(f.package.as_str()), f.text)).collect();
     let mut expansions = Vec::new();
@@ -616,8 +611,8 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, al
         question_reads: AtomicUsize::new(0),
     }));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, alloc)));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, frame, alloc)));
-    let front = Front2::from_records(records, frame, lang_crates, blaze_own::testing::heap().alloc()).map_err(TestStoreError::Front)?;
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc)));
+    let front = Front2::from_records(records, frame, lang_crates, std::alloc::Global).map_err(TestStoreError::Front)?;
     Ok(OverRecords {
         front,
         records,

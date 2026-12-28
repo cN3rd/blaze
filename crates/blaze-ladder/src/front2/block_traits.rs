@@ -39,7 +39,6 @@
 //! read at a body whose module is `#![no_implicit_prelude]` brings the glob module's prelude.
 
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_scope::names::{Why as PathWhy, Written};
 use blaze_scope::task::to_path_head;
@@ -50,7 +49,7 @@ use super::glob_uses::GLOB;
 use super::keys::checker_of;
 use super::locals::{BodyLocals, LocalGap, LocalKind, LocalNs, Locals, Row};
 use super::source::NamesSource;
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 use crate::resolve::{Kind, Paths};
 
 /// The name a `use path as _;` row of a block is kept under: no identifier is it (it holds a
@@ -104,7 +103,7 @@ pub(crate) struct BlockTraits {
 
 impl BlockTraits {
     /// Every block answers the module's traits.
-    pub(crate) fn module(_alloc: Alloc<'static>) -> BlockTraits {
+    pub(crate) fn module(_alloc: std::alloc::Global) -> BlockTraits {
         BlockTraits {
             default: None,
             scopes: Vec::new(),
@@ -127,7 +126,7 @@ impl BlockTraits {
 
     /// `own` is in scope in every block too (a member's own trait, [`super::own_trait`]): each
     /// kept list gets it, still sorted; lists shared by blocks stay shared.
-    pub(crate) fn add(&mut self, own: ItemKey, _alloc: Alloc<'static>) {
+    pub(crate) fn add(&mut self, own: ItemKey, _alloc: std::alloc::Global) {
         {
             let mut keys = Vec::new();
             let mut scopes = Vec::with_capacity(self.scopes.len());
@@ -181,7 +180,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits `row`, an item of a block of the body `owner`, brings into scope there,
     /// appended to `out` (checker keys, unsorted).
-    fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
+    fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: std::alloc::Global) -> Result<(), LocalGap> {
         match row.kind {
             LocalKind::Trait => return self.declared(row, out),
             LocalKind::Use => {}
@@ -195,7 +194,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // through a block import, that import's (its path's first segment is first then).
         let mut first_mark = row.first_mark;
         let mut path = Vec::new();
-        path.extend_from_slice(row.path);
+        path.extend_from_slice(&row.path);
         // Where the path is walked: the body's module, or the block module of the block `mod`
         // or `extern crate` its first segment names (the scope table's, `Row::module`).
         let mut at = self.module;
@@ -217,7 +216,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                         return Err(Self::gap(row, CHAIN));
                     }
                     let mut through = Vec::new();
-                    through.extend_from_slice(local.path);
+                    through.extend_from_slice(&local.path);
                     through.extend_from_slice(path.as_slice().get(1..).ok_or(Self::gap(row, UNRESOLVED))?);
                     path = through;
                     abs = local.abs;
@@ -312,7 +311,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
     }
 
     /// The traits a glob row `use <w>::*;` brings into scope.
-    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
+    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>, alloc: std::alloc::Global) -> Result<(), LocalGap> {
         let target = if w.segments.is_empty() {
             // `self::*`, `super::*`, `crate::*`: the module the head names. `self` and `super`
             // as the names library reads a path's head: a block's module is passed over (the
@@ -351,7 +350,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits the rows of block `scope` of `body` and of every block around it bring in,
     /// appended to `out`; the innermost refusal, if any.
-    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Option<LocalGap> {
+    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>, alloc: std::alloc::Global) -> Option<LocalGap> {
         let mut refused = None;
         let mut here = Some(scope);
         // A chain is at most as long as the body's blocks.
@@ -385,11 +384,11 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
 /// The traits in scope at each block of the body `owner` (whose module is `module`, of crate
 /// `krate`) whose list is not `module_traits` (sorted checker keys, the body's `traits`).
 /// Every kept list is in `alloc`; the scratch too.
-pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
+pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: std::alloc::Global) -> BlockTraits {
     collect(names, locals, owner, module, module_traits, alloc)
 }
 
-fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
+fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey], alloc: std::alloc::Global) -> BlockTraits {
     let mut out = BlockTraits::module(alloc);
     let body = locals.body(owner);
     if body.is_none() && locals.head(owner).is_none() {

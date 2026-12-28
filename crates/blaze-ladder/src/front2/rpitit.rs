@@ -38,7 +38,6 @@
 //! `assoc_generics`, `opaque_hidden`, `predicates`), derived from heads alone and made the same
 //! way in every process, so each answer's digest is the same wherever it is asked (rule 25).
 
-use crate::guarded::OwnedVec;
 use blaze_typeck::dyn_compat::MemberShape;
 use blaze_typeck::{AssocTyDef, ItemKey, List, Name, PClause, PNode, PTy, PTys};
 
@@ -76,14 +75,14 @@ pub(crate) struct Twin {
     pub(crate) owner: ItemKey,
     /// `source`'s bounds, `Opaque(source, ident)` replaced by `Opaque(twin, ident)`, in
     /// `Store::tys`.
-    pub(crate) clauses: OwnedVec<'static, PClause>,
+    pub(crate) clauses: Vec<PClause>,
 }
 
 /// A trait's associated types with its synthetic ones after them (`TraitDef::assoc_types`), and
 /// the synthetic ones.
 pub(crate) struct TraitRows {
-    pub(crate) assoc: OwnedVec<'static, AssocTyDef>,
-    pub(crate) rows: OwnedVec<'static, Synthetic>,
+    pub(crate) assoc: Vec<AssocTyDef>,
+    pub(crate) rows: Vec<Synthetic>,
 }
 
 /// What a row needs first.
@@ -156,9 +155,9 @@ pub(crate) fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &Trait
     if !may_have_rows(head) {
         return Ok(None);
     }
-    let _alloc = store.tys.alloc();
+    let _alloc = std::alloc::Global;
     let view = store.tys.view();
-    let mut rows: OwnedVec<'static, Synthetic> = Vec::new();
+    let mut rows: Vec<Synthetic> = Vec::new();
     let mut placed = std::vec::Vec::new();
     for m in head.members.iter() {
         if !may_return_opaque(m.shape) {
@@ -187,7 +186,7 @@ pub(crate) fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &Trait
             rows.push(Synthetic { name, opaque: o, fn_name: m.name, trait_fn: fk, own: fh.own, alias, default });
         }
     }
-    let mut all: OwnedVec<'static, AssocTyDef> = Vec::new();
+    let mut all: Vec<AssocTyDef> = Vec::new();
     if !rows.is_empty() {
         all.extend_from_slice(assoc);
     }
@@ -219,11 +218,11 @@ fn twin(store: &Store<'_>, view: PTys<'_>, fk: ItemKey, o: ItemKey, args: List) 
     if !p.conds.is_empty() {
         return Err(Need::Refused(fk, "its `impl Trait`'s bounds hold a `where const` condition, which the default's bounds do not carry"));
     }
-    let mut clauses: OwnedVec<'static, PClause> = Vec::with_capacity(p.clauses.len());
+    let mut clauses: Vec<PClause> = Vec::with_capacity(p.clauses.len());
     let swap = |t: PTy| swap_self(store, view, t, o, args, me).map_err(|why| Need::Refused(fk, why));
     let swap_list = |l: List| -> Result<List, Need> {
         let tys = view.list(l).map_err(|_| Need::Refused(fk, TABLE))?;
-        let mut new: OwnedVec<'static, PTy> = Vec::with_capacity(tys.len());
+        let mut new: Vec<PTy> = Vec::with_capacity(tys.len());
         for &t in tys {
             new.push(swap(t)?);
         }
@@ -257,7 +256,7 @@ fn swap_self(_store: &Store<'_>, view: PTys<'_>, t: PTy, o: ItemKey, args: List,
             return if l == args { Ok(me) } else { Err("its `impl Trait`'s bounds name that opaque with other arguments") };
         }
     }
-    let mut work: OwnedVec<'static, PTy> = Vec::new();
+    let mut work: Vec<PTy> = Vec::new();
     work.push(t);
     let mut seen = 0usize;
     while let Some(x) = work.pop() {
@@ -285,9 +284,9 @@ pub(crate) fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHe
     if let Some(v) = store.rpitit_impls.get(&impl_) {
         return Ok(v.as_slice());
     }
-    let _alloc = store.tys.alloc();
+    let _alloc = std::alloc::Global;
     let view = store.tys.view();
-    let mut all: OwnedVec<'static, (Name, PTy)> = Vec::new();
+    let mut all: Vec<(Name, PTy)> = Vec::new();
     all.extend_from_slice(&head.assoc);
     for s in rows.rows.iter() {
         let Some(&(_, f)) = head.fns.iter().find(|&&(n, _)| n == s.fn_name) else { continue };

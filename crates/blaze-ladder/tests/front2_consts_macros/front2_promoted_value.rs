@@ -73,24 +73,23 @@ pub extern "C" fn main() -> i32 {
 
 #[test]
 fn a_promoted_borrow_evaluates_to_its_operand() {
-    let heap = blaze_own::testing::heap();
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let mut front = Front2::new(&names, &frame, &files, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
-    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick"] }, heap.alloc())
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick"] })
         .ok()
         .and_then(|f| f.whole(1))
         .map(|d| d.key)
         .unwrap_or_else(|| panic!("`pick` from the crate root"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     store.ensure(&names, &mut front.keys, Want::Fn(pick)).unwrap_or_else(|e| panic!("pick's head: {e:?}"));
     let owner = front.keys.item(pick).unwrap_or_else(|_| panic!("pick's checker key"));
@@ -105,11 +104,11 @@ fn a_promoted_borrow_evaluates_to_its_operand() {
         checked.promoted.iter().copied().collect()
     };
     assert_eq!(promoted.len(), 2, "`&(4, 5)` and `&7` are promoted borrows");
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let mut lines = Vec::new();
     for &borrow in &promoted {
         let key = promoted_key(owner, borrow, PROGRAM);
-        let line = match consts.body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None, heap.alloc()) {
+        let line = match consts.body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None, std::alloc::Global) {
             Ok(rec) => match rec.data.allocs.first() {
                 Some(root) if root.relocs.is_empty() && rec.data.allocs.len() == 1 => {
                     let bytes: Vec<String> = root.bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -126,7 +125,7 @@ fn a_promoted_borrow_evaluates_to_its_operand() {
     assert_eq!(lines, ["promoted value: 04 00 00 00 05 00 00 00", "promoted value: 07 00 00 00"]);
     // An expression id no body holds: never a promoted borrow, refused by name.
     let nowhere = blaze_typeck::ExprId(u32::MAX);
-    let refused = match consts.body_value(&mut records, prepared, owner, BodyRoot::Promoted(nowhere), promoted_key(owner, nowhere, PROGRAM), blaze_typeck::PTys::EMPTY, &[], None, heap.alloc()) {
+    let refused = match consts.body_value(&mut records, prepared, owner, BodyRoot::Promoted(nowhere), promoted_key(owner, nowhere, PROGRAM), blaze_typeck::PTys::EMPTY, &[], None, std::alloc::Global) {
         Err(ConstFail::NotPromoted { .. }) => "not promoted: refused (NotPromoted)".to_string(),
         Err(e) => format!("not promoted: refused otherwise: {e}"),
         Ok(rec) => format!("not promoted: evaluated: {rec:?}"),
@@ -184,8 +183,7 @@ pub extern "C" fn main() -> i32 {
 
 #[test]
 fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let files = [SourceFile { path: "src/main.rs", text: AUTOREF_PROGRAM }];
     let tc = Toolchain::none(alloc);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
@@ -193,16 +191,16 @@ fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick_autoref"] }, alloc)
+    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick_autoref"] })
         .ok()
         .and_then(|f| f.whole(1))
         .map(|d| d.key)
         .unwrap_or_else(|| panic!("`pick_autoref` from root"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     store.ensure(&names, &mut front.keys, Want::Fn(pick)).unwrap_or_else(|e| panic!("head: {e:?}"));
     let owner = front.keys.item(pick).unwrap_or_else(|_| panic!("owner key"));
@@ -217,7 +215,7 @@ fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
         assert_eq!(checked.promoted.len(), 1, "expected 1 promoted autoref, got {:?}", checked.promoted);
         checked.promoted[0]
     };
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let key = promoted_key(owner, borrow, AUTOREF_PROGRAM);
     let rec = consts
         .body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None, alloc)
@@ -297,7 +295,7 @@ pub extern "C" fn main() -> i32 {
         SourceFile { path: "src/future.rs", text: FUTURE },
     ];
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let got = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    let got = run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("async callee promoted borrow + nested future failed: {e}"));
     assert_eq!(got, 43, "40 (callee promoted borrow) + 2 (nested saved future) + 1 (tuple element)");
 }
@@ -393,8 +391,7 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let files = [SourceFile { path: "src/main.rs", text: STATIC_EMPTY_PROGRAM }];
     let tc = Toolchain::none(alloc);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
@@ -402,19 +399,19 @@ pub extern "C" fn main() -> i32 {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
 
     for (fn_name, want_align, want_bytes) in [
         ("static_empty", 3u8, &[0xFFu8; 8][..]),
         ("aligned_scalar", 4u8, &0x1234_5678u64.to_le_bytes()[..]),
     ] {
-        let f = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[fn_name] }, alloc)
+        let f = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[fn_name] })
             .ok()
             .and_then(|found| found.whole(1))
             .map(|d| d.key)
@@ -441,7 +438,7 @@ pub extern "C" fn main() -> i32 {
         assert_eq!(rec.data.allocs[0].align, want_align, "{fn_name}: alignment must be preserved from base struct");
     }
 
-    let got = run(&files, "src/main.rs", None, new, heap.shared())
+    let got = run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("static_empty JIT run failed: {e}"));
     assert_eq!(got, 42, "promoted const field borrow must outlive stack frame and stay aligned");
 }
@@ -534,10 +531,9 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
 
-    let heap = blaze_own::testing::heap();
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let got = run(&files, "src/main.rs", None, new, heap.shared())
+    let got = run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("mut empty array + const deref JIT run failed: {e}"));
     assert_eq!(got, 42, "promoted `&mut []` and `&*TEST_DATA` must outlive stack frame and stay aligned");
 }
@@ -648,10 +644,9 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
 
-    let heap = blaze_own::testing::heap();
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let got = run(&files, "src/main.rs", None, new, heap.shared())
+    let got = run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("inline const block generic fn ptrs JIT run failed: {e}"));
     assert_eq!(got, 42, "promoted `&const {{ ScanOps::new(f::<K>, g::<K>) }}` must outlive stack frame");
 }

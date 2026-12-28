@@ -56,7 +56,6 @@
 //! Names given to resolve and layout live as long as the allocator (`alloc` is the task's frame:
 //! they are given up into it, never freed one by one).
 
-use blaze_own::cap::VecCompat;
 use blaze_build_script::instr::{LinkTo, SearchKind};
 use blaze_build_script::outputs::OutputsRef;
 use blaze_export::native_dylib::{self, DylibError};
@@ -70,12 +69,10 @@ use blaze_native::layout::{self, LAYOUT_VERSION, Layout, LayoutError};
 use blaze_native::libraries::{self, Library, LibraryError, LibraryKind, Linked, Source};
 use blaze_native::resolve::{self, Input, InputKind, Origin, ResolveError, Wanted};
 use std::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Arena;
-use blaze_own::Bump;
+use elsa::FrozenVec;
 
 use crate::front2::links::{CrateLinks, LinkKind};
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 
 /// The FORMAT number of the native library record: the form of its bytes (a Mach-O `MH_DYLIB`
 /// with the `__blaze_native_v1` descriptor of NATIVE.md 3.4). A change to that form says so here.
@@ -101,7 +98,7 @@ pub(crate) struct NativeInputs<'b, 'a> {
     /// The producer's id (D105), handed down from the entry.
     pub(crate) producer: &'b ProducerId<Native>,
     /// Reverse topological order, the program's crate first.
-    pub(crate) crates: &'b [CrateNative<'a>],
+    pub(crate) crates: &'b [CrateNative<'b, 'a>],
     /// The libraries [`asked`] names by an SDK stub, each resolved from the stub's bytes the
     /// caller read (macOS); empty on Linux, whose libraries need no read.
     pub(crate) installs: &'b [Linked<'a>],
@@ -116,17 +113,17 @@ pub struct Asked<'a> {
 }
 
 /// One crate of the program, as its native link sees it.
-pub(crate) struct CrateNative<'a> {
+pub(crate) struct CrateNative<'b, 'a> {
     /// `name@version`.
     pub(crate) package: &'a str,
     /// The build script's outputs record and its id, when the crate has a script.
     pub(crate) outputs: Option<(ContentId, OutputsRef<'a>)>,
-    pub(crate) links: &'a CrateLinks<'a>,
+    pub(crate) links: &'b CrateLinks<'a>,
 }
 
 /// Why the program's native library was refused; each names the package, the line or the name,
 /// and the rule (NATIVE.md 3.2), or carries the refusal of the stage that made it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum NativeError<'a> {
     /// A `rustc-link-lib` text (or a `#[link]`'s name) not taken; `why` names the rule.
     LinkLine { package: &'a str, line: &'a str, why: &'static str },
@@ -177,10 +174,10 @@ pub struct NativeSummary {
 }
 
 /// The key of the program's native library (NATIVE.md 3.1), computed before any work.
-pub(crate) fn native_key<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<ContentId, NativeError<'a>> {
+pub(crate) fn native_key<'a>(inputs: &NativeInputs<'_, 'a>, alloc: std::alloc::Global) -> Result<ContentId, NativeError<'a>> {
     let line = link_line(inputs, alloc)?;
     let linked = { bind(&line.libraries, inputs.installs, alloc)? };
-    let roots = sorted_names(inputs.crates, |links| links.foreign.as_slice(), alloc)?;
+    let roots = foreign_names(inputs.crates)?;
     let rust = export_names(inputs.crates, alloc)?;
     Ok(key_of(inputs, &line, &linked, &roots, &rust))
 }
@@ -188,13 +185,13 @@ pub(crate) fn native_key<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) ->
 /// The libraries the program's link line asks for, in link order, each once, by where its
 /// install name comes from: the caller reads each SDK stub ([`Source::Stub`]) and hands the
 /// libraries back resolved in [`NativeInputs::installs`] (whose own value is not read here).
-pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
+pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: std::alloc::Global) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
     Ok(link_line(inputs, alloc)?.libraries)
 }
 
 /// Each library asked, resolved: as it came (Linux's sonames) or from `installs` (an SDK
 /// stub's), deduplicated by install name, in link order.
-fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], _alloc: Alloc<'a>) -> Result<Vec<Linked<'a>>, NativeError<'a>>
+fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], _alloc: std::alloc::Global) -> Result<Vec<Linked<'a>>, NativeError<'a>>
 {
     let mut linked = Vec::<Linked<'a>>::new();
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
@@ -218,27 +215,26 @@ fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], _alloc: Alloc<'a>) -> 
 pub(crate) fn native_layout<'a>(
     inputs: &NativeInputs<'_, 'a>,
     seed: FixedState,
-    bump: Bump<'a>,
+    symbols: &'a FrozenVec<Box<[u8]>>,
 ) -> Result<blaze_native::image::Image<'a>, NativeError<'a>> {
-    let (image, _, _, _) = native_layout_parts(inputs, seed, bump)?;
+    let (image, _, _, _) = native_layout_parts(inputs, seed, symbols)?;
     Ok(image)
 }
 
 fn native_layout_parts<'a>(
     inputs: &NativeInputs<'_, 'a>,
     seed: FixedState,
-    bump: Bump<'a>,
+    symbols: &'a FrozenVec<Box<[u8]>>,
 ) -> Result<(blaze_native::image::Image<'a>, ContentId, usize, usize), NativeError<'a>> {
-    let alloc = bump.alloc();
+    let alloc = std::alloc::Global;
     let platform = inputs.platform;
     let line = link_line(inputs, alloc)?;
     let linked = { bind(&line.libraries, inputs.installs, alloc)? };
-    let root_names = sorted_names(inputs.crates, |links| links.foreign.as_slice(), alloc)?;
+    let root_names = foreign_names(inputs.crates)?;
     let rust_names = export_names(inputs.crates, alloc)?;
     let key = key_of(inputs, &line, &linked, &root_names, &rust_names);
-    let roots = mangled(platform, &root_names, bump)?;
-    let rust = mangled(platform, &rust_names, bump)?;
-    let libraries: &'a [Linked<'a>] = bump.alloc_slice_copy(&linked);
+    let roots = mangled(platform, &root_names, symbols)?;
+    let rust = mangled(platform, &rust_names, symbols)?;
 
     let mut objects = Vec::new();
     objects.try_reserve_exact(line.inputs.len()).map_err(|_| NativeError::Alloc)?;
@@ -246,8 +242,8 @@ fn native_layout_parts<'a>(
         push(&mut objects, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() })?;
     }
 
-    let plan = resolve::plan(platform, &objects, Wanted { roots, rust, libraries }, seed, alloc).map_err(NativeError::Resolve)?;
-    let image = layout::lay(&plan, &objects, layout_of(platform), alloc).map_err(NativeError::Layout)?;
+    let plan = resolve::plan(platform, &objects, Wanted { roots: &roots, rust: &rust, libraries: &linked }, seed).map_err(NativeError::Resolve)?;
+    let image = layout::lay(&plan, &objects, layout_of(platform)).map_err(NativeError::Layout)?;
     Ok((image, key, objects.len(), plan.objects.len()))
 }
 
@@ -258,15 +254,14 @@ pub(crate) fn native_library<'a>(
     inputs: &NativeInputs<'_, 'a>,
     seed: FixedState,
     out: &mut Vec<u8>,
-    bump: Bump<'a>,
+    symbols: &'a FrozenVec<Box<[u8]>>,
 ) -> Result<NativeSummary, NativeError<'a>> {
-    let alloc = bump.alloc();
-    let (image, key, inputs_len, members_len) = native_layout_parts(inputs, seed, bump)?;
+    let (image, key, inputs_len, members_len) = native_layout_parts(inputs, seed, symbols)?;
     let mut hex = [0u8; 64];
     let identifier = const_hex::encode_to_str(&key.0, &mut hex).expect("exact hex output buffer");
     match inputs.platform {
-        Platform::MacosArm64 => { native_dylib::write(&image, identifier, out, alloc) }.map_err(NativeError::Write)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => { native_so::write(&image, identifier, out, alloc) }.map_err(NativeError::WriteSo)?,
+        Platform::MacosArm64 => { native_dylib::write(&image, identifier, out) }.map_err(NativeError::Write)?,
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => { native_so::write(&image, identifier, out) }.map_err(NativeError::WriteSo)?,
     }
     Ok(NativeSummary {
         inputs: narrow("inputs", inputs_len)?,
@@ -336,7 +331,7 @@ fn platform_code(platform: Platform) -> u8 {
 }
 
 /// The link line of the program (NATIVE.md 3.2).
-fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, _alloc: Alloc<'a>) -> Result<LinkLine<'a>, NativeError<'a>> {
+fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, _alloc: std::alloc::Global) -> Result<LinkLine<'a>, NativeError<'a>> {
     let platform = inputs.platform;
     let mut line = LinkLine { inputs: Vec::new(), libraries: Vec::new() };
     // The C library, which every program's image loads: asked by the program's crate.
@@ -538,15 +533,11 @@ fn add_library<'a>(line: &mut LinkLine<'a>, platform: Platform, package: &'a str
     Ok(line.libraries.push(Asked { source, package }))
 }
 
-/// Every crate's names `pick` gives, sorted and unique.
-fn sorted_names<'a>(
-    crates: &[CrateNative<'a>],
-    pick: impl Fn(&'a CrateLinks<'a>) -> &'a [&'a str],
-    _alloc: Alloc<'a>,
-) -> Result<Vec<&'a str>, NativeError<'a>> {
+/// Every crate's foreign names, sorted and unique.
+fn foreign_names<'a>(crates: &[CrateNative<'_, 'a>]) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Vec::new();
     for krate in crates {
-        for &name in pick(krate.links) {
+        for &name in &krate.links.foreign {
             push(&mut names, name)?;
         }
     }
@@ -559,7 +550,7 @@ fn sorted_names<'a>(
 /// sorted, unique: the native library needs each Rust word once whichever crate exports it. Two
 /// crates exporting one name are refused where the program is assembled (blaze-export
 /// `MergeError::TwoExports`, from the exports' items), not here.
-fn export_names<'a>(crates: &[CrateNative<'a>], _alloc: Alloc<'a>) -> Result<Vec<&'a str>, NativeError<'a>> {
+fn export_names<'a>(crates: &[CrateNative<'_, 'a>], _alloc: std::alloc::Global) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Vec::new();
     for krate in crates {
         for export in krate.links.exports.iter() {
@@ -571,35 +562,20 @@ fn export_names<'a>(crates: &[CrateNative<'a>], _alloc: Alloc<'a>) -> Result<Vec
     Ok(names)
 }
 
-/// `names` as the platform's symbol tables write them, sorted and unique, frozen into `bump` for
-/// as long as it lives (the plan and the image borrow them). Sorted again AFTER mangling: a name
+/// `names` as the platform's symbol tables write them, sorted and unique. The
+/// plan and image borrow the bytes from `symbols`. Sorted again AFTER mangling: a name
 /// marked exact (`\u{1}`, blaze-native `resolve::VERBATIM`) takes no prefix, so the prefix is not
 /// uniform, and `\u{1}_f` and `f` are one Mach-O symbol `_f`, one name.
-fn mangled<'a>(platform: Platform, names: &[&'a str], bump: Bump<'a>) -> Result<&'a [&'a [u8]], NativeError<'a>> {
-    let alloc = bump.alloc();
-    let arena = Arena::of(bump);
-    let mut text = Vec::new();
-    let mut ends = Vec::new();
+fn mangled<'a>(platform: Platform, names: &[&str], symbols: &'a FrozenVec<Box<[u8]>>) -> Result<Vec<&'a [u8]>, NativeError<'a>> {
     let mut out = Vec::new();
-    {
-        ends.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
-        for &name in names {
-            let one = resolve::mangle(platform, name, alloc).map_err(NativeError::Resolve)?;
-            text.try_extend_from_slice(&one).map_err(|_| NativeError::Alloc)?;
-            push(&mut ends, text.len())?;
-        }
-        let text: &'a [u8] = arena.try_put_slice(&text).map_err(|_| NativeError::Alloc)?;
-        out.try_reserve_exact(ends.len()).map_err(|_| NativeError::Alloc)?;
-        let mut start = 0;
-        for &end in ends.iter() {
-            let name = text.get(start..end).ok_or(NativeError::Alloc)?;
-            push(&mut out, name)?;
-            start = end;
-        }
+    out.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
+    for &name in names {
+        let one = resolve::mangle(platform, name).map_err(NativeError::Resolve)?;
+        out.push(one);
     }
     out.sort_unstable();
-    dedup_sorted(&mut out);
-    arena.try_put_slice(&out).map(|names| &*names).map_err(|_| NativeError::Alloc)
+    out.dedup();
+    Ok(out.into_iter().map(|name| symbols.push_get(name.into_boxed_slice())).collect())
 }
 
 fn count(h: &mut Hasher, len: usize) {
@@ -638,12 +614,7 @@ fn key_of(inputs: &NativeInputs<'_, '_>, line: &LinkLine<'_>, linked: &[Linked<'
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Alloc, Bump, ContentId, CrateLinks, CrateNative, InputKind, Library, LibraryKind,
-        Linked, Native, NativeError, NativeInputs, Origin, OutputsRef, Platform, ProducerId, Source,
-        Vec, libraries, link_line, mangled, native_key,
-    };
-    use blaze_build_script::guarded::{GuardedString, GuardedVec};
+    use super::{ContentId, CrateLinks, CrateNative, InputKind, Library, LibraryKind, Linked, Native, NativeError, NativeInputs, Origin, OutputsRef, Platform, ProducerId, Source, Vec, libraries, link_line, mangled, native_key};
     use blaze_build_script::instr::{Malformed, OutputLimits};
     use blaze_build_script::outputs::{CRequest, CState, FileLimits, NoteKind, Outputs};
     use blaze_ids::producer::Producers;
@@ -656,17 +627,17 @@ mod tests {
     const ARCHIVE: &[u8] = b"!<arch>\n";
 
     /// A build script's outputs record: `printed` as its standard output, `files` left in OUT_DIR.
-    fn record<'a>(printed: &str, files: &[(&str, &[u8])], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
-        let mut outputs = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
+    fn record(printed: &str, files: &[(&str, &[u8])], _alloc: std::alloc::Global) -> Vec<u8> {
+        let mut outputs = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
         for &(name, bytes) in files {
-            outputs.add_file(name, bytes, FileLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
+            outputs.add_file(name, bytes, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
         }
-        let mut bytes = GuardedVec::new_in(alloc);
+        let mut bytes = Vec::new();
         outputs.encode_into(&mut bytes);
         bytes
     }
 
-    fn links<'a>(text: &'a str, bump: Bump<'a>) -> CrateLinks<'a> {
+    fn links<'a>(text: &'a str, bump: &'a elsa::FrozenVec<String>) -> CrateLinks<'a> {
         text_links("t", text, MAC, bump).unwrap_or_else(|e| panic!("links refused: {e:?}"))
     }
 
@@ -678,7 +649,7 @@ mod tests {
 
     /// Each `-l<name>` resolved for macOS from the stub text given: what the caller reads from
     /// the SDK and hands back as [`NativeInputs::installs`].
-    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], _alloc: Alloc<'a>) -> Vec<Linked<'a>> {
+    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], _alloc: std::alloc::Global) -> Vec<Linked<'a>> {
         let mut out = Vec::new();
         for &(name, bytes) in stubs {
             let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
@@ -689,14 +660,14 @@ mod tests {
         out
     }
 
-    fn key_with<'a>(text: &'a str, installs: &[Linked<'a>], producer: &ProducerId<Native>, bump: Bump<'a>) -> Result<ContentId, NativeError<'a>> {
-        let links: &'a CrateLinks<'a> = bump.alloc_val(links(text, bump));
-        let crates = [CrateNative { package: "t@0.1.0", outputs: None, links }];
-        native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs }, bump.alloc())
+    fn key_with<'a>(text: &'a str, installs: &[Linked<'a>], producer: &ProducerId<Native>, bump: &'a elsa::FrozenVec<String>) -> Result<ContentId, NativeError<'a>> {
+        let links = links(text, bump);
+        let crates = [CrateNative { package: "t@0.1.0", outputs: None, links: &links }];
+        native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs }, std::alloc::Global)
     }
 
-    fn key_of_text<'a>(text: &'a str, producer: &ProducerId<Native>, bump: Bump<'a>) -> ContentId {
-        let installs = linked(&[("c", LIBSYSTEM), ("z", LIBZ)], bump.alloc());
+    fn key_of_text<'a>(text: &'a str, producer: &ProducerId<Native>, bump: &'a elsa::FrozenVec<String>) -> ContentId {
+        let installs = linked(&[("c", LIBSYSTEM), ("z", LIBZ)], std::alloc::Global);
         key_with(text, &installs, producer, bump).unwrap_or_else(|e| panic!("key refused: {e:?}"))
     }
 
@@ -708,22 +679,23 @@ mod tests {
     /// Prints `natives: a stub's install name moves the key; an unread stub is refused`.
     #[test]
     fn the_key_holds_each_stubs_install_name() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &elsa::FrozenVec::new();
+        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let text = "#[link(name = \"z\")]\nextern \"C\" { fn crc32(); }\n";
         let other: &[u8] = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libz.2.dylib'\n...\n";
         let one = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)], alloc), &producer, bump);
         let two = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", other)], alloc), &producer, bump);
-        assert!(one.is_ok() && two.is_ok(), "{one:?} {two:?}");
+        let one = crate::must_ok(one, "first stub");
+        let two = crate::must_ok(two, "second stub");
         assert_ne!(one, two, "the key does not hold the stub's install name");
         let again = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)], alloc), &producer, bump);
-        assert_eq!(one, again, "one stub, two keys");
+        assert_eq!(one, crate::must_ok(again, "first stub again"), "one stub, two keys");
         let unread = key_with(text, &linked(&[("c", LIBSYSTEM)], alloc), &producer, bump);
-        assert_eq!(unread, Err(NativeError::Unread { package: "t@0.1.0", library: Library { kind: LibraryKind::Dylib, name: "z" } }));
+        assert!(matches!(unread, Err(NativeError::Unread {
+            package: "t@0.1.0", library: Library { kind: LibraryKind::Dylib, name: "z" },
+        })), "{unread:?}");
         std::println!("natives: a stub's install name moves the key; an unread stub is refused");
     }
 
@@ -738,10 +710,10 @@ mod tests {
     fn word_names_refuses_a_non_dylib() {
         // Not a Mach-O header at all.
         let junk = [0u8; 64];
-        assert_eq!(
-            super::word_names(&junk, blaze_native::Platform::MacosArm64).map(|n| n.len()),
+        assert!(matches!(
+            super::word_names(&junk, blaze_native::Platform::MacosArm64),
             Err(super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::NotDylib))
-        );
+        ));
         // A BNL1 descriptor is refused by its tag: blaze-native's own reader test covers the walk;
         // here the error passes through by name.
         let old = super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::Old { tag: 0x424e_4c31 });
@@ -751,10 +723,7 @@ mod tests {
 
     #[test]
     fn key_ignores_rust_bodies() {
-        // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
+        let bump = &elsa::FrozenVec::new();
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let before = "#[link(name = \"z\")]\nextern \"C\" { fn crc32(); }\n\
@@ -776,17 +745,15 @@ mod tests {
     /// Prints `natives: roots of exact and plain names: ["__ZL9UUID_NULL", "_a", "_f"]`.
     #[test]
     fn exact_names_are_mangled_as_is_sorted_and_unique() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
+        let symbols = elsa::FrozenVec::new();
         let names = ["\u{1}_f", "\u{1}__ZL9UUID_NULL", "a", "f"];
         let mut sorted = names;
         sorted.sort_unstable();
-        let mac = mangled(Platform::MacosArm64, &sorted, bump).unwrap_or_else(|e| panic!("{e:?}"));
-        let mac: &[&[u8]; 3] = crate::must_ok(mac.try_into(), "three distinct Mach-O roots");
+        let mac = mangled(Platform::MacosArm64, &sorted, &symbols).unwrap_or_else(|e| panic!("{e:?}"));
+        let mac: [&[u8]; 3] = crate::must_ok(mac.try_into(), "three distinct Mach-O roots");
         let shown = mac.map(|name| crate::must_ok(core::str::from_utf8(name), "ASCII"));
         assert_eq!(shown, ["__ZL9UUID_NULL", "_a", "_f"]);
-        let linux = mangled(Platform::LinuxArm64, &sorted, bump).unwrap_or_else(|e| panic!("{e:?}"));
+        let linux = mangled(Platform::LinuxArm64, &sorted, &symbols).unwrap_or_else(|e| panic!("{e:?}"));
         // An exact name is the symbol as written on every platform (bindgen writes the Mach-O
         // underscore into it for macOS and leaves it out for Linux): nothing is added or taken.
         assert_eq!(linux, [&b"__ZL9UUID_NULL"[..], &b"_f"[..], &b"a"[..], &b"f"[..]]);
@@ -802,26 +769,26 @@ mod tests {
     /// Prints `natives: a record with deferred C requests is refused: 2 requests, first cc`.
     #[test]
     fn a_record_with_deferred_c_is_refused() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &elsa::FrozenVec::new();
+        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
         let installs = linked(&[("c", LIBSYSTEM)], alloc);
         let printed = "cargo:rustc-link-search=native=/out\ncargo:rustc-link-lib=static=ring_core_0_17_14_\n";
         let first = "cc\0-c\0/package/crypto/mem.c\0-o\0/out/mem.o";
-        let mut deferred = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-        deferred.c_requests.push(CRequest { argv: GuardedString::from_str_in(first, alloc), state: 0 });
-        deferred.c_requests.push(CRequest { argv: GuardedString::from_str_in("ar\0cqD\0/out/libring_core_0_17_14_.a\0/out/mem.o", alloc), state: 0 });
-        deferred.c_states.push(CState { entries: GuardedVec::new_in(alloc) });
-        let mut bytes = GuardedVec::new_in(alloc);
+        let mut deferred = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        deferred.c_requests.push(CRequest { argv: first.to_owned(), state: 0 });
+        deferred.c_requests.push(CRequest { argv: "ar\0cqD\0/out/libring_core_0_17_14_.a\0/out/mem.o".to_owned(), state: 0 });
+        deferred.c_states.push(CState { entries: Vec::new() });
+        let mut bytes = Vec::new();
         deferred.encode_into(&mut bytes);
         let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
         let crates = [CrateNative { package: "ring@0.17.14", outputs: Some((ContentId([3; 32]), outputs)), links: &links }];
         let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs }, alloc);
-        assert_eq!(got, Err(NativeError::DeferredC { package: "ring@0.17.14", requests: 2, first }));
+        assert!(matches!(got, Err(NativeError::DeferredC {
+            package: "ring@0.17.14", requests: 2, first: request,
+        }) if request == first), "{got:?}");
         let built = record(printed, &[("libring_core_0_17_14_.a", ARCHIVE)], alloc);
         let outputs = OutputsRef::open(&built).unwrap_or_else(|e| panic!("{e:?}"));
         let crates = [CrateNative { package: "ring@0.17.14", outputs: Some((ContentId([3; 32]), outputs)), links: &links }];
@@ -840,11 +807,8 @@ mod tests {
     /// Prints `test natives::tests::c_kzg_double_line_is_one_input ... ok`.
     #[test]
     fn c_kzg_double_line_is_one_input() {
-        // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &elsa::FrozenVec::new();
+        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let printed = "cargo:rustc-link-lib=static=ckzg\ncargo:rustc-link-search=native=/out\ncargo:rustc-link-lib=ckzg\n";
@@ -870,11 +834,8 @@ mod tests {
     /// Prints `test natives::tests::search_outside_out_dir_refused ... ok`.
     #[test]
     fn search_outside_out_dir_refused() {
-        // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &elsa::FrozenVec::new();
+        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
@@ -887,7 +848,7 @@ mod tests {
         ];
         for (path, printed, refused) in cases {
             if path == "/out/../etc" {
-                let parsed = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc)
+                let parsed = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT)
                     .unwrap_or_else(|e| panic!("invalid build-script output: {e:?}"));
                 assert!(parsed.notes.iter().any(|note| note.kind == NoteKind::Malformed(Malformed::LinkSearch)),
                     "a traversal path must be rejected while parsing build-script output");
@@ -896,13 +857,12 @@ mod tests {
             let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
             let crates = [CrateNative { package: "libz-sys@1.1.22", outputs: Some((ContentId([1; 32]), outputs)), links: &links }];
             let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs }, alloc);
-            if refused {
-                let expected = if path == "/out/../etc" {
-                    NativeError::StaticNotFound { package: "libz-sys@1.1.22", name: "z" }
-                } else {
-                    NativeError::SearchOutsideOutDir { package: "libz-sys@1.1.22", path }
-                };
-                assert_eq!(got, Err(expected), "{path}");
+            if path == "/out/../etc" {
+                assert!(matches!(got, Err(NativeError::StaticNotFound { package: "libz-sys@1.1.22", name: "z" })), "{got:?}");
+            } else if refused {
+                assert!(matches!(got, Err(NativeError::SearchOutsideOutDir {
+                    package: "libz-sys@1.1.22", path: rejected,
+                }) if rejected == path), "{got:?}");
             } else {
                 assert!(got.is_ok(), "{path}: {got:?}");
             }
@@ -917,11 +877,8 @@ mod tests {
     /// Prints `test natives::tests::pthread_arg_accepted_others_refused ... ok`.
     #[test]
     fn pthread_arg_accepted_others_refused() {
-        // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &elsa::FrozenVec::new();
+        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
@@ -930,7 +887,7 @@ mod tests {
         let rpath = record("cargo:rustc-link-arg=-Wl,-rpath,/x\n", &[], alloc);
         two_crates(&pthread, &pthread, &links, &producer, alloc, None);
         two_crates(&build_id, &pthread, &links, &producer, alloc, None);
-        two_crates(&rpath, &pthread, &links, &producer, alloc, Some(NativeError::LinkArg { package: "app@0.1.0", arg: "-Wl,-rpath,/x" }));
+        two_crates(&rpath, &pthread, &links, &producer, alloc, Some(("app@0.1.0", "-Wl,-rpath,/x")));
         two_crates(&pthread, &rpath, &links, &producer, alloc, None);
     }
 
@@ -941,8 +898,8 @@ mod tests {
         second: &'a [u8],
         links: &'a CrateLinks<'a>,
         producer: &'a ProducerId<Native>,
-        alloc: Alloc<'a>,
-        expected: Option<NativeError<'static>>,
+        alloc: std::alloc::Global,
+        expected: Option<(&str, &str)>,
     ) {
         let a = OutputsRef::open(first).unwrap_or_else(|e| panic!("{e:?}"));
         let b = OutputsRef::open(second).unwrap_or_else(|e| panic!("{e:?}"));
@@ -951,8 +908,11 @@ mod tests {
             CrateNative { package: "dep@0.1.0", outputs: Some((ContentId([3; 32]), b)), links },
         ];
         let installs = linked(&[("c", LIBSYSTEM)], alloc);
-        let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs: &installs }, alloc).err();
-        assert_eq!(got, expected);
+        match native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs: &installs }, alloc) {
+            Ok(_) => assert_eq!(expected, None),
+            Err(NativeError::LinkArg { package, arg }) => assert_eq!(expected, Some((package, arg))),
+            Err(other) => panic!("unexpected refusal: {other:?}"),
+        }
     }
 
     /// Two semver-distinct copies of a crate (e.g. `secp256k1-sys` 0.10 and 0.14) share the same
@@ -961,10 +921,8 @@ mod tests {
     /// duplicate link request for the same outputs record still collapses into one input.
     #[test]
     fn two_versions_of_same_crate_keep_distinct_archives() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &elsa::FrozenVec::new();
+        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);

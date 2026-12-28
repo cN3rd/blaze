@@ -33,7 +33,6 @@ use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::Paths;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{ItemDetail, Namespace, PathKind};
 use blaze_ladder::front2::lifetimes::LifeOf;
@@ -120,10 +119,10 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("{what}: the crates: {e}"));
     let crates = inputs.crates();
     // The test's one heap handle, named once (the ambient-heap ratchet counts each line naming it).
-    let g = Alloc::global();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("{what}: resolve_crates: {e}"));
+    let g = std::alloc::Global;
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{what}: resolve_crates: {e}"));
     let sources: Vec<SourceFile<'_>> = rel.iter().map(|(path, text)| SourceFile { path, text }).collect();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, g).unwrap_or_else(|e| panic!("{what}: front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame, g);
     let mut seen = Seen::default();
@@ -249,13 +248,13 @@ fn one_lifetime_moves_the_digest() {
     let user = UserCrate { name: "krate", dir: "/krate/", root: "/krate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut key = |n: &str| {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, Alloc::global())
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
             .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let lib = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("`{n}`: no head: {e:?}"));
@@ -274,9 +273,9 @@ fn one_lifetime_moves_the_digest() {
     let own = HeadRef::Fn { key, head, preds, static_, regions: Some(regions_x), misses };
     let planted = HeadRef::Fn { key, head, preds, static_, regions: Some(regions_y), misses };
     let tys = store.tys.view();
-    let d = |h| digest(&encode(h, tys, Alloc::global()).unwrap_or_else(|e| panic!("`pick_x`: not encoded: {e}")));
-    let erased = |h| reader_digest(h, tys, Alloc::global()).unwrap_or_else(|e| panic!("`pick_x`: no erased digest: {e}"));
-    let regions = |h| regions_digest(h, tys, Alloc::global()).unwrap_or_else(|e| panic!("`pick_x`: no regions digest: {e}"));
+    let d = |h| digest(&encode(h, tys, std::alloc::Global).unwrap_or_else(|e| panic!("`pick_x`: not encoded: {e}")));
+    let erased = |h| reader_digest(h, tys, std::alloc::Global).unwrap_or_else(|e| panic!("`pick_x`: no erased digest: {e}"));
+    let regions = |h| regions_digest(h, tys, std::alloc::Global).unwrap_or_else(|e| panic!("`pick_x`: no regions digest: {e}"));
     assert_eq!(d(own), d(own), "one head, two encodings, one digest");
     assert_eq!(regions(own), regions(own), "one head, two regions digests");
     assert_ne!(d(own), d(planted), "a head whose regions differ has another record digest");

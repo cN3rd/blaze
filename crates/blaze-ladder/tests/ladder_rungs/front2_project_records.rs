@@ -43,7 +43,6 @@ use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld};
 use blaze_ladder::front2::project_records::ChainError;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::refusal::SourceFile;
-use blaze_own::Alloc;
 use blaze_scope::resolve::{At, aligned};
 use blaze_scope::{items_record, names_record};
 use blaze_surface::Item;
@@ -117,7 +116,7 @@ impl Load<'static> for Kept {
 }
 
 /// A verdict as text, for comparing the two sources (module docs).
-fn verdict_text(v: &BodyVerdict<'_>) -> String {
+fn verdict_text(v: &BodyVerdict) -> String {
     // The per-crate bucket rows (`FactKind::CrateBucket`) exist over records only (the solved
     // names read no bucket), and the list's digest covers them: both are left out, and every
     // other row (the checker's questions and answers) must be equal.
@@ -168,14 +167,14 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
     let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
-    let g = Alloc::global();
+    let g = std::alloc::Global;
 
     // Over the solved names: every verdict, the bodies by chain, the planted index, and the
     // records written from the solve. Nothing else of the solved names leaves this block.
     let (kept, solved_bodies, solved_verdicts, solved_rows, unplaced, unplaced_bodies, planted) = {
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("{label}: resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{label}: resolve_crates: {e}"));
         let sources: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut world = ProjectWorld::new(&names, &frame, &sources, g).unwrap_or_else(|e| panic!("{label}: front2: {e}"));
         let bodies: Vec<String> = world.bodies(g).iter().map(|(b, at)| format!("{b:?} at {at:?}")).collect();
         let listed: Vec<BodyRef<'_>> = world.bodies(g).iter().map(|(b, _)| *b).collect();
@@ -222,8 +221,8 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
         };
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new() };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-            kept.items.push(aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             // By each file's path in its package: what the items record asks for (D96).
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
             kept.expansions.push(
@@ -232,7 +231,7 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
                     .filter_map(|(call, e)| {
                         let m = e.made?;
                         let bytes: &'static [u8] = match &m.origins {
-                            Ok(b) => aligned(b, blaze_own::testing::bump()),
+                            Ok(b) => aligned(b, std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))),
                             Err(blaze_scope::expansion_origins::OriginsError::Rewritten { .. } | blaze_scope::expansion_origins::OriginsError::Unplaced { .. }) => &[],
                             Err(err) => panic!("origins of {call:x}: {err:?}"),
                         };
@@ -246,10 +245,10 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
     };
 
     // Over the records alone.
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the records reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, frame, g)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
     let mut world = ProjectWorld::from_records(records, frame, &lang_crates, g).unwrap_or_else(|e| panic!("{label}: front2 over records: {e}"));
     let bodies: Vec<String> = world.bodies(g).iter().map(|(b, at)| format!("{b:?} at {at:?}")).collect();
     assert_eq!(bodies, solved_bodies, "{label}: the bodies listed over records");

@@ -7,35 +7,33 @@
 //! [`super::inspect_view::inspect_file_view`] so every inspected Blaze source file shares one
 //! consistent expanded coordinate space and solves all expanded trait/inherent `impl`s.
 
-use blaze_own::Alloc;
 use blaze_zir::{
     ExpandedFileItemFors, ItemComptimeForError, ZirSlab, expand_file_item_comptime_fors,
 };
 use edition::PackageEdition;
 
-use crate::guarded::Covariant;
 
 /// Owned result of expanding item-level `comptime for` blocks in one source text.
 ///
 /// Compact wrapper over [`ExpandedFileItemFors`] (zero allocations when unchanged; owns the
 /// expanded UTF-8 text and validated [`ZirSlab`] when one or more blocks expanded).
-pub(crate) struct ExpandedSource<'a> {
-    inner: Covariant<'a, ExpandedFileItemFors>,
+pub(crate) struct ExpandedSource {
+    inner: ExpandedFileItemFors,
 }
 
-impl<'a> ExpandedSource<'a> {
+impl<'a> ExpandedSource {
     #[cfg(test)]
     /// Returns `true` when at least one item-level `comptime for` block was expanded.
     #[inline]
     pub(crate) fn is_expanded(&self) -> bool {
-        matches!(&*self.inner, ExpandedFileItemFors::Expanded(_))
+        matches!(&self.inner, ExpandedFileItemFors::Expanded(_))
     }
 
     #[cfg(test)]
     /// Borrows the expanded source text when expansion occurred, or `None` when unchanged.
     #[inline]
     pub(crate) fn expanded_text(&self) -> Option<&str> {
-        match &*self.inner {
+        match &self.inner {
             ExpandedFileItemFors::Unchanged => None,
             ExpandedFileItemFors::Expanded(payload) => Some(payload.source.as_str()),
         }
@@ -45,7 +43,7 @@ impl<'a> ExpandedSource<'a> {
     /// Borrows the validated expanded [`ZirSlab`] when expansion occurred, or `None` when unchanged.
     #[inline]
     pub(crate) fn slab(&self) -> Option<&ZirSlab> {
-        match &*self.inner {
+        match &self.inner {
             ExpandedFileItemFors::Unchanged => None,
             ExpandedFileItemFors::Expanded(payload) => Some(&payload.slab),
         }
@@ -55,7 +53,7 @@ impl<'a> ExpandedSource<'a> {
     /// Number of item-level `comptime for` blocks expanded (0 when unchanged).
     #[inline]
     pub(crate) fn expanded_block_count(&self) -> usize {
-        match &*self.inner {
+        match &self.inner {
             ExpandedFileItemFors::Unchanged => 0,
             ExpandedFileItemFors::Expanded(payload) => payload.expanded_block_count,
         }
@@ -65,7 +63,7 @@ impl<'a> ExpandedSource<'a> {
     /// Number of top-level items emitted by the expanded `comptime for` blocks (0 when unchanged).
     #[inline]
     pub(crate) fn expanded_item_count(&self) -> usize {
-        match &*self.inner {
+        match &self.inner {
             ExpandedFileItemFors::Unchanged => 0,
             ExpandedFileItemFors::Expanded(payload) => payload.expanded_item_count,
         }
@@ -75,7 +73,7 @@ impl<'a> ExpandedSource<'a> {
     /// Deterministic 32-byte item-relative expansion digest when expansion occurred.
     #[inline]
     pub(crate) fn digest(&self) -> Option<[u8; 32]> {
-        match &*self.inner {
+        match &self.inner {
             ExpandedFileItemFors::Unchanged => None,
             ExpandedFileItemFors::Expanded(payload) => Some(payload.digest),
         }
@@ -89,14 +87,14 @@ impl<'a> ExpandedSource<'a> {
 pub(crate) fn expand_source_item_comptime_fors<'a>(
     source: &str,
     edition: PackageEdition,
-    alloc: Alloc<'a>,
-) -> Result<ExpandedSource<'a>, ItemComptimeForError> {
+    alloc: std::alloc::Global,
+) -> Result<ExpandedSource, ItemComptimeForError> {
     let extensions = edition::Extensions::NONE;
     let expanded = {
-        expand_file_item_comptime_fors(source, edition.syntax, extensions, alloc)
+        expand_file_item_comptime_fors(source, edition.syntax, extensions)
     }?;
     Ok(ExpandedSource {
-        inner: Covariant::new(expanded, alloc),
+        inner: expanded,
     })
 }
 

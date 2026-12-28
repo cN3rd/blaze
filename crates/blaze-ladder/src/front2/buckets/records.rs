@@ -46,18 +46,12 @@ use blaze_drive as drive;
 use blaze_format::zero_copy::{ZeroCopySlice, ZeroCopyTable, align_up};
 use blaze_ids::Hasher;
 use blaze_impls::{ImplLookupError, ImplRead, ImplRecords, Probe, RecordKind, candidates_in, inherent_candidates_in};
-use blaze_own::Alloc;
 use blaze_scope::items_record::SelfHead;
 use blaze_surface::{self as surface, ContentId, CrateImpls, CrateItemKey, FloatWidth, ImplIndexError, IntWidth, Mutability, SelfShape, UintWidth};
 use blaze_typeck::{FloatTy, IntTy, UintTy};
 
-use super::{
-    Ask, Box, BucketIndex, BucketRead, Buckets, CapVec, Covariant, FileCounts, Filed, Filing,
-    Global, Home, Homes, INCOHERENT_FACT, ImplRow, ItemKey, Keys, LibKey, Map, Mutbl,
-    NamesSource, OnceCell, PathSelf, PrimShape, Shape, ShapeHead, Unread, Vec,
-    arbitrary_widths, asked, checker_of, classify_shape_head, file_rows, fits,
-};
-use crate::guarded::{SharedVec, dedup_sorted, dedup_sorted_by};
+use super::{Ask, Box, BucketIndex, BucketRead, Buckets, CapVec, FileCounts, Filed, Filing, Global, Home, Homes, INCOHERENT_FACT, ImplRow, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, OnceCell, PathSelf, PrimShape, Shape, ShapeHead, Unread, Vec, arbitrary_widths, asked, checker_of, classify_shape_head, file_rows, fits};
+use crate::sorted::{dedup_sorted, dedup_sorted_by};
 use crate::front2::source::Records;
 use crate::front2::tables::recorder::{PlacedCell, ReadsFull, Recorder, RecorderOpts, TableRead};
 use crate::front2::tables::task::{ReadKeyer, TaskError};
@@ -73,14 +67,14 @@ const PROBE_DOMAIN: &str = "blaze-ladder impl table probe 1";
 const PROBE_BUCKET_DOMAIN: &str = "blaze-ladder impl table bucket probe 1";
 
 /// One crate's impl tables as [`write_impl_tables`] made them.
-pub struct ImplTables<'a> {
-    alloc: Alloc<'a>,
+pub struct ImplTables {
+    alloc: std::alloc::Global,
     pub krate: CrateItemKey,
     /// What the tables are found by: the digest of the crate's key and its impl rows' digests
     /// ([`row_digest`]), sorted by impl key. From text, before the work; the names the filing
     /// read are [`ImplTables::named`].
     pub key: ContentId,
-    pub records: CrateImpls<'a>,
+    pub records: CrateImpls,
     /// The crates whose items the rows were resolved to (each trait's, each nominal self
     /// type's), sorted: what of the names the filing's answers name. A path walked through
     /// another crate's re-export reads that crate's names too, which only the names' cell
@@ -177,7 +171,7 @@ pub enum ImplTablesFailed {
 
 /// The impl tables task's result in the engine's form (blaze-engine engine.rs `Done`): what
 /// the driver turns into its `Done` by allocator and by naming each read's record.
-pub struct ImplTablesDone<'a> {
+pub struct ImplTablesDone {
     /// [`impl_tables_name`].
     pub name: drive::Name,
     /// [`ImplTables::key`]: from the rows' text, before the work.
@@ -185,7 +179,7 @@ pub struct ImplTablesDone<'a> {
     /// The digest of the three records (the directory names every bucket's content id).
     pub out: ContentId,
     /// The records; `None` when the task failed.
-    pub records: Option<CrateImpls<'a>>,
+    pub records: Option<CrateImpls>,
     /// [`ImplTables::defines`] as drive cells, sorted; empty when failed.
     pub defines: CapVec<(drive::Cell, ContentId)>,
     /// What the filing read, sorted and each once: the names cells its walks and rows consulted
@@ -198,7 +192,7 @@ pub struct ImplTablesDone<'a> {
 }
 
 /// The digest of a crate's written impl tables (`OUT_DOMAIN`).
-pub fn impl_tables_out(records: &CrateImpls<'_>) -> ContentId {
+pub fn impl_tables_out(records: &CrateImpls) -> ContentId {
     tables_digest(&records.directory, &records.no_impls_of)
 }
 
@@ -211,7 +205,7 @@ fn tables_digest(directory: &[u8], no_impls_of: &[u8]) -> ContentId {
 /// THE TASK: crate `krate`'s impl tables from its impl rows `rows` (the task's input, which its
 /// key covers), each name the filing asks answered through the read-only view over `records`
 /// with its cells recorded, its buffers in `alloc`. Pure in (rows, records, alloc).
-pub fn impl_tables_task<'n, 'a>(records: &'n Records<'n>, krate: usize, rows: &[ImplRow<'n>], alloc: Alloc<'a>) -> ImplTablesDone<'a> {
+pub fn impl_tables_task<'n, 'a>(records: &'n Records<'n>, krate: usize, rows: &[ImplRow<'n>], alloc: std::alloc::Global) -> ImplTablesDone {
     let recorder = Recorder::new(RecorderOpts { alloc });
     // The writer asks no impl question and names no lang item: no tables, no lang crates.
     let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &recorder });
@@ -320,43 +314,41 @@ fn key_of(crate_key: CrateItemKey, digests: impl Iterator<Item = ContentId>) -> 
 
 /// [`key_of`] of `rows` in any order.
 pub fn rows_key(crate_key: CrateItemKey, rows: &[ImplRow<'_>]) -> ContentId {
-    blaze_mem::frame::task(blaze_mem::Tag::Infer, |frame| {
-        let _scratch = blaze_own::Erased::new(frame);
+    (|| {
         let mut by_key = Vec::with_capacity(rows.len());
         by_key.extend(rows.iter().map(|row| (row.key, row_digest(row))));
         by_key.sort_unstable_by_key(|it| it.0);
         key_of(crate_key, by_key.iter().map(|it| it.1))
-    })
+    })()
 }
 
 /// One contiguous chunk of a crate's impl rows filed independently ([`file_impl_rows_chunk`]),
 /// combined with every other chunk by [`finish_impl_tables`] so large crates can file impls in
 /// parallel across workers while keeping identical output bytes.
-pub struct ImplChunk<A: core::alloc::Allocator + Copy> {
+pub struct ImplChunk {
     // Chunks cross worker boundaries. Retain A's Send guarantees through teardown.
-    key_digests: SharedVec<(LibKey, ContentId), A>,
-    out: SharedVec<surface::ImplRow, A>,
-    named: SharedVec<CrateItemKey, A>,
+    key_digests: Vec<(LibKey, ContentId)>,
+    out: Vec<surface::ImplRow>,
+    named: Vec<CrateItemKey>,
     pub(crate) counts: FileCounts,
     pub(crate) no_checker_type: u32,
 }
 
 /// Files one contiguous slice `rows` of crate `krate`'s impl rows against `names`, returning its
 /// filed rows and row digests for [`finish_impl_tables`].
-pub fn file_impl_rows_chunk<'n, A: core::alloc::Allocator + Copy, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], alloc: A) -> Result<ImplChunk<A>, TablesError> {
-    let scratch = blaze_own::Erased::new(alloc);
-    let owner = scratch.handle();
+pub fn file_impl_rows_chunk<'n, A: core::alloc::Allocator + Copy, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], alloc: A) -> Result<ImplChunk, TablesError> {
+    let owner = std::alloc::Global;
     let mut by_key = Vec::with_capacity(rows.len());
     by_key.extend(rows.iter().map(|row| (row.key, row_digest(row), row.flags.intersect(surface::ImplFlags::HEADER))));
     by_key.sort_unstable_by_key(|it| it.0);
     let mut chunk = ImplChunk {
-        key_digests: SharedVec::with_capacity_in(rows.len(), alloc),
-        out: SharedVec::with_capacity_in(rows.len(), alloc),
-        named: SharedVec::new_in(alloc),
+        key_digests: Vec::with_capacity(rows.len()),
+        out: Vec::with_capacity(rows.len()),
+        named: Vec::new(),
         counts: FileCounts::default(),
         no_checker_type: 0,
     };
-    chunk.key_digests.extend_in(by_key.iter().map(|it| (it.0, it.1)));
+    chunk.key_digests.extend(by_key.iter().map(|it| (it.0, it.1)));
     let (counts, no_checker_type) = file_indexed_rows(
         names, krate, rows, owner,
         |key| {
@@ -364,8 +356,8 @@ pub fn file_impl_rows_chunk<'n, A: core::alloc::Allocator + Copy, S: NamesSource
             let &(_, header, flags) = by_key.as_slice().get(at)?;
             Some((header, flags, ()))
         },
-        |c| chunk.named.push_in(c),
-        |row, ()| chunk.out.push_in(row),
+        |c| chunk.named.push(c),
+        |row, ()| chunk.out.push(row),
     )?;
     chunk.counts = counts;
     chunk.no_checker_type = no_checker_type;
@@ -375,7 +367,7 @@ pub fn file_impl_rows_chunk<'n, A: core::alloc::Allocator + Copy, S: NamesSource
 /// Resolve each filing against its caller's sorted index. The delta path can carry
 /// the module through the lookup and emit directly into its final buffers.
 fn file_indexed_rows<'n, S: NamesSource<'n>, M>(
-    names: S, krate: usize, rows: &[ImplRow<'n>], scratch: Alloc<'_>,
+    names: S, krate: usize, rows: &[ImplRow<'n>], scratch: std::alloc::Global,
     lookup: impl Fn(LibKey) -> Option<(ContentId, surface::ImplFlags, M)>,
     mut named: impl FnMut(CrateItemKey),
     mut emit: impl FnMut(surface::ImplRow, M),
@@ -411,7 +403,7 @@ fn file_indexed_rows<'n, S: NamesSource<'n>, M>(
 
 /// Combines filed chunks ([`file_impl_rows_chunk`]) of crate `crate_key` into deterministic
 /// [`ImplTables`] (order-independent across chunk splits).
-pub fn finish_impl_tables<'a, A: core::alloc::Allocator + Copy>(crate_key: CrateItemKey, chunks: &[ImplChunk<A>], alloc: Alloc<'a>) -> Result<ImplTables<'a>, TablesError> {
+pub fn finish_impl_tables(crate_key: CrateItemKey, chunks: &[ImplChunk], alloc: std::alloc::Global) -> Result<ImplTables, TablesError> {
     let total_digests: usize = chunks.iter().map(|c| c.key_digests.len()).sum();
     let mut all_digests = { CapVec::with_capacity(total_digests) };
     for c in chunks.iter() {
@@ -436,7 +428,7 @@ pub fn finish_impl_tables<'a, A: core::alloc::Allocator + Copy>(crate_key: Crate
     }
     named.sort_unstable();
     dedup_sorted(&mut named);
-    let records = surface::build_impl_index(crate_key, &out, alloc).map_err(TablesError::Index)?;
+    let records = surface::build_impl_index(crate_key, &out).map_err(TablesError::Index)?;
     let defines = defines_of(&records, alloc);
     Ok(ImplTables { alloc, krate: crate_key, key, records, named, counts, no_checker_type, defines })
 }
@@ -445,7 +437,7 @@ pub fn finish_impl_tables<'a, A: core::alloc::Allocator + Copy>(crate_key: Crate
 /// and the names `names` resolves them by: a pure function of the two, its buffers in
 /// `alloc`. Every row is filed once ([`file_rows`]); a row blaze-surface refuses is in
 /// [`CrateImpls::refused`], named.
-pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], alloc: Alloc<'a>) -> Result<ImplTables<'a>, TablesError> {
+pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], alloc: std::alloc::Global) -> Result<ImplTables, TablesError> {
     let crate_key = names.crate_key(krate).ok_or(TablesError::NoCrateKey { krate })?;
     let chunk = file_impl_rows_chunk(names, krate, rows, alloc)?;
     finish_impl_tables(crate_key, &[chunk], alloc)
@@ -453,7 +445,7 @@ pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, row
 
 /// Builds `defines` cells from a finished [`CrateImpls`] record set (shared by `finish_impl_tables`
 /// and [`delta_impl_tables`], Rule 30).
-fn defines_of<'a>(records: &CrateImpls<'_>, _alloc: Alloc<'a>) -> CapVec<([u8; 16], ContentId)> {
+fn defines_of<'a>(records: &CrateImpls, _alloc: std::alloc::Global) -> CapVec<([u8; 16], ContentId)> {
     let mut defines = { CapVec::with_capacity(records.buckets.len().saturating_mul(2) + 1) };
     defines.extend(records.buckets.iter().map(|b| (bucket_cell(b.hash), b.id)));
     defines.extend(records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)));
@@ -511,8 +503,8 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     rows: &[ImplRow<'n>],
     prev_framed: &[u8],
     changed_modules: &[LibKey],
-    alloc: Alloc<'a>,
-) -> Result<(ImplTables<'a>, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError> {
+    alloc: std::alloc::Global,
+) -> Result<(ImplTables, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError> {
     let crate_key = names.crate_key(krate).ok_or(TablesError::NoCrateKey { krate })?;
     let mut prev_align = CapVec::new();
     let prev_bytes = align_16(prev_framed, &mut prev_align);
@@ -690,7 +682,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
         return Err(invalid("impl filter disagrees with directory"));
     }
 
-    let records = CrateImpls::build_with_reuse(crate_key, &dirty_surface_rows, &reused, &dirty_buckets, alloc)
+    let records = CrateImpls::build_with_reuse(crate_key, &dirty_surface_rows, &reused, &dirty_buckets)
         .map_err(TablesError::Index)?;
     let defines = defines_of(&records, alloc);
 
@@ -730,13 +722,13 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     Ok((tables, final_row_index))
 }
 
-impl<'a> ImplTables<'a> {
+impl<'a> ImplTables {
     /// Extracts the sorted `bzimpl3` `row_index` `(impl_key, row_digest, bucket_hash, module)`
     /// from a freshly built [`CrateImpls`] and its source [`ImplRow`] slice.
     pub fn row_index_of(
-        records: &CrateImpls<'_>,
+        records: &CrateImpls,
         rows: &[ImplRow<'_>],
-        _alloc: Alloc<'a>,
+        _alloc: std::alloc::Global,
     ) -> CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)> {
         let mut mods = { CapVec::with_capacity(rows.len()) };
         for row in rows.iter() {
@@ -765,7 +757,7 @@ impl<'a> ImplTables<'a> {
     /// Encodes `records` and `row_index` as a 16-byte-aligned `bzimpl3` payload.
     /// Returns empty bytes if the frame cannot be represented or reserved.
     pub fn framed_with_rows<A: core::alloc::Allocator>(
-        records: &CrateImpls<'_>,
+        records: &CrateImpls,
         row_index: &[(LibKey, ContentId, surface::BucketHash, LibKey)],
         alloc: A,
     ) -> std::vec::Vec<u8, A> {
@@ -779,8 +771,8 @@ impl<'a> ImplTables<'a> {
         rows: &[ImplRow<'n>],
         prev_framed: &[u8],
         changed_modules: &[LibKey],
-        alloc: Alloc<'a>,
-    ) -> Result<(ImplTables<'a>, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError> {
+        alloc: std::alloc::Global,
+    ) -> Result<(ImplTables, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError> {
         delta_impl_tables(names, krate, rows, prev_framed, changed_modules, alloc)
     }
 }
@@ -920,7 +912,7 @@ const FLOAT_WIDTHS: [FloatWidth; 4] = [FloatWidth::F16, FloatWidth::F32, FloatWi
 pub(super) fn asked_shapes_with_lib(
     shape: Shape,
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
-    _alloc: Alloc<'static>,
+    _alloc: std::alloc::Global,
 ) -> Result<CapVec<SelfShape>, ImplQuestionError> {
     let mut out = CapVec::new();
     let mut put = |s: Shape| -> Result<(), ImplQuestionError> {
@@ -961,7 +953,7 @@ pub(super) fn asked_shapes_with_lib(
     Ok(out)
 }
 
-fn asked_shapes<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: Alloc<'static>) -> Result<CapVec<SelfShape>, ImplQuestionError> {
+fn asked_shapes<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: std::alloc::Global) -> Result<CapVec<SelfShape>, ImplQuestionError> {
     asked_shapes_with_lib(shape, &|k| keys.library_in(names, k), alloc)
 }
 
@@ -1286,7 +1278,7 @@ pub struct SharedPages<'a> {
     source: &'a dyn ShelfSource,
     checks: [parking_lot::Mutex<PageChecks>; 32],
     layouts: parking_lot::Mutex<PageLayouts>,
-    descriptors: blaze_own::SharedSegs<PageDescriptor, ShelfAlloc>,
+    descriptors: elsa::sync::FrozenVec<Box<PageDescriptor>>,
 }
 
 impl<'a> SharedPages<'a> {
@@ -1321,7 +1313,7 @@ impl<'a> SharedPages<'a> {
     pub fn new(source: &'a dyn ShelfSource) -> Self {
         Self {
             source,
-            descriptors: blaze_own::SharedSegs::new_in(Global),
+            descriptors: elsa::sync::FrozenVec::new(),
             layouts: parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())),
             checks: core::array::from_fn(|_| parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()))),
         }
@@ -1345,7 +1337,7 @@ impl<'a> SharedPages<'a> {
             None => {
                 let layout = PageLayout::open(krate, bytes, missing)?;
                 let descriptor = PageDescriptor { layout, digest: OnceLock::new() };
-                let index = self.descriptors.appender().ok_or(missing)?.push(descriptor);
+                let index = self.descriptors.push_get_index(Box::new(descriptor));
                 layouts.insert(range, index);
                 index
             }
@@ -1424,7 +1416,8 @@ struct BucketToc {
 
 impl BucketToc {
     fn ids(self, bytes: &[u8]) -> Option<&[[u8; 32]]> {
-        blaze_own::pod::cast_slice(bytes.get(FRAMED_TOC_OFF..self.offsets)?).ok()
+        let (ids, tail) = bytes.get(FRAMED_TOC_OFF..self.offsets)?.as_chunks();
+        tail.is_empty().then_some(ids)
     }
 
     fn lookup(self, bytes: &[u8], id: ContentId) -> Option<(usize, &[u8])> {
@@ -1662,7 +1655,10 @@ impl<'a> FramedView<'a> {
     }
 
     pub(crate) fn find_row_index(&self, impl_key: LibKey) -> Option<(ContentId, surface::BucketHash, LibKey)> {
-        let keys: &[[u8; 32]] = blaze_own::pod::cast_slice(self.keys.as_bytes()).ok()?;
+        let (keys, tail) = self.keys.as_bytes().as_chunks::<32>();
+        if !tail.is_empty() {
+            return None;
+        }
         let idx = keys.binary_search(&impl_key.0.0).ok()?;
         let (_, d, b, m) = self.row_index_entry(idx)?;
         Some((d, b, m))
@@ -1672,20 +1668,19 @@ impl<'a> FramedView<'a> {
 /// Encodes `records` as a 16-byte-aligned `bzimpl3` payload with an empty `row_index`
 /// (delegates to [`framed_with_rows`], Rule 30).
 /// An unrepresentable frame yields empty bytes, rejected by every frame reader.
-pub fn framed<A: core::alloc::Allocator>(records: &CrateImpls<'_>, alloc: A) -> std::vec::Vec<u8, A> {
+pub fn framed<A: core::alloc::Allocator>(records: &CrateImpls, alloc: A) -> std::vec::Vec<u8, A> {
     framed_with_rows(records, &[], alloc)
 }
 
 /// Encodes `records` and sorted `row_index` (`(impl_key, row_digest, bucket_hash, module)`) as a
 /// single 16-byte-aligned zero-scan `bzimpl3` SoA payload.
 fn framed_with_rows<A: core::alloc::Allocator>(
-    records: &CrateImpls<'_>,
+    records: &CrateImpls,
     row_index: &[(LibKey, ContentId, surface::BucketHash, LibKey)],
     alloc: A,
 ) -> std::vec::Vec<u8, A> {
     let mut out = std::vec::Vec::new_in(alloc);
-    let encoded = blaze_mem::frame::task(blaze_mem::Tag::Infer, |frame| {
-        let _scratch = blaze_own::Erased::new(frame);
+    let encoded = (|| {
         let mut order = Vec::with_capacity(records.buckets.len());
         order.extend(records.buckets.iter());
         order.sort_unstable_by_key(|bucket| bucket.id);
@@ -1790,7 +1785,7 @@ fn framed_with_rows<A: core::alloc::Allocator>(
         }
         out.resize(total_len, 0);
         Some(())
-    });
+    })();
     if encoded.is_none() {
         out.clear();
     }
@@ -1804,8 +1799,8 @@ impl ImplShelf {
 
     /// Holds crate `krate`'s three kinds of record, copied once into a single aligned `bzimpl3` slab.
     /// A duplicate or invalid frame is refused. Use [`Self::put_framed`] for the precise cause.
-    pub fn put(&mut self, krate: CrateItemKey, records: &CrateImpls<'_>) -> Result<(), ShelvedTwice> {
-        let res = blaze_mem::frame::task(blaze_mem::Tag::Infer, |frame| self.put_framed(krate, &framed(records, frame)));
+    pub fn put(&mut self, krate: CrateItemKey, records: &CrateImpls) -> Result<(), ShelvedTwice> {
+        let res = self.put_framed(krate, &framed(records, Global));
         match res {
             Ok(()) => Ok(()),
             Err(ShelfError::Twice(twice)) => Err(twice),
@@ -1817,8 +1812,10 @@ impl ImplShelf {
         let view = FramedView::open_header_unaligned(krate, bytes)?;
         view.check_full()?;
         // Full validation ended on a framed boundary, including the final padding.
-        let blocks = blaze_own::pod::cast_slice::<u8, [u8; FRAMED_ALIGN]>(bytes)
-            .map_err(|_| ShelfError::Malformed { krate, at: bytes.len() - bytes.len() % FRAMED_ALIGN })?;
+        let (blocks, tail) = bytes.as_chunks::<FRAMED_ALIGN>();
+        if !tail.is_empty() {
+            return Err(ShelfError::Malformed { krate, at: bytes.len() - tail.len() });
+        }
         let start = self.slab.len();
         if blocks.len() > self.slab.capacity() - start {
             // reserve may replace the allocation, including by growing it in place.
@@ -1953,7 +1950,7 @@ enum Held<'a> {
     /// Its own, put one by one ([`TableSet::put`]): one reader's set (the fixtures' tests).
     Own {
         /// Sorted by crate key.
-        tables: CapVec<ImplTables<'a>>,
+        tables: CapVec<ImplTables>,
         /// Per table, its buckets' content ids with their places, sorted.
         ids: CapVec<(CapVec<(ContentId, usize)>, OnceCell<ContentId>)>,
     },
@@ -2008,8 +2005,8 @@ pub struct SharedAnyFilter {
     krate_ids: Vec<(u128, [u8; 16])>,
     all_unread_reads: Vec<BucketRead>,
     unread_positions: Vec<usize>,
-    by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
-    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
+    by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, std::alloc::Global>,
+    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, std::alloc::Global>,
 }
 
 impl SharedAnyFilter {
@@ -2019,9 +2016,9 @@ impl SharedAnyFilter {
         shelf: &ImplShelf,
         source: Option<&dyn ShelfSource>,
         linked: &[(CrateItemKey, usize)],
-        alloc: blaze_own::SharedAlloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<Self, TablesReadError> {
-        let local = alloc.local();
+        let local = alloc;
         let tables = match source {
             Some(src) => TableSet::paged(shelf, src, local),
             None => TableSet::lent(shelf, local),
@@ -2038,13 +2035,13 @@ impl SharedAnyFilter {
             u64,
             Vec<usize>,
             foldhash::fast::FixedState,
-            blaze_own::SharedAlloc<'static>,
+            std::alloc::Global,
         > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut by_bucket_mark: hashbrown::HashMap<
             u64,
             Vec<usize>,
             foldhash::fast::FixedState,
-            blaze_own::SharedAlloc<'static>,
+            std::alloc::Global,
         > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
 
         for (pos, &(key, _)) in linked.iter().enumerate() {
@@ -2088,14 +2085,14 @@ impl SharedAnyFilter {
 /// Stretch-level inverted index over linked crates' `NoImplsOf` records, shared across every
 /// body checked through one [`TableSet`]. Decodes each crate's `NoImplsOfView` once per stretch
 /// (invalidated on [`TableSet::put`]) and caches per-trait and per-bucket-mark holder lists.
-struct AnyFilterCache<'a> {
+struct AnyFilterCache {
     linked: CapVec<(CrateItemKey, usize)>,
     krate_ids: CapVec<(u128, [u8; 16])>,
     all_unread_reads: CapVec<BucketRead>,
     unread_positions: CapVec<usize>,
     by_trait_mark: Map<u64, CapVec<usize>, foldhash::fast::FixedState>,
     by_bucket_mark: Map<u64, CapVec<usize>, foldhash::fast::FixedState>,
-    traits: Covariant<'a, Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>>,
+    traits: Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>,
 }
 
 struct CachedTraitAny {
@@ -2116,12 +2113,12 @@ pub struct TableSet<'a> {
     local_checks: RefCell<std::collections::BTreeMap<(usize, usize, u8), ()>>,
     notes: RefCell<CapVec<ImplRead>>,
     hashes: RefCell<std::collections::BTreeMap<surface::BucketKey, surface::BucketHash>>,
-    probes: RefCell<Covariant<'a, Map<ProbeKey, ProbeName, foldhash::fast::FixedState>>>,
+    probes: RefCell<Map<ProbeKey, ProbeName, foldhash::fast::FixedState>>,
     probe_derivations: Cell<usize>,
-    any_cache: RefCell<Option<AnyFilterCache<'a>>>,
+    any_cache: RefCell<Option<AnyFilterCache>>,
     shared_any: Option<&'a SharedAnyFilter>,
-    shared_traits: RefCell<Covariant<'a, Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>>>,
-    alloc: Alloc<'a>,
+    shared_traits: RefCell<Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>>,
+    alloc: std::alloc::Global,
 }
 
 /// The marks used for an in-memory probe. Equality still compares the complete key,
@@ -2210,12 +2207,12 @@ impl<'a> TableSet<'a> {
         result
     }
 
-    pub fn new(alloc: Alloc<'a>) -> TableSet<'a> {
+    pub fn new(alloc: std::alloc::Global) -> TableSet<'a> {
         Self::reader(Held::Own { tables: CapVec::new(), ids: CapVec::new() }, alloc)
     }
 
     /// A reader of the shelf `shelf`, its notes in `alloc`: O(1), nothing copied.
-    pub fn lent(shelf: &'a ImplShelf, alloc: Alloc<'a>) -> TableSet<'a> {
+    pub fn lent(shelf: &'a ImplShelf, alloc: std::alloc::Global) -> TableSet<'a> {
         Self::reader(Held::Lent(shelf), alloc)
     }
 
@@ -2223,7 +2220,7 @@ impl<'a> TableSet<'a> {
     /// first ask ([`ShelfSource`]): only the crates its body probes are ever read. It answers
     /// as [`TableSet::lent`] over a shelf holding every crate (front2_tables_task.rs
     /// `a_paged_shelf_answers_as_the_whole_one`).
-    pub fn paged(shelf: &'a ImplShelf, source: &'a dyn ShelfSource, alloc: Alloc<'a>) -> TableSet<'a> {
+    pub fn paged(shelf: &'a ImplShelf, source: &'a dyn ShelfSource, alloc: std::alloc::Global) -> TableSet<'a> {
         let opened = RefCell::new(std::collections::BTreeMap::new());
         let mut reader = Self::reader(Held::Paged { shelf, source, opened }, alloc);
         reader.pages = source.shared_pages();
@@ -2251,18 +2248,18 @@ impl<'a> TableSet<'a> {
         self
     }
 
-    fn reader(held: Held<'a>, alloc: Alloc<'a>) -> Self {
+    fn reader(held: Held<'a>, alloc: std::alloc::Global) -> Self {
         Self {
             held,
             pages: None,
             local_checks: RefCell::new(std::collections::BTreeMap::new()),
             notes: RefCell::new(CapVec::new()),
             hashes: RefCell::new(std::collections::BTreeMap::new()),
-            probes: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            probes: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             probe_derivations: Cell::new(0),
             any_cache: RefCell::new(None),
             shared_any: None,
-            shared_traits: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            shared_traits: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             alloc,
         }
     }
@@ -2317,7 +2314,7 @@ impl<'a> TableSet<'a> {
             unread_positions,
             by_trait_mark,
             by_bucket_mark,
-            traits: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            traits: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         });
         Ok(())
     }
@@ -2428,7 +2425,7 @@ impl<'a> TableSet<'a> {
                 guard.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads });
             }
             let guard = self.shared_traits.borrow();
-            let Some(entry) = guard.get().0.get(&lib_trait) else {
+            let Some(entry) = guard.get(&lib_trait) else {
                 return Err(TablesReadError::NoCrateKey { krate: 0 });
             };
             return Ok(f(shared.krate_ids.as_slice(), entry.name, &entry.crates, &entry.indexes, &entry.reads));
@@ -2493,7 +2490,7 @@ impl<'a> TableSet<'a> {
         let Some(cache) = guard.as_ref() else {
             return Err(TablesReadError::NoCrateKey { krate: 0 });
         };
-        let Some(entry) = cache.traits.get().0.get(&lib_trait) else {
+        let Some(entry) = cache.traits.get(&lib_trait) else {
             return Err(TablesReadError::NoCrateKey { krate: 0 });
         };
         Ok(f(&cache.krate_ids, entry.name, &entry.crates, &entry.indexes, &entry.reads))
@@ -2517,7 +2514,7 @@ impl<'a> TableSet<'a> {
         self.probe_derivations.get()
     }
 
-    fn refuse_put(&mut self, tables: ImplTables<'a>) {
+    fn refuse_put(&mut self, tables: ImplTables) {
         self.held = Held::Refused(tables.krate);
         self.pages = None;
         drop(tables.records);
@@ -2525,11 +2522,11 @@ impl<'a> TableSet<'a> {
 
     /// Holds `tables`, replacing the crate's earlier ones. A write to a read-only
     /// set invalidates the reader so later lookups report the rejected crate.
-    pub fn put(&mut self, tables: ImplTables<'a>) {
+    pub fn put(&mut self, tables: ImplTables) {
         *self.any_cache.get_mut() = None;
         self.local_checks.get_mut().clear();
         self.shared_any = None;
-        *self.shared_traits.get_mut() = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
+        *self.shared_traits.get_mut() = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let Held::Own { tables: held, ids: held_ids } = &mut self.held else {
             return self.refuse_put(tables);
         };
@@ -2556,7 +2553,7 @@ impl<'a> TableSet<'a> {
 
     /// The crate's tables as written, in a set of its own ([`TableSet::new`]); `None` in a lent
     /// one, whose shelf holds the records' bytes alone.
-    pub fn of(&self, krate: CrateItemKey) -> Option<&ImplTables<'a>> {
+    pub fn of(&self, krate: CrateItemKey) -> Option<&ImplTables> {
         let Held::Own { tables, .. } = &self.held else { return None };
         let at = tables.binary_search_by_key(&krate, |t| t.krate).ok()?;
         tables.as_slice().get(at)
@@ -2867,7 +2864,7 @@ struct WidenLimits {
 /// rescanning all linked crates and reallocating ~1,000 `BucketRead` rows on every body and
 /// every `(trait, shape)` question.
 pub(super) struct TablesCache {
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
     /// Whether `linked_crates`, `krate_bytes`, `linked_mask`, and `all_unread_reads` have been
     /// populated (false for a lazy bulk-mode shell created before the first `Home::Any` ask).
     initialized: bool,
@@ -2907,7 +2904,7 @@ pub(super) struct TablesCache {
     /// Per trait (keyed by checker `ItemKey`), the linked crates whose `NoImplsOf` filter may
     /// hold the trait, its 16-byte `Probe::Trait` cell for replay, plus the `Probe::Trait`
     /// fact row for every linked crate.
-    trait_any_filter: Covariant<'static, Map<ItemKey, TraitAnyFilter, foldhash::fast::FixedState>>,
+    trait_any_filter: Map<ItemKey, TraitAnyFilter, foldhash::fast::FixedState>,
 }
 
 struct TraitAnyFilter {
@@ -2922,7 +2919,7 @@ struct TraitAnyFilter {
 }
 
 impl TablesCache {
-    fn empty_bulk(alloc: Alloc<'static>) -> Self {
+    fn empty_bulk(alloc: std::alloc::Global) -> Self {
         Self {
             alloc,
             initialized: false,
@@ -2938,7 +2935,7 @@ impl TablesCache {
             preplaced_base_cells: CapVec::new(),
             preplaced_base_foreign_wide: None,
             preplaced_base_all_wide: None,
-            trait_any_filter: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            trait_any_filter: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -2947,7 +2944,7 @@ impl TablesCache {
     }
 
     pub(super) fn trait_reads_for(&self, trait_: ItemKey) -> &[BucketRead] {
-        self.trait_any_filter.get().0.get(&trait_).map_or(&[], |entry| &entry.reads)
+        self.trait_any_filter.get(&trait_).map_or(&[], |entry| &entry.reads)
     }
 }
 
@@ -2997,7 +2994,7 @@ fn build_preplaced_base<'n>(
     impl_kind: Option<u8>,
     widen_foreign: bool,
     widen_own: bool,
-    _cache_alloc: Alloc<'static>,
+    _cache_alloc: std::alloc::Global,
 ) -> Result<(CapVec<(TableRead, Option<PlacedCell>)>, CapVec<PlacedCell>), TaskError> {
     let mut out =
         {  CapVec::with_capacity(crate_count.saturating_add(krate_bytes.len())) };
@@ -3139,7 +3136,7 @@ impl BucketIndex {
                 .find_map(|(&(_, idx), &kb)| (idx == 0).then_some(kb));
             if let Some(own_kb) = own_kb {
                 for &trait_ in cache.body_used_traits.iter() {
-                    let Some(entry) = cache.trait_any_filter.get().0.get(&trait_) else {
+                    let Some(entry) = cache.trait_any_filter.get(&trait_) else {
                         continue;
                     };
                     let read = TableRead::Impls { krate: own_kb, bucket: entry.probe_cell };
@@ -3177,7 +3174,7 @@ impl BucketIndex {
         let base_cells = &cache.preplaced_base_cells;
         let krate_bytes = &cache.krate_bytes;
         for &trait_ in cache.body_used_traits.iter() {
-            let Some(entry) = (&mut *cache.trait_any_filter).get_mut(&trait_) else {
+            let Some(entry) = (&mut cache.trait_any_filter).get_mut(&trait_) else {
                 continue;
             };
             if entry.preplaced_reads.is_none() {
@@ -3222,7 +3219,7 @@ impl BucketIndex {
 
     /// Replays per-body `NameCell::Root` (`0..n`) and `Probe::UnreadTrait` reads associated with
     /// [`BucketIndex::tables_cache`], at most once per body. No-op when not stretch-reused.
-    fn replay_tables_cache_reads<'n, S: NamesSource<'n>>(&mut self, names: S, work_alloc: Alloc<'static>) {
+    fn replay_tables_cache_reads<'n, S: NamesSource<'n>>(&mut self, names: S, work_alloc: std::alloc::Global) {
         if self.tables_cache.as_ref().is_some_and(|c| c.bulk_enabled && c.initialized) {
             if let Some(r) = self.body_replay.as_mut() {
                 r.all_roots_recorded = true;
@@ -3263,7 +3260,7 @@ impl BucketIndex {
 
     /// Replays per-body `TablesCache` and `Probe::Trait` reads for `trait_`, at most once per
     /// body/trait. No-op when not stretch-reused.
-    fn replay_trait_any_filter_reads<'n, S: NamesSource<'n>>(&mut self, names: S, trait_: ItemKey, work_alloc: Alloc<'static>) {
+    fn replay_trait_any_filter_reads<'n, S: NamesSource<'n>>(&mut self, names: S, trait_: ItemKey, work_alloc: std::alloc::Global) {
         self.replay_tables_cache_reads(names, work_alloc);
         let need_trait = self.body_replay.as_mut().is_some_and(|r| r.any_traits_recorded.insert(trait_));
         if !need_trait {
@@ -3276,7 +3273,7 @@ impl BucketIndex {
             return;
         }
         let Some(cache) = self.tables_cache.as_ref().filter(|c| c.initialized) else { return };
-        let Some(entry) = cache.trait_any_filter.get().0.get(&trait_) else { return };
+        let Some(entry) = cache.trait_any_filter.get(&trait_) else { return };
         let probe_cell = entry.probe_cell;
         let probes = self.table_reads.get_or_insert_with(|| BucketReadUnion::new(work_alloc));
         let probe_id = probes.id(u128::from_be_bytes(probe_cell));
@@ -3290,7 +3287,7 @@ impl BucketIndex {
     /// Replays every `NamesSource` / `Recorder` read recorded for a previously admitted question
     /// in O(K) with zero `TableSet` lookups, zero decoding, zero `ix.take` inserts, and zero
     /// sorting (rule 21).
-    fn replay_cached_question<'n, S: NamesSource<'n>>(&mut self, names: S, ask: Ask, work_alloc: Alloc<'static>) {
+    fn replay_cached_question<'n, S: NamesSource<'n>>(&mut self, names: S, ask: Ask, work_alloc: std::alloc::Global) {
         if self.body_replay.is_none() {
             return;
         }
@@ -3344,7 +3341,7 @@ impl BucketIndex {
     /// Initializes [`BucketIndex::tables_cache`] in `self.alloc` (`HEADS_STRETCH_FRAME` under
     /// stretch reuse) on the first `Home::Any` trait question, and replays per-body
     /// `NameCell::Root` (`0..n`) + `Probe::UnreadTrait` reads on subsequent bodies in the stretch.
-    fn ensure_tables_cache<'n, S: NamesSource<'n>>(&mut self, names: S, tables: &TableSet<'_>, alloc: Alloc<'static>) -> Result<(), TablesReadError> {
+    fn ensure_tables_cache<'n, S: NamesSource<'n>>(&mut self, names: S, tables: &TableSet<'_>, alloc: std::alloc::Global) -> Result<(), TablesReadError> {
         if self.tables_cache.as_ref().is_some_and(|c| c.initialized) {
             self.replay_tables_cache_reads(names, alloc);
             return Ok(());
@@ -3400,7 +3397,7 @@ impl BucketIndex {
             preplaced_base_cells: CapVec::new(),
             preplaced_base_foreign_wide: None,
             preplaced_base_all_wide: None,
-            trait_any_filter: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), cache_alloc),
+            trait_any_filter: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         });
         Ok(())
     }
@@ -3414,7 +3411,7 @@ impl BucketIndex {
         trait_: ItemKey,
         lib_trait: LibKey,
         tables: &TableSet<'_>,
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<(), TablesReadError> {
         self.ensure_tables_cache(names, tables, alloc)?;
         if self.tables_cache.as_ref().is_some_and(|c| c.trait_any_filter.contains_key(&trait_)) {
@@ -3455,7 +3452,7 @@ impl BucketIndex {
     /// question asked before is not asked again; under stretch reuse its exact `Recorder` reads
     /// are replayed in O(K) via [`Self::replay_cached_question`]. Returns how many rows this call
     /// filed.
-    pub(crate) fn admit_tables<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask, tables: &TableSet<'_>, alloc: Alloc<'static>) -> Result<usize, AdmitError> {
+    pub(crate) fn admit_tables<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask, tables: &TableSet<'_>, alloc: std::alloc::Global) -> Result<usize, AdmitError> {
         tables.ensure_readable()?;
         let asked = match ask {
             Ask::Trait(t, shape) => self.indexed.trait_reads.contains_key(&(t, shape)),
@@ -3518,7 +3515,7 @@ impl BucketIndex {
         let mut indexes = CapVec::new();
         if let (true, Some(t), Some(lib_t)) = (uses_any_filter, trait_, lib_trait) {
             self.ensure_trait_any_filter(names, t, lib_t, tables, alloc)?;
-            if let Some(entry) = self.tables_cache.as_ref().and_then(|c| c.trait_any_filter.get().0.get(&t)) {
+            if let Some(entry) = self.tables_cache.as_ref().and_then(|c| c.trait_any_filter.get(&t)) {
                 crates.extend_from_slice(&entry.crates);
                 indexes.extend_from_slice(&entry.indexes);
             }
@@ -3735,7 +3732,7 @@ impl BucketIndex {
 /// tables stand behind (rule 78), each tested equal (tests/front2_buckets_order.rs).
 pub trait BucketSource {
     /// Files what `ask` at `home` can be answered from; how many impls it filed.
-    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask, alloc: Alloc<'static>) -> Result<usize, AdmitError>;
+    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask, alloc: std::alloc::Global) -> Result<usize, AdmitError>;
 }
 
 /// Today's index: whole crates by their rows ([`Buckets::admit`]), else the items records'
@@ -3743,14 +3740,14 @@ pub trait BucketSource {
 pub struct ItemsIndex;
 
 impl BucketSource for ItemsIndex {
-    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask, _alloc: Alloc<'static>) -> Result<usize, AdmitError> {
+    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask, _alloc: std::alloc::Global) -> Result<usize, AdmitError> {
         let whole = b.admit(names, home);
         Ok(whole + b.admit_asked(names, keys, home, ask)?)
     }
 }
 
 impl BucketSource for TableSet<'_> {
-    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask, alloc: Alloc<'static>) -> Result<usize, AdmitError> {
+    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask, alloc: std::alloc::Global) -> Result<usize, AdmitError> {
         b.admit_tables(names, keys, home, ask, self, alloc)
     }
 }
@@ -3774,7 +3771,7 @@ mod read_id_tests {
     fn arbitrary_integer_heads_match_exact_and_inferred_queries_in_both_indexes() {
         use blaze_scope::items_record::buckets::Head;
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let lib = |_: ItemKey| None;
         let width = crate::must_some(core::num::NonZeroU8::new(56), "nonzero width");
         let signed = Shape::Int(IntTy::Bits(width));
@@ -3807,7 +3804,7 @@ mod read_id_tests {
 
     #[test]
     fn two_probe_keys_with_the_same_mark_require_two_read_ids() {
-        let tables = TableSet::new(blaze_own::testing::heap().alloc());
+        let tables = TableSet::new(std::alloc::Global);
         let first = surface::BucketHash([0; 16]);
         let mut second = first;
         second.0[15] = 1;
@@ -3835,7 +3832,7 @@ mod read_id_tests {
 
     #[test]
     fn expansion_items_share_one_bucket_union_only_inside_their_task() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut group = BucketReadUnion::new(alloc);
         let mut next = BucketReadUnion::new(alloc);
         for item in 0..3 {
@@ -3861,10 +3858,10 @@ mod read_id_tests {
     #[test]
     fn independent_pages_keep_their_own_schema_and_lifetime() {
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         {
-            let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}", alloc), "parse mapped function");
-            let encoded = blaze_format::to_bytes(&file, blaze_format::Own(alloc));
+            let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}"), "parse mapped function");
+            let encoded = blaze_format::to_bytes(&file, blaze_format::Own);
             drop(file);
             let mut words = CapVec::new();
             let image = align_16(&encoded, &mut words);
@@ -3872,15 +3869,15 @@ mod read_id_tests {
             assert_eq!(zir.item_name_text(0), "mapped");
             assert!(zir.tags.as_ptr().addr().wrapping_sub(image.as_ptr().addr()) < image.len());
         }
-        let mut pool = blaze_ty::InternPool::new_in(alloc);
+        let mut pool = blaze_ty::InternPool::new_in();
         pool.intern_ty_primitive(47);
-        let pool_bytes = pool.encode_flat_aligned(alloc);
+        let pool_bytes = pool.encode_flat_aligned();
         let pool_view = crate::must_ok(SharedPages::open_pool(&pool_bytes), "open pool page");
         assert_eq!(pool_view.payload(blaze_ty::InternId::from_raw(0)), 47);
 
-        let mut builder = blaze_ty::TraitImplIndexBuilder::new_in(alloc);
+        let mut builder = blaze_ty::TraitImplIndexBuilder::new();
         builder.insert(TraitId(1), SelfShapeKey::BOOL, ImplId(17));
-        let index_bytes = crate::must_ok(builder.build().encode_flat_aligned(alloc), "encode index");
+        let index_bytes = crate::must_ok(builder.build().encode_flat_aligned(), "encode index");
         let index = crate::must_ok(SharedPages::open_impl_index(&index_bytes), "open index page");
         assert_eq!(index.lookup(TraitId(1), SelfShapeKey::BOOL).exact.get(0), Some(ImplId(17)));
         assert!(SharedPages::open_pool(&index_bytes).is_err());
@@ -3890,7 +3887,7 @@ mod read_id_tests {
 
     #[test]
     fn bzimpl3_roundtrip_o1_lookup_and_single_slab_shelf() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let krate = CrateItemKey(ContentId([0x33; 32]));
         let item = |id: u8| {
             let mut b = [0u8; 32];
@@ -3904,7 +3901,7 @@ mod read_id_tests {
             surface::ImplRow { impl_: item(2), trait_: None, shape: shape(201), flags: surface::ImplFlags::NONE, header: ContentId([2; 32]) },
             surface::ImplRow { impl_: item(3), trait_: Some(item(101)), shape: SelfShape::BLANKET, flags: surface::ImplFlags::NONE, header: ContentId([3; 32]) },
         ];
-        let built = crate::must_ok(surface::build_impl_index(krate, &rows, alloc), "build_impl_index");
+        let built = crate::must_ok(surface::build_impl_index(krate, &rows), "build_impl_index");
         let mut row_idx = CapVec::new();
         for (id, r) in (50u8..).zip(&rows) {
             row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id)));
@@ -3974,9 +3971,9 @@ mod read_id_tests {
 
     #[test]
     fn shelf_proofs_are_shared_by_readers_and_expire_on_replacement() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let krate = CrateItemKey(ContentId([0x42; 32]));
-        let built = crate::must_ok(surface::build_impl_index(krate, &[], alloc), "empty index");
+        let built = crate::must_ok(surface::build_impl_index(krate, &[]), "empty index");
         let mut raw = framed(&built, Global);
         let mut shelf = ImplShelf::new(ImplShelfOpts {});
         crate::must_ok(shelf.put_framed(krate, &raw), "insert");
@@ -4039,7 +4036,7 @@ mod read_id_tests {
 
     #[test]
     fn upsert_framed_replaces_existing_crate_tables_on_reentry() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let krate = CrateItemKey(ContentId([0x42; 32]));
         let item = |b: u8| {
             let mut bytes = [0u8; 32];
@@ -4065,8 +4062,8 @@ mod read_id_tests {
                 header: ContentId([2; 32]),
             },
         ];
-        let built_v1 = crate::must_ok(surface::build_impl_index(krate, &row_v1, alloc), "build v1");
-        let built_v2 = crate::must_ok(surface::build_impl_index(krate, &row_v2, alloc), "build v2");
+        let built_v1 = crate::must_ok(surface::build_impl_index(krate, &row_v1), "build v1");
+        let built_v2 = crate::must_ok(surface::build_impl_index(krate, &row_v2), "build v2");
         let raw_v1 = framed(&built_v1, Global);
         let raw_v2 = framed(&built_v2, Global);
 
@@ -4089,7 +4086,7 @@ mod read_id_tests {
 
     #[test]
     fn any_bucket_holders_uses_inverted_index_and_preserves_rule21_reads() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let k1 = CrateItemKey(ContentId([0x11; 32]));
         let k2 = CrateItemKey(ContentId([0x22; 32]));
         let item_in = |k: CrateItemKey, id: u8| {
@@ -4103,8 +4100,8 @@ mod read_id_tests {
         let sh2 = crate::must_ok(SelfShape::new(surface::Shape::Def(item_in(k2, 81))), "sh2");
         let r1 = [surface::ImplRow { impl_: item_in(k1, 1), trait_: Some(tr), shape: sh1, flags: surface::ImplFlags::NONE, header: ContentId([1; 32]) }];
         let r2 = [surface::ImplRow { impl_: item_in(k2, 2), trait_: Some(tr), shape: sh2, flags: surface::ImplFlags::NONE, header: ContentId([2; 32]) }];
-        let b1 = crate::must_ok(surface::build_impl_index(k1, &r1, alloc), "b1");
-        let b2 = crate::must_ok(surface::build_impl_index(k2, &r2, alloc), "b2");
+        let b1 = crate::must_ok(surface::build_impl_index(k1, &r1), "b1");
+        let b2 = crate::must_ok(surface::build_impl_index(k2, &r2), "b2");
 
         let mut shelf = ImplShelf::new(ImplShelfOpts {});
         crate::must_ok(shelf.put(k2, &b2), "put k2");
@@ -4188,18 +4185,18 @@ mod read_id_tests {
         let src_v1: &'static str = "#![no_core]\npub trait Tr {}\npub struct A;\npub struct B;\nmod m1 {\n    use super::{A, Tr};\n    impl Tr for A {}\n    impl A { pub fn f() {} }\n}\nmod m2 {\n    use super::{B, Tr};\n    impl Tr for B {}\n}\n";
         let src_v2: &'static str = "#![no_core]\npub trait Tr {}\npub struct A;\npub struct B;\npub struct C;\nmod m1 {\n    use super::{A, Tr};\n    impl Tr for A {}\n    impl A { pub fn f() {} }\n}\nmod m2 {\n    use super::{B, C, Tr};\n    impl Tr for B {}\n    impl Tr for C {}\n    impl C { pub fn g() {} }\n}\n";
 
-        let bump = blaze_own::testing::bump();
-        let alloc = blaze_own::testing::heap().alloc();
+        let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+        let alloc = std::alloc::Global;
         let names_v1: &'static blaze_scope::resolve::Names<'static> =
-            bump.alloc_val(crate::must_ok(resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v1), &Serial, bump), "v1"));
+            &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v1), &Serial, bump), "v1")));
         let names_v2: &'static blaze_scope::resolve::Names<'static> =
-            bump.alloc_val(crate::must_ok(resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v2), &Serial, bump), "v2"));
+            &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v2), &Serial, bump), "v2")));
 
         // Solved Names have no items-record rows. Exercise the same serialized
         // rows that the delta task receives from the records-backed source.
         let rows_of = |names: &'static blaze_scope::resolve::Names<'static>| {
-            let encoded = crate::must_ok(encode_for(names.crates()[0], false, alloc), "encode impl rows");
-            let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump), alloc), "open impl rows");
+            let encoded = crate::must_ok(encode_for(names.crates()[0], false), "encode impl rows");
+            let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump)), "open impl rows");
             let mut rows = { CapVec::with_capacity(items.impls()) };
             for i in 0..items.impls() {
                 rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row"));

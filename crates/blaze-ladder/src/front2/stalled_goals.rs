@@ -42,14 +42,13 @@
 //!   borrow rows that `check_borrows` files with `file_borrow_reads` (one row per fact; a fact
 //!   with two answers refuses the list by name).
 
-use blaze_own::blaze_int::idx as u32_idx;
 use std::alloc::Global;
 use std::string::String;
 use std::vec::Vec;
 
 use blaze_borrow::lower::{AsyncWitness, lower_async_witness};
-use blaze_own::Alloc;
-use blaze_own::cap::{String as CapString, Vec as CapVec};
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 
@@ -62,7 +61,7 @@ use super::reads::{Read, ReadsError, facts_with_buckets};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::world_items::Gap;
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 
 /// The exact interiors' table does not hold the record's table as its prefix: a bug of this
 /// driver (it forks the record's own table), refused by name.
@@ -108,7 +107,7 @@ enum Storage {
 
 impl<'a> AsyncInteriors<'a> {
     /// For a body whose type check gave `done`.
-    pub(crate) fn new_in(done: &tc::Checked<'_>, _alloc: Alloc<'a>) -> AsyncInteriors<'a> {
+    pub(crate) fn new_in(done: &tc::Checked<'_>, _alloc: std::alloc::Global) -> AsyncInteriors<'a> {
         AsyncInteriors {
             wanted: !done.stalled.is_empty(),
             out: None,
@@ -128,7 +127,7 @@ impl<'a> AsyncInteriors<'a> {
     /// 45 rows "no lowered async block supplied its captures and saved locals"). A witness
     /// refused by form or layout leaves its block without one: its stalled goal stays the gap
     /// ([`decide_stalled_goals`]).
-    pub(crate) fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_, '_>, alloc: Alloc<'a>) {
+    pub(crate) fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_>, alloc: std::alloc::Global) {
         if !self.wanted {
             return;
         }
@@ -141,7 +140,7 @@ impl<'a> AsyncInteriors<'a> {
                 return;
             };
             let block = tc::ExprId(index);
-            match lower_async_witness(view, done, block, facts, alloc) {
+            match lower_async_witness(view, done, block, facts) {
                 Ok(w) => self.keep(&w, done, block, alloc),
                 Err(refusal) => { 
                     self.refused.push((block, tc::CheckError::FutureWitness {
@@ -153,9 +152,9 @@ impl<'a> AsyncInteriors<'a> {
     }
 
     /// Keeps async block `block`'s exact interior from its witness `w`.
-    fn keep(&mut self, w: &AsyncWitness<Alloc<'a>>, done: &tc::Checked<'_>, block: tc::ExprId, alloc: Alloc<'a>) {
+    fn keep(&mut self, w: &AsyncWitness, done: &tc::Checked<'_>, block: tc::ExprId, alloc: std::alloc::Global) {
         if self.out.is_none() && self.table.is_none() {
-            match done.types.fork_in(alloc) {
+            match done.types.fork_in() {
                 Ok(t) => self.out = Some(t),
                 Err(e) => self.table = Some(e),
             }
@@ -192,17 +191,17 @@ impl<'a> AsyncInteriors<'a> {
 /// before the stage-2 switch) and are not taken; a saved local is a block local under either
 /// layout. An owner the place analysis did not decide gives its whole-binding rows.
 fn storage_tuple<'a>(
-    w: &AsyncWitness<Alloc<'a>>, done: &tc::Checked<'_>, block: tc::ExprId,
+    w: &AsyncWitness, done: &tc::Checked<'_>, block: tc::ExprId,
     out: &mut tc::PortableTys<'a>, fields: &mut CapVec<(tc::ExprId, tc::PTy, Storage)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<tc::PTy, tc::CheckError> {
     let invalid = tc::CheckError::Malformed(tc::Malformed::Expr(block));
-    let saved = w.saved(alloc).map_err(|_| tc::CheckError::FutureWitness {
+    let saved = w.saved().map_err(|_| tc::CheckError::FutureWitness {
         reason: "saved-local analysis exceeded its bound", at: w.range(),
     })?;
     // The witness lays one argument per captured place field (`coroutine.rs::run_async`).
     let rows = done.env_fields_by::<tc::Places>(block).count();
-    if rows != u32_idx(w.args()) {
+    if rows != (w.args() as usize) {
         return Err(invalid);
     }
     let mut types = CapVec::new();
@@ -231,7 +230,7 @@ fn storage_tuple<'a>(
     }
     for l in w.args().checked_add(1).ok_or(invalid)?..w.locals() {
         let source = if saved.is_saved(blaze_flow::Local(l)) {
-            match w.identity().get(u32_idx(l)).ok_or(invalid)? {
+            match w.identity().get((l as usize)).ok_or(invalid)? {
                 Identity::Binding(p) => Storage::Binding(*p),
                 Identity::Temp(e, Role::Awaitee) => Storage::Awaitee(*e),
                 Identity::Temp(e, Role::Value | Role::Borrow | Role::Pin | Role::Result) => Storage::Temporary(*e),
@@ -240,9 +239,9 @@ fn storage_tuple<'a>(
         } else {
             continue;
         };
-        let ty = *w.local_ty().get(u32_idx(l)).ok_or(invalid)?;
+        let ty = *w.local_ty().get((l as usize)).ok_or(invalid)?;
         done.types.view().node(ty)?;
-        let ty = match *w.local_wrap().get(u32_idx(l)).ok_or(invalid)? {
+        let ty = match *w.local_wrap().get((l as usize)).ok_or(invalid)? {
             Some(m) => out.intern(tc::PNode::Ref(m, ty))?,
             None => ty,
         };
@@ -276,7 +275,7 @@ pub(crate) enum Decision {
 impl<'a> Decision {
     /// Files the decision into the body's type verdict (after `file_borrow_reads`, which made
     /// the digest over the decision's rows). A verdict that is not an answer has no digest.
-    pub(crate) fn file(self, verdict: &mut BodyVerdict<'a>) {
+    pub(crate) fn file(self, verdict: &mut BodyVerdict) {
         match self {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
@@ -314,8 +313,8 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     exec: &tc::CheckedExecBody<'_>,
     interiors: &AsyncInteriors<'_>,
     reads: &mut impl Extend<Read>,
-    scratch: Alloc<'_>,
-    _alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    _alloc: std::alloc::Global,
 ) -> Decision {
     let done = exec.checked();
     let written = exec.body();
@@ -361,24 +360,18 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     for _ in 0..MOST_ROUNDS {
         r.store.hidden.set_leaking(&leaks);
         let mut failed_fields = CapVec::new();
-        let mut slot = r.store.round_scratch.take();
-        let round = super::check::with_round_scratch(&mut slot, |round| {
+        let round = (|| {
             let tys = body.tys.view(&r.store.tys)?;
             let view = tc::BodyView { types: tys, ..written };
             let world = world_at(r, &scope);
-            let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, round, scratch, |d, block, field| {
+            let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, |d, block, field| {
                 { 
                     failed_fields.push((d, block, field));
                 }
             });
             Ok((got, world.fills.into_inner(), world.gaps.into_inner()))
-        });
-        r.store.round_scratch = slot;
-        let round_res = match round {
-            Ok(result) => result,
-            Err(error) => return Decision::Refused(Refused::Check(CheckFail::Frame { owner, error })),
-        };
-        let (got, fills, gaps) = match round_res {
+        })();
+        let (got, fills, gaps) = match round {
             Ok(triple) => triple,
             Err(error) => return check(error),
         };
@@ -394,7 +387,7 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
                     questions.push(q);
                     return Decision::Refused(Refused::Check(CheckFail::NothingToFill { owner, questions }));
                 }
-                made += blaze_own::Int::widen_to::<u64>(fills.len());
+                made += ((fills.len()) as u64);
                 if let Err(fail) = make_all(r, fills, owner) {
                     return Decision::Refused(Refused::Check(fail));
                 }
@@ -484,7 +477,7 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             let mut text = { str::to_owned(&about) };
             let mut notes = CapVec::new();
             // The places the chain's held values name, as data (rule 19: which value, where).
-            let steps = d.why.and_then(|w| why.get(u32_idx(w.start)..u32_idx(w.start).saturating_add(u32_idx(w.len)))).unwrap_or(&[]);
+            let steps = d.why.and_then(|w| why.get((w.start as usize)..(w.start as usize).saturating_add((w.len as usize)))).unwrap_or(&[]);
             for step in steps {
                 let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
                 let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };
@@ -523,7 +516,7 @@ impl AsyncInteriors<'_> {
     fn held_slots<'n, S: NamesSource<'n>>(
         &self, r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, body: &tc::BodyView<'_>, item: &str,
     ) -> Result<Vec<HeldSlot>, tc::CheckError> {
-        let snippet = |at: tc::Range| item.get(u32_idx(at.start)..u32_idx(at.end));
+        let snippet = |at: tc::Range| item.get((at.start as usize)..(at.end as usize));
         let mut out = Vec::new();
         for &(block, interior) in self.exact.iter() {
             let tc::PNode::Tuple(list) = tys.node(interior)? else {
@@ -597,7 +590,7 @@ impl AsyncInteriors<'_> {
         &self, block: tc::ExprId, field: tc::PTy, body: &tc::BodyView<'_>, item: &str, text: &mut CapString
     ) -> Result<(), tc::CheckError> {
         let snippet = |at: Option<&tc::Range>, bad| {
-            at.and_then(|r| item.get(u32_idx(r.start)..u32_idx(r.end))).ok_or(tc::CheckError::Malformed(bad))
+            at.and_then(|r| item.get((r.start as usize)..(r.end as usize))).ok_or(tc::CheckError::Malformed(bad))
         };
         let mut saved = false;
         for &(b, ty, source) in self.fields.iter() {
@@ -635,7 +628,6 @@ pub(crate) mod tests {
     use blaze_typeck as tc;
 
     use super::{AsyncInteriors, CapVec, Decision, Stalls, decide_stalled_goals};
-    use crate::guarded::ExtendScratch;
     use crate::crates::{DirShelf, Inputs, Toolchain, UserCrate};
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::refusal::SourceFile;
@@ -673,18 +665,17 @@ fn main() {}
     /// not decide.
     #[test]
     fn a_refused_witness_never_decides_a_local_send() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/refused/src/main.rs".to_owned(), REFUSED_WITNESS_SOURCE.to_owned())];
         let user = UserCrate {
             name: "refused", dir: "/refused/", root: "/refused/src/main.rs", files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: REFUSED_WITNESS_SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
         let bodies = world.bodies(alloc);
@@ -704,7 +695,7 @@ fn main() {}
             let mut interiors = AsyncInteriors::new_in(done, alloc);
             // The record's table forked as `keep` forks it, and no block's interior kept: each
             // block's witness refused by name, as `witness_all` files a refusal.
-            interiors.out = Some(crate::must_ok(done.types.fork_in(alloc), "the record's table"));
+            interiors.out = Some(crate::must_ok(done.types.fork_in(), "the record's table"));
             let view = lowered.typeck.view(tc::PTys::EMPTY);
             for (i, x) in view.exprs.iter().enumerate() {
                 if let tc::Expr::AsyncBlock { .. } = x {
@@ -714,7 +705,7 @@ fn main() {}
                 }
             }
             let exec = crate::must_some(tc::CheckedExecBody::from_published(&view, done), "published fixture");
-            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut ExtendScratch(&mut reads, alloc), alloc, alloc));
+            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut reads, alloc, alloc));
         });
         // The check stalled the block's `Send` on its superset interior: the `Stalls::Gap`
         // entry gave `INTERIOR_GAP` for this body before the witness decided it.
@@ -769,7 +760,7 @@ fn main() {
     accept(fut);
 }
 "#;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let check_main = |name: &'static str, source: &'static str| {
             let dir = format!("/{name}/");
@@ -779,11 +770,10 @@ fn main() {
                 name, dir: &dir, root: &root, files: &files,
                 edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
             };
-            let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-            let erased = blaze_own::Erased::new(&frame);
+            let frame = crate::front2::locals::LocalSources::default();
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
             let crates = inputs.crates();
-            let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+            let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
             let sources = [SourceFile { path: "src/main.rs", text: source }];
             let main_key = crate::must_some(
                 names.items(0).find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some("main")).then_some(checker_of(item))),
@@ -888,7 +878,7 @@ where
             fn main() {{ let _ = connect(Uri); }}\n"
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let check_connect = |name: &'static str, source: &str| {
             let dir = format!("/{name}/");
@@ -898,11 +888,10 @@ where
                 name, dir: &dir, root: &root, files: &files,
                 edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
             };
-            let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-            let erased = blaze_own::Erased::new(&frame);
+            let frame = crate::front2::locals::LocalSources::default();
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
             let crates = inputs.crates();
-            let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+            let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
             let sources = [SourceFile { path: "src/main.rs", text: source }];
             let connect_key = crate::must_some(
                 names.items(0).find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some("connect")).then_some(checker_of(item))),

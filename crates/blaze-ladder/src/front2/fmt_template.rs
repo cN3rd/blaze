@@ -23,7 +23,6 @@ use std::vec::Vec;
 
 use blaze_build::FmtPiece;
 use blaze_zir::body::{Expr as LExpr, FmtPiece as LPiece, ZirBodyView};
-use blaze_own::Alloc;
 use blaze_typeck::ExprId;
 
 use super::body::Body;
@@ -187,7 +186,7 @@ pub(crate) struct TemplateUnread {
 /// Every `format_args!` of `body` whose template could be made, by expression, sorted; `Err`
 /// for the first whose lowering's rows could not be read. All in `alloc`, the allocator the
 /// program keeps the body's literals in (program.rs `Literals`).
-pub(crate) fn templates(body: &Body<'_>, alloc: Alloc<'static>) -> Result<Vec<(ExprId, Template)>, TemplateUnread> {
+pub(crate) fn templates(body: &Body<'_>, alloc: std::alloc::Global) -> Result<Vec<(ExprId, Template)>, TemplateUnread> {
     let view = body.lowered.view();
     let mut out = Vec::new();
     let typed = body.typeck.view(blaze_typeck::PTys::EMPTY);
@@ -224,7 +223,7 @@ fn unread_at<E>(expr: ExprId, what: &'static str) -> impl FnOnce(E) -> TemplateU
 /// `Ok(None)`: the text is one the module doc refuses (the builder names it); `Err`: a row of
 /// the lowering the view does not hold. The template's text and pieces are in `alloc`, as is
 /// the scratch of its cutting.
-fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: Alloc<'static>) -> Result<Option<Template>, TemplateUnread> {
+fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: std::alloc::Global) -> Result<Option<Template>, TemplateUnread> {
     let LExpr::FormatArgs { row } = view.expr(id).map_err(unread_at(id, "its expression row"))? else {
         return Err(TemplateUnread { expr: id, what: "its expression row, which is no `FormatArgs`" });
     };
@@ -302,7 +301,7 @@ fn is_raw(whole: &str, source: &str) -> Option<bool> {
 /// Appends the output of template text `src` to `out`: `{{` and `}}` as one brace each, then
 /// (in a non-raw string) its escapes processed; whole UTF-8 `str`s only. `scratch` holds the
 /// unescaped bytes for the call.
-fn push_text(src: &str, raw: bool, out: &mut Vec<u8>, scratch: Alloc<'_>) -> Option<()> {
+fn push_text(src: &str, raw: bool, out: &mut Vec<u8>, scratch: std::alloc::Global) -> Option<()> {
     let mut braces = String::with_capacity(src.len() + 2);
     if !raw {
         braces.push('"');

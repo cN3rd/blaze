@@ -15,10 +15,7 @@ use blaze_expand::seen::SeenRoot;
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::String as OwnString;
-use crate::guarded::SharedVec;
+use std::string::String as OwnString;
 use std::vec::Vec;
 use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;
@@ -119,7 +116,7 @@ impl HintKind {
 
 /// One inlay hint attached to an exact byte offset in the inspected source file.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Hint<A: Allocator> {
+pub(crate) struct Hint {
     /// 1-based line number in the inspected source file.
     pub(crate) line: u32,
     /// 1-based UTF-8 character column on `line`.
@@ -129,20 +126,20 @@ pub(crate) struct Hint<A: Allocator> {
     /// Category of the hint.
     pub(crate) kind: HintKind,
     /// Hint body text (without surrounding `/*` / `*/`).
-    pub(crate) label: OwnString<A>,
+    pub(crate) label: OwnString,
 }
 
 /// Inspected summary and inlay hints for one function or method item.
 #[derive(Debug)]
-pub(crate) struct InspectedItem<A: Allocator + Copy> {
+pub(crate) struct InspectedItem {
     /// Function or method display name (e.g. `load` or `Type::method`).
-    pub(crate) name: OwnString<A>,
+    pub(crate) name: OwnString,
     /// Compact resolved signature header (e.g. `fn load(x: u32) -> Result<u32, ErrA | ErrB>`).
-    pub(crate) signature: OwnString<A>,
+    pub(crate) signature: OwnString,
     /// Concrete inferred return type when the signature wrote a `_` hole.
-    pub(crate) inferred_output: Option<OwnString<A>>,
+    pub(crate) inferred_output: Option<OwnString>,
     /// Concrete inferred error union when the signature wrote `Result<T, _>`.
-    pub(crate) inferred_error_set: Option<OwnString<A>>,
+    pub(crate) inferred_error_set: Option<OwnString>,
     /// 1-based starting line of the item in the source file.
     pub(crate) line: u32,
     /// 1-based ending line of the item in the source file (inclusive).
@@ -152,25 +149,24 @@ pub(crate) struct InspectedItem<A: Allocator + Copy> {
     /// Ending byte offset of the item in `InspectOutput::source`.
     pub(crate) byte_end: usize,
     /// Deterministic, sorted inlay hints for this item.
-    pub(crate) hints: SharedVec<Hint<A>, A>,
+    pub(crate) hints: Vec<Hint>,
 }
 
 /// Complete inspection output for a source file.
 #[derive(Debug)]
-pub(crate) struct InspectOutput<A: Allocator + Copy> {
-    pub(crate) source: OwnString<A>,
-    pub(crate) items: SharedVec<InspectedItem<A>, A>,
+pub(crate) struct InspectOutput {
+    pub(crate) source: OwnString,
+    pub(crate) items: Vec<InspectedItem>,
 }
 
 /// Typed failure returned by [`inspect_source`].
 #[derive(Debug)]
 pub(crate) enum InspectError {
     /// Could not allocate an inference memory frame.
-    Frame(blaze_mem::MemError),
     /// Could not initialize the synthetic crate environment.
-    CrateEnv { message: OwnString<Alloc<'static>> },
+    CrateEnv { message: OwnString },
     /// Name resolution of the source file failed.
-    Resolve { message: OwnString<Alloc<'static>> },
+    Resolve { message: OwnString },
     /// Item-level `comptime for` expansion failed.
     ComptimeFor(blaze_zir::ItemComptimeForError),
     /// Front2 initialization failed.
@@ -178,13 +174,12 @@ pub(crate) enum InspectError {
     /// The requested `::item` filter did not match any function in the file.
     ItemNotFound,
     /// Checking failed for a function and produced no inspectable items.
-    CheckFailed { message: OwnString<Alloc<'static>> },
+    CheckFailed { message: OwnString },
 }
 
 impl fmt::Display for InspectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            InspectError::Frame(e) => write!(f, "inspect: failed to allocate frame: {e}"),
             InspectError::CrateEnv { message } => write!(f, "inspect: failed to initialize crate environment: {}", message.as_str()),
             InspectError::Resolve { message } => write!(f, "inspect: name resolution failed: {}", message.as_str()),
             InspectError::ComptimeFor(e) => write!(f, "inspect: {e}"),
@@ -208,8 +203,7 @@ impl<'s, A: Allocator> NameTable<'s, A> {
     /// Inserts an explicit `(Name, &str)` entry.
     pub(crate) fn insert(&mut self, name: Name, text: &'s str) {
         let (by_name, storage) = &mut self.by_name;
-        let erased = Erased::new(&*storage);
-        { let _alloc = erased.handle();
+        { let _alloc = std::alloc::Global;
             by_name.insert(name, text);
         }
     }
@@ -307,7 +301,7 @@ impl<'a, 'n, S: NamesSource<'n>, A: Allocator> TypeFmtCx<'a, 'n, S, A> {
     }
 
     #[cfg(test)]
-    fn write_item_short<B: Allocator>(&self, key: ItemKey, out: &mut OwnString<B>) {
+    fn write_item_short(&self, key: ItemKey, out: &mut OwnString) {
         if let Some(Origin::Member { container, name, .. }) = self.keys.origin(key) {
             if let Some(c_lib) = self.keys.library_in(self.names, *container) {
                 if let Some(c_name) = self.names.name_of(c_lib) {
@@ -364,31 +358,29 @@ pub(crate) fn format_ty_in<'a, 'n, S, A, B>(
     tys: PTys<'_>,
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
-    out: &mut OwnString<B>,
+    out: &mut OwnString,
     scratch: B,
 ) where
     S: NamesSource<'n>,
     A: Allocator,
     B: Allocator + Copy,
 {
-    let erased = Erased::new(scratch);
-    { let alloc = erased.handle();
+    { let alloc = std::alloc::Global;
         format_ty(tys, root, cx, out, alloc);
     }
 }
 
 #[cfg(test)]
-fn format_ty<'a, 'n, S, A, B>(
+fn format_ty<'a, 'n, S, A>(
     tys: PTys<'_>,
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
-    out: &mut OwnString<B>,
-    _alloc: Alloc<'_>,
+    out: &mut OwnString,
+    _alloc: std::alloc::Global,
 )
 where
     S: NamesSource<'n>,
     A: Allocator,
-    B: Allocator,
 {
     let mut stack = Vec::with_capacity(32);
     let stack = &mut stack;
@@ -671,7 +663,7 @@ fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str) {
 }
 
 #[cfg(test)]
-fn write_int_ty<B: Allocator>(i: IntTy, out: &mut OwnString<B>) {
+fn write_int_ty(i: IntTy, out: &mut OwnString) {
     match i {
         IntTy::Isize => out.push_str("isize"),
         IntTy::I8 => out.push_str("i8"),
@@ -686,7 +678,7 @@ fn write_int_ty<B: Allocator>(i: IntTy, out: &mut OwnString<B>) {
 }
 
 #[cfg(test)]
-fn write_uint_ty<B: Allocator>(u: UintTy, out: &mut OwnString<B>) {
+fn write_uint_ty(u: UintTy, out: &mut OwnString) {
     match u {
         UintTy::Usize => out.push_str("usize"),
         UintTy::U8 => out.push_str("u8"),
@@ -710,7 +702,7 @@ const fn float_ty_str(f: FloatTy) -> &'static str {
 }
 
 #[cfg(test)]
-fn write_fn_ptr_header<B: Allocator>(header: FnPtrHeader, out: &mut OwnString<B>) {
+fn write_fn_ptr_header(header: FnPtrHeader, out: &mut OwnString) {
     if header.safety == Safety::Unsafe {
         out.push_str("unsafe ");
     }
@@ -729,7 +721,7 @@ fn write_fn_ptr_header<B: Allocator>(header: FnPtrHeader, out: &mut OwnString<B>
 }
 
 #[cfg(test)]
-fn format_const_value<B: Allocator>(tys: PTys<'_>, ty: PTy, bits: u128, out: &mut OwnString<B>) {
+fn format_const_value(tys: PTys<'_>, ty: PTy, bits: u128, out: &mut OwnString) {
     match tys.node(ty) {
         Ok(PNode::Bool) => out.push_str(if bits != 0 { "true" } else { "false" }),
         Ok(PNode::Char) => {
@@ -765,17 +757,17 @@ fn format_const_value<B: Allocator>(tys: PTys<'_>, ty: PTy, bits: u128, out: &mu
 }
 
 /// Precomputed line start byte offsets for fast 1-based `(line, col)` lookup.
-pub(super) struct LineIndex<A: Allocator + Copy> {
-    pub(super) starts: SharedVec<usize, A>,
+pub(super) struct LineIndex {
+    pub(super) starts: Vec<usize>,
 }
 
-impl<A: Allocator + Copy> LineIndex<A> {
-    pub(super) fn new(source: &str, alloc: A) -> Self {
-        let mut starts = SharedVec::new_in(alloc);
-        starts.push_in(0);
+impl LineIndex {
+    pub(super) fn new(source: &str) -> Self {
+        let mut starts = Vec::new();
+        starts.push(0);
         for (i, b) in source.as_bytes().iter().enumerate() {
             if *b == b'\n' {
-                starts.push_in(i + 1);
+                starts.push(i + 1);
             }
         }
         Self { starts }
@@ -829,8 +821,7 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
 #[cfg(test)]
 /// Iteratively checks whether `root` in `tys` contains any `PNode::Infer` hole.
 fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Option<bool> {
-    let erased = Erased::new(alloc);
-    let scratch = erased.handle();
+    let scratch = std::alloc::Global;
     let mut stack = { let _alloc = scratch;
         let mut stack = Vec::with_capacity(16);
         stack.push(root);
@@ -1053,7 +1044,7 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
 
 #[cfg(test)]
 /// Marks `root_pat` and all of its descendant pattern IDs in `marked` iteratively.
-fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], _alloc: Alloc<'_>) {
+fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], _alloc: std::alloc::Global) {
     let mut stack = Vec::with_capacity(16);
     let stack = &mut stack;
     stack.push(root_pat);
@@ -1120,20 +1111,20 @@ pub(crate) fn collect_body_hints<'a, 'n, S, A>(
     cx: &TypeFmtCx<'a, 'n, S, A>,
     opts: InspectOpts,
     alloc: A,
-) -> SharedVec<Hint<A>, A>
+) -> Vec<Hint>
 where
     S: NamesSource<'n>,
     A: Allocator + Copy,
 {
-    let lines = LineIndex::new(full_source, alloc);
-    let mut hints: SharedVec<Hint<A>, A> = SharedVec::new_in(alloc);
+    let lines = LineIndex::new(full_source);
+    let mut hints: Vec<Hint> = Vec::new();
     let checked_tys = checked.types.view();
     let store_tys = cx.store.tys.view();
 
-    let push_hint = |hints: &mut SharedVec<Hint<A>, A>, abs_offset: usize, kind: HintKind, label: OwnString<A>| {
+    let push_hint = |hints: &mut Vec<Hint>, abs_offset: usize, kind: HintKind, label: OwnString| {
         let clamped = clamp_char_boundary(full_source, abs_offset);
         let (line, col) = lines.line_col(full_source, clamped);
-        hints.push_in(Hint {
+        hints.push(Hint {
             line,
             col,
             byte_offset: clamped,
@@ -1165,7 +1156,7 @@ where
             None => find_return_hole_offset(item_text, header_end, false),
         };
         if let Some(rel) = hole_rel {
-            let mut label = OwnString::from_str_in("= ", alloc);
+            let mut label = ("= ").to_owned();
             format_ty_in(store_tys, err_ty.unwrap_or(ret_ty), cx, &mut label, alloc);
             push_hint(&mut hints, item_byte_start + rel, HintKind::InferredReturn, label);
         }
@@ -1173,8 +1164,7 @@ where
 
     // Track synthetic try-desugaring internal expressions so we avoid noisy hints on generated
     // `Try::branch` / `Try::from_residual` / `ControlFlow` nodes.
-    let erased = Erased::new(alloc);
-    let scratch = erased.handle();
+    let scratch = std::alloc::Global;
     let mut synthetic_expr = { let _alloc = scratch;
         let mut flags = Vec::new();
         flags.resize(body_view.exprs.len(), false);
@@ -1226,12 +1216,12 @@ where
         let Ok(ty_arg_slice) = checked_tys.list(ty_args) else { continue };
         if let Some(&err_ty) = ty_arg_slice.get(1) {
             if !matches!(checked_tys.node(err_ty), Ok(PNode::Infer | PNode::Error)) {
-                let mut label = OwnString::from_str_in("? ", alloc);
+                let mut label = ("? ").to_owned();
                 format_ty_in(checked_tys, err_ty, cx, &mut label, alloc);
                 push_hint(&mut hints, item_byte_start + end, HintKind::TryPropagate, label);
             }
         } else if ty_arg_slice.len() == 1 {
-            let label = OwnString::from_str_in("? None", alloc);
+            let label = ("? None").to_owned();
             push_hint(&mut hints, item_byte_start + end, HintKind::TryPropagate, label);
         }
     }
@@ -1307,7 +1297,7 @@ where
             if matches!(checked_tys.node(ty), Ok(PNode::Error | PNode::Infer)) {
                 continue;
             }
-            let mut label = OwnString::from_str_in(": ", alloc);
+            let mut label = (": ").to_owned();
             format_ty_in(checked_tys, ty, cx, &mut label, alloc);
             push_hint(&mut hints, item_byte_start + rel_end, HintKind::Binding, label);
         }
@@ -1335,7 +1325,7 @@ where
             let (fru_indices, fru_tys) = checked.fru_fields_of(eid);
             let expr_ty = checked.expr_ty.get(idx).copied();
 
-            let mut label = OwnString::from_str_in("..defaults: ", alloc);
+            let mut label = ("..defaults: ").to_owned();
             for (pos, &field_idx) in def_indices.iter().enumerate() {
                 if pos > 0 {
                     label.push_str(", ");
@@ -1410,7 +1400,7 @@ where
             if end <= start || end > item_text.len() {
                 continue;
             }
-            let mut label = OwnString::from_str_in(prefix, alloc);
+            let mut label = (prefix).to_owned();
             format_ty_in(checked_tys, target_ty, cx, &mut label, alloc);
             push_hint(&mut hints, item_byte_start + end, HintKind::Coercion, label);
         }
@@ -1447,7 +1437,7 @@ where
             if matches!(checked_tys.node(ty), Ok(PNode::Error | PNode::Infer)) {
                 continue;
             }
-            let mut label = OwnString::from_str_in(": ", alloc);
+            let mut label = (": ").to_owned();
             format_ty_in(checked_tys, ty, cx, &mut label, alloc);
             push_hint(&mut hints, item_byte_start + end, HintKind::ExprType, label);
         }
@@ -1465,7 +1455,7 @@ where
 }
 
 #[cfg(test)]
-fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], _alloc: Alloc<'_>) {
+fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], _alloc: std::alloc::Global) {
     let mut stack = Vec::with_capacity(8);
     let stack = &mut stack;
     stack.push(root);
@@ -1536,7 +1526,7 @@ fn write_default_field_entry<'a, 'n, S, A>(
     field_idx: usize,
     fru_ty: Option<PTy>,
     cx: &TypeFmtCx<'a, 'n, S, A>,
-    out: &mut OwnString<A>,
+    out: &mut OwnString,
     alloc: A,
 ) where
     S: NamesSource<'n>,
@@ -1621,7 +1611,7 @@ fn find_expr_variant(checked: &Checked<'_>, eid: ExprId) -> Option<usize> {
 }
 
 #[cfg(test)]
-fn dedup_hints<A: Allocator + Copy>(hints: &mut SharedVec<Hint<A>, A>) {
+fn dedup_hints(hints: &mut Vec<Hint>) {
     let mut write_at = 0usize;
     for read_at in 0..hints.len() {
         let is_dup = write_at > 0 && {
@@ -1655,12 +1645,12 @@ fn format_resolved_signature<'a, 'n, S, A>(
     body_view: &BodyView<'_>,
     cx: &TypeFmtCx<'a, 'n, S, A>,
     alloc: A,
-) -> OwnString<A>
+) -> OwnString
 where
     S: NamesSource<'n>,
     A: Allocator + Copy,
 {
-    let mut sig = OwnString::new_in(alloc);
+    let mut sig = String::new();
     let trimmed = item_text.trim_start();
     // Preserve leading visibility / qualifiers succinctly if present before `fn`.
     let head_prefix = item_text
@@ -1874,10 +1864,10 @@ fn short_impl_target(header: &str) -> &str {
 /// matching function or method.
 ///
 /// Detailed result of [`inspect_source_detailed`] preserving partial-check stats.
-pub(super) struct DetailedInspect<A: Allocator + Copy> {
-    pub(super) output: InspectOutput<A>,
+pub(super) struct DetailedInspect {
+    pub(super) output: InspectOutput,
     pub(super) skipped: u32,
-    pub(super) first_failure: Option<OwnString<Alloc<'static>>>,
+    pub(super) first_failure: Option<OwnString>,
 }
 
 #[cfg(test)]
@@ -1890,9 +1880,9 @@ pub(crate) fn inspect_source<A: Allocator + Copy>(
     edition: PackageEdition,
     filter_item: Option<&str>,
     opts: InspectOpts,
-    store_alloc: Alloc<'static>,
+    store_alloc: std::alloc::Global,
     alloc: A,
-) -> Result<InspectOutput<A>, InspectError> {
+) -> Result<InspectOutput, InspectError> {
     let detailed = inspect_source_detailed(source, edition, filter_item, opts, store_alloc, alloc)?;
     if detailed.output.items.is_empty() {
         if let Some(message) = detailed.first_failure {
@@ -1910,9 +1900,9 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
     edition: PackageEdition,
     filter_item: Option<&str>,
     opts: InspectOpts,
-    store_alloc: Alloc<'static>,
+    store_alloc: std::alloc::Global,
     alloc: A,
-) -> Result<DetailedInspect<A>, InspectError> {
+) -> Result<DetailedInspect, InspectError> {
     let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
         source,
         edition,
@@ -1921,9 +1911,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
     .map_err(InspectError::ComptimeFor)?;
     let source = expanded_comptime.expanded_text().unwrap_or(source);
 
-    let names_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(InspectError::Frame)?;
-    let names_erased = blaze_own::Erased::new(&names_frame);
-    let bump = names_erased.bump();
+    let names_storage = blaze_scope::resolve::ScopeStorage::default();
 
     let facts = EnvFacts {
         crate_name: "inspect",
@@ -1937,15 +1925,15 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
         bin_exes: BinNames::NONE,
         meta: None,
     };
-    let crate_env = CrateEnv::of(facts, store_alloc).map_err(|why| {
-        let mut message = OwnString::new_in(store_alloc);
+    let crate_env = CrateEnv::of(facts).map_err(|why| {
+        let mut message = String::new();
         if write!(message, "{why}").is_err() {
             message.push_str(" (failed to format crate environment error)");
         }
         InspectError::CrateEnv { message }
     })?;
     let one_source = OneSource { text: source, env: crate_env };
-    let target_cfg = Cfg::of(&Target::AARCH64_APPLE_DARWIN, &[], bump.alloc());
+    let target_cfg = Cfg::of(&Target::AARCH64_APPLE_DARWIN, &[]);
     let input = CrateInput {
         name: "inspect",
         key: CrateItemKey(ContentId::of("blaze-ladder front2 inspect crate", b"inspect")),
@@ -1959,25 +1947,24 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
         script: None,
     };
 
-    let names = resolve_crates(&[input], Sysroot::default(), &one_source, &Serial, bump).map_err(|e| {
-        let mut message = OwnString::new_in(store_alloc);
+    let names = resolve_crates(&[input], Sysroot::default(), &one_source, &Serial, &names_storage).map_err(|e| {
+        let mut message = String::new();
         let _ = write!(message, "{e}");
         InspectError::Resolve { message }
     })?;
 
-    let front_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(InspectError::Frame)?;
+    let front_frame = super::locals::LocalSources::default();
     let source_files = [SourceFile { path: "src/lib.rs", text: source }];
     let mut front = Front2::new(&names, &front_frame, &source_files, store_alloc).map_err(InspectError::Front)?;
-    let prepared = Prepares::new_in(bump);
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
     let (mut buckets, mut consts) = (None, Consts::new_in(store_alloc));
 
     let name_table = NameTable::from_source(source, alloc);
-    let line_index = LineIndex::new(source, alloc);
+    let line_index = LineIndex::new(source);
 
     // Collect every function and impl method in crate 0, sorted by source offset.
-    let erased = Erased::new(alloc);
-    let _scratch = erased.handle();
+    let _scratch = std::alloc::Global;
     let mut candidates = Vec::new();
     for (lib_key, _, _) in names.items(0) {
         let Some(kind) = NamesSource::kind_of_item(&names, lib_key) else { continue };
@@ -2039,10 +2026,10 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
 
     candidates.as_mut_slice().sort_by_key(FnCandidate::byte_start);
 
-    let mut items: SharedVec<InspectedItem<A>, A> = SharedVec::new_in(alloc);
+    let mut items: Vec<InspectedItem> = Vec::new();
     let mut matched_any = false;
     let mut skipped: u32 = 0;
-    let mut first_failure: Option<OwnString<Alloc<'static>>> = None;
+    let mut first_failure: Option<OwnString> = None;
 
     for cand in candidates.iter() {
         if !cand.matches_filter(filter_item) {
@@ -2071,7 +2058,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                     Err(e) => {
                         skipped = skipped.saturating_add(1);
                         if first_failure.is_none() {
-                            let mut msg = OwnString::new_in(store_alloc);
+                            let mut msg = String::new();
                             let _ = write!(msg, "key error: {e}");
                             first_failure = Some(msg);
                         }
@@ -2087,7 +2074,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
             Err(e) => {
                 skipped = skipped.saturating_add(1);
                 if first_failure.is_none() {
-                    let mut msg = OwnString::new_in(store_alloc);
+                    let mut msg = String::new();
                     let _ = write!(msg, "lowering failed: {e}");
                     first_failure = Some(msg);
                 }
@@ -2121,7 +2108,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                 Err(err) => {
                     skipped = skipped.saturating_add(1);
                     if first_failure.is_none() {
-                        let mut msg = OwnString::new_in(store_alloc);
+                        let mut msg = String::new();
                         let _ = write!(msg, "{err}");
                         first_failure = Some(msg);
                     }
@@ -2143,7 +2130,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
             generic_params: &body.params,
         };
 
-        let mut display_name = OwnString::new_in(alloc);
+        let mut display_name = String::new();
         match cand {
             FnCandidate::Free { name, .. } => display_name.push_str(name),
             FnCandidate::Member { container_name, member_name, .. } => {
@@ -2175,13 +2162,13 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
 
         let store_tys = store.tys.view();
         let inferred_output = store.inferred_return_type(body.owner).map(|ty| {
-            let mut s = OwnString::new_in(alloc);
+            let mut s = String::new();
             format_ty_in(store_tys, ty, &cx, &mut s, alloc);
             s
         });
         let inferred_error_set = if is_result_error_hole(&store, body.owner, alloc) {
             store.inferred_error_set(body.owner).map(|ty| {
-                let mut s = OwnString::new_in(alloc);
+                let mut s = String::new();
                 format_ty_in(store_tys, ty, &cx, &mut s, alloc);
                 s
             })
@@ -2193,7 +2180,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
         let end_probe = byte_end.saturating_sub(1).max(byte_start);
         let (end_line, _) = line_index.line_col(source, end_probe);
 
-        items.push_in(InspectedItem {
+        items.push(InspectedItem {
             name: display_name,
             signature,
             inferred_output,
@@ -2212,7 +2199,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
 
     Ok(DetailedInspect {
         output: InspectOutput {
-            source: OwnString::from_str_in(source, alloc),
+            source: (source).to_owned(),
             items,
         },
         skipped,
@@ -2237,7 +2224,7 @@ impl fmt::Display for LowerStepError {
 #[cfg(test)]
 fn lower_with_consts<'n>(
     names: &'n Names<'n>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     front: &mut Front2<'n>,
     store: &mut Store<'n>,
     buckets: &mut Option<super::buckets::Buckets>,
@@ -2269,7 +2256,7 @@ fn lower_with_consts<'n>(
     }
 }
 
-pub(super) fn write_inline_hint<A: Allocator>(hint: &Hint<A>, source: &str, at: usize, out: &mut OwnString<A>) {
+pub(super) fn write_inline_hint(hint: &Hint, source: &str, at: usize, out: &mut OwnString) {
     let prev_byte = at.checked_sub(1).and_then(|p| source.as_bytes().get(p).copied());
     let next_byte = source.as_bytes().get(at).copied();
     match hint.kind {
@@ -2309,7 +2296,7 @@ pub(super) fn decimal_digits(mut n: u32) -> usize {
     d
 }
 
-pub(super) fn write_json_str<A: Allocator>(s: &str, out: &mut OwnString<A>) {
+pub(super) fn write_json_str(s: &str, out: &mut OwnString) {
     out.push('"');
     for ch in s.chars() {
         match ch {
@@ -2329,9 +2316,7 @@ pub(super) fn write_json_str<A: Allocator>(s: &str, out: &mut OwnString<A>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Alloc, HintKind, InspectOpts, RUST_2024, inspect_source,
-    };
+    use super::{HintKind, InspectOpts, RUST_2024, inspect_source};
 
     const BLAZE_PRELUDE: &str = "#![blaze::records]
 #![blaze::error_unions]
@@ -2408,8 +2393,8 @@ impl<T, E, F: From<E>> FromResidual<Result<Infallible, E>> for Result<T, F> {
 }
 ";
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> std::alloc::Global {
+        std::alloc::Global
     }
 
     #[test]

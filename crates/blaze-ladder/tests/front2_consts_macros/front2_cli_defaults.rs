@@ -101,19 +101,18 @@ fn value_path_omitted_args_are_inferred_not_defaulted() {
     let user = UserCrate { name: "cli", dir: "/cli/", root: "/cli/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: CLI }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
-    let heap = blaze_own::testing::heap();
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let prepared = &Prepares::new();
     let mut buckets = None;
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
     for (name, proves, clean) in CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false))) {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, heap.alloc())
+        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)

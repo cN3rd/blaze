@@ -34,7 +34,6 @@ use blaze_tier::record::FormError;
 use blaze_emit::{RecordEmitError, RoutinePlaces};
 use blaze_lir::legalize::{LegalizeError, SoftFloat};
 use blaze_zir::body::head;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_typeck::{ItemKey, List, PortableTys};
 
@@ -153,7 +152,7 @@ impl std::error::Error for BuiltinsRefused {}
 /// Reads that one crate's item rows once (`each_item`: no text), then lowers the signature of
 /// only the fns named one of the routines' symbols (two each in the pinned crate) to read their
 /// `no_mangle`. `alloc` holds the closure, the candidates and the lowerings, dropped on return.
-pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: Alloc<'_>) -> Builtins {
+pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: std::alloc::Global) -> Builtins {
     let all = |found: Found| Builtins { found: [found; COUNT], libs: [None; COUNT] };
     let linked = match names.linked(roots, alloc) {
         Some(Ok(linked)) => linked,
@@ -228,13 +227,13 @@ fn no_mangle<'n, S: NamesSource<'n>>(
     key: blaze_id::ItemKey,
     atoms: &'n [(&'n str, Option<&'n str>)],
     edition: blaze_surface::Edition,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<bool, Found> {
     let text = names.text_of(key).ok_or(Found::Unanswered)?.text;
     if !text.contains("no_mangle") {
         return Ok(false);
     }
-    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms), alloc).map_err(|_| Found::Attrs)?;
+    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| Found::Attrs)?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| Found::Attrs)? {
         let a = v.attr(n).map_err(|_| Found::Attrs)?;
@@ -257,7 +256,7 @@ pub struct Bound {
 impl Bound {
     /// Each found routine's instance: its fn with no generic arguments (`List::EMPTY`), named
     /// by symbols.rs `encode_instance_into` as every declared instance is.
-    pub fn new(found: Builtins, ground: &PortableTys<'_>, alloc: Alloc<'static>) -> Result<Bound, SymbolError> {
+    pub fn new(found: Builtins, ground: &PortableTys<'_>, alloc: std::alloc::Global) -> Result<Bound, SymbolError> {
         let mut bound = Bound {
             found,
             symbols: [None; COUNT],
@@ -418,16 +417,15 @@ mod tests {
     use blaze_lir::func::Conv;
     use blaze_lir::legalize::SoftFloat;
     use blaze_lir::{BlockKind, Builder, Flags, Full, Func, Op, Ty};
-    use blaze_own::Alloc;
-    use blaze_own::FixedVec;
+    use arrayvec::ArrayVec;
     use blaze_typeck::{ItemKey, PortableTys};
 
     use super::{Bound, Builtins, COUNT};
     use crate::code_records::{EntryView, InstanceNames, make_entry};
 
     /// `fn(a: f128, b: f128) -> f128 { a + b }`, calling nothing of its own.
-    fn add_f128(alloc: Alloc<'static>) -> Func<Alloc<'static>> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    fn add_f128(alloc: std::alloc::Global) -> Func<std::alloc::Global> {
+        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc);
         let q = Param::of(Ty::F128);
         let sig = b.sig(Conv::C, Variadic::No, &[q, q], &[q]);
         b.set_signature(sig);
@@ -449,10 +447,9 @@ mod tests {
     /// (once un-ignored).
     #[test]
     fn one_f128_add_declares_addtf3_only() {
-        let heap = blaze_own::testing::heap();
-        let alloc: Alloc<'static> = heap.alloc();
-        let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + blaze_own::Int::widen_to::<u128>(k)));
-        let ground = PortableTys::new_in(alloc);
+        let alloc: std::alloc::Global = std::alloc::Global;
+        let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + ((k) as u128)));
+        let ground = PortableTys::new_in();
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
         let mut funcs = super::CapVec::new();
         let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
@@ -466,9 +463,9 @@ mod tests {
             .unwrap_or_else(|why| panic!("an f128 add with every routine bound makes an entry: {why}"));
         let view = EntryView::read(&entry).unwrap_or_else(|why| panic!("the entry reads: {why}"));
         // At most one declared fn per routine: a fixed list, no allocator.
-        let mut tabled: FixedVec<ItemKey, COUNT> = FixedVec::new();
+        let mut tabled: ArrayVec<ItemKey, COUNT> = ArrayVec::new();
         crate::must_ok(
-            view.each_declared(|d| -> Result<(), ()> { tabled.push(d.tabled).map_err(|_| ()) }, |_| ()),
+            view.each_declared(|d| -> Result<(), ()> { tabled.try_push(d.tabled).map_err(|_| ()) }, |_| ()),
             "the declared section reads, at most one fn per routine",
         );
         let add = keys[super::routine_index(SoftFloat::AddTf3)];

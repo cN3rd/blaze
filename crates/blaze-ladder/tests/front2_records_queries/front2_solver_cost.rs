@@ -31,7 +31,6 @@ use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::spell::Spelling;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
@@ -219,15 +218,15 @@ fn the_solver_s_cost_per_real_body() {
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = crate_names.iter().position(|n| *n == "core").must("a crate named core");
     let lang_crates = [0, core];
-    let g = Alloc::global();
+    let g = std::alloc::Global;
 
     // The solve, the records written from it, the root's fns (with their names).
     let (kept, fns) = {
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-            kept.items.push(aligned(&items_record::encode_with(c, &names, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
             kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
             kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
@@ -239,17 +238,17 @@ fn the_solver_s_cost_per_real_body() {
     println!("SOLVED {} crates, {} fns of the root", crate_names.len(), fns.len());
     assert!(fns.len() >= 10, "the root has its fns: {}", fns.len());
 
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, frame, g)));
-    let mut front = Front2::from_records(records, frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
+    let mut front = Front2::from_records(records, frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
 
     let clock = Mono(Instant::now());
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), frame, g);
     let mut buckets: Option<Buckets> = None;
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let mut total = Tally::default();
     let mut lines = String::new();
     let (mut clean, mut ground_sum, mut ground_per_body) = (0usize, 0usize, 0usize);

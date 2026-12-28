@@ -1151,8 +1151,7 @@ fn main() {}
 /// Each named body of `source` checked: its verdict, and everything said of it (its types'
 /// outcome, its findings, its refusal) as one text. `clean_types`: assert the types are clean.
 fn verdicts_in(source: &'static str, names_wanted: &[&str], clean_types: bool) -> Vec<(String, Verdict, String)> {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/linear/src/main.rs";
@@ -1167,9 +1166,9 @@ fn verdicts_in(source: &'static str, names_wanted: &[&str], clean_types: bool) -
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: source }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut out = Vec::new();
     let mut world = match ProjectWorld::new(&names, &frame, &sources, alloc) {
         Ok(w) => w,
@@ -1201,8 +1200,7 @@ fn verdicts_in(source: &'static str, names_wanted: &[&str], clean_types: bool) -
 
 /// The borrow check's dump (`check_borrows_shown`) of body `name` of [`SOURCE`].
 fn shown_for(name: &str) -> String {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/linear/src/main.rs";
@@ -1217,9 +1215,9 @@ fn shown_for(name: &str) -> String {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
     let mut shown = String::new();
@@ -1802,8 +1800,7 @@ fn main() {}
 /// still required to be consumed.
 #[test]
 fn consumes_attribute_on_self_and_value_params() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/linear/src/main.rs";
@@ -1818,9 +1815,9 @@ fn consumes_attribute_on_self_and_value_params() {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: CONSUMES_SELF_SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
 
     let Some(impl_key) = names
@@ -1859,8 +1856,7 @@ fn consumes_attribute_on_self_and_value_params() {
 /// the enclosing function body `{`.
 #[test]
 fn match_arm_rest_pattern_reports_exact_span() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/linear/src/main.rs";
@@ -1875,9 +1871,9 @@ fn match_arm_rest_pattern_reports_exact_span() {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
 
     for fn_name in ["or_moves_one_left", "or_moves_alt_left"] {
@@ -1994,8 +1990,7 @@ fn main() {}
 /// `project.rs`) and `#[blaze::coarse_key]` + `#[blaze::item_query]` (`coarse-key-in-item-query`).
 #[test]
 fn pure_effects_and_coarse_key_item_query_end_to_end() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/linear/src/main.rs";
@@ -2010,9 +2005,9 @@ fn pure_effects_and_coarse_key_item_query_end_to_end() {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: EFFECTS_AND_COARSE_KEY_SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
 
     let check = |world: &mut ProjectWorld<'_>, name: &str| {

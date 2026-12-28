@@ -35,7 +35,6 @@
 //! row says which it holds, so a plain auto goal resting on a superset `No` is the gap too.
 
 use blaze_borrow::lower::{InteriorPart, Refusal, lower_async_witness};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 
@@ -74,7 +73,7 @@ pub(crate) fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<Exacts>, tc::CheckError> {
     let mut coroutines = blaze_build::coroutines_in(exec).peekable();
     if coroutines.peek().is_none() {
@@ -93,7 +92,7 @@ pub(crate) fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
         // The WITNESS lowering (one_call.rs `Erased`): what the state stores needs no region, so
         // a region refusal of the borrow lowering (tempo's 45 and 65 rows) no longer leaves the
         // row a superset; only a form or layout refusal does (typeck.md "Witness records", W1).
-        let got = match lower_async_witness(&view, done, block, &nested, alloc).and_then(|w| w.interior_parts(done, block, alloc)) {
+        let got = match lower_async_witness(&view, done, block, &nested).and_then(|w| w.interior_parts(done, block)) {
             Ok(parts) => BlockInterior::Exact({ <[_]>::to_vec(&parts) }),
             Err(why) => BlockInterior::Refused(why),
         };

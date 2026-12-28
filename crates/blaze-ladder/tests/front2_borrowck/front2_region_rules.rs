@@ -24,7 +24,6 @@ use blaze_ladder::front2::head_record::{HeadAt, decode, encode, from_store};
 use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::keys::{MemberKind, checker_of, opaque_key};
 use blaze_ladder::refusal::SourceFile;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 use blaze_typeck::region_facts::{Outlives, RegionFacts};
@@ -78,12 +77,12 @@ fn toolchain() -> Toolchain {
 
 /// Lowers `text` as one crate and answers each of `asks`: the regions filed, or why there are
 /// none (the store's refusal, the fn's gap, or the region gap).
-fn heads(text: &'static str, asks: &[Ask]) -> Vec<Result<Laid, String>> {
+fn heads(text: &str, asks: &[Ask]) -> Vec<Result<Laid, String>> {
     heads_in(EDITION, text, asks)
 }
 
 /// [`heads`] for a crate of edition `edition_name` (a manifest's `edition`).
-fn heads_in(edition_name: &str, text: &'static str, asks: &[Ask]) -> Vec<Result<Laid, String>> {
+fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, String>> {
     let tc = toolchain();
     let files = [("/krate/src/main.rs".to_string(), text.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(edition_name), "a known edition");
@@ -91,10 +90,10 @@ fn heads_in(edition_name: &str, text: &'static str, asks: &[Ask]) -> Vec<Result<
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     // The test's one heap handle, named once.
-    let g = Alloc::global();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let g = std::alloc::Global;
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, g).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame, g);
     let impls: Vec<_> = names.items(0).map(|(k, _, _)| k).filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some())).collect();
@@ -102,7 +101,7 @@ fn heads_in(edition_name: &str, text: &'static str, asks: &[Ask]) -> Vec<Result<
     let mut out = Vec::new();
     for &ask in asks {
         let found = |ns: Namespace, n: &str| {
-            let found = names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[n] }, g).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+            let found = names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
             found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key
         };
         // The want to make and the key its regions are filed under.
@@ -730,17 +729,16 @@ fn main() {}
 
     // Deep supertrait chain (> 64 states, e.g. 70 levels): traverses past 64 and resolves `'e`.
     use core::fmt::Write as _;
-    use blaze_ladder::Covariant;
     use std::string::String as CapString;
-    let alloc = blaze_own::testing::heap().alloc();
-    let bump = blaze_own::testing::bump();
+    let alloc = std::alloc::Global;
+    let bump = &blaze_scope::resolve::ScopeStorage::default();
     let mut deep = CapString::new();
     crate::must_ok(deep.write_str("trait S0<'a>: 'a {}\n"), "supertrait root");
     for i in 1..=70 {
         crate::must_ok(writeln!(deep, "trait S{i}<'a>: S{}<'a> {{}}", i - 1), "supertrait chain");
     }
     crate::must_ok(deep.write_str("fn f_deep<'a, 'e>(_: &'a dyn S70<'e>) {}\nfn main() {}\n"), "deep fixture");
-    let deep_got = heads(bump.alloc_str(deep.as_str()), &[Ask::Free("f_deep")]);
+    let deep_got = heads(&deep, &[Ask::Free("f_deep")]);
     assert_eq!(laid(&deep_got[0], "f_deep").col, [P0, P1, P1], "70-level supertrait chain derives `'e`");
 
     // 20-level binary lifetime fan-out (> 1,000,000 distinct `(trait, lifetime-args)` tuple states,
@@ -765,7 +763,7 @@ fn main() {}
         ), "fan-out level");
     }
     crate::must_ok(wide.write_str("fn f_wide<'r, 'e, 'a, 'b>(_: &'r dyn D20<'e, 'a, 'b>) {}\nfn main() {}\n"), "wide fixture");
-    let wide_got = heads(bump.alloc_str(wide.as_str()), &[Ask::Free("f_wide")]);
+    let wide_got = heads(&wide, &[Ask::Free("f_wide")]);
     assert_eq!(laid(&wide_got[0], "f_wide").col, [P0, P1, P1, P2, Region::Param(3)], "20-level binary fan-out (>1M tuple states) derives `'e`");
     println!("front2_region_rules: rfc1156_default_trait_object_lifetime_columns: 21 heads verified");
 }

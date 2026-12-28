@@ -28,7 +28,6 @@
 //!   the restart path stays under its cap, else that path's stop at the cap is said and checked.
 //!   Every head the one ask's store holds after the check is in its read list.
 
-use blaze_own::BoxCompat;
 use core::fmt::Write as _;
 
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
@@ -39,7 +38,7 @@ use super::cost::{Cost, Gauge};
 use super::head::{SeededHeads, SeededHeadsOpts};
 use super::head_tests::{CORE_AT, Src, a, cells, world_of};
 use super::recorder::{Recorder, RecorderOpts};
-use super::seeds::{Freezing, HeadSeed};
+use super::seeds::{Freezing, Heads};
 use super::task::{BodyFrame, BodyReads, record_body_met};
 use super::view::{Tables, TablesOpts};
 use crate::front2::asks::{AsksMet, AsksPlant};
@@ -75,7 +74,7 @@ enum Side {
 struct Run {
     side: Side,
     links: usize,
-    body: BodyReads<'static>,
+    body: BodyReads,
     /// Check rounds entered (tables/cost.rs `Spent::rounds`).
     rounds: u64,
     /// Rounds that ended in a need, so the body was entered again (`Census::entered_again`).
@@ -135,7 +134,7 @@ fn task_of(names: Src, name: &str) -> Task {
 }
 
 /// One chain's world (head_tests.rs `world_of`), shared by both sides' runs.
-type World = (Src, Option<LibKey>, &'static blaze_mem::Frame);
+type World = (Src, Option<LibKey>, &'static crate::front2::locals::LocalSources);
 
 /// The world of a chain of `links`.
 fn chain(links: usize) -> World {
@@ -145,13 +144,13 @@ fn chain(links: usize) -> World {
 /// `chain`'s body of a chain of `links` (its world `world`), checked on `side`, metered.
 fn run(world: World, links: usize, side: Side) -> Run {
     let (names, sized, frame) = world;
-    let cost: &'static Cost<'static> = std::boxed::Box::leak_static(std::boxed::Box::new_in(Cost::new(&STILL), a()));
-    let heads: Option<&'static dyn HeadSeed<'static>> = match side {
+    let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&STILL)));
+    let heads = match side {
         Side::Restart => None,
         Side::Once => {
             let opts = SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None };
-            let freezing: &'static Freezing<'static, 'static, Src> = std::boxed::Box::leak_static(std::boxed::Box::new_in(Freezing::new(names, SeededHeads::new(opts)), a()));
-            Some(freezing as &'static dyn HeadSeed<'static>)
+            let freezing: &'static Freezing<'static, 'static, Src> = &*std::boxed::Box::leak(std::boxed::Box::new(Freezing::new(names, SeededHeads::new(opts))));
+            Some(Heads::Borrowed(freezing))
         }
     };
     let met = match side {
@@ -167,7 +166,7 @@ fn run(world: World, links: usize, side: Side) -> Run {
 }
 
 /// The needs the one ask served (made) in the body's store, every fact.
-fn served(body: &BodyReads<'_>) -> u64 {
+fn served(body: &BodyReads) -> u64 {
     body.asked_counts().made.iter().sum()
 }
 
@@ -178,7 +177,7 @@ fn assert_entered_once(run: &Run) {
     assert!(run.types_clean(), "ONE ASK: the chain's types did not check clean:\n{}", run.diagnosis());
     assert_eq!(run.rounds, 1, "ONE ASK: entered {} times (one entry is the design):\n{}", run.rounds, run.diagnosis());
     assert_eq!(run.again, 0, "ONE ASK: entered again:\n{}", run.diagnosis());
-    assert!(served(body) >= blaze_own::Int::widen_to::<u64>(run.links), "ONE ASK: fewer needs served than links (each link's inherent answer is one):\n{}", run.diagnosis());
+    assert!(served(body) >= ((run.links) as u64), "ONE ASK: fewer needs served than links (each link's inherent answer is one):\n{}", run.diagnosis());
     let reads = body.reads.as_slice();
     let unread: std::vec::Vec<_> = body.held_heads().iter().filter(|(read, _)| reads.binary_search(read).is_err()).collect();
     assert!(unread.is_empty(), "ONE ASK: heads made that the body's final typing never read: {unread:?}\n{}", run.diagnosis());

@@ -538,19 +538,18 @@ fn open_toolchain() -> Toolchain {
 
 #[test]
 fn tempo_classes_and_controls() {
-    let heap = blaze_own::testing::heap();
     let tc = open_toolchain();
     let files = [("/bw/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
     let user = UserCrate { name: "bw", dir: "/bw/", root: "/bw/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -577,7 +576,7 @@ fn tempo_classes_and_controls() {
         };
         seen.push(n.clone());
         let mut flows = String::new();
-        let (types, v) = world.check_borrows_shown(*b, &mut flows, heap.alloc());
+        let (types, v) = world.check_borrows_shown(*b, &mut flows, std::alloc::Global);
         let item = text_of(*b);
         let ok = types.is_clean()
             && match want {
@@ -2035,18 +2034,17 @@ fn control_exact(xs: &[u8]) -> Option<&'static u8> {
 }
 
 fn check_one_rule(src: &str, expected: &[&str]) {
-    let heap = blaze_own::testing::heap();
     let tc = open_toolchain();
     let files = [("/or/src/main.rs".to_string(), src.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
     let user = UserCrate { name: "or", dir: "/or/", root: "/or/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: src }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     use core::fmt::Write as _;
     let mut report = std::string::String::new();
     let mut missing = expected.to_vec();
@@ -2060,7 +2058,7 @@ fn check_one_rule(src: &str, expected: &[&str]) {
         }
         missing.retain(|s| *s != name.as_str());
         let mut flows = "".to_owned();
-        let (types, v) = world.check_borrows_shown(*b, &mut flows, heap.alloc());
+        let (types, v) = world.check_borrows_shown(*b, &mut flows, std::alloc::Global);
         if name.starts_with("control_") {
             if !types.is_clean() || v.refused.is_some() || v.findings.is_empty() {
                 crate::must_ok(writeln!(report, "{name} (control): types_clean={} findings={:?} refused={:?}", types.is_clean(), v.findings, v.refused), "control report");

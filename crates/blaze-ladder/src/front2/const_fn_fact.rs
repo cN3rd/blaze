@@ -31,7 +31,6 @@ use std::vec::Vec;
 use blaze_consteval::{Fact, FnKind};
 use blaze_driver::world_hooks::ConstCallDecision;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use blaze_surface::ItemDetail;
 use blaze_typeck::{ConstCallStatus, ItemKey, Name};
 

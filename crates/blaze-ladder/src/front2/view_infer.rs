@@ -1,7 +1,6 @@
 //! Uncached oracle for automatic minimal `FieldView` inference on inherent methods.
 //! Share receiver eligibility with production, but compute the fixed point independently.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::{FieldView, ItemKey};
@@ -11,7 +10,7 @@ use super::super::body_reads::check_body_keyed;
 use super::super::check::Records;
 use super::super::source::NamesSource;
 use super::super::spell::Spelling;
-use crate::guarded::dedup_sorted_by;
+use crate::sorted::dedup_sorted_by;
 
 /// Hard bound on the number of transitive inherent methods analyzed per body (rule 18).
 const MAX_INFER_METHODS: usize = 32;
@@ -32,7 +31,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     owner: ItemKey,
     callee_keys: &[u128],
     out: &mut Vec<(u128, u16, FieldView)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<(), super::FactUnread> {
     // 1. Copy every explicit `FnHead::param_views` entry.
     let mut work = Vec::new();
@@ -117,7 +116,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
 
         let bview = body.typeck.view(r.store.tys.view());
         let bindings: &[tc::CallArgBinding] = report.as_ref().map_or(&[], |report| report.bindings.as_slice());
-        let inf = tc::infer_private_method_view_with_bindings(&bview, &done, bindings, alloc);
+        let inf = tc::infer_private_method_view_with_bindings(&bview, &done, bindings);
 
         // Queue any transitive inherent callees on the SAME struct.
         for &(callee_k, param_idx) in &inf.callee_uses {

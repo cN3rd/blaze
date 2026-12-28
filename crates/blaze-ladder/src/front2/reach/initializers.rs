@@ -43,7 +43,6 @@ use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{Checked, ItemKey};
@@ -95,7 +94,7 @@ impl Initializers {
     pub(super) fn round<'n, B>(
         &mut self,
         r: &mut Records<'_, 'n>,
-        prepared: &Prepares<'n>,
+        prepared: &Prepares,
         firsts: &[&Checked<'_>],
         bodies: &mut B,
         needs: &mut BackNeeds,
@@ -106,7 +105,7 @@ impl Initializers {
     where
         B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]> + Extend<(Body<'n>, Checked<'static>)>,
     {
-        let _alloc = Alloc::global();
+        let _alloc = std::alloc::Global;
         let mut todo = CapVec::new();
         let todo = &mut todo;
         if !self.firsts_read {
@@ -140,7 +139,7 @@ impl Initializers {
                 let view = body.lowered.view();
                 let Ok(spell) = Spelling::of(&view) else { continue };
                 let Ok(mut c) = check_body(r, &body, &body.scope(&spell)) else { continue };
-                match tc::project_owned(&mut body.typeck, tc::PTys::EMPTY, &mut c, r.store.tys.alloc()) {
+                match tc::project_owned(&mut body.typeck, tc::PTys::EMPTY, &mut c) {
                     Ok(true) => {}
                     Ok(false) => continue,
                     Err(error) => {

@@ -66,7 +66,7 @@ fn holds(headers: &[String], words: &[&str]) -> bool {
 struct Bodies;
 
 impl Par for Bodies {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -76,7 +76,7 @@ impl Par for Bodies {
 }
 
 struct WithDep<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     dep: usize,
     files: &'t [(String, String)],
 }
@@ -119,7 +119,7 @@ fn two_crates(user: &'static str, dep: &'static str) -> (&'static [CrateInput<'s
         cfg,
         script: None,
     });
-    let texts: &'static WithDep<'static> = Box::leak(Box::new(WithDep { base: &inputs.texts, dep: dep_at, files: dep_files }));
+    let texts: &'static WithDep<'static> = Box::leak(Box::new(WithDep { base: inputs.texts(), dep: dep_at, files: dep_files }));
     (Vec::leak(crates), sysroot, texts, dep_at)
 }
 
@@ -148,21 +148,21 @@ struct Verdict {
     listed_misses_modules: Vec<&'static str>,
 }
 
-fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, crates: &'static [CrateInput<'static>], texts: &'static WithDep<'static>, plant: Plant, bump: blaze_own::Bump<'static>) -> Verdict {
-    let alloc = bump.alloc();
+fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, crates: &'static [CrateInput<'static>], texts: &'static WithDep<'static>, plant: Plant, bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> Verdict {
+    let alloc = std::alloc::Global;
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);
     let root = bodies.root(0);
     let spans = [line_of(USER, "pub fn g"), line_of(USER, "pub fn h")];
     let at = [("g", spans[0]), ("h", spans[1])].map(|(name, range)| {
         let path = blaze_scope::names::Written { kind: PathKind::Plain, segments: &[name] };
-        let owner = crate::must_some(crate::must_ok(bodies.path(root, Namespace::Values, path, alloc), "resolve body").whole(1), "root function").key;
+        let owner = crate::must_some(crate::must_ok(bodies.path(root, Namespace::Values, path), "resolve body").whole(1), "root function").key;
         BodyAt { range, module: root }.with_owner(owner)
     });
     let (_, record) = surface_of(bodies, 0, USER, &at, plant, alloc).unwrap_or_else(|e| panic!("{e}"));
 
     // Each held body of the user crate whose text is in a surface body's span gets its task.
-    let deps = BodyDeps::of_names(bodies, 0, alloc);
-    let prepares = Prepares::new_in(bump);
+    let deps = BodyDeps::of_names(bodies, 0);
+    let prepares = &Prepares::new();
     let mut scopes = std::vec::Vec::<BodyScope<'static>>::new();
     for held in c_bod.bodies.iter() {
         let surface = (0..spans.len()).any(|i| {
@@ -173,10 +173,10 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
             scopes.push(body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope: {e}")));
         }
     }
-    let rows_mod = modules_impl_table(c_mod, alloc).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
-    let rows_bod = bodies_impl_table(c_bod, &scopes, alloc).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
-    let diff = impl_diff(&rows_mod, &rows_bod, alloc);
-    let headers = ImplHeaders::of(c_mod, &[], alloc);
+    let rows_mod = modules_impl_table(c_mod).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
+    let rows_bod = bodies_impl_table(c_bod, &scopes).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
+    let diff = impl_diff(&rows_mod, &rows_bod);
+    let headers = ImplHeaders::of(c_mod, &[]);
     let named = |r: &ImplRow| headers.of_key(r.key).map_or_else(|| "an impl with no header".to_string(), |h| h.to_string());
     let mut truth: Vec<String> = Vec::new();
     let mut misses: Vec<String> = Vec::new();
@@ -193,7 +193,7 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
     // The explicit truth: each listed impl must be in the `Bodies` table (named by its headers,
     // the body records' with the crate's), and in the `Modules` table among the rows written
     // in a body.
-    let bodies_headers = ImplHeaders::of(c_bod, &scopes, alloc);
+    let bodies_headers = ImplHeaders::of(c_bod, &scopes);
     let bodies_named: Vec<String> = rows_bod.iter().map(|r| bodies_headers.of_key(r.key).map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())).collect();
     let listed_misses: Vec<&'static str> = WRITTEN_IN_BODIES.iter().filter(|(_, words)| !holds(&bodies_named, words)).map(|(body, _)| *body).collect();
     let listed_misses_modules: Vec<&'static str> = WRITTEN_IN_BODIES.iter().filter(|(_, words)| !holds(&truth, words)).map(|(body, _)| *body).collect();
@@ -202,7 +202,7 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
 
 #[test]
 fn a_renamed_emitting_macro_is_a_surface_body_and_the_oracle_catches_its_skip() {
-    let bump = blaze_own::testing::bump();
+    let bump = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, _dep) = two_crates(USER, DEP);
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
     let bodies: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
@@ -253,13 +253,13 @@ fn a_renamed_emitting_macro_is_a_surface_body_and_the_oracle_catches_its_skip() 
 #[test]
 fn a_plain_format_call_in_a_block_writes_no_impl() {
     const PLAIN: &str = "pub fn g() { format!(\"x\"); }\npub fn main() {}\n";
-    let alloc = blaze_own::testing::heap().alloc();
-    let bump = blaze_own::testing::bump();
+    let alloc = std::alloc::Global;
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, _dep) = two_crates(PLAIN, DEP);
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
     let c = modules.crates()[0];
-    let rows = modules_impl_table(c, alloc).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
-    let headers = ImplHeaders::of(c, &[], alloc);
+    let rows = modules_impl_table(c).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
+    let headers = ImplHeaders::of(c, &[]);
     let in_bodies: Vec<String> = rows.iter().filter(|r| written_in_a_body(c, r)).map(|r| headers.of_key(r.key).map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())).collect();
     println!("surface twin: impls written in bodies under Modules: {in_bodies:?}");
     assert!(in_bodies.is_empty(), "the prelude's `format!` writes no impl: {in_bodies:?}");

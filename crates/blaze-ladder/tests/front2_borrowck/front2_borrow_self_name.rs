@@ -49,8 +49,7 @@ const BODIES: [&str; 5] = ["escapes", "stays", "passes", "escapes_ref", "passes_
 
 #[test]
 fn a_borrow_returned_through_self_name_is_found_by_the_borrow_check() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/selfname/src/main.rs";
@@ -65,9 +64,9 @@ fn a_borrow_returned_through_self_name_is_found_by_the_borrow_check() {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
 

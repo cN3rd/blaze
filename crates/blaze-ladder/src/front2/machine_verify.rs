@@ -8,13 +8,13 @@
 
 use blaze_zir::body::form::BadRow;
 use blaze_zir::body::{Cfg, CfgAnswer, Edition, TextAt, ZirBodyView, lower_signature};
-use blaze_own::Alloc;
 use blaze_typeck::Name;
 use blaze_typeck::machine_check::{
     MachineCheckError, MachineFairnessSpec, MachineSpec, MachineStateSpec, MachineTransitionSpec,
     TransitionTarget, VerifiedMachine, check_machine_spec,
 };
-use blaze_machine::{FixedVec, HandleOp, HandleSlot, MAX_GRAPH_STATES, MAX_MINIMIZE_EDGES};
+use arrayvec::ArrayVec;
+use blaze_machine::{HandleOp, HandleSlot, MAX_GRAPH_STATES, MAX_MINIMIZE_EDGES};
 
 /// Default bounded cancellation cleanup step budget for lowered `machine` items.
 pub(crate) const DEFAULT_MACHINE_GRACE_STEPS: u32 = 16;
@@ -123,8 +123,8 @@ pub(crate) fn verify_lowered_machine(view: &ZirBodyView<'_>) -> Result<VerifiedM
     let name_fail = Name::of("Fail");
     let name_abandon = Name::of("Abandon");
 
-    let mut metas: FixedVec<LoweredStateMeta, MAX_GRAPH_STATES> = FixedVec::new();
-    let mut all_transitions: FixedVec<MachineTransitionSpec, MAX_MINIMIZE_EDGES> = FixedVec::new();
+    let mut metas: ArrayVec<LoweredStateMeta, MAX_GRAPH_STATES> = ArrayVec::new();
+    let mut all_transitions: ArrayVec<MachineTransitionSpec, MAX_MINIMIZE_EDGES> = ArrayVec::new();
 
     for (idx, &row) in state_rows.iter().enumerate() {
         let st = view.machine_state(row)?;
@@ -193,7 +193,7 @@ pub(crate) fn verify_lowered_machine(view: &ZirBodyView<'_>) -> Result<VerifiedM
             }
 
             if all_transitions
-                .push(MachineTransitionSpec { event, target, is_cancel, handle_op })
+                .try_push(MachineTransitionSpec { event, target, is_cancel, handle_op })
                 .is_err()
             {
                 return Err(MachineFrontError::BoundExceeded);
@@ -202,7 +202,7 @@ pub(crate) fn verify_lowered_machine(view: &ZirBodyView<'_>) -> Result<VerifiedM
         let tr_len = all_transitions.len().saturating_sub(tr_start);
 
         if metas
-            .push(LoweredStateMeta {
+            .try_push(LoweredStateMeta {
                 name: st_name,
                 is_entry,
                 is_loop,
@@ -218,13 +218,13 @@ pub(crate) fn verify_lowered_machine(view: &ZirBodyView<'_>) -> Result<VerifiedM
     }
 
     let tr_slice = all_transitions.as_slice();
-    let mut state_specs: FixedVec<MachineStateSpec<'_>, MAX_GRAPH_STATES> = FixedVec::new();
+    let mut state_specs: ArrayVec<MachineStateSpec<'_>, MAX_GRAPH_STATES> = ArrayVec::new();
     for m in metas.as_slice() {
         let trs = tr_slice
             .get(m.tr_start..m.tr_start.saturating_add(m.tr_len))
             .ok_or(MachineFrontError::BoundExceeded)?;
         if state_specs
-            .push(MachineStateSpec {
+            .try_push(MachineStateSpec {
                 name: m.name,
                 is_entry: m.is_entry,
                 is_loop: m.is_loop,
@@ -262,10 +262,10 @@ impl Cfg for NoCfg {
 /// `parser` -> `blaze-zir` -> `front2` -> `blaze-typeck` -> `blaze-machine`.
 pub(crate) fn verify_machine_source(
     text: &str,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<VerifiedMachine, MachineFrontError> {
     let mut cfg = NoCfg;
-    let lowered = lower_signature(text, Edition::E2024, &mut cfg, alloc)
+    let lowered = lower_signature(text, Edition::E2024, &mut cfg)
         .map_err(|_| MachineFrontError::CfgNeeded)?;
     let view = lowered.view();
     verify_lowered_machine(&view)
@@ -277,7 +277,6 @@ mod tests {
 
     #[test]
     fn front2_verifies_parsed_machine_end_to_end() {
-        let h = blaze_own::testing::heap();
         let src = r#"
             machine Transport {
                 #[entry]
@@ -297,7 +296,7 @@ mod tests {
             }
         "#;
         let verified = crate::must_ok(
-            verify_machine_source(src, h.alloc()), "valid parsed machine must verify end-to-end",
+            verify_machine_source(src, std::alloc::Global), "valid parsed machine must verify end-to-end",
         );
         assert_eq!(verified.state_count(), 4);
         assert_eq!(verified.terminal_count(), 2);
@@ -306,7 +305,7 @@ mod tests {
 
     #[test]
     fn front2_refuses_two_handle_operations_on_one_transition() {
-        let h = blaze_own::testing::heap();
+        let h = std::alloc::Global;
         let src = r#"
             machine Duplicate {
                 #[entry]
@@ -318,12 +317,12 @@ mod tests {
                 state Closed;
             }
         "#;
-        assert_eq!(verify_machine_source(src, h.alloc()), Err(MachineFrontError::InvalidHandleAttr));
+        assert_eq!(verify_machine_source(src, h), Err(MachineFrontError::InvalidHandleAttr));
     }
 
     #[test]
     fn front2_refuses_transition_leaving_terminal_state() {
-        let h = blaze_own::testing::heap();
+        let h = std::alloc::Global;
         let src = r#"
             machine BadTerminal {
                 #[entry]
@@ -337,7 +336,7 @@ mod tests {
             }
         "#;
         assert_eq!(
-            verify_machine_source(src, h.alloc()),
+            verify_machine_source(src, h),
             Err(MachineFrontError::Verify(
                 MachineCheckError::TransitionLeavingTerminalState { state: Name::of("Closed") }
             ))
@@ -346,7 +345,7 @@ mod tests {
 
     #[test]
     fn front2_refuses_empty_non_terminal_dead_state() {
-        let h = blaze_own::testing::heap();
+        let h = std::alloc::Global;
         let src = r#"
             machine DeadNonTerminal {
                 #[entry]
@@ -359,7 +358,7 @@ mod tests {
             }
         "#;
         assert_eq!(
-            verify_machine_source(src, h.alloc()),
+            verify_machine_source(src, h),
             Err(MachineFrontError::Verify(
                 MachineCheckError::DeadNonTerminalState { state: Name::of("Stuck") }
             ))

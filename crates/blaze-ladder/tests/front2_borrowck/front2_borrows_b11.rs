@@ -141,7 +141,6 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 #[test]
 fn b11_facts_and_closure_requirements() {
     // The tests' heap (blaze_own::testing): the one allocator a test is handed.
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -150,12 +149,12 @@ fn b11_facts_and_closure_requirements() {
     let user = UserCrate { name: "b11", dir: "/b11/", root: "/b11/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -174,7 +173,7 @@ fn b11_facts_and_closure_requirements() {
     // for ""), refused, the printed line).
     let mut check = |n: &str, plant: FactsPlant, code: &str| -> (bool, bool, bool, String) {
         let b = find(n);
-        let (types, v) = world.check_borrows_planted(b, plant, heap.alloc());
+        let (types, v) = world.check_borrows_planted(b, plant, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows {n} [{plant:?}]: {line}");
         assert!(types.is_clean(), "{n}'s types: {types:?}");

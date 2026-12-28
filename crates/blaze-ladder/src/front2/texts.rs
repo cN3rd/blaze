@@ -6,16 +6,9 @@
 //! The user's crate root is the caller's file as written (D104: nothing is appended; its
 //! `fn main` is `std::main`'s input), so every position the caller's file has is the same in it.
 //!
-//! The table is made once and never grows: its rows and its index are slices in the command's
-//! frame (the `Front2`'s), so it names no allocator of its own.
-
-use blaze_own::Alloc;
-use blaze_own::Erased;
-#[cfg(test)]
-use crate::guarded::OwnedVec;
+//! The table owns its rows and the index, lending the source text held by the resolver.
 
 use blaze_id::ItemKey as LibKey;
-use blaze_mem::Frame;
 use blaze_scope::resolve::{At, Names};
 use blaze_zir::file_items::Outline;
 
@@ -64,8 +57,8 @@ fn at_key(krate: usize, at: At) -> AtKey {
 
 /// Every text, by index; and the index of each `(crate, At)`, sorted by [`AtKey`].
 pub struct Texts<'n> {
-    pub(crate) rows: &'n [Row<'n>],
-    by_at: &'n [(AtKey, u32)],
+    pub(crate) rows: Vec<Row<'n>>,
+    by_at: Vec<(AtKey, u32)>,
 }
 
 /// A path with its leading `/` and `./` taken off, as the caller and the library each write
@@ -80,15 +73,12 @@ impl<'n> Texts<'n> {
     /// outline, which no crate record holds (the file's own `FileItems` record does): filling
     /// this on demand over records is owed with that record's reader.
     pub(crate) fn empty() -> Texts<'n> {
-        Texts { rows: &[], by_at: &[] }
+        Texts { rows: Vec::new(), by_at: Vec::new() }
     }
 
     /// The table: `user` (the program's files, as the caller gave them) first, then every other
-    /// file and expansion of every crate in crate order. Its rows, its index and the scratch
-    /// that makes them are in `frame` (the command's).
-    pub(crate) fn new(names: &'n Names<'n>, user: &[SourceFile<'_>], frame: &'n Frame) -> Result<Texts<'n>, TextsError> {
-        let erased = Erased::new(frame);
-        let _alloc = erased.handle();
+    /// file and expansion of every crate in crate order.
+    pub(crate) fn new(names: &'n Names<'n>, user: &[SourceFile<'_>]) -> Result<Texts<'n>, TextsError> {
         let mut rows = Vec::new();
         rows.resize(user.len(), None);
         let mut rest = Vec::new();
@@ -117,11 +107,10 @@ impl<'n> Texts<'n> {
             out.push(r.ok_or_else(|| TextsError::NotRead { path: file.path.into() })?);
         }
         out.extend_from_slice(&rest);
-        let rows: &'n [Row<'n>] = frame.alloc_slice_copy(&out);
         // Each `(crate, At)` is one text of the library, so the keys are unique.
-        let by_at = frame.alloc_slice_from_iter((0..count).zip(rows).map(|(i, r)| (at_key(r.krate, r.at), i)));
+        let mut by_at: Vec<_> = (0..count).zip(&out).map(|(i, r)| (at_key(r.krate, r.at), i)).collect();
         by_at.sort_unstable_by_key(|(k, _)| *k);
-        Ok(Texts { rows, by_at })
+        Ok(Texts { rows: out, by_at })
     }
 
     #[cfg(test)]
@@ -130,8 +119,8 @@ impl<'n> Texts<'n> {
     }
 
     #[cfg(test)]
-    /// The rows as the refusal printer's files, in `alloc`.
-    pub(crate) fn files<'a>(&self, _alloc: Alloc<'a>) -> OwnedVec<'a, SourceFile<'n>> {
+    /// The rows as the refusal printer's files.
+    pub(crate) fn files(&self) -> Vec<SourceFile<'n>> {
         let mut out = Vec::with_capacity(self.rows.len());
         out.extend(self.rows.iter().map(|r| SourceFile { path: r.shown, text: r.text }));
         out
@@ -147,6 +136,6 @@ mod tests {
         let texts = Texts::empty();
         assert!(texts.row(0).is_none());
         assert!(texts.row(u32::MAX).is_none());
-        assert!(texts.files(blaze_own::testing::heap().alloc()).is_empty());
+        assert!(texts.files().is_empty());
     }
 }

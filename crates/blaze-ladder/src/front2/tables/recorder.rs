@@ -16,12 +16,11 @@ use core::cell::{Cell, OnceCell, RefCell};
 pub use super::dense_reads::BodyReadScratch;
 
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
-use blaze_own::cap::Box;
+use std::boxed::Box;
 use std::vec::Vec;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use crate::guarded::{Covariant, ExtendScratch, dedup_sorted};
+use crate::sorted::dedup_sorted;
 use blaze_scope::cell_key::{BindingKeys, CellKey};
 use blaze_scope::names_cells::{CellSink, NameCell, Section, name_bloom_bits};
 use blaze_surface::Namespace;
@@ -270,9 +269,9 @@ impl core::fmt::Display for ReadsFull {
 }
 
 /// What a recorder is made from.
-pub struct RecorderOpts<'a> {
+pub struct RecorderOpts {
     /// The task's frame: the list lives there and leaves with the task's result.
-    pub alloc: Alloc<'a>,
+    pub alloc: std::alloc::Global,
 }
 
 /// What a recorder was offered and what it kept (the Bodies stage's reads line, blaze-cli
@@ -358,13 +357,13 @@ const BINDING_FILTER_L0: usize = 64;
 ///   `alloc` and repurposes `inline` as an `N`-slot direct-mapped L0 cache in front of the set
 ///   (every inline slot holds a genuinely seen key migrated before switching modes, so an all-zero
 ///   key can never false-hit).
-pub(super) struct SeenFilter<'a, K: Copy + Eq + core::hash::Hash, const N: usize> {
+pub(super) struct SeenFilter<K: Copy + Eq + core::hash::Hash, const N: usize> {
     inline: [Cell<K>; N],
     inline_len: Cell<u8>,
-    overflow: RefCell<Option<Covariant<'a, Set<K, foldhash::fast::FixedState>>>>,
+    overflow: RefCell<Option<Set<K, foldhash::fast::FixedState>>>,
 }
 
-impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
+impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<K, N> {
     pub(super) fn new(zero: K) -> Self {
         const {
             assert!(N > 0 && N.is_power_of_two() && N < 255);
@@ -399,11 +398,11 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
     }
 
     #[inline]
-    pub(super) fn insert(&self, key: K, slot: usize, alloc: Alloc<'a>) {
+    pub(super) fn insert(&self, key: K, slot: usize, alloc: std::alloc::Global) {
         let len = self.inline_len.get();
         if len == u8::MAX {
             let mut overflow = self.overflow.borrow_mut();
-            let set = overflow.get_or_insert_with(|| Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc));
+            let set = overflow.get_or_insert_with(|| Set::with_hasher(foldhash::fast::FixedState::with_seed(0)));
             { set.insert(key); }
             if let Some(cell) = self.inline.get(slot & (N - 1)) {
                 cell.set(key);
@@ -420,8 +419,8 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         // direct-mapped L0 lookups so every inline slot holds a member of `set`.
         let mut overflow = self.overflow.borrow_mut();
         // clear() retains the allocation. Rehydrate on every transition, including reuse.
-        let set = overflow.get_or_insert_with(|| Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc));
-        { let _alloc = set.get().1;
+        let set = overflow.get_or_insert_with(|| Set::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        { let _alloc = std::alloc::Global;
             for cell in self.inline.iter() {
                 set.insert(cell.get());
             }
@@ -463,18 +462,18 @@ impl BindingSeenEntry {
     }
 }
 
-struct BindingSeenState<'a> {
+struct BindingSeenState {
     entries: Vec<BindingSeenEntry>,
     names: Vec<u8>,
-    buckets: Covariant<'a, Map<u64, u32, foldhash::fast::FixedState>>,
+    buckets: Map<u64, u32, foldhash::fast::FixedState>,
 }
 
 /// Exact, collision-free deduplication filter for `(module, ns, name: &str)` binding offers:
 /// compares full `(module, ns, name.as_bytes())` so hash collisions or reused stack `&str`
 /// buffers can never produce false hits (rule 21), with a 64-slot L0 direct-mapped fast path.
-struct BindingSeenFilter<'a> {
+struct BindingSeenFilter {
     l0: [Cell<u32>; BINDING_FILTER_L0],
-    state: RefCell<BindingSeenState<'a>>,
+    state: RefCell<BindingSeenState>,
 }
 
 #[inline]
@@ -487,14 +486,14 @@ fn binding_seen_hash(module: ItemKey, ns: Namespace, name: &str) -> u64 {
     h.finish()
 }
 
-impl<'a> BindingSeenFilter<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl BindingSeenFilter {
+    fn new(alloc: std::alloc::Global) -> Self {
         Self {
             l0: [const { Cell::new(0) }; BINDING_FILTER_L0],
             state: RefCell::new(BindingSeenState {
                 entries: Vec::new(),
                 names: Vec::new(),
-                buckets: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+                buckets: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             }),
         }
     }
@@ -519,7 +518,7 @@ impl<'a> BindingSeenFilter<'a> {
                 return true;
             }
         }
-        let Some(&head) = state.buckets.get().0.get(&hash) else {
+        let Some(&head) = state.buckets.get(&hash) else {
             return false;
         };
         let mut cur = head;
@@ -558,7 +557,7 @@ impl<'a> BindingSeenFilter<'a> {
         let [low, ..] = hash.to_le_bytes();
         let Some(l0) = self.l0.get(usize::from(low) & (BINDING_FILTER_L0 - 1)) else { return };
         let name_bytes = name.as_bytes();
-        if let Some(&head) = state.buckets.get().0.get(&hash) {
+        if let Some(&head) = state.buckets.get(&hash) {
             let mut cur = head;
             while cur != u32::MAX {
                 let Some(entry) = usize::try_from(cur).ok().and_then(|i| state.entries.as_slice().get(i)) else {
@@ -574,8 +573,8 @@ impl<'a> BindingSeenFilter<'a> {
                 cur = entry.next;
             }
         }
-        let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
-        { let _alloc = state.buckets.get().1;
+        let prev_head = state.buckets.get(&hash).copied().unwrap_or(u32::MAX);
+        { let _alloc = std::alloc::Global;
             state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
@@ -604,17 +603,17 @@ impl<'a> BindingSeenFilter<'a> {
 /// Lazily allocated recorder-persistent fast-skip filters shared across every item checked on
 /// one [`Recorder`] (allocated in the recorder's scratch allocator so `ObservedReads` keeps a
 /// minimal stack frame and consecutive items in a multi-item entry reuse warm deduplication).
-pub(super) struct RecorderFilters<'a> {
-    pub(super) head: SeenFilter<'a, u128, 16>,
-    pub(super) root: SeenFilter<'a, [u8; 8], 16>,
-    pub(super) item: SeenFilter<'a, ItemKey, 16>,
-    pub(super) impls: SeenFilter<'a, ([u8; 16], [u8; 16]), 16>,
-    pub(super) module: SeenFilter<'a, ItemKey, 16>,
-    pub(super) textual: SeenFilter<'a, ItemKey, 8>,
-    pub(super) members: SeenFilter<'a, ItemKey, 8>,
-    pub(super) member_of: SeenFilter<'a, ItemKey, 8>,
-    pub(super) variants: SeenFilter<'a, ItemKey, 8>,
-    binding: BindingSeenFilter<'a>,
+pub(super) struct RecorderFilters {
+    pub(super) head: SeenFilter<u128, 16>,
+    pub(super) root: SeenFilter<[u8; 8], 16>,
+    pub(super) item: SeenFilter<ItemKey, 16>,
+    pub(super) impls: SeenFilter<([u8; 16], [u8; 16]), 16>,
+    pub(super) module: SeenFilter<ItemKey, 16>,
+    pub(super) textual: SeenFilter<ItemKey, 8>,
+    pub(super) members: SeenFilter<ItemKey, 8>,
+    pub(super) member_of: SeenFilter<ItemKey, 8>,
+    pub(super) variants: SeenFilter<ItemKey, 8>,
+    binding: BindingSeenFilter,
 }
 
 // hashbrown reserves a control-byte group beyond its buckets; estimate table
@@ -624,11 +623,11 @@ fn filter_bytes<T>(capacity: usize) -> usize {
         return 0;
     }
     let slots = capacity.saturating_add(capacity / 7).saturating_add(16);
-    blaze_mem::align::align_up(slots.saturating_add(16), core::mem::align_of::<T>())
+    slots.saturating_add(16).checked_next_multiple_of(core::mem::align_of::<T>()).unwrap_or(usize::MAX)
         .saturating_add(slots.saturating_mul(core::mem::size_of::<T>()))
 }
 
-impl<'a> RecorderFilters<'a> {
+impl RecorderFilters {
     fn bytes(&self) -> usize {
         let state = self.binding.state.borrow();
         core::mem::size_of::<Self>()
@@ -639,7 +638,7 @@ impl<'a> RecorderFilters<'a> {
             + state.names.capacity() + filter_bytes::<(u64, u32)>(state.buckets.capacity())
     }
 
-    fn new(alloc: Alloc<'a>) -> Self {
+    fn new(alloc: std::alloc::Global) -> Self {
         let zero_key = ItemKey(blaze_id::ContentId([0; 32]));
         Self {
             head: SeenFilter::new(0),
@@ -694,14 +693,14 @@ impl<'a> RecorderFilters<'a> {
 /// [`Recorder`] still emits `NameCell::Binding { module, name: key }` with the real `module` and
 /// deduplicates per-body via its own dense index.
 pub struct SharedBindingKeys {
-    inner: RefCell<BindingKeys<'static>>,
+    inner: RefCell<BindingKeys>,
 }
 
 const SHARED_BINDING_MODULE: ItemKey = ItemKey(blaze_id::ContentId([0; 32]));
 
 impl SharedBindingKeys {
-    pub fn new(alloc: Alloc<'static>) -> SharedBindingKeys {
-        SharedBindingKeys { inner: RefCell::new(BindingKeys::new_in(alloc)) }
+    pub fn new(alloc: std::alloc::Global) -> SharedBindingKeys {
+        SharedBindingKeys { inner: RefCell::new(BindingKeys::new_in()) }
     }
 
     /// How many distinct `(ns, name)` cell keys this stretch cache has derived via BLAKE3.
@@ -715,7 +714,7 @@ impl SharedBindingKeys {
 }
 
 enum BindingCache<'a> {
-    Owned(RefCell<BindingKeys<'a>>),
+    Owned(RefCell<BindingKeys>),
     Shared(&'a SharedBindingKeys),
 }
 
@@ -729,7 +728,7 @@ fn reads_as_slice<'r, T>(v: &'r Vec<T>) -> &'r [T] {
 /// A worker lends only heap-owned scratch. A standalone recorder uses its own
 /// allocator. The closure cannot store a frame reference in the worker.
 enum Scratch<'a> {
-    Owned(Covariant<'a, Box<BodyReadScratch>>),
+    Owned(Box<BodyReadScratch>),
     Worker(&'a mut BodyReadScratch),
 }
 
@@ -744,7 +743,7 @@ impl Scratch<'_> {
 
     fn bytes(&self) -> u64 {
         match self {
-            Self::Owned(s) => s.bytes() + u64::try_from(core::mem::size_of_val(&***s)).unwrap_or(u64::MAX),
+            Self::Owned(s) => s.bytes() + u64::try_from(core::mem::size_of_val(&**s)).unwrap_or(u64::MAX),
             Self::Worker(s) => s.bytes(),
         }
     }
@@ -787,7 +786,7 @@ impl PlacedKeys<'_> {
 /// One task's reads. Only the pending raw representatives leave the recorder.
 /// The dense canonical index lives through all of an entry's item transfers.
 pub struct Recorder<'a> {
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     reads: RefCell<Vec<TableRead>>,
     scratch: RefCell<Scratch<'a>>,
     /// Offsets into the dense canonical key array.
@@ -798,7 +797,7 @@ pub struct Recorder<'a> {
     checking: Cell<Option<&'static str>>,
     /// Lazily allocated recorder-persistent [`SeenFilter`] + [`BindingSeenFilter`] table used by
     /// `ObservedReads` (0 bytes allocated for standalone recorders outside `ObservedReads`).
-    filters: OnceCell<Covariant<'a, blaze_own::cap::Box<RecorderFilters<'a>>>>,
+    filters: OnceCell<std::boxed::Box<RecorderFilters>>,
     /// Reads offered since the last item transferred its new cells, including repeats; a
     /// repeated question's muted offers are not ([`Recorder::memo`]).
     offered: Cell<u64>,
@@ -815,7 +814,7 @@ pub struct Recorder<'a> {
     /// Offers by question kind ([`ReadTally::by_kind`]).
     by_kind: [Cell<u64>; ASK_SLOTS],
     /// Crates whose entire names section was kept.
-    wholes: RefCell<Covariant<'a, Set<[u8; 8], foldhash::fast::FixedState>>>,
+    wholes: RefCell<Set<[u8; 8], foldhash::fast::FixedState>>,
     full: Cell<bool>,
     /// A test's planted bug: reads of this cell are dropped ([`Recorder::plant_drop`]).
     dropped: Cell<Option<NameCell>>,
@@ -826,33 +825,33 @@ pub struct Recorder<'a> {
     /// hashes nothing here on a repeat (per-recorder or stretch-shared via [`SharedBindingKeys`]).
     binding_keys: BindingCache<'a>,
     /// Accumulate by module without shifting an ordered array on every new key.
-    bloom_masks: RefCell<Covariant<'a, Map<ItemKey, u128, foldhash::fast::FixedState>>>,
+    bloom_masks: RefCell<Map<ItemKey, u128, foldhash::fast::FixedState>>,
     blooms_dirty: Cell<bool>,
     /// Sorted emission buffer, retained across [`Recorder::clear_mod_blooms`] resets.
     mod_blooms: RefCell<Vec<(ItemKey, u128)>>,
     /// Distinct crate prefixes (`[u8; 8]`) observed from semantic (non-speculative) `TableRead`s
     /// before any `FrozenCrate` widening, used for exact semantic unused-dependency detection.
-    semantic_deps: RefCell<Covariant<'a, Set<[u8; 8], foldhash::fast::FixedState>>>,
+    semantic_deps: RefCell<Set<[u8; 8], foldhash::fast::FixedState>>,
     /// Single-slot fast cache of the last recorded semantic crate prefix (avoids `RefCell` borrow
     /// on consecutive lookups into the same crate).
     last_semantic_dep: Cell<[u8; 8]>,
 }
 
 impl<'a> Recorder<'a> {
-    pub fn new(opts: RecorderOpts<'a>) -> Recorder<'a> {
+    pub fn new(opts: RecorderOpts) -> Recorder<'a> {
         let alloc = opts.alloc;
-        Self::new_with_cache(opts, BindingCache::Owned(RefCell::new(BindingKeys::new_in(alloc))))
+        Self::new_with_cache(opts, BindingCache::Owned(RefCell::new(BindingKeys::new_in())))
     }
 
     /// Creates a recorder sharing `shared`'s stretch-scoped `(ns, name) -> CellKey` BLAKE3 memo
     /// while keeping all read deduplication strictly per-recorder (rule 21).
-    pub fn with_shared_bindings(opts: RecorderOpts<'a>, shared: &'a SharedBindingKeys) -> Recorder<'a> {
+    pub fn with_shared_bindings(opts: RecorderOpts, shared: &'a SharedBindingKeys) -> Recorder<'a> {
         Self::new_with_cache(opts, BindingCache::Shared(shared))
     }
 
     /// Start a new entry with empty membership while retaining worker allocations.
     pub fn with_scratch(
-        opts: RecorderOpts<'a>,
+        opts: RecorderOpts,
         shared: &'a SharedBindingKeys,
         scratch: &'a mut BodyReadScratch,
     ) -> Recorder<'a> {
@@ -860,14 +859,14 @@ impl<'a> Recorder<'a> {
         Self::from_scratch(opts, BindingCache::Shared(shared), Scratch::Worker(scratch))
     }
 
-    fn new_with_cache(opts: RecorderOpts<'a>, binding_keys: BindingCache<'a>) -> Recorder<'a> {
+    fn new_with_cache(opts: RecorderOpts, binding_keys: BindingCache<'a>) -> Recorder<'a> {
         let scratch = { let alloc = opts.alloc;
-            Covariant::new(Box::new(BodyReadScratch::new(alloc), alloc), alloc)
+            Box::new(BodyReadScratch::new(alloc))
         };
         Self::from_scratch(opts, binding_keys, Scratch::Owned(scratch))
     }
 
-    fn from_scratch(opts: RecorderOpts<'a>, binding_keys: BindingCache<'a>, scratch: Scratch<'a>) -> Recorder<'a> {
+    fn from_scratch(opts: RecorderOpts, binding_keys: BindingCache<'a>, scratch: Scratch<'a>) -> Recorder<'a> {
         Recorder {
             alloc: opts.alloc,
             reads: RefCell::new(Vec::new()),
@@ -884,15 +883,15 @@ impl<'a> Recorder<'a> {
             filtered: Cell::new(0),
             covered: Cell::new(0),
             by_kind: [const { Cell::new(0) }; ASK_SLOTS],
-            wholes: RefCell::new(Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), opts.alloc)),
+            wholes: RefCell::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             full: Cell::new(false),
             dropped: Cell::new(None),
             front_seeded: Cell::new(false),
             binding_keys,
-            bloom_masks: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), opts.alloc)),
+            bloom_masks: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             blooms_dirty: Cell::new(false),
             mod_blooms: RefCell::new(Vec::new()),
-            semantic_deps: RefCell::new(Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), opts.alloc)),
+            semantic_deps: RefCell::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             last_semantic_dep: Cell::new([0u8; 8]),
         }
     }
@@ -918,7 +917,7 @@ impl<'a> Recorder<'a> {
     /// Append this recorder's foreign semantic dependencies and canonicalize the union.
     pub fn collect_semantic_deps(&self, own: [u8; 8], out: &mut Vec<[u8; 8]>) {
         let alloc = self.alloc;
-        self.append_semantic_deps(own, &mut ExtendScratch(out, alloc));
+        self.append_semantic_deps(own, out);
         out.sort_unstable();
         dedup_sorted(out);
     }
@@ -926,10 +925,10 @@ impl<'a> Recorder<'a> {
     /// Lazily initializes and returns this recorder's persistent fast-skip filter table
     /// (`ObservedReads`).
     #[inline]
-    pub(super) fn filters(&self) -> &RecorderFilters<'a> {
+    pub(super) fn filters(&self) -> &RecorderFilters {
         self.filters
             .get_or_init(|| { let alloc = self.alloc;
-                Covariant::new(blaze_own::cap::Box::new(RecorderFilters::new(alloc), alloc), alloc)
+                std::boxed::Box::new(RecorderFilters::new(alloc))
             })
     }
 
@@ -1576,7 +1575,7 @@ mod tests {
     /// The same reads put in two orders, with repeats, finish as one list: sorted, each once.
     #[test]
     fn reads_finish_sorted_and_once_whatever_the_order() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let reads = [
             TableRead::Names(NameCell::Item { key: key(3) }),
             TableRead::Head { item: [1; 16], part: 3 },
@@ -1612,14 +1611,11 @@ mod tests {
     }
 
     #[test]
-    fn repeated_items_do_not_allocate_or_place_the_same_questions_again() {
-        let frame = crate::must_ok(blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::tag::Tag::Infer), "recorder frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let mut recorder = Recorder::new(RecorderOpts { alloc: erased.handle() });
+    fn repeated_items_do_not_place_the_same_questions_again() {
+        let mut recorder = Recorder::new(RecorderOpts { alloc: std::alloc::Global });
         let mut placements = 0;
         let mut offers = 0;
         let mut kept = 0;
-        let mut first_peak = 0;
         for item in 0..100 {
             for n in 0..100u8 {
                 let read = TableRead::Names(NameCell::Item { key: key(n % 10) });
@@ -1633,19 +1629,14 @@ mod tests {
             offers += tally.offered;
             kept += tally.kept;
             recorder.reuse_item_buffer(batch);
-            if item == 0 {
-                first_peak = frame.peak();
-            } else {
-                assert_eq!(frame.peak(), first_peak);
-            }
         }
         assert_eq!((offers, kept, placements), (10_000, 2, 10));
-        std::println!("100 items: 10000 offers, 2 kept, 10 placements, no scratch growth after item one");
+        std::println!("100 items: 10000 offers, 2 kept, 10 placements");
     }
 
     #[test]
     fn transferred_and_pending_placements_stay_disjoint_across_batches() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut recorder = Recorder::new(RecorderOpts { alloc });
         let cell = super::PlacedCell { kind: 1, subject: [2; 32], cell: [3; 16] };
         recorder.item(key(1));
@@ -1679,7 +1670,7 @@ mod tests {
     #[test]
     fn a_repeated_question_offers_nothing_and_keeps_one_list() {
         use blaze_typeck::Asking;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let (a, b, c) = (TableRead::Names(NameCell::Module { module: key(1) }), TableRead::Names(NameCell::Item { key: key(2) }), TableRead::Names(NameCell::Item { key: key(5) }));
         let tape = |r: &Recorder<'_>, second: &[TableRead]| {
             r.asking(Some(Asking { kind: 8, repeat: false }));
@@ -1713,7 +1704,7 @@ mod tests {
     /// Inline membership answers repeats without changing the list.
     #[test]
     fn the_filter_answers_recent_repeats_and_keeps_the_list() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let (m, p) = (TableRead::Names(NameCell::Module { module: key(1) }), TableRead::Names(NameCell::Module { module: key(9) }));
         for _ in 0..10 {
@@ -1728,7 +1719,7 @@ mod tests {
     /// `read_mapped` hits the raw memo on repeats without hiding placement errors.
     #[test]
     fn read_mapped_filters_raw_repeats_and_keeps_errors_visible() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let ok_read = TableRead::Names(NameCell::Root { krate: [1; 8] });
         let err_read = TableRead::Names(NameCell::Root { krate: [2; 8] });
@@ -1750,7 +1741,7 @@ mod tests {
     /// Control: the planted drop removes exactly that cell.
     #[test]
     fn a_planted_drop_removes_its_cell() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         r.plant_drop(NameCell::Item { key: key(3) });
         r.item(key(3));
@@ -1763,7 +1754,7 @@ mod tests {
     /// in the canonical index and surfacing placement errors.
     #[test]
     fn read_mapped_skips_mapped_set_for_impls_and_deduplicates() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let r1 = TableRead::Impls { krate: [1; 16], bucket: [0xaa; 16] };
         let r2 = TableRead::Impls { krate: [2; 16], bucket: [0xaa; 16] };
@@ -1788,7 +1779,7 @@ mod tests {
     /// recorders while producing byte-identical read lists and placement counts per recorder.
     #[test]
     fn shared_binding_keys_hash_once_and_keep_per_recorder_reads_equal() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let shared = super::SharedBindingKeys::new(alloc);
         let mods = [key(1), key(2), key(3)];
         let names = ["Vec", "Option", "Result", "Copy"];
@@ -1816,7 +1807,7 @@ mod tests {
             assert_eq!(&owned_reads[..], &pooled_reads[..], "identical read list for module {m:?}");
             assert_eq!(pooled_reads.len(), names.len());
         }
-        assert_eq!(shared.derived(), blaze_own::Int::widen_to::<u64>(names.len()), "each (ns, name) hashed once across all 3 modules");
+        assert_eq!(shared.derived(), ((names.len()) as u64), "each (ns, name) hashed once across all 3 modules");
         assert_eq!(placements, crate::must_ok(u32::try_from(mods.len() * names.len()), "placement count"), "each distinct (module, ns, name) placed once per recorder");
     }
 
@@ -1824,7 +1815,7 @@ mod tests {
     /// `placement memo` so subsequent `read_mapped` calls for the same raw read skip placement.
     #[test]
     fn seed_preplaced_deduplicates_and_warms_placement_memo() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let r1 = TableRead::Names(NameCell::Lang { krate: [1; 8] });
         let r2 = TableRead::Names(NameCell::Root { krate: [1; 8] });
@@ -1856,7 +1847,7 @@ mod tests {
         use blaze_scope::names_cells::{bloom_may_contain, name_bloom_bits};
         use blaze_surface::Namespace;
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let m1 = key(1);
         let m2 = key(2);
         let m3 = key(3);
@@ -1925,7 +1916,7 @@ mod tests {
     #[test]
     fn seed_preplaced_preserves_blooms_and_single_items() {
         use blaze_surface::Namespace;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let r1 = TableRead::Names(NameCell::Root { krate: [1; 8] });
         let r2 = TableRead::Impls { krate: [2; 16], bucket: [0xaa; 16] };
@@ -1968,7 +1959,7 @@ mod tests {
     /// Spilled membership answers every repeat and agrees with a sorted oracle.
     #[test]
     fn wide_filter_keeps_exact_set_and_high_hit_rate() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let mut oracle = super::Vec::new();
         let mut pool = super::Vec::new();
@@ -1986,7 +1977,7 @@ mod tests {
             }
         }
         oracle.sort_unstable();
-        crate::guarded::dedup_sorted(&mut oracle);
+        crate::sorted::dedup_sorted(&mut oracle);
         let (got, tally) = crate::must_ok(r.finish_tallied(), "within cap");
         assert_eq!(&got[..], &oracle[..]);
         assert_eq!(tally.offered, 640);
@@ -1998,7 +1989,7 @@ mod tests {
     /// `Root`, `Links`, `Incoherent`, `Whole`) and the crate's own prefix.
     #[test]
     fn semantic_dep_prefixes_filter_speculative_probes_and_own_crate() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let r = Recorder::new(RecorderOpts { alloc });
         let mk_key = |tag: u8, id: u8| {
             let mut b = [0u8; 32];

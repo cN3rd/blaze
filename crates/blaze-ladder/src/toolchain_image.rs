@@ -28,17 +28,11 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
-use core::marker::PhantomData;
 use core::cmp::Ordering;
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::Brand;
-use blaze_own::BrandedAlloc;
-use blaze_own::DropWith;
+use std::collections::TryReserveError;
 
 use blaze_typeck::ItemKey;
 
@@ -96,7 +90,7 @@ impl EntryKind {
 }
 
 /// Typed errors from building or verifying a `BZTI01` toolchain image (Rule 3).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum ToolchainImageError {
     /// Leading 8 bytes do not match [`TOOLCHAIN_IMAGE_MAGIC`].
     BadMagic,
@@ -124,8 +118,8 @@ pub(crate) enum ToolchainImageError {
     PayloadOutOfBounds { index: u32, offset: u32, len: u32, payload_len: u32 },
     /// Arithmetic or `u32` range overflow while sizing or encoding an image.
     SizeOverflow { what: &'static str },
-    /// Explicit allocator refused an allocation.
-    Alloc(AllocFailure),
+    /// Failed to reserve storage for the image.
+    Alloc(TryReserveError),
 }
 
 impl fmt::Display for ToolchainImageError {
@@ -171,7 +165,7 @@ impl fmt::Display for ToolchainImageError {
             ToolchainImageError::SizeOverflow { what } => {
                 write!(f, "toolchain_image(BZTI01): size overflow in {what}")
             }
-            ToolchainImageError::Alloc(why) => write!(f, "toolchain_image(BZTI01): allocation failed: {why}"),
+            ToolchainImageError::Alloc(ref why) => write!(f, "toolchain_image(BZTI01): allocation failed: {why}"),
         }
     }
 }
@@ -188,22 +182,17 @@ struct StagedEntry {
     payload_len: u32,
 }
 
-/// Sans-IO builder for a zero-copy `BZTI01` toolchain image with ZERO stored allocators.
-///
-/// Owns buffers tied to `'id`. Pass `&BrandedAlloc<'id, A>` for mutations and teardown.
-/// Encoding borrows the staged data and can use an independent allocator. Release the builder via
-/// [`DropWith::drop_with`] or [`Self::free`].
-pub(crate) struct ToolchainImageBuilder<'id> {
+/// Sans-IO builder for a zero-copy `BZTI01` toolchain image.
+pub(crate) struct ToolchainImageBuilder {
     entries: Vec<StagedEntry>,
     payloads: Vec<u8>,
-    brand: PhantomData<Brand<'id>>,
 }
 
-impl<'id> ToolchainImageBuilder<'id> {
+impl ToolchainImageBuilder {
     /// Creates an empty builder without allocating.
     #[inline]
     pub(crate) const fn new() -> Self {
-        Self { entries: Vec::new(), payloads: Vec::new(), brand: PhantomData }
+        Self { entries: Vec::new(), payloads: Vec::new() }
     }
 
     /// Number of staged entries.
@@ -241,12 +230,11 @@ impl<'id> ToolchainImageBuilder<'id> {
             .checked_add(payload_len)
             .ok_or(ToolchainImageError::SizeOverflow { what: "payload slab total" })?;
 
-        let _prev_payload_len = self.payloads.len();
         let staged = StagedEntry { kind, key, content_id, payload_start, payload_len };
-        { 
-            self.payloads.try_extend_from_slice(payload).map_err(ToolchainImageError::Alloc)?;
-            self.entries.push(staged);
-        }
+        self.entries.try_reserve(1).map_err(ToolchainImageError::Alloc)?;
+        self.payloads.try_reserve(payload.len()).map_err(ToolchainImageError::Alloc)?;
+        self.payloads.extend_from_slice(payload);
+        self.entries.push(staged);
         Ok(())
     }
 
@@ -254,8 +242,7 @@ impl<'id> ToolchainImageBuilder<'id> {
     /// a whole-image BLAKE3 checksum trailer.
     ///
     /// Rejects duplicate `(EntryKind, ItemKey)` keys with [`ToolchainImageError::DuplicateEntry`].
-    pub(crate) fn try_encode<'a>(&self, _alloc: Alloc<'a>) -> Result<Vec<u8>, ToolchainImageError>
-{
+    pub(crate) fn try_encode(&self) -> Result<Vec<u8>, ToolchainImageError> {
         let entry_count = u32::try_from(self.entries.len())
             .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry count" })?;
         if entry_count > MAX_TOOLCHAIN_IMAGE_ENTRIES {
@@ -264,7 +251,8 @@ impl<'id> ToolchainImageBuilder<'id> {
         let count_usize = self.entries.len();
 
         // Build deterministic sorted permutation of staged entries without mutating `self`.
-        let mut order = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
+        let mut order = Vec::new();
+        order.try_reserve_exact(count_usize).map_err(ToolchainImageError::Alloc)?;
         for idx in 0..entry_count {
             order.push(idx);
         }
@@ -313,23 +301,17 @@ impl<'id> ToolchainImageBuilder<'id> {
             .and_then(|n| n.checked_add(CHECKSUM_LEN))
             .ok_or(ToolchainImageError::SizeOverflow { what: "image total length" })?;
 
-        let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(total_len).map_err(ToolchainImageError::Alloc)?;
 
         // 1. Header (32 bytes, 8-byte aligned).
-        out.try_extend_from_slice(&TOOLCHAIN_IMAGE_MAGIC)
-            .map_err(ToolchainImageError::Alloc)?;
-        out.try_extend_from_slice(&TOOLCHAIN_IMAGE_VERSION.to_le_bytes())
-            .map_err(ToolchainImageError::Alloc)?;
-        out.try_extend_from_slice(&entry_count.to_le_bytes())
-            .map_err(ToolchainImageError::Alloc)?;
-        out.try_extend_from_slice(&HEADER_LEN_U32.to_le_bytes())
-            .map_err(ToolchainImageError::Alloc)?;
-        out.try_extend_from_slice(&payload_offset_u32.to_le_bytes())
-            .map_err(ToolchainImageError::Alloc)?;
-        out.try_extend_from_slice(&payload_len_u32.to_le_bytes())
-            .map_err(ToolchainImageError::Alloc)?;
-        out.try_extend_from_slice(&0u32.to_le_bytes())
-            .map_err(ToolchainImageError::Alloc)?;
+        out.extend_from_slice(&TOOLCHAIN_IMAGE_MAGIC);
+        out.extend_from_slice(&TOOLCHAIN_IMAGE_VERSION.to_le_bytes());
+        out.extend_from_slice(&entry_count.to_le_bytes());
+        out.extend_from_slice(&HEADER_LEN_U32.to_le_bytes());
+        out.extend_from_slice(&payload_offset_u32.to_le_bytes());
+        out.extend_from_slice(&payload_len_u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
 
         // 2. Sorted 64-byte directory rows.
         let mut running_offset: u32 = 0;
@@ -341,16 +323,11 @@ impl<'id> ToolchainImageBuilder<'id> {
                 .get(idx_usize)
                 .ok_or(ToolchainImageError::InvalidLayout { what: "staged entry index" })?;
             out.push(entry.kind.to_byte());
-            out.try_extend_from_slice(&zero_pad_7)
-                .map_err(ToolchainImageError::Alloc)?;
-            out.try_extend_from_slice(&entry.key.0.to_le_bytes())
-                .map_err(ToolchainImageError::Alloc)?;
-            out.try_extend_from_slice(&entry.content_id.0)
-                .map_err(ToolchainImageError::Alloc)?;
-            out.try_extend_from_slice(&running_offset.to_le_bytes())
-                .map_err(ToolchainImageError::Alloc)?;
-            out.try_extend_from_slice(&entry.payload_len.to_le_bytes())
-                .map_err(ToolchainImageError::Alloc)?;
+            out.extend_from_slice(&zero_pad_7);
+            out.extend_from_slice(&entry.key.0.to_le_bytes());
+            out.extend_from_slice(&entry.content_id.0);
+            out.extend_from_slice(&running_offset.to_le_bytes());
+            out.extend_from_slice(&entry.payload_len.to_le_bytes());
             running_offset = running_offset
                 .checked_add(entry.payload_len)
                 .ok_or(ToolchainImageError::SizeOverflow { what: "running payload offset" })?;
@@ -374,8 +351,7 @@ impl<'id> ToolchainImageBuilder<'id> {
             let bytes = staged_payloads
                 .get(start..end)
                 .ok_or(ToolchainImageError::InvalidLayout { what: "staged payload slice" })?;
-            out.try_extend_from_slice(bytes)
-                .map_err(ToolchainImageError::Alloc)?;
+            out.extend_from_slice(bytes);
         }
 
         // 4. Zero padding to 8-byte alignment + 32-byte whole-image BLAKE3 checksum trailer.
@@ -385,18 +361,16 @@ impl<'id> ToolchainImageBuilder<'id> {
         let pad_slice = pad_zeros
             .get(..pad_usize)
             .ok_or(ToolchainImageError::InvalidLayout { what: "padding length" })?;
-        out.try_extend_from_slice(pad_slice)
-            .map_err(ToolchainImageError::Alloc)?;
+        out.extend_from_slice(pad_slice);
 
         let checksum = ContentId::of(TOOLCHAIN_IMAGE_CHECKSUM_DOMAIN, out.as_slice());
-        out.try_extend_from_slice(&checksum.0)
-            .map_err(ToolchainImageError::Alloc)?;
+        out.extend_from_slice(&checksum.0);
 
         Ok(out)
     }
 }
 
-impl Default for ToolchainImageBuilder<'_> {
+impl Default for ToolchainImageBuilder {
     #[inline]
     fn default() -> Self {
         Self::new()
@@ -671,7 +645,7 @@ fn read_bytes_32(bytes: &[u8], offset: usize, what: &'static str) -> Result<[u8;
 #[cfg(test)]
 mod tests {
     use super::{
-        BrandedAlloc, CHECKSUM_LEN, ContentId, DIR_ENTRY_LEN, EntryKind, HEADER_LEN,
+        CHECKSUM_LEN, ContentId, DIR_ENTRY_LEN, EntryKind, HEADER_LEN,
         ItemKey, TOOLCHAIN_IMAGE_CHECKSUM_DOMAIN, ToolchainImageBuilder, ToolchainImageError,
         VerifiedToolchainImage,
     };
@@ -683,8 +657,8 @@ mod tests {
 
     #[test]
     fn round_trip_encode_open_and_lookup_all_kinds() {
-        let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |_alloc| {
+        let heap = std::alloc::Global;
+        {
             let mut builder = ToolchainImageBuilder::new();
             assert!(builder.is_empty());
 
@@ -704,7 +678,7 @@ mod tests {
             assert_eq!(builder.try_push(EntryKind::Head, empty_key, empty_id, b""), Ok(()));
             assert_eq!(builder.len(), 4);
 
-            let encoded = crate::must_ok({ let alloc = heap; builder.try_encode(alloc) }, "encode image");
+            let encoded = crate::must_ok({ let alloc = heap; builder.try_encode() }, "encode image");
             drop(builder);
 
             // Total image length is 8-byte aligned.
@@ -734,13 +708,13 @@ mod tests {
                 assert_eq!((r2.kind, r2.key), (EntryKind::Air, air_key));
                 assert_eq!((r3.kind, r3.key), (EntryKind::PolyCode, poly_key));
             }
-        });
+        };
     }
 
     #[test]
     fn deterministic_byte_for_byte_regardless_of_insertion_order() {
-        let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |_alloc| {
+        let heap = std::alloc::Global;
+        {
             let items: [(EntryKind, ItemKey, ContentId, &[u8]); 6] = [
                 (EntryKind::Head, ItemKey(10), sample_id(10), b"alpha"),
                 (EntryKind::Head, ItemKey(20), sample_id(20), b"beta-123"),
@@ -766,37 +740,37 @@ mod tests {
 
             let (b1, b2, b3) = { let alloc = heap;
                 (
-                    crate::must_ok(fwd.try_encode(alloc), "encode forward"),
-                    crate::must_ok(rev.try_encode(alloc), "encode reverse"),
-                    crate::must_ok(perm.try_encode(alloc), "encode permuted"),
+                    crate::must_ok(fwd.try_encode(), "encode forward"),
+                    crate::must_ok(rev.try_encode(), "encode reverse"),
+                    crate::must_ok(perm.try_encode(), "encode permuted"),
                 )
             };
             assert_eq!(b1.as_slice(), b2.as_slice());
             assert_eq!(b1.as_slice(), b3.as_slice());
-        });
+        };
     }
 
     #[test]
     fn rejects_duplicate_entries_on_encode() {
-        let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |_alloc| {
+        let heap = std::alloc::Global;
+        {
             let mut builder = ToolchainImageBuilder::new();
             let k = ItemKey(0xCAFE);
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(1), b"a"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(2), b"b"), Ok(()));
-            let result = { let alloc = heap; builder.try_encode(alloc) };
+            let result = { let alloc = heap; builder.try_encode() };
             assert_eq!(result.err(), Some(ToolchainImageError::DuplicateEntry { kind: EntryKind::Air, key: k }));
-        });
+        };
     }
 
     #[test]
     fn rejects_corruption_truncation_bad_magic_and_unsorted_directory() {
-        let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |_alloc| {
+        let heap = std::alloc::Global;
+        {
             let mut builder = ToolchainImageBuilder::new();
             assert_eq!(builder.try_push(EntryKind::Head, ItemKey(1), sample_id(1), b"one"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::PolyCode, ItemKey(2), sample_id(2), b"two-bytes"), Ok(()));
-            let mut base = crate::must_ok({ let alloc = heap; builder.try_encode(alloc) }, "encode image");
+            let mut base = crate::must_ok({ let alloc = heap; builder.try_encode() }, "encode image");
             drop(builder);
 
             // 1. Bad magic rejected.
@@ -842,20 +816,20 @@ mod tests {
                 VerifiedToolchainImage::open(base.as_slice()).err(),
                 Some(ToolchainImageError::UnsortedDirectory { index: 1 })
             );
-        });
+        };
     }
 
     #[test]
     fn empty_image_round_trips() {
-        let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |_alloc| {
+        let heap = std::alloc::Global;
+        {
             let builder = ToolchainImageBuilder::new();
-            let encoded = crate::must_ok({ let alloc = heap; builder.try_encode(alloc) }, "encode empty image");
+            let encoded = crate::must_ok({ let alloc = heap; builder.try_encode() }, "encode empty image");
             drop(builder);
             let view = crate::must_ok(VerifiedToolchainImage::open(encoded.as_slice()), "open empty image");
             assert!(view.is_empty());
             assert_eq!(view.len(), 0);
             assert_eq!(view.lookup(EntryKind::Head, ItemKey(0)), None);
-        });
+        };
     }
 }

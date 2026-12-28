@@ -38,13 +38,10 @@ use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use std::string::String as CapString;
 use std::vec::Vec as CapVec;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
-use crate::guarded::{Covariant, SharedVec};
 use blaze_scope::names_cells::NameCell;
 use blaze_surface::ItemKind;
 
@@ -64,7 +61,7 @@ use super::head::{FreezeError, FreezeFailure, cell_id as head_cell_id, fact_cell
 use super::super::texts::Texts;
 use super::super::heads::NeedsMet;
 use super::cost::{Cost, Part};
-use super::seeds::{HeadSeed, SeedError};
+use super::seeds::{HeadSeed, Heads, SeedError};
 use super::recorder::{CoarseRead, PlacedCell, ReadOf, ReadSink, ReadsFull, Recorder, RecorderOpts, TableRead};
 use super::view::Tables;
 
@@ -78,7 +75,7 @@ pub const VERDICT_CELL: Cell = Cell([0; 16]);
 /// yet is made here, its record pushed to `made`. `ABSENT`: no such cell (an empty bucket, a
 /// head never written), which a later write moves.
 pub trait Make<'a> {
-    fn make(&self, want: &CellId, made: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused>;
+    fn make(&self, want: &CellId, made: &mut SVec<Made>) -> Result<ContentId, MakeRefused>;
 }
 
 /// [`Make`] could not give a cell's digest.
@@ -90,9 +87,9 @@ pub struct MakeRefused {
 /// What a body task runs in.
 pub struct BodyFrame<'n> {
     /// The frame a body's lowering keeps its local items and expansions in.
-    pub frame: &'n blaze_mem::Frame,
+    pub frame: &'n crate::front2::locals::LocalSources,
     /// Where the body's world and its result live.
-    pub alloc: Alloc<'static>,
+    pub alloc: std::alloc::Global,
     /// PLANTED BUG, tests only: the recorder drops every read of this cell.
     #[doc(hidden)]
     pub plant_drop: Option<NameCell>,
@@ -104,7 +101,7 @@ pub struct BodyFrame<'n> {
     /// The request's frozen heads (seeds.rs [`FrozenTable`](super::seeds::FrozenTable), read
     /// only and shared): every head the body needs is filed from them, none lowered. `None`:
     /// the body's store lowers each head it needs (the path before frozen heads).
-    pub heads: Option<&'n dyn HeadSeed<'n>>,
+    pub heads: Option<Heads<'n>>,
     /// What the body's macro calls expand with (body_host.rs `BodySources`: the owner's
     /// environment, the expansion texts, the proc-macro runner), as `check`'s path sets them
     /// (project.rs `set_body_sources`). `None`: each body `env!`, include and proc macro is
@@ -117,7 +114,7 @@ pub struct BodyFrame<'n> {
     /// Stretch-scoped declarative macro preparation table shared across bodies in a stretch so
     /// each body allocates 0 bytes in `frame` for `Prepares`. `None`: `ProjectWorld::over`
     /// allocates a fresh one in `frame`.
-    pub prepared: Option<&'n blaze_scope::body_macros::Prepares<'n>>,
+    pub prepared: Option<&'n blaze_scope::body_macros::Prepares>,
     /// Group-scoped lang-item [`Index`] and receiver [`Pointers`] with their exact recorded
     /// reads, shared across stretches and bodies of a member group so each body replays ~10 reads
     /// instead of rebuilding two `Global` hash maps and scanning all lang items from scratch.
@@ -480,7 +477,7 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
     fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
     fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
     fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-    fn linked<'a>(self, _roots: &[usize], _alloc: Alloc<'a>) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
+    fn linked<'a>(self, _roots: &[usize], _alloc: std::alloc::Global) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
     fn sysroot_std(self) -> Option<Option<usize>> { None }
     fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
     fn walk(self, module: ItemKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -489,10 +486,10 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
     fn written_module(self, module: ItemKey, _n: u8) -> Result<ItemKey, blaze_scope::names::PathError> {
         Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
     }
-    fn traits_in_scope<'b>(self, module: ItemKey, _alloc: Alloc<'b>) -> Result<impl core::ops::Deref<Target = [ItemKey]>, blaze_scope::names::PathError> {
+    fn traits_in_scope<'b>(self, module: ItemKey, _alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [ItemKey]>, blaze_scope::names::PathError> {
         Err::<&'static [ItemKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
     }
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, _alloc: Alloc<'b>) -> Result<blaze_scope::GuardedVec<'b, ItemKey>, blaze_scope::names::PathError> {
+    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, _alloc: std::alloc::Global) -> Result<Vec<ItemKey>, blaze_scope::names::PathError> {
         Err(blaze_scope::names::PathError { module: caller, at: 0, why: blaze_scope::names::Why::NotRead { module: target, layer: blaze_scope::names::Unheld::Step } })
     }
     fn variants(self, _owner: ItemKey) -> Option<super::super::source::VariantRows<'n>> { None }
@@ -538,14 +535,14 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
         Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
     }
     fn module_path(self, _module: ItemKey) -> Option<&'n str> { None }
-    fn failed_call<'b>(self, _call: ItemKey, _bump: blaze_own::Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>
+    fn failed_call<'b>(self, _call: ItemKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
     where
         'n: 'b,
     {
         None
     }
     fn each_item(self, _krate: usize, _each: &mut dyn FnMut(ItemKey, ItemKey)) -> bool { false }
-    fn each_export_candidate(self, _krate: usize, _alloc: Alloc<'_>, _each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool { false }
+    fn each_export_candidate(self, _krate: usize, _alloc: std::alloc::Global, _each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool { false }
     fn block_binding(self, _module: ItemKey, _ns: blaze_surface::Namespace, _name: &str) -> Option<Option<blaze_surface::Binding>> { None }
     fn binds(self, _module: ItemKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool { false }
     fn key_beginning(self, _first: [u8; 16]) -> Option<ItemKey> { None }
@@ -561,13 +558,13 @@ pub struct StretchFront {
     index: super::super::index::IndexIn,
     /// Canonical sorted `(name, key)` lang entries matching `index`, kept so `encode` writes
     /// deterministic `BSF1` bytes independent of hash-map iteration order (rule 25).
-    langs: SharedVec<(String<SharedAlloc<'static>>, ItemKey)>,
+    langs: Vec<(std::string::String, ItemKey)>,
     pointers: super::super::receiver::Pointers,
-    reads: SharedVec<TableRead>,
+    reads: Vec<TableRead>,
 }
 
 impl StretchFront {
-    pub fn new(tables: Tables<'_, '_>, scratch: Alloc<'_>, alloc: blaze_own::SharedAlloc<'static>) -> Result<Self, TaskError> {
+    pub fn new(tables: Tables<'_, '_>, scratch: std::alloc::Global, alloc: std::alloc::Global) -> Result<Self, TaskError> {
         let mut recorder = Recorder::new(RecorderOpts { alloc: scratch });
         let view = tables.reading_into(&recorder);
         let lang_crates = view.lang_crates();
@@ -581,15 +578,15 @@ impl StretchFront {
             (super::super::receiver::Pointers::find(&borrowed, crate::resolve::Paths { names: view }), borrowed.lang_count())
         };
         let (recorded, _) = recorder.take_item().map_err(TaskError::Full)?;
-        let mut reads = SharedVec::from_slice_in(&recorded, alloc);
+        let mut reads = (&recorded).to_vec();
         reads.sort_unstable();
-        let mut langs = SharedVec::with_capacity_in(lang_count, alloc);
+        let mut langs = Vec::with_capacity(lang_count);
         for &krate in lang_crates {
             if tables.records().proc_macro(krate) == Some(true) {
                 continue;
             }
             tables.records().each_lang(krate, &mut |name, key| {
-                langs.push_in((String::from_str_in(name, alloc), key));
+                langs.push(((name).to_owned(), key));
             });
         }
         langs.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()).then_with(|| a.1.cmp(&b.1)));
@@ -601,7 +598,7 @@ impl StretchFront {
     /// Encodes `self` into the deterministic `BSF1` binary layout (rule 25):
     /// `BSF1 | scope_len u32 | scope [u32] | langs_len u32 | langs [(len u32, utf8, key 32)] |
     ///  pointers (boxed, rc, arc, pin) | reads_len u32 | reads [TableRead]`.
-    pub fn encode<A: core::alloc::Allocator>(&self, out: &mut std::vec::Vec<u8, A>) -> Result<(), StretchFrontError> {
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), StretchFrontError> {
         self.encode_into(out)
     }
 
@@ -641,7 +638,7 @@ impl StretchFront {
 
     /// Decodes a `BSF1` record into [`StretchFront`] allocated in `alloc`, validating magic,
     /// bounds, UTF-8, strict canonical ordering, and zero trailing bytes once (rule 3, rule 74).
-    pub fn decode(bytes: &[u8], alloc: blaze_own::SharedAlloc<'static>) -> Result<Self, StretchFrontError> {
+    pub fn decode(bytes: &[u8], alloc: std::alloc::Global) -> Result<Self, StretchFrontError> {
         let mut r = BsfReader::new(bytes);
         let magic = r.take_array::<4>()?;
         if &magic != STRETCH_FRONT_MAGIC {
@@ -652,7 +649,7 @@ impl StretchFront {
         if scope_len > r.remaining() / 4 {
             return Err(StretchFrontError::Short { need: scope_len.saturating_mul(4), left: r.remaining() });
         }
-        let mut scope = SharedVec::with_capacity_in(scope_len, alloc);
+        let mut scope = Vec::with_capacity(scope_len);
         let mut prev_scope: Option<usize> = None;
         for at in 0..scope_len {
             let raw = r.take_u32()?;
@@ -661,7 +658,7 @@ impl StretchFront {
                 return Err(StretchFrontError::UnsortedScope { at });
             }
             prev_scope = Some(krate);
-            scope.push_in(krate);
+            scope.push(krate);
         }
         let langs_len_u32 = r.take_u32()?;
         if scope.is_empty() && langs_len_u32 > 0 {
@@ -671,7 +668,7 @@ impl StretchFront {
         if langs_len > r.remaining() / 36 {
             return Err(StretchFrontError::Short { need: langs_len.saturating_mul(36), left: r.remaining() });
         }
-        let mut borrowed_langs: SharedVec<(&str, ItemKey)> = SharedVec::with_capacity_in(langs_len, alloc);
+        let mut borrowed_langs: Vec<(&str, ItemKey)> = Vec::with_capacity(langs_len);
         let mut prev_lang: Option<&str> = None;
         for at in 0..langs_len {
             let name_len_u32 = r.take_u32()?;
@@ -683,7 +680,7 @@ impl StretchFront {
             }
             prev_lang = Some(name);
             let key = r.take_item_key()?;
-            borrowed_langs.push_in((name, key));
+            borrowed_langs.push((name, key));
         }
         let pointers = super::super::receiver::Pointers {
             boxed: decode_pointer(&mut r)?,
@@ -699,7 +696,7 @@ impl StretchFront {
         if reads_len > r.remaining() / 10 {
             return Err(StretchFrontError::Short { need: reads_len.saturating_mul(10), left: r.remaining() });
         }
-        let mut reads = SharedVec::with_capacity_in(reads_len, alloc);
+        let mut reads = Vec::with_capacity(reads_len);
         let mut prev_read: Option<TableRead> = None;
         for at in 0..reads_len {
             let read = decode_table_read(&mut r)?;
@@ -707,16 +704,16 @@ impl StretchFront {
                 return Err(StretchFrontError::UnsortedReads { at });
             }
             prev_read = Some(read);
-            reads.push_in(read);
+            reads.push(read);
         }
         if r.remaining() != 0 {
             return Err(StretchFrontError::Trailing { extra: r.remaining() });
         }
         let source = DecodeLangSource { first_crate: scope.first().copied(), langs: borrowed_langs.as_slice() };
         let index = super::super::index::IndexIn::from_source_in(source, scope.as_slice(), alloc).map_err(|_| StretchFrontError::LangConflict)?;
-        let mut langs = SharedVec::with_capacity_in(borrowed_langs.len(), alloc);
+        let mut langs = Vec::with_capacity(borrowed_langs.len());
         for &(name, key) in borrowed_langs.iter() {
-            langs.push_in((String::from_str_in(name, alloc), key));
+            langs.push(((name).to_owned(), key));
         }
         Ok(Self { index, langs, pointers, reads })
     }
@@ -738,96 +735,38 @@ impl StretchFront {
 
     #[cfg(test)]
     /// The canonical sorted `(name, key)` lang entries held by [`Self`].
-    pub(crate) fn langs(&self) -> &[(String<blaze_own::SharedAlloc<'static>>, ItemKey)] {
+    pub(crate) fn langs(&self) -> &[(std::string::String, ItemKey)] {
         &self.langs
     }
-}
-
-/// Configuration for [`StretchStore::new`].
-pub struct StretchStoreOpts {
-    /// Virtual address-space reservation for the stretch heads frame (e.g. `512 MiB`).
-    pub reserve: usize,
-    /// Soft live-byte cap on `heads_frame.used()` past which the stretch store rolls over
-    /// (drops `Store` + `Keys`, resets `heads_frame`, and trims to `keep`) between bodies.
-    pub cap: usize,
-    /// Committed bytes retained in `heads_frame` after a rollover trim.
-    pub keep: usize,
-    /// Allocator for the pinned `Box<blaze_mem::Frame>` and reusable slot header (once per stretch).
-    pub alloc: Alloc<'static>,
 }
 
 struct StretchStoreInner<'n> {
     store: super::super::heads::Store<'n>,
     keys: Keys,
-    facts: blaze_typeck::infer::FactCache<'static>,
+    facts: blaze_typeck::infer::FactCache,
     facts_crate: Option<usize>,
     bucket_index: Option<super::super::buckets::BucketIndex>,
-    heads_alloc: Alloc<'static>,
-}
-
-struct StretchStoreSlot<'n> {
-    inner: Option<StretchStoreInner<'n>>,
+    heads_alloc: std::alloc::Global,
 }
 
 /// Stretch-scoped reusable [`super::super::heads::Store`] and [`Keys`] across consecutive
 /// same-group bodies checked over frozen heads (`frame.heads.is_some()`).
-///
-/// Field order is load-bearing for `Drop`: `slot` drops FIRST (dropping `Store` and `Keys` while
-/// `heads_frame` and its embedded `Erased` allocator handle are still alive), and `heads_frame`
-/// drops SECOND (unmapping the virtual memory). `heads_frame` is boxed so moving [`StretchStore`]
-/// never invalidates the `Erased<&Frame>` handle placed inside `heads_frame`.
+#[derive(Default)]
 pub struct StretchStore<'n> {
-    slot: std::boxed::Box<StretchStoreSlot<'n>>,
-    heads_frame: std::boxed::Box<blaze_mem::Frame>,
-    cap: usize,
-    keep: usize,
+    inner: Option<StretchStoreInner<'n>>,
+    #[cfg(test)]
     rollovers: u64,
 }
 
 impl<'n> StretchStore<'n> {
-    /// Reserves a dedicated heads frame for reusing imported frozen heads across bodies of one
-    /// stretch without allocating into `BODIES_FRAME` or leaking across stretches.
-    pub fn new(opts: StretchStoreOpts) -> Result<StretchStore<'n>, blaze_mem::MemError> {
-        let frame = blaze_mem::Frame::with_reserve(opts.reserve, blaze_mem::Tag::Infer)?;
-        Ok(StretchStore {
-            slot: std::boxed::Box::new_in(StretchStoreSlot { inner: None }, opts.alloc),
-            heads_frame: std::boxed::Box::new_in(frame, opts.alloc),
-            cap: opts.cap,
-            keep: opts.keep,
-            rollovers: 0,
-        })
-    }
-
-    /// Bytes currently committed in the stretch heads frame.
-    pub fn committed(&self) -> usize {
-        self.heads_frame.committed()
+    pub fn new() -> Self {
+        Self::default()
     }
 
     #[cfg(test)]
-    /// Bytes currently live in the stretch heads frame.
-    pub(crate) fn used(&self) -> usize {
-        self.heads_frame.used()
-    }
-
-    /// Takes any recorded exhaustion of the stretch heads frame, returning `(used, reserved)`.
-    pub fn take_exhaustion(&self) -> Option<(usize, usize)> {
-        self.heads_frame.take_refusal().map(|full| (full.used, self.heads_frame.reserved()))
-    }
-
-    #[cfg(test)]
-    /// Number of times this stretch store rolled over (due to taint or exceeding `cap`).
+    /// Number of times a tainted store was discarded.
     pub(crate) fn rollovers(&self) -> u64 {
         self.rollovers
-    }
-
-    fn reset_frame(&mut self) {
-        // Drop `Store` and `Keys` BEFORE resetting `heads_frame` so every persistent table drops
-        // while `heads_frame` and its embedded `Erased` handle are still live.
-        drop(self.slot.inner.take());
-        self.heads_frame.reset();
-        if self.heads_frame.committed() > self.keep {
-            self.heads_frame.trim(self.keep);
-        }
     }
 
     #[inline(never)]
@@ -835,39 +774,29 @@ impl<'n> StretchStore<'n> {
         &mut self,
         sized: Option<ItemKey>,
         pointers: super::super::receiver::Pointers,
-        body_frame: &'n blaze_mem::Frame,
+        body_frame: &'n crate::front2::locals::LocalSources,
     ) -> StretchStoreInner<'n> {
-        if let Some(inner) = self.slot.inner.take() {
+        if let Some(inner) = self.inner.take() {
             return inner;
         }
-        if self.heads_frame.used() > 0 {
-            self.heads_frame.reset();
-            if self.heads_frame.committed() > self.keep {
-                self.heads_frame.trim(self.keep);
-            }
-        }
-        let frame_ref: &blaze_mem::Frame = &self.heads_frame;
-        let erased: &blaze_own::Erased<&blaze_mem::Frame> = frame_ref.alloc(blaze_own::Erased::new(frame_ref));
-        // SAFETY: `self.heads_frame` is boxed at a pinned heap address, `erased` lives inside
-        // `self.heads_frame`, `self.slot` drops before `self.heads_frame`, and any taken
-        // `StretchStoreInner` is returned or dropped before `reset_frame()` or `Drop` runs via
-        // `BodyWorldGuard`.
-        let heads_alloc = unsafe { body_world_alloc(erased.handle()) };
+        let heads_alloc = std::alloc::Global;
         let mut store = super::super::heads::Store::new(sized, body_frame, heads_alloc);
         store.pointers = pointers;
         let keys = Keys::new_in(heads_alloc);
-        let facts = blaze_typeck::infer::FactCache::new_in(heads_alloc);
+        let facts = blaze_typeck::infer::FactCache::new_in();
         StretchStoreInner { store, keys, facts, facts_crate: None, bucket_index: None, heads_alloc }
     }
 
     #[inline(never)]
     fn put_back(&mut self, inner: StretchStoreInner<'n>, status: super::super::heads::ReuseStatus) {
-        if status == super::super::heads::ReuseStatus::Clean && self.heads_frame.used() <= self.cap {
-            self.slot.inner = Some(inner);
+        if status == super::super::heads::ReuseStatus::Clean {
+            self.inner = Some(inner);
         } else {
             drop(inner);
-            self.rollovers = self.rollovers.saturating_add(1);
-            self.reset_frame();
+            #[cfg(test)]
+            {
+                self.rollovers = self.rollovers.saturating_add(1);
+            }
         }
     }
 }
@@ -883,7 +812,7 @@ pub enum CellAsk {
 }
 
 impl CellAsk {
-    fn during_seed(verdict: &BodyVerdict<'_>, key: blaze_typeck::ItemKey) -> Self {
+    fn during_seed(verdict: &BodyVerdict, key: blaze_typeck::ItemKey) -> Self {
         let facts = match &verdict.facts {
             Ok(facts) => facts,
             Err(why) => return Self::SeedWithoutReads(*why),
@@ -974,7 +903,7 @@ struct ObservedReads<'r, 'a, 't, 'n, 'k> {
     keyer: Option<&'k dyn ReadKeyer>,
     item_keyer: Option<&'k dyn ReadKeyer>,
     error: RefCell<Option<TaskError>>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
 impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
@@ -983,7 +912,7 @@ impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
         tables: Tables<'t, 'n>,
         keyer: Option<&'k dyn ReadKeyer>,
         item_keyer: Option<&'k dyn ReadKeyer>,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Self {
         Self {
             recorder,
@@ -1021,7 +950,7 @@ impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
     fn record_filtered<K: Copy + Eq + core::hash::Hash, const N: usize>(
         &self,
         read: TableRead,
-        filter: &super::recorder::SeenFilter<'a, K, N>,
+        filter: &super::recorder::SeenFilter<K, N>,
         key: K,
         slot: usize,
     ) {
@@ -1168,9 +1097,9 @@ impl core::fmt::Display for TaskError {
 }
 
 /// A body task's answer: the engine's result, the records made inline, and what tests compare.
-pub struct BodyOut<'a> {
-    pub done: Done<'a>,
-    pub(crate) made: SVec<'a, Made<'a>>,
+pub struct BodyOut {
+    pub done: Done,
+    pub(crate) made: SVec<Made>,
     /// The verdict's canonical bytes: `done.out` is their digest.
     pub bytes: CapVec<u8>,
     /// The recorder's list (sorted, each once), before it is named as cells.
@@ -1200,7 +1129,7 @@ pub struct BodyOut<'a> {
 /// body). The row itself is made by the caller from `cells` ([`BodyChecked::done_in`]), sized
 /// to what it keeps: before, the row's list was `cells` (in the request's arena, sized to the
 /// recorder's list) and every list beside it was in the request's arena too.
-pub(crate) struct BodyChecked<'a, 'w> {
+pub(crate) struct BodyChecked {
     /// The verdict's digest (`Done::out`).
     pub(crate) out: ContentId,
     /// Whether the body was refused, left a gap, or its borrows were refused (`Done::failed`).
@@ -1209,7 +1138,7 @@ pub(crate) struct BodyChecked<'a, 'w> {
     pub(crate) findings: u32,
     /// Each cell the body read with the digest [`Make`] gave, sorted by cell and each once.
     pub(crate) cells: CapVec<(CellId, ContentId)>,
-    pub(crate) made: SVec<'a, Made<'a>>,
+    pub(crate) made: SVec<Made>,
     /// As [`BodyOut`]'s fields of the same names.
     pub(crate) bytes: CapVec<u8>,
     pub(crate) reads: CapVec<TableRead>,
@@ -1220,7 +1149,7 @@ pub(crate) struct BodyChecked<'a, 'w> {
     /// What the check's working lists took in `work` ([`WorkBytes`]).
     pub(crate) work: WorkBytes,
     /// As [`BodyReads::typed`].
-    pub(crate) typed: Option<crate::front2::project::CheckedBytes<'w>>,
+    pub(crate) typed: Option<crate::front2::project::CheckedBytes>,
 }
 
 /// The bytes a body's check took in its `work` allocator, by kind, counted from the lists'
@@ -1246,14 +1175,14 @@ pub struct WorkBytes {
     pub goal_hits: u64,
 }
 
-impl<'a, 'w> BodyChecked<'a, 'w> {
+impl BodyChecked {
     /// The engine's row of this answer for `task` under `name`, in `alloc`: its reads `cells`
     /// as they are (no widening), one block of their length; its one define the verdict cell
     /// unless it failed.
-    pub(crate) fn done_in<'r>(&self, task: &Task, name: Name, alloc: SharedAlloc<'r>) -> Done<'r> {
-        let mut reads: SVec<'r, (CellId, ContentId)> = SVec::with_capacity_in(self.cells.len(), alloc);
+    pub(crate) fn done_in<'r>(&self, task: &Task, name: Name, alloc: std::alloc::Global) -> Done {
+        let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity_in(self.cells.len(), alloc);
         reads.extend_from_slice(&self.cells);
-        let mut defines: SVec<'r, (Cell, ContentId)> = SVec::with_capacity_in(usize::from(!self.failed), alloc);
+        let mut defines: SVec<(Cell, ContentId)> = SVec::with_capacity_in(usize::from(!self.failed), alloc);
         if !self.failed {
             defines.push((VERDICT_CELL, self.out));
         }
@@ -1291,7 +1220,7 @@ pub enum SaidWhat {
 
 /// The body `task` names, checked over `tables` (module docs), every list in `shared`: the
 /// tests' form, the answer and its row in one allocator.
-pub fn check_body<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, shared: SharedAlloc<'a>) -> Result<BodyOut<'a>, TaskError> {
+pub fn check_body<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, shared: std::alloc::Global) -> Result<BodyOut, TaskError> {
     check_body_in(tables, task, frame, make, shared, Coverage::WithLocals)
 }
 
@@ -1303,8 +1232,8 @@ pub(super) enum Coverage {
 
 /// [`check_body`] with its coverage named (local_fns_tests.rs: `RootOnly`, the control), every
 /// list in `shared`: [`check_split`] with one allocator for both, its row made from its cells.
-pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, shared: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyOut<'a>, TaskError> {
-    let checked = check_split(tables, task, frame, make, shared.local(), shared, coverage)?;
+pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, shared: std::alloc::Global, coverage: Coverage) -> Result<BodyOut, TaskError> {
+    let checked = check_split(tables, task, frame, make, shared, shared, coverage)?;
     let done = checked.done_in(task, task.planned.name, shared);
     let BodyChecked { made, bytes, reads, held, said, goal_hits, read_tally, .. } = checked;
     Ok(BodyOut { done, made, bytes, reads, held, said, goal_hits, read_tally })
@@ -1315,13 +1244,13 @@ pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: 
 /// two allocators ([`BodyChecked`]): `work`, where the check works and which the caller frees as
 /// the body ends, and `out`, where what outlives the body (the records made inline) goes. The
 /// row is the caller's to make from the answer's `cells` (the engine widens them first).
-pub(crate) fn check_body_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>) -> Result<BodyChecked<'a, 'w>, TaskError> {
+pub(crate) fn check_body_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: std::alloc::Global, out: std::alloc::Global) -> Result<BodyChecked, TaskError> {
     check_split(tables, task, frame, make, work, out, Coverage::WithLocals)
 }
 
 /// A verdict and the distinct questions that produced it. No ID has been derived and no
 /// engine cell has been looked up. A stretch places and combines these with its other reads.
-pub struct BodyReads<'w> {
+pub struct BodyReads {
     pub out: ContentId,
     pub failed: bool,
     pub findings: u32,
@@ -1341,7 +1270,7 @@ pub struct BodyReads<'w> {
     /// `Some` for a root whose types are clean, whatever its borrows say (`keeps_typed`; front2
     /// borrows.rs `check_borrows_in` encodes it): the caller puts it as it is, under the body's
     /// check name.
-    pub typed: Option<crate::front2::project::CheckedBytes<'w>>,
+    pub typed: Option<crate::front2::project::CheckedBytes>,
     /// The root's types are clean but it has no checked record because its check left stalled
     /// goals, decided after the record (front2 stalled_goals.rs): the run meets a `TypedGap`
     /// for it. The run's census sums this flag over its bodies (the engine's Bodies stage, which
@@ -1354,7 +1283,7 @@ pub struct BodyReads<'w> {
     asked: blaze_ask::Counts,
 }
 
-pub fn check_body_reads<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>) -> Result<BodyReads<'w>, TaskError> {
+pub fn check_body_reads<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: std::alloc::Global) -> Result<BodyReads, TaskError> {
     record_body(tables, task, frame, work, Coverage::WithLocals, false)
 }
 
@@ -1365,17 +1294,17 @@ pub fn check_body_item<'n, 'w>(
     tables: Tables<'_, 'n>,
     task: &Task,
     frame: &BodyFrame<'n>,
-    work: Alloc<'w>,
+    work: std::alloc::Global,
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     encoding: &mut CapString,
     stretch_store: Option<&mut StretchStore<'n>>,
-) -> Result<BodyReads<'w>, TaskError> {
+) -> Result<BodyReads, TaskError> {
     record_body_observed(tables, task, frame, work, recorder, keyer, Coverage::WithLocals, ReadReport::Entry(encoding), stretch_store)
 }
 
 /// The one check behind [`check_body`], [`check_body_in`] and [`check_body_split`].
-fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyChecked<'a, 'w>, TaskError> {
+fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: std::alloc::Global, out: std::alloc::Global, coverage: Coverage) -> Result<BodyChecked, TaskError> {
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, work, coverage, true)?;
     let mut made = SVec::new_in(out);
     let mut cells = {  CapVec::with_capacity(reads.len()) };
@@ -1385,12 +1314,12 @@ fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFram
         {  cells.push((id, saw)) };
     }
     cells.sort_unstable_by_key(|pair| pair.0);
-    crate::guarded::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
+    crate::sorted::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
     work_bytes.cells = u64::try_from(cells.capacity().saturating_mul(core::mem::size_of::<(CellId, ContentId)>())).unwrap_or(u64::MAX);
     Ok(BodyChecked { out: digest, failed, findings, cells, made, bytes, reads, held, said, goal_hits, read_tally, work: work_bytes, typed })
 }
 
-fn record_body<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>, coverage: Coverage, sorted_report: bool) -> Result<BodyReads<'w>, TaskError> {
+fn record_body<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: std::alloc::Global, coverage: Coverage, sorted_report: bool) -> Result<BodyReads, TaskError> {
     let mut recorder = Recorder::new(RecorderOpts { alloc: work });
     let report = if sorted_report { ReadReport::Sorted } else { ReadReport::Distinct };
     record_body_observed(tables, task, frame, work, &mut recorder, None, coverage, report, None)
@@ -1406,13 +1335,13 @@ fn record_body_observed<'n, 'w>(
     tables: Tables<'_, 'n>,
     task: &Task,
     frame: &BodyFrame<'n>,
-    work: Alloc<'w>,
+    work: std::alloc::Global,
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     coverage: Coverage,
     report: ReadReport<'_>,
     stretch_store: Option<&mut StretchStore<'n>>,
-) -> Result<BodyReads<'w>, TaskError> {
+) -> Result<BodyReads, TaskError> {
     // D161 step 3's oracle over EVERY body any test checks (`--features asks-oracle`): the body
     // run both ways first, their answers equal or the test fails naming both.
     #[cfg(feature = "asks-oracle")]
@@ -1445,15 +1374,15 @@ fn record_body_observed<'n, 'w>(
 
 /// Two answers of one body, one per side of D161 step 3's seam (front2 asks.rs `AsksMet`), that
 /// differ: the body, what the one ask made by fact, and both results (rule 19).
-pub struct AsksDiffer<'w> {
+pub struct AsksDiffer {
     pub(crate) body: Name,
-    pub(crate) again: BodyReads<'w>,
-    pub(crate) once: BodyReads<'w>,
+    pub(crate) again: BodyReads,
+    pub(crate) once: BodyReads,
     /// The `Once` side's failure, where it failed and the `Again` side did not (or both).
     pub(crate) errors: (Option<TaskError>, Option<TaskError>),
 }
 
-impl core::fmt::Display for AsksDiffer<'_> {
+impl core::fmt::Display for AsksDiffer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         writeln!(f, "D161 step 3 oracle: body {:?} answers differ between `AsksMet::Again` and `AsksMet::Once` (front2 asks.rs)", self.body)?;
         let asked = &self.once.asked;
@@ -1485,7 +1414,7 @@ impl core::fmt::Display for AsksDiffer<'_> {
     }
 }
 
-impl core::fmt::Debug for AsksDiffer<'_> {
+impl core::fmt::Debug for AsksDiffer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(self, f)
     }
@@ -1506,7 +1435,7 @@ impl core::fmt::Debug for AsksDiffer<'_> {
 /// - for a body whose types a side did not check clean, the verdict bytes may differ only by
 ///   the gaps named: `Again` lists every gap of every round, speculative ones included; `Once`
 ///   the gaps met before its run stopped. Both must fail.
-fn asks_agree(a: &BodyReads<'_>, o: &BodyReads<'_>) -> bool {
+fn asks_agree(a: &BodyReads, o: &BodyReads) -> bool {
     let subset = o.reads.as_slice().iter().all(|read| a.reads.as_slice().binary_search(read).is_ok());
     let types_clean = a.typed.is_some() && o.typed.is_some();
     if (a.failed || o.failed) && !types_clean {
@@ -1531,9 +1460,9 @@ fn asks_agree(a: &BodyReads<'_>, o: &BodyReads<'_>) -> bool {
 /// said on its own `asks-oracle SEED REFUSED` line and passes (counted apart, not a
 /// difference). `plant` is the control's (`AsksPlant::RefuseMade` must differ on a seeded body
 /// that imports a head).
-pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>, plant: super::super::asks::AsksPlant) -> Result<(), AsksDiffer<'w>> {
+pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: std::alloc::Global, plant: super::super::asks::AsksPlant) -> Result<(), AsksDiffer> {
     use super::super::asks::AsksMet;
-    let run = |met: AsksMet, heads: Option<&'n dyn HeadSeed<'n>>| {
+    let run = |met: AsksMet, heads: Option<Heads<'n>>| {
         let shadow = BodyFrame { frame: frame.frame, alloc: frame.alloc, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads, sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
         let mut recorder = Recorder::new(RecorderOpts { alloc: work });
         record_body_as(tables, task, &shadow, work, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
@@ -1543,15 +1472,10 @@ pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFra
     // exercises the one ask on EVERY body. A head the seed cannot freeze (no constant
     // evaluator, receiver pointers not looked up: the record form's known limits) is a seed
     // refusal, said on its own line and counted apart, never a difference.
-    let (again, once) = match frame.heads {
-        Some(heads) => (run(AsksMet::Again, Some(heads)), run(AsksMet::Once(plant), Some(heads))),
+    let (again, once) = match &frame.heads {
+        Some(heads) => (run(AsksMet::Again, Some(heads.clone())), run(AsksMet::Once(plant), Some(heads.clone()))),
         None => {
-            let side = |met: AsksMet| {
-                let seed = oracle_seed(tables, frame);
-                let got = run(met, Some(seed as &'n dyn HeadSeed<'n>));
-                release_oracle_seed(tables, frame, seed);
-                got
-            };
+            let side = |met: AsksMet| run(met, Some(oracle_seed(tables, frame)));
             let (again, once) = (side(AsksMet::Again), side(AsksMet::Once(plant)));
             if let Some(error) = [&again, &once].into_iter().find_map(|got| got.as_ref().err().filter(|e| matches!(e, TaskError::Seed { .. }))) {
                 std::eprintln!("asks-oracle SEED REFUSED (counted apart, not a difference): {error}");
@@ -1597,11 +1521,10 @@ pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFra
 /// Fresh frozen heads for one side of [`compare_asks`] over a body its frame gives none: the
 /// tests' seed (front2_tables_cost.rs's `Freezing`) over the tables' records, with `sized`
 /// from the lang crates, no constant evaluator and receiver pointers not looked up (a head
-/// that needs either is a seed refusal, counted apart). Placed in the body's frame (`'n`),
-/// whose bump never runs its destructor: [`release_oracle_seed`] drops what it froze.
-fn oracle_seed<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> &'n super::seeds::Freezing<'n, 'n, &'n Records<'n>> {
+/// that needs either is a seed refusal, counted apart).
+fn oracle_seed<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> Heads<'n> {
     let names = tables.records();
-    frame.frame.alloc(super::seeds::Freezing::new(names, oracle_heads(tables, frame)))
+    Heads::Shared(std::rc::Rc::new(super::seeds::Freezing::new(names, oracle_heads(tables, frame))))
 }
 
 /// The empty frozen heads [`oracle_seed`] starts from.
@@ -1618,23 +1541,17 @@ fn oracle_heads<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> super::hea
     super::head::SeededHeads::new(super::head::SeededHeadsOpts { names, sized, pointers: super::super::receiver::Pointers::NOT_LOOKED_UP, frame: frame.frame, scratch: frame.alloc, alloc: frame.alloc, consts: None, known: None, owners: None })
 }
 
-/// Drops what an [`oracle_seed`] froze (its cells are in `frame.alloc`, which the frame's bump
-/// would never free): its heads are swapped for empty ones, which hold nothing.
-fn release_oracle_seed<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>, seed: &super::seeds::Freezing<'n, 'n, &'n Records<'n>>) {
-    drop(seed.heads.replace(oracle_heads(tables, frame)));
-}
-
 /// The enter-once cost test's entry (front2 tables/enter_once_tests.rs): `task`'s body on one
 /// side of D161's seam, `met`, with the frame as given (its meter included, which
 /// [`compare_asks`] drops), a fresh recorder and its read list sorted.
 #[cfg(test)]
-pub(crate) fn record_body_met<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>, met: super::super::asks::AsksMet) -> Result<BodyReads<'w>, TaskError> {
+pub(crate) fn record_body_met<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: std::alloc::Global, met: super::super::asks::AsksMet) -> Result<BodyReads, TaskError> {
     let mut recorder = Recorder::new(RecorderOpts { alloc: work });
     record_body_as(tables, task, frame, work, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
 }
 
 #[cfg(test)]
-impl<'w> BodyReads<'w> {
+impl BodyReads {
     /// The verdict's bytes (what `out` digests).
     pub(crate) fn verdict_bytes(&self) -> &[u8] {
         self.bytes.as_slice()
@@ -1652,14 +1569,14 @@ impl<'w> BodyReads<'w> {
 
     /// Whether the two sides of D161's seam agree on this body ([`asks_agree`]): `self` the
     /// `Again` side's, `once` the `Once` side's, both with sorted read lists.
-    pub(crate) fn agrees_with_once(&self, once: &BodyReads<'_>) -> bool {
+    pub(crate) fn agrees_with_once(&self, once: &BodyReads) -> bool {
         asks_agree(self, once)
     }
 
     /// What of [`asks_agree`]'s relation fails between `self` (the `Again` side) and `once`, by
     /// field: each a line naming the field and how it differs (the first byte apart, the
     /// lengths, the `Once` reads missing from the `Again` list). Empty when they agree.
-    pub(crate) fn once_differs(&self, once: &BodyReads<'_>) -> std::string::String {
+    pub(crate) fn once_differs(&self, once: &BodyReads) -> std::string::String {
         let mut s = std::string::String::new();
         let first_apart = |a: &[u8], b: &[u8]| a.iter().zip(b.iter()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
         if self.out != once.out {
@@ -1712,13 +1629,13 @@ pub enum RepeatsPlant {
 
 /// Two read lists of one body, one per side of the recorder's repeats seam (recorder.rs
 /// `Repeats`), that differ: the body, the first read apart, and both tallies (rule 19).
-pub struct RepeatsDiffer<'w> {
+pub struct RepeatsDiffer {
     pub(crate) body: Name,
-    pub(crate) offer: Result<BodyReads<'w>, TaskError>,
-    pub(crate) quiet: Result<BodyReads<'w>, TaskError>,
+    pub(crate) offer: Result<BodyReads, TaskError>,
+    pub(crate) quiet: Result<BodyReads, TaskError>,
 }
 
-impl core::fmt::Display for RepeatsDiffer<'_> {
+impl core::fmt::Display for RepeatsDiffer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         writeln!(f, "repeats oracle: body {:?} reads differ between `Repeats::Offer` and `Repeats::Quiet` (front2 tables/recorder.rs)", self.body)?;
         match (&self.offer, &self.quiet) {
@@ -1743,7 +1660,7 @@ impl core::fmt::Display for RepeatsDiffer<'_> {
     }
 }
 
-impl core::fmt::Debug for RepeatsDiffer<'_> {
+impl core::fmt::Debug for RepeatsDiffer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(self, f)
     }
@@ -1757,9 +1674,9 @@ impl core::fmt::Debug for RepeatsDiffer<'_> {
 /// tally has `memo` > 0 where a run asked a question twice. `plant` is the control's
 /// ([`RepeatsPlant::DropFirst`] must differ on any body that reads a names cell). Equal: the
 /// two sides' tallies, `Offer`'s then `Quiet`'s (zero for two equal refusals).
-pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>, plant: RepeatsPlant) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer<'w>> {
+pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: std::alloc::Global, plant: RepeatsPlant) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer> {
     use super::recorder::Repeats;
-    let shadow = BodyFrame { frame: frame.frame, alloc: frame.alloc, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads: frame.heads, sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
+    let shadow = BodyFrame { frame: frame.frame, alloc: frame.alloc, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads: frame.heads.clone(), sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
     let run = |repeats: Repeats, drop: Option<NameCell>| {
         let mut recorder = Recorder::new(RecorderOpts { alloc: work });
         recorder.set_repeats(repeats);
@@ -1796,46 +1713,25 @@ pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &Body
     Err(RepeatsDiffer { body: task.planned.name, offer, quiet })
 }
 
-/// Borrows a body task's resettable scratch allocator (`work: Alloc<'w>`) as `Alloc<'static>`
-/// for a [`ProjectWorld`] created inside [`record_body_as`] and dropped before it returns.
-///
-/// # Safety
-///
-/// Every value allocated through the returned handle (the `ProjectWorld`, its `Store`,
-/// `Buckets`, `InferCtx`, `Checked`, and any temporary scratch passed to `HeadSeed::seed`)
-/// MUST be dropped before `'w` ends (before [`record_body_as`] returns or finishes unwinding),
-/// and no copy of the handle or allocation backed by it may escape into [`BodyReads`],
-/// [`TaskError`], `frame`, `tables`, or any shared state.
-#[inline]
-unsafe fn body_world_alloc<'w>(work: Alloc<'w>) -> Alloc<'static> {
-    // SAFETY: `Alloc<'w>` and `Alloc<'static>` are instantiations of the same struct differing
-    // only in a phantom lifetime marker, so their layouts are identical; the caller enforces
-    // that every allocation made through the returned handle is dropped before `'w` ends.
-    unsafe { core::mem::transmute::<Alloc<'w>, Alloc<'static>>(work) }
-}
-
 /// Stack RAII guard owning the body's [`ProjectWorld`] and (when reusing a [`StretchStore`]) the
 /// borrow of that stretch store.
 ///
-/// Guarantees that on EVERY exit path (normal `Ok`, early `?` `Err`, or panic unwind), all
-/// `work`-backed fields on `Store`, `Maps`, and `Keys` are detached via `end_body_reuse` BEFORE
-/// `record_body_as` returns and BEFORE `BODY_SCRATCH` resets. Only [`Self::finish`] (invoked on
-/// clean `Ok` completion) calls `StretchStore::put_back`; `Drop` always drops `Store` + `Keys`
-/// and resets `heads_frame`.
+/// Only [`BodyWorldGuard::finish`] returns a store to the stretch; incomplete checks
+/// discard their store and per-body state.
 struct ReuseHold<'n, 's> {
     ss: &'s mut StretchStore<'n>,
-    heads_alloc: Alloc<'static>,
+    heads_alloc: std::alloc::Global,
     snapshot: super::super::heads::ReuseSnapshot,
     facts_crate: Option<usize>,
     reuse_buckets: bool,
 }
 
-struct BodyWorldGuard<'v, 'n, 'w, 's> {
+struct BodyWorldGuard<'v, 'n, 's> {
     world: Option<std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>>>,
     reuse: Option<ReuseHold<'n, 's>>,
 }
 
-impl<'v, 'n, 'w, 's> BodyWorldGuard<'v, 'n, 'w, 's> {
+impl<'v, 'n, 's> BodyWorldGuard<'v, 'n, 's> {
     #[inline(never)]
     fn finish(mut self, tables: Tables<'_, 'n>, recorder: &Recorder<'_>, keyer: Option<&dyn ReadKeyer>) -> Result<(), TaskError> {
         let Some(world) = self.world.take() else { return Ok(()) };
@@ -1856,7 +1752,7 @@ impl<'v, 'n, 'w, 's> BodyWorldGuard<'v, 'n, 'w, 's> {
                 drop(bucket_index);
                 None
             };
-            let facts = store.stretch_facts.take().unwrap_or_else(|| blaze_typeck::infer::FactCache::new_in(hold.heads_alloc));
+            let facts = store.stretch_facts.take().unwrap_or_else(|| blaze_typeck::infer::FactCache::new_in());
             store.stretch_facts_crate = None;
             let status = store.end_body_reuse(hold.snapshot, &mut keys);
             hold.ss.put_back(
@@ -1879,11 +1775,11 @@ impl<'v, 'n, 'w, 's> BodyWorldGuard<'v, 'n, 'w, 's> {
 }
 
 #[inline(never)]
-fn detach_and_reset_reuse<'v, 'n, 'w>(
+fn detach_reuse<'v, 'n>(
     world: std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>>,
     hold: ReuseHold<'n, '_>,
 ) {
-    let ReuseHold { ss, heads_alloc, snapshot, facts_crate: _, reuse_buckets } = hold;
+    let ReuseHold { heads_alloc, snapshot, reuse_buckets, .. } = hold;
     let (mut store, mut keys, mut bucket_index) = std::boxed::Box::into_inner(world).into_store_and_keys();
     if reuse_buckets {
         if let Some(ix) = bucket_index.as_mut() {
@@ -1896,14 +1792,13 @@ fn detach_and_reset_reuse<'v, 'n, 'w>(
     let _ = store.end_body_reuse(snapshot, &mut keys);
     drop(store);
     drop(keys);
-    ss.reset_frame();
 }
 
-impl Drop for BodyWorldGuard<'_, '_, '_, '_> {
+impl Drop for BodyWorldGuard<'_, '_, '_> {
     fn drop(&mut self) {
         if let Some(world) = self.world.take() {
             if let Some(hold) = self.reuse.take() {
-                detach_and_reset_reuse(world, hold);
+                detach_reuse(world, hold);
             }
         }
     }
@@ -1921,7 +1816,7 @@ impl Drop for BodyWorldGuard<'_, '_, '_, '_> {
 /// scratch tables to `world_alloc` (`BODY_SCRATCH`); otherwise allocates everything in
 /// `world_alloc`.
 #[inline(never)]
-fn body_world<'v, 'n, 'w, 's>(
+fn body_world<'v, 'n, 's>(
     view: Tables<'v, 'n>,
     sink: &dyn ReadSink,
     bulk_tables_cache: bool,
@@ -1929,15 +1824,10 @@ fn body_world<'v, 'n, 'w, 's>(
     own: ItemKey,
     frame: &BodyFrame<'n>,
     asks: super::super::asks::AsksMet,
-    alloc: Alloc<'w>,
+    alloc: std::alloc::Global,
     stretch_store: Option<&'s mut StretchStore<'n>>,
-) -> Result<BodyWorldGuard<'v, 'n, 'w, 's>, TaskError> {
-    // SAFETY: `guard` (and `world` inside it) is owned locally in `record_body_as` and either
-    // finished via `BodyWorldGuard::finish` or dropped via `BodyWorldGuard::drop` strictly before
-    // `record_body_as` returns while `alloc: Alloc<'w>` is live. Both `finish` and `drop` call
-    // `Store::end_body_reuse`, detaching every `world_alloc`-backed field before `Store` is
-    // returned to `StretchStore` or dropped.
-    let world_alloc = unsafe { body_world_alloc(alloc) };
+) -> Result<BodyWorldGuard<'v, 'n, 's>, TaskError> {
+    let world_alloc = alloc;
     let (index, pointers) = match frame.front {
         Some(sf) => {
             if !sink.front_seeded() {
@@ -1970,7 +1860,7 @@ fn body_world<'v, 'n, 'w, 's>(
             // never share cached `ImplsOf` answers across bodies from different crates.
             let body_crate = view.crate_of(own);
             if facts_crate != body_crate {
-                facts = blaze_typeck::infer::FactCache::new_in(heads_alloc);
+                facts = blaze_typeck::infer::FactCache::new_in();
                 facts_crate = body_crate;
             }
             // Persist `BucketIndex` + `TablesCache` in `heads_alloc` across bodies when impl
@@ -2010,7 +1900,7 @@ fn body_world<'v, 'n, 'w, 's>(
         world.set_cost(frame.cost);
         world.set_needs(frame.needs);
         world.set_asks(asks).map_err(|why| TaskError::Asks { body: name, why })?;
-        world.set_seeds(frame.heads);
+        world.set_seeds(frame.heads.clone());
         // GoalShare carries portable responses and read digests between bodies. Only
         // FactCache is moved into the next InferCtx, whose terms and bindings are local.
         world.set_goal_share(frame.goals);
@@ -2024,21 +1914,19 @@ fn body_world<'v, 'n, 'w, 's>(
     Ok(guard)
 }
 
-const _: () = assert!(core::mem::size_of::<std::boxed::Box<ProjectWorld<'static, Tables<'static, 'static>>, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
-
 /// [`record_body_observed`] on one side of D161 step 3's seam (`asks`).
 fn record_body_as<'n, 'w>(
     tables: Tables<'_, 'n>,
     task: &Task,
     frame: &BodyFrame<'n>,
-    work: Alloc<'w>,
+    work: std::alloc::Global,
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     coverage: Coverage,
     report: ReadReport<'_>,
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&mut StretchStore<'n>>,
-) -> Result<BodyReads<'w>, TaskError> {
+) -> Result<BodyReads, TaskError> {
     let name = task.planned.name;
     let setup = Cost::enter(frame.cost, Part::Setup);
     let alloc = work;
@@ -2148,7 +2036,7 @@ fn byte_size(n: usize, each: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX).saturating_mul(u64::try_from(each).unwrap_or(u64::MAX))
 }
 
-struct CollectedBody<'w> {
+struct CollectedBody {
     digest: ContentId,
     failed: bool,
     findings: u32,
@@ -2156,7 +2044,7 @@ struct CollectedBody<'w> {
     const_texts: CapVec<TableRead>,
     locals: CapVec<ItemKey>,
     // Move the checked_record encoder's buffer through to the caller without copying.
-    typed: Option<crate::front2::project::CheckedBytes<'w>>,
+    typed: Option<crate::front2::project::CheckedBytes>,
     typed_stalled: bool,
     held: CapVec<(TableRead, u128)>,
     said: CapVec<Said>,
@@ -2174,13 +2062,13 @@ fn collect_body_reads<'v, 'n, 'w>(
     name: Name,
     own: ItemKey,
     frame: &BodyFrame<'n>,
-    alloc: Alloc<'w>,
+    alloc: std::alloc::Global,
     observed: &'v ObservedReads<'_, 'w, '_, 'n, '_>,
     view: Tables<'v, 'n>,
-    mut guard: BodyWorldGuard<'v, 'n, 'w, '_>,
-    mut reached: CapVec<Reached<'n, (BodyVerdict<'w>, BorrowVerdict)>>,
+    mut guard: BodyWorldGuard<'v, 'n, '_>,
+    mut reached: CapVec<Reached<'n, (BodyVerdict, BorrowVerdict)>>,
     report: ReadReport<'_>,
-) -> Result<CollectedBody<'w>, TaskError> {
+) -> Result<CollectedBody, TaskError> {
     let recorder = observed.recorder;
     let Some(world) = guard.world.as_mut() else {
         return Err(TaskError::Write);
@@ -2208,7 +2096,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Deduplicate `facts.rows` by `(row.fact.key, is_impl_or_opaque)` before `fact_read` /
     // `observed.read_once_hint`: `Head`, `Predicates`, `Adt`, `TraitDef`, `Attrs`, `BorrowAdt`,
     // and `BorrowHead` for one item all map to the same `TableRead::Head { item, part: 0 }`.
-    let mut seen_fact_keys = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen_fact_keys = CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut local_owners = None;
     for one in reached.iter() {
         recorder.checking(Some("the verdict's dependency facts"));
@@ -2314,16 +2202,16 @@ fn collect_body_reads<'v, 'n, 'w>(
 /// `Checked::runs`), so it needs its record; that kind was checked a second time by every run
 /// before (the borrow filter here). A body with a borrow finding or a lint finding keeps its
 /// record too: whether it runs is the run gate's question, asked by its class, not this one.
-fn keeps_typed(types: &BodyVerdict<'_>) -> bool {
+fn keeps_typed(types: &BodyVerdict) -> bool {
     types.is_clean()
 }
 
 /// A local fn's path below the task root. The work list puts every parent before its children.
 fn local_path<'n, 'a, T>(
     reached: &[Reached<'n, T>],
-    owners: &mut Option<Covariant<'a, CapMap<ItemKey, usize, foldhash::fast::FixedState>>>,
+    owners: &mut Option<CapMap<ItemKey, usize, foldhash::fast::FixedState>>,
     within: Option<(BodyRef<'n>, &'n str)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<CapString>, TaskError> {
     let Some((mut parent, leaf)) = within else { return Ok(None) };
     let root = reached.first().ok_or(TaskError::Write)?.listed.body;
@@ -2333,7 +2221,7 @@ fn local_path<'n, 'a, T>(
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
     let owners = owners.get_or_insert_with(|| {
-        let mut owners = Covariant::new(CapMap::with_capacity_and_hasher(reached.len() - 1, foldhash::fast::FixedState::default()), alloc);
+        let mut owners = CapMap::with_capacity_and_hasher(reached.len() - 1, foldhash::fast::FixedState::default());
         for (i, row) in reached.iter().enumerate().skip(1) {
             if let BodyRef::Free(key) = row.listed.body {
                 owners.insert(key, i);
@@ -2345,7 +2233,7 @@ fn local_path<'n, 'a, T>(
     let mut before = reached.len();
     while parent != root {
         let BodyRef::Free(key) = parent else { return Err(TaskError::Write) };
-        let index = *owners.get().0.get(&key).ok_or(TaskError::Write)?;
+        let index = *owners.get(&key).ok_or(TaskError::Write)?;
         if index >= before {
             return Err(TaskError::Write);
         }
@@ -2366,13 +2254,13 @@ fn local_path<'n, 'a, T>(
 /// Append one verdict's lines in print order without an intermediate list.
 fn append_said<'n>(
     said: &mut CapVec<Said>,
-    verdict: &BodyVerdict<'_>,
+    verdict: &BodyVerdict,
     borrows: &BorrowVerdict,
     names: &'n Records<'n>,
     keys: &Keys,
     mut local_path: impl FnMut() -> Result<Option<CapString>, TaskError>,
 ) -> Result<(), TaskError> {
-    let _alloc = blaze_own::Alloc::global();
+    let _alloc = std::alloc::Global;
     let text = |s: &str| { CapString::from(s) };
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
@@ -2452,13 +2340,13 @@ pub enum Facts {
 }
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
-pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts, _alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
+pub fn verdict_bytes<'a>(verdict: &BodyVerdict, borrows: &BorrowVerdict, facts: Facts, _alloc: std::alloc::Global) -> Result<CapVec<u8>, TaskError> {
     let mut text = CapString::new();
     write_verdict(&mut text, verdict, borrows, facts)?;
     Ok(core::mem::replace(&mut text, CapString::new()).into_bytes())
 }
 
-fn write_verdict(text: &mut CapString, verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts) -> Result<(), TaskError> {
+fn write_verdict(text: &mut CapString, verdict: &BodyVerdict, borrows: &BorrowVerdict, facts: Facts) -> Result<(), TaskError> {
     write!(text, "diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\n", verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows).map_err(|_| TaskError::Write)?;
     if facts == Facts::Digest {
         write!(text, "reads {:?}\n", verdict.reads).map_err(|_| TaskError::Write)?;
@@ -2545,7 +2433,7 @@ fn fact_kind_has_read(kind: FactKind) -> bool {
     )
 }
 
-fn fact_read<'n>(names: &'n Records<'n>, keys: &Keys, kind: FactKind, key: u128, owner: Option<(blaze_typeck::ItemKey, u32)>, alloc: Alloc<'_>) -> Result<Option<TableRead>, TaskError> {
+fn fact_read<'n>(names: &'n Records<'n>, keys: &Keys, kind: FactKind, key: u128, owner: Option<(blaze_typeck::ItemKey, u32)>, alloc: std::alloc::Global) -> Result<Option<TableRead>, TaskError> {
     if !fact_kind_has_read(kind) || key == 0 {
         return Ok(None);
     }
@@ -2640,28 +2528,28 @@ fn impls_name(view: Tables<'_, '_>, krate: [u8; 16]) -> Result<Name, TaskError> 
 /// One immutable scope's translation from recorder keys to engine IDs. The table keeps at
 /// most 65,536 keys (including builtins with no cell). A miss at capacity clears it in place.
 /// Clearing changes only the amount of work: every miss uses the same canonical `cell_id`.
-pub struct ReadIds<'t, 'n, 'a> {
+pub struct ReadIds<'t, 'n> {
     tables: Tables<'t, 'n>,
-    ids: Covariant<'a, CapMap<TableRead, Option<CellId>, foldhash::fast::FixedState>>,
+    ids: CapMap<TableRead, Option<CellId>, foldhash::fast::FixedState>,
     /// Per crate (its key's first sixteen bytes), its impl-tables task's name ([`impls_name`]):
     /// one hash per crate, answered directly without populating or evicting `ids`.
-    impl_names: Covariant<'a, CapMap<[u8; 16], Name, foldhash::fast::FixedState>>,
+    impl_names: CapMap<[u8; 16], Name, foldhash::fast::FixedState>,
     /// Per crate (its key's first eight bytes), its `CrateScope` task's name for `NameCell::Root`,
     /// answered directly without populating or evicting `ids`.
-    scope_names: Covariant<'a, CapMap<[u8; 8], Name, foldhash::fast::FixedState>>,
+    scope_names: CapMap<[u8; 8], Name, foldhash::fast::FixedState>,
     made: u64,
     hits: u64,
 }
 
-impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
+impl<'t, 'n> ReadIds<'t, 'n> {
     const LIMIT: usize = 1 << 16;
 
-    pub fn new(tables: Tables<'t, 'n>, alloc: Alloc<'a>) -> Self {
+    pub fn new(tables: Tables<'t, 'n>, alloc: std::alloc::Global) -> Self {
         Self {
             tables,
-            ids: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-            impl_names: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-            scope_names: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            ids: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            impl_names: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            scope_names: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             made: 0,
             hits: 0,
         }
@@ -2674,7 +2562,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                     self.hits += 1;
                     return Ok(Some(CellId { of: Name::new(Kind::ImplBucket, ABSENT), cell: Cell(bucket) }));
                 }
-                let of = match self.impl_names.get().0.get(&krate) {
+                let of = match self.impl_names.get(&krate) {
                     Some(&of) => {
                         self.hits += 1;
                         of
@@ -2696,7 +2584,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                     self.hits += 1;
                     return Ok(None);
                 }
-                let of = match self.scope_names.get().0.get(&krate) {
+                let of = match self.scope_names.get(&krate) {
                     Some(&of) => {
                         self.hits += 1;
                         of
@@ -2732,7 +2620,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                 | NameCell::Exports { .. } | NameCell::Whole { .. }
             ) => {}
         }
-        if let Some(id) = self.ids.get().0.get(&read) {
+        if let Some(id) = self.ids.get(&read) {
             self.hits += 1;
             return Ok(*id);
         }
@@ -2757,7 +2645,7 @@ pub(crate) fn keep_checked<'a>(
     sig: &blaze_typeck::FnSig<'_>,
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<CapVec<u8>, blaze_build::BuildError> {
     super::super::borrows::lower_and_encode_air(view, checked, sig, subst, adts, alloc)
 }
@@ -2769,7 +2657,7 @@ pub(crate) fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
     checked: &blaze_typeck::Checked<'_>,
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<CapVec<u8>, blaze_build::BuildError> {
     let function = program.function(row).ok_or(blaze_build::BuildError::Malformed {
         what: "missing checked function row for AIR",
@@ -2786,18 +2674,7 @@ pub(crate) fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
 
 #[cfg(test)]
 mod read_id_tests {
-    use super::body_world_alloc;
-    use super::{
-        ABSENT, Alloc, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead,
-        ContentId, Cost, FactKind, Front2, HeadSeed, Index, ItemKey, ItemKind, Keys,
-        Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads,
-        PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, RecorderOpts, Records,
-        STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore,
-        StretchStoreOpts, TableRead, Tables, Task, TaskError, Texts, UNKNOWN_POINTER_REASONS,
-        cell_id, check_body_item, check_body_reads, check_body_split, encode_pointer,
-        encode_table_read, oracle_heads, oracle_seed, record_body_met, release_oracle_seed,
-    };
-    use crate::guarded::OwnedVec;
+    use super::{ABSENT, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead, ContentId, Cost, FactKind, Front2, HeadSeed, Heads, Index, ItemKey, ItemKind, Keys, Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads, PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, RecorderOpts, Records, STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore, TableRead, Tables, Task, TaskError, Texts, UNKNOWN_POINTER_REASONS, cell_id, check_body_item, check_body_reads, check_body_split, encode_pointer, encode_table_read, oracle_heads, oracle_seed, record_body_met};
     use super::super::head_tests::{CORE_AT, a, world_of};
     use super::super::view::TablesOpts;
 
@@ -2830,14 +2707,14 @@ mod read_id_tests {
                 // by earlier siblings in the same entry while keeping every fresh cell.
                 assert!(
                     together.read_tally.offered < alone.read_tally.offered
-                        && together.read_tally.offered >= blaze_own::Int::widen_to::<u64>(fresh.len()),
+                        && together.read_tally.offered >= ((fresh.len()) as u64),
                     "recorder-persistent filters should cut redundant offers on sibling {label}: offered={}, alone={}, fresh={}",
                     together.read_tally.offered,
                     alone.read_tally.offered,
                     fresh.len()
                 );
             }
-            assert_eq!(together.read_tally.kept, blaze_own::Int::widen_to::<u64>(fresh.len()));
+            assert_eq!(together.read_tally.kept, ((fresh.len()) as u64));
             assert_eq!(together.out, alone.out);
             assert_eq!(together.said.iter().filter(|line| matches!(line.what, SaidWhat::Type { code: "E0308" })).count(), usize::from(label == "right"));
             if label == "right" {
@@ -2859,11 +2736,11 @@ mod read_id_tests {
         assert_eq!(crate::must_ok(memo.id(read), "place lang read"), Some(expected));
         assert_eq!(memo.counts(), (1, 1));
         for at in 1..=ReadIds::LIMIT {
-            let _ = crate::must_ok(memo.id(TableRead::Head { item: blaze_own::Int::widen_to::<u128>(at).to_be_bytes(), part: 0 }), "place read ID");
+            let _ = crate::must_ok(memo.id(TableRead::Head { item: ((at) as u128).to_be_bytes(), part: 0 }), "place read ID");
         }
         assert_eq!(memo.ids.len(), 1, "the first miss at capacity resets the table");
         assert_eq!(crate::must_ok(memo.id(read), "place lang read"), Some(expected));
-        assert_eq!(memo.counts(), (blaze_own::Int::widen_to::<u64>(ReadIds::LIMIT) + 2, 1));
+        assert_eq!(memo.counts(), (((ReadIds::LIMIT) as u64) + 2, 1));
         std::println!("read ID unchanged after 65,536 entries and a reset");
     }
 
@@ -2943,10 +2820,10 @@ pub fn gamma_err() -> u16 {
         let unused = Recorder::new(RecorderOpts { alloc: a() });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let heads = cells(records);
         let names = ["base", "alpha", "beta_with_local", "gamma_err"];
-        let mut tasks: OwnedVec<'static, (&str, Task)> = Vec::new();
+        let mut tasks: Vec<(&str, Task)> = Vec::new();
         for label in names {
             let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
                 panic!("missing fixture function {label}");
@@ -2962,13 +2839,11 @@ pub fn gamma_err() -> u16 {
             unused: &Recorder<'_>,
             frame: &BodyFrame<'n>,
             task: &Task,
-            scratch: &mut blaze_mem::Frame,
+            scratch: &mut crate::front2::locals::LocalSources,
             reuse: Option<&mut StretchStore<'n>>,
-        ) -> (ContentId, bool, u32, OwnedVec<'static, TableRead>, OwnedVec<'static, ItemKey>, Option<OwnedVec<'static, u8>>) {
+        ) -> (ContentId, bool, u32, Vec<TableRead>, Vec<ItemKey>, Option<Vec<u8>>) {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: unused });
-            scratch.reset();
-            let erased = blaze_own::Erased::new(&*scratch);
-            let w = erased.handle();
+            let w = std::alloc::Global;
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
@@ -2981,20 +2856,16 @@ pub fn gamma_err() -> u16 {
             let typed = got.typed.as_ref().map(|b| <[_]>::to_vec(b.as_slice()));
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(seed), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
 
-        let Ok(mut scratch) = blaze_mem::Frame::with_reserve(32 << 20, blaze_mem::Tag::Diagnostics) else {
-            panic!("test scratch frame reservation failed");
-        };
+        let mut scratch = crate::front2::locals::LocalSources::default();
         let mut fresh_results = Vec::new();
         for &(label, ref task) in tasks.iter() {
             fresh_results.push((label, check_once(records, &unused, &frame, task, &mut scratch, None)));
         }
 
         // Forward reuse across all 4 bodies (including one with a body-local fn).
-        let Ok(mut forward_store) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-            panic!("forward StretchStore reservation failed");
-        };
+        let mut forward_store = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().zip(fresh_results.iter()) {
             let got = check_once(records, &unused, &frame, task, &mut scratch, Some(&mut forward_store));
             assert_eq!(got.0, expected.0, "forward out mismatch on {label}");
@@ -3005,12 +2876,10 @@ pub fn gamma_err() -> u16 {
             assert_eq!(got.5, expected.5, "forward typed mismatch on {label}");
         }
         assert_eq!(forward_store.rollovers(), 0, "surgical body-local cleanup must not taint stretch store");
-        assert!(forward_store.used() > 0, "reused store retains persistent heads");
+        assert!(forward_store.inner.is_some(), "reused store retains persistent heads");
 
         // Reversed reuse across all 4 bodies.
-        let Ok(mut reverse_store) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-            panic!("reverse StretchStore reservation failed");
-        };
+        let mut reverse_store = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh_results.iter().rev()) {
             let got = check_once(records, &unused, &frame, task, &mut scratch, Some(&mut reverse_store));
             assert_eq!(got.0, expected.0, "reversed out mismatch on {label}");
@@ -3023,14 +2892,12 @@ pub fn gamma_err() -> u16 {
         assert_eq!(reverse_store.rollovers(), 0, "reversed reuse must not taint stretch store");
 
         // Combined StretchStore + GoalTable(ReplayMode::SameScope) in forward and reversed order.
-        let goals: &'static _ = body_frame.alloc(super::super::goals::GoalTable::new_in(
+        let goals: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::goals::GoalTable::new_in(
             super::super::goals::GoalTableOpts { share: super::super::goals::share_opts_same_scope(), most: super::super::goals::MOST_GOALS },
-            blaze_own::testing::heap().shared(),
-        ));
+            std::alloc::Global,
+        )));
         let shared_frame = BodyFrame { goals: Some(goals), ..frame };
-        let Ok(mut shared_fwd) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-            panic!("shared forward StretchStore reservation failed");
-        };
+        let mut shared_fwd = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().zip(fresh_results.iter()) {
             let got = check_once(records, &unused, &shared_frame, task, &mut scratch, Some(&mut shared_fwd));
             assert_eq!(got.0, expected.0, "shared forward out mismatch on {label}");
@@ -3040,9 +2907,7 @@ pub fn gamma_err() -> u16 {
             assert_eq!(got.4, expected.4, "shared forward locals mismatch on {label}");
             assert_eq!(got.5, expected.5, "shared forward typed mismatch on {label}");
         }
-        let Ok(mut shared_rev) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-            panic!("shared reverse StretchStore reservation failed");
-        };
+        let mut shared_rev = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh_results.iter().rev()) {
             let got = check_once(records, &unused, &shared_frame, task, &mut scratch, Some(&mut shared_rev));
             assert_eq!(got.0, expected.0, "shared reversed out mismatch on {label}");
@@ -3052,62 +2917,6 @@ pub fn gamma_err() -> u16 {
             assert_eq!(got.4, expected.4, "shared reversed locals mismatch on {label}");
             assert_eq!(got.5, expected.5, "shared reversed typed mismatch on {label}");
         }
-    }
-
-    #[test]
-    fn stretch_store_cap_rollover_resets_heads_frame_and_preserves_outputs() {
-        use blaze_drive::key::Key;
-        use blaze_engine::{Phase, Planned, Stage};
-        use super::super::head_tests::cells;
-
-        let src = "#![no_std]\npub fn base() -> u8 { 1u8 }\npub fn one() -> u8 { base() }\npub fn two() -> u8 { one() }";
-        let (records, _, body_frame) = world_of(src);
-        let unused = Recorder::new(RecorderOpts { alloc: a() });
-        let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
-        let heads = cells(records);
-        fn run_item<'n>(
-            records: &'n super::super::super::source::Records<'n>,
-            unused: &Recorder<'_>,
-            frame: &BodyFrame<'n>,
-            task: &Task,
-            scratch: &mut blaze_mem::Frame,
-            reuse: Option<&mut StretchStore<'n>>,
-        ) -> (ContentId, OwnedVec<'static, TableRead>) {
-            let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: unused });
-            scratch.reset();
-            let erased = blaze_own::Erased::new(&*scratch);
-            let w = erased.handle();
-            let mut rec = Recorder::new(RecorderOpts { alloc: w });
-            let mut enc = CapString::new();
-            let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
-                Ok(got) => got,
-                Err(error) => panic!("check failed: {error}"),
-            };
-            let mut reads = <[_]>::to_vec(got.reads.as_slice());
-            reads.sort_unstable();
-            (got.out, reads)
-        }
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(seed), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let Ok(mut scratch) = blaze_mem::Frame::with_reserve(32 << 20, blaze_mem::Tag::Diagnostics) else {
-            panic!("test scratch frame reservation failed");
-        };
-        let Ok(mut capped) = StretchStore::new(StretchStoreOpts { reserve: 16 << 20, cap: 1, keep: 4 << 10, alloc: a() }) else {
-            panic!("capped StretchStore reservation failed");
-        };
-        for label in ["base", "one", "two"] {
-            let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
-                panic!("missing fixture function {label}");
-            };
-            let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
-            let (fresh_out, fresh_reads) = run_item(records, &unused, &frame, &task, &mut scratch, None);
-            let (reused_out, reused_reads) = run_item(records, &unused, &frame, &task, &mut scratch, Some(&mut capped));
-            assert_eq!(reused_out, fresh_out, "capped rollover out mismatch on {label}");
-            assert_eq!(reused_reads, fresh_reads, "capped rollover reads mismatch on {label}");
-            assert_eq!(capped.used(), 0, "heads_frame must be reset after cap rollover on {label}");
-        }
-        assert_eq!(capped.rollovers(), 3, "each body past 1-byte cap must trigger rollover");
     }
 
     /// Determinism oracle for stretch-reused [`blaze_typeck::infer::FactCache`] inside
@@ -3195,11 +3004,11 @@ pub fn body_diag() -> u16 {
         let unused = Recorder::new(RecorderOpts { alloc: a() });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let table_set = fixture_impl_tables(records, body_frame);
         let heads = cells(records);
         let names = ["via_sub", "mk_opaque", "body_wrap", "body_enum", "body_with_inner", "body_opaque", "body_diag"];
-        let mut tasks: OwnedVec<'static, (&str, Task)> = Vec::new();
+        let mut tasks: Vec<(&str, Task)> = Vec::new();
         for label in names {
             let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
                 panic!("missing fixture function {label}");
@@ -3214,9 +3023,9 @@ pub fn body_diag() -> u16 {
             ContentId,
             bool,
             u32,
-            OwnedVec<'static, TableRead>,
-            OwnedVec<'static, ItemKey>,
-            Option<OwnedVec<'static, u8>>,
+            Vec<TableRead>,
+            Vec<ItemKey>,
+            Option<Vec<u8>>,
         );
 
         fn run_one<'n>(
@@ -3225,14 +3034,12 @@ pub fn body_diag() -> u16 {
             unused: &Recorder<'_>,
             frame: &BodyFrame<'n>,
             task: &Task,
-            scratch: &mut blaze_mem::Frame,
+            scratch: &mut crate::front2::locals::LocalSources,
             reuse: Option<&mut StretchStore<'n>>,
             shared_bindings: Option<&SharedBindingKeys>,
         ) -> RunOneOut {
             let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: unused });
-            scratch.reset();
-            let erased = blaze_own::Erased::new(&*scratch);
-            let w = erased.handle();
+            let w = std::alloc::Global;
             let mut rec = match shared_bindings {
                 Some(shared) => Recorder::with_shared_bindings(RecorderOpts { alloc: w }, shared),
                 None => Recorder::new(RecorderOpts { alloc: w }),
@@ -3249,10 +3056,8 @@ pub fn body_diag() -> u16 {
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
 
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(seed), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let Ok(mut scratch) = blaze_mem::Frame::with_reserve(32 << 20, blaze_mem::Tag::Diagnostics) else {
-            panic!("test scratch frame reservation failed");
-        };
+        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let mut scratch = crate::front2::locals::LocalSources::default();
 
         fn assert_reads_sound_and_equal(
             got: &[TableRead],
@@ -3263,12 +3068,12 @@ pub fn body_diag() -> u16 {
 
             // Exact set equality for impl-table cells, crate-root probes, and incoherent-crate
             // reads (never covered by `Head` reads; rule 21).
-            let mut got_impls: OwnedVec<'static, TableRead> = Vec::new();
-            let mut exp_impls: OwnedVec<'static, TableRead> = Vec::new();
-            let mut got_roots: OwnedVec<'static, TableRead> = Vec::new();
-            let mut exp_roots: OwnedVec<'static, TableRead> = Vec::new();
-            let mut got_incoherent: OwnedVec<'static, TableRead> = Vec::new();
-            let mut exp_incoherent: OwnedVec<'static, TableRead> = Vec::new();
+            let mut got_impls: Vec<TableRead> = Vec::new();
+            let mut exp_impls: Vec<TableRead> = Vec::new();
+            let mut got_roots: Vec<TableRead> = Vec::new();
+            let mut exp_roots: Vec<TableRead> = Vec::new();
+            let mut got_incoherent: Vec<TableRead> = Vec::new();
+            let mut exp_incoherent: Vec<TableRead> = Vec::new();
             for &r in got {
                 if matches!(r, TableRead::Impls { .. }) {
                     got_impls.push(r);
@@ -3328,9 +3133,7 @@ pub fn body_diag() -> u16 {
                 fresh.push((label, run_one(records, impls, &unused, &frame, task, &mut scratch, None, None)));
             }
             let shared_fwd_bindings = SharedBindingKeys::new(a());
-            let Ok(mut fwd_store) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-                panic!("forward StretchStore reservation failed");
-            };
+            let mut fwd_store = StretchStore::new();
             for ((label, task), (_, expected)) in tasks.iter().zip(fresh.iter()) {
                 let got = run_one(records, impls, &unused, &frame, task, &mut scratch, Some(&mut fwd_store), Some(&shared_fwd_bindings));
                 assert_eq!(got.0, expected.0, "{mode} forward out mismatch on {label}");
@@ -3343,9 +3146,7 @@ pub fn body_diag() -> u16 {
             assert_eq!(fwd_store.rollovers(), 0, "{mode} forward reuse must not rollover");
 
             let shared_rev_bindings = SharedBindingKeys::new(a());
-            let Ok(mut rev_store) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-                panic!("reverse StretchStore reservation failed");
-            };
+            let mut rev_store = StretchStore::new();
             for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh.iter().rev()) {
                 let got = run_one(records, impls, &unused, &frame, task, &mut scratch, Some(&mut rev_store), Some(&shared_rev_bindings));
                 assert_eq!(got.0, expected.0, "{mode} reversed out mismatch on {label}");
@@ -3426,11 +3227,11 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         let unused = Recorder::new(RecorderOpts { alloc: a() });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let table_set = fixture_impl_tables(records, body_frame);
         let heads = cells(records);
         let names = ["body_wide_any", "body_narrow_only", "body_incoherent_prim", "body_inherent_and_all"];
-        let mut tasks: OwnedVec<'static, (&str, ItemKey, Task)> = Vec::new();
+        let mut tasks: Vec<(&str, ItemKey, Task)> = Vec::new();
         for label in names {
             let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
                 panic!("missing fixture function {label}");
@@ -3443,9 +3244,9 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         }
 
         fn split_bucket_reads(reads: &[TableRead]) -> (
-            OwnedVec<'static, TableRead>,
-            OwnedVec<'static, TableRead>,
-            OwnedVec<'static, TableRead>,
+            Vec<TableRead>,
+            Vec<TableRead>,
+            Vec<TableRead>,
         ) {
             let mut impls = Vec::new();
             let mut roots = Vec::new();
@@ -3462,7 +3263,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             (impls, roots, incoherent)
         }
 
-        type RunItemOut = (ContentId, bool, u32, OwnedVec<'static, TableRead>);
+        type RunItemOut = (ContentId, bool, u32, Vec<TableRead>);
 
         fn run_item<'n>(
             records: &'n super::super::super::source::Records<'n>,
@@ -3470,13 +3271,11 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             unused: &Recorder<'_>,
             frame: &BodyFrame<'n>,
             task: &Task,
-            scratch: &mut blaze_mem::Frame,
+            scratch: &mut crate::front2::locals::LocalSources,
             reuse: Option<&mut StretchStore<'n>>,
         ) -> RunItemOut {
             let tables = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: unused });
-            scratch.reset();
-            let erased = blaze_own::Erased::new(&*scratch);
-            let w = erased.handle();
+            let w = std::alloc::Global;
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
@@ -3493,18 +3292,16 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         fn crate_bucket_facts<'n>(
             records: &'n super::super::super::source::Records<'n>,
             table_set: &'n crate::front2::buckets::TableSet<'n>,
-            body_frame: &'n blaze_mem::Frame,
+            body_frame: &'n crate::front2::locals::LocalSources,
             seed: &'n dyn HeadSeed<'n>,
             key: ItemKey,
-            scratch: &mut blaze_mem::Frame,
-            reused_ix: Option<(&mut Option<crate::front2::buckets::BucketIndex>, Alloc<'static>)>,
-        ) -> OwnedVec<'static, (u128, u64, Option<u64>)> {
-            scratch.reset();
-            let erased = blaze_own::Erased::new(&*scratch);
-            let w = erased.handle();
+            scratch: &mut crate::front2::locals::LocalSources,
+            reused_ix: Option<(&mut Option<crate::front2::buckets::BucketIndex>, std::alloc::Global)>,
+        ) -> Vec<(u128, u64, Option<u64>)> {
+            let w = std::alloc::Global;
             // SAFETY: every allocation using `world_alloc` is dropped before `scratch.reset()`
             // and before this function returns.
-            let world_alloc = unsafe { body_world_alloc(w) };
+            let world_alloc = w;
             let rec = Recorder::new(RecorderOpts { alloc: w });
             let view = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: &rec });
             let index = match Index::from_source(view, &[CORE_AT]) {
@@ -3529,14 +3326,14 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
                 None => (None, None),
             };
             let mut world = ProjectWorld::over_with_store(front, store, buckets_arg, None, world_alloc);
-            world.set_seeds(Some(seed));
+            world.set_seeds(Some(Heads::Borrowed(seed)));
             world.set_needs(NeedsMet::First);
             let verdict = world.check(BodyRef::Free(key), w);
             let facts = match verdict.facts {
                 Ok(facts) => facts,
                 Err(error) => panic!("body facts failed: {error:?}"),
             };
-            let mut out: OwnedVec<'static, (u128, u64, Option<u64>)> = Vec::new();
+            let mut out: Vec<(u128, u64, Option<u64>)> = Vec::new();
             for row in facts.rows.iter() {
                 if row.fact.kind == FactKind::CrateBucket {
                     out.push((row.fact.key, row.fact.detail, row.answer));
@@ -3553,10 +3350,8 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             out
         }
 
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(seed), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let Ok(mut scratch) = blaze_mem::Frame::with_reserve(32 << 20, blaze_mem::Tag::Diagnostics) else {
-            panic!("test scratch frame reservation failed");
-        };
+        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let mut scratch = crate::front2::locals::LocalSources::default();
 
         let mut fresh_items = Vec::new();
         let mut fresh_bucket_facts = Vec::new();
@@ -3578,9 +3373,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         // `TableRead::Impls`, `NameCell::Root`, and `NameCell::Incoherent`.
         for reversed in [false, true] {
             let dir = if reversed { "reversed" } else { "forward" };
-            let Ok(mut ss) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-                panic!("{dir} StretchStore reservation failed");
-            };
+            let mut ss = StretchStore::new();
             let order: [usize; 4] = if reversed { [3, 2, 1, 0] } else { [0, 1, 2, 3] };
             for idx in order {
                 let (label, _, ref task) = tasks[idx];
@@ -3596,44 +3389,16 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
                 assert_eq!(ginc, einc, "{dir} NameCell::Incoherent mismatch on {label}");
             }
             assert_eq!(ss.rollovers(), 0, "{dir} StretchStore BucketIndex reuse must not rollover");
-            assert!(ss.used() > 0, "{dir} StretchStore must retain persistent BucketIndex + heads");
+            assert!(ss.inner.as_ref().is_some_and(|inner| inner.bucket_index.is_some()),
+                "{dir} StretchStore must retain persistent BucketIndex + heads");
 
-            // Direct `FactKind::CrateBucket` parity over a persistent `BucketIndex` in a
-            // separate heads frame (dropped before reset) in forward and reversed order.
-            let Ok(mut heads_frame) = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Infer) else {
-                panic!("{dir} heads_frame reservation failed");
-            };
-            {
-                let erased = blaze_own::Erased::new(&heads_frame);
-                // SAFETY: `slot` is dropped strictly before `heads_frame.reset()` below.
-                let heads_alloc = unsafe { body_world_alloc(erased.handle()) };
-                let mut slot: Option<crate::front2::buckets::BucketIndex> = None;
-                for idx in order {
-                    let (label, key, _) = tasks[idx];
-                    let got_bf = crate_bucket_facts(records, table_set, body_frame, seed, key, &mut scratch, Some((&mut slot, heads_alloc)));
-                    assert_eq!(got_bf, fresh_bucket_facts[idx].1, "{dir} FactKind::CrateBucket mismatch on {label}");
-                }
-                drop(slot);
+            let mut slot = None;
+            for idx in order {
+                let (label, key, _) = tasks[idx];
+                let got_bf = crate_bucket_facts(records, table_set, body_frame, seed, key, &mut scratch, Some((&mut slot, std::alloc::Global)));
+                assert_eq!(got_bf, fresh_bucket_facts[idx].1, "{dir} FactKind::CrateBucket mismatch on {label}");
             }
-            heads_frame.reset();
         }
-
-        // Cap-exhaustion rollover with `TableSet` (`BucketIndex` + `TablesCache` allocated in
-        // `heads_frame`): verify clean drop before `heads_frame.reset()` and exact read parity.
-        let Ok(mut capped) = StretchStore::new(StretchStoreOpts { reserve: 16 << 20, cap: 1, keep: 4 << 10, alloc: a() }) else {
-            panic!("capped TableSet StretchStore reservation failed");
-        };
-        for ((label, _, task), (_, expected)) in tasks.iter().zip(fresh_items.iter()) {
-            let got = run_item(records, table_set, &unused, &frame, task, &mut scratch, Some(&mut capped));
-            assert_eq!(got.0, expected.0, "rollover out mismatch on {label}");
-            let (gi, gr, ginc) = split_bucket_reads(&got.3);
-            let (ei, er, einc) = split_bucket_reads(&expected.3);
-            assert_eq!(gi, ei, "rollover TableRead::Impls mismatch on {label}");
-            assert_eq!(gr, er, "rollover NameCell::Root mismatch on {label}");
-            assert_eq!(ginc, einc, "rollover NameCell::Incoherent mismatch on {label}");
-            assert_eq!(capped.used(), 0, "heads_frame must be reset cleanly after BucketIndex rollover on {label}");
-        }
-        assert_eq!(capped.rollovers(), u64::try_from(tasks.len()).unwrap_or(u64::MAX), "each body past 1-byte cap must trigger rollover");
     }
 
     /// Rule 25 & Rule 26: `BSF1` round-trip of a real [`StretchFront`] equals fresh in `IndexIn`,
@@ -3658,7 +3423,7 @@ pub fn entry(x: u8) -> u8 {
         let (records, _, body_frame) = world_of(src);
         let unused = Recorder::new(RecorderOpts { alloc: a() });
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0, CORE_AT], reads: &unused });
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
 
         let fresh = crate::must_ok(StretchFront::new(tables, a(), shared), "fresh StretchFront");
         let mut encoded = Vec::new();
@@ -3687,8 +3452,8 @@ pub fn entry(x: u8) -> u8 {
             planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
             key: Key(ABSENT),
         };
-        let fresh_ref: &'static StretchFront = body_frame.alloc(fresh);
-        let decoded_ref: &'static StretchFront = body_frame.alloc(decoded);
+        let fresh_ref: &'static StretchFront = &*std::boxed::Box::leak(std::boxed::Box::new(fresh));
+        let decoded_ref: &'static StretchFront = &*std::boxed::Box::leak(std::boxed::Box::new(decoded));
         let mut results = Vec::with_capacity(3);
         for front in [None, Some(fresh_ref), Some(decoded_ref)] {
             let bf = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front, body_scopes: None };
@@ -3706,7 +3471,7 @@ pub fn entry(x: u8) -> u8 {
     /// Rule 3 & Rule 26: previous layout magic `BSF0` is refused with a typed `Magic` error.
     #[test]
     fn previous_stretch_front_magic_bsf0_is_rejected() {
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"BSF0");
         // Minimal valid payload tail (empty scope, empty langs, 4 absent pointers, empty reads).
@@ -3726,7 +3491,7 @@ pub fn entry(x: u8) -> u8 {
         use blaze_scope::names_cells::Section;
         use super::super::super::receiver::{Pointer, Pointers};
 
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
         let k = |b: u8| ItemKey(ContentId([b; 32]));
         let c8 = |b: u8| [b; 8];
         let c16 = |b: u8| [b; 16];
@@ -3849,7 +3614,7 @@ pub fn entry(x: u8) -> u8 {
 
         struct StubMake;
         impl Make<'static> for StubMake {
-            fn make(&self, id: &CellId, _made: &mut SVec<'static, Made<'static>>) -> Result<ContentId, MakeRefused> {
+            fn make(&self, id: &CellId, _made: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
                 Ok(ContentId::of("test stub cell", &id.of.subject.0))
             }
         }
@@ -3874,7 +3639,7 @@ pub fn entry(x: u8) -> u8 {
             key: Key(ABSENT),
         };
         let body_frame = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let checked = crate::must_ok(check_body_split(tables, &task, &body_frame, &StubMake, a(), blaze_own::testing::heap().shared()), "check_body_split");
+        let checked = crate::must_ok(check_body_split(tables, &task, &body_frame, &StubMake, a(), std::alloc::Global), "check_body_split");
         assert!(
             checked.reads.iter().any(|r| matches!(r, TableRead::File { krate, file: 0 } if *krate == user_prefix)),
             "line_user must record TableRead::File: {:?}",
@@ -4042,7 +3807,7 @@ pub mod inner {
         // is already omitted from `each_member` (and flipping its cfg invalidates `NameCell::Members`).
         assert!(cfg_out_m_key.is_none(), "cfg(any()) trait member is stripped by blaze-scope");
 
-        let ensure_impl = |records: &'static Records<'static>, sized: Option<ItemKey>, frame: &'static blaze_mem::Frame, want: Want| {
+        let ensure_impl = |records: &'static Records<'static>, sized: Option<ItemKey>, frame: &'static crate::front2::locals::LocalSources, want: Want| {
             let rec = Recorder::new(RecorderOpts { alloc: a() });
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &rec });
             let mut store = Store::new(sized, frame, a());
@@ -4181,10 +3946,10 @@ pub fn body_4(x: u8) -> u8 {
         let unused = Recorder::new(RecorderOpts { alloc: a() });
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let base_frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
         let heads = cells(records);
         let labels = ["body_1", "body_2", "body_3", "body_4"];
-        let mut tasks: OwnedVec<'static, (&str, Task)> = Vec::new();
+        let mut tasks: Vec<(&str, Task)> = Vec::new();
         for label in labels {
             let key = crate::must_some(heads.iter().map(|w| w.key()).find(|&k| records.name_of(k) == Some(label)), "fixture body");
             tasks.push((
@@ -4192,16 +3957,12 @@ pub fn body_4(x: u8) -> u8 {
                 Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
             ));
         }
-        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(seed), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let Ok(mut scratch) = blaze_mem::Frame::with_reserve(32 << 20, blaze_mem::Tag::Diagnostics) else {
-            panic!("test scratch frame reservation failed");
-        };
+        let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let mut scratch = crate::front2::locals::LocalSources::default();
 
-        let run_one = |task: &Task, scratch: &mut blaze_mem::Frame, reuse: Option<&mut StretchStore<'static>>| {
+        let run_one = |task: &Task, scratch: &mut crate::front2::locals::LocalSources, reuse: Option<&mut StretchStore<'static>>| {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-            scratch.reset();
-            let erased = blaze_own::Erased::new(&*scratch);
-            let w = erased.handle();
+            let w = std::alloc::Global;
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
             let mut enc = CapString::new();
             let got = crate::must_ok(check_body_item(tables, task, &frame, w, &mut rec, None, &mut enc, reuse), "body check");
@@ -4220,33 +3981,13 @@ pub fn body_4(x: u8) -> u8 {
             fresh.push((label, res));
         }
 
-        // Reuse across all 4 bodies with local items: verify 0-byte growth of `body_frame`
-        // past body #1, 0 rollovers, and exact parity against fresh.
-        let Ok(mut ss) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
-            panic!("StretchStore reservation failed");
-        };
-        let mut after_first = 0usize;
-        for (idx, ((label, task), (_, expected))) in tasks.iter().zip(fresh.iter()).enumerate() {
+        // Reuse across all four bodies with local items and compare against fresh checks.
+        let mut ss = StretchStore::new();
+        for ((label, task), (_, expected)) in tasks.iter().zip(fresh.iter()) {
             let got = run_one(task, &mut scratch, Some(&mut ss));
             assert_eq!(got, *expected, "reuse mismatch on {label}");
-            if idx == 0 {
-                after_first = body_frame.used();
-            } else {
-                assert_eq!(
-                    body_frame.used(),
-                    after_first,
-                    "stretch body_frame must grow by 0 bytes past body #1 on {label} (local copies fit in one page)"
-                );
-            }
         }
         assert_eq!(ss.rollovers(), 0, "bodies with local items must not taint or rollover StretchStore");
-
-        // Also exercise `BodyArena` deallocation on a real `Heap` allocator (non-bump).
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let mut rec = Recorder::new(RecorderOpts { alloc: a() });
-        let mut enc = CapString::new();
-        let heap_got = crate::must_ok(check_body_item(tables, &tasks[0].1, &frame, a(), &mut rec, None, &mut enc, None), "heap body check");
-        assert_eq!(heap_got.out, fresh[0].1.0);
     }
 
     #[test]
@@ -4550,7 +4291,7 @@ pub fn body_4(x: u8) -> u8 {
         assert_eq!(&*rec_ext.mod_blooms(), &[(k1, u128::MAX)]);
     }
 
-    fn fixture_impl_tables(records: &'static Records<'static>, frame: &'static blaze_mem::Frame) -> &'static crate::front2::buckets::TableSet<'static> {
+    fn fixture_impl_tables(records: &'static Records<'static>, frame: &'static crate::front2::locals::LocalSources) -> &'static crate::front2::buckets::TableSet<'static> {
         let mut table_set = crate::front2::buckets::TableSet::new(a());
         for krate in 0..records.crate_count() {
             let mut rows = Vec::new();
@@ -4560,7 +4301,7 @@ pub fn body_4(x: u8) -> u8 {
             };
             table_set.put(written);
         }
-        frame.alloc(table_set)
+        &*std::boxed::Box::leak(std::boxed::Box::new(table_set))
     }
 
     #[test]
@@ -4587,13 +4328,13 @@ pub fn body_4(x: u8) -> u8 {
         let impls = Some(fixture_impl_tables(records, frame));
         let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: &unused });
         let front = || -> &'static StretchFront {
-            frame.alloc(crate::must_ok(StretchFront::new(tables, a(), blaze_own::testing::heap().shared()), "group front"))
+            std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(StretchFront::new(tables, a(), std::alloc::Global), "group front")))
         };
         let group_goals = || -> &'static dyn GoalShare {
-            frame.alloc(GoalTable::new_in(
+            std::boxed::Box::leak(std::boxed::Box::new(GoalTable::new_in(
                 GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS },
-                blaze_own::testing::heap().shared(),
-            ))
+                std::alloc::Global,
+            )))
         };
         let heads = cells(records);
         let check = |label: &str, shared: &'static StretchFront, goals: &'static dyn GoalShare| {
@@ -4602,7 +4343,7 @@ pub fn body_4(x: u8) -> u8 {
                 planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
                 key: Key(ABSENT),
             };
-            let cost: &'static Cost<'static> = frame.alloc(Cost::new(&Still));
+            let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&Still)));
             let mut body = BodyFrame {
                 frame, alloc: a(), plant_drop: None, cost: Some(cost), needs: NeedsMet::First, heads: None,
                 sources: None, goals: Some(goals), prepared: None, front: Some(shared), body_scopes: None,
@@ -4610,7 +4351,6 @@ pub fn body_4(x: u8) -> u8 {
             let seed = oracle_seed(tables, &body);
             body.heads = Some(seed);
             let got = crate::must_ok(record_body_met(tables, &task, &body, a(), AsksMet::Once(AsksPlant::Clean)), "check sibling");
-            release_oracle_seed(tables, &body, seed);
             assert!(!got.failed && got.typed.is_some(), "{label} must check cleanly");
             let stats = cost.spent().solve.stats;
             assert_eq!(stats.shared_hits, 0, "GoalShare must not answer {label}");
@@ -4695,18 +4435,16 @@ fn main() {}
     /// Prints: `keeps_typed: calls_soft_refused kept (borrows refused), plain kept, mistyped none`
     #[test]
     fn a_body_whose_borrows_were_refused_keeps_its_typed_record() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/kt/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "kt", dir: "/kt/", root: "/kt/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -4719,7 +4457,7 @@ fn main() {}
                 })
                 .unwrap_or_else(|| panic!("missing fixture body {name}"))
         };
-        let old = |types: &crate::front2::project::BodyVerdict<'_>, borrows: &crate::front2::borrows::BorrowVerdict| types.is_clean() && borrows.findings.is_empty() && borrows.refused.is_none();
+        let old = |types: &crate::front2::project::BodyVerdict, borrows: &crate::front2::borrows::BorrowVerdict| types.is_clean() && borrows.findings.is_empty() && borrows.refused.is_none();
 
         let (types, borrows) = world.check_borrows(body("calls_soft_refused"), alloc);
         assert!(types.is_clean(), "calls_soft_refused: types whole: {types:?}");

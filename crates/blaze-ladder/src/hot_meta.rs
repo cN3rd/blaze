@@ -170,14 +170,13 @@ mod tests {
         func::Conv,
         verify_in,
     };
-    use blaze_own::testing::heap;
 
     use super::{CompiledHotMeta, HotMetaDecodeError, HotSwapVerdict};
 
     #[test]
     fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
-        let h = heap();
-        let a = h.alloc();
+        let h = std::alloc::Global;
+        let a = std::alloc::Global;
         let sym = Symbol::of_name("app::tick");
 
         let mut b1 = Builder::<_, Full>::new_in(64, a);

@@ -18,7 +18,6 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 
 use blaze_zir::body::form as lf;
 use blaze_typeck::zir::{PatEnd, PatternTypeText, Refused, parse_pattern_type, pattern_type};
@@ -64,12 +63,12 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
         v: &ZirBodyView<'_>,
         t: lf::TypeId,
         r: Range,
-        sink: Option<&mut super::types::RegionSink<'_>>,
+        sink: Option<&mut super::types::RegionSink>,
     ) -> Result<PTy, Why> {
         let text = v.text_at(v.type_range(t)?)?;
         // Select the token-mark column that covers `text` (`self.marks` or `self.expanded_marks`).
         let text_marks = self.marks_for_slice(text);
-        let x = super::type_expand::expand_type_text(self.resolver.names, env.module, self.macro_owner, text, text_marks, r, tys.alloc())?;
+        let x = super::type_expand::expand_type_text(self.resolver.names, env.module, self.macro_owner, text, text_marks, r, std::alloc::Global)?;
         // A fn's return type with a macro in it is expanded whole by `heads.rs` `fn_head`
         // before its opaques are numbered, so no return opaque arrives here. An `impl Trait`
         // a type macro writes anywhere else (a parameter's type, a field, an alias) is refused
@@ -163,7 +162,7 @@ fn exclusive_char_end_skips_surrogates() {
     let r = Range::new(0, 1);
     let mut text = crate::must_ok(parse_pattern_type(r"char is 'a'..'\u{e000}'", r), "char range");
     crate::must_ok(normalize_char_ranges(&mut text, r, |p| Err(refused(p.into(), r))), "literal bounds");
-    let mut tys = PortableTys::new_in(crate::front2::tables::head_tests::a());
+    let mut tys = PortableTys::new_in();
     let base = crate::must_ok(tys.intern(blaze_typeck::PNode::Char), "char");
     let actual = crate::must_ok(pattern_type(&mut tys, base, &text, 64, r, &mut |_| {
         Err(Refused::Form { what: "unexpected path", range: r })

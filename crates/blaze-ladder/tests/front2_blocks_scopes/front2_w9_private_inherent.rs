@@ -24,15 +24,15 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
         SourceFile { path: "src/main.rs", text: &source },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let new = NewFront { package: "private_inherent", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
     let texts = crate::must_ok(ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind), "fixture texts");
     let user = texts.user();
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crates");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "front2");
     let bodies = world.bodies(alloc);
     for &(name, expected) in cases {

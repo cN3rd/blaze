@@ -17,9 +17,7 @@ use core::cell::RefCell;
 use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, Instance};
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
-use crate::guarded::{Covariant, guard};
 use blaze_typeck::{ItemKey, LangItem, List, PNode, PTy, PortableTys, ResolveError};
 
 use crate::fn_shim::past_ground;
@@ -267,18 +265,18 @@ fn capture_keys(
     facts: &dyn LayoutFacts,
     ground: &mut PortableTys<'_>,
     key: &mut Vec<PTy>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<List>, BuildError> {
     let mut captures = None;
     let mut todo = Vec::new();
-    let mut done = guard(Map::<PTy, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut done = Map::<PTy, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     todo.push((me, Some(0usize)));
     while let Some((ty, depth)) = todo.pop() {
         let Some(depth) = depth else {
-            done.0.insert(ty, true);
+            done.insert(ty, true);
             continue;
         };
-        match done.0.get(&ty).copied() {
+        match done.get(&ty).copied() {
             Some(true) => continue,
             Some(false) => return Err(BuildError::Malformed { what: "recursive by-value clone field" }),
             None => {}
@@ -286,7 +284,7 @@ fn capture_keys(
         if depth >= 256 {
             return Err(BuildError::Malformed { what: "clone field nesting exceeds 256 levels" });
         }
-        done.0.insert(ty, false);
+        done.insert(ty, false);
         todo.push((ty, None));
         let child = Some(depth + 1);
         let view = ground.view();
@@ -353,7 +351,7 @@ impl CloneShim {
         copy: Option<ItemKey>,
         facts: &dyn LayoutFacts,
         ground: &mut PortableTys<'_>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
         mut holds: impl FnMut(ItemKey, PTy, &mut PortableTys<'_>) -> Result<bool, ResolveError>,
     ) -> Result<ClonePlan, NoteError> {
         let mut key = Vec::new();
@@ -397,17 +395,17 @@ pub(crate) struct Clones {
     clone: Option<ItemKey>,
     copy: Option<ItemKey>,
     /// Each ground Self's decision and the first caller whose world resolved it.
-    copies: RefCell<Covariant<'static, Map<PTy, (ClonePlan, usize), foldhash::fast::FixedState>>>,
+    copies: RefCell<Map<PTy, (ClonePlan, usize), foldhash::fast::FixedState>>,
 }
 
 impl Clones {
     /// Asks the lang items once per build; a lookup the front end refuses stops it by name.
     /// `alloc` is the build's: it holds the `Self` met for the build.
-    pub(crate) fn of<P: FrontEnd>(program: &P, alloc: Alloc<'static>) -> Result<Clones, LangRefusal> {
+    pub(crate) fn of<P: FrontEnd>(program: &P, alloc: std::alloc::Global) -> Result<Clones, LangRefusal> {
         Ok(Clones {
             clone: program.lang_trait_fn(LangItem::Clone, "clone"),
             copy: program.lang_item(LangItem::Copy)?,
-            copies: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            copies: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
         })
     }
 
@@ -428,7 +426,7 @@ impl Clones {
         caller: usize,
         called: Instance,
         ground: &mut PortableTys<'_>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Option<Result<usize, NoteError>> {
         let shim = match self.shim_of(called, ground) {
             Ok(shim) => shim?,
@@ -446,7 +444,7 @@ impl Clones {
         caller: usize,
         called: Instance,
         ground: &mut PortableTys<'_>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Option<Result<usize, NoteError>> {
         let shim = match recognize(self.clone, called, ground, false) {
             Ok(shim) => shim?,
@@ -466,7 +464,7 @@ impl Clones {
         called: Instance,
         trait_: ItemKey,
         ground: &mut PortableTys<'_>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Option<Result<usize, NoteError>> {
         let shim = match language_clone_adt(program, caller, called, trait_, ground) {
             Ok(shim) => shim?,
@@ -487,7 +485,7 @@ impl Clones {
         caller: usize,
         shim: CloneShim,
         ground: &mut PortableTys<'_>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<(), NoteError> {
         if self.copies.borrow().contains_key(&shim.me) {
             return Ok(());
@@ -496,7 +494,7 @@ impl Clones {
             program.holds(caller, trait_, ty, ground)
         })?;
         let mut copies = self.copies.borrow_mut();
-        { let _alloc = copies.get().1;
+        { let _alloc = std::alloc::Global;
             copies.insert(shim.me, (plan, caller));
         }
         Ok(())
@@ -504,7 +502,7 @@ impl Clones {
 
     /// A shim cannot be keyed or built without its recorded decision and caller.
     pub(crate) fn plan_of(&self, shim: CloneShim) -> Result<(ClonePlan, usize), BuildError> {
-        self.copies.borrow().get().0.get(&shim.me).copied()
+        self.copies.borrow().get(&shim.me).copied()
             .ok_or(BuildError::Malformed { what: "a builtin `clone` used before its `Self: Copy` was asked" })
     }
 }
@@ -556,7 +554,7 @@ impl Clone for u32 {
 ";
 
     fn run_edition(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
-        let _alloc = blaze_own::testing::heap().alloc();
+        let _alloc = std::alloc::Global;
         let text = {
             let mut text = std::string::String::with_capacity(PRELUDE.len() + body.len());
             text.push_str(PRELUDE);
@@ -564,7 +562,7 @@ impl Clone for u32 {
             text
         };
         let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
-        run(&files, "src/main.rs", None, front, blaze_own::testing::heap().shared())
+        run(&files, "src/main.rs", None, front, std::alloc::Global)
     }
 
     #[test]
@@ -682,8 +680,8 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut types = PortableTys::new_in(alloc);
+    let alloc = std::alloc::Global;
+    let mut types = PortableTys::new_in();
     let param = crate::must_ok(types.intern(PNode::Param(0)), "intern param");
     let flag = crate::must_ok(types.intern(PNode::Bool), "intern flag");
     let fields = crate::must_ok(types.intern_list(&[flag, param]), "intern fields");
@@ -698,7 +696,7 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
     let byte_env = crate::must_ok(types.intern(PNode::Tuple(byte_fields)), "intern byte env");
     let wide_env = crate::must_ok(types.intern(PNode::Tuple(wide_fields)), "intern wide env");
     let facts = Facts(ClosureFacts { types: types.view(), kind: blaze_build::FnTrait::Fn, sig, env });
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let ch = crate::must_ok(ground.intern(PNode::Char), "intern ch");
     let args = crate::must_ok(ground.intern_list(&[ch]), "intern args");
     let clone = ItemKey(1);

@@ -59,11 +59,10 @@ fn check_in_order(order: &[&str]) -> Vec<(String, String)> {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let alloc = std::alloc::Global;
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies(alloc);
     let name_of = |b: &BodyRef<'_>| -> String {

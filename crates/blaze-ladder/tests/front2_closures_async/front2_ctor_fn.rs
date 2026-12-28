@@ -96,7 +96,7 @@ fn e(v: E) -> u32 {
 fn run(main: &str) -> Result<u8, String> {
     let text = [HEAD, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| {
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
         // One short line: a refusal's whole text can run past what a log line shows.
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())
@@ -263,7 +263,7 @@ pub extern \"C\" fn main() -> i32 {
 #[test]
 fn a_ctor_with_a_drop_field_builds_and_drops_once() {
     let files = [SourceFile { path: "src/main.rs", text: DROP_PROGRAM }];
-    let got = blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| {
+    let got = blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())
     });
@@ -284,22 +284,22 @@ fn a_ctor_with_a_drop_field_builds_in_the_census_survey() {
     use blaze_surface::{Namespace, PathKind};
     use std::alloc::Global;
     let files = [SourceFile { path: "src/main.rs", text: DROP_PROGRAM }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let segments: &[&str] = &["main"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key;
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the survey's frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None, std::alloc::Global).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow, std::alloc::Global).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("CTOR SURVEY: built {} of {} ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
     assert!(rows.is_empty(), "no instance refused: {rows:?}");
@@ -371,7 +371,7 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
     use blaze_ladder::crates::{Inputs, Toolchain, UserCrate};
     use blaze_ladder::front2::source::{Log, Records};
     use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
-    let a = blaze_own::testing::heap().alloc();
+    let a = std::alloc::Global;
     let panic = blaze_build::Panic::Abort;
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
     let files = [(String::from("/ladder/src/main.rs"), String::from(DROP_PROGRAM))];
@@ -383,21 +383,21 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let mut kept = Kept::default();
     let main = {
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("the one solve: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the one solve: {e}"));
         for c in names.crates().iter() {
-            kept.names.push(blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-            kept.items.push(blaze_scope::resolve::aligned(&blaze_scope::items_record::encode_with(c, &names, a).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(blaze_scope::resolve::aligned(&blaze_scope::items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
         }
         let segments: &[&str] = &["main"];
         let written = blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments };
-        let found = blaze_scope::names::path(&names, names.root(0), blaze_surface::Namespace::Values, written, a).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
+        let found = blaze_scope::names::path(&names, names.root(0), blaze_surface::Namespace::Values, written).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
         blaze_ladder::front2::keys::checker_of(found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key)
     };
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, a)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, frame, a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
     let reader = NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None };
     let builder = Builder {
         isa: blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs },

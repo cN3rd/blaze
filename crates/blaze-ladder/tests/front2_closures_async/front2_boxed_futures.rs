@@ -81,7 +81,7 @@ fn main() {}
 "#;
 
 fn check_future_imports(program: &str, cases: &[(&str, Option<&str>)]) {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let files = [("/imports/src/main.rs".to_owned(), program.to_owned())];
@@ -89,9 +89,9 @@ fn check_future_imports(program: &str, cases: &[(&str, Option<&str>)]) {
     let user = UserCrate { name: "imports", dir: "/imports/", root: "/imports/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "fixture and toolchain");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve the fixture");
+    let names = crate::must_ok(inputs.resolve(&crates), "resolve the fixture");
     let sources = [SourceFile { path: "src/main.rs", text: program }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "inference frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
     let bodies = world.bodies(alloc);
     for &(name, error) in cases {
@@ -140,7 +140,7 @@ fn main() {}
 
 #[test]
 fn boxed_return_values_keep_the_future_output_and_stream_item() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "open the installed toolchain");
     let files = [("/boxed/src/main.rs".to_owned(), PROGRAM.to_owned())];
@@ -148,9 +148,9 @@ fn boxed_return_values_keep_the_future_output_and_stream_item() {
     let user = UserCrate { name: "boxed", dir: "/boxed/", root: "/boxed/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "toolchain and user crate");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve the boxed-return crate");
+    let names = crate::must_ok(inputs.resolve(&crates), "resolve the boxed-return crate");
     let sources = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
     let bodies = world.bodies(alloc);
     let body = |name: &str| {

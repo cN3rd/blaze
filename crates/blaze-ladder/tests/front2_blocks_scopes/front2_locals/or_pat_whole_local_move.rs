@@ -80,11 +80,10 @@ fn consume_probe(p: Probe) -> u8 {
 "#;
 
 fn run(rest: &str) -> Result<u8, String> {
-    let heap = blaze_own::testing::heap();
-    let text = blaze_ladder::format_covariant(heap.alloc(), format_args!("{HEAD}{rest}"));
+    let text = std::fmt::format(format_args!("{HEAD}{rest}"));
     let files = [SourceFile { path: "src/main.rs", text: text.as_str() }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, heap.shared())
-        .map_err(|e| blaze_ladder::format_covariant(heap.alloc(), format_args!("{e}")))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+        .map_err(|e| std::fmt::format(format_args!("{e}")))
 }
 
 /// `match item { item @ Item::A(_) | item @ Item::B(_) => ..., Item::C(y, _) => ... }`

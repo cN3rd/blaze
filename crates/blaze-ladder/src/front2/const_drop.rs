@@ -115,7 +115,7 @@ pub(super) fn drop_impl<'n, S: NamesSource<'n>>(
         reveal: super::opaque_auto::Reveal::All,
     };
     // The scratch lives in the ground table's allocator: the caller's, handed down (D102).
-    let solved = tc::adt_drop_impl(&world, drop_trait, adt, ground.alloc());
+    let solved = tc::adt_drop_impl(&world, drop_trait, adt);
     let mut fills = world.fills.into_inner();
     let gaps = world.gaps.into_inner();
     // The trait's `drop` fn is filed with the trait's members (heads.rs `trait_members`); not
@@ -182,7 +182,7 @@ pub(super) fn implements_trait<'n, S: NamesSource<'n>>(
         gaps: RefCell::new(Vec::new()),
         reveal: super::opaque_auto::Reveal::All,
     };
-    let solved = tc::select_impl(&world, trait_, &full, ground, ground.alloc());
+    let solved = tc::select_impl(&world, trait_, &full, ground);
     let fills = world.fills.into_inner();
     let gaps = world.gaps.into_inner();
     let noted = !fills.is_empty() || !gaps.is_empty();

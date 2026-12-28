@@ -53,7 +53,6 @@ use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::front2::world_items::Gap;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -113,19 +112,19 @@ fn glob_uses_inside_bodies_through_front2() {
     let user = UserCrate { name: "globs", dir: "/globs/", root: "/globs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let find = |segments: &[&str]| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }, Alloc::global())
+        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments })
             .ok()
             .and_then(|f| f.whole(segments.len()))
             .map(|d| d.key)
             .unwrap_or_else(|| panic!("`{segments:?}` from the crate's root"))
     };
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     let mut failed = Vec::new();
     let mut report: Vec<String> = Vec::new();

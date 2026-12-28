@@ -10,22 +10,18 @@
 //! A crate's cfg is the target's atoms as the toolchain record states them
 //! (`ToolchainView::cfg`), the profile's, and a `feature` atom per feature on.
 
-use core::cell::RefCell;
 use core::fmt;
 
 use blaze_fetch::{FileBytes, Mode, PackView};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_mem::{Arena, Frame, Tag};
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use blaze_own::Erased;
 use blaze_scope::graph::{CrateId, Sysroot};
-use blaze_scope::resolve::{CrateInput, Found, Names, NamesError, SourceTexts, Unread, resolve_crates};
-use blaze_scope::task::{Par, Scratch, Serial};
+use blaze_scope::resolve::{CrateInput, Names, NamesError, ScopeStorage, SourceTexts, Unread, resolve_crates};
+use blaze_scope::task::{Par, Serial};
 use blaze_scope::units::{edition_of, toolchain_edition, toolchain_unit_hasher};
 use blaze_surface::Edition;
 use blaze_toolchain::{ImplicitSysroot, Role, Shelf, ToolchainError, ToolchainId, ToolchainView, UnitKind};
 use blaze_unit_graph::{Implicit, implicit};
+use elsa::sync::FrozenVec;
 use edition::PackageEdition;
 
 pub mod library;
@@ -162,8 +158,8 @@ pub struct Toolchain {
     units: Vec<Unit>,
     /// The target's cfg atoms, as the record states them.
     cfg: Vec<(String, Option<String>)>,
-    /// Shared arena for decompressing compressed `BLZFPK04` toolchain pack files on read.
-    arena: Arena,
+    /// Decoded files retained across solves of the same toolchain.
+    decoded: FrozenVec<Vec<u8>>,
 }
 
 impl Toolchain {
@@ -172,8 +168,8 @@ impl Toolchain {
     /// Its cfg is still [`TRIPLE`]'s whole target set ([`target_cfg`]): a `no_core` program's
     /// pattern type (`usize is 0..=HALF`) reads `target_pointer_width` as any crate's does.
     /// `alloc` is the caller's scratch for the target's cfg, copied out before this returns.
-    pub fn none(alloc: Alloc<'_>) -> Toolchain {
-        Toolchain { units: Vec::new(), cfg: target_cfg(alloc), arena: Arena::new(Tag::Other) }
+    pub fn none(alloc: std::alloc::Global) -> Toolchain {
+        Toolchain { units: Vec::new(), cfg: target_cfg(alloc), decoded: FrozenVec::new() }
     }
 
     /// Opens the shelf's pinned manifest and reads the packs of every unit reachable from bstd,
@@ -203,10 +199,10 @@ impl Toolchain {
         // list: std because Rust-edition crates name it implicitly, proc_macro for self-compiled proc-macros.
         let mut keep = vec![false; all.len()];
         let mut todo = vec![
-            blaze_own::blaze_int::idx(sys.core.0),
-            blaze_own::blaze_int::idx(sys.alloc.0),
-            blaze_own::blaze_int::idx(sys.std.0),
-            blaze_own::blaze_int::idx(sys.proc_macro.0),
+            (sys.core.0 as usize),
+            (sys.alloc.0 as usize),
+            (sys.std.0 as usize),
+            (sys.proc_macro.0 as usize),
         ];
         while let Some(u) = todo.pop() {
             let seen = keep.get_mut(u).ok_or_else(bad_unit)?;
@@ -284,14 +280,14 @@ impl Toolchain {
                 dep.1 = kept;
             }
         }
-        Ok(Toolchain { units, cfg, arena: Arena::new(Tag::Other) })
+        Ok(Toolchain { units, cfg, decoded: FrozenVec::new() })
     }
 }
 
 /// The host target's cfg atoms when there is no toolchain record open.
-fn target_cfg(alloc: Alloc<'_>) -> Vec<(String, Option<String>)> {
+fn target_cfg(alloc: std::alloc::Global) -> Vec<(String, Option<String>)> {
     let target = blaze_scope::task::Target::host();
-    let cfg = blaze_scope::task::Cfg::of(&target, &[], alloc);
+    let cfg = blaze_scope::task::Cfg::of(&target, &[]);
     cfg.atoms().iter().map(|&(n, v)| (n.to_owned(), v.map(str::to_owned))).collect()
 }
 
@@ -366,17 +362,31 @@ impl<T> core::ops::Deref for Shared<'_, T> {
 /// The texts `resolve_crates` reads: the program's files, then each unit's pack.
 pub struct Texts<'t> {
     user: &'t [(String, String)],
-    packs: Shared<'t, (&'t str, PackView<'t>)>,
-    arena: &'t Arena,
+    packs: &'t [(&'t str, PackView<'t>)],
+    decoded: &'t FrozenVec<Vec<u8>>,
+    kept: &'t TextStorage<'t>,
     // The item include host still takes Option. Keep its first read failure
     // until the enclosing solve can return a typed SourceUnread.
     failed: std::sync::OnceLock<(usize, String, String)>,
 }
 
+#[derive(Default)]
+struct TextStorage<'t> {
+    strings: FrozenVec<String>,
+    paths: FrozenVec<Vec<&'t str>>,
+    errors: FrozenVec<Box<String>>,
+}
+
 impl<'t> Texts<'t> {
-    fn resolving<T>(&'t self, crates: &[CrateInput<'t>], solve: impl FnOnce(&Self) -> T) -> Result<T, NamesError<'t>> {
+    fn resolving<T>(&self, crates: &[CrateInput<'t>], solve: impl FnOnce(&Self) -> T) -> Result<T, NamesError<'t>> {
         // A speculative or concurrent solve must not poison any other solve.
-        let texts = Texts { user: self.user, packs: Shared::Borrowed(&self.packs), arena: self.arena, failed: std::sync::OnceLock::new() };
+        let texts = Texts {
+            user: self.user,
+            packs: self.packs,
+            decoded: self.decoded,
+            kept: self.kept,
+            failed: std::sync::OnceLock::new(),
+        };
         let result = solve(&texts);
         if let Some((index, path, why)) = texts.failed.into_inner() {
             let krate = crates.get(index).map_or("<unknown crate>", |input| input.name);
@@ -385,8 +395,8 @@ impl<'t> Texts<'t> {
         Ok(result)
     }
 
-    fn table_read<T>(&self, krate: usize, found: Found<T, Unread<'t>>) -> Option<T> {
-        match found.known() {
+    fn table_read<T>(&self, krate: usize, found: Result<Option<T>, Unread<'t>>) -> Option<T> {
+        match found {
             Ok(value) => value,
             Err(error) => {
                 self.failed.get_or_init(|| (krate, error.path.to_owned(), error.why.to_string()));
@@ -396,25 +406,25 @@ impl<'t> Texts<'t> {
     }
 
     fn unread(&self, path: &str, message: &str) -> Unread<'t> {
-        let local = self.arena.local();
-        let why: &'t str = local.alloc_str(message);
-        Unread { path: local.alloc_str(path), why: local.alloc(why) }
+        Unread {
+            path: self.kept.strings.push_get(path.to_owned()),
+            why: self.kept.errors.push_get(Box::new(message.to_owned())),
+        }
     }
 
-    fn user_text(&self, path: &str) -> Found<&'t str, Unread<'t>> {
-        Found::of_table(self.user.iter().find(|(p, _)| p == path).map(|(_, t)| t.as_str()))
+    fn user_text(&self, path: &str) -> Result<Option<&'t str>, Unread<'t>> {
+        Ok(self.user.iter().find(|(p, _)| p == path).map(|(_, t)| t.as_str()))
     }
 }
 
 impl<'t> SourceTexts<'t> for Texts<'t> {
     fn dir_modules(&self, krate: usize, root: &str) -> Result<Option<&'t [&'t str]>, Unread<'t>> {
-        let local = self.arena.local();
         let mut files: Vec<&'t str> = Vec::new();
         let (prefix, entry) = root.split_at(root.rfind('/').map_or(0, |at| at + 1));
         let mut add = |path: &str| {
             if path != entry && path.ends_with(".rs") {
                 // Discovery strips one layout prefix, even for a literal child named src.
-                files.push(local.alloc_str(&format!("src/{path}")));
+                files.push(self.kept.strings.push_get(format!("src/{path}")));
             }
         };
         if krate == 0 {
@@ -450,7 +460,7 @@ impl<'t> SourceTexts<'t> for Texts<'t> {
                 }
             }
         }
-        Ok(Some(local.alloc_slice_copy(&files)))
+        Ok(Some(self.kept.paths.push_get(files)))
     }
 
     fn read(&self, krate: usize, path: &str) -> Option<&'t str> {
@@ -461,36 +471,35 @@ impl<'t> SourceTexts<'t> for Texts<'t> {
         self.table_read(krate, self.source_data(krate, from, path))
     }
 
-    fn source(&self, krate: usize, path: &str) -> Found<&'t str, Unread<'t>> {
+    fn source(&self, krate: usize, path: &str) -> Result<Option<&'t str>, Unread<'t>> {
         if krate == 0 {
             return self.user_text(path);
         }
         match self.source_data(krate, path, path) {
-            Found::Known(bytes) => match core::str::from_utf8(bytes) {
-                Ok(text) => Found::Known(text),
-                Err(err) => Found::Unknown(self.unread(path, &err.to_string())),
+            Ok(Some(bytes)) => match core::str::from_utf8(bytes) {
+                Ok(text) => Ok(Some(text)),
+                Err(err) => Err(self.unread(path, &err.to_string())),
             },
-            Found::Absent => Found::Absent,
-            Found::Unknown(err) => Found::Unknown(err),
+            Ok(None) => Ok(None),
+            Err(err) => Err(err),
         }
     }
 
-    fn source_data(&self, krate: usize, _from: &str, path: &str) -> Found<&'t [u8], Unread<'t>> {
+    fn source_data(&self, krate: usize, _from: &str, path: &str) -> Result<Option<&'t [u8]>, Unread<'t>> {
         if krate == 0 {
-            return self.user_text(path).map(str::as_bytes);
+            return self.user_text(path).map(|found| found.map(str::as_bytes));
         }
         let Some((mount, view)) = self.packs.get(krate - 1) else {
-            return Found::Unknown(self.unread(path, "no pack for crate"));
+            return Err(self.unread(path, "no pack for crate"));
         };
-        let Some(inner) = path.strip_prefix(*mount) else { return Found::Absent };
-        let local = self.arena.local();
-        match view.read(inner, &local) {
+        let Some(inner) = path.strip_prefix(*mount) else { return Ok(None) };
+        match view.read(inner) {
             Ok(Some(file)) => match file.bytes {
-                FileBytes::Borrowed(bytes) => Found::Known(bytes),
-                FileBytes::Owned(bytes) => Found::Known(local.alloc_slice_copy(bytes.as_slice())),
+                FileBytes::Borrowed(bytes) => Ok(Some(bytes)),
+                FileBytes::Owned(bytes) => Ok(Some(self.decoded.push_get(bytes))),
             },
-            Ok(None) => Found::Absent,
-            Err(err) => Found::Unknown(self.unread(path, &format!("{err:?}"))),
+            Ok(None) => Ok(None),
+            Err(err) => Err(self.unread(path, &format!("{err:?}"))),
         }
     }
 }
@@ -521,7 +530,9 @@ impl Toolchain {
 
 /// The inputs of one `resolve_crates` call: the program's crate first, then the units.
 pub struct Inputs<'t> {
-    pub texts: Texts<'t>,
+    packs: Shared<'t, (&'t str, PackView<'t>)>,
+    text_storage: TextStorage<'t>,
+    scope: ScopeStorage<'t>,
     program_cfg: Shared<'t, (&'t str, Option<&'t str>)>,
     features: Shared<'t, Vec<&'t str>>,
     /// Each unit's cfg: the target's atoms and a `feature` atom per feature on.
@@ -563,7 +574,9 @@ impl<'t> Inputs<'t> {
         // The program crate's `cfg(panic)` is its inputs' strategy; the toolchain's crates keep
         // the strategy their records were cut under (the target list's), as Rust does with std.
         Ok(Inputs {
-            texts: Texts { user: user.files, packs: Shared::Owned(packs), arena: &tc.arena, failed: std::sync::OnceLock::new() },
+            packs: Shared::Owned(packs),
+            text_storage: TextStorage::default(),
+            scope: ScopeStorage::default(),
             program_cfg: Shared::Owned(tc.program_cfg(user.panic)),
             features: Shared::Owned(features),
             cfgs: Shared::Owned(cfgs),
@@ -611,90 +624,32 @@ impl<'t> Inputs<'t> {
     }
 
     /// The source texts table (`SourceTexts`) backing this crate set.
-    pub fn texts(&'t self) -> &'t Texts<'t> {
-        &self.texts
+    pub fn texts(&'t self) -> Texts<'t> {
+        Texts {
+            user: self.user.files,
+            packs: &self.packs,
+            decoded: &self.tc.decoded,
+            kept: &self.text_storage,
+            failed: std::sync::OnceLock::new(),
+        }
     }
 
-    /// Every crate's names, resolved together, held in `bump` (the caller's arena, alive as long as
-    /// the names), with per-call macro scratch rolled back after each expansion.
-    pub fn resolve(&'t self, crates: &[CrateInput<'t>], bump: Bump<'t>) -> Result<Names<'t>, NamesError<'t>> {
-        let par = ScratchSerial::new();
-        self.resolve_with(crates, &par, bump)
+    /// Every crate's names, resolved together and retained by these inputs.
+    pub fn resolve(&'t self, crates: &[CrateInput<'t>]) -> Result<Names<'t>, NamesError<'t>> {
+        self.resolve_with(crates, &Serial)
     }
 
     /// [`Inputs::resolve`] under the caller's `par` (one that asks for each crate's names
     /// groups, `Par::names_groups`).
-    pub fn resolve_with<P: blaze_scope::task::Par>(&'t self, crates: &[CrateInput<'t>], par: &P, bump: Bump<'t>) -> Result<Names<'t>, NamesError<'t>> {
-        self.texts.resolving(crates, |texts| resolve_crates(crates, self.sysroot, texts, par, bump))?
+    pub fn resolve_with<P: Par>(&'t self, crates: &[CrateInput<'t>], par: &P) -> Result<Names<'t>, NamesError<'t>> {
+        self.texts().resolving(crates, |texts| resolve_crates(crates, self.sysroot, texts, par, &self.scope))?
     }
 
     /// The names with `roots` (crate indices) solved whole and every other crate's groups on
     /// demand (E13, blaze-scope cells/lazy_deps.rs).
-    pub fn names_on_demand(&'t self, crates: &[CrateInput<'t>], roots: &[usize], bump: Bump<'t>) -> Result<blaze_scope::NamesOnDemand<'t>, blaze_scope::NamesOnDemandError<'t>> {
-        self.texts.resolving(crates, |texts| blaze_scope::names_on_demand(crates, self.sysroot, texts, roots, bump))
+    pub fn names_on_demand(&'t self, crates: &[CrateInput<'t>], roots: &[usize]) -> Result<blaze_scope::NamesOnDemand<'t>, blaze_scope::NamesOnDemandError<'t>> {
+        self.texts().resolving(crates, |texts| blaze_scope::names_on_demand(crates, self.sysroot, texts, roots, &self.scope))
             .map_err(blaze_scope::NamesOnDemandError::Names)?
-    }
-}
-
-/// Soft cap retained in `ScratchSerial`'s per-call expansion frame after each reset.
-const SCRATCH_CALL_KEEP: usize = 2 << 20;
-
-/// Serial `Par` whose macro-expansion (`call_scratch`) and cell-solver (`solve_scratch`) work
-/// run in reusable scratch `Frame`s reset and trimmed after each step, preventing bump-arena
-/// exhaustion when resolving the 85-crate toolchain library.
-pub(crate) struct ScratchSerial {
-    call_frame: RefCell<Option<Frame>>,
-    solve_frame: RefCell<Option<Frame>>,
-}
-
-impl ScratchSerial {
-    pub(crate) fn new() -> Self {
-        Self {
-            call_frame: RefCell::new(Frame::new(Tag::Expand).ok()),
-            solve_frame: RefCell::new(Frame::new(Tag::Nameres).ok()),
-        }
-    }
-}
-
-impl Par for ScratchSerial {
-    // blaze_scope::task::Par fixes the caller-owned output type, including its allocator.
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
-        Serial.map(n, f, out);
-    }
-
-    fn call_scratch(&self, work: &mut dyn FnMut(blaze_own::Arena<'_>)) -> Scratch {
-        let Ok(mut slot) = self.call_frame.try_borrow_mut() else {
-            return Scratch::Kept;
-        };
-        let Some(frame) = slot.as_mut() else {
-            return Scratch::Kept;
-        };
-        frame.scope(|f| {
-            let erased = Erased::new(f);
-            work(erased.arena());
-        });
-        frame.trim(SCRATCH_CALL_KEEP);
-        Scratch::Reset
-    }
-
-    fn solve_scratch(&self, work: &mut dyn FnMut(Alloc<'_>)) -> Scratch {
-        let Ok(mut slot) = self.solve_frame.try_borrow_mut() else {
-            return Scratch::Kept;
-        };
-        let Some(frame) = slot.as_mut() else {
-            return Scratch::Kept;
-        };
-        frame.scope(|f| {
-            let erased = Erased::new(f);
-            work(erased.handle());
-        });
-        frame.trim(0);
-        if let Ok(mut call_slot) = self.call_frame.try_borrow_mut() {
-            if let Some(call_frame) = call_slot.as_mut() {
-                call_frame.trim(0);
-            }
-        }
-        Scratch::Reset
     }
 }
 
@@ -702,12 +657,12 @@ impl Par for ScratchSerial {
 mod tests {
 
 use std::vec::Vec;
-    use blaze_scope::resolve::{Found, SourceTexts};
+    use blaze_scope::resolve::{SourceTexts};
     use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
     use blaze_toolchain::record::{TargetIn, write};
 
     use super::{UnitIdentity, pack_root, unit_key};
-    use crate::guarded::dedup_sorted;
+    use crate::sorted::dedup_sorted;
 
     const CORE: UnitIdentity<'static> = UnitIdentity {
         triple: "aarch64-apple-darwin",
@@ -749,12 +704,12 @@ use std::vec::Vec;
         let macos_cfg = [("panic", Some("abort")), ("target_arch", Some("aarch64")), ("target_os", Some("macos"))];
         let linux_cfg = [("panic", Some("abort")), ("target_arch", Some("aarch64")), ("target_os", Some("linux"))];
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let targets = [
             TargetIn { triple: "aarch64-apple-darwin", units: &[], cfg: &macos_cfg },
             TargetIn { triple: "aarch64-unknown-linux-gnu", units: &[], cfg: &linux_cfg },
         ];
-        let bytes = write(&[], &targets, alloc).map_err(|_| "encode toolchain")?;
+        let bytes = write(&[], &targets).map_err(|_| "encode toolchain")?;
         let view = ToolchainView::open(bytes.as_slice(), ToolchainView::id_of_bytes(bytes.as_slice()))
             .map_err(|_| "open view")?;
 
@@ -788,13 +743,14 @@ use std::vec::Vec;
 
     #[test]
     fn directory_inventory_stays_under_the_root_and_data_preserves_non_utf8() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let limits = blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-        let mut builder = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0, alloc).map_err(|_| "pack builder")?;
+        let mut builder = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0).map_err(|_| "pack builder")?;
         for path in ["before.rs", "src/lib.rs", "src/src/nested.rs", "src2/other.rs"] {
             builder.file(path, blaze_fetch::Mode::File, b"").map_err(|_| "pack source")?;
         }
         builder.file("src/data.bin", blaze_fetch::Mode::File, &[0xff]).map_err(|_| "pack data")?;
+        let compressed = vec![b'a'; 4096];
+        builder.file("src/compressed.bin", blaze_fetch::Mode::File, &compressed).map_err(|_| "pack compressed data")?;
         builder.file("src/vendor", blaze_fetch::Mode::Submodule, &[7; 20]).map_err(|_| "pack submodule")?;
         let bytes = builder.finish().map_err(|_| "pack finish")?;
         let pack = blaze_fetch::PackView::open(bytes.as_slice()).map_err(|_| "pack open")?;
@@ -804,20 +760,32 @@ use std::vec::Vec;
             ("/p/src/child.rs".to_owned(), String::new()),
             ("/p/src2/other.rs".to_owned(), String::new()),
         ];
-        let arena = super::Arena::new(super::Tag::Other);
-        let texts = super::Texts { user: &user, packs: super::Shared::Borrowed(&packs), arena: &arena, failed: std::sync::OnceLock::new() };
+        let decoded = super::FrozenVec::new();
+        let kept = super::TextStorage::default();
+        let texts = super::Texts {
+            user: &user, packs: &packs, decoded: &decoded, kept: &kept, failed: std::sync::OnceLock::new(),
+        };
         let root = "/toolchain/5/src/lib.rs";
         let data = "/toolchain/5/src/data.bin";
         let inventory = texts.dir_modules(0, "/p/src/main.rs").map_err(|_| "user inventory")?.ok_or("missing user inventory")?;
         assert_eq!(inventory, &["src/child.rs"]);
         let inventory = texts.dir_modules(1, root).map_err(|_| "pack inventory")?.ok_or("missing pack inventory")?;
         assert_eq!(inventory, &["src/src/nested.rs"]);
-        assert!(matches!(texts.source(1, data), Found::Unknown(err) if err.path == data));
-        assert!(matches!(texts.source_data(1, root, data), Found::Known(bytes) if bytes == &[0xff]));
+        assert!(matches!(texts.source(1, data), Err(err) if err.path == data));
+        let raw = pack.read("src/data.bin").map_err(|_| "open raw data")?.ok_or("missing raw data")?;
+        let super::FileBytes::Borrowed(raw) = raw.bytes else { return Err("raw data unexpectedly decoded") };
+        let actual = texts.source_data(1, root, data).map_err(|_| "read raw data")?.ok_or("missing raw data")?;
+        assert_eq!(actual, &[0xff]);
+        assert_eq!(actual.as_ptr(), raw.as_ptr());
+        let file = pack.read("src/compressed.bin").map_err(|_| "open compressed data")?.ok_or("missing compressed data")?;
+        assert!(matches!(file.bytes, super::FileBytes::Owned(_)));
+        let decoded = texts.source_data(1, root, "/toolchain/5/src/compressed.bin")
+            .map_err(|_| "read compressed data")?.ok_or("missing compressed data")?;
+        assert_eq!(decoded, compressed);
         let unread = "/toolchain/5/src/vendor/item.rs";
-        assert!(matches!(texts.source_data(1, root, unread), Found::Unknown(err) if err.path == unread));
-        assert!(matches!(texts.source(1, unread), Found::Unknown(err) if err.path == unread));
-        assert!(matches!(texts.source(1, "/toolchain/5/src/missing.rs"), Found::Absent));
+        assert!(matches!(texts.source_data(1, root, unread), Err(err) if err.path == unread));
+        assert!(matches!(texts.source(1, unread), Err(err) if err.path == unread));
+        assert!(matches!(texts.source(1, "/toolchain/5/src/missing.rs"), Ok(None)));
         assert!(matches!(texts.resolving(&[], |files| files.read(1, data)),
             Err(super::NamesError::SourceUnread { error, .. }) if error.path == data));
         assert!(matches!(texts.resolving(&[], |files| files.read_data(1, root, unread)),
@@ -828,9 +796,9 @@ use std::vec::Vec;
 
     #[test]
     fn toolchain_open_target_accepts_blaze_2026_11_edition_and_rejects_unknown_edition() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let limits = blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-        let mut pb = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0, alloc).map_err(|_| "pack builder")?;
+        let mut pb = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0).map_err(|_| "pack builder")?;
         pb.file("src/lib.rs", blaze_fetch::Mode::File, b"#![no_core]\n").map_err(|_| "pack file")?;
         let pack = pb.finish().map_err(|_| "pack finish")?.to_vec();
         let pack_digest = blaze_toolchain::shelf::pack_digest(&pack).ok_or("pack footer")?;
@@ -851,7 +819,7 @@ use std::vec::Vec;
                 dir: "",
                 role,
                 pack_kind: 3,
-                pack_len: blaze_own::Int::widen_to::<u64>(pack.len()),
+                pack_len: ((pack.len()) as u64),
                 pack: pack_digest,
             };
             let crates = [
@@ -881,7 +849,7 @@ use std::vec::Vec;
             ];
             let cfg = [("target_os", Some("linux")), ("unix", None)];
             let target = TargetIn { triple: "aarch64-unknown-linux-gnu", units: &units, cfg: &cfg };
-            let bytes = write(&crates, &[target], alloc).map_err(|_| "encode")?;
+            let bytes = write(&crates, &[target]).map_err(|_| "encode")?;
             let id = ToolchainView::id_of_bytes(bytes.as_slice());
             std::fs::write(dir.join(blaze_toolchain::Hex::of(&id.0).as_str()), bytes.as_slice()).map_err(|_| "write manifest")?;
             Ok(id)

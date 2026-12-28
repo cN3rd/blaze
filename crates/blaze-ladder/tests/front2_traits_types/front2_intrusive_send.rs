@@ -99,7 +99,7 @@ fn main() {}
 
 #[test]
 fn an_intrusive_list_is_send_through_its_unsafe_impls() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/list/src/main.rs";
@@ -110,9 +110,9 @@ fn an_intrusive_list_is_send_through_its_unsafe_impls() {
     };
     let inputs = Inputs::new(&user, &tc).must("fixture crate");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
+    let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     for name in ["notify_is_sync", "waiter_is_send", "spawn_changed"] {

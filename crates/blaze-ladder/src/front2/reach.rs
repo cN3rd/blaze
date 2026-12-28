@@ -15,7 +15,6 @@ use std::vec::Vec;
 
 use hashbrown::HashSet as Set;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_typeck::{Checked, ItemKey};
 
@@ -33,7 +32,6 @@ use super::types::Why;
 use crate::class_chain::class_chain;
 use super::spell::Spelling;
 use crate::front_words::FnLang;
-use crate::guarded::guard;
 use super::back_needs::BackNeeds;
 
 mod initializers;
@@ -115,7 +113,7 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 
 /// The fns of `fns` by crate (`usize::MAX`: no crate known), most first, then by crate.
 pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize), Global> {
-    let _alloc = Alloc::global();
+    let _alloc = std::alloc::Global;
     let mut crates = {
         let mut crates = CapVec::with_capacity(fns.len());
         crates.extend(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
@@ -151,7 +149,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
     for &(c, n) in crates.iter().take(MOST_CRATES) {
         let _ = writeln!(out, "  {n} {}", crate_shown(r, c));
     }
-    let _alloc = Alloc::global();
+    let _alloc = std::alloc::Global;
     let mut keys = {
         let mut keys = CapVec::with_capacity(census.fns.len());
         keys.extend(census.fns.iter().map(|(k, _)| *k));
@@ -289,7 +287,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
     // made between rounds, so no view of `r.store.tys` is held across them). A type read
     // through this view would be refused as past an empty table, never answered wrong.
     let view = body.typeck.view(tc::PTys::EMPTY);
-    let _alloc = Alloc::global();
+    let _alloc = std::alloc::Global;
     let mut found = CapVec::new();
     let mut names = CapVec::new();
     let found = &mut found;
@@ -520,7 +518,7 @@ fn diags_failed(r: &Records<'_, '_>, k: ItemKey, e: &CheckFail) -> Reached {
         CheckFail::Gap { .. } | CheckFail::NothingToFill { .. } | CheckFail::Head { .. } | CheckFail::Buckets { .. }
         | CheckFail::Tables { .. } | CheckFail::ImplQuestion { .. } | CheckFail::Check { .. } | CheckFail::Rounds { .. }
         | CheckFail::Const { .. } | CheckFail::Resolve { .. } | CheckFail::ReadsDiffer { .. } | CheckFail::InlineFor { .. }
-        | CheckFail::Frame { .. } => &[],
+        => &[],
     };
     let name = fn_shown(r, k);
     let text = match r.keys.library_in(r.names, k) {
@@ -575,7 +573,7 @@ fn queue_targets(r: &mut Records<'_, '_>, scope: &BodyScope<'_>, owner: ItemKey,
 /// program's world declares: each fn once, its own callees queued when it checks.
 /// A body that did not check (`first` unchecked, or one met on the way) is no dead end: what it
 /// calls by name is walked too ([`queue_by_name`]), so the walk visits every fn reachable.
-pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, owner: ItemKey, first: First<'_, '_, '_>, scope: &BodyScope<'_>) -> Census<'n> {
+pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, owner: ItemKey, first: First<'_, '_, '_>, scope: &BodyScope<'_>) -> Census<'n> {
     let mut starts = Vec::with_capacity(1);
     starts.push(Start { owner, first, scope });
     reach_all(r, prepared, starts, &[], Within::ALL)
@@ -586,14 +584,14 @@ pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, owner: ItemKe
 /// reached what. `also` are roots with no body read here (a test's `Termination::report` fn,
 /// test_entry.rs), walked like any queued fn. `within` limits the crates walked (a fn of
 /// another is filed as [`OUTSIDE`], from its head only) and may set the cap.
-pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: Vec<Start<'_, '_, '_, '_>, Global>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
+pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts: Vec<Start<'_, '_, '_, '_>, Global>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
     let items = items_held(r.names);
     let cap = within.most_fns.unwrap_or_else(|| cap_of(items));
-    let alloc = Alloc::global();
-    let mut seen = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let alloc = std::alloc::Global;
+    let mut seen = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     // Each entry is walked already: a call back to one is no new fn.
     for s in starts.iter() {
-        seen.0.insert(s.owner);
+        seen.insert(s.owner);
     }
     let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new();
     let mut instances = Instances::default();
@@ -656,7 +654,7 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, st
         if provided {
             census.fns.retain(|(f, _)| *f != k);
         } else {
-            let first_visit = { seen.0.insert(k) };
+            let first_visit = { seen.insert(k) };
             if !first_visit {
                 continue;
             }
@@ -699,7 +697,7 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, st
             // The panic runtime's entries bind by the program's strategy, read from its inputs
             // (crate 0's cfg: crate::panic_strategy::of_program). Only a declaration the
             // runtime binds asks it; there an unreadable strategy is refused by name.
-            let alloc = r.store.tys.alloc();
+            let alloc = std::alloc::Global;
             let (outcome, callee) = match super::alloc_shim::reached(r, k, alloc) {
                 Some(bound) => bound,
                 None => match crate::panic_strategy::of_program(r.names) {
@@ -742,14 +740,14 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, st
                 continue;
             }
         };
-        let alloc = r.store.tys.alloc();
+        let alloc = std::alloc::Global;
         let expand_res = if body.typeck.inline_fors.is_empty() {
             Ok(())
         } else {
             super::inline_for::expand_concrete_body(r, prepared, &mut body)
         };
         let view = body.lowered.view();
-        let spell = match Spelling::of_in_typed(&view, Alloc::global(), body.item) {
+        let spell = match Spelling::of_in_typed(&view, std::alloc::Global, body.item) {
             Ok(s) => s,
             Err(e) => {
                 let d = format!("{e:?}");
@@ -761,7 +759,7 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, st
         let done = expand_res.and_then(|()| check_body(r, &body, &body.scope(&spell)));
         let done = match done {
             Err(error) => Err(error),
-            Ok(mut c) => match tc::project_owned(&mut body.typeck, tc::PTys::EMPTY, &mut c, alloc) {
+            Ok(mut c) => match tc::project_owned(&mut body.typeck, tc::PTys::EMPTY, &mut c) {
                 Err(error) => Err(CheckFail::Check { owner: body.owner, error }),
                 Ok(false) => Ok(None),
                 Ok(true) => super::coroutine_recipes::recipes_of(r, &body, &c, &mut census.recipes, alloc)

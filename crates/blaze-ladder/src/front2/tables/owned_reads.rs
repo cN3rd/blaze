@@ -29,9 +29,7 @@ use core::cell::{Cell, RefCell};
 use blaze_id::ItemKey;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 use std::vec::Vec;
-use crate::guarded::Covariant;
 use blaze_scope::cell_key::BindingKeys;
 use blaze_scope::names_cells::{CellSink, NameCell};
 use blaze_surface::Namespace;
@@ -93,9 +91,9 @@ impl core::fmt::Display for OwnedError {
 }
 
 /// What an [`OwnedRecorder`] is made from.
-pub struct OwnedRecorderOpts<'a> {
+pub struct OwnedRecorderOpts {
     /// The job's allocator: the lists live there for the job's length.
-    pub alloc: Alloc<'a>,
+    pub alloc: std::alloc::Global,
     /// The rule, or the tests' plant.
     pub owning: Owning,
 }
@@ -110,14 +108,14 @@ struct Slot {
 }
 
 /// A recorder whose reads are kept by owner (module docs).
-pub struct OwnedRecorder<'a> {
-    alloc: Alloc<'a>,
+pub struct OwnedRecorder {
+    alloc: std::alloc::Global,
     owning: Owning,
     /// Each owner's slot, by its want's bytes.
-    by_owner: RefCell<Covariant<'a, Map<[u8; WANT_BYTES], u32, foldhash::fast::FixedState>>>,
+    by_owner: RefCell<Map<[u8; WANT_BYTES], u32, foldhash::fast::FixedState>>,
     slots: RefCell<Vec<Slot>>,
     /// Every (slot, read) kept, for the repeat's O(1) answer.
-    seen: RefCell<Covariant<'a, Set<(u32, TableRead), foldhash::fast::FixedState>>>,
+    seen: RefCell<Set<(u32, TableRead), foldhash::fast::FixedState>>,
     /// The owners entered, innermost last, by slot.
     stack: RefCell<Vec<u32>>,
     /// The (slot, read) offered last: a run of one cell answered by this compare alone.
@@ -129,26 +127,26 @@ pub struct OwnedRecorder<'a> {
     broken: Cell<Option<OwnedError>>,
     /// The binding reads' cell keys, each derived once whoever owns the read (a key is a
     /// function of the read alone): a names lookup hashes nothing here on a repeat.
-    binding_keys: RefCell<BindingKeys<'a>>,
+    binding_keys: RefCell<BindingKeys>,
     /// Reusable scratch buffer for sorting one owner's reads in [`OwnedRecorder::reads_of`].
     sort_buf: RefCell<Vec<TableRead>>,
     /// Reusable scratch buffer for delivering one owner's blooms in [`OwnedRecorder::mod_blooms_of`].
     bloom_buf: RefCell<Vec<(ItemKey, u128)>>,
 }
 
-impl<'a> OwnedRecorder<'a> {
-    pub fn new(o: OwnedRecorderOpts<'a>) -> OwnedRecorder<'a> {
+impl<'a> OwnedRecorder {
+    pub fn new(o: OwnedRecorderOpts) -> OwnedRecorder {
         OwnedRecorder {
             alloc: o.alloc,
             owning: o.owning,
-            by_owner: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc)),
+            by_owner: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             slots: RefCell::new(Vec::new()),
-            seen: RefCell::new(Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc)),
+            seen: RefCell::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             stack: RefCell::new(Vec::new()),
             last: Cell::new(None),
             offered: Cell::new(0),
             broken: Cell::new(None),
-            binding_keys: RefCell::new(BindingKeys::new_in(o.alloc)),
+            binding_keys: RefCell::new(BindingKeys::new_in()),
             sort_buf: RefCell::new(Vec::new()),
             bloom_buf: RefCell::new(Vec::new()),
         }
@@ -189,7 +187,7 @@ impl<'a> OwnedRecorder<'a> {
         if let Some(why) = self.broken.get() {
             return Err(why);
         }
-        let Some(at) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return Ok(()) };
+        let Some(at) = self.by_owner.borrow().get(&want_bytes(cell)).copied() else { return Ok(()) };
         let mut sorted = core::mem::replace(&mut *self.sort_buf.borrow_mut(), Vec::new());
         {
             let slots = self.slots.borrow();
@@ -223,7 +221,7 @@ impl<'a> OwnedRecorder<'a> {
         if let Some(why) = self.broken.get() {
             return Err(why);
         }
-        let Some(at) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return Ok(()) };
+        let Some(at) = self.by_owner.borrow().get(&want_bytes(cell)).copied() else { return Ok(()) };
         let mut buf = core::mem::replace(&mut *self.bloom_buf.borrow_mut(), Vec::new());
         {
             let slots = self.slots.borrow();
@@ -253,7 +251,7 @@ impl<'a> OwnedRecorder<'a> {
     /// The slot of `cell`, made on its first entry.
     fn slot(&self, cell: Want) -> Option<u32> {
         let key = want_bytes(cell);
-        if let Some(at) = self.by_owner.borrow().get().0.get(&key).copied() {
+        if let Some(at) = self.by_owner.borrow().get(&key).copied() {
             return Some(at);
         }
         let mut slots = self.slots.borrow_mut();
@@ -282,9 +280,9 @@ impl<'a> OwnedRecorder<'a> {
     }
 }
 
-impl ReadOwners for OwnedRecorder<'_> {
+impl ReadOwners for OwnedRecorder {
     fn restart(&self, cell: Want) {
-        let Some(owner) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return };
+        let Some(owner) = self.by_owner.borrow().get(&want_bytes(cell)).copied() else { return };
         self.last.set(None);
         let mut slots = self.slots.borrow_mut();
         let Some(slot) = usize::try_from(owner).ok().and_then(|i| slots.as_mut_slice().get_mut(i)) else {
@@ -326,8 +324,8 @@ impl ReadOwners for OwnedRecorder<'_> {
     }
 }
 
-impl OwnedRecorder<'_> {
-    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, _alloc: Alloc<'_>) {
+impl OwnedRecorder {
+    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, _alloc: std::alloc::Global) {
         self.offered.set(self.offered.get().saturating_add(1));
         if self.broken.get().is_some() {
             return;
@@ -372,7 +370,7 @@ impl OwnedRecorder<'_> {
     }
 }
 
-impl ReadSink for OwnedRecorder<'_> {
+impl ReadSink for OwnedRecorder {
     fn read(&self, read: TableRead) {
         let bloom = match read {
             TableRead::Names(NameCell::Module { module } | NameCell::Binding { module, .. }) => Some((module, u128::MAX)),
@@ -417,7 +415,7 @@ impl ReadSink for OwnedRecorder<'_> {
     }
 }
 
-impl CellSink for OwnedRecorder<'_> {
+impl CellSink for OwnedRecorder {
     fn put(&self, cell: NameCell) {
         self.read(TableRead::Names(cell));
     }
@@ -429,12 +427,12 @@ impl CellSink for OwnedRecorder<'_> {
 
 /// Two recorders entered and left as one (a freeze's names reads and its constants'
 /// evaluation's, kept apart as blaze-cli engine_head_consts.rs keeps them).
-pub struct BothOwners<'r, 'a> {
-    pub names: &'r OwnedRecorder<'a>,
-    pub evals: &'r OwnedRecorder<'a>,
+pub struct BothOwners<'r> {
+    pub names: &'r OwnedRecorder,
+    pub evals: &'r OwnedRecorder,
 }
 
-impl ReadOwners for BothOwners<'_, '_> {
+impl ReadOwners for BothOwners<'_> {
     fn restart(&self, cell: Want) {
         self.names.restart(cell);
         self.evals.restart(cell);
@@ -469,7 +467,7 @@ mod mod_bloom_tests {
 
     #[test]
     fn restarting_a_cycle_member_replaces_only_its_own_observations() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let recorder = || OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Each });
         let names = recorder();
         let evals = recorder();
@@ -506,7 +504,7 @@ mod mod_bloom_tests {
 
     #[test]
     fn replay_at_read_limit_widens_bloom_across_owner_switches() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let rec = OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Each });
         let module = key(10);
         let name = rec.binding_keys.borrow_mut().key(module, Namespace::Types, "Foo").key;
@@ -534,7 +532,7 @@ mod mod_bloom_tests {
 
     #[test]
     fn owned_recorder_accumulates_isolated_per_owner_mod_blooms() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let rec = OwnedRecorder::new(OwnedRecorderOpts { alloc, owning: Owning::Each });
         let outer = Want::Fn(key(1));
         let inner = Want::Adt(key(2));

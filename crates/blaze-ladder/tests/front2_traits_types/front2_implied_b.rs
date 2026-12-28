@@ -22,7 +22,6 @@ use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
-use blaze_mem::{Root, RootOpts};
 
 // Plain Rust (the fixture writes `Option<Box<L<'a, T>>>`): under a blaze edition `std` is
 // bstd, whose `Box<T, A>` takes its allocator with no default.
@@ -137,11 +136,6 @@ impl<'a, T> N<'a, T> {
 }
 ";
 
-/// The test's heap: one root, made here and kept for the process.
-fn root() -> &'static Root {
-    let root = Root::new(RootOpts::TEST_ARENA).unwrap_or_else(|e| panic!("the test's root: {e}"));
-    Root::leak(root).unwrap_or_else(|e| panic!("the test's root, kept for the process: {e}"))
-}
 
 /// The `(params, regions)` lists of the `implied Ok(Some(([..], [..])))` line, as text.
 fn implied_lists(shown: &str) -> Option<(String, String)> {
@@ -154,7 +148,6 @@ fn implied_lists(shown: &str) -> Option<(String, String)> {
 
 #[test]
 fn inferred_outlives_and_implied_bounds() {
-    let root = root();
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -163,12 +156,12 @@ fn inferred_outlives_and_implied_bounds() {
     let user = UserCrate { name: "ib", dir: "/ib/", root: "/ib/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, root.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(root.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -180,7 +173,7 @@ fn inferred_outlives_and_implied_bounds() {
     let mut implied = |n: &str| -> (String, String) {
         let b = find(n);
         let mut shown = String::new();
-        let (types, _) = world.check_borrows_shown(b, &mut shown, root.alloc());
+        let (types, _) = world.check_borrows_shown(b, &mut shown, std::alloc::Global);
         assert!(types.is_clean(), "{n}'s types: {types:?}");
         let line = shown.lines().find(|l| l.starts_with("implied ")).unwrap_or("<no implied line>").to_string();
         println!("{n}: {line}");
@@ -310,7 +303,6 @@ fn param_still_walked<'a, 'e>(w: &mut WrapParam<'a, 'e>) {
 
 #[test]
 fn zero_param_adt_does_not_poison_implied_outlives() {
-    let root = root();
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -319,12 +311,12 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
     let user = UserCrate { name: "zpa", dir: "/zpa/", root: "/zpa/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: ZERO_PARAM_MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, root.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(root.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -336,7 +328,7 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
     let mut check = |n: &str| -> (String, bool, bool, Vec<&'static str>, String) {
         let b = find(n);
         let mut shown = String::new();
-        let (types, v) = world.check_borrows_shown(b, &mut shown, root.alloc());
+        let (types, v) = world.check_borrows_shown(b, &mut shown, std::alloc::Global);
         assert!(types.is_clean(), "{n}'s types: {types:?}");
         let line = shown.lines().find(|l| l.starts_with("implied ")).unwrap_or("<no implied line>").to_string();
         let codes: Vec<&'static str> = v.findings.iter().map(|d| d.code).collect();
@@ -391,8 +383,7 @@ fn adt_outlives_apply_skips_only_zero_param_adts() {
         }
     }
 
-    let root = root();
-    let mut out = OutlivesBuf::new_in(root.alloc());
+    let mut out = OutlivesBuf::new_in(std::alloc::Global);
 
     // 0-parameter ADT (`own == 0 && kids == 0`): short-circuits without querying `Required`.
     let zero_param = [LaidNode {

@@ -15,17 +15,13 @@
 //! errors (`blaze-cli body_types.rs` `BORROWS_ARE_ERRORS = true`); any body whose borrows cannot
 //! be lowered whole files a refusal (`BORROWS_NOT_CHECKED`) so `check` reports it honestly.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedSet as _;
 use blaze_borrow::lower::{CallLacks, Refusal};
 use blaze_flow::loans::{Access, conflicts, for_each_access};
 use blaze_flow::{BorrowFinding, BorrowKind, Flow, Loan, MoveFindingKind, MoveOut, Point, StmtKind, Value};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use std::vec::Vec;
-use blaze_own::Alloc;
 use std::sync::Arc;
-use crate::guarded::SharedVec;
 use blaze_typeck as tc;
 use blaze_typeck::borrow_air::{
     AdtFacts, CalleeFacts, Facts, FieldLead, FieldRegion, NoRegions, RegionFacts, ShapeRefusal, SigLife,
@@ -33,8 +29,7 @@ use blaze_typeck::borrow_air::{
 use core::alloc::Allocator;
 use core::fmt::Write as _;
 
-use crate::guarded::{Covariant, ExtendScratch, dedup_sorted};
-
+use crate::sorted::dedup_sorted;
 use super::body::Body;
 use super::borrow_reads::{AdtAnswer, HeadAnswer, adt_read, assoc_copy_read, clauses_read, copy_supertrait_read, file_borrow_reads, head_read, impl_read};
 use super::check::{Records, answer_impls, eval_len};
@@ -107,7 +102,7 @@ pub(crate) struct FieldRegions {
 }
 
 impl FieldRegions {
-    pub(crate) fn new(at: Vec<(u32, u32)>, list: Vec<FieldRegion>, alloc: Alloc<'static>) -> AdtFieldRegions {
+    pub(crate) fn new(at: Vec<(u32, u32)>, list: Vec<FieldRegion>, alloc: std::alloc::Global) -> AdtFieldRegions {
         Arc::new_in(FieldRegions { at, list }, alloc)
     }
 
@@ -504,7 +499,7 @@ pub struct BorrowVerdict {
 }
 
 impl<'a> BorrowVerdict {
-    fn new_in(_alloc: Alloc<'a>) -> BorrowVerdict {
+    fn new_in(_alloc: std::alloc::Global) -> BorrowVerdict {
         BorrowVerdict { findings: Vec::new(), refused: None, within: None }
     }
 
@@ -588,7 +583,7 @@ enum InstCopyEntry {
 
 /// The facts of one body, gathered before it is lowered (blaze-borrow's [`Facts`]): every
 /// table sorted by checker key, looked up by binary search.
-pub(crate) struct BorrowFacts<'a> {
+pub(crate) struct BorrowFacts {
     adts: Vec<(u128, AdtFacts)>,
     /// Per (ADT, variant): where its field names start in `fields`, and how many.
     variants: Vec<(u128, u32, u32, u32)>,
@@ -600,7 +595,7 @@ pub(crate) struct BorrowFacts<'a> {
     /// that peels references under the field peels (blaze-borrow `Facts::field_lead`).
     field_leads: Vec<FieldLead>,
     /// Frozen field region columns by ADT, addressed by variant and field in constant time.
-    field_regions: Covariant<'a, Map<tc::ItemKey, RegionFields, foldhash::fast::FixedState>>,
+    field_regions: Map<tc::ItemKey, RegionFields, foldhash::fast::FixedState>,
     /// Per-body suppressed field indices referenced by [`RegionFields::suppressed`].
     suppressed_field_regions: Vec<u32>,
     /// Per ADT whose one `Copy` impl was read, sorted by checker key: where its arguments'
@@ -646,7 +641,7 @@ pub(crate) struct BorrowFacts<'a> {
     ties: ties::TiesTable,
     /// The generic shape of each callee head whose signature was read (blaze-borrow
     /// `read_shape`): a call whose type arguments carry origins is related through it.
-    shapes: Vec<(u128, blaze_typeck::borrow_air::ShapeBuf<Alloc<'a>>)>,
+    shapes: Vec<(u128, blaze_typeck::borrow_air::ShapeBuf)>,
     /// Each head whose lifetime part was read but whose generic shape was not, and why, sorted
     /// by checker key: what a `CallWritesLifetimes { lacks: Shape }` refusal is worded with.
     shape_refused: Vec<(u128, ShapeRefusal)>,
@@ -734,8 +729,8 @@ pub(crate) struct BorrowFacts<'a> {
 /// fn's signature regions, read in place. Made by [`BorrowFacts::read_by`] once the gathering
 /// has let go of the records.
 #[derive(Clone, Copy)]
-pub(crate) struct ReadBy<'f, 'a> {
-    pub(crate) facts: &'f BorrowFacts<'a>,
+pub(crate) struct ReadBy<'f> {
+    pub(crate) facts: &'f BorrowFacts,
     regions: CallRegions<'f>,
     bindings: &'f [tc::CallArgBinding],
     specs: &'f [tc::CallArgSpec],
@@ -745,10 +740,10 @@ pub(crate) struct ReadBy<'f, 'a> {
     tys: tc::PTys<'f>,
 }
 
-impl<'a> BorrowFacts<'a> {
+impl<'a> BorrowFacts {
     /// These facts with `regions`, the head records' region facts, and `tys`, the table their
     /// columns are laid over (`r.store.tys.view()`), as the lowering's [`Facts`].
-    pub(crate) fn read_by<'f>(&'f self, regions: &'f dyn RegionFacts, tys: tc::PTys<'f>) -> ReadBy<'f, 'a> {
+    pub(crate) fn read_by<'f>(&'f self, regions: &'f dyn RegionFacts, tys: tc::PTys<'f>) -> ReadBy<'f> {
         ReadBy {
             facts: self, regions: CallRegions { base: regions, omit_fields: false },
             bindings: &[], specs: &[], tys,
@@ -767,14 +762,14 @@ impl<'a> BorrowFacts<'a> {
         }
     }
 
-    fn new_in(alloc: Alloc<'a>) -> BorrowFacts<'a> {
+    fn new_in(alloc: std::alloc::Global) -> BorrowFacts {
         BorrowFacts {
             adts: Vec::new(),
             variants: Vec::new(),
             fields: Vec::new(),
             field_params: Vec::new(),
             field_leads: Vec::new(),
-            field_regions: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            field_regions: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             suppressed_field_regions: Vec::new(),
             copy_args: Vec::new(),
             copy_need: Vec::new(),
@@ -882,14 +877,14 @@ fn flag_slice(flags: &[bool], span: Option<(u32, u32)>) -> Option<&[bool]> {
     flags.get(start..start.checked_add(usize::try_from(len).ok()?)?)
 }
 
-impl<'f> ReadBy<'f, '_> {
-    fn bind_calls(&mut self, calls: &'f CallArguments<'_>) {
+impl<'f> ReadBy<'f> {
+    fn bind_calls(&mut self, calls: &'f CallArguments) {
         self.bindings = calls.report.bindings.as_slice();
         self.specs = calls.specs.as_slice();
     }
 }
 
-impl Facts for ReadBy<'_, '_> {
+impl Facts for ReadBy<'_> {
     /// A fn's signature regions (`Facts::sig`, provided over this) and every other head region
     /// fact: the head records', never a text read here (D148).
     fn regions(&self) -> &dyn RegionFacts {
@@ -946,7 +941,7 @@ impl Facts for ReadBy<'_, '_> {
         self.facts.field_leads.as_slice().get(usize::try_from(first.checked_add(field)?).ok()?).copied()
     }
     fn field_regions(&self, adt: tc::ItemKey, variant: u32, field: u32) -> Option<&[FieldRegion]> {
-        let row = self.facts.field_regions.get().0.get(&adt)?;
+        let row = self.facts.field_regions.get(&adt)?;
         let variant = usize::try_from(variant).ok()?;
         if variant >= row.variant_count {
             return None;
@@ -1097,7 +1092,7 @@ impl Facts for ReadBy<'_, '_> {
     }
 }
 
-impl blaze_borrow::lower::LowerFacts for ReadBy<'_, '_> {
+impl blaze_borrow::lower::LowerFacts for ReadBy<'_> {
     fn call_arguments(&self) -> (&[tc::CallArgBinding], &[tc::CallArgSpec]) {
         (self.bindings, self.specs)
     }
@@ -1337,7 +1332,7 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     trait_: Option<tc::ItemKey>,
     adt: tc::ItemKey,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Result<CopyImpl, ImplsUnknown> {
     let trait_ = trait_.ok_or(ImplsUnknown::NoLangItem)?;
     let shape = tc::Shape::Adt(adt);
@@ -1483,7 +1478,7 @@ pub enum ImplsUnknown {
 /// fn's text is read: the lowering reads the signature column itself, [`BorrowFacts::read_by`]).
 /// THE ONE HOME of this gathering: the command
 /// ([`ProjectWorld::check_borrows`]) and the census (tests/flow_census.rs) both call it.
-pub(crate) fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs, alloc: Alloc<'a>) -> BorrowFacts<'a> {
+pub(crate) fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs, alloc: std::alloc::Global) -> BorrowFacts {
     gather_facts_planted(r, owner, c, langs, FactsPlant::None, alloc)
 }
 
@@ -1531,8 +1526,8 @@ pub(crate) fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     langs: BorrowLangs,
     plant: FactsPlant,
-    alloc: Alloc<'a>,
-) -> BorrowFacts<'a> {
+    alloc: std::alloc::Global,
+) -> BorrowFacts {
     gather_facts_in(r, owner, c, langs, plant, alloc)
 }
 
@@ -1552,7 +1547,7 @@ struct GatherWork {
 }
 
 impl<'a> GatherWork {
-    fn new_in(_alloc: Alloc<'a>) -> Self {
+    fn new_in(_alloc: std::alloc::Global) -> Self {
         Self {
             items: Vec::new(),
             opaques: Vec::new(),
@@ -1568,8 +1563,8 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     langs: BorrowLangs,
     plant: FactsPlant,
-    alloc: Alloc<'a>,
-) -> BorrowFacts<'a> {
+    alloc: std::alloc::Global,
+) -> BorrowFacts {
     let ctx = GatherCtx { owner, c, langs, plant };
     let mut g = BorrowFacts::new_in(alloc);
     g.fn_binders = plant != FactsPlant::FnBindersFree;
@@ -1665,10 +1660,10 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     owner: tc::ItemKey,
     langs: BorrowLangs,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     lt_pool: &mut Vec<Option<tc::regions::Region>>,
     param_traits: &mut Vec<(u32, tc::ItemKey, usize, usize)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let owner_regions = r.store.regions.reader(alloc);
     // Kept as read: an error is the body's refusal where a clause's lifetimes are needed
@@ -1699,7 +1694,7 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
     }
     if let Some(p) = r.store.preds.get(&owner) {
         let tys = r.store.tys.view();
-        let mut index = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut index = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         if let Ok(views) = owner_views {
             for (at, cv) in views.iter().enumerate().rev() {
                 index.insert(cv.nth, at);
@@ -1721,7 +1716,7 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
                         };
                         if let Some(views) = views {
                             if let Ok(nth_u32) = u32::try_from(nth) {
-                                if let Some(&at) = index.get().0.get(&nth_u32) {
+                                if let Some(&at) = index.get(&nth_u32) {
                                     if let Some(cv) = views.get(at) {
                                         read_owner_clauses = true;
                                         for &reg in cv.col.own() {
@@ -1768,24 +1763,24 @@ fn ensure_trait_members<'n, S: NamesSource<'n>>(
 
 // Reuse scratch across the walk. File one read for each inspected trait,
 // including an absent definition, even if another path reaches it later.
-struct CopySupers<'a> {
+struct CopySupers {
     direct: Vec<u128>,
     outlives: Vec<tc::regions::Region>,
-    recorded: Covariant<'a, Set<tc::ItemKey, foldhash::fast::FixedState>>,
+    recorded: Set<tc::ItemKey, foldhash::fast::FixedState>,
 }
 
-impl<'a> CopySupers<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl<'a> CopySupers {
+    fn new(alloc: std::alloc::Global) -> Self {
         Self {
             direct: Vec::new(),
             outlives: Vec::new(),
-            recorded: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            recorded: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
     fn read<'n, S: NamesSource<'n>>(
-        &mut self, r: &mut Records<'_, 'n, S>, t: tc::ItemKey, g: &mut BorrowFacts<'_>, what: &'static str,
-        _alloc: Alloc<'_>,
+        &mut self, r: &mut Records<'_, 'n, S>, t: tc::ItemKey, g: &mut BorrowFacts, what: &'static str,
+        _alloc: std::alloc::Global,
     ) -> bool {
         ensure_trait_members(r, t, &mut g.unread, what);
         let Some(def) = r.store.trait_defs.probe(t).loaded() else {
@@ -1806,8 +1801,8 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     langs: BorrowLangs,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) -> Vec<(u32, tc::regions::Region)> {
     let mut param_outlives = Vec::<(u32, tc::regions::Region)>::new();
     let mut lt_pool = Vec::<Option<tc::regions::Region>>::new();
@@ -1817,14 +1812,14 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
         let mut visited = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut stack = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut supers = CopySupers::new(alloc);
-        let mut clauses_recorded = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut known = Covariant::new(Map::<u32, (bool, bool), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut clauses_recorded = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut known = Map::<u32, (bool, bool), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &param in g.param_copy.iter() {
             known.insert(param, (true, false));
         }
         let mut next_view = Vec::new();
         for &(param, start_trait, start_lo, start_len) in param_traits.iter() {
-            let (mut found_copy, mut found_static) = known.get().0.get(&param).copied().unwrap_or((false, false));
+            let (mut found_copy, mut found_static) = known.get(&param).copied().unwrap_or((false, false));
             if found_copy && found_static {
                 continue;
             }
@@ -1887,7 +1882,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                 // Keep the original clause order per supertrait, including
                 // repeated bounds with different lifetime substitutions.
                 // Clearing a retained map would scan the largest previous capacity.
-                let mut by_trait = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+                let mut by_trait = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
                 next_view.clear();
                 let views = t_views.unwrap_or(&[]);
                 for (at, cv) in views.iter().enumerate().rev() {
@@ -1904,7 +1899,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                 }
                 for &sup in supers.direct.iter() {
                     let key = tc::ItemKey(sup);
-                    let mut cursor = by_trait.get().0.get(&key).copied();
+                    let mut cursor = by_trait.get(&key).copied();
                     if cursor.is_none() {
                         stack.push((key, 0, 0));
                     }
@@ -1946,9 +1941,9 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
 fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &mut Vec<u128> = &mut work.items;
@@ -2031,7 +2026,7 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
     noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views, alloc));
 }
 
-type ViewAlloc = blaze_own::SharedAlloc<'static>;
+type ViewAlloc = std::alloc::Global;
 type ViewRead = super::tables::recorder::TableRead;
 type Summary = Arc<MethodSummary, ViewAlloc>;
 type ViewCell = std::sync::OnceLock<Option<Summary>>;
@@ -2053,14 +2048,14 @@ impl MethodViews {
 /// Solved and bare record worlds have no table recorder. One Store owns their session.
 /// A nested async witness must never wait for another worker's pending view.
 pub(super) struct LocalMethodViews {
-    local: hashbrown::HashMap<tc::ItemKey, Summary, foldhash::fast::FixedState, Alloc<'static>>,
+    local: hashbrown::HashMap<tc::ItemKey, Summary, foldhash::fast::FixedState, std::alloc::Global>,
     active: Vec<tc::ItemKey>,
     #[cfg(test)]
     checks: usize,
 }
 
 impl LocalMethodViews {
-    pub(super) fn new(alloc: Alloc<'static>) -> Self {
+    pub(super) fn new(alloc: std::alloc::Global) -> Self {
         Self {
             local: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             active: Vec::new(),
@@ -2120,16 +2115,16 @@ struct ViewUse {
 
 struct MethodSummary {
     direct: tc::FieldView,
-    uses: SharedVec<ViewUse, ViewAlloc>,
-    reads: SharedVec<ViewRead, ViewAlloc>,
+    uses: Vec<ViewUse, ViewAlloc>,
+    reads: Vec<ViewRead, ViewAlloc>,
 }
 
-fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, alloc: ViewAlloc, scratch: Alloc<'_>) -> Result<MethodSummary, FactUnread> {
+fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, alloc: ViewAlloc, scratch: std::alloc::Global) -> Result<MethodSummary, FactUnread> {
     use super::body::BodyError;
     use super::check::CheckFail;
     use super::lower_made::{LowerTarget, lower_made};
     let item = method.key;
-    let mut summary = MethodSummary { direct: method.whole, uses: SharedVec::new_in(alloc), reads: SharedVec::new_in(alloc) };
+    let mut summary = MethodSummary { direct: method.whole, uses: Vec::new(), reads: Vec::new() };
     let failed = |what| FactUnread::Malformed { item, what };
     let prepared = r.prepared().ok_or_else(|| failed("receiver inference needs prepared macros"))?;
     // A fresh probe may lack a head or named array length already made by
@@ -2173,7 +2168,6 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         }),
         Err(CheckFail::ReadsDiffer { .. }) => return Err(failed("method's type reads differed")),
         Err(CheckFail::Buckets { .. } | CheckFail::Tables { .. }) => return Err(failed("method's impl lookup failed")),
-        Err(CheckFail::Frame { .. }) => return Err(failed("method's check could not allocate its frame")),
         Err(CheckFail::NothingToFill { .. } | CheckFail::Rounds { .. }) => return Err(failed("method's check did not converge")),
     };
     if !done.diags.is_empty() {
@@ -2181,7 +2175,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         return Ok(summary);
     }
     let source = body.typeck.view(r.store.tys.view());
-    let projected = { let alloc = scratch; tc::project_exec(&source, &done, alloc) };
+    let projected = { let alloc = scratch; tc::project_exec(&source, &done) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
     })? else {
@@ -2208,7 +2202,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
     } else {
         &mut []
     };
-    let inf = tc::infer_private_method_view_with_bindings(&exec.body(), exec.checked(), bindings, scratch);
+    let inf = tc::infer_private_method_view_with_bindings(&exec.body(), exec.checked(), bindings);
     if !inf.escapes_whole {
         summary.direct = inf.direct;
     }
@@ -2217,7 +2211,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
             f.param_views.iter().find(|v| v.0 == param).map(|v| v.1)
         });
         let next = if param == 0 { inferable_receiver(r.names, r.store, key)?.filter(|m| m.adt == method.adt) } else { None };
-        summary.uses.push_in(ViewUse { key, param, declared, method: next });
+        summary.uses.push(ViewUse { key, param, declared, method: next });
     }
     Ok(summary)
 }
@@ -2225,32 +2219,43 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
 /// These effects belong to a worker's host, outside the table recorder
 /// (notably JobTexts::read_data and the proc-macro sandbox). A method that
 /// performs one cannot publish a proof consisting only of table reads.
-struct ViewSources<'n> {
+pub(super) struct ViewSources<'n> {
     inner: &'n dyn super::body_host::BodySources,
     observed: core::cell::Cell<bool>,
+    parent: Option<std::rc::Rc<ViewSources<'n>>>,
+}
+
+impl ViewSources<'_> {
+    fn observe(&self) {
+        let mut next = Some(self);
+        while let Some(source) = next {
+            source.observed.set(true);
+            next = source.parent.as_deref();
+        }
+    }
 }
 
 impl super::body_host::BodySources for ViewSources<'_> {
     fn read(&self, krate: usize, path: &str) -> Option<&str> {
-        self.observed.set(true);
+        self.observe();
         self.inner.read(krate, path)
     }
     fn read_data(&self, krate: usize, from: &str, path: &str) -> Option<&[u8]> {
-        self.observed.set(true);
+        self.observe();
         self.inner.read_data(krate, from, path)
     }
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> blaze_own::found::Found<&[u8], blaze_own::found::Unread<'_>> {
-        self.observed.set(true);
+    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
+        self.observe();
         self.inner.source_data(krate, from, path)
     }
     fn env(&self, krate: usize, name: &str) -> Result<Option<&str>, blaze_expand::HostError> {
-        self.observed.set(true);
+        self.observe();
         self.inner.env(krate, name)
     }
     fn code_environment(
         &self, krate: usize, inputs: &mut blaze_consteval::code_id::CrateInputs,
     ) -> Option<blaze_consteval::code_id::HashedEnvironment> {
-        self.observed.set(true);
+        self.observe();
         self.inner.code_environment(krate, inputs)
     }
     fn folder(&self, krate: usize) -> Option<&str> {
@@ -2259,24 +2264,24 @@ impl super::body_host::BodySources for ViewSources<'_> {
     fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
         self.inner.seen(krate)
     }
-    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: Alloc<'a>) -> Option<std::string::String> {
-        self.observed.set(true);
+    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: std::alloc::Global) -> Option<std::string::String> {
+        self.observe();
         self.inner.shown_file(krate, path, alloc)
     }
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> {
-        self.observed.set(true);
+        self.observe();
         self.inner.script_file(krate, path)
     }
-    fn run_proc_macro<'a>(&self, krate: usize, def: &blaze_expand::MacroDefinition<'_>, call: blaze_expand::ProcCall<'_>, alloc: Alloc<'a>) -> Result<blaze_expand::Produced<'a>, blaze_expand::HostError> {
-        self.observed.set(true);
+    fn run_proc_macro<'a>(&self, krate: usize, def: &blaze_expand::MacroDefinition, call: blaze_expand::ProcCall<'_>, alloc: std::alloc::Global) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+        self.observe();
         self.inner.run_proc_macro(krate, def, call, alloc)
     }
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32 {
-        self.observed.set(true);
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: std::alloc::Global) -> u32 {
+        self.observe();
         self.inner.file_left_reads(krate, call, reads, span, alloc)
     }
     fn left_package(&self, krate: usize, left: blaze_scope::include_place::LeftPackage<'_>) {
-        self.observed.set(true);
+        self.observe();
         self.inner.left_package(krate, left);
     }
 }
@@ -2285,13 +2290,13 @@ impl super::body_host::BodySources for ViewSources<'_> {
 /// Capture its frozen inputs at import, including heads consulted only while
 /// checking a helper. A local item lowered from this body has no signature cell.
 struct ViewSeeds<'n> {
-    inner: &'n dyn super::tables::seeds::HeadSeed<'n>,
+    inner: super::tables::seeds::Heads<'n>,
     records: &'n super::source::Records<'n>,
 }
 
 impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
     fn seed(
-        &self, store: &super::heads::Store<'n>, keys: &super::keys::Keys, need: Want, scratch: Alloc<'static>,
+        &self, store: &super::heads::Store<'n>, keys: &super::keys::Keys, need: Want, scratch: std::alloc::Global,
     ) -> Result<super::heads::Seeded, super::tables::seeds::SeedError> {
         use super::tables::recorder::ReadSink;
         let seeded = self.inner.seed(store, keys, need, scratch)?;
@@ -2319,7 +2324,7 @@ impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
 /// Every edge carries its signature answer, so a hit needs no foreign type IDs.
 fn shared_view<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, method: Method, records: &'n super::source::Records<'n>,
-    langs: &'n [usize], frame: &'n blaze_mem::Frame, alloc: ViewAlloc, scratch: Alloc<'_>,
+    langs: &'n [usize], alloc: ViewAlloc, scratch: std::alloc::Global,
 ) -> Result<(Summary, bool), FactUnread> {
     use super::tables::recorder::{Recorder, RecorderOpts, MOST_READS};
     use super::tables::view::{Tables, TablesOpts};
@@ -2328,15 +2333,18 @@ fn shared_view<'n, S: NamesSource<'n>>(
     let work = r.store.work_alloc();
     let reads = Recorder::new(RecorderOpts { alloc: scratch });
     let names = Tables::new(TablesOpts { records, impls: r.names.impl_tables(), lang_crates: langs, reads: &reads });
-    let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, frame, work);
+    let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources, work);
     // Even a seed or lowering can evaluate a constant with a stalled
     // async witness. Such a nested gather must not enter this flight.
     {  store.method_views.active.push(method.key); }
-    let host: Option<&'n ViewSources<'n>> = r.store.sources.map(|inner| &*frame.alloc(ViewSources { inner, observed: core::cell::Cell::new(false) }));
-    if let Some(host) = host { store.sources = Some(host); }
+    store.sources = r.store.sources;
+    let host = store.sources.map(|inner| std::rc::Rc::new(ViewSources {
+        inner, observed: core::cell::Cell::new(false), parent: r.store.observed_sources.clone(),
+    }));
+    store.observed_sources = host.clone();
     store.prepared = r.store.prepared;
-    if let Some(seeds) = r.store.seeds {
-        store.seeds = Some(frame.alloc(ViewSeeds { inner: seeds, records }));
+    if let Some(seeds) = r.store.seeds.clone() {
+        store.seeds = Some(super::tables::seeds::Heads::Shared(std::rc::Rc::new(ViewSeeds { inner: seeds, records })));
     }
     store.maps.const_text_reads = Some(Recorder::new(RecorderOpts { alloc: work }));
     store.maps.const_proofs = Some(super::heads::ConstProofs::new(work));
@@ -2381,7 +2389,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
         return local_view(r, method, scratch).map(|summary| (summary, false));
     };
     let reusable = !seed_failed && records.errors().is_empty() && !host.is_some_and(|h| h.observed.get());
-    if reusable { summary.reads.extend_in(inputs.iter().copied()); }
+    if reusable { summary.reads.extend(inputs.iter().copied()); }
     Ok((Arc::new_in(summary, alloc), reusable))
 }
 
@@ -2395,12 +2403,12 @@ impl Drop for ViewFlight<'_> {
     }
 }
 
-fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, scratch: Alloc<'_>) -> Result<Summary, FactUnread> {
+fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, scratch: std::alloc::Global) -> Result<Summary, FactUnread> {
     let key = method.key;
     if r.store.method_views.active.is_empty() && !method.lib.is_inner() {
         if let Some(records) = r.names.obligation_records() {
             if !records.method_views_active().get() {
-                if let Some((views, langs, lang_id, frame)) = records.method_views(r.index.scope()) {
+                if let Some((views, langs, lang_id)) = records.method_views(r.index.scope()) {
                     if let Some(snapshot) = records.solver_snapshot(r.names.impl_tables()) {
                         let _flight = ViewFlight(records.method_views_active());
                         _flight.0.set(true);
@@ -2412,7 +2420,7 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                         let entry = pinned.get_or_insert(identity, ViewCell::new());
                         let mut produced = None;
                         let cached = entry.get_or_init(|| {
-                            let result = shared_view(r, method, records, langs, frame, views.alloc, scratch);
+                            let result = shared_view(r, method, records, langs, views.alloc, scratch);
                             let publish = match &result {
                                 Ok((summary, true)) => Some(summary.clone()),
                                 Ok((_, false)) | Err(_) => None,
@@ -2429,7 +2437,7 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                             }
                             return Ok(summary.clone());
                         }
-                        return shared_view(r, method, records, langs, frame, views.alloc, scratch).map(|(summary, _)| summary);
+                        return shared_view(r, method, records, langs, views.alloc, scratch).map(|(summary, _)| summary);
                     }
                 }
             }
@@ -2443,24 +2451,26 @@ fn ensure_method<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Met
     ensure_fact(r, method.key, Want::MemberFn(method.lib, method.key), "method's signature")
 }
 
-fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, scratch: Alloc<'_>) -> Result<Summary, FactUnread> {
+fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, scratch: std::alloc::Global) -> Result<Summary, FactUnread> {
     let key = method.key;
-    let frame = r.names.unrecorded_frame();
+    let unrecorded = r.names.unrecorded();
     let local = r.store.method_views.active.is_empty() && r.store.seeds.is_none() && r.store.maps.const_text_reads.is_none()
-        && (frame.is_some() || (r.names.solved().is_some() && r.store.sources.is_none()));
+        && (unrecorded || (r.names.solved().is_some() && r.store.sources.is_none()));
     if local {
         if let Some(hit) = r.store.method_views.local.get(&key) {
             return Ok(hit.clone());
         }
     }
-    let alloc = ViewAlloc::global();
-    let sources = r.store.sources;
-    let host: Option<&'n ViewSources<'n>> = if let (true, Some(frame), Some(inner)) = (local, frame, sources) {
-        Some(frame.alloc(ViewSources { inner, observed: core::cell::Cell::new(false) }))
+    let alloc = std::alloc::Global;
+    let host = if let (true, true, Some(inner)) = (local, unrecorded, r.store.sources) {
+        Some(std::rc::Rc::new(ViewSources {
+            inner, observed: core::cell::Cell::new(false), parent: r.store.observed_sources.clone(),
+        }))
     } else {
         None
     };
-    if let Some(host) = host { r.store.sources = Some(host); }
+    let previous = r.store.observed_sources.clone();
+    if host.is_some() { r.store.observed_sources = host.clone(); }
     {  r.store.method_views.active.push(key); }
     // A transitive edge can come from another worker's probe. Its local
     // signatures and member key origins do not travel with the summary.
@@ -2470,7 +2480,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
             .map_err(|_| FactUnread::Malformed { item: key, what: "method's defining text" })?;
         direct_view(r, method, alloc, scratch)
     });
-    r.store.sources = sources;
+    r.store.observed_sources = previous;
     assert_eq!(r.store.method_views.active.pop(), Some(key));
     let summary = Arc::new_in(result?, alloc);
     if local && !host.is_some_and(|h| h.observed.get()) && r.names.obligation_records().map_or(true, |records| records.errors().is_empty()) {
@@ -2482,7 +2492,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
 fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, items: &[u128],
     out: &mut Vec<(u128, u16, tc::FieldView)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<(), FactUnread> {
     const MAX_METHODS: usize = 32;
     // Across crates, lower_member resolves the defining crate from the method head
@@ -2565,9 +2575,9 @@ fn callee_facts(tys: tc::PTys<'_>, f: &super::heads::FnHead<'_>) -> CalleeFacts 
 fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &[u128] = &work.items;
@@ -2613,7 +2623,7 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
                     // Also record unique impls of `tr`'s `Self`-supertraits for `SelfTy` (e.g.
                     // `Cloned<I>: Iterator` inside `impl DoubleEndedIterator for Cloned<I>`).
                     let mut work = Vec::<tc::ItemKey>::new();
-                    let mut seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+                    let mut seen = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
                     work.push(tr);
                     seen.insert(tr);
                     while let Some(cur) = work.pop() {
@@ -2690,7 +2700,7 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
 
 fn ensure_selected_impls<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    g: &mut BorrowFacts<'_>,
+    g: &mut BorrowFacts,
     selected: &mut Vec<(u128, Option<tc::Name>)>,
 ) {
     selected.sort_unstable_by_key(|&(k, n)| (k, n.is_some(), n.map_or(0, |n| n.0)));
@@ -2716,14 +2726,14 @@ fn ensure_selected_impls<'n, S: NamesSource<'n>>(
 fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let traits: &mut Vec<u128> = &mut work.traits;
     let opaques: &mut Vec<u128> = &mut work.opaques;
     let mut walk = TypeWalk::new(alloc);
-    let mut seen_traits = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen_traits = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for &k in traits.iter() {
         seen_traits.insert(k);
     }
@@ -2831,15 +2841,15 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     copy_tr: tc::ItemKey,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     owner_copy_adts: &mut Vec<u128>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
-    let mut visited = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut visited = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut stack = Vec::new();
     let mut supers = CopySupers::new(alloc);
-    let mut reaches_copy = |r: &mut Records<'_, 'n, S>, start: tc::ItemKey, g: &mut BorrowFacts<'a>| {
+    let mut reaches_copy = |r: &mut Records<'_, 'n, S>, start: tc::ItemKey, g: &mut BorrowFacts| {
         visited.clear();
         stack.clear();
         stack.push(start);
@@ -2860,7 +2870,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
 
     // Index owner bounds by the outer item, keeping clause order within each
     // chain. Actual type equality still compares all arguments across tables.
-    let mut first = Covariant::new(Map::<(tc::ItemKey, Option<tc::Name>), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut first = Map::<(tc::ItemKey, Option<tc::Name>), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut bounds = Vec::new();
     let mut owner_adt_traits = Vec::new();
     if let Some(p) = r.store.preds.get(&owner) {
@@ -2877,7 +2887,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
         }
     }
 
-    let mut cache = Covariant::new(Map::<tc::ItemKey, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut cache = Map::<tc::ItemKey, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut candidates = Vec::new();
     let body_tys = c.types.view();
     for (idx, &node) in body_tys.nodes().enumerate() {
@@ -2891,7 +2901,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
         };
         let mut is_copy = false;
         if let Some(item) = item {
-            if let Some(&cached) = cache.get().0.get(&item) {
+            if let Some(&cached) = cache.get(&item) {
                 is_copy = cached;
             } else {
                 candidates.clear();
@@ -2917,7 +2927,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
         }
         let Ok(id) = u32::try_from(idx) else { continue };
         if !is_copy {
-            let mut cursor = first.get().0.get(&key).copied();
+            let mut cursor = first.get(&key).copied();
             while let Some(i) = cursor {
                 let Some(&(sup, ty, next)) = bounds.as_slice().get(i) else {
                     note_unread(&mut g.unread, FactUnread::Malformed { item: owner, what: "owner bound link" });
@@ -2958,9 +2968,9 @@ fn copy_subject(node: tc::PNode) -> Option<(tc::ItemKey, Option<tc::Name>)> {
 // opaque participates in ADT variance/outlives, read tracking (Rule 21), and signature facts.
 fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let items: &mut Vec<u128> = &mut work.items;
     let opaques: &mut Vec<u128> = &mut work.opaques;
@@ -3002,9 +3012,9 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
         }
     }
     let mut last_imp = None;
-    let mut new_impl_fns = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut new_impl_fns = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let initial = items.len();
-    let mut functions = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut functions = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for &(imp_u128, _) in selected.iter() {
         if last_imp == Some(imp_u128) {
             continue;
@@ -3020,7 +3030,7 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
             functions.insert(name, key);
         }
         for s in tr_rows.rows.iter() {
-            if let Some(&impl_fn) = functions.get().0.get(&s.fn_name) {
+            if let Some(&impl_fn) = functions.get(&s.fn_name) {
                 g.impl_fns.push((imp_u128, s.fn_name, impl_fn));
                 if items.as_slice().get(..initial).is_some_and(|prefix| prefix.binary_search(&impl_fn.0).is_err())
                     && new_impl_fns.insert(impl_fn)
@@ -3150,9 +3160,9 @@ fn clause_roots(regions: &dyn RegionFacts, key: tc::ItemKey, visit: &mut impl Fn
 fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     c: &tc::Checked<'_>,
-    g: &BorrowFacts<'a>,
+    g: &BorrowFacts,
     work: &GatherWork,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Vec<u128> {
     let mut adts = Vec::<u128>::new();
     for n in c.types.view().nodes() {
@@ -3180,10 +3190,10 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     adts: &[u128],
     adt_facts: Option<&super::adt_facts::AdtFactsTable>,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
-    let mut alias_guard: Option<fields::FieldAliasGuard<'a>> = None;
+    let mut alias_guard: Option<fields::FieldAliasGuard> = None;
     let mut variant_lens = Vec::new();
     for &k in adts.iter() {
         variant_lens.clear();
@@ -3201,8 +3211,8 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     key: tc::ItemKey,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) -> (Option<bool>, Option<(u32, u32)>, Option<bool>) {
     let GatherCtx { langs, plant, .. } = ctx;
     let k = key.0;
@@ -3247,10 +3257,10 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     k: u128,
     adt_facts: Option<&super::adt_facts::AdtFactsTable>,
-    alias_guard: &mut Option<fields::FieldAliasGuard<'a>>,
+    alias_guard: &mut Option<fields::FieldAliasGuard>,
     variant_lens: &mut Vec<u32>,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, langs, plant } = ctx;
     let key = tc::ItemKey(k);
@@ -3446,8 +3456,8 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     adt_facts: Option<&super::adt_facts::AdtFactsTable>,
     owner_copy_adts: &[u128],
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, langs, plant } = ctx;
     if !owner_copy_adts.is_empty() && plant != FactsPlant::NoCopyArgs {
@@ -3509,7 +3519,7 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
 
 fn ensure_deref_selected_impls<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    g: &mut BorrowFacts<'a>,
+    g: &mut BorrowFacts,
     selected: &mut Vec<(u128, Option<tc::Name>)>
 ) {
     let target_name = tc::Name::of("Target");
@@ -3528,8 +3538,8 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
     param_outlives: &[(u32, tc::regions::Region)],
     work: &GatherWork,
     regions: &dyn RegionFacts,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &[u128] = &work.items;
@@ -3592,9 +3602,9 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
         // the head record filed them (the signature column's own count, head_record.rs
         // `RegionReader::opaque_captures`), never the in-process maps ([`ShapeArity`]).
         let arity = ShapeArity { declared: super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names }, regions };
-        let mut shape = blaze_typeck::borrow_air::ShapeBuf::new_in(alloc);
+        let mut shape = blaze_typeck::borrow_air::ShapeBuf::new_in();
         let out = r.store.fn_output(key).unwrap_or(f.output);
-        match blaze_typeck::borrow_air::read_shape(r.store.tys.view(), f.inputs.as_slice(), out, &arity, &mut shape, alloc) {
+        match blaze_typeck::borrow_air::read_shape(r.store.tys.view(), f.inputs.as_slice(), out, &arity, &mut shape) {
             Ok(()) => g.shapes.push((k, shape)),
             Err(why) => g.shape_refused.push((k, why)),
         }
@@ -3648,8 +3658,8 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     work: &GatherWork,
     roots: &[u128],
     regions: &dyn RegionFacts,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, plant, .. } = ctx;
     for &node in c.types.view().nodes() {
@@ -3691,7 +3701,7 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>) {
+fn count_node(node: tc::PNode, g: &mut BorrowFacts) {
     if let tc::PNode::ExTrait(tr, _) = node {
         g.trait_counts.push((tr.0, None));
     } else if let tc::PNode::Alias { trait_, name, .. } | tc::PNode::ExProj { trait_, name, .. } = node {
@@ -3702,23 +3712,23 @@ fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>) {
 
 // Queue roots from reachable heads only. Store ids and body ids belong to
 // different tables, so the visited set covers just the store.
-struct TypeWalk<'a> {
+struct TypeWalk {
     stack: Vec<tc::PTy>,
-    seen: Covariant<'a, Set<u32, foldhash::fast::FixedState>>,
+    seen: Set<u32, foldhash::fast::FixedState>,
 }
 
-impl<'a> TypeWalk<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new(), seen: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
+impl<'a> TypeWalk {
+    fn new(alloc: std::alloc::Global) -> Self {
+        Self { stack: Vec::new(), seen: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
-    fn push(&mut self, t: tc::PTy, _alloc: Alloc<'_>) {
+    fn push(&mut self, t: tc::PTy, _alloc: std::alloc::Global) {
         if self.seen.insert(t.0) {
             self.stack.push(t);
         }
     }
 
-    fn list(&mut self, tys: tc::PTys<'_>, args: tc::List, alloc: Alloc<'_>) {
+    fn list(&mut self, tys: tc::PTys<'_>, args: tc::List, alloc: std::alloc::Global) {
         if let Ok(list) = tys.list(args) {
             for &t in list {
                 self.push(t, alloc);
@@ -3726,7 +3736,7 @@ impl<'a> TypeWalk<'a> {
         }
     }
 
-    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode), alloc: Alloc<'_>) -> bool {
+    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode), alloc: std::alloc::Global) -> bool {
         while let Some(t) = self.stack.pop() {
             if let Some(left) = limit {
                 if left == 0 {
@@ -3754,7 +3764,7 @@ impl<'a> TypeWalk<'a> {
         true
     }
 
-    fn clause(&mut self, tys: tc::PTys<'_>, cl: &tc::PClause, g: &mut BorrowFacts<'_>, alloc: Alloc<'_>) {
+    fn clause(&mut self, tys: tc::PTys<'_>, cl: &tc::PClause, g: &mut BorrowFacts, alloc: std::alloc::Global) {
         match *cl {
             tc::PClause::Trait { trait_, args } => {
                 g.trait_counts.push((trait_.0, None));
@@ -3785,8 +3795,8 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     work: &GatherWork,
     roots: &[u128],
     regions: &dyn RegionFacts,
-    g: &mut BorrowFacts<'a>,
-    alloc: Alloc<'a>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
     let tys = r.store.tys.view();
     let mut walk = TypeWalk::new(alloc);
@@ -3800,7 +3810,7 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
             walk.push(r.store.fn_output(key).unwrap_or(f.output), alloc);
         }
     }
-    let predicates = |key: tc::ItemKey, walk: &mut TypeWalk<'_>, g: &mut BorrowFacts<'_>| {
+    let predicates = |key: tc::ItemKey, walk: &mut TypeWalk, g: &mut BorrowFacts| {
         if let Some(p) = r.store.preds.get(&key) {
             for cl in p.clauses.iter() {
                 walk.clause(tys, cl, g, alloc);
@@ -3863,13 +3873,13 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
 // answers `None`; their lifetime count is the corresponding RPITIT opaque's captures.
 fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    g: &mut BorrowFacts<'_>,
-    alloc: Alloc<'_>,
+    g: &mut BorrowFacts,
+    alloc: std::alloc::Global,
 ) {
     // Alias counts are grouped by trait. Index each made head once, preserving
     // the first row for a name. A failed load is still retried for the next alias.
     let mut indexed = None;
-    let mut by_name = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut by_name = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for a in g.alias_counts.iter_mut() {
         if a.2.is_some() {
             continue;
@@ -3883,7 +3893,7 @@ fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
             }
             indexed = Some(tk);
         }
-        if let Some(&opaque) = by_name.get().0.get(&(tk, a.1)) {
+        if let Some(&opaque) = by_name.get(&(tk, a.1)) {
             a.2 = r.store.regions.made(opaque).and_then(|f| f.regions().opaque_captures).or_else(|| r.store.maps.opaque_lifetimes.get(&opaque).copied());
         }
     }
@@ -3941,9 +3951,9 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
     let Some(src_filed) = r.store.regions.made(source) else {
         return;
     };
-    let alloc = r.store.tys.alloc();
+    let alloc = std::alloc::Global;
     let src = src_filed.regions();
-    let mut lifetimes = tc::regions::LifetimeParams::new_in(src.params.count(), alloc);
+    let mut lifetimes = tc::regions::LifetimeParams::new_in(src.params.count());
     for i in 0..src.params.count() {
         let copied = src.params.is_late(i).and_then(|late| if late { lifetimes.set_late(i) } else { Ok(()) });
         if copied.is_err() {
@@ -3957,7 +3967,7 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
             return;
         }
     }
-    let mut hr = tc::region_facts::HeadRegions::new_in(lifetimes, alloc);
+    let mut hr = tc::region_facts::HeadRegions::new_in(lifetimes);
     hr.opaque_captures = src.opaque_captures;
     hr.outlives.extend_from_slice(&src.outlives);
 
@@ -4007,7 +4017,7 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
             note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's rewritten clause" });
             return;
         };
-        let Ok(col) = tc::regions::RegionCol::lay(&r.store.tys.view(), new_ty, &arity, cl.col.as_slice(), alloc) else {
+        let Ok(col) = tc::regions::RegionCol::lay(&r.store.tys.view(), new_ty, &arity, cl.col.as_slice()) else {
             note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's clause regions" });
             return;
         };
@@ -4116,7 +4126,7 @@ fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &m
 /// parameters first, as the impl does: heads_regions.rs `impl_header_regions`). A trait's member
 /// assumes no header. Each laid by the one region counter; one not read is the answer's
 /// refusal, by name ([`super::adt_facts::ImpliedRefusal`]).
-fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey, alloc: Alloc<'a>) -> super::adt_facts::ImpliedInput<'a> {
+fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey, alloc: std::alloc::Global) -> super::adt_facts::ImpliedInput {
     let mut input = super::adt_facts::ImpliedInput::new_in(alloc);
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
     let reader = r.store.regions.reader(alloc);
@@ -4154,7 +4164,7 @@ fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner
 /// fields' region columns (head_record.rs `RegionReader::field`, the one home of a field's
 /// regions) and solved group by group. An ADT whose head cannot be made is a typed refusal,
 /// and so is every ADT whose answer needs it.
-fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128], alloc: Alloc<'a>) -> super::adt_facts::AdtFactsTable {
+fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128], alloc: std::alloc::Global) -> super::adt_facts::AdtFactsTable {
     use super::adt_facts::{AdtFactsInput, AdtFactsRefusal, MOST_ADTS};
     use super::adt_variance::{AdtLang, MOST_LAID_NODES, children};
     let cell = r.index.lang("unsafe_cell").map(checker_of);
@@ -4169,7 +4179,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
         }
     };
     // Discover each key once in stack order. Sort only the finished rows for filing.
-    let mut seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut rows = Vec::new();
     let mut todo = Vec::new();
     for &k in roots {
@@ -4179,7 +4189,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
     }
     let mut walk = Vec::<tc::PTy>::new();
     let mut traits_found = Vec::new();
-    let mut traits_seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut traits_seen = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     while let Some(k) = todo.pop() {
         let key = tc::ItemKey(k);
         let mut unmade = AdtUnmade::NoRow;
@@ -4274,7 +4284,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
         let refused = |what: &'static str| AdtFactsRefusal::Regions(tc::region_facts::RegionsUnread { item: key, why: tc::region_facts::UnreadWhy::Refused { what } });
         match (reader.outlives(key), reader.clauses(key)) {
             (Ok(outlives), Ok(clauses)) => {
-                let mut by_number = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+                let mut by_number = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
                 if has_type_bounds(outlives) {
                     for (i, c) in clauses.iter().enumerate() {
                         by_number.entry(c.nth).or_insert(i);
@@ -4322,7 +4332,7 @@ pub(super) fn reads_regions(d: &BorrowDiagnostic) -> bool {
 /// mutation while it is live). `returned`: the return place holds the loan there (blaze-flow
 /// `BorrowFinding::Invalidated`), so a local's or temporary's end is the returned value
 /// outliving what it borrows: E0515, never E0597 or E0505.
-fn invalidated_words<A: Allocator>(flow: &Flow<A>, at: Point, loan: Loan, returned: bool) -> (&'static str, &'static str) {
+fn invalidated_words(flow: &Flow, at: Point, loan: Loan, returned: bool) -> (&'static str, &'static str) {
     let s = at.stmt();
     let held_mut = matches!(flow.loan(loan).kind, BorrowKind::Mut | BorrowKind::TwoPhase);
     let mut found: Option<Access> = None;
@@ -4366,7 +4376,7 @@ fn invalidated_words<A: Allocator>(flow: &Flow<A>, at: Point, loan: Loan, return
 }
 
 /// Attach the named ADT or callee and its head refusal when the lowering has one.
-fn lower_refused<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, lowering: &ReadBy<'_, '_>, refusal: Refusal) -> BorrowRefused {
+fn lower_refused<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, lowering: &ReadBy<'_>, refusal: Refusal) -> BorrowRefused {
     use blaze_borrow::lower::Form;
     let facts = lowering.facts;
     let (start, end) = (refusal.range.start, refusal.range.end);
@@ -4414,7 +4424,7 @@ fn gap_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, callee: tc::ItemKey
     gap
 }
 
-fn append_fact_reads(facts: &BorrowFacts<'_>, reads: &mut impl Extend<Read>) {
+fn append_fact_reads(facts: &BorrowFacts, reads: &mut impl Extend<Read>) {
     reads.extend(facts.reads().iter().copied());
     reads.extend(facts.calls.reads().iter().copied());
     reads.extend(facts.ties.reads().iter().copied());
@@ -4433,16 +4443,16 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     reads: &mut impl Extend<Read>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Decision {
     if body.typeck.fn_mode != tc::FnMode::Exec || done.stalled.is_empty() || !done.diags.is_empty() {
         return Decision::Nothing;
     }
-    let mut slot = r.store.borrow_scratch.take();
-    let result = super::check::with_round_scratch(&mut slot, |scratch| {
+    {
+        let scratch = alloc;
         // This path also runs directly from body_reads, before publication.
         let source = body.typeck.view(tc::PTys::EMPTY);
-        let projected = { let alloc = scratch; tc::project_exec(&source, done, alloc) };
+        let projected = { let alloc = scratch; tc::project_exec(&source, done) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => return Decision::Nothing,
@@ -4473,13 +4483,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
             }
         }
         decide_stalled_goals(r, body, &exec, &interiors, reads, scratch, alloc)
-    });
-    r.store.borrow_scratch = slot;
-    result.unwrap_or_else(|error| scratch_refusal(body.owner, error))
-}
-
-fn scratch_refusal(owner: tc::ItemKey, error: blaze_mem::MemError) -> Decision {
-    Decision::Refused(super::project::Refused::Check(super::check::CheckFail::Frame { owner, error }))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -4519,19 +4523,19 @@ impl RegionFacts for CallRegions<'_> {
 }
 
 /// The report owns every linear plan and releases both of its columns.
-pub(super) struct CallArguments<'a> {
-    report: Covariant<'a, tc::CheckExtrasReport>,
+pub(super) struct CallArguments {
+    report: tc::CheckExtrasReport,
     specs: Vec<tc::CallArgSpec>,
 }
 
-impl CallArguments<'static> {
+impl CallArguments {
     /// Preserve the checker's actual plans, including positional defaults. A
     /// projected body with different expression IDs replays only its live calls.
     pub(super) fn from_report(
         report: super::check::CallReport, body: &Body<'_>,
     ) -> Result<Option<std::boxed::Box<Self>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
-        let _alloc = report.get().1;
+        let _alloc = std::alloc::Global;
         let mut specs = Vec::new();
         super::check::visit_labels(body, |_, _, spec, _| {
             specs.push(spec);
@@ -4543,22 +4547,11 @@ impl CallArguments<'static> {
             }
         }
         specs.sort_unstable_by_key(|spec| spec.expr);
-        Self { report, specs }.boxed(body.owner).map(Some)
-    }
-
-    pub(super) fn boxed(
-        self, owner: tc::ItemKey,
-    ) -> Result<std::boxed::Box<Self>, super::check::CheckFail> {
-        let alloc = self.report.get().1;
-        blaze_own::try_box_in(self, alloc).map_err(|r| {
-            super::check::CheckFail::Check {
-                owner, error: tc::CheckError::Limit(tc::Limit::Allocation(r.why)),
-            }
-        })
+        Ok(Some(std::boxed::Box::new(Self { report, specs })))
     }
 }
 
-impl CallArguments<'_> {
+impl CallArguments {
     pub(super) fn binding_plan(&self, call: tc::ExprId) -> Option<&tc::ArgBindingPlan> {
         self.report.binding_plan(call)
     }
@@ -4585,15 +4578,15 @@ impl CallArguments<'_> {
 /// both lowerers map the supplied prefix and use the full signature for the tail.
 pub(super) fn call_arguments<'a>(
     store: &super::heads::Store<'_>, body: &Body<'_>, view: tc::BodyView<'_>, done: &tc::Checked<'_>,
-    project: impl Fn(tc::ExprId) -> Option<tc::ExprId>, alloc: Alloc<'a>,
-) -> Result<CallArguments<'a>, super::check::CheckFail> {
+    project: impl Fn(tc::ExprId) -> Option<tc::ExprId>, alloc: std::alloc::Global,
+) -> Result<CallArguments, super::check::CheckFail> {
     use super::check::CheckFail;
 
 
     let mut calls = CallArguments {
-        report: Covariant::new(tc::CheckExtrasReport {
+        report: tc::CheckExtrasReport {
             named_fixes: Vec::new(), bindings: Vec::new(),
-        }, alloc),
+        },
         specs: Vec::new(),
     };
     if !body.lowered.view().has_call_arg_labels() {
@@ -4637,9 +4630,10 @@ pub(super) fn call_arguments<'a>(
         // The replay binder needs names through the last supplied slot.
         // Restore trailing default slots afterwards for both lowerers.
         let through = if ids.len() < names.len() {
-            let mut written = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+            let mut written = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
             for label in specs.iter().filter_map(|spec| spec.label) {
-                ({ written.reserve_and_insert(label) }).map_err(|r| allocation(r.why))?;
+                written.try_reserve(1).map_err(|error| allocation(error.into()))?;
+                written.insert(label);
             }
             let last = names.iter().rposition(|name| name.is_some_and(|n| written.contains(&n))).ok_or_else(bad)?;
             last.checked_add(1).ok_or_else(bad)?
@@ -4647,7 +4641,7 @@ pub(super) fn call_arguments<'a>(
             names.len()
         };
         let params = names.get(..through).ok_or_else(bad)?;
-        let plan = { tc::bind_named_call_args(params, specs, alloc) }
+        let plan = { tc::bind_named_call_args(params, specs) }
             .map_err(|error| match error {
                 tc::ArgBindingError::Alloc(cause) => allocation(cause),
                 tc::ArgBindingError::DuplicateLabel(_) | tc::ArgBindingError::UnknownLabel(_)
@@ -4656,7 +4650,9 @@ pub(super) fn call_arguments<'a>(
             })?;
         let mut plan = plan;
         if ids.len() < names.len() {
-            ({ plan.param_to_source.try_resize(names.len(), usize::MAX) }).map_err(allocation)?;
+            plan.param_to_source.try_reserve(names.len().saturating_sub(plan.param_to_source.len()))
+                .map_err(|error| allocation(error.into()))?;
+            plan.param_to_source.resize(names.len(), usize::MAX);
             let defaults = head.param_defaults.as_slice().get(receiver..end).ok_or_else(bad)?;
             if plan.param_to_source.iter().zip(defaults).any(|(&source, &default)| source == usize::MAX && !default) {
                 return Err(bad());
@@ -4690,7 +4686,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     interiors: &mut AsyncInteriors<'a>,
     inspection: Inspection<'_, '_>,
     plant: FactsPlant,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> BorrowVerdict {
     let (mut show, observe) = match inspection {
         Inspection::None => (None, None),
@@ -4736,7 +4732,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         }
     }
     // Everything below reads these facts, a refusal included: all of them are the body's reads.
-    append_fact_reads(&facts, &mut ExtendScratch(reads, alloc));
+    append_fact_reads(&facts, reads);
     if let (Some(&(adt, fact)), Some(&why)) = (facts.unknown().first(), facts.unknown_why().first()) {
         let item = r.keys.library_in(r.names, tc::ItemKey(adt));
         verdict.refused = Some(BorrowRefused::FactUnknown { adt: tc::ItemKey(adt), item, fact, why });
@@ -4797,9 +4793,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     }
     lowering.bind_calls(calls);
     if let Some(summary) = linear {
-        let mut resolution = r.store.round_scratch.take();
-        linear::check_body(r, &view, done, lowering, summary, &mut resolution, &mut verdict, show.as_deref_mut(), alloc);
-        r.store.round_scratch = resolution;
+        linear::check_body(r, &view, done, lowering, summary, &mut verdict, show.as_deref_mut(), alloc);
     }
     // Each closure's and nested async block's body first, innermost first (borrows_nested.rs
     // `nested_inner_first`): an outlives result of one between two positions of its value (or
@@ -4897,7 +4891,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
 /// refusal. `true`: the body's check stops here (`verdict.refused` is set, `within` with it).
 #[expect(clippy::too_many_arguments, reason = "the flow, its parameters, which flow, the body's view, the closure's externals and env-escape list, the two outputs and the allocator")]
 fn file_flow<'a>(
-    flow: &Flow<Alloc<'a>>,
+    flow: &Flow,
     params: &[blaze_typeck::borrow_air::ParamOrigin],
     of: FlowOf,
     view: &tc::BodyView<'_>,
@@ -4905,9 +4899,9 @@ fn file_flow<'a>(
     forbid_env_escape: &[blaze_flow::Origin],
     requirements: &mut Requirements,
     verdict: &mut BorrowVerdict,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> bool {
-    let record = match blaze_flow::check_named(view.owner, flow, alloc) {
+    let record = match blaze_flow::check_named(view.owner, flow) {
         Ok(record) => record,
         Err(bound) => {
             verdict.refused = Some(BorrowRefused::Bound(bound));
@@ -4923,7 +4917,7 @@ fn file_flow<'a>(
             {  verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
         }
         // Keep the first placeholder for each origin, as the parameter list does.
-        let mut by_origin = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut by_origin = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         if !of.is_nested(view) && !record.borrows.is_empty() {
             for (i, p) in params.iter().enumerate() {
                 by_origin.entry(p.origin).or_insert(i);
@@ -4953,7 +4947,7 @@ fn file_flow<'a>(
                     // the owner names, that must outlive one the owner names: rustc's E0521 in
                     // the closure (region_infer `try_propagate_universal_region_error`), never a
                     // requirement on the owner (blaze-borrow closure.rs `escapes_closure`).
-                    if externals.is_some_and(|ext| blaze_borrow::lower::escapes_closure(ext, &flow.known, from, into, alloc)) {
+                    if externals.is_some_and(|ext| blaze_borrow::lower::escapes_closure(ext, &flow.known, from, into)) {
                         (span, ("E0521", "borrowed data escapes outside of closure: a region each call chooses must outlive one the closure keeps"))
                     } else if externals.is_some_and(|ext| env_escapes_closure(ext, &flow.known, forbid_env_escape, from, into, alloc)) {
                         (span, ("E0521", "captured variable cannot escape closure body: a per-call environment reference must outlive a region the closure's owner names"))
@@ -5002,7 +4996,7 @@ fn file_flow<'a>(
 /// One lowered flow in the flow's text form, then what that form leaves out: each statement's
 /// item-relative range, the placeholders, which locals mention which origins, the known
 /// relations and each loan's statement. For a test that must show why a finding was made.
-fn show_flow<A: Allocator>(flow: &Flow<A>, of: FlowOf, out: &mut (dyn core::fmt::Write + '_)) -> core::fmt::Result {
+fn show_flow(flow: &Flow, of: FlowOf, out: &mut (dyn core::fmt::Write + '_)) -> core::fmt::Result {
     let mut w = out;
     writeln!(w, "flow of {of:?}: {} locals, {} args, {} origins", flow.locals, flow.args, flow.origins)?;
     flow.print(&mut w)?;
@@ -5033,7 +5027,7 @@ fn show_flow<A: Allocator>(flow: &Flow<A>, of: FlowOf, out: &mut (dyn core::fmt:
 
 /// What the facts say of each head the body calls: its callee facts, lifetime part, generic
 /// shape and declared bounds, or why its lifetime part was not read.
-fn show_facts(facts: ReadBy<'_, '_>, out: &mut (dyn core::fmt::Write + '_)) -> core::fmt::Result {
+fn show_facts(facts: ReadBy<'_>, out: &mut (dyn core::fmt::Write + '_)) -> core::fmt::Result {
     for &k in facts.facts.items() {
         let key = tc::ItemKey(k);
         writeln!(out, "head {k:x}: {:?}", Facts::callee(&facts, key))?;
@@ -5066,20 +5060,20 @@ fn show_facts(facts: ReadBy<'_, '_>, out: &mut (dyn core::fmt::Write + '_)) -> c
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// As [`ProjectWorld::check_borrows`], writing each flow the borrow check ran over to `show`
     /// ([`show_flow`]'s form) before its check: a test's view of why a finding was made.
-    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_), alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
+    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_), alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::Flow(show), FactsPlant::None, alloc)
     }
 
     /// As [`ProjectWorld::check_borrows`] with one fact provider turned off ([`FactsPlant`]):
     /// a test's control only.
     #[doc(hidden)]
-    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
+    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant, alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, plant, alloc)
     }
 
     /// Checks one body's types ([`ProjectWorld::check`]: its verdict unchanged) and then, when
     /// they were checked clean, its moves and borrows (as [`ProjectWorld::check_borrows_in`]).
-    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
+    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>, alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, FactsPlant::None, alloc)
     }
 
@@ -5092,11 +5086,11 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// a required typing side effect cannot be restored. `Some` can contain errors/refusals.
     /// The returned type verdict holds fresh borrow facts, with `reads: None`: canonical
     /// records omit type reads and lint findings, which the caller must retain separately.
-    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
+    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, alloc: std::alloc::Global) -> Option<(BodyVerdict, BorrowVerdict)> {
         self.replay_borrows(body, checked, Inspection::None, alloc)
     }
 
-    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
+    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: std::alloc::Global) -> Option<(BodyVerdict, BorrowVerdict)> {
         let mut outcome = None;
         let mut reads = Vec::new();
         let verdict = self.check_from_checked_then(body, checked, alloc, |r, lowered, done| {
@@ -5109,7 +5103,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// they were checked clean, its moves and borrows over the same lowered body and `Checked`
     /// record (nothing lowered or checked twice). A body whose types were not checked clean is
     /// [`BorrowRefused::Untyped`]: not checked, never clean.
-    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
+    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
         let mut outcome = None;
         let mut reads = Vec::new();
         let mut typed = None;
@@ -5125,9 +5119,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             // (`NotClean { what: "stalled" }`, counted by tables/task.rs).
             if lowered.typeck.fn_mode == tc::FnMode::Exec && done.diags.is_empty() && done.undecided.is_empty() {
                 typed = Some(if matches!(decided, Decision::Proved) {
-                    blaze_typeck::checked_record::encode_decided(done, alloc)
+                    blaze_typeck::checked_record::encode_decided(done)
                 } else {
-                    blaze_typeck::checked_record::encode(done, alloc)
+                    blaze_typeck::checked_record::encode(done)
                 });
             }
             outcome = Some((borrows, decided));
@@ -5140,7 +5134,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
 fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
-    inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>,
+    inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: std::alloc::Global,
 ) -> (BorrowVerdict, Decision) {
     // Both the fresh and cached check callbacks supply the projected pair
     // for executable owners. Verification owners have no runtime flow.
@@ -5150,15 +5144,15 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     let _cost = super::tables::cost::Cost::enter(r.store.cost, super::tables::cost::Part::Borrows);
     // Only the findings and read certificate outlive this body. The flow, its
     // facts and async witnesses must all die before the next local function.
-    let mut slot = r.store.borrow_scratch.take();
-    let result = super::check::with_round_scratch(&mut slot, |scratch| {
+    {
+        let scratch = alloc;
         let mut interiors = AsyncInteriors::new_in(done, scratch);
         let mut rows = Vec::new();
         let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant, alloc) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
             Decision::Nothing
         } else if let Some(exec) = tc::CheckedExecBody::from_published(&body.typeck.view(tc::PTys::EMPTY), done) {
-            decide_stalled_goals(r, body, &exec, &interiors, &mut ExtendScratch(&mut rows, scratch), scratch, alloc)
+            decide_stalled_goals(r, body, &exec, &interiors, &mut rows, scratch, alloc)
         } else {
             Decision::Refused(super::project::Refused::Check(super::check::CheckFail::Check {
                 owner: body.owner,
@@ -5171,18 +5165,12 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
         verdict.findings.extend_from_slice(&checked.findings);
         reads.extend_from_slice(&rows);
         (verdict, decision)
-    });
-    r.store.borrow_scratch = slot;
-    result.unwrap_or_else(|error| {
-        let mut verdict = BorrowVerdict::new_in(alloc);
-        verdict.refused = Some(BorrowRefused::Untyped(Untyped::TypesNotChecked));
-        (verdict, scratch_refusal(body.owner, error))
-    })
+    }
 }
 
 /// File the fresh borrow and stalled-goal facts on both the full and reused type verdicts.
 /// A reused verdict keeps `reads: None`: these facts cannot certify omitted type reads.
-fn finish_borrows<'a>(mut verdict: BodyVerdict<'a>, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read], alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
+fn finish_borrows<'a>(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read], alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
     file_borrow_reads(&mut verdict, reads, alloc);
     let borrows = match outcome {
         Some((borrows, decision)) => {
@@ -5204,7 +5192,7 @@ pub fn lower_and_encode_air<'a>(
     sig: &tc::FnSig<'_>,
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Vec<u8>, blaze_build::BuildError> {
     use tc::typed_body::encode_air_record;
 
@@ -5212,7 +5200,7 @@ pub fn lower_and_encode_air<'a>(
     let air = blaze_build::lower_checked_to_air(view, checked, sig, subst, adts, alloc)?;
     let air = air;
     let body = air.body.verify().map_err(blaze_build::BuildError::AirBody)?;
-    Ok(encode_air_record(&body, crate::guarded::RecordAlloc(alloc)))
+    Ok(encode_air_record(&body, blaze_format::Own))
 }
 
 /// A fn's signature regions reach the borrow check from its head record (D148, piece L3), the
@@ -5229,9 +5217,9 @@ mod region_record_tests {
     #[test]
     fn owner_copy_array_lengths_are_compared_across_type_tables() {
         use blaze_typeck::{PNode, PortableTys};
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut owner = PortableTys::new_in(alloc);
-        let mut body = PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut owner = PortableTys::new_in();
+        let mut body = PortableTys::new_in();
         let left = crate::must_ok(owner.intern(PNode::Bool), "intern fixture type");
         let right = crate::must_ok(body.intern(PNode::Bool), "intern fixture type");
         let bound = crate::must_ok(owner.array_n(left, 3), "intern fixture type");
@@ -5244,8 +5232,8 @@ mod region_record_tests {
     #[test]
     fn bounded_trait_walk_does_not_mark_pending_roots_as_visited() {
         use blaze_typeck::{PNode, PortableTys};
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tys = PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut tys = PortableTys::new_in();
         let a = crate::must_ok(tys.intern(PNode::Bool), "intern fixture type");
         let b = crate::must_ok(tys.intern(PNode::Char), "intern fixture type");
         let mut walk = super::TypeWalk::new(alloc);
@@ -5299,8 +5287,7 @@ impl Holder {
 }
 fn main() {}
 "#;
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let sources = [
             SourceFile { path: "src/main.rs", text: REUSE },
@@ -5311,11 +5298,10 @@ fn main() {}
         let files = [main, prelude, future].map(|source| (std::format!("/reuse/{}", source.path), source.text.into()));
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "reuse", dir: "/reuse/", root: "/reuse/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "producer");
         let bodies = producer.bodies(alloc);
         for name in ["local_owner", "closure_owner", "future_owner", "borrow_bad", "effect_bad", "rewritten", "pass"] {
@@ -5328,7 +5314,7 @@ fn main() {}
             }).unwrap_or_else(|| panic!("missing {name}"));
             let (full, full_borrows) = producer.check_borrows(body, alloc);
             let bytes = crate::must_ok(crate::must_some(full.typed.as_ref(), "type check finished").as_ref(), "canonical clean types");
-            let mut checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes, alloc), "decoded types");
+            let mut checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
             let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fresh consumer");
             if matches!(body, BodyRef::Member { .. }) {
                 assert!(consumer.body_key(body).is_none(), "lookup must not make the member head");
@@ -5409,8 +5395,7 @@ fn take_via_fn_item<'a>(x: &'a u8) -> &'a u8 {
 
 fn main() {}
 "#;
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let sources = [
             SourceFile { path: "src/main.rs", text: SRC },
@@ -5420,11 +5405,10 @@ fn main() {}
         let files = [main, prelude].map(|source| (std::format!("/reuse_fndef/{}", source.path), source.text.into()));
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "reuse_fndef", dir: "/reuse_fndef/", root: "/reuse_fndef/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "producer");
         let bodies = producer.bodies(alloc);
         let find_body = |want: &str| {
@@ -5446,7 +5430,7 @@ fn main() {}
         let (full, full_borrows) = producer.check_borrows(target_body, alloc);
         assert!(full.is_clean() && full_borrows.is_clean(), "producer check must be clean: {full:?} {full_borrows:?}");
         let bytes = crate::must_ok(crate::must_some(full.typed.as_ref(), "type check finished").as_ref(), "canonical clean types");
-        let checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes, alloc), "decoded types");
+        let checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
 
         // Fresh consumer world: warm `apply` via `warm_apply` (which never touches `Poison::into_inner`),
         // mirroring Lane B in `completeness.rs` where `Result::unwrap_or_else` is already materialized
@@ -5604,18 +5588,16 @@ fn main() {}
     /// Prints one line per body: its verdict.
     #[test]
     fn signature_regions_come_from_the_head_record() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/l3/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "l3", dir: "/l3/", root: "/l3/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -5770,18 +5752,16 @@ fn main() {}
     /// Prints: `F18: local_send keeps <n> bytes; control: <refusal>; twin: <typed>`
     #[test]
     fn a_body_whose_stalled_goals_were_proved_keeps_its_typed_record() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/f18/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "f18", dir: "/f18/", root: "/f18/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -5801,8 +5781,8 @@ fn main() {}
             Some(Ok(bytes)) => bytes,
             other => panic!("local_send keeps no typed record: {other:?}"),
         };
-        let read = checked_record::decode(bytes, alloc).unwrap_or_else(|e| panic!("local_send's record: {e}"));
-        let again = checked_record::encode(&read, alloc).unwrap_or_else(|e| panic!("local_send's record re-encoded: {e}"));
+        let read = checked_record::decode(bytes).unwrap_or_else(|e| panic!("local_send's record: {e}"));
+        let again = checked_record::encode(&read).unwrap_or_else(|e| panic!("local_send's record re-encoded: {e}"));
         assert_eq!(again.as_slice(), bytes.as_slice(), "local_send's record round-trips");
 
         // CONTROL: the columns as the check left them, before the decision.
@@ -5810,7 +5790,7 @@ fn main() {}
         let mut before = None;
         let _ = world.check_then(body("local_send"), Stalls::Decide, alloc, |_, _, done| {
             stalled = done.stalled.len();
-            before = Some(checked_record::encode(done, alloc).map(|_| ()));
+            before = Some(checked_record::encode(done).map(|_| ()));
         });
         assert!(stalled > 0, "CONTROL: local_send stalls its `Send` at the check");
         let control = crate::must_some(before, "the check finished");
@@ -5900,18 +5880,16 @@ fn main() {}
 
     #[test]
     fn closure_fnonce_env_and_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/cenv/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "cenv", dir: "/cenv/", root: "/cenv/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -6046,18 +6024,16 @@ fn main() {}
 
     #[test]
     fn dyn_trait_lifetimes_and_defaults_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/dynr/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "dynr", dir: "/dynr/", root: "/dynr/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -6212,18 +6188,16 @@ fn main() {}
 
     #[test]
     fn defaulted_type_arg_lifetimes_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/defarg/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "defarg", dir: "/defarg/", root: "/defarg/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -6339,18 +6313,16 @@ fn closure_records_return_static_rejected() {
 
 fn main() {}
 "#;
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/clrec/src/main.rs".to_string(), SRC.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "clrec", dir: "/clrec/", root: "/clrec/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SRC }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -6532,18 +6504,16 @@ fn main() {}
 
     #[test]
     fn nested_outlives_into_late_propagation_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/nlate/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "nlate", dir: "/nlate/", root: "/nlate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -6655,18 +6625,16 @@ fn main() {}
 
     #[test]
     fn closure_self_param_regions_and_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/cself/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "cself", dir: "/cself/", root: "/cself/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -6839,18 +6807,16 @@ fn main() {}
 
     #[test]
     fn impl_assoc_param_bounds_and_fn_once_by_value_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/w4sound/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "w4sound", dir: "/w4sound/", root: "/w4sound/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -7370,18 +7336,16 @@ fn main() {}
 
     #[test]
     fn wave5_front2_blockers_and_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/w5sound/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "w5sound", dir: "/w5sound/", root: "/w5sound/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -7744,19 +7708,17 @@ fn main() {}
 
     #[test]
     fn wave6_front2_blockers_and_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
         let files = [("/w6sound/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name: "w6sound", dir: "/w6sound/", root: "/w6sound/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -8067,14 +8029,12 @@ fn main() {}
 "#;
 
         let check_crate = |crate_name: &str, ed_str: &str, source: &str, positives: &[&str], negatives: &[&str]| {
-            use crate::guarded::format_scratch;
-            let heap = blaze_own::testing::heap();
-            let alloc = heap.alloc();
+            let alloc = std::alloc::Global;
             let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-            let tc_path = format_scratch(alloc, format_args!("{home}/{}", blaze_paths::home::TOOLCHAIN));
+            let tc_path = std::fmt::format(format_args!("{home}/{}", blaze_paths::home::TOOLCHAIN));
             let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(tc_path.as_str().into())), "installed toolchain");
-            let root_path = format_scratch(alloc, format_args!("/{crate_name}/src/main.rs"));
-            let dir_path = format_scratch(alloc, format_args!("/{crate_name}/"));
+            let root_path = std::fmt::format(format_args!("/{crate_name}/src/main.rs"));
+            let dir_path = std::fmt::format(format_args!("/{crate_name}/"));
             let files = [(root_path.as_str().into(), source.into())];
             let edition = crate::must_ok(edition::PackageEdition::of_manifest(ed_str), "valid edition");
             let user = UserCrate {
@@ -8085,11 +8045,10 @@ fn main() {}
                 edition,
                 panic: blaze_build::Panic::Unwind,
             };
-            let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-            let erased = blaze_own::Erased::new(&frame);
+            let frame = crate::front2::locals::LocalSources::default();
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
             let crates = inputs.crates();
-            let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+            let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
             let sources = [SourceFile { path: "src/main.rs", text: source }];
             let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
             let bodies = world.bodies(alloc);
@@ -8350,7 +8309,7 @@ fn crc_for_loop_ok() -> u32 {
         // world_of gives its records the test process's lifetime. Only
         // immutable summaries survive the two independent worlds.
         static VIEWS: std::sync::OnceLock<super::MethodViews> = std::sync::OnceLock::new();
-        let views = VIEWS.get_or_init(|| super::MethodViews::new(blaze_own::testing::heap().shared()));
+        let views = VIEWS.get_or_init(|| super::MethodViews::new(std::alloc::Global));
         let worker = || {
             let (records, _, frame) = world_of("#![no_std]
                 const WIDTH: usize = 1;
@@ -8401,10 +8360,10 @@ fn crc_for_loop_ok() -> u32 {
 
     #[test]
     fn twenty_callers_read_declared_views_and_share_private_receiver_checks() {
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use core::fmt::Write;
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let alloc = std::alloc::Global;
+        let frame = crate::front2::locals::LocalSources::default();
         let mut source = String::from(r#"#![no_core]
 #[lang = "pointee_sized"] pub trait PointeeSized {}
 #[lang = "meta_sized"] pub trait MetaSized: PointeeSized {}
@@ -8422,7 +8381,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         for i in 0..20 {
             crate::must_ok(writeln!(source, "fn caller{i}(p: &Pair) -> u32 {{ declared(p) }}"), "write caller");
         }
-        let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(&source), &Serial, erased.bump()), "resolve");
+        let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(&source), &Serial, &scope_storage), "resolve");
         let sources = [SourceFile { path: "src/lib.rs", text: &source }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -8463,11 +8422,10 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
 
     #[test]
     fn callee_value_workspace_patterns_end_to_end() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(SOURCE), &Serial, erased.bump()), "resolve");
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let alloc = std::alloc::Global;
+        let frame = crate::front2::locals::LocalSources::default();
+        let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(SOURCE), &Serial, &scope_storage), "resolve");
         let sources = [SourceFile { path: "src/lib.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -8703,8 +8661,7 @@ fn main() {}
 
     #[test]
     fn rfc1156_default_trait_object_lifetimes_soundness() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
@@ -8718,11 +8675,10 @@ fn main() {}
             edition,
             panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         let bodies = world.bodies(alloc);
@@ -8787,12 +8743,11 @@ mod opaque_output_free_regions_tests {
     use crate::crates::{DirShelf, Inputs, Toolchain, UserCrate};
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::refusal::SourceFile;
-    use blaze_own::Alloc;
     use std::string::String;
 
-    struct ShowBuffer<'s, 'a>(&'s mut String, Alloc<'a>);
+    struct ShowBuffer<'s>(&'s mut String, std::alloc::Global);
 
-    impl core::fmt::Write for ShowBuffer<'_, '_> {
+    impl core::fmt::Write for ShowBuffer<'_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
             { 
                 self.0.push_str(text);
@@ -8885,21 +8840,19 @@ fn main() {}
 
     pub(super) fn with_single_file_world<F>(name: &'static str, dir: &'static str, root: &'static str, source: &'static str, f: F)
     where
-        F: for<'n> FnOnce(&'n crate::front2::Names<'n>, &mut ProjectWorld<'n>, blaze_own::Alloc<'static>),
+        F: for<'n> FnOnce(&'n crate::front2::Names<'n>, &mut ProjectWorld<'n>, std::alloc::Global),
     {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
         let files = [(root.to_string(), source.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
         let user = UserCrate { name, dir, root, files: &files, edition, panic: blaze_build::Panic::Unwind };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
         f(&names, &mut world, alloc);
@@ -8975,7 +8928,7 @@ fn main() {}
         assert!(types.is_clean(), "{types:?}");
         assert!(borrows.is_clean(), "{borrows:?}");
         let record = crate::must_ok(crate::must_some(types.typed, "published snapshot"), "encoded snapshot");
-        let checked = crate::must_ok(tc::checked_record::decode(&record, alloc), "executable snapshot");
+        let checked = crate::must_ok(tc::checked_record::decode(&record), "executable snapshot");
         assert_eq!(checked.local_ty.len(), 1, "only the input survives");
         let (types, borrows) = crate::must_some(world.check_borrows_from_checked(item("snapshot"), &checked, alloc),
             "replay the projected record");

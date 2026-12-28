@@ -21,8 +21,7 @@ use core::fmt;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use std::collections::TryReserveError;
 use std::vec::Vec;
 
 
@@ -43,7 +42,6 @@ pub struct Argv<'a> {
     rest: &'a [&'a str],
     /// `1 + rest.len()`, checked to fit (invariant 4).
     argc: i32,
-    alloc: Alloc<'a>,
     buffers: RefCell<Buffers>,
 }
 
@@ -90,15 +88,17 @@ impl fmt::Debug for CArgsGuard<'_> {
 }
 
 /// Why a command line cannot be given to a program.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ArgvError {
     /// Argument `index` (0 is the program's name) holds a NUL byte: a C string ends at its
     /// first NUL, so the program would be told a shorter argument than was given.
     Nul { index: usize },
     /// More arguments than a C `int` counts.
     TooMany { count: usize },
-    /// The vector's memory could not be had from the allocator handed in.
-    Alloc(AllocFailure),
+    /// The argument strings and their NUL terminators exceed the address space.
+    CapacityOverflow,
+    /// The argument buffers could not be reserved.
+    Alloc(TryReserveError),
 }
 
 impl fmt::Display for ArgvError {
@@ -107,14 +107,15 @@ impl fmt::Display for ArgvError {
             ArgvError::Nul { index: 0 } => write!(f, "the program's name holds a NUL byte, which no C string can carry"),
             ArgvError::Nul { index } => write!(f, "the program's argument {index} holds a NUL byte, which no C string can carry"),
             ArgvError::TooMany { count } => write!(f, "{count} arguments are more than a C `int` (`argc`) counts"),
+            ArgvError::CapacityOverflow => f.write_str("the program's argument bytes overflow the address space"),
             ArgvError::Alloc(failure) => write!(f, "the program's argument vector: {failure}"),
         }
     }
 }
 
 impl<'a> Argv<'a> {
-    /// The command line `name`, then `rest`, in both forms, its C form in `alloc`.
-    pub fn new_in(name: &'a str, rest: &'a [&'a str], alloc: Alloc<'a>) -> Result<Argv<'a>, ArgvError> {
+    /// The command line `name`, then `rest`, in both Rust and C forms.
+    pub fn new_in(name: &'a str, rest: &'a [&'a str], _: std::alloc::Global) -> Result<Argv<'a>, ArgvError> {
         let count = rest.len().checked_add(1).ok_or(ArgvError::TooMany { count: usize::MAX })?;
         let argc = i32::try_from(count).map_err(|_| ArgvError::TooMany { count })?;
         // Each argument's bytes and its NUL; refused before anything is allocated.
@@ -124,19 +125,15 @@ impl<'a> Argv<'a> {
             if arg.as_bytes().contains(&0) {
                 return Err(ArgvError::Nul { index });
             }
-            bytes = bytes.checked_add(arg.len()).and_then(|b| b.checked_add(1)).ok_or(ArgvError::Alloc(AllocFailure::CapacityOverflow {
-                what: "u8",
-                len: bytes,
-                additional: arg.len(),
-            }))?;
+            bytes = bytes.checked_add(arg.len()).and_then(|b| b.checked_add(1)).ok_or(ArgvError::CapacityOverflow)?;
             index += 1;
         }
         // Reserve both buffers up front so sequential invocations never grow them.
-        {
-            let text = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?;
-            let pointers = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?;
-            Ok(Argv { name, rest, argc, alloc, buffers: RefCell::new(Buffers { text, pointers }) })
-        }
+        let mut text = Vec::new();
+        text.try_reserve_exact(bytes).map_err(ArgvError::Alloc)?;
+        let mut pointers = Vec::new();
+        pointers.try_reserve_exact(count + 1).map_err(ArgvError::Alloc)?;
+        Ok(Argv { name, rest, argc, buffers: RefCell::new(Buffers { text, pointers }) })
     }
 
     /// Every argument in order, the program's name first: what a hosted program's `Args` reads.
@@ -199,10 +196,9 @@ mod tests {
     #[test]
     fn the_c_form_holds_the_same_strings_and_ends_in_null() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let rest = ["one", "", "three"];
-        let argv = Argv::new_in("ladder", &rest, erased.handle()).unwrap_or_else(|e| panic!("ARGV: {e}"));
+        let argv = Argv::new_in("ladder", &rest, std::alloc::Global).unwrap_or_else(|e| panic!("ARGV: {e}"));
         let c = argv.c();
         assert_eq!(c.argc, 4);
         let expected = ["ladder", "one", "", "three"];
@@ -238,10 +234,9 @@ mod tests {
     #[test]
     fn a_nul_in_an_argument_is_refused_by_index() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let rest = ["fine", "cut\0short"];
-        match Argv::new_in("ladder", &rest, erased.handle()) {
+        match Argv::new_in("ladder", &rest, std::alloc::Global) {
             Err(error) => {
                 assert_eq!(error, ArgvError::Nul { index: 2 });
                 println!("ARGV NUL: {error}");

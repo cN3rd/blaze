@@ -88,24 +88,23 @@ pub extern "C" fn main() -> i32 {
 
 #[test]
 fn a_closure_in_a_constant_is_a_pointer_to_its_call_once() {
-    let heap = blaze_own::testing::heap();
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let mut front = Front2::new(&names, &frame, &files, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
-    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick"] }, heap.alloc())
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick"] })
         .ok()
         .and_then(|f| f.whole(1))
         .map(|d| d.key)
         .unwrap_or_else(|| panic!("`pick` from the crate root"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     store.ensure(&names, &mut front.keys, Want::Fn(pick)).unwrap_or_else(|e| panic!("pick's head: {e:?}"));
     let owner = front.keys.item(pick).unwrap_or_else(|_| panic!("pick's checker key"));
@@ -117,9 +116,9 @@ fn a_closure_in_a_constant_is_a_pointer_to_its_call_once() {
         blaze_typeck::ExprId(at)
     };
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let key = block_key(owner, block, PROGRAM);
-    let line = match consts.body_value(&mut records, prepared, owner, BodyRoot::Block(block), key, blaze_typeck::PTys::EMPTY, &[], None, heap.alloc()) {
+    let line = match consts.body_value(&mut records, prepared, owner, BodyRoot::Block(block), key, blaze_typeck::PTys::EMPTY, &[], None, std::alloc::Global) {
         Ok(rec) => match (rec.data.allocs.len(), rec.data.allocs.first()) {
             (1, Some(root)) if root.bytes.len() == 8 && root.relocs.len() == 1 && matches!(root.relocs[0].target, DataTarget::Fn(_)) => {
                 "closure fn pointer: one word, one fn relocation".to_string()

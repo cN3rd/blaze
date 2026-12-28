@@ -38,7 +38,6 @@ use blaze_ladder::front2::reads::Asked;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -72,7 +71,7 @@ fn note(s: &str) {
 /// The library key of `segments` read from the crate root in the value namespace (a static),
 /// or in the type namespace (an ADT or a trait).
 fn path_key(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, segments: &[&str]) -> Option<blaze_id::ItemKey> {
-    names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments }, Alloc::global())
+    names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments })
         .ok()
         .and_then(|f| f.whole(segments.len()))
         .map(|d| d.key)
@@ -91,17 +90,17 @@ fn bisect_statics() {
         let user = UserCrate { name: "bisect", dir: "/bisect/", root: "/bisect/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-        let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-        let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
         let mut buckets = None;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let lib = path_key(&names, Namespace::Values, &[name]).unwrap_or_else(|| panic!("`{name}` from the crate root"));
         let k = front.keys.item(lib).unwrap_or_else(|e| panic!("{name}'s key: {e:?}"));
         let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-        let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+        let mut consts = Consts::new_in(std::alloc::Global);
         match consts.value(&mut records, prepared, k) {
             Ok(rec) => note(&format!("{name}: ok, {} allocs", rec.data.allocs.len())),
             Err(e) => {
@@ -126,13 +125,13 @@ fn manifest_body_questions() {
     let user = UserCrate { name: "bisect", dir: "/bisect/", root: "/bisect/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut buckets = None;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let lib = path_key(&names, Namespace::Values, &["MANIFEST"]).must("`MANIFEST` from the crate root");
     // The keys a gap's key is compared with (KEY PROBE).
     let probes: Vec<(&str, Option<blaze_typeck::ItemKey>)> = [
@@ -152,7 +151,7 @@ fn manifest_body_questions() {
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("MANIFEST's spelling");
     let scope = body.scope(&spell);
-    let mut asked = Asked::new_in(blaze_own::testing::heap().alloc());
+    let mut asked = Asked::new_in(std::alloc::Global);
     match check_body_asked(&mut records, &body, &scope, None, Some(&mut asked)) {
         Ok(_) => note("MANIFEST body: clean"),
         Err(e) => {

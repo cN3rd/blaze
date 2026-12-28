@@ -12,7 +12,6 @@
 //! (the same callee named twice) is kept once by the seal.
 
 use blaze_code::record::{Symbol, Target};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_tier::record::{Declare, DeclaredKind, Declares};
 use blaze_typeck::ItemKey;
@@ -56,7 +55,7 @@ pub(crate) struct DeclaredNames {
 }
 
 impl<'a> DeclaredNames {
-    pub(crate) fn new_in(_alloc: Alloc<'a>) -> DeclaredNames {
+    pub(crate) fn new_in(_alloc: std::alloc::Global) -> DeclaredNames {
         DeclaredNames { rows: Vec::new(), text: Vec::new(), sorted: true }
     }
 
@@ -87,7 +86,7 @@ impl<'a> DeclaredNames {
 
     /// The vtable of `principal` whose concrete type's tree and trait argument trees are
     /// `trees` (symbols.rs `vtable_symbol`'s input after the principal).
-    pub(crate) fn vtable(&mut self, principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Result<Symbol, DeclaredNamesError> {
+    pub(crate) fn vtable(&mut self, principal: ItemKey, trees: &[u8], scratch: std::alloc::Global) -> Result<Symbol, DeclaredNamesError> {
         self.push(vtable_symbol_of_parts(principal, trees, scratch), DeclaredKind::Vtable, principal.0, trees)
     }
 

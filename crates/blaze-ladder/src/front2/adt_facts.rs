@@ -21,7 +21,6 @@
 //! `adt_facts_of`), then [`AdtFactsInput::solve`] makes the [`AdtFactsTable`].
 
 use std::vec::Vec;
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use tc::{ContentHash, StableHasher};
 use tc::regions::{Arity, Region};
@@ -108,17 +107,17 @@ enum DeclKind<'s> {
 /// fields with [`AdtFactsInput::field`] (a lang ADT gets none) and its declared bounds with
 /// [`AdtFactsInput::declared_type`] and [`AdtFactsInput::declared_region`]; or
 /// [`AdtFactsInput::refused`].
-pub(crate) struct AdtFactsInput<'s, 'a> {
+pub(crate) struct AdtFactsInput<'s> {
     rows: Vec<InRow>,
     declared: Vec<Solving>,
     fields: Vec<FieldIn<'s>>,
     decls: Vec<Decl<'s>>,
     laid: Vec<LaidNode>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
-impl<'s, 'a> AdtFactsInput<'s, 'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+impl<'s, 'a> AdtFactsInput<'s> {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
         AdtFactsInput {
             rows: Vec::new(),
             declared: Vec::new(),
@@ -306,7 +305,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                                 let h = &mut current.input;
                                 h.tag(0xfa);
                                 hash_failed_type(h, tys, c.ty(), self.alloc);
-                                h.u64(blaze_own::Int::widen_to::<u64>(c.as_slice().len()));
+                                h.u64(((c.as_slice().len()) as u64));
                                 for &r in c.as_slice() {
                                     hash_region(h, r);
                                 }
@@ -356,7 +355,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         None
     }
 
-    fn solve_inner(&mut self, alloc: Alloc<'a>) -> AdtFactsTable {
+    fn solve_inner(&mut self, alloc: std::alloc::Global) -> AdtFactsTable {
         self.rows.sort_unstable_by_key(|r| r.key);
         let mut previous = None;
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
@@ -397,7 +396,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         table
     }
 
-    fn solve_groups(&self, table: &mut AdtFactsTable, alloc: Alloc<'a>) -> Option<()> {
+    fn solve_groups(&self, table: &mut AdtFactsTable, alloc: std::alloc::Global) -> Option<()> {
         let n = self.rows.len().min(MOST_ADTS);
         // Each ADT's edges: the given ADTs its fields name, sorted, no repeats.
         let mut edge_at = Vec::with_capacity(n);
@@ -593,7 +592,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The outlives requirements of a group (declared and inferred): the fixed point from the
     /// empty set up (Jacobi rounds; the sets only grow), a member that cannot be read refused
     /// and the rounds started again without it.
-    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable, alloc: Alloc<'a>) -> Option<()> {
+    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable, alloc: std::alloc::Global) -> Option<()> {
         let capacity = members.len().min(MOST_ADTS);
         let mut old = Vec::with_capacity(capacity);
         let mut new = Vec::with_capacity(capacity);
@@ -890,7 +889,7 @@ pub(crate) enum ImpliedRefusal {
 /// type, the trait reference), each laid over its column in the fn's numbering. Filled before
 /// the ADT facts are computed ([`ImpliedInput::adts`] names the ADTs they need), then answered
 /// by [`ImpliedInput::solve`].
-pub(crate) struct ImpliedInput<'a> {
+pub(crate) struct ImpliedInput {
     laid: Vec<LaidNode>,
     cols: Vec<Region>,
     /// Each piece: its range in `laid`, its range in `cols`.
@@ -899,7 +898,7 @@ pub(crate) struct ImpliedInput<'a> {
     /// Per item a piece was read of (the fn, its impl), in the order first given: what was
     /// read of it ([`ImpliedInput::reads`]).
     whos: Vec<(u128, StableHasher)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
 /// The `detail` of the `BorrowHead` row of what the implied bounds read of an item (its
@@ -908,8 +907,8 @@ pub(crate) const IMPLIED_DETAIL: u64 = 8;
 
 const IMPLIED_DOMAIN: &str = "blaze-ladder front2 implied v1";
 
-impl<'a> ImpliedInput<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+impl<'a> ImpliedInput {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
         ImpliedInput {
             laid: Vec::new(),
             cols: Vec::new(),
@@ -1016,7 +1015,7 @@ struct Groups {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], _alloc: Alloc<'a>) -> Option<Groups> {
+fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], _alloc: std::alloc::Global) -> Option<Groups> {
     let n = edge_at.len();
     let mut index = Vec::from_iter(core::iter::repeat_n(UNSEEN, n));
     let mut low = Vec::from_iter(core::iter::repeat_n(0u32, n));
@@ -1085,16 +1084,16 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], _alloc: Alloc<'a>) -> Optio
 /// Commit both the column and the observed layout before rolling back partial output.
 fn lay_hashed<F: Arity + ?Sized>(
     h: &mut StableHasher, tys: tc::PTys<'_>, ty: tc::PTy, arity: &F,
-    col: &[Region], laid: &mut Vec<LaidNode>, alloc: Alloc<'_>,
+    col: &[Region], laid: &mut Vec<LaidNode>, alloc: std::alloc::Global,
 ) -> Result<(), LaidError> {
-    h.u64(blaze_own::Int::widen_to::<u64>(col.len()));
+    h.u64(((col.len()) as u64));
     for &r in col {
         hash_region(h, r);
     }
     let lo = laid.len();
     let len = u32::try_from(col.len()).unwrap_or(u32::MAX);
     let result = { lay_out(tys, ty, arity, len, laid, alloc) };
-    h.u64(blaze_own::Int::widen_to::<u64>(laid.len() - lo));
+    h.u64(((laid.len() - lo) as u64));
     for node in laid.as_slice().get(lo..).ok_or(LaidError::Bound { ty })? {
         hash_node(h, node);
     }
@@ -1112,7 +1111,7 @@ fn lay_hashed<F: Arity + ?Sized>(
 
 /// A failed layout may have emitted no nodes. Walk only this root, numbering shared
 /// nodes by discovery order so unrelated table entries cannot move a digest.
-fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: Alloc<'_>) {
+fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: std::alloc::Global) {
     let mut stack = Vec::new();
     let mut seen = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     stack.push(root);
@@ -1122,7 +1121,7 @@ fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, allo
             h.u64(ordinal);
         } else if let Some(&node) = tys.get(ty) {
             h.tag(1);
-            let ordinal = blaze_own::Int::widen_to::<u64>(seen.len());
+            let ordinal = ((seen.len()) as u64);
             seen.insert(ty.0, ordinal);
             tc::PTys::flat(&[tc::node_shape(node)], &[]).hash_into(h);
             if matches!(node, tc::PNode::Record(..)) {
@@ -1136,7 +1135,7 @@ fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, allo
                     hash_table_error(h, error);
                 }
             }
-            h.u64(blaze_own::Int::widen_to::<u64>(stack.len() - start));
+            h.u64(((stack.len() - start) as u64));
             if let Some(children) = stack.as_mut_slice().get_mut(start..) {
                 children.reverse();
             }
@@ -1336,7 +1335,7 @@ fn hash_region(h: &mut StableHasher, r: Region) {
 
 #[cfg(test)]
 mod digest_tests {
-    use super::{AdtFactsInput, AdtFactsRefusal, AdtLang, Alloc, Arity, ImpliedInput, ImpliedRefusal, LaidError, Region, tc};
+    use super::{AdtFactsInput, AdtFactsRefusal, AdtLang, Arity, ImpliedInput, ImpliedRefusal, LaidError, Region, tc};
     use tc::region_facts::{RegionsUnread, UnreadWhy};
     use tc::regions::Count;
 
@@ -1350,7 +1349,7 @@ mod digest_tests {
     }
 
     fn refused_read(nodes: &[tc::PNode], col: Result<&[Region], RegionsUnread>, bound: Option<Region>) -> u64 {
-        let mut input = AdtFactsInput::new_in(Alloc::global());
+        let mut input = AdtFactsInput::new_in(std::alloc::Global);
         input.adt(1, AdtLang::Plain, 1, 0);
         let tys = tc::PTys::flat(nodes, &[]);
         let ty = tc::PTy(crate::must_ok(u32::try_from(nodes.len() - 1), "test node index"));
@@ -1370,7 +1369,7 @@ mod digest_tests {
     #[test]
     fn explicit_outlives_refusal_hashes_the_record_version() {
         let read = |found: u32| {
-            let mut input = AdtFactsInput::new_in(Alloc::global());
+            let mut input = AdtFactsInput::new_in(std::alloc::Global);
             input.adt(1, AdtLang::Plain, 0, 0);
             input.outlives_refused(AdtFactsRefusal::Regions(RegionsUnread {
                 item: tc::ItemKey(1),
@@ -1406,7 +1405,7 @@ mod digest_tests {
         assert_ne!(field, refused_read(&other, Ok(&col), None));
         assert_ne!(field, refused_read(&nodes, Ok(&[Region::Param(0)]), None));
         let implied = |nodes: &[tc::PNode]| {
-            let mut input = ImpliedInput::new_in(Alloc::global());
+            let mut input = ImpliedInput::new_in(std::alloc::Global);
             input.piece(1, tc::PTys::flat(nodes, &[]), &NoNominal, tc::PTy(1), &col);
             assert!(matches!(input.refused, Some(ImpliedRefusal::Laid(LaidError::Column { .. }))));
             let (_, digest) = crate::must_some(input.reads().next(), "implied bound read");

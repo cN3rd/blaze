@@ -17,13 +17,10 @@
 //! named: what the builder calls on its own (reach.rs `AMBIENT`: the FnLang fns, drop glue's
 //! `Drop::drop` impls, overloaded index and `poll` impls) is in every test's reach.
 
-use super::{
-    Alloc, Box, ContentId, EntryShape, Front2Program, Front2Refusal, Global, ItemKey, Names, SourceFile,
-    Starts, Tabled, TestEntryRefusal, Vec, checker_of,
-};
+use super::{Box, ContentId, EntryShape, Front2Program, Front2Refusal, Global, ItemKey, Names, SourceFile, Starts, Tabled, TestEntryRefusal, Vec, checker_of};
 
 use std::vec::Vec as CapVec;
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, TestsRecordError};
 use blaze_typeck::PTy;
 
@@ -137,11 +134,11 @@ impl<'n> Front2Program<'n> {
     /// crate that does not compile is).
     pub fn suite<'r>(
         names: &'n Names<'n>,
-        frame: &'n blaze_mem::Frame,
+        frame: &'n crate::front2::locals::LocalSources,
         user: &[SourceFile<'_>],
         tests: &TestsRecord<'r>,
         left_out: Option<&mut Vec<(Box<str>, super::LeftOut), Global>>,
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<Suite<'n, 'r>, SuiteError> {
         // The roots: every `#[test]` row, in the record's (path) order; a bench is not entered.
         let mut roots = CapVec::new();
@@ -213,7 +210,7 @@ impl<'n, 'r> Suite<'n, 'r> {
 
     /// Row `row`'s static reach (module docs): `None` past the last row. A work list over the
     /// walk's sorted steps, a bit per key; no recursion; the same suite gives the same bytes.
-    pub fn reach_of<'b>(&self, row: usize, _alloc: Alloc<'b>) -> Option<Reach> {
+    pub fn reach_of<'b>(&self, row: usize, _alloc: std::alloc::Global) -> Option<Reach> {
         let (test, report) = self.roots_of(row)?;
         let edges = &self.program.edges;
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();

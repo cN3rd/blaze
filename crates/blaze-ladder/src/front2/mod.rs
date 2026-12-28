@@ -225,7 +225,7 @@ pub struct Front2<'n, S = &'n Names<'n>> {
     pub index: index::Index<'n>,
     /// The command's frame: what a body's lowering keeps for the command (its local items'
     /// rows and an expansion's text, [`locals`]); a [`heads::Store`] is made over it.
-    pub frame: &'n blaze_mem::Frame,
+    pub frame: &'n crate::front2::locals::LocalSources,
 }
 
 impl<'n> Front2<'n> {
@@ -234,7 +234,7 @@ impl<'n> Front2<'n> {
     /// the caller's, alive for the command; `alloc` holds the link closure (a bitmap for this
     /// call) and the key map's tables, which live as long as the front end (so `'static`, as
     /// the head store's tables are).
-    pub fn new(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], alloc: blaze_own::Alloc<'static>) -> Result<Front2<'n>, FrontError> {
+    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], alloc: std::alloc::Global) -> Result<Front2<'n>, FrontError> {
         let linked = linked::Linked::of(names, &[0], alloc).map_err(FrontError::Roots)?;
         Self::for_program_in(names, frame, user, &linked, alloc)
     }
@@ -248,13 +248,13 @@ impl<'n> Front2<'n> {
     /// backs the key map's tables, alive as long as the front end.
     pub fn for_program_in(
         names: &'n Names<'n>,
-        frame: &'n blaze_mem::Frame,
+        frame: &'n crate::front2::locals::LocalSources,
         user: &[SourceFile<'_>],
         linked: &linked::Linked,
-        keys_alloc: blaze_own::Alloc<'static>,
+        keys_alloc: std::alloc::Global,
     ) -> Result<Front2<'n>, FrontError> {
-        let texts = texts::Texts::new(names, user, frame).map_err(FrontError::Texts)?;
-        let index = index::Index::new(names, linked, frame).map_err(FrontError::Lang)?;
+        let texts = texts::Texts::new(names, user).map_err(FrontError::Texts)?;
+        let index = index::Index::new(names, linked).map_err(FrontError::Lang)?;
         let keys = keys::Keys::new_in(keys_alloc);
         for (krate, c) in names.crates().iter().enumerate() {
             for (key, _, _) in names.items(krate) {
@@ -293,12 +293,11 @@ impl<'n> Front2<'n, &'n source::Records<'n>> {
     /// are in `records.errors()` (see [`source`]): read it after each body.
     pub fn from_records(
         records: &'n source::Records<'n>,
-        frame: &'n blaze_mem::Frame,
+        frame: &'n crate::front2::locals::LocalSources,
         lang_crates: &[usize],
-        keys_alloc: blaze_own::Alloc<'static>,
+        keys_alloc: std::alloc::Global,
     ) -> Result<Front2<'n, &'n source::Records<'n>>, FrontError> {
-        let alloc: blaze_own::Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
-        let index = index::Index::from_source_in(records, lang_crates, alloc).map_err(FrontError::Lang)?;
+        let index = index::Index::from_source_in(records, lang_crates, std::alloc::Global).map_err(FrontError::Lang)?;
         // The same crates' records (opened just above) say which may write incoherent impls:
         // one fact for the whole graph, so no inherent question opens every crate's record.
         records.name_lang_crates(lang_crates);
@@ -334,8 +333,7 @@ mod do_defer_run_tests {
         check_body_syscall_policy, check_sans_io_effects,
     };
     use blaze_machine::{
-        EdgeKind, GraphEdge, GraphError, GraphPlant, HandleOp, MachineGraph, StateId, StateNode, verify_graph,
-        verify_graph_with,
+        EdgeKind, GraphEdge, GraphError, HandleOp, MachineGraph, StateId, StateNode, verify_graph,
     };
 
     use crate::crates::{Inputs, Toolchain, UserCrate};
@@ -551,7 +549,7 @@ pub extern "C" fn main() -> i32 {
                 let _ = reverse();
             }
         "#;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/split/src/main.rs";
         let files = [(root.to_owned(), source.to_owned())];
@@ -562,9 +560,9 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
+        let frame = crate::front2::locals::LocalSources::default();
         let program = crate::must_ok(Front2Program::new(&names, &frame, &sources, alloc), "front2 program");
         let facts = ProgramAdts::new(&program, &names);
         for (name, cold) in [("forward", Some(1)), ("plain", None), ("reverse", Some(0))] {
@@ -577,7 +575,7 @@ pub extern "C" fn main() -> i32 {
             for (i, variant) in adt.variants.iter().enumerate() {
                 assert_eq!(variant.is_cold, Some(i) == cold, "{name} variant {i}");
             }
-            let mut ground = PortableTys::new_in(alloc);
+            let mut ground = PortableTys::new_in();
             let result = crate::must_ok(ground.intern(PNode::Adt(key, List::EMPTY)), "ground enum");
             let function = crate::must_some(program.function(idx), "function in program");
             let outline = crate::must_ok(mono_outline_instance(MonoOutlineTarget {
@@ -596,7 +594,7 @@ pub extern "C" fn main() -> i32 {
     #[cfg(target_arch = "aarch64")]
     fn real_rust_defer_executes_lifo_on_normal_break_and_early_return() {
         let files = [SourceFile { path: "src/main.rs", text: DEFER_PROGRAM }];
-        match run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
+        match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
             Ok(code) => assert_eq!(code, 77, "real Rust defer program must execute all LIFO traces and return 77"),
             Err(e) => panic!("real Rust defer program failed: {e}"),
         }
@@ -604,7 +602,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_postfix_do_parses_lowers_typechecks_and_splits_zero_pin_machine() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/do-demo/src/main.rs";
         let files = [(root.to_owned(), DO_WORKFLOW_PROGRAM.to_owned())];
@@ -618,11 +616,11 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: DO_WORKFLOW_PROGRAM }];
 
         // 1. Check via `ProjectWorld`: zero diagnostics and zero `local-borrow-across-do` findings.
-        let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+        let check_frame = crate::front2::locals::LocalSources::default();
         let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
         let wf_lib_key = crate::must_some(
             names
@@ -636,7 +634,7 @@ pub extern "C" fn main() -> i32 {
         assert!(verdict.findings.is_empty(), "workflow must have zero typed lint findings: {verdict:?}");
 
         // 2. Build via `Front2Program` and verify `checked.suspends == true` and zero findings.
-        let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+        let prog_frame = crate::front2::locals::LocalSources::default();
         let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
         let wf_idx = crate::must_some(
@@ -659,7 +657,7 @@ pub extern "C" fn main() -> i32 {
         let adts = ProgramAdts::new(&program, &names);
 
         // 3. Lower real parsed/lowered/typechecked body to pre-split LIR with 2 `Op::Suspend`s.
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
         let (pre_func, shape) = build_do_machine_body(&view, wf_checked, &sig, &mut subst, &adts, 2, alloc)
             .unwrap_or_else(|e| panic!("build_do_machine_body failed: {e}"));
@@ -670,7 +668,7 @@ pub extern "C" fn main() -> i32 {
         assert_eq!(shape.grace_max_steps, 2);
 
         // 4. Split via `split_do_machine_body`: prove zero-`Pin` and exact state transition graph.
-        let mut ground2 = PortableTys::new_in(alloc);
+        let mut ground2 = PortableTys::new_in();
         let mut subst2 = Subst { args: &[], ground: &mut ground2, scratch: alloc };
         let split = split_do_machine_body(&view, wf_checked, &sig, &mut subst2, &adts, 2, alloc)
             .unwrap_or_else(|e| panic!("split_do_machine_body failed: {e}"));
@@ -732,7 +730,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_local_borrow_across_do_is_rejected_by_typeck() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/do-bad/src/main.rs";
         let files = [(root.to_owned(), BAD_BORROW_DO_PROGRAM.to_owned())];
@@ -746,11 +744,11 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: BAD_BORROW_DO_PROGRAM }];
 
         // 1. Check via `ProjectWorld`: `local-borrow-across-do` finding is reported.
-        let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+        let check_frame = crate::front2::locals::LocalSources::default();
         let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
         let bad_lib_key = crate::must_some(
             names
@@ -769,7 +767,7 @@ pub extern "C" fn main() -> i32 {
         );
 
         // 2. Also verify the underlying `TypedFinding::LocalBorrowAcrossDo` record on `Checked`.
-        let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+        let prog_frame = crate::front2::locals::LocalSources::default();
         let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
         let bad_idx = crate::must_some(
@@ -905,7 +903,7 @@ pub extern "C" fn main() -> i32 {
         };
         assert_eq!(KNOWN[usize::from(idx)].state, State::Checked(Stage::Effects));
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/do-budget/src/main.rs";
         let files = [(root.to_owned(), MAX_STATE_BYTES_PROGRAM.to_owned())];
@@ -919,10 +917,10 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: MAX_STATE_BYTES_PROGRAM }];
 
-        let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+        let check_frame = crate::front2::locals::LocalSources::default();
         let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
         for fn_name in ["pure_mix", "bounded_workflow"] {
             let key = names
@@ -935,7 +933,7 @@ pub extern "C" fn main() -> i32 {
             assert!(verdict.findings.is_empty(), "`{fn_name}` must have zero findings: {verdict:?}");
         }
 
-        let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+        let prog_frame = crate::front2::locals::LocalSources::default();
         let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
 
@@ -961,7 +959,7 @@ pub extern "C" fn main() -> i32 {
         assert!(wf_checked.suspends, "`.do` workflow must mark checked.suspends == true");
         assert!(has_do_exprs(&wf_view), "`.do` workflow must report has_do_exprs == true");
 
-        let mut ground_unbounded = PortableTys::new_in(alloc);
+        let mut ground_unbounded = PortableTys::new_in();
         let mut subst_unbounded = Subst { args: &[], ground: &mut ground_unbounded, scratch: alloc };
         let unbounded = split_do_machine_body_bounded(
             &wf_view,
@@ -979,7 +977,7 @@ pub extern "C" fn main() -> i32 {
         assert!(unbounded.graph().zero_pin_proven);
         assert_eq!(unbounded.graph().points, 1);
 
-        let mut ground_exact = PortableTys::new_in(alloc);
+        let mut ground_exact = PortableTys::new_in();
         let mut subst_exact = Subst { args: &[], ground: &mut ground_exact, scratch: alloc };
         let exact = split_do_machine_body_bounded(
             &wf_view,
@@ -996,7 +994,7 @@ pub extern "C" fn main() -> i32 {
         assert!(exact.graph().zero_pin_proven);
 
         let tight = state_size - 1;
-        let mut ground_tight = PortableTys::new_in(alloc);
+        let mut ground_tight = PortableTys::new_in();
         let mut subst_tight = Subst { args: &[], ground: &mut ground_tight, scratch: alloc };
         let err = crate::must_err(
             split_do_machine_body_bounded(
@@ -1023,7 +1021,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_defer_lifo_on_cancel_and_normal_exit_graph_proof() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/defer-do/src/main.rs";
         let files = [(root.to_owned(), DEFER_DO_PROGRAM.to_owned())];
@@ -1037,10 +1035,10 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: DEFER_DO_PROGRAM }];
 
-        let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+        let check_frame = crate::front2::locals::LocalSources::default();
         let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
         let wf_key = crate::must_some(
             names
@@ -1053,7 +1051,7 @@ pub extern "C" fn main() -> i32 {
         assert!(verdict.undecided.is_empty(), "deferred_workflow must have no undecided items: {verdict:?}");
         assert!(verdict.findings.is_empty(), "deferred_workflow must have zero findings: {verdict:?}");
 
-        let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+        let prog_frame = crate::front2::locals::LocalSources::default();
         let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
         let wf_idx = crate::must_some(
@@ -1071,7 +1069,7 @@ pub extern "C" fn main() -> i32 {
         let adts = ProgramAdts::new(&program, &names);
 
         // 1. Build pre-split LIR and confirm 2 suspend points and bounded grace_max_steps == 2.
-        let mut ground_pre = PortableTys::new_in(alloc);
+        let mut ground_pre = PortableTys::new_in();
         let mut subst_pre = Subst { args: &[], ground: &mut ground_pre, scratch: alloc };
         let (pre_func, shape) = build_do_machine_body(&view, wf_checked, &sig, &mut subst_pre, &adts, 2, alloc)
             .unwrap_or_else(|e| panic!("build_do_machine_body failed: {e}"));
@@ -1082,7 +1080,7 @@ pub extern "C" fn main() -> i32 {
 
         // 2. Lower via `split_do_machine_body_bounded` and verify `on_cancel` reachability from every
         //    suspended state plus normal exit path.
-        let mut ground_split = PortableTys::new_in(alloc);
+        let mut ground_split = PortableTys::new_in();
         let mut subst_split = Subst { args: &[], ground: &mut ground_split, scratch: alloc };
         let split = split_do_machine_body_bounded(
             &view,
@@ -1165,14 +1163,12 @@ pub extern "C" fn main() -> i32 {
         };
         assert_eq!(verify_graph(&verified_graph), Ok(()));
 
-        // Tighter grace budget (1 < 2 nested defer cleanup steps) must be rejected by `verify_graph`,
-        // and only passes when `GraphPlant::SkipCancelBoundCheck` is planted.
+        // Tighter grace budget (1 < 2 nested defer cleanup steps) must be rejected by `verify_graph`.
         let tight_grace_graph = MachineGraph { grace_max_steps: 1, ..verified_graph };
         assert_eq!(
             verify_graph(&tight_grace_graph),
             Err(GraphError::UnboundedCancelCleanup { start: StateId(2), steps: 2, max_steps: 1 }),
         );
-        assert_eq!(verify_graph_with(&tight_grace_graph, GraphPlant::SkipCancelBoundCheck), Ok(()));
 
         // LIR-level `MachinePlant` controls on the exact real-Rust pre-split body:
         // (a) `MachinePlant::SkipStateSizeCheck` bypasses a tight budget that `MachinePlant::None` rejects.
@@ -1280,7 +1276,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_effect_polymorphic_higher_order_lowers_pure_to_plain_fn_and_do_to_machine() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/effect-poly/src/main.rs";
         let files = [(root.to_owned(), EFFECT_POLY_PROGRAM.to_owned())];
@@ -1294,10 +1290,10 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: EFFECT_POLY_PROGRAM }];
 
-        let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+        let prog_frame = crate::front2::locals::LocalSources::default();
         let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
 
@@ -1327,7 +1323,7 @@ pub extern "C" fn main() -> i32 {
         let do_sig = crate::must_some(program.sig(do_idx), "function signature");
         let adts = ProgramAdts::new(&program, &names);
 
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
         let split = split_do_machine_body_bounded(
             &do_view,
@@ -1406,7 +1402,7 @@ pub extern "C" fn main() -> i32 {
 
         // 2. Compile real `#![no_core]` Rust source carrying `#![blaze::sans_io]` and
         //    `#[blaze::syscalls(fs, clock)]` cleanly through `front2` with zero diagnostics.
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/sans-io-policy/src/main.rs";
         let files = [(root.to_owned(), SANS_IO_SYSCALLS_PROGRAM.to_owned())];
@@ -1420,10 +1416,10 @@ pub extern "C" fn main() -> i32 {
         };
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: SANS_IO_SYSCALLS_PROGRAM }];
 
-        let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+        let check_frame = crate::front2::locals::LocalSources::default();
         let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
         for fn_name in ["pure_core", "fs_clock_driver"] {
             let key = names
@@ -1436,7 +1432,7 @@ pub extern "C" fn main() -> i32 {
             assert!(verdict.findings.is_empty(), "`{fn_name}` must have zero findings: {verdict:?}");
         }
 
-        let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+        let prog_frame = crate::front2::locals::LocalSources::default();
         let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
 
@@ -1577,7 +1573,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_do_inside_sans_io_body_is_rejected_by_typeck() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
 
         // 1. With `#![blaze::sans_io]`: `.do` inside `bad_core` emits `suspend-in-sans-io` through
@@ -1595,10 +1591,10 @@ pub extern "C" fn main() -> i32 {
             };
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
             let crates = inputs.crates();
-            let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+            let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
             let sources = [SourceFile { path: "src/main.rs", text: BAD_SANS_IO_DO_PROGRAM }];
 
-            let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+            let check_frame = crate::front2::locals::LocalSources::default();
             let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
             let bad_lib_key = crate::must_some(
                 names
@@ -1616,7 +1612,7 @@ pub extern "C" fn main() -> i32 {
                 verdict.findings[0].text,
             );
 
-            let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+            let prog_frame = crate::front2::locals::LocalSources::default();
             let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
             let checked = crate::must_ok(program.check_all(), "check_all");
             let bad_idx = crate::must_some(
@@ -1650,10 +1646,10 @@ pub extern "C" fn main() -> i32 {
             };
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
             let crates = inputs.crates();
-            let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve names");
+            let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
             let sources = [SourceFile { path: "src/main.rs", text: OK_DRIVER_DO_PROGRAM }];
 
-            let check_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "check frame");
+            let check_frame = crate::front2::locals::LocalSources::default();
             let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
             let ok_lib_key = crate::must_some(
                 names
@@ -1665,7 +1661,7 @@ pub extern "C" fn main() -> i32 {
             assert!(verdict.is_clean(), "driver `.do` must typecheck clean: {verdict:?}");
             assert!(verdict.findings.is_empty(), "driver `.do` must emit 0 findings: {:?}", verdict.findings);
 
-            let prog_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+            let prog_frame = crate::front2::locals::LocalSources::default();
             let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
             let checked = crate::must_ok(program.check_all(), "check_all");
             let ok_idx = crate::must_some(

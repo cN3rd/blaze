@@ -23,9 +23,7 @@
 //! `Bivariant`: an ADT naming it relates nothing through it); it is answered invariant to the
 //! borrow check, which knows no bivariance (sound: invariance asks more).
 
-use blaze_own::blaze_int::idx as u32_idx;
 use std::vec::Vec;
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use tc::regions::{Arity, NotKnown, Region, region_arity};
 
@@ -112,12 +110,12 @@ pub struct LaidNode {
 pub(crate) fn child_of(laid: &[LaidNode], at: usize, nth: u32) -> Option<usize> {
     let n = laid.get(at)?;
     let mut c = at + 1;
-    while c < u32_idx(n.after) {
+    while c < (n.after as usize) {
         let k = laid.get(c)?;
         if k.nth == nth {
             return Some(c);
         }
-        c = u32_idx(k.after).max(c + 1);
+        c = (k.after as usize).max(c + 1);
     }
     None
 }
@@ -178,7 +176,7 @@ pub(crate) fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Re
 /// Lays `ty` out over a column of `col_len` slots, appending its nodes to `out` in pre-order
 /// (indices and parents relative to the first appended). The slot cursor must end at
 /// `col_len`, or the column is not this type's.
-pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, _alloc: Alloc<'_>) -> Result<(), LaidError> {
+pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, _alloc: std::alloc::Global) -> Result<(), LaidError> {
     let base = out.len();
     let mut stack = Vec::<Step>::new();
     stack.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
@@ -266,18 +264,18 @@ pub(crate) fn constrain_field(
     ctx.resize(laid.len(), Solving::Bi);
     for (i, n) in laid.iter().enumerate().rev() {
         let invalid = VarianceRefusal::ParamPast { index: n.parent, count: u32::try_from(i).unwrap_or(u32::MAX) };
-        let slots = col.get(u32_idx(n.start)..).and_then(|tail| tail.get(..u32_idx(n.own)))
+        let slots = col.get((n.start as usize)..).and_then(|tail| tail.get(..(n.own as usize)))
             .ok_or(VarianceRefusal::ParamPast { index: n.start, count: u32::try_from(col.len()).unwrap_or(u32::MAX) })?;
         let current = ctx.as_mut_slice().get_mut(i).ok_or(invalid)?;
         if matches!(n.node, N::Param(_) | N::ConstParam(_)) || slots.iter().any(|r| matches!(r, Region::Param(_))) {
             *current = Solving::Co;
         }
         if n.parent != NO_PARENT {
-            if u32_idx(n.parent) >= i {
+            if (n.parent as usize) >= i {
                 return Err(invalid);
             }
             if *current != Solving::Bi {
-                *ctx.as_mut_slice().get_mut(u32_idx(n.parent)).ok_or(invalid)? = Solving::Co;
+                *ctx.as_mut_slice().get_mut((n.parent as usize)).ok_or(invalid)? = Solving::Co;
             }
         }
     }
@@ -289,7 +287,7 @@ pub(crate) fn constrain_field(
         let v = if n.parent == NO_PARENT {
             Solving::Co
         } else {
-            let parent = u32_idx(n.parent);
+            let parent = (n.parent as usize);
             child_variance(*laid.get(parent).ok_or(invalid)?, *ctx.as_slice().get(parent).ok_or(invalid)?, n.nth, of)?
         };
         *ctx.as_mut_slice().get_mut(i).ok_or(invalid)? = v;
@@ -298,7 +296,7 @@ pub(crate) fn constrain_field(
         }
         // Its own slots.
         for s in 0..n.own {
-            let Some(&r) = col.get(u32_idx(n.start)..).and_then(|tail| tail.get(u32_idx(s))) else {
+            let Some(&r) = col.get((n.start as usize)..).and_then(|tail| tail.get((s as usize))) else {
                 return Err(VarianceRefusal::ParamPast { index: n.start.saturating_add(s), count: u32::try_from(col.len()).unwrap_or(u32::MAX) });
             };
             let Region::Param(x) = r else { continue };
@@ -311,7 +309,7 @@ pub(crate) fn constrain_field(
                 | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Param(..) | N::Error | N::ConstValue { .. }
                 | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => v.then(Solving::In),
             };
-            let Some(slot) = out.get_mut(u32_idx(x)).filter(|_| x < lifetimes) else {
+            let Some(slot) = out.get_mut((x as usize)).filter(|_| x < lifetimes) else {
                 return Err(VarianceRefusal::ParamPast { index: x, count: lifetimes });
             };
             *slot = slot.meet(at);
@@ -320,7 +318,7 @@ pub(crate) fn constrain_field(
             if p >= generics {
                 return Err(VarianceRefusal::ParamPast { index: p, count: generics });
             }
-            u32_idx(lifetimes).checked_add(u32_idx(p)).ok_or(VarianceRefusal::ParamPast { index: p, count: generics })
+            (lifetimes as usize).checked_add((p as usize)).ok_or(VarianceRefusal::ParamPast { index: p, count: generics })
         };
         match n.node {
             N::Param(p) => {
@@ -422,7 +420,7 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
         LaidNode { ty: tc::PTy(2), node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(3)), parent: 1, start: 1, ..base },
         LaidNode { ty: tc::PTy(3), node: tc::PNode::Bool, parent: 2, start: 2, own: 0, kids: 0, ..base },
     ];
-    let _alloc = blaze_own::testing::heap().alloc();
+    let _alloc = std::alloc::Global;
     let mut ctx = Vec::new();
     let mut out = [Solving::Bi];
     {

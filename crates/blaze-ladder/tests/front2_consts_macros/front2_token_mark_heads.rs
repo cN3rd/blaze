@@ -102,7 +102,8 @@ fn items_of(names: &Names<'_>, name: Option<&str>, is: fn(ItemDetail) -> bool) -
 /// control)` and `test token_mark_heads ... ok`
 #[test]
 fn token_mark_heads() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
@@ -134,9 +135,9 @@ fn token_mark_heads() {
             script: None,
         },
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &Files, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &Files, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
     let mut failed: Vec<String> = Vec::new();
@@ -196,8 +197,8 @@ fn token_mark_heads() {
 ///   `nonmax`), so its head fails with unresolved type misses.
 #[test]
 fn kept_item_head_preserves_dollar_crate_and_plain_crate_control() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
-    use blaze_own::Alloc;
     use blaze_surface::Edition;
 
     const MACROS_PATH: &str = "/macros/src/lib.rs";
@@ -263,18 +264,18 @@ dep::define_plain_crate!(PlainId);
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 2).then_some(CrateItemKey(ContentId([31; 32])))
         }
-        fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+        fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
             let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
             let text = match (call.kind, def.proc_name()) {
                 (ProcKind::Derive, Some("Show" | "Tag")) => "",
                 (ProcKind::Derive | ProcKind::Attr | ProcKind::FnLike, Some(_) | None) => return Err(refused),
             };
-            let tokens = lex(text, Edition::E2024, alloc).map_err(|_| refused)?;
-            Ok(crate::proc_macro_fixture::produced(tokens, alloc, Transparency::Transparent))
+            let tokens = lex(text, Edition::E2024).map_err(|_| refused)?;
+            Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
@@ -320,10 +321,10 @@ dep::define_plain_crate!(PlainId);
             script: None,
         },
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &KeptFiles, &Serial, blaze_own::testing::bump())
+    let names = resolve_crates(&crates, Sysroot::default(), &KeptFiles, &Serial, &scope_storage)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT_KEPT_SRC }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
 

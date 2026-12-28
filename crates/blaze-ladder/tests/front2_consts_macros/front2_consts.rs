@@ -10,7 +10,6 @@ use blaze_ladder::front2::consts::{ConstFail, Consts, int_of};
 use blaze_ladder::front2::heads::Store;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -46,17 +45,17 @@ fn constants_evaluate_through_front2() {
     let user = UserCrate { name: "consts", dir: "/consts/", root: "/consts/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     note("names resolved");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-        let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut buckets = None;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, Alloc::global())
+        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -65,7 +64,7 @@ fn constants_evaluate_through_front2() {
     let (b, c, m) = (lib("B"), lib("C"), lib("M"));
     let (b, c, m) = (front.keys.item(b).must("B's key"), front.keys.item(c).must("C's key"), front.keys.item(m).must("M's key"));
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
 
     // `const A: u32 = 3; const B: u32 = A * 2 + 1;`: B reads A, evaluated first.
     note("evaluating B");

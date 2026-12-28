@@ -22,7 +22,6 @@
 use core::fmt;
 
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use blaze_typeck::{self as tc, List};
 
 use super::{EntryForm, MakerStart, RootTable, Roots, RootsError};
@@ -88,9 +87,9 @@ pub fn test_roots<'n, 'a, S: NamesSource<'n>>(
     lang_crates: &[usize],
     panic: PanicStrategy,
     exports: &[LibKey],
-    frame: &'n blaze_mem::Frame,
-    tables: Alloc<'static>,
-    alloc: Alloc<'a>,
+    frame: &'n crate::front2::locals::LocalSources,
+    tables: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Roots, RootsError> {
     // On the refusal path only: the test's path as the one printer shows it.
     let shown = || -> Box<str> { ItemShown::of_lib(names, test).to_string().into_boxed_str() };

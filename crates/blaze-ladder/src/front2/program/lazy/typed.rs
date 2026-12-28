@@ -63,7 +63,6 @@
 //! columns over, so the oracle (run/make_one.rs `walk_records`) compares a run made from a
 //! record against one made by checking, entry byte for entry byte.
 
-use blaze_own::Alloc;
 use blaze_typeck::checked_record::{self, CheckedRecordError};
 use blaze_typeck::{Checked, ItemKey};
 
@@ -200,13 +199,13 @@ impl std::error::Error for TypedGap {}
 /// typed record will hold, until the check keeps one (the module doc).
 pub struct Rechecked<'n, S: PositionSource<'n>> {
     program: LazyProgram<'n, S>,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 }
 
 impl<'n, S: PositionSource<'n>> Rechecked<'n, S> {
     /// The double over `program`: a lazy program no body was checked in yet, its start decided
     /// as the run's is. Each body's record is written and read back in `alloc`.
-    pub(crate) fn new(program: LazyProgram<'n, S>, alloc: Alloc<'static>) -> Rechecked<'n, S> {
+    pub(crate) fn new(program: LazyProgram<'n, S>, alloc: std::alloc::Global) -> Rechecked<'n, S> {
         Rechecked { program, alloc }
     }
 }
@@ -221,8 +220,8 @@ impl<'n, S: PositionSource<'n>> TypedRecords for Rechecked<'n, S> {
             Ok(None) => return Err(TypedGap::NoBody { key }),
             Err(why) => return Err(TypedGap::Refused { key, why: Box::new(why) }),
         };
-        let bytes = checked_record::encode(&checked, self.alloc).map_err(|why| TypedGap::Record { key, why })?;
-        checked_record::decode(&bytes, self.alloc).map_err(|why| TypedGap::Record { key, why })
+        let bytes = checked_record::encode(&checked).map_err(|why| TypedGap::Record { key, why })?;
+        checked_record::decode(&bytes).map_err(|why| TypedGap::Record { key, why })
     }
 }
 
@@ -234,7 +233,6 @@ impl<'n, S: PositionSource<'n>> KeptBodies for Rechecked<'n, S> {
 }
 
 use super::shared::{SharedBytes, SharedLazyFront};
-use blaze_own::SharedAlloc;
 use std::sync::OnceLock;
 use crate::run::make_one::{Typing, TypingCounts};
 use crate::seam::FrontEnd;
@@ -266,16 +264,15 @@ pub(super) struct Decoded(OnceLock<Result<Frozen, CheckedRecordError>>);
 
 #[test]
 fn malformed_world_row_is_decoded_only_once() {
-    let heap = blaze_own::testing::heap();
     let row = Decoded::default();
-    let first = crate::must_some(row.copy(|| &[], heap.shared(), heap.alloc()).err(), "empty record");
-    let second = row.copy(|| panic!("decoded the same row twice"), heap.shared(), heap.alloc());
+    let first = crate::must_some(row.copy(|| &[], std::alloc::Global, std::alloc::Global).err(), "empty record");
+    let second = row.copy(|| panic!("decoded the same row twice"), std::alloc::Global, std::alloc::Global);
     assert_eq!(second.err(), Some(first));
 }
 
 #[test]
 fn prefetch_does_not_decode_or_count_a_staged_read() {
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     let shared = SharedLazyFront::new_in(alloc);
     let key = ItemKey(27);
     assert!(shared.put_typed_bytes(key, &[1; 129]));
@@ -289,14 +286,14 @@ fn prefetch_does_not_decode_or_count_a_staged_read() {
 }
 
 impl Decoded {
-    pub(super) fn copy<'b>(&self, bytes: impl FnOnce() -> &'b [u8], shared: SharedAlloc<'static>, alloc: Alloc<'static>)
+    pub(super) fn copy<'b>(&self, bytes: impl FnOnce() -> &'b [u8], shared: std::alloc::Global, alloc: std::alloc::Global)
         -> Result<Checked<'static>, CheckedRecordError>
     {
         let body = self.0.get_or_init(|| {
-            checked_record::decode(bytes(), shared.local())
+            checked_record::decode(bytes())
                 .map(|body| Frozen(std::boxed::Box::new_in(body, shared)))
         }).as_ref().map_err(|why| *why)?;
-        body.0.copy_in(alloc).map_err(CheckedRecordError::Types)
+        body.0.copy_in().map_err(CheckedRecordError::Types)
     }
 }
 
@@ -317,8 +314,8 @@ impl Slot {
         Self { bytes, checked: Decoded::default() }
     }
 
-    pub(super) fn live(body: &Checked<'_>, shared: SharedAlloc<'static>) -> Result<Self, CheckedRecordError> {
-        let mut copy = body.copy_in(shared.local()).map_err(CheckedRecordError::Types)?;
+    pub(super) fn live(body: &Checked<'_>, shared: std::alloc::Global) -> Result<Self, CheckedRecordError> {
+        let mut copy = body.copy_in().map_err(CheckedRecordError::Types)?;
         // Match CheckedRecord::checked_in: analysis-only columns are not
         // part of the portable answer delivered to a sibling worker.
         copy.reads.rows.clear();
@@ -328,18 +325,18 @@ impl Slot {
         copy.findings.clear();
         copy.inferred_output = None;
         copy.suspends = false;
-        let bytes = checked_record::encode(&copy, shared.local())?;
+        let bytes = checked_record::encode(&copy)?;
         Ok(Self {
             bytes: super::shared::shared_bytes(&bytes, shared),
             checked: Decoded(OnceLock::from(Ok(Frozen(std::boxed::Box::new_in(copy, shared))))),
         })
     }
 
-    pub(super) fn bytes(&self, _shared: SharedAlloc<'static>) -> SharedBytes {
+    pub(super) fn bytes(&self, _shared: std::alloc::Global) -> SharedBytes {
         self.bytes.clone()
     }
 
-    fn copy(&self, shared: SharedAlloc<'static>, alloc: Alloc<'static>) -> Result<Checked<'static>, CheckedRecordError> {
+    fn copy(&self, shared: std::alloc::Global, alloc: std::alloc::Global) -> Result<Checked<'static>, CheckedRecordError> {
         self.checked.copy(|| self.bytes.as_slice(), shared, alloc)
     }
 }
@@ -354,7 +351,7 @@ impl Drop for Claim<'_> {
 
 #[test]
 fn failed_producer_releases_the_slot_before_a_sibling_retries() {
-    let shared = SharedLazyFront::new_in(blaze_own::testing::heap().shared());
+    let shared = SharedLazyFront::new_in(std::alloc::Global);
     for (key, unwind) in [(ItemKey(31), false), (ItemKey(32), true)] {
         let (hit, claimed) = shared.claim_slot(key);
         assert!(claimed && hit.is_none());
@@ -383,7 +380,7 @@ pub struct TileTyping<'n, K> {
     index: Option<&'n crate::front2::index::IndexIn>,
     pub kept: K,
     shared: super::SharedLazyFrontHandle,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
     counts: TypingCounts,
 }
 
@@ -394,7 +391,7 @@ impl<'n, K> TileTyping<'n, K> {
         self
     }
 
-    pub fn new(kept: K, shared: &super::SharedLazyFrontHandle, alloc: Alloc<'static>) -> Self {
+    pub fn new(kept: K, shared: &super::SharedLazyFrontHandle, alloc: std::alloc::Global) -> Self {
         Self { index: None, kept, shared: shared.clone(), alloc, counts: TypingCounts::default() }
     }
 }
@@ -405,7 +402,7 @@ impl<'n, S: PositionSource<'n>, K: KeptBodies> Typing<LazyProgram<'n, S>> for Ti
     {
         if let Some(index) = self.index.take() {
             let mut borrowed = index.borrow();
-            borrowed.impls = program.front.index.impls;
+            borrowed.impls.clone_from(&program.front.index.impls);
             program.front.index = borrowed;
         }
         program.attach_shared(&self.shared);

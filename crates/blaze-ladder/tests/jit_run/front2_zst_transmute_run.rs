@@ -61,7 +61,7 @@ struct Iter<T> {
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// The site: `[Loud; 0]` to `[Held<Loud>; 0]`, bound, moved into `Iter`, then dropped.

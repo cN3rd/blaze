@@ -14,6 +14,9 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
+elsa = "1.11.2"
+fnv = "1.0"
 papaya.workspace = true
 indexmap.workspace = true
 foldhash.workspace = true
@@ -118,8 +121,6 @@ blaze-lir = { workspace = true, features = ["eval"] }
 # write and read records through it.
 blaze-cas.workspace = true
 blaze-sim.workspace = true
-# tests/front2_borrows.rs: `blaze_own::testing::heap()`, the test's root allocator.
-# tests/per_fn_bump_frame_allocs.rs: per-function Global heap allocation budget proof.
 
 [features]
 # D161 step 3's oracle over every body any test checks (front2 tables/task.rs `compare_asks`):

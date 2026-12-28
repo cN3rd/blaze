@@ -6,7 +6,6 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
-use blaze_own::Alloc;
 
 const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
 const HEADER: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures)]
@@ -72,15 +71,15 @@ impl Handler {
 fn check(tail: &str, cases: &[(&str, &[&str])]) {
     let source = [HEADER, tail].concat();
     let files = [SourceFile { path: "src/main.rs", text: &source }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let new = NewFront { package: "applied", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("fixture texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("fixture crates");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
+    let names = inputs.resolve(&crates).must("fixture names");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("front2");
     let bodies = world.bodies(alloc);
     for &(name, expected) in cases {

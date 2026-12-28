@@ -52,8 +52,7 @@ fn main() {}
 
 #[test]
 fn impl_future_body_uses_the_signature_output_region() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "toolchain");
     let root = "/w2/src/main.rs";
@@ -62,9 +61,9 @@ fn impl_future_body_uses_the_signature_output_region() {
     let user = UserCrate { name: "w2", dir: "/w2/", root, files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
     let bodies = world.bodies(alloc);
     let body = |name: &str| {

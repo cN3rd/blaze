@@ -22,7 +22,6 @@ use core::fmt;
 
 use blaze_build::type_name::MAX_TEXT;
 use blaze_zir::body::{form as lf, head};
-use blaze_own::Alloc;
 use std::string::String;
 use std::vec::Vec;
 use blaze_surface::ItemKind;
@@ -33,11 +32,10 @@ use super::item_shown::{shown_segments, write_impl_shown};
 use super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::locals::LocalKind;
 use super::source::{MemberWant, NamesSource};
-use crate::guarded::format_into;
 
-struct ImplWriter<'s, 'a>(&'s mut String, Alloc<'a>);
+struct ImplWriter<'s>(&'s mut String, std::alloc::Global);
 
-impl fmt::Write for ImplWriter<'_, '_> {
+impl fmt::Write for ImplWriter<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { 
             self.0.push_str(text);
@@ -166,7 +164,7 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     store: &'a Store<'n>,
     item: ItemKey,
     out: &mut dyn FnMut(&str),
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> bool {
     let tys = store.tys.view();
     let mut buf = String::new();
@@ -400,7 +398,7 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
     t: PTy,
     out: &mut String,
     seq: &mut Vec<Piece<'a>>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> bool {
     let Some(&node) = tys.get(t) else {
         return false;
@@ -576,37 +574,37 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
         PNode::ConstValue { ty, bits } => match tys.get(ty) {
             Some(PNode::Bool) => out.push_str(if bits != 0 { "true" } else { "false" }),
             Some(PNode::Uint(_)) => {
-                format_into(out, format_args!("{bits}"), alloc);
+                std::fmt::write(out, format_args!("{bits}")).expect("formatting into a String");
             }
             Some(PNode::Int(i)) => {
                 let b = bits.to_le_bytes();
                 let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = b;
                 match i {
                     IntTy::I8 => {
-                        format_into(out, format_args!("{}", i8::from_le_bytes([b0])), alloc);
+                        std::fmt::write(out, format_args!("{}", i8::from_le_bytes([b0]))).expect("formatting into a String");
                     }
                     IntTy::I16 => {
-                        format_into(out, format_args!("{}", i16::from_le_bytes([b0, b1])), alloc);
+                        std::fmt::write(out, format_args!("{}", i16::from_le_bytes([b0, b1]))).expect("formatting into a String");
                     }
                     IntTy::I32 => {
-                        format_into(out, format_args!("{}", i32::from_le_bytes([b0, b1, b2, b3])), alloc);
+                        std::fmt::write(out, format_args!("{}", i32::from_le_bytes([b0, b1, b2, b3]))).expect("formatting into a String");
                     }
                     IntTy::Isize | IntTy::I64 => {
-                        format_into(out, format_args!("{}", i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])), alloc);
+                        std::fmt::write(out, format_args!("{}", i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]))).expect("formatting into a String");
                     }
                     IntTy::I128 => {
-                        format_into(out, format_args!("{}", i128::from_le_bytes(b)), alloc);
+                        std::fmt::write(out, format_args!("{}", i128::from_le_bytes(b))).expect("formatting into a String");
                     }
                     IntTy::Bits(w) => {
                         let shift = 128 - u32::from(w.get());
                         let v = i128::from_le_bytes((bits << shift).to_le_bytes()) >> shift;
-                        format_into(out, format_args!("{v}"), alloc);
+                        std::fmt::write(out, format_args!("{v}")).expect("formatting into a String");
                     }
                 }
             }
             Some(PNode::Char) => match u32::try_from(bits).ok().and_then(char::from_u32) {
                 Some(c) => {
-                    format_into(out, format_args!("'{}'", c.escape_debug()), alloc);
+                    std::fmt::write(out, format_args!("'{}'", c.escape_debug())).expect("formatting into a String");
                 }
                 None => out.push_str("_"),
             },
@@ -685,7 +683,7 @@ pub(crate) fn local_impl_header(text: &str) -> Option<&str> {
     head.get(at..)
 }
 
-fn push_int_name(out: &mut String, i: IntTy, alloc: Alloc<'_>) {
+fn push_int_name(out: &mut String, i: IntTy, alloc: std::alloc::Global) {
     match i {
         IntTy::Isize => out.push_str("isize"),
         IntTy::I8 => out.push_str("i8"),
@@ -693,11 +691,11 @@ fn push_int_name(out: &mut String, i: IntTy, alloc: Alloc<'_>) {
         IntTy::I32 => out.push_str("i32"),
         IntTy::I64 => out.push_str("i64"),
         IntTy::I128 => out.push_str("i128"),
-        IntTy::Bits(w) => format_into(out, format_args!("i{}", w.get()), alloc),
+        IntTy::Bits(w) => std::fmt::write(out, format_args!("i{}", w.get())).expect("formatting into a String"),
     }
 }
 
-fn push_uint_name(out: &mut String, u: UintTy, alloc: Alloc<'_>) {
+fn push_uint_name(out: &mut String, u: UintTy, alloc: std::alloc::Global) {
     match u {
         UintTy::Usize => out.push_str("usize"),
         UintTy::U8 => out.push_str("u8"),
@@ -705,7 +703,7 @@ fn push_uint_name(out: &mut String, u: UintTy, alloc: Alloc<'_>) {
         UintTy::U32 => out.push_str("u32"),
         UintTy::U64 => out.push_str("u64"),
         UintTy::U128 => out.push_str("u128"),
-        UintTy::Bits(w) => format_into(out, format_args!("u{}", w.get()), alloc),
+        UintTy::Bits(w) => std::fmt::write(out, format_args!("u{}", w.get())).expect("formatting into a String"),
     }
 }
 

@@ -69,7 +69,7 @@ fn main() { outer::inner::deep() }
 #[test]
 fn a_body_local_fn_row_is_named_by_its_identifier() {
     let files = [SourceFile { path: "src/main.rs", text: HOSTED_IN_A_BODY }];
-    let said = match run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
+    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
         Err(e) => format!("{e}"),
         Ok(status) => panic!("ROW PATHS: ran to status {status} with no host table; the hosted entry needs one"),
     };
@@ -114,7 +114,7 @@ fn main() {
 #[test]
 fn a_fn_in_an_unnamed_const_has_a_row_path() {
     let files = [SourceFile { path: "src/main.rs", text: IN_AN_UNNAMED_CONST }];
-    let said = match run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
+    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
         Err(e) => format!("{e}"),
         Ok(status) => format!("ran to status {status}"),
     };
@@ -125,7 +125,7 @@ fn a_fn_in_an_unnamed_const_has_a_row_path() {
 
 #[test]
 fn a_fill_error_names_its_item_by_path() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -134,12 +134,12 @@ fn a_fill_error_names_its_item_by_path() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: NESTED }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["outer", "inner", "deep"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments }, alloc.clone())
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
         .unwrap_or_else(|e| panic!("`outer::inner::deep`: {e}"));
     let k = found.whole(segments.len()).unwrap_or_else(|| panic!("`outer::inner::deep` not named")).key;
     let e = FillError::NoDetail(k);

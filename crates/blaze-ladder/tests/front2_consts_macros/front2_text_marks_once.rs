@@ -18,7 +18,6 @@ use blaze_expand::{DefSite, Edition, Transparency};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::syntax_of;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use blaze_own::Alloc;
 use blaze_scope::expansion_origins::{CallInText, write};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::package_path::PackagePath;
@@ -85,8 +84,8 @@ impl<'n> Load<'n> for OneExpansion<'n> {
 /// not those of the solve's text: the column is opened and read by row index, never against
 /// the text's bytes (front2 source.rs `Records::text_marks`, blaze-expand origin_column.rs
 /// `OriginsRef::open`).
-fn origins_of(call: ItemKey, bump: blaze_own::Bump<'static>) -> &'static [u8] {
-    let mut column = OriginColumn::new_in(bump.alloc());
+fn origins_of(call: ItemKey, bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> &'static [u8] {
+    let mut column = OriginColumn::new();
     for i in 0..MARKS {
         let start = 2 * i;
         let mut module = [0u8; 32];
@@ -106,8 +105,8 @@ fn origins_of(call: ItemKey, bump: blaze_own::Bump<'static>) -> &'static [u8] {
 
 /// `ROOT` solved: its names and items records, its root file, and its one macro call with the
 /// text the solve made for it.
-fn solved(bump: blaze_own::Bump<'static>) -> (CrateItemKey, OneExpansion<'static>) {
-    let alloc = bump.alloc();
+fn solved(bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> (CrateItemKey, OneExpansion<'static>) {
+    let alloc = std::alloc::Global;
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let key = CrateItemKey(ContentId::of("front2_text_marks_once crate", b"app"));
     let crates = [CrateInput {
@@ -128,8 +127,8 @@ fn solved(bump: blaze_own::Bump<'static>) -> (CrateItemKey, OneExpansion<'static
     let (call, text) = made.next().must("`m!()` made a text");
     assert!(made.next().is_none(), "the crate's one macro call is its one expansion");
     let file = krate.files.first().must("the crate's root file");
-    let names_bytes = names_record::encode(blaze_own::Arena::of(bump), krate).unwrap_or_else(|e| panic!("the names record: {e:?}"));
-    let items_bytes = items_record::encode(krate, alloc).unwrap_or_else(|e| panic!("the items record: {e:?}"));
+    let names_bytes = names_record::encode(krate).unwrap_or_else(|e| panic!("the names record: {e:?}"));
+    let items_bytes = items_record::encode(krate).unwrap_or_else(|e| panic!("the items record: {e:?}"));
     let one = OneExpansion {
         names: aligned(&names_bytes, bump),
         items: aligned(&items_bytes, bump),
@@ -145,16 +144,15 @@ fn solved(bump: blaze_own::Bump<'static>) -> (CrateItemKey, OneExpansion<'static
 fn an_expansion_asked_five_hundred_times_is_opened_once() {
     // The test's memory: one frame, handed down (leaked, as the records tests' are, so the
     // records may be `&'static`).
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static blaze_own::Erased<&'static blaze_mem::Frame> = Box::leak(Box::new(blaze_own::Erased::new(frame)));
-    let bump = erased.bump();
-    let alloc: Alloc<'static> = bump.alloc();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let alloc: std::alloc::Global = std::alloc::Global;
     let (key, one) = solved(bump);
     let (call, text) = (one.call, one.text);
     let load: &'static OneExpansion<'static> = Box::leak(Box::new(one));
     let keys: &'static [CrateItemKey] = Box::leak(Box::new([key]));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(&["app"], alloc)));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, frame, alloc)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc)));
     let source = records;
     assert_eq!(records.opened().origins, 0, "nothing opened before the first ask");
     for ask in 0..ASKS {

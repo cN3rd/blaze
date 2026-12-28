@@ -92,15 +92,15 @@ fn inherited_projection_bounds_use_the_concrete_impl() {
         SourceFile { path: "src/network.rs", text: NETWORK },
         SourceFile { path: "src/rpc.rs", text: RPC },
     ];
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let new = NewFront { package: "eb7", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
     let texts = super::must_ok(ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind), "fixture texts");
     let user = texts.user();
     let inputs = super::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = super::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
-    let frame = super::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
+    let names = super::must_ok(inputs.resolve(&crates), "fixture names");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = super::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "front2");
     let bodies = world.bodies(alloc);
     for name in ["request", "payload", "receipt", "pass_receipt", "field", "logs", "recovered", "wrong_receipt", "unspecified"] {

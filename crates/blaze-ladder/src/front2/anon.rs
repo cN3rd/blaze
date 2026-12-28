@@ -44,10 +44,8 @@ use blaze_expand::origin_column::{ColumnError, OriginsRef};
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_zir::body::mark_site::TextMark;
-use blaze_own::Alloc;
 use std::string::String as CapString;
 use std::vec::Vec as CapVec;
-use crate::guarded::format_into;
 use blaze_scope::crate_roots::TextMarks;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode};
@@ -95,7 +93,7 @@ pub(super) fn orig_offset(edits: &[TextEdit], pos: u32) -> Option<u32> {
 pub(super) fn compose_edits(
     first: &[TextEdit],
     second: &[TextEdit],
-    _alloc: Alloc<'static>,
+    _alloc: std::alloc::Global,
 ) -> Option<CapVec<TextEdit>> {
     let mut merged = {
         CapVec::with_capacity(first.len().checked_add(second.len())?)
@@ -270,7 +268,7 @@ impl core::fmt::Debug for Marked {
 
 /// The synthetic members whose expressions contain marked tokens. Both the synthetic text
 /// and the opened column live in the command frame.
-pub(super) type Columns<'n> = hashbrown::HashMap<ItemKey, TextMarks<'n>, foldhash::fast::FixedState, &'n blaze_mem::Frame>;
+pub(super) type Columns<'n> = hashbrown::HashMap<ItemKey, TextMarks<'n>, foldhash::fast::FixedState>;
 
 /// Why an asked anonymous constant could not be filed.
 #[derive(Debug)]
@@ -517,7 +515,7 @@ impl Ask {
         exp_text: Option<&str>,
         site: Option<HeadSite<'_>>,
         edits: CapVec<TextEdit>,
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Self {
         let mut hash = blaze_ids::Hasher::new("blaze-ladder head item anonymous constant 1");
         hash.part(self.member_name().as_bytes());
@@ -566,7 +564,7 @@ impl Ask {
             }
         }
         let mut member = CapString::new();
-        format_into(&mut member, format_args!("head {:x}", hash.finish()), alloc);
+        std::fmt::write(&mut member, format_args!("head {:x}", hash.finish())).expect("formatting into a String");
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
         let exp_text = {
@@ -580,7 +578,7 @@ impl Ask {
         self.head_owner.as_ref().map(|h| (h.owner, h.exp_text.as_ref().map(|text| text.as_str()), h.edits.as_slice()))
     }
 
-    pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, _alloc: Alloc<'static>) -> Self {
+    pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, _alloc: std::alloc::Global) -> Self {
         {
             let mut kept = <[_]>::to_vec(rows);
             for (start, _) in kept.iter_mut() {
@@ -592,7 +590,7 @@ impl Ask {
 
     pub(super) fn carry_marks(mut self, rows: CapVec<(u32, TextMark)>) -> Self {
         if !rows.is_empty() {
-            let alloc = blaze_own::Alloc::global();
+            let alloc = std::alloc::Global;
             let mut hash = blaze_ids::Hasher::new("blaze-ladder marked anonymous constant 1");
             hash.part(self.member_name().as_bytes());
             for &(offset, mark) in &rows {
@@ -600,7 +598,7 @@ impl Ask {
             }
             {
                 let mut member = CapString::new();
-                format_into(&mut member, format_args!("marked {:x}", hash.finish()), alloc);
+                std::fmt::write(&mut member, format_args!("marked {:x}", hash.finish())).expect("formatting into a String");
                 let key = anon_const_key(checker_of(self.module), member.as_str());
                 self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
                 self.marked = Some(Marked { member, rows });
@@ -613,7 +611,7 @@ impl Ask {
         mut self,
         params: &[(Name, u32)],
         consts: &[(u32, tc::PTy)],
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Self {
         if params.is_empty() {
             return self;
@@ -628,7 +626,7 @@ impl Ask {
         }
         {
             let mut member = CapString::new();
-            format_into(&mut member, format_args!("shadowed {:x}", hash.finish()), alloc);
+            std::fmt::write(&mut member, format_args!("shadowed {:x}", hash.finish())).expect("formatting into a String");
             let key = anon_const_key(checker_of(self.module), member.as_str());
             self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
             let params_vec = <[_]>::to_vec(params);
@@ -667,16 +665,15 @@ pub(super) fn head_site_of<'n, S: super::source::NamesSource<'n>>(
         .seeded_text_of(item)
         .and_then(|it| it.impl_header.and_then(|hdr| blaze_scope::expansion_origins::offset_in(it.text, hdr)))
         .unwrap_or(0);
-    blaze_mem::frame::task(blaze_mem::Tag::Parse, |frame| {
-        let scratch = blaze_own::Erased::new(frame);
-        let (krate, file_text, start, by_call) = crate::front2::program::lazy::body_place(names, item, scratch.handle()).ok()?;
+    (|| {
+        let (krate, file_text, start, by_call) = crate::front2::program::lazy::body_place(names, item, std::alloc::Global).ok()?;
         let at = if by_call { start } else { start.checked_add(header_off)?.checked_add(offset)? };
         let at = usize::try_from(at).ok()?;
         let line = blaze_expand::PlaceOf::Line.counted(file_text, at)?;
         let col = blaze_expand::PlaceOf::Column.counted(file_text, at)?;
         let file = super::body_host::body_file(names, krate, item).map(|f| f.shown);
         Some(HeadSite { line, col, file })
-    })
+    })()
 }
 
 /// Extracts token marks for each `(prefix_in_decl, slice_in_marks)` segment of a synthetic
@@ -689,7 +686,7 @@ pub(super) fn file_parts_marks<'n>(
     decl: &'n str,
     marks: Option<TextMarks<'_>>,
     parts: &[(usize, &str)],
-    alloc: Alloc<'_>,
+    sources: &'n super::locals::LocalSources,
 ) -> Result<(), ColumnError> {
     let Some(marks) = marks else { return Ok(()) };
     let mut rows = CapVec::new();
@@ -705,9 +702,8 @@ pub(super) fn file_parts_marks<'n>(
         return Ok(());
     }
     rows.sort_unstable_by_key(|&(at, _)| at);
-    let bytes = { blaze_zir::body::mark_site::column_of_copy(decl, rows.as_slice(), alloc)? };
-    let frame = *columns.allocator();
-    let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
+    let bytes = { blaze_zir::body::mark_site::column_of_copy(decl, rows.as_slice())? };
+    let (column, _) = OriginsRef::open(sources.keep_origins(bytes))?;
     columns.insert(item, TextMarks { text: decl, column });
     Ok(())
 }
@@ -720,7 +716,7 @@ fn file_marks<'n>(
     text: &'n str,
     prefix: usize,
     marked: &Marked,
-    alloc: Alloc<'_>,
+    sources: &'n super::locals::LocalSources,
 ) -> Result<(), ColumnError> {
     let rows = {
         let mut rows = CapVec::with_capacity(marked.rows.len());
@@ -731,9 +727,8 @@ fn file_marks<'n>(
         }
         rows
     };
-    let bytes = { blaze_zir::body::mark_site::column_of_copy(text, rows.as_slice(), alloc)? };
-    let frame = *columns.allocator();
-    let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
+    let bytes = { blaze_zir::body::mark_site::column_of_copy(text, rows.as_slice())? };
+    let (column, _) = OriginsRef::open(sources.keep_origins(bytes))?;
     columns.insert(item, TextMarks { text, column });
     Ok(())
 }
@@ -808,7 +803,7 @@ pub(super) fn head_marks_with_edits(
     orig: &str,
     asked: &str,
     edits: &[TextEdit],
-    _alloc: Alloc<'static>,
+    _alloc: std::alloc::Global,
     r: blaze_surface::Range,
 ) -> Result<Option<CapVec<(u32, TextMark)>>, Why> {
     let Ok(item) = blaze_zir::body::mark_site::ItemMarks::of(orig, marks) else { return Ok(None) };
@@ -922,14 +917,14 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
         if store.fns.contains_key(&key) {
             continue;
         }
-        let alloc = store.tys.alloc();
-        let mut declaration = crate::format_covariant(alloc, format_args!("const _: {prim} = {{ "));
+        let alloc = std::alloc::Global;
+        let mut declaration = std::fmt::format(format_args!("const _: {prim} = {{ "));
         let prefix = declaration.len();
         declaration.push_str(&a.text);
         declaration.push_str(" };");
         let text = store.locals.keep_text(&declaration);
         if let Some(marked) = &a.marked {
-            file_marks(&mut store.anon_marks, key, text, prefix, marked, alloc)
+            file_marks(&mut store.anon_marks, key, text, prefix, marked, store.locals.sources)
                 .map_err(|error| FileFail::Marks { item: key, error })?;
         }
         let output = intern(&mut store.tys, a.ty).map_err(FileFail::Type)?;
@@ -978,7 +973,7 @@ mod tests {
                     hygiene: 0,
                 },
             )];
-            ask.clone().attach_marks(&marks, 0, blaze_own::testing::heap().alloc()).need
+            ask.clone().attach_marks(&marks, 0, std::alloc::Global).need
         };
         let left = key(0, 4);
         assert_eq!(left, key(0, 4), "identical semantic inputs share the value");
@@ -990,7 +985,7 @@ mod tests {
 
     #[test]
     fn anonymous_const_key_distinguishes_head_owner_and_offset() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let module = LibKey(ContentId([1; 32]));
         let expr = "pub enum Tag { A } core::mem::size_of::<Tag>()";
         let base = crate::must_some(Ask::of(module, PNode::Uint(tc::UintTy::Usize), parser::Edition::Edition2021, expr), "usize anon const");

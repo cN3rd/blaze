@@ -197,8 +197,8 @@ pub fn case_d_projection_mismatch() {
 fn main() {}
 "#;
 
-fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict<'_>)) {
-    let alloc = blaze_own::testing::heap().alloc();
+fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/deep_interior/src/main.rs";
@@ -213,9 +213,9 @@ fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict<'_>)) {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     for &name in bodies {
         let key = crate::must_some(
@@ -231,14 +231,14 @@ fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict<'_>)) {
     }
 }
 
-fn assert_clean(name: &str, v: &BodyVerdict<'_>) {
+fn assert_clean(name: &str, v: &BodyVerdict) {
     assert!(
         v.is_clean() && v.reads.is_some(),
         "POSITIVE `{name}` must check clean on its exact interior: {v:?}"
     );
 }
 
-fn assert_not_send_error(name: &str, v: &BodyVerdict<'_>) {
+fn assert_not_send_error(name: &str, v: &BodyVerdict) {
     assert!(
         v.gaps.is_empty() && v.refused.is_none(),
         "NEGATIVE `{name}` must report a real type error, not a gap or refusal (e.g. ForeignWitness/INTERIOR_GAP): {v:?}"

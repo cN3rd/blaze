@@ -49,10 +49,9 @@
 
 use blaze_expand::{Delim, TokenKind, cfg_predicate_at, lex};
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use std::vec::Vec;
 
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::Edition;
 
@@ -74,7 +73,7 @@ const PLACE_DOMAIN: &str = "blaze-ladder front2 relative place 1";
 pub(crate) const SELF_PREFIX: u64 = u64::MAX;
 
 /// The relative key of the unit's crate itself (a `CrateBucket` fact's key).
-pub(crate) const SELF_CRATE: u128 = blaze_own::blaze_int::Cast::<u64, u128>::widen(SELF_PREFIX) << 64;
+pub(crate) const SELF_CRATE: u128 = (SELF_PREFIX as u128) << 64;
 /// The relative key of the unit's root module.
 pub(crate) const SELF_ROOT: u128 = SELF_CRATE | 1;
 
@@ -133,8 +132,8 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 /// The cfg atoms `text` (one item's, its attributes included) evaluates under `cfg`, sorted by
 /// atom, once each. A superset of what its lowering asks (a predicate inside a macro's
 /// definition is read too): a superset only recomputes more, never shares wrongly.
-pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Vec<CfgRead>, CfgReadError> {
-    let stream = lex(text, edition, alloc).map_err(|_| CfgReadError::Lex)?;
+pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: std::alloc::Global) -> Result<Vec<CfgRead>, CfgReadError> {
+    let stream = lex(text, edition).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
     let mut out: Vec<CfgRead> = Vec::new();
     let ident = |i: usize| {
@@ -177,7 +176,7 @@ pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)],
                 out.push(CfgRead { atom: atom_digest(name, value), holds });
                 Ok(holds)
             };
-            cfg_predicate_at(&stream, start..end, alloc, &mut atom).map_err(|_| malformed(start))?;
+            cfg_predicate_at(&stream, start..end, &mut atom).map_err(|_| malformed(start))?;
         }
         i += 1;
     }
@@ -209,7 +208,7 @@ impl Relative for PrefixSwap {
         if key == self.own_crate {
             return SELF_CRATE;
         }
-        match blaze_own::Int::truncate_to::<u64>(key >> 64) == self.own {
+        match ((key >> 64) as u64) == self.own {
             true => (u128::from(SELF_PREFIX) << 64) | (key & u128::from(u64::MAX)),
             false => key,
         }
@@ -228,7 +227,7 @@ pub struct ByPlace {
 
 impl<'a> ByPlace {
     /// The places of crate `krate` of `names`.
-    pub fn of_names(names: &Names<'_>, krate: usize, _alloc: Alloc<'a>) -> Option<ByPlace> {
+    pub fn of_names(names: &Names<'_>, krate: usize, _alloc: std::alloc::Global) -> Option<ByPlace> {
         let owner = names.try_krate(krate)?;
         let key = owner.key;
         let own_crate = u128::from_be_bytes(key.0.fingerprint().0.to_le_bytes());
@@ -247,7 +246,7 @@ impl<'a> ByPlace {
         }
         rows.sort_unstable();
         dedup_sorted(&mut rows);
-        Some(ByPlace { own: blaze_own::Int::truncate_to::<u64>(own_crate >> 64), own_crate, root: checker_of(owner.root).0, rows })
+        Some(ByPlace { own: ((own_crate >> 64) as u64), own_crate, root: checker_of(owner.root).0, rows })
     }
 }
 
@@ -259,7 +258,7 @@ impl Relative for ByPlace {
         if key == self.root {
             return SELF_ROOT;
         }
-        if blaze_own::Int::truncate_to::<u64>(key >> 64) != self.own {
+        if ((key >> 64) as u64) != self.own {
             return key;
         }
         match self.rows.binary_search_by(|(k, _)| k.cmp(&key)) {
@@ -294,7 +293,7 @@ pub struct SharedReads {
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], _alloc: Alloc<'a>) -> SharedReads {
+pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], _alloc: std::alloc::Global) -> SharedReads {
     let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
@@ -345,7 +344,7 @@ pub struct SharedRecords<V> {
 }
 
 impl<'a, V> SharedRecords<V> {
-    pub fn new_in(_alloc: Alloc<'a>) -> SharedRecords<V> {
+    pub fn new_in(_alloc: std::alloc::Global) -> SharedRecords<V> {
         SharedRecords { rows: Vec::new() }
     }
 

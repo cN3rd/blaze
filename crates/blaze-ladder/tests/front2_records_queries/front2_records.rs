@@ -96,7 +96,6 @@ use blaze_ladder::front2::{Front2, fill, langs};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::{Kind, Ns, Paths};
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
@@ -219,7 +218,7 @@ fn answers<'n, S: NamesSource<'n>>(names: S, item: ItemKey) -> String {
         out.push_str("no module\n");
         return out;
     };
-    match names.traits_in_scope(module, Alloc::global()) {
+    match names.traits_in_scope(module, std::alloc::Global) {
         Ok(traits) => out.push_str(&format!("traits in scope {:?}\n", &traits[..])),
         Err(e) => out.push_str(&format!("traits in scope: {e:?}\n")),
     }
@@ -242,7 +241,7 @@ fn answers<'n, S: NamesSource<'n>>(names: S, item: ItemKey) -> String {
         }
     }
     for name in ["println", "vec", "no_such_macro_anywhere"] {
-        out.push_str(&format!("macro {name}: {:?}\n", paths.macro_body(module, false, &[name], blaze_own::Alloc::global()).map(|b| b.is_some())));
+        out.push_str(&format!("macro {name}: {:?}\n", paths.macro_body(module, false, &[name], std::alloc::Global).map(|b| b.is_some())));
     }
     out
 }
@@ -262,9 +261,9 @@ fn lang_answers<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>) -> String {
 /// The impl index's answers to `bool: Clone` and to bool's inherent impls, as text, and the
 /// trait question's candidates. `b` is the source's own index (`Buckets::new`, or
 /// `Buckets::lazy`, which `admit` then fills for each question's home).
-fn impl_answers<'n, S: NamesSource<'n>>(names: S, sized: Option<ItemKey>, frame: &'n blaze_mem::Frame, root: ItemKey, b: &mut Buckets) -> (String, usize) {
-    let mut keys = Keys::new_in(blaze_own::testing::heap().alloc());
-    let mut store = Store::new(sized, frame, blaze_own::Alloc::global());
+fn impl_answers<'n, S: NamesSource<'n>>(names: S, sized: Option<ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources, root: ItemKey, b: &mut Buckets) -> (String, usize) {
+    let mut keys = Keys::new_in(std::alloc::Global);
+    let mut store = Store::new(sized, frame, std::alloc::Global);
     let clone = Paths { names }.path(root, false, &["Clone"], Ns::Type).unwrap_or_else(|e| panic!("`Clone` from the program's root: {e}"));
     assert_eq!(clone.kind, Kind::Trait, "`Clone` names a trait");
     keys.item(clone.key).unwrap_or_else(|e| panic!("filing `Clone`: {e}"));
@@ -316,7 +315,7 @@ fn outcome(checked: &Result<blaze_typeck::Checked<'static>, CheckFail>) -> Strin
 /// the eleven bodies: the key map, the head store, the impl index, the constants).
 fn body_checked<'n, S: NamesSource<'n>>(
     names: S,
-    prepared: &'n Prepares<'n>,
+    prepared: &'n Prepares,
     keys: &mut Keys,
     index: &Index<'n>,
     store: &mut Store<'n>,
@@ -330,7 +329,7 @@ fn body_checked<'n, S: NamesSource<'n>>(
 /// [`body_checked`] with its phases' wall times: lowering, spelling and scope, the check.
 fn body_checked_timed<'n, S: NamesSource<'n>>(
     names: S,
-    prepared: &'n Prepares<'n>,
+    prepared: &'n Prepares,
     keys: &mut Keys,
     index: &Index<'n>,
     store: &mut Store<'n>,
@@ -500,11 +499,12 @@ fn heads_dump<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>) 
 
 /// A reader over `kept` alone: its log, its frame and itself live for the test (leaked: a
 /// `Records` borrows itself for its whole life).
-fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_mem::Frame) {
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the records reader's frame")));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, Alloc::global())));
+fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, std::alloc::Global)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    (Box::leak(Box::new(Records::new(keys, load, log, frame, Alloc::global()))), frame)
+    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), std::alloc::Global))), frame)
 }
 
 #[test]
@@ -526,14 +526,14 @@ fn records_answer_what_the_solved_names_answer() {
 
     // The solve, the records written from it, and every solved answer as text. Nothing of the
     // solved names leaves this block.
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     let make = |names: &blaze_scope::resolve::Names<'_>, no_items: Option<usize>| -> Kept {
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new(), no_items };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             // The bucket index resolved by the whole graph's names (`encode_with`): every impl
             // header's paths are walked to their end, as the reader's names would walk them.
-            kept.items.push(aligned(&items_record::encode_with(c, names, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.items.push(aligned(&items_record::encode_with(c, names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             // By each file's path in its package: what the items record asks for (D96).
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
             kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
@@ -542,10 +542,10 @@ fn records_answer_what_the_solved_names_answer() {
         kept
     };
     let (kept, kept_planted, kept_no_core, chosen, root, solved_items, solved_langs, solved_impls, solved_candidates, kept_bodies, kept_bodies_planted, kept_question, kept_question_text, solved_bodies, (io, out_ty), solved_heads) = {
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-        let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
         let root = names.root(0);
         let main = Paths { names: &names }.path(root, false, &["main"], Ns::Value).unwrap_or_else(|e| panic!("`main` from his crate root: {e}")).key;
         // Ten fns of blaze's own standard library, chosen by key: the ten least.
@@ -558,7 +558,7 @@ fn records_answer_what_the_solved_names_answer() {
         chosen.extend(fns);
         let solved_items: Vec<String> = chosen.iter().map(|k| answers(&names, *k)).collect();
         let solved_langs = lang_answers(&names, &front.index);
-        let mut buckets = Buckets::new_in(&names, &front.index, blaze_own::testing::heap().alloc());
+        let mut buckets = Buckets::new_in(&names, &front.index, std::alloc::Global);
         let (solved_impls, solved_candidates) = impl_answers(&names, front.index.lang("sized"), &frame, root, &mut buckets);
         // The proof's solved half: the eleven bodies lowered and checked over the solved names,
         // one store, key map, impl index and set of constants for the eleven.
@@ -566,8 +566,8 @@ fn records_answer_what_the_solved_names_answer() {
         let io = Paths { names: &names }.path(root, false, &["std", "Io"], Ns::Type).unwrap_or_else(|e| panic!("`std::Io` from his crate root: {e}")).key;
         // `Out`: the type `main`'s signature names (D104), for the planted bug.
         let out_ty = Paths { names: &names }.path(root, false, &["Out"], Ns::Type).unwrap_or_else(|e| panic!("`Out` from his crate root: {e}")).key;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
-        let (mut store, mut body_buckets, mut consts) = (Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+        let prepared = &Prepares::new();
+        let (mut store, mut body_buckets, mut consts) = (Store::new(front.index.lang("sized"), front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
         let mut solved_bodies: Vec<String> = Vec::new();
         for key in chosen.iter() {
             solved_bodies.push(body_checked(&names, prepared, &mut front.keys, &front.index, &mut store, &mut body_buckets, &mut consts, *key));
@@ -595,7 +595,7 @@ fn records_answer_what_the_solved_names_answer() {
 
     // Over the records alone.
     let (records, frame) = reader(keys, crate_names, kept);
-    let front = Front2::from_records(records, frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let front = Front2::from_records(records, frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let mut times = Vec::new();
     for (i, key) in chosen.iter().enumerate() {
         let start = Instant::now();
@@ -607,7 +607,7 @@ fn records_answer_what_the_solved_names_answer() {
     }
     let opened = records.opened();
     assert_eq!(lang_answers(records, &front.index), solved_langs, "the lang index over records (lang crates {lang_crates:?})");
-    let mut lazy = Buckets::lazy_in(records, blaze_own::testing::heap().alloc());
+    let mut lazy = Buckets::lazy_in(records, std::alloc::Global);
     let (impls, _) = impl_answers(records, front.index.lang("sized"), frame, root, &mut lazy);
     assert_eq!(impls, solved_impls, "the impl index over records");
     let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
@@ -622,8 +622,8 @@ fn records_answer_what_the_solved_names_answer() {
     // candidates of `bool: Clone` must be fewer than the solved names', and the answers differ.
     let (planted, planted_frame) = reader(keys, crate_names, kept_planted);
     planted.plant_no_impls(core);
-    let planted_front = Front2::from_records(planted, planted_frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over planted records: {e}"));
-    let mut planted_lazy = Buckets::lazy_in(planted, blaze_own::testing::heap().alloc());
+    let planted_front = Front2::from_records(planted, planted_frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over planted records: {e}"));
+    let mut planted_lazy = Buckets::lazy_in(planted, std::alloc::Global);
     let (planted_impls, planted_candidates) = impl_answers(planted, planted_front.index.lang("sized"), planted_frame, root, &mut planted_lazy);
     assert_ne!(planted_impls, solved_impls, "the planted bug (core's impl rows withheld) was not caught");
     assert!(planted_candidates < solved_candidates, "core's impl rows withheld: {planted_candidates} candidates, {solved_candidates} solved");
@@ -642,9 +642,9 @@ fn records_answer_what_the_solved_names_answer() {
     // THE PROOF: the eleven bodies checked over records alone. A fresh reader, so what it
     // opened is what the lang rows and these bodies asked for and nothing else.
     let (body_records, body_frame) = reader(keys, crate_names, kept_bodies);
-    let mut body_front = Front2::from_records(body_records, body_frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over the bodies' records: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
-    let (mut store, mut body_buckets, mut consts) = (Store::new(body_front.index.lang("sized"), body_frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+    let mut body_front = Front2::from_records(body_records, body_frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over the bodies' records: {e}"));
+    let prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
+    let (mut store, mut body_buckets, mut consts) = (Store::new(body_front.index.lang("sized"), body_frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
     let mut body_times = Vec::new();
     // Per body: its phases and what it opened beyond the bodies before it (the first body's
     // line says where its time goes).
@@ -710,24 +710,24 @@ fn records_answer_what_the_solved_names_answer() {
     // (D104: `out: Out`), so its head cannot be made and `main`'s outcome must differ.
     let (withheld, withheld_frame) = reader(keys, crate_names, kept_bodies_planted);
     withheld.plant_no_item(out_ty);
-    let mut withheld_front = Front2::from_records(withheld, withheld_frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over the withheld records: {e}"));
-    let withheld_prepared = Prepares::new_in(blaze_own::testing::bump());
-    let (mut withheld_store, mut withheld_buckets, mut withheld_consts) = (Store::new(withheld_front.index.lang("sized"), withheld_frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+    let mut withheld_front = Front2::from_records(withheld, withheld_frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over the withheld records: {e}"));
+    let withheld_prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
+    let (mut withheld_store, mut withheld_buckets, mut withheld_consts) = (Store::new(withheld_front.index.lang("sized"), withheld_frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
     let withheld_main = body_checked(withheld, withheld_prepared, &mut withheld_front.keys, &withheld_front.index, &mut withheld_store, &mut withheld_buckets, &mut withheld_consts, chosen[0]);
     assert_ne!(withheld_main, solved_bodies[0], "the planted bug (the item row of `Out` withheld) was not caught: `main` checks the same");
 
     // One candidates question over a reader asked nothing else: the texts it opens.
     let (asked, asked_frame) = reader(keys, crate_names, kept_question);
-    let asked_front = Front2::from_records(asked, asked_frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over the question's records: {e}"));
-    let mut asked_lazy = Buckets::lazy_in(asked, blaze_own::testing::heap().alloc());
+    let asked_front = Front2::from_records(asked, asked_frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over the question's records: {e}"));
+    let mut asked_lazy = Buckets::lazy_in(asked, std::alloc::Global);
     // The trait question ALONE first (`bool: Clone`: its home is core): what it opens and
     // files, before `impl_answers` asks it again (nothing more is opened for a crate filed)
     // and then asks the inherent question, whose home is every crate that may write an
     // incoherent impl.
     let before_alone = asked.opened();
     let (alone_opened, alone_rows, alone_text, alone_index, alone_asked, alone_reads, alone_home, clone_lib, alone_candidates) = {
-        let mut alone_keys = Keys::new_in(blaze_own::testing::heap().alloc());
-        let mut alone_store = Store::new(asked_front.index.lang("sized"), asked_frame, blaze_own::Alloc::global());
+        let mut alone_keys = Keys::new_in(std::alloc::Global);
+        let mut alone_store = Store::new(asked_front.index.lang("sized"), asked_frame, std::alloc::Global);
         let clone = Paths { names: asked }.path(root, false, &["Clone"], Ns::Type).unwrap_or_else(|e| panic!("`Clone` from the program's root over records: {e}"));
         alone_keys.item(clone.key).unwrap_or_else(|e| panic!("filing `Clone`: {e}"));
         // As production does before reading a home: the question's coherence wants are made first.
@@ -762,8 +762,8 @@ fn records_answer_what_the_solved_names_answer() {
     // filed from its header's text as before the rows were read. It must answer the same and
     // open more texts.
     let (by_text, by_text_frame) = reader(keys, crate_names, kept_question_text);
-    let by_text_front = Front2::from_records(by_text, by_text_frame, &lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over the text question's records: {e}"));
-    let mut by_text_lazy = Buckets::lazy_in(by_text, blaze_own::testing::heap().alloc());
+    let by_text_front = Front2::from_records(by_text, by_text_frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over the text question's records: {e}"));
+    let mut by_text_lazy = Buckets::lazy_in(by_text, std::alloc::Global);
     by_text_lazy.plant_no_rows();
     let (by_text_impls, _) = impl_answers(by_text, by_text_front.index.lang("sized"), by_text_frame, root, &mut by_text_lazy);
     assert_eq!(by_text_impls, solved_impls, "the impl index over a fresh reader, every impl filed from text");
@@ -782,8 +782,8 @@ fn records_answer_what_the_solved_names_answer() {
     assert!(!in_bucket.is_empty() && in_bucket.iter().all(|k| alone_candidates.contains(k)), "core files {in_bucket:?} under (`Clone`, `bool`); the question's candidates are {alone_candidates:?}");
     asked.plant_no_bucket_impl(in_bucket[0]);
     let planted_candidates = {
-        let mut planted_index = Buckets::lazy_in(asked, blaze_own::testing::heap().alloc());
-        let planted_keys = Keys::new_in(blaze_own::testing::heap().alloc());
+        let mut planted_index = Buckets::lazy_in(asked, std::alloc::Global);
+        let planted_keys = Keys::new_in(std::alloc::Global);
         planted_keys.item(clone_lib).unwrap_or_else(|e| panic!("filing `Clone`: {e}"));
         planted_index.admit_asked(asked, &planted_keys, alone_home, Ask::Trait(checker_of(clone_lib), Shape::Bool)).unwrap_or_else(|e| panic!("admit `bool: Clone` (planted): {e}"));
         planted_index.trait_candidates(checker_of(clone_lib), Shape::Bool, alone_home)
@@ -877,16 +877,16 @@ fn records_answer_what_the_solved_names_answer() {
     let core_root = asked.root_module(core).must("core's root module");
     let display = Paths { names: asked }.path(core_root, false, &["fmt", "Display"], Ns::Type).unwrap_or_else(|e| panic!("`fmt::Display` from core's root over records: {e}"));
     assert_eq!(display.kind, Kind::Trait, "`fmt::Display` names a trait");
-    let mut display_keys = Keys::new_in(blaze_own::testing::heap().alloc());
+    let mut display_keys = Keys::new_in(std::alloc::Global);
     display_keys.item(display.key).unwrap_or_else(|e| panic!("filing `Display`: {e}"));
     display_keys.item(io).unwrap_or_else(|e| panic!("filing `Io`: {e}"));
-    let mut display_store = Store::new(asked_front.index.lang("sized"), asked_frame, blaze_own::Alloc::global());
+    let mut display_store = Store::new(asked_front.index.lang("sized"), asked_frame, std::alloc::Global);
     let (display_trait, io_shape) = (checker_of(display.key), Shape::Adt(checker_of(io)));
     // As production does before reading a home: the question's coherence wants are made first.
     prepare_home(asked, &mut display_keys, &mut display_store, Ask::Trait(display_trait, io_shape)).unwrap_or_else(|e| panic!("prepare coherence: {e}"));
     let display_home = trait_home(asked, &display_keys, &display_store, display_trait, io_shape).unwrap_or_else(|e| panic!("trait home: {e}"));
     let before_display = asked.opened();
-    let mut display_index = Buckets::lazy_in(asked, blaze_own::testing::heap().alloc());
+    let mut display_index = Buckets::lazy_in(asked, std::alloc::Global);
     display_index.admit_asked(asked, &display_keys, display_home, Ask::Trait(display_trait, io_shape)).unwrap_or_else(|e| panic!("admit `Display`: {e}"));
     let after_display = asked.opened();
     let reads = display_index.trait_reads(display_trait, io_shape);

@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `blaze run`'s setting: the dev profile's overflow checks (D101).
     let new = NewFront { package, edition, shelf, overflow: blaze_build::OverflowChecks::On };
     let mut lines = String::new();
-    let alloc = blaze_own::Heap::process().alloc();
+    let alloc = std::alloc::Global;
     let tc = match shelf {
         Some(shelf) => Toolchain::open(&mut DirShelf::new(shelf.into())).map_err(|e| format!("the toolchain: {e}"))?,
         None => Toolchain::none(alloc),
@@ -58,11 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).map_err(|e| format!("the program's texts: {e}"))?;
     let user = texts.user();
     let appended = user.files.iter().any(|(_, text)| text.contains("mod __blaze_entry"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer)?;
-    let erased = blaze_own::Erased::new(&frame);
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let inputs = Inputs::new(&user, &tc).map_err(|e| format!("the crates: {e}"))?;
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, erased.bump()).map_err(|e| format!("resolve_crates: {e}"))?;
+    let names = inputs.resolve(&crates).map_err(|e| format!("resolve_crates: {e}"))?;
     {
         let mut left_out = Vec::new();
         match Front2Program::survey(&names, &frame, &files, &mut left_out, alloc) {

@@ -42,7 +42,7 @@ fn missing_bytes() -> usize {
 
 #[test]
 fn macro_generated_slots_bytes_are_values_in_front2() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -52,9 +52,9 @@ fn macro_generated_slots_bytes_are_values_in_front2() {
     let user = UserCrate { name: "eb5", dir: "/eb5/", root, files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).must("fixture and standard library");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
+    let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("front2");
     let bodies = world.bodies(alloc);
 

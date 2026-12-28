@@ -31,7 +31,7 @@
 //! A key none of these finds is [`LazyRefusal::NotFound`], naming the crate and what was
 //! searched.
 
-use super::super::{Alloc, Box, ItemKey, LibKey, MemberKind, Vec, checker_of, format};
+use super::super::{Box, ItemKey, LibKey, MemberKind, Vec, checker_of, format};
 use super::{CapVec, LazyProgram, LazyRefusal, Map, NamesSource, PositionSource, SharedLazyFront};
 
 use crate::front2::keys::{Keys, member_key_of, member_kind};
@@ -68,7 +68,7 @@ impl MemberRow<'_> {
 /// What a crate's member rows were keyed to: each member's checker key, `None` where two
 /// members' keys are one (rule 21: refused when asked), and how many containers were read.
 pub(super) struct MemberIndex<'n> {
-    pub(crate) rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState, Alloc<'n>>,
+    pub(crate) rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState, std::alloc::Global>,
     pub(crate) containers: u32,
 }
 
@@ -83,7 +83,7 @@ pub(super) struct LocalEntry<'n> {
 /// Per-crate cache of body-local item derivation chains built once on the first unhinted
 /// `locate_local` miss in a crate, eliminating repeated O(crate_fns) lex scans.
 pub(super) struct LocalIndex<'n> {
-    pub(crate) by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>>,
+    pub(crate) by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, std::alloc::Global>,
     pub(crate) after_call: Vec<LocalEntry<'n>>,
     pub(crate) after_call_next: usize,
     pub(crate) nested_queue: Vec<Chain<'n>>,
@@ -169,7 +169,7 @@ fn probe_container_member<'n, C: MemberCatalog<'n>>(
 // Collect before reading members so the source never has to reenter its item iterator.
 type Containers<'n> = CapVec<(LibKey, ItemKind)>;
 
-fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: Alloc<'n>) -> Containers<'n> {
+fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: std::alloc::Global) -> Containers<'n> {
     let mut containers = CapVec::new();
     catalog.catalog_each_lang(krate, &mut |_, lib| match catalog.catalog_kind_of_item(lib) {
         Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind)) },
@@ -184,7 +184,7 @@ fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: A
     containers
 }
 
-fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: Alloc<'n>) -> Option<Containers<'n>> {
+fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: std::alloc::Global) -> Option<Containers<'n>> {
     let mut containers = CapVec::new();
     let listed = catalog.catalog_each_item_kind(krate, &mut |lib, kind, ctor| {
         if matches!(kind, ItemKind::Trait | ItemKind::Impl) || (kind == ItemKind::Struct && ctor) {
@@ -212,7 +212,7 @@ fn index_members<'n, C: MemberCatalog<'n>>(
 fn member_index<'n, C: MemberCatalog<'n>>(
     catalog: C,
     containers: Containers<'n>,
-    alloc: Alloc<'n>,
+    alloc: std::alloc::Global,
 ) -> MemberIndex<'n> {
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
     let mut rows = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -227,7 +227,7 @@ fn member_index<'n, C: MemberCatalog<'n>>(
 fn shared_member_index<'n, C: MemberCatalog<'n>>(
     catalog: C,
     containers: Containers<'n>,
-    alloc: blaze_own::SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> super::shared::SharedMemberIndex {
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
     let mut ix = super::shared::SharedMemberIndex::new_in(count, alloc);
@@ -247,7 +247,7 @@ enum ChainEdge {
     Member(usize, ItemKey),
 }
 
-fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState, Alloc<'_>>, chain: &[LowerTarget]) -> Option<bool> {
+fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState, std::alloc::Global>, chain: &[LowerTarget]) -> Option<bool> {
     let mut parent = 0;
     for (i, &target) in chain.iter().enumerate() {
         let edge = match target {
@@ -679,7 +679,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if self.names_failed() {
             return Err(LazyRefusal::Unanswered { question: "local item records", item: self.crate_shown(krate) });
         }
-        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, std::alloc::Global> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut after_call: Vec<LocalEntry<'n>> = Vec::new();
         let mut seen_chains = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut read = 0usize;
@@ -884,7 +884,7 @@ mod locate_tests {
         let paths: &[&[LowerTarget]] = &[
             &[a, b], &[a], &[member, b], &[b], &[a, b], &[b, b], &[a], &[a, b, b], &[member, b],
         ];
-        let mut seen = Map::with_hasher_in(foldhash::fast::FixedState::default(), blaze_own::testing::heap().alloc());
+        let mut seen = Map::with_hasher_in(foldhash::fast::FixedState::default(), std::alloc::Global);
         for (at, &path) in paths.iter().enumerate() {
             assert_eq!(first_chain(&mut seen, path), Some(!paths[..at].contains(&path)));
         }
@@ -904,7 +904,7 @@ mod locate_tests {
 
     #[test]
     fn derived_member_keys_file_the_container_and_refuse_clashes() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let keys = Keys::new_in(alloc);
         let container = LibKey(blaze_ids::ContentId([3; 32]));
         let row = MemberRow { container, kind: MemberKind::Fn, name: "method" };
@@ -1046,7 +1046,7 @@ mod locate_tests {
             SpyContainer { lib: tuple_struct, kind: ItemKind::Struct, lang: None, ctor: true, members: &[] },
         ];
         let spy = SpyCatalog::new(&containers);
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         // 1. Targeted lang fast path resolves `PartialEq::eq` with 0 `each_item` calls and 0 `WithText` calls!
         let lang_ix = member_index(&spy, lang_containers(&spy, 0, alloc), alloc);

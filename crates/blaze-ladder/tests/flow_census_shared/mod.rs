@@ -39,17 +39,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 use hashbrown::HashMap as Map;
-use blaze_ladder::{Covariant, format_covariant};
 use blaze_ladder::front2::borrows::{BorrowRefused, BorrowVerdict};
 use blaze_ladder::front2::keys::MemberKind;
 use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld, Refused};
 use blaze_ladder::front2::tables::cost::{Cost, Gauge, PARTS, Spent};
-use blaze_mem::Frame;
-use blaze_own::cap::{String, Vec};
-use blaze_own::ABTreeMap;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::format_into;
+use std::string::String;
+use std::vec::Vec;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use blaze_scope::resolve::Names;
 use blaze_surface::ItemDetail;
 
@@ -154,15 +151,15 @@ impl Gauge for Clock {
 
 /// Counts by name, each with its first [`EXAMPLES`] examples; printed largest first.
 struct Groups {
-    by: Covariant<'static, Map<Text, (usize, Vec<Text>), foldhash::fast::FixedState>>,
+    by: Map<Text, (usize, Vec<Text>), foldhash::fast::FixedState>,
 }
 
 impl Groups {
-    fn new_in(a: Alloc<'static>) -> Groups {
-        Groups { by: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), a) }
+    fn new_in(a: std::alloc::Global) -> Groups {
+        Groups { by: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
-    fn file(&mut self, name: Text, example: impl FnOnce() -> Text, alloc: Alloc<'static>) {
+    fn file(&mut self, name: Text, example: impl FnOnce() -> Text, alloc: std::alloc::Global) {
         let slot = self.by.entry(name).or_insert_with(|| (0, Vec::new()));
         slot.0 += 1;
         if slot.1.len() < EXAMPLES {
@@ -175,17 +172,17 @@ impl Groups {
     }
 
     /// `{title} ({forms}), largest first:` then each name with its count and examples; ties by name.
-    fn print(&self, title: &str, out: &mut Text, alloc: Alloc<'_>) {
+    fn print(&self, title: &str, out: &mut Text, alloc: std::alloc::Global) {
         let mut sorted = Vec::new();
         for (name, (n, ex)) in self.by.iter() {
             sorted.push((name.as_str(), *n, ex.as_slice()));
         }
         sorted.sort_unstable_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(y.0)));
-        format_into!(out, "{title} ({}), largest first:\n", sorted.len());
+        write!(out, "{title} ({}), largest first:\n", sorted.len()).expect("write to the census report");
         for (name, n, ex) in sorted.iter() {
-            format_into!(out, "{n:6} {name}\n");
+            write!(out, "{n:6} {name}\n").expect("write to the census report");
             for x in ex.iter() {
-                format_into!(out, "         e.g. {x}\n");
+                write!(out, "         e.g. {x}\n").expect("write to the census report");
             }
         }
     }
@@ -222,12 +219,12 @@ fn first_word(debug: &str) -> &str {
 /// The form a refusal is counted under: the lowering's form by its name (as the census before
 /// this one named it), every other refusal by its variant, a call's or a fact's with what it
 /// lacked. The callee, the ADT and the range are in the example, not the name.
-fn form_name(r: &BorrowRefused, alloc: Alloc<'static>) -> Text {
+fn form_name(r: &BorrowRefused, alloc: std::alloc::Global) -> Text {
     use blaze_borrow::lower::{Form, OneRuleWhy};
 
     let class = |prefix: &str, value: &dyn core::fmt::Debug| {
-        let debug = format_covariant(alloc, format_args!("{value:?}"));
-        format_covariant(alloc, format_args!("{prefix}{}", first_word(debug.as_str())))
+        let debug = std::fmt::format(format_args!("{value:?}"));
+        std::fmt::format(format_args!("{prefix}{}", first_word(debug.as_str())))
     };
     match r {
         BorrowRefused::Lower(x) => {
@@ -235,9 +232,9 @@ fn form_name(r: &BorrowRefused, alloc: Alloc<'static>) -> Text {
                 return class("", &x.form);
             };
             match why {
-                OneRuleWhy::Unselected { why: u, .. } => format_covariant(alloc, format_args!("OneRule Unselected/{u:?}")),
-                OneRuleWhy::Count { why: c, at, .. } => format_covariant(alloc, format_args!("OneRule Count/{at:?}/{c:?}")),
-                OneRuleWhy::Malformed { why: m, .. } => format_covariant(alloc, format_args!("OneRule Malformed/{m:?}")),
+                OneRuleWhy::Unselected { why: u, .. } => std::fmt::format(format_args!("OneRule Unselected/{u:?}")),
+                OneRuleWhy::Count { why: c, at, .. } => std::fmt::format(format_args!("OneRule Count/{at:?}/{c:?}")),
+                OneRuleWhy::Malformed { why: m, .. } => std::fmt::format(format_args!("OneRule Malformed/{m:?}")),
                 OneRuleWhy::Shape { why: s, .. } => class("OneRule Shape/", s),
                 OneRuleWhy::HigherRanked { .. }
                 | OneRuleWhy::PositionsNotSlots { .. }
@@ -252,7 +249,7 @@ fn form_name(r: &BorrowRefused, alloc: Alloc<'static>) -> Text {
         BorrowRefused::Stricter(x) => class("Stricter ", &x.form),
         BorrowRefused::CallUnrelated { lacks, .. } => class("CallUnrelated ", lacks),
         BorrowRefused::RegionsUnread { why, .. } => class("RegionsUnread ", why),
-        BorrowRefused::FactUnknown { fact, .. } => format_covariant(alloc, format_args!("FactUnknown {fact}")),
+        BorrowRefused::FactUnknown { fact, .. } => std::fmt::format(format_args!("FactUnknown {fact}")),
         BorrowRefused::AdtNotMade { why, .. } => class("AdtNotMade ", why),
         BorrowRefused::Untyped(_)
         | BorrowRefused::FactUnread(_)
@@ -264,7 +261,7 @@ fn form_name(r: &BorrowRefused, alloc: Alloc<'static>) -> Text {
 }
 
 /// Why a body's types were not checked clean, by the class its verdict names.
-fn why_untyped(types: &BodyVerdict<'_>) -> &'static str {
+fn why_untyped(types: &BodyVerdict) -> &'static str {
     match &types.refused {
         Some(r) => r.text(),
         None if !types.diagnostics.is_empty() => "type errors",
@@ -275,7 +272,7 @@ fn why_untyped(types: &BodyVerdict<'_>) -> &'static str {
 
 /// Every fn body of crate `krate` with a body text, in key order: free fns (a declaration
 /// ending in `;` has none), then, at each impl's or trait's key, its fn members.
-fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc: Alloc<'static>) -> Vec<Entry<'n>> {
+fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc: std::alloc::Global) -> Vec<Entry<'n>> {
     let resolver = world.front.resolver;
     let mut items = Vec::new();
     for (k, _, _) in names.items(krate) {
@@ -300,20 +297,20 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
             ItemDetail::Fn { .. } if members.binary_search(&k).is_err() => {
                 if !it.text.trim_end().ends_with(';') {
                     let module = names.krate(krate).path_of(it.module).unwrap_or("?");
-                    entries.push(Entry { body: BodyRef::Free(k), path: format_covariant(alloc, format_args!("{module}::{}", it.name.unwrap_or("?"))), text: it.text });
+                    entries.push(Entry { body: BodyRef::Free(k), path: std::fmt::format(format_args!("{module}::{}", it.name.unwrap_or("?"))), text: it.text });
                 }
             }
             ItemDetail::Impl | ItemDetail::Trait => {
                 let is_trait = matches!(d, ItemDetail::Trait);
                 let mut head = String::new();
                 match it.impl_header {
-                    Some(h) => format_into!(&mut head, "{h:.60}"),
-                    None => format_into!(&mut head, "trait {}", it.name.unwrap_or("?")),
+                    Some(h) => write!(&mut head, "{h:.60}").expect("write to the census report"),
+                    None => write!(&mut head, "trait {}", it.name.unwrap_or("?")).expect("write to the census report"),
                 }
                 for m in names.members(k).unwrap_or(&[]) {
                     let (ItemDetail::Fn { .. }, Some(name)) = (m.detail, m.name) else { continue };
                     let body = BodyRef::Member { container: k, is_trait, kind: MemberKind::Fn, name };
-                    entries.push(Entry { body, path: format_covariant(alloc, format_args!("<{head}>::{name}")), text: m.text });
+                    entries.push(Entry { body, path: std::fmt::format(format_args!("<{head}>::{name}")), text: m.text });
                 }
             }
             ItemDetail::Fn { .. }
@@ -351,7 +348,7 @@ struct Tally {
     refused: Groups,
     findings: Vec<Text>,
     finding_bodies: usize,
-    kinds: ABTreeMap<'static, &'static str, usize>,
+    kinds: BTreeMap<&'static str, usize>,
     /// The cost meter's parts over every body checked, and the borrows part over the clean ones.
     spent: Spent,
     checked: usize,
@@ -362,7 +359,7 @@ struct Tally {
 
 impl Tally {
     /// One body's verdicts filed.
-    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict<'_>, borrows: &BorrowVerdict, took: Duration, spent: &Spent, alloc: Alloc<'static>) {
+    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict, borrows: &BorrowVerdict, took: Duration, spent: &Spent, alloc: std::alloc::Global) {
         if matches!(types.refused, Some(Refused::NoBody)) {
             self.no_body += 1;
             return;
@@ -370,21 +367,21 @@ impl Tally {
         self.checked += 1;
         self.spent.add(spent);
         if let Some(BorrowRefused::Untyped(_)) = borrows.refused {
-            self.not_clean.file(format_covariant(alloc, format_args!("{}", why_untyped(types))), || {
+            self.not_clean.file(std::fmt::format(format_args!("{}", why_untyped(types))), || {
                 let mut x = e.path.clone();
                 match (&types.refused, types.diagnostics.first(), types.gaps.first()) {
                     (Some(r), _, _) => {
                         x.push_str(": ");
-                        clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x);
+                        clipped(std::fmt::format(format_args!("{r:?}")).as_str(), DETAIL, &mut x);
                     }
                     (None, Some(d), _) => {
-                        format_into!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code);
+                        write!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code).expect("write to the census report");
                         snippet(e.text, d.start, d.end, &mut x);
                         x.push('`');
                     }
                     (None, None, Some(g)) => {
                         x.push_str(": ");
-                        clipped(format_covariant(alloc, format_args!("{g:?}")).as_str(), DETAIL, &mut x);
+                        clipped(std::fmt::format(format_args!("{g:?}")).as_str(), DETAIL, &mut x);
                     }
                     (None, None, None) => {}
                 }
@@ -401,17 +398,17 @@ impl Tally {
                 let mut x = e.path.clone();
                 match r.range() {
                     Some((s, end)) => {
-                        format_into!(&mut x, " at {s}..{end}: `");
+                        write!(&mut x, " at {s}..{end}: `").expect("write to the census report");
                         snippet(e.text, s, end, &mut x);
                         x.push('`');
                     }
                     None => x.push_str(" at -"),
                 }
                 if let Some((s, end)) = borrows.within {
-                    format_into!(&mut x, " in the closure or async block at {s}..{end}");
+                    write!(&mut x, " in the closure or async block at {s}..{end}").expect("write to the census report");
                 }
                 x.push_str("; ");
-                clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x);
+                clipped(std::fmt::format(format_args!("{r:?}")).as_str(), DETAIL, &mut x);
                 x
             },
             alloc),
@@ -427,9 +424,9 @@ impl Tally {
         }
         for d in borrows.findings.iter() {
             *self.kinds.entry(d.code).or_insert(0) += 1;
-            let mut x = format_covariant(alloc, format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
+            let mut x = std::fmt::format(format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
             snippet(e.text, d.start, d.end, &mut x);
-            format_into!(&mut x, "`: {}", d.text);
+            write!(&mut x, "`: {}", d.text).expect("write to the census report");
             self.findings.push(x);
         }
     }
@@ -438,10 +435,10 @@ impl Tally {
 /// The census of crate `krate` (named `cname`) over `world`, at most `cap` bodies: each checked
 /// by `world.check_borrows`, its verdicts made in a frame reset after it. `frame` is the test's
 /// (the cost meter is placed in it), `alloc` its handle; `start` when the test began.
-pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static Frame, start: Instant, alloc: Alloc<'static>) -> Report {
+pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static blaze_ladder::front2::locals::LocalSources, start: Instant, alloc: std::alloc::Global) -> Report {
     let entries = list(names, world, krate, alloc);
-    let clock: &'static Clock = frame.alloc(Clock { base: Instant::now() });
-    let cost: &'static Cost<'static> = frame.alloc(Cost::new(clock));
+    let clock: &'static Clock = &*std::boxed::Box::leak(std::boxed::Box::new(Clock { base: Instant::now() }));
+    let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(clock)));
     world.set_cost(Some(cost));
     let mut t = Tally {
         no_body: 0,
@@ -452,13 +449,12 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         refused: Groups::new_in(alloc),
         findings: Vec::new(),
         finding_bodies: 0,
-        kinds: ABTreeMap::new_in(alloc),
+        kinds: BTreeMap::new(),
         spent: Spent::default(),
         checked: 0,
         borrows_ns: 0,
         slowest: Vec::new(),
     };
-    let mut body_frame = must_ok(Frame::with_reserve(BODY_RESERVE, blaze_mem::tag::Tag::Infer), "the frame each body is checked in");
     let (mut taken, mut capped) = (0usize, false);
     let started = Instant::now();
     let prev_hook = std::panic::take_hook();
@@ -470,8 +466,7 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         }
         taken += 1;
         {
-            let erased = Erased::new(&body_frame);
-            let body_alloc = erased.handle();
+            let body_alloc = std::alloc::Global;
             let before = cost.spent();
             let t0 = Instant::now();
             let got = catch_unwind(AssertUnwindSafe(|| world.check_borrows(e.body, body_alloc)));
@@ -484,11 +479,10 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
                     t.checked += 1;
                     t.spent.add(&spent);
                     t.panics.push(at);
-                    t.refused.file(format_covariant(alloc, format_args!("Panic (the engine's check panicked)")), || e.path.clone(), alloc);
+                    t.refused.file(std::fmt::format(format_args!("Panic (the engine's check panicked)")), || e.path.clone(), alloc);
                 }
             }
         }
-        body_frame.reset();
     }
     std::panic::set_hook(prev_hook);
     let checking = started.elapsed();
@@ -497,16 +491,16 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
     let refused = t.refused.total();
     let clean = t.whole + refused;
     let mut out = String::new();
-    format_into!(
+    write!(
         &mut out,
         "{cname}: clean bodies {clean}; borrow-checked whole {}; refused {refused}; accepted {}; findings {} (in {} bodies)\n",
         t.whole,
         t.accepted,
         t.findings.len(),
         t.finding_bodies
-    );
+    ).expect("write to the census report");
     let build = if cfg!(debug_assertions) { "a debug build" } else { "a release build" };
-    format_into!(
+    write!(
         &mut out,
         "bodies listed {} (taken {taken}, cap {cap}); no body {}; not clean in the type checker {}; panics {}; {build}; {:?} in all ({checking:?} checking)\n",
         entries.len(),
@@ -514,41 +508,41 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         t.not_clean.total(),
         t.panics.len(),
         start.elapsed()
-    );
+    ).expect("write to the census report");
     out.push_str("path: the engine's own, `ProjectWorld::check_borrows` (front2/borrows.rs): types, facts from the heads, the body's flow and each closure's and async block's flow; no body sources set (a body's `env!`, include and proc macro calls are refused by name)\n");
     let per = |ns: u64, n: usize| Duration::from_nanos(if n == 0 { 0 } else { ns / must_ok(u64::try_from(n), "body count") });
-    format_into!(&mut out, "time per body checked ({} bodies, the cost meter's parts):", t.checked);
+    write!(&mut out, "time per body checked ({} bodies, the cost meter's parts):", t.checked).expect("write to the census report");
     let mut parts_ns = 0u64;
     for (i, p) in PARTS.iter().enumerate() {
         parts_ns += t.spent.ns[i];
-        format_into!(&mut out, "{} {} {:?}", if i == 0 { "" } else { "," }, p.name(), per(t.spent.ns[i], t.checked));
+        write!(&mut out, "{} {} {:?}", if i == 0 { "" } else { "," }, p.name(), per(t.spent.ns[i], t.checked)).expect("write to the census report");
     }
     let wall = u64::try_from(checking.as_nanos()).unwrap_or(u64::MAX);
-    format_into!(&mut out, "; outside every part {:?}\n", per(wall.saturating_sub(parts_ns), t.checked));
-    format_into!(
+    write!(&mut out, "; outside every part {:?}\n", per(wall.saturating_sub(parts_ns), t.checked)).expect("write to the census report");
+    write!(
         &mut out,
         "time per clean body in the borrow check (facts, every flow lowered, moves and loans checked): {:?}; not split into flow lowering, move check, tier one and tier two, and which tier accepted not said (blaze-flow `check` runs them in one call)\n",
         per(t.borrows_ns, clean)
-    );
+    ).expect("write to the census report");
     t.not_clean.print("NOT CLEAN in the type checker by why", &mut out, alloc);
     t.refused.print("REFUSED by form", &mut out, alloc);
-    format_into!(&mut out, "FINDINGS by kind: {:?}\n", t.kinds);
+    write!(&mut out, "FINDINGS by kind: {:?}\n", t.kinds).expect("write to the census report");
     for f in t.findings.iter() {
-        format_into!(&mut out, "  {f}\n");
+        write!(&mut out, "  {f}\n").expect("write to the census report");
     }
     t.slowest.sort_unstable_by(|x, y| y.0.cmp(&x.0).then_with(|| x.2.cmp(&y.2)));
     out.push_str("slowest clean bodies (types + borrows; the borrows part beside):\n");
     for &(took, borrows_ns, at) in t.slowest.iter().take(SLOWEST) {
-        format_into!(&mut out, "  {took:?} (borrows {:?}) {}\n", Duration::from_nanos(borrows_ns), entries[at].path);
+        write!(&mut out, "  {took:?} (borrows {:?}) {}\n", Duration::from_nanos(borrows_ns), entries[at].path).expect("write to the census report");
     }
     if !t.panics.is_empty() {
         out.push_str("panicked bodies:\n");
         for &at in t.panics.iter() {
-            format_into!(&mut out, "  {}\n", entries[at].path);
+            write!(&mut out, "  {}\n", entries[at].path).expect("write to the census report");
         }
     }
     let gate = Gate { bodies: clean, whole: t.whole, refused, findings: t.findings.len(), capped };
-    format_into!(&mut out, "gate: bodies {}, whole {}, refused {}, false findings {}\n", gate.bodies, gate.whole, gate.refused, gate.findings);
+    write!(&mut out, "gate: bodies {}, whole {}, refused {}, false findings {}\n", gate.bodies, gate.whole, gate.refused, gate.findings).expect("write to the census report");
     Report { text: out, gate }
 }
 

@@ -41,7 +41,6 @@ use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::zir::{Refused, TypeckBody};
 use blaze_zir::body::{TextAt, ZirBodyView};
-use blaze_own::Alloc;
 use super::source::NamesSource;
 use blaze_typeck as tc;
 use crate::front_words::integer_suffix;
@@ -65,7 +64,7 @@ pub(crate) const MOST_STEPS: u32 = 4096;
 /// Array types and repeat expressions share the evaluator's target-usize
 /// conversion. A symbolic parameter stays a ConstParam until substitution.
 pub(super) fn concrete_length<'n>(
-    names: impl NamesSource<'n>, module: LibKey, bits: u128, at: blaze_surface::Range, alloc: Alloc<'_>,
+    names: impl NamesSource<'n>, module: LibKey, bits: u128, at: blaze_surface::Range, alloc: std::alloc::Global,
 ) -> Result<u128, Why> {
     use blaze_consteval::comptime_types::UnifiedComptimeArg;
     // Small lengths are valid even in a synthetic unit with empty cfg.
@@ -77,7 +76,7 @@ pub(super) fn concrete_length<'n>(
     let layout = target.ok_or(Why::Unsupported("missing `target_pointer_width` in crate cfg", at))?;
     let overflow = || Why::Program(format!("array length `{bits}` overflows `usize` ({} bits)", layout.ptr_bits()).into_boxed_str(), at);
     let value = i128::try_from(bits).map_err(|_| overflow())?;
-    let expr = blaze_ty::LinearConstExpr::constant(value, alloc);
+    let expr = blaze_ty::LinearConstExpr::constant(value);
     let arg = UnifiedComptimeArg::eval_array_len(&expr, &[], layout).map_err(|_| overflow())?;
     let UnifiedComptimeArg::Value(value) = arg else {
         return Err(Why::Unsupported("a non-scalar concrete array length", at));
@@ -247,7 +246,7 @@ fn integer_operand(text: &str, ty: tc::PNode) -> Option<u128> {
 #[derive(Debug)]
 enum LiteralError {
     Source(TextAt),
-    Overflow(blaze_own::blaze_int::Narrowed),
+    Overflow(core::num::TryFromIntError),
 }
 
 impl LiteralError {
@@ -627,21 +626,6 @@ pub(super) fn check_infra_head_error(error: &CheckFail) -> Option<super::heads::
             let item = super::anon::body_need_key(*owner);
             Some(HeadError::infrastructure(item, Infrastructure::BodyTable { item, cause: Box::new(*error) }))
         }
-        CheckFail::Frame { owner, error } => {
-            use blaze_mem::MemError;
-            // MemError is not Clone, but every field is Copy. Keep the full typed
-            // cause when projecting a borrowed failure into an owned diagnostic.
-            let cause = match *error {
-                MemError::Reserve { tag, bytes, os } => MemError::Reserve { tag, bytes, os },
-                MemError::Commit { tag, bytes, os } => MemError::Commit { tag, bytes, os },
-                MemError::Exhausted { tag, reserved, wanted } => MemError::Exhausted { tag, reserved, wanted },
-                MemError::TooLarge { tag, what, wanted } => MemError::TooLarge { tag, what, wanted },
-                MemError::Evict { tag, os } => MemError::Evict { tag, os },
-            };
-            Some(HeadError::infrastructure(super::anon::body_need_key(*owner),
-                Infrastructure::Frame { owner: *owner, cause: cause.into() },
-            ))
-        }
         CheckFail::Tables { owner, error } => Some(HeadError::infrastructure(super::anon::body_need_key(*owner),
             Infrastructure::ImplTables { owner: *owner, cause: Box::new(error.clone()) },
         )),
@@ -691,14 +675,14 @@ impl<'n> LitTable<'n> {
     /// Every literal of `body`, read where it was written (`ZirBodyView::text_at`), never at its site.
     /// `alloc`: kept with the checked body in [`Consts`] past the body's check, so the store's
     /// own allocator (`store.tys.alloc()`), never the per-body scratch.
-    fn of(view: &ZirBodyView<'_>, body: &TypeckBody, source: &'n str, alloc: Alloc<'static>) -> Result<Self, LiteralError> {
+    fn of(view: &ZirBodyView<'_>, body: &TypeckBody, source: &'n str, alloc: std::alloc::Global) -> Result<Self, LiteralError> {
         let text = if view.expansion_keys.is_empty() && core::ptr::eq(view.item(), source) {
             Cow::Borrowed(source)
         } else {
             Cow::Owned(String::new())
         };
         let mut t = LitTable { text, normalized: None, exprs: (Vec::new(), Vec::new()), pats: (Vec::new(), Vec::new()) };
-        let index = |value| blaze_own::blaze_int::len32(value).map_err(LiteralError::Overflow);
+        let index = |value| u32::try_from(value).map_err(LiteralError::Overflow);
         let put = |text: &mut Cow<'n, str>, range: blaze_zir::body::BodyRange| -> Result<Range, LiteralError> {
             let s = view.text_at(range).map_err(LiteralError::Source)?;
             if let Cow::Borrowed(_) = text {
@@ -740,7 +724,7 @@ impl<'n> LitTable<'n> {
     /// an enclosing operation can erase evidence of an overflowing operand.
     fn check_integers(
         &mut self, item: ItemKey, body: &TypeckBody, checked: &Checked<'_>,
-        target: blaze_ty::TargetLayout, alloc: Alloc<'_>,
+        target: blaze_ty::TargetLayout, alloc: std::alloc::Global,
     ) -> Result<(), ConstFail> {
         let types = checked.types.view();
         let mut negated = None;
@@ -846,11 +830,11 @@ fn literal_ranges_borrow_only_the_lowered_source() {
             pair = Some(key);
         }
     }));
-    let prepared = Prepares::new_in(frame.alloc(blaze_own::Erased::new(frame)).bump());
+    let prepared = &Prepares::new();
     let mut keys = Keys::new_in(a());
     let mut store = Store::new(sized, frame, a());
     let item = crate::must_some(pair, "fixture constant");
-    let body = crate::must_ok(lower_fn(names, prepared, &mut keys, &mut store, item), "lower PAIR");
+    let body = crate::must_ok(lower_fn(names, &prepared, &mut keys, &mut store, item), "lower PAIR");
     let view = body.lowered.view();
     let direct = crate::must_ok(LitTable::of(&view, &body.typeck, view.item(), a()), "source literals");
     let rewritten = crate::must_ok(LitTable::of(&view, &body.typeck, "different source", a()), "rewritten literals");
@@ -866,7 +850,7 @@ fn literal_ranges_borrow_only_the_lowered_source() {
     // A signature has no expression ranges for the checked body's literals.
     let mut cfg = super::heads::CrateCfg::atoms_only(&[]);
     let signature = crate::must_ok(
-        blaze_zir::body::lower_signature("fn empty() {}", blaze_zir::body::Edition::E2024, &mut cfg, a()),
+        blaze_zir::body::lower_signature("fn empty() {}", blaze_zir::body::Edition::E2024, &mut cfg),
         "empty signature",
     );
     let error = crate::must_some(LitTable::of(&signature.view(), &body.typeck, view.item(), a()).err(), "missing literal row");
@@ -933,12 +917,10 @@ fn table_and_scratch_failures_retain_the_cause_and_never_file_a_refusal() {
     let owner = ItemKey(7);
     let item = super::anon::body_need_key(owner);
     let mut maps = super::heads::Maps::new_in(super::tables::head_tests::a());
-    let narrowed = blaze_own::blaze_int::Narrowed {
-        value: blaze_own::blaze_int::Value::Unsigned(1 << 32), from: "u64", to: "u32",
-    };
+    let narrowed = u32::try_from(1u64 << 32).unwrap_err();
     for limit in [
         tc::Limit::Table, tc::Limit::SoaLayoutAllocation, tc::Limit::Narrowed(narrowed),
-        tc::Limit::Allocation(blaze_own::AllocFailure::CapacityOverflow { what: "table", len: usize::MAX, additional: 1 }),
+        tc::Limit::Allocation(tc::AllocationCause::CapacityOverflow),
     ] {
         let error = tc::CheckError::Limit(limit);
         let lower = ConstFail::Body { item: owner, error: BodyError::Table { item, error } };
@@ -949,14 +931,6 @@ fn table_and_scratch_failures_retain_the_cause_and_never_file_a_refusal() {
             assert!(failure.file_anonymous(&mut maps, item).is_err());
         }
     }
-    let error = blaze_mem::MemError::Exhausted { tag: blaze_mem::Tag::Infer, reserved: 1, wanted: 2 };
-    let failure = ConstFail::Check { item: owner, error: CheckFail::Frame { owner, error } };
-    assert!(matches!(failure.infra_head_error(), Some(HeadError::Item(key, why))
-        if key == item && matches!(why.as_ref(), Why::Infrastructure(detail)
-            if matches!(detail.as_ref(), Infrastructure::Frame { owner: got, cause }
-                if *got == owner && matches!(cause.as_ref(),
-                    blaze_mem::MemError::Exhausted { tag: blaze_mem::Tag::Infer, reserved: 1, wanted: 2 })))));
-    assert!(failure.file_anonymous(&mut maps, item).is_err());
     assert!(!maps.anon_failed.contains_key(&item));
 }
 
@@ -967,8 +941,8 @@ struct ConstBody<'n> {
     inputs: Option<super::heads::ConstInputs>,
     text: &'n str,
     hash: ContentId,
-    typeck: blaze_typeck::zir::Guarded<'static, TypeckBody>,
-    tys: tc::OwnTys<'static>,
+    typeck: TypeckBody,
+    tys: tc::OwnTys,
     checked: Checked<'static>,
     lits: LitTable<'n>,
 }
@@ -978,8 +952,8 @@ struct ConstBody<'n> {
 fn const_vtable_rebases_leaf_and_trait_arguments() {
     use blaze_build::vtable::{VtableKey, VtableRef};
 
-    let alloc = Alloc::global();
-    let mut unit = PortableTys::new_in(alloc);
+    let alloc = std::alloc::Global;
+    let mut unit = PortableTys::new_in();
     let leaf = tc::PNode::Adt(ItemKey(13), List::EMPTY);
     let concrete = crate::must_ok(unit.intern(leaf), "intern type");
     let arg = crate::must_ok(unit.intern(tc::PNode::Bool), "intern type");
@@ -990,7 +964,7 @@ fn const_vtable_rebases_leaf_and_trait_arguments() {
     assert!(consts.ensure_index(alloc).vtable_by_key.insert(key, table).is_none());
     consts.unit = Some((unit, ConstLayouts::default(), Codes::new_in(alloc)));
 
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     // Shift both columns so reusing either source index fails this check.
     let filler = crate::must_ok(ground.intern(tc::PNode::Char), "intern type");
     let filler_args = crate::must_ok(ground.intern_list(&[filler]), "intern arguments");
@@ -1044,23 +1018,23 @@ struct PrecheckedLits<'n> {
 /// O(1) lookup indices for [`Consts`], allocated lazily in the store's work allocator.
 struct ConstsIndex<'n> {
     /// `owner -> index in Consts::bodies`.
-    body_by_key: Map<ItemKey, usize, FixedState, Alloc<'static>>,
+    body_by_key: Map<ItemKey, usize, FixedState, std::alloc::Global>,
     /// `const_key (block_key / promoted_key) -> BodyRootEntry`.
-    body_roots: Map<ItemKey, BodyRootEntry, FixedState, Alloc<'static>>,
+    body_roots: Map<ItemKey, BodyRootEntry, FixedState, std::alloc::Global>,
     /// `owner -> cached (text, hash, lits)` for caller-supplied [`PrecheckedBody`] owners.
-    prechecked_lits: Map<ItemKey, PrecheckedLits<'n>, FixedState, Alloc<'static>>,
+    prechecked_lits: Map<ItemKey, PrecheckedLits<'n>, FixedState, std::alloc::Global>,
     /// `RecordKey -> index in Consts::records`.
-    record_by_key: Map<RecordKey, usize, FixedState, Alloc<'static>>,
+    record_by_key: Map<RecordKey, usize, FixedState, std::alloc::Global>,
     /// `Instance -> index in Consts::records`.
-    record_by_instance: Map<blaze_build::Instance, usize, FixedState, Alloc<'static>>,
+    record_by_instance: Map<blaze_build::Instance, usize, FixedState, std::alloc::Global>,
     /// `InstanceKey -> Instance` (first record naming that fn pointer).
-    fn_by_key: Map<blaze_build::InstanceKey, blaze_build::Instance, FixedState, Alloc<'static>>,
+    fn_by_key: Map<blaze_build::InstanceKey, blaze_build::Instance, FixedState, std::alloc::Global>,
     /// `VtableKey -> VtableRef` (first record naming that vtable).
-    vtable_by_key: Map<blaze_build::vtable::VtableKey, blaze_build::vtable::VtableRef, FixedState, Alloc<'static>>,
+    vtable_by_key: Map<blaze_build::vtable::VtableKey, blaze_build::vtable::VtableRef, FixedState, std::alloc::Global>,
 }
 
 impl<'n> ConstsIndex<'n> {
-    fn new_in(alloc: Alloc<'static>) -> Self {
+    fn new_in(alloc: std::alloc::Global) -> Self {
         ConstsIndex {
             body_by_key: Map::with_hasher_in(FixedState::default(), alloc),
             body_roots: Map::with_hasher_in(FixedState::default(), alloc),
@@ -1081,7 +1055,7 @@ struct ConstLayouts {
     wide: ArchLayouts,
 }
 
-type LayoutTable = std::boxed::Box<Layouts<Alloc<'static>>>;
+type LayoutTable = std::boxed::Box<Layouts<std::alloc::Global>>;
 
 #[derive(Default)]
 struct ArchLayouts {
@@ -1091,7 +1065,7 @@ struct ArchLayouts {
 }
 
 impl ConstLayouts {
-    fn for_target(&mut self, (target, arch): (TargetLayout, LayoutArch), alloc: Alloc<'static>) -> &mut Layouts<Alloc<'static>> {
+    fn for_target(&mut self, (target, arch): (TargetLayout, LayoutArch), alloc: std::alloc::Global) -> &mut Layouts<std::alloc::Global> {
         let (ptr_bytes, tables) = match target.ptr_bytes {
             PtrBytes::B4 => (4, &mut self.narrow),
             PtrBytes::B8 => (8, &mut self.wide),
@@ -1118,7 +1092,7 @@ fn const_layouts_partition_equal_width_targets_by_architecture() {
     ] {
         let cfg = [("target_arch", Some(name)), ("target_pointer_width", Some(width))];
         let target = crate::must_ok(super::types::layout_target_from_cfg(&cfg), "layout target");
-        let layouts = cache.for_target(target, Alloc::global());
+        let layouts = cache.for_target(target, std::alloc::Global);
         assert_eq!((layouts.ptr_bytes(), layouts.arch()), (bytes, arch));
         assert_eq!(layouts.tbi_top_byte(), arch == LayoutArch::Aarch64);
     }
@@ -1131,7 +1105,7 @@ pub struct Consts<'n> {
     bodies: Vec<ConstBody<'n>>,
     records: Vec<Evaluated>,
     index: Option<ConstsIndex<'n>>,
-    unit: Option<(PortableTys<'static>, ConstLayouts, Codes<Alloc<'static>>)>,
+    unit: Option<(PortableTys<'static>, ConstLayouts, Codes<std::alloc::Global>)>,
     /// The facts of every closure written in a body checked here ([`Consts::check_one`]: a
     /// constant's, a const block's owner's), made by the build's one rule
     /// (`run::ClosureTable::add`); `None` until the first body with a closure is checked.
@@ -1139,14 +1113,14 @@ pub struct Consts<'n> {
     /// Memo of each crate's `#[define_opaque(..)]` defining fns (tait.rs `Definers`), read when
     /// a layout in constant evaluation meets a type alias's `impl Trait` (e.g. `std::backtrace::
     /// Backtrace`'s `LazyResolve` under `SizedTypeProperties::LAYOUT`).
-    definers: Option<super::tait::Definers<'static>>,
+    definers: Option<super::tait::Definers>,
 }
 
 /// An instance's arguments refer to this evaluator's ground table. Only the
 /// content-keyed record leaves it.
 struct Evaluated {
     instance: blaze_build::Instance,
-    record: ConstRecord<Alloc<'static>>,
+    record: ConstRecord<std::alloc::Global>,
     inputs: Option<super::heads::ConstInputs>,
 }
 
@@ -1154,7 +1128,7 @@ impl Consts<'_> {
     /// An evaluator with nothing checked or recorded: its bodies and records in `alloc`, which
     /// outlives the evaluator (a store's `tys.alloc()`, or the program's allocator; never a
     /// body's resettable scratch, as an evaluator is kept across bodies).
-    pub fn new_in(alloc: Alloc<'static>) -> Self {
+    pub fn new_in(alloc: std::alloc::Global) -> Self {
         Consts { unspecified_width: PtrBytes::B8, bodies: Vec::new(), records: Vec::new(), index: None, unit: None, closures: None, definers: None }
     }
 }
@@ -1163,7 +1137,7 @@ impl Consts<'_> {
 /// (blaze-real examples/tempo_front.rs); they move to [`Consts::new_in`], then this goes.
 impl Default for Consts<'_> {
     fn default() -> Self {
-        Consts::new_in(Alloc::global())
+        Consts::new_in(std::alloc::Global)
     }
 }
 
@@ -1191,7 +1165,7 @@ struct ConstsWorld<'w, 'c, 'n, S> {
     project: super::const_project::ProjectAsk<'w>,
     /// What a callee's head is lowered in ([`ConstWorld::fn_kind`]): handed down from the
     /// evaluation (D102), never named here.
-    alloc: Alloc<'w>,
+    alloc: std::alloc::Global,
     /// The closures of the bodies this evaluator checked ([`Consts::closures`]) and of the
     /// build's checked fn bodies (the caller's table: a closure type among the instance's
     /// arguments, `<{closure} as SizedTypeProperties>::SIZE` under `Box::new`), which
@@ -1202,7 +1176,7 @@ struct ConstsWorld<'w, 'c, 'n, S> {
     /// with the build's ground table their laid states' arguments live in.
     coroutines: Option<BuildCoroutines<'w>>,
     /// Each crate's `#[define_opaque(..)]` definers, for [`LayoutFacts::opaque_hidden`].
-    definers: &'w super::tait::Definers<'static>,
+    definers: &'w super::tait::Definers,
 }
 
 /// Build-side coroutine facts and laid states paired with the build's ground table.
@@ -1317,7 +1291,7 @@ impl<'n, S: NamesSource<'n>> ConstsWorld<'_, '_, 'n, S> {
                 return None;
             }
         } else {
-            let lowered = super::heads::lower_alloc(self.names, owner, text, self.store.tys.alloc()).ok()?;
+            let lowered = super::heads::lower_alloc(self.names, owner, text, std::alloc::Global).ok()?;
             let flags = *lowered.view().head.get(blaze_zir::body::head::FLAGS)?;
             if flags & blaze_zir::body::machine::sig::HAS_BODY == 0 {
                 return None;
@@ -1395,13 +1369,13 @@ impl<'n, S: NamesSource<'n>> ConstsWorld<'_, '_, 'n, S> {
                 } else {
                     if count == 2 {
                         if let Some(prev) = first {
-                            if super::heads::lower_alloc(self.names, owner, prev, self.store.tys.alloc()).is_ok_and(|low| !low.view().cfg_out()) {
+                            if super::heads::lower_alloc(self.names, owner, prev, std::alloc::Global).is_ok_and(|low| !low.view().cfg_out()) {
                                 active = Some(prev);
                             }
                         }
                     }
                     if active.is_none()
-                        && super::heads::lower_alloc(self.names, owner, m.text, self.store.tys.alloc())
+                        && super::heads::lower_alloc(self.names, owner, m.text, std::alloc::Global)
                             .is_ok_and(|low| !low.view().cfg_out())
                     {
                         active = Some(m.text);
@@ -1602,7 +1576,7 @@ impl<'n, S: NamesSource<'n>> ConstWorld for ConstsWorld<'_, '_, 'n, S> {
         super::const_fn_fact::const_unstable_denied(self.names, self.store, owner, owner_head.module, callee_head)
     }
 
-    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Option<(ItemKey, List)> {
+    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>, alloc: std::alloc::Global) -> Option<(ItemKey, List)> {
         // A trait's constant (it has a row in `Store::fns` whose container is the trait:
         // heads.rs `trait_members`) or a trait's fn, selected by the checker's solver
         // (const_select.rs); what it asks the records to make is noted with the projections'
@@ -1672,8 +1646,11 @@ impl<'n, S: NamesSource<'n>> ConstWorld for ConstsWorld<'_, '_, 'n, S> {
         use super::code_id::DigestError;
 
         let (owner, text) = self.code_root(item).ok_or(FnCodeHashError::MissingBody)?;
+        let sources = self.store.observed_sources.as_deref()
+            .map(|s| s as &dyn super::body_host::BodySources)
+            .or(self.store.sources);
         super::code_id::linked_code_id(
-            self.names, self.store.sources, self.keys, item, owner, text, dependencies,
+            self.names, sources, self.keys, item, owner, text, dependencies,
             &mut self.code_inputs.borrow_mut(), self.alloc,
         ).map_err(|error| match error {
             DigestError::Allocation(..) => FnCodeHashError::Alloc,
@@ -1694,7 +1671,7 @@ impl<'n, S: NamesSource<'n>> ConstWorld for ConstsWorld<'_, '_, 'n, S> {
         self.store.statics.contains_key(&item)
     }
 
-    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<Alloc<'_>>> {
+    fn record(&self, key: RecordKey) -> Fetch<&ConstRecord<std::alloc::Global>> {
         let &idx = self.tables.and_then(|t| t.record_by_key.get(&key)).ok_or(Missing)?;
         let row = self.records.get(idx).ok_or(Missing)?;
         self.store.maps.read_inputs(row.inputs.as_ref());
@@ -1816,7 +1793,7 @@ pub(super) enum HeadEval {
 }
 
 impl<'n> Consts<'n> {
-    fn ensure_index(&mut self, alloc: Alloc<'static>) -> &mut ConstsIndex<'n> {
+    fn ensure_index(&mut self, alloc: std::alloc::Global) -> &mut ConstsIndex<'n> {
         self.index.get_or_insert_with(|| ConstsIndex::new_in(alloc))
     }
 
@@ -1849,7 +1826,7 @@ impl<'n> Consts<'n> {
         self.has_owner_body(owner, pre)
     }
 
-    fn insert_record(&mut self, alloc: Alloc<'static>, instance: blaze_build::Instance, record: ConstRecord<Alloc<'static>>, inputs: Option<super::heads::ConstInputs>) -> RecordKey {
+    fn insert_record(&mut self, alloc: std::alloc::Global, instance: blaze_build::Instance, record: ConstRecord<std::alloc::Global>, inputs: Option<super::heads::ConstInputs>) -> RecordKey {
         let key = record.key;
         let at = self.records.len();
         let ix = self.ensure_index(alloc);
@@ -1872,7 +1849,7 @@ impl<'n> Consts<'n> {
     /// Head scalars lose their layout when filed. Check the whole expression,
     /// including pointer-sized intermediates in fixed-width results, before filing.
     pub(super) fn head_bits<S: NamesSource<'n>>(
-        &mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey,
+        &mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey,
         self_ty: Option<tc::PNode>, mode: HeadEval,
     ) -> Result<Option<u128>, ConstFail> {
         let unspecified = crate_layout(r, item)?.is_none();
@@ -1901,7 +1878,7 @@ impl<'n> Consts<'n> {
     }
 
     /// The record of constant `item` (a checker key), evaluating every constant it needs first.
-    pub fn value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>,prepared: &Prepares<'n>, item: ItemKey) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    pub fn value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>,prepared: &Prepares, item: ItemKey) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         self.value_at(r, prepared, item, Root::Plain, None, None)
     }
 
@@ -1912,7 +1889,7 @@ impl<'n> Consts<'n> {
     /// the candidates of (trait, type) it asks for), and what it selects (the impl's
     /// definition, or the trait's default at `[self_ty]`) is evaluated as [`Consts::value`]
     /// evaluates any constant. No impl selected: [`ConstFail::NoImplConst`].
-    pub fn trait_const_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, declared: ItemKey, self_ty: tc::PNode) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    pub fn trait_const_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, declared: ItemKey, self_ty: tc::PNode) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         self.value_at(r, prepared, declared, Root::SelfTy(self_ty), None, None)
     }
 
@@ -1925,7 +1902,7 @@ impl<'n> Consts<'n> {
     /// same work list as [`Consts::value`]'s (a cycle is the evaluator's typed refusal).
     /// `build` is the build's table of its checked fn bodies' closures: a closure type among
     /// `args` is laid out from its owner's facts there.
-    pub(crate) fn value_with_args<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>, scratch: Alloc<'_>) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    pub(crate) fn value_with_args<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>, scratch: std::alloc::Global) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         let list = self.args_in_unit(item, from, args, r.store.work_alloc(), scratch)?;
         let build = build.map(|b| EvalBuild { closures: b.closures, coroutines: b.coroutines.map(|coroutines| BuildCoroutines { coroutines, ground: from }) });
         self.value_at(r, prepared, item, Root::Args(list), build, None)
@@ -1937,7 +1914,7 @@ impl<'n> Consts<'n> {
     /// read from the root expression (`BodyRootEntry`) under `key` (const_at.rs `block_key` /
     /// `promoted_key`), then evaluated as any constant. `build` as [`Consts::value_with_args`]
     /// takes it.
-    pub fn body_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, owner: ItemKey, root: BodyRoot, key: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>, scratch: Alloc<'_>) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    pub fn body_value<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, owner: ItemKey, root: BodyRoot, key: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>, scratch: std::alloc::Global) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         self.body_value_prechecked(r, prepared, owner, root, key, from, args, build, None, scratch)
     }
 
@@ -1947,7 +1924,7 @@ impl<'n> Consts<'n> {
     pub(crate) fn body_value_prechecked<S: NamesSource<'n>>(
         &mut self,
         r: &mut Records<'_, 'n, S>,
-        prepared: &Prepares<'n>,
+        prepared: &Prepares,
         owner: ItemKey,
         root: BodyRoot,
         key: ItemKey,
@@ -1955,8 +1932,8 @@ impl<'n> Consts<'n> {
         args: &[tc::PTy],
         build: Option<super::const_at::BuildFacts<'_>>,
         prechecked: Option<PrecheckedBody<'_, '_, 'n>>,
-        scratch: Alloc<'_>,
-    ) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+        scratch: std::alloc::Global,
+    ) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         // The owner's body is prepared inside `value_at` (`Root::Body`), never before it: a head
         // that check makes may name a constant, and only inside the count (`Maps::evaluating`)
         // is that a need the work list evaluates first. Checked outside it, a caller whose
@@ -1979,7 +1956,7 @@ impl<'n> Consts<'n> {
     /// Equal keys name equal instances (the key is a hash of the fn's code identity and its
     /// arguments as trees), so the first record naming it answers. `None`: no record names the
     /// key, or its arguments do not copy (a full table): the builder refuses by name.
-    pub(crate) fn fn_instance(&self, key: blaze_build::InstanceKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::Instance> {
+    pub(crate) fn fn_instance(&self, key: blaze_build::InstanceKey, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Option<blaze_build::Instance> {
         let instance = self.index.as_ref()?.fn_by_key.get(&key).copied()?;
         let (unit, _, _) = self.unit.as_ref()?;
         let from = unit.view();
@@ -1991,7 +1968,7 @@ impl<'n> Consts<'n> {
     /// The vtable reference that key `key` names in a record this evaluator made (blaze-consteval
     /// `ConstRecord::vtables`), its concrete type and trait arguments copied from this evaluator's
     /// ground table into `ground`: the seam's `FrontEnd::const_vtable_ref`.
-    pub(crate) fn vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::vtable::VtableRef> {
+    pub(crate) fn vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Option<blaze_build::vtable::VtableRef> {
         let vtable = self.index.as_ref()?.vtable_by_key.get(&key).copied()?;
         let (unit, _, _) = self.unit.as_ref()?;
         let from = unit.view();
@@ -2011,8 +1988,8 @@ impl<'n> Consts<'n> {
     /// `args` (types of `from`, all ground) copied into this evaluator's own type table, as
     /// one list of it.
     /// `alloc` is the store's: the unit's tables are kept with the evaluator.
-    fn args_in_unit(&mut self, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], alloc: Alloc<'static>, scratch: Alloc<'_>) -> Result<List, ConstFail> {
-        let (mut ground, layout, codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new_in(alloc), ConstLayouts::default(), Codes::new_in(alloc)));
+    fn args_in_unit(&mut self, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], alloc: std::alloc::Global, scratch: std::alloc::Global) -> Result<List, ConstFail> {
+        let (mut ground, layout, codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new_in(), ConstLayouts::default(), Codes::new_in(alloc)));
         let list = super::const_at::copy_ground(from, args, &mut ground, scratch).map_err(|why| ConstFail::Eval(format!("constant {item:?}: its arguments: {why}").into_boxed_str()));
         self.unit = Some((ground, layout, codes));
         list
@@ -2022,7 +1999,7 @@ impl<'n> Consts<'n> {
     /// `ground`): a trait's constant is selected by the checker's solver with the records'
     /// fill loop (const_select.rs `select_made`): the impl's definition at the impl's
     /// arguments, or the trait's default at `args`. Any other constant is its own root.
-    fn select_args<S: NamesSource<'n>>(&self, r: &mut Records<'_, 'n, S>, item: ItemKey, args: List, ground: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Result<(ItemKey, List), ConstFail> {
+    fn select_args<S: NamesSource<'n>>(&self, r: &mut Records<'_, 'n, S>, item: ItemKey, args: List, ground: &mut PortableTys<'_>, alloc: std::alloc::Global) -> Result<(ItemKey, List), ConstFail> {
         let Some(trait_) = self.trait_of_const(&*r, item) else {
             return Ok((item, args));
         };
@@ -2032,7 +2009,7 @@ impl<'n> Consts<'n> {
     /// The root of an evaluation that starts at the trait's constant `declared` for the
     /// ground `self_ty`: `[self_ty]` as the arguments, selected as [`Consts::select_args`]
     /// selects them.
-    fn select_root<S: NamesSource<'n>>(&self, r: &mut Records<'_, 'n, S>, declared: ItemKey, self_ty: tc::PNode, ground: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Result<(ItemKey, List), ConstFail> {
+    fn select_root<S: NamesSource<'n>>(&self, r: &mut Records<'_, 'n, S>, declared: ItemKey, self_ty: tc::PNode, ground: &mut PortableTys<'_>, alloc: std::alloc::Global) -> Result<(ItemKey, List), ConstFail> {
         let Some(trait_) = self.trait_of_const(&*r, declared) else {
             return Err(ConstFail::TraitConstNoSelf { item: declared, constant: declared });
         };
@@ -2058,7 +2035,7 @@ impl<'n> Consts<'n> {
     /// [`Consts::value`] (`self_ty` is `None`: `item` at no arguments), or
     /// [`Consts::trait_const_value`] (`item` is a trait's constant, selected for `self_ty`).
     /// `build`: the build's closure facts, when an instance asked (const_at.rs).
-    fn value_at<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    fn value_at<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         // Counted in and out (`Maps::evaluating`): a head that needs a constant while this
         // runs finds the evaluator BUSY (`ConstFail::Nested`, which the work list below
         // reads), where a caller with no evaluator at all has the head refused by name
@@ -2093,7 +2070,7 @@ impl<'n> Consts<'n> {
     }
 
     /// [`Consts::value_at`]'s work: the root's evaluation, with every constant it needs first.
-    fn value_listed<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    fn value_listed<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<&ConstRecord<std::alloc::Global>, ConstFail> {
         // A work list of the constants to evaluate FIRST, innermost last: a head made while a
         // body of the evaluation was checked names one (front2/const_open.rs `needed_first`:
         // `[u8; size_of::<Self>()]` on a method of `u8`, met when `u8::MAX` is checked). The
@@ -2158,7 +2135,7 @@ impl<'n> Consts<'n> {
     /// this evaluator and files its value in `r.store.maps`, as `check::eval_len` does. Called
     /// when remaking waiting impl constants inside [`super::const_inherent::first`], where
     /// `r.consts` is currently taken by this evaluator.
-    pub(super) fn eval_const_need<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Result<(), ConstFail> {
+    pub(super) fn eval_const_need<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, c: LibKey) -> Result<(), ConstFail> {
         let active_before = r.store.active_consts_len();
         // Lives across body checks (which reset the per-body scratch): the store's allocator.
         let mut firsts: Vec<LibKey> = Vec::new();
@@ -2221,7 +2198,7 @@ impl<'n> Consts<'n> {
     /// fit 64 bits); an ANONYMOUS constant the evaluator refuses is filed in
     /// `Maps::anon_failed`, so the head that wrote it is refused by name and only that head.
     /// A failure that itself names a constant to evaluate first is returned for the list.
-    fn first<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Result<(), ConstFail> {
+    fn first<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, c: LibKey) -> Result<(), ConstFail> {
         // A qualified constant leaf `<T as Trait>::NAME` asked while this evaluation ran
         // (front2/const_qpath.rs): answered and filed with this evaluator.
         if let Some(done) = super::const_qpath::first(self, r, prepared, c) {
@@ -2259,7 +2236,7 @@ impl<'n> Consts<'n> {
 
     /// One evaluation of [`Consts::value_at`]'s root: the key of its record (kept in
     /// `self.records`), or the refusal.
-    fn value_key<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<RecordKey, ConstFail> {
+    fn value_key<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, root: Root, build: Option<EvalBuild<'_>>, prechecked: Option<PrecheckedBody<'_, '_, 'n>>) -> Result<RecordKey, ConstFail> {
         let alloc = r.store.work_alloc();
         // Plain values and synthetic body roots need no trait selection.
         // Replay proof reads before touching target cfg or moving the unit.
@@ -2290,7 +2267,7 @@ impl<'n> Consts<'n> {
         if let Root::Body { owner, at, .. } = root {
             self.ensure_body_root(r, prepared, owner, at, item, active_pre, build, target)?;
         }
-        let (mut ground, mut layouts, mut codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new_in(alloc), ConstLayouts::default(), Codes::new_in(alloc)));
+        let (mut ground, mut layouts, mut codes) = self.unit.take().unwrap_or_else(|| (PortableTys::new_in(), ConstLayouts::default(), Codes::new_in(alloc)));
         let root = match root {
             Root::Plain => Ok((item, List::EMPTY)),
             Root::SelfTy(node) => self.select_root(r, item, node, &mut ground, alloc),
@@ -2416,7 +2393,7 @@ impl<'n> Consts<'n> {
                     settle.done();
                     Ok(())
                 }
-                Ok(Answer::Need(m)) => settle.need(m).map_err(|e: ConstError<'_>| {
+                Ok(Answer::Need(m)) => settle.need(m).map_err(|e: ConstError| {
                     if let Refusal::Cycle { chain } = &e.refusal {
                         cycle_of(&*r, chain)
                     } else {
@@ -2554,7 +2531,7 @@ impl<'n> Consts<'n> {
     fn ensure_body_root<S: NamesSource<'n>>(
         &mut self,
         r: &mut Records<'_, 'n, S>,
-        prepared: &Prepares<'n>,
+        prepared: &Prepares,
         owner: ItemKey,
         at: BodyRoot,
         key: ItemKey,
@@ -2573,7 +2550,7 @@ impl<'n> Consts<'n> {
                 let view = pre.body.lowered.view();
                 let text = pre.body.expanded_text.or_else(|| owner_text(r, owner))
                     .ok_or(ConstFail::Body { item: owner, error: BodyError::NoHead(owner) })?;
-                let mut lits = LitTable::of(&view, &pre.body.typeck, text, r.store.tys.alloc()).map_err(|error| error.in_body(pre.body))?;
+                let mut lits = LitTable::of(&view, &pre.body.typeck, text, std::alloc::Global).map_err(|error| error.in_body(pre.body))?;
                 lits.check_integers(owner, &pre.body.typeck, pre.checked, target, alloc)?;
                 let hash = hash_text(text);
                 if build.is_none() && !pre.checked.closures.is_empty() {
@@ -2609,7 +2586,7 @@ impl<'n> Consts<'n> {
     /// Lowers and checks the body of `item` (a constant, a static, a `const fn`, or the owner of
     /// const blocks / promoted borrows) once for the evaluator, returning its index in
     /// `self.bodies`.
-    fn check_one<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, target: blaze_ty::TargetLayout) -> Result<usize, ConstFail> {
+    fn check_one<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey, target: blaze_ty::TargetLayout) -> Result<usize, ConstFail> {
         if let Some(&existing) = self.index.as_ref().and_then(|ix| ix.body_by_key.get(&item)) {
             return Ok(existing);
         }
@@ -2626,7 +2603,7 @@ impl<'n> Consts<'n> {
         Ok(idx)
     }
 
-    fn checked_body<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey) -> Result<ConstBody<'n>, ConstFail> {
+    fn checked_body<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares, item: ItemKey) -> Result<ConstBody<'n>, ConstFail> {
         // A constant declared in a body has its head made first (const_open.rs `local_head`).
         super::const_open::local_head(r, item)?;
         let lowered = match r.keys.library_in(r.names, item) {
@@ -2648,7 +2625,7 @@ impl<'n> Consts<'n> {
             check_body(r, &lowered, &scope).map_err(|error| ConstFail::Check { item, error })?
         };
         first_diag(item, &checked)?;
-        if !super::program::publish_exec(&mut lowered, &mut checked, r.store.tys.alloc())
+        if !super::program::publish_exec(&mut lowered, &mut checked, std::alloc::Global)
             .map_err(|error| ConstFail::Check { item, error })?
         {
             return Err(ConstFail::Eval("a verification function has no executable constant body".into()));
@@ -2658,7 +2635,7 @@ impl<'n> Consts<'n> {
         let (lits, text) = {
             let view = lowered.lowered.view();
             let text = owner_text(r, item).ok_or(ConstFail::Body { item, error: BodyError::NoHead(item) })?;
-            let lits = LitTable::of(&view, &lowered.typeck, text, r.store.tys.alloc()).map_err(|error| error.in_body(&lowered))?;
+            let lits = LitTable::of(&view, &lowered.typeck, text, std::alloc::Global).map_err(|error| error.in_body(&lowered))?;
             (lits, text)
         };
         // Its closures' facts, by the build's one rule (`run::ClosureTable::add`): a closure
@@ -2677,7 +2654,7 @@ impl<'n> Consts<'n> {
     }
 }
 
-fn body_types<'a>(owner: ItemKey, tys: &'a tc::OwnTys<'_>, store: &'a Store<'_>) -> Result<tc::PTys<'a>, ConstFail> {
+fn body_types<'a>(owner: ItemKey, tys: &'a tc::OwnTys, store: &'a Store<'_>) -> Result<tc::PTys<'a>, ConstFail> {
     tys.view(&store.tys).map_err(|error| ConstFail::body_table(owner, error))
 }
 
@@ -2709,7 +2686,7 @@ fn resolve_body_root(owner: ItemKey, at: BodyRoot, typeck: &TypeckBody, checked:
             return Ok(id);
         }
         let Ok(i) = typeck.source_exprs.binary_search(&id) else { return Err(error) };
-        blaze_own::blaze_int::len32(i).map(ExprId).map_err(|cause| {
+        u32::try_from(i).map(ExprId).map_err(|cause| {
             ConstFail::body_table(owner, tc::CheckError::Limit(tc::Limit::Narrowed(cause)))
         })
     };
@@ -2832,7 +2809,7 @@ fn defining_layout_from_cfg<'n, S: NamesSource<'n>, T>(
 }
 
 /// A fully initialized root of at most 16 bytes, read as an unsigned integer.
-pub fn int_of(record: &ConstRecord<Alloc<'_>>) -> Option<u128> {
+pub fn int_of(record: &ConstRecord<std::alloc::Global>) -> Option<u128> {
     let root = record.data.allocs.first()?;
     if !root.relocs.is_empty() || root.bytes.len() > 16 || record.init_masks.len() != record.data.allocs.len() {
         return None;
@@ -2860,7 +2837,7 @@ fn int_of_requires_an_initialized_root() {
     use blaze_consteval::DataRecord;
     use std::vec::Vec;
 
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let value = (1u128 << 127) | 0x1234;
     let mut record = ConstRecord {
         key: RecordKey(ContentId([0; 32])),

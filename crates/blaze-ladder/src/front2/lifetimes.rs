@@ -68,12 +68,10 @@
 //!
 //! Every walk is a work list with a bound; nothing recurses.
 
-use crate::guarded::OwnedVec;
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{TextAt, ZirBodyView, form as lf, head};
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_surface::Range;
 use blaze_typeck as tc;
@@ -86,11 +84,10 @@ use super::locals::Locals;
 use super::source::NamesSource;
 use super::types::path_texts;
 use crate::resolve::{Kind, Ns, Paths};
-use crate::guarded::Covariant;
 
 /// The allocator the records are kept in: the store's.
-type Mem = Alloc<'static>;
-type List<T> = OwnedVec<'static, T>;
+type Mem = std::alloc::Global;
+type List<T> = Vec<T>;
 
 /// What stands at one origin position.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -287,22 +284,22 @@ impl From<TextAt> for LifeRefusal {
 pub(crate) struct Lives {
     // `Rows`, filed through `&self`: a head imported during a body's check files its part here.
     // In the store's allocator, `alloc` (front2 rows.rs says whose).
-    fns: super::rows::Rows<ItemKey, Result<FnLife, LifeRefusal>, Mem>,
-    adts: super::rows::Rows<LibKey, Result<AdtLife, LifeRefusal>, Mem>,
+    fns: super::rows::Rows<ItemKey, Result<FnLife, LifeRefusal>>,
+    adts: super::rows::Rows<LibKey, Result<AdtLife, LifeRefusal>>,
     /// By the container's checker key (`checker_of`), as its impl's head is filed.
-    containers: super::rows::Rows<ItemKey, Result<ContainerLife, LifeRefusal>, Mem>,
+    containers: super::rows::Rows<ItemKey, Result<ContainerLife, LifeRefusal>>,
     /// How many lifetime parameters an ADT's or a trait's generics declare.
-    counts: Covariant<'static, Map<LibKey, u32, foldhash::fast::FixedState>>,
+    counts: Map<LibKey, u32, foldhash::fast::FixedState>,
     alloc: Mem,
 }
 
 impl Lives {
     pub(crate) fn new_in(alloc: Mem) -> Lives {
         Lives {
-            fns: super::rows::Rows::new_in(alloc),
-            adts: super::rows::Rows::new_in(alloc),
-            containers: super::rows::Rows::new_in(alloc),
-            counts: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            fns: super::rows::Rows::new(),
+            adts: super::rows::Rows::new(),
+            containers: super::rows::Rows::new(),
+            counts: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             alloc,
         }
     }

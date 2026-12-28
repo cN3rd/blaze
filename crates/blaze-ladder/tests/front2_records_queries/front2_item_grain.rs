@@ -50,7 +50,6 @@ use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::front2::Front2;
 use blaze_ladder::resolve::{Ns, Paths};
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 
@@ -154,11 +153,11 @@ impl Kept {
 }
 
 /// A reader over `kept` alone (leaked: a `Records` borrows itself for its whole life).
-fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_mem::Frame) {
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the records reader's frame")));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, Alloc::global())));
+fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, std::alloc::Global)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    (Box::leak(Box::new(Records::new(keys, load, log, frame, Alloc::global()))), frame)
+    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), std::alloc::Global))), frame)
 }
 
 /// A body's check: its outcome as text and how many diagnostics it reported (`None`: the check
@@ -169,10 +168,10 @@ struct Outcome {
 }
 
 /// Each fn of `fns` lowered and checked over a fresh front end on `records`.
-fn check_all(records: &'static Records<'static>, frame: &'static blaze_mem::Frame, lang_crates: &[usize], fns: &[ItemKey]) -> Vec<Outcome> {
-    let mut front = Front2::from_records(records, frame, lang_crates, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("front2 over records: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
-    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+fn check_all(records: &'static Records<'static>, frame: &'static blaze_ladder::front2::locals::LocalSources, lang_crates: &[usize], fns: &[ItemKey]) -> Vec<Outcome> {
+    let mut front = Front2::from_records(records, frame, lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let prepared = &Prepares::new();
+    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
     let mut out = Vec::new();
     for key in fns.iter() {
         let body = match lower_fn(records, prepared, &mut front.keys, &mut store, *key) {
@@ -224,15 +223,15 @@ fn an_edited_body_is_checked_over_the_old_records() {
     let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
 
     // The solve and the records written from it; nothing of the solved names leaves the block.
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     let (kept, first, second) = {
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let root = names.root(0);
         let key = |name: &str| Paths { names: &names }.path(root, false, &[name], Ns::Value).unwrap_or_else(|e| panic!("`{name}` from the crate root: {e}")).key;
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new() };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-            kept.items.push(aligned(&items_record::encode_with(c, &names, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
             kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         }

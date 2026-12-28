@@ -46,8 +46,6 @@
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode, PTys, Shape};
 
@@ -109,15 +107,15 @@ pub(crate) struct Entry {
 /// the heads `Store` some 70 KB by value, and its default, built on the stack in a debug build,
 /// overflowed a test thread's stack (wave 1119, `engine_body_reads_memory_tests`).
 pub struct Table {
-    entries: OwnedVec<'static, Entry>,
+    entries: Vec<Entry>,
     /// Each refused leaf's typed refusal, by need key: made at the first refusal, in the
     /// allocator of the store's type table (`PortableTys::alloc`), which the driver hands in.
-    refusals: Option<OwnedVec<'static, (LibKey, InherentFail)>>,
+    refusals: Option<Vec<(LibKey, InherentFail)>>,
 }
 
 impl Table {
     /// No leaf asked yet; the entries in `alloc` (the store's, `Maps::new_in`).
-    pub(crate) fn new_in(_alloc: Alloc<'static>) -> Table {
+    pub(crate) fn new_in(_alloc: std::alloc::Global) -> Table {
         Table { entries: Vec::new(), refusals: None }
     }
 
@@ -390,7 +388,7 @@ pub(crate) fn substitute<'a, H: Heads + ?Sized>(
     module: LibKey,
     impl_trait: Option<LibKey>,
     text: &str,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<String>, Stop> {
     substitute_mapped(heads, resolve, self_adt, module, impl_trait, text, alloc, None)
 }
@@ -405,7 +403,7 @@ pub(crate) fn substitute_mapped<'a, H: Heads + ?Sized>(
     module: LibKey,
     impl_trait: Option<LibKey>,
     text: &str,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String>, Stop> {
     let Some(table) = heads.inherent_leaves() else { return Ok(None) };
@@ -651,7 +649,7 @@ fn find<'n, S: NamesSource<'n>>(
             }
             continue;
         }
-        let mut ground = tc::PortableTys::new_in(alloc);
+        let mut ground = tc::PortableTys::new_in();
         let Ok(self_arg) = ground.intern(self_node) else { continue };
         let Ok(args) = ground.intern_list(&[self_arg]) else { continue };
         match super::const_select::select_made(r, declared, tr_ck, args, &mut ground, alloc) {
@@ -910,7 +908,7 @@ pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: 
 /// is under way: answered with that evaluator. `None`: `c` is no leaf's need key. `Some(Err)`:
 /// the leaf's constant needs another constant first (`const_open::needed_first`): the leaf
 /// stays asked and the work list evaluates that one, then asks again.
-pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares, c: LibKey) -> Option<Result<(), ConstFail>> {
     let e = *r.store.maps.inherents.borrow().find(c)?;
     if e.state != State::Asked {
         return Some(Ok(()));
@@ -1083,8 +1081,8 @@ pub fn six() -> [Row; 6] { Row::FROM_SOURCE }
         // freezing `Want::Impl` must remake `FROM_SOURCE` (`[Row; Row::COUNT - 1]`) and export its
         // `FnHead` so a fresh seeded store has it in `store.fns` and checks its body cleanly.
         let index = crate::must_ok(Index::from_source_in(names, &[1], a()), "index");
-        let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-        let prepared = Prepares::new_in(bump);
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let prepared = &Prepares::new();
         let mut store_consts = StoreConsts { names, index: &index, prepared: &prepared };
         let mut seeded = SeededHeads::new(SeededHeadsOpts {
             names,
@@ -1125,8 +1123,8 @@ impl Bad {
         // Freezing `impl Bad` must either refuse the impl or export `Bad::A`'s `FnRefused` gap
         // so a seeded store never reports a silent `NoHead`.
         let index = crate::must_ok(Index::from_source_in(names, &[1], a()), "index");
-        let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-        let prepared = Prepares::new_in(bump);
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let prepared = &Prepares::new();
         let mut store_consts = StoreConsts { names, index: &index, prepared: &prepared };
         let mut seeded = SeededHeads::new(SeededHeadsOpts {
             names,
@@ -1347,11 +1345,10 @@ pub fn wrong(a: Accounts) -> [u32; 6] { a.jobs }
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
             panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/lib.rs", text: APP }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "project world");
         let find = |name: &str| {

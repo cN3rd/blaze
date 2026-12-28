@@ -78,7 +78,6 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 
 #[test]
 fn generic_calls_related_by_the_callee_signature() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -87,12 +86,12 @@ fn generic_calls_related_by_the_callee_signature() {
     let user = UserCrate { name: "br3", dir: "/br3/", root: "/br3/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -110,7 +109,7 @@ fn generic_calls_related_by_the_callee_signature() {
 
     // Was refused `CallWritesLifetimes`; now checked, and clean: `y`'s borrow is not the result's.
     let b = find("short_y");
-    let (types, v) = world.check_borrows(b, heap.alloc());
+    let (types, v) = world.check_borrows(b, std::alloc::Global);
     println!("borrows short_y: {}", shown(text_of(b), &v));
     assert!(types.is_clean(), "short_y's types: {types:?}");
     assert!(v.refused.is_none(), "short_y not checked: {}", shown(text_of(b), &v));
@@ -118,7 +117,7 @@ fn generic_calls_related_by_the_callee_signature() {
 
     // The result borrows `rb` (and `b` through `T`), both dead before `**r`: found.
     let b = find("too_short");
-    let (types, v) = world.check_borrows(b, heap.alloc());
+    let (types, v) = world.check_borrows(b, std::alloc::Global);
     let item = text_of(b);
     println!("borrows too_short: {}", shown(item, &v));
     assert!(types.is_clean(), "too_short's types: {types:?}");
@@ -128,7 +127,7 @@ fn generic_calls_related_by_the_callee_signature() {
 
     // `T: 'static` instantiated with a borrow of a local: found.
     let b = find("stash");
-    let (types, v) = world.check_borrows(b, heap.alloc());
+    let (types, v) = world.check_borrows(b, std::alloc::Global);
     println!("borrows stash: {}", shown(text_of(b), &v));
     assert!(types.is_clean(), "stash's types: {types:?}");
     assert!(v.refused.is_none(), "stash not checked: {}", shown(text_of(b), &v));

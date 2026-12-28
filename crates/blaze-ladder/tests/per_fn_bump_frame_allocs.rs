@@ -1,15 +1,9 @@
-//! Proves that per-function build + LIR + opt emit inside `make_one.rs` routes transient
-//! allocations through a per-worker resettable `blaze_mem::Frame` instead of `Global` heap
-//! `malloc`/`free` (Rule 11 / Rule 16 / Rule 61).
+//! Rebuilding an instance after emitting other instances produces the same code record bytes.
 
 
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};
-
-#[path = "support/count.rs"]
-mod count;
-use count::{count_f64, len_f64};
 
 use std::collections::HashMap;
 
@@ -17,26 +11,21 @@ use blaze_emit::{Isa, Os};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::Hasher;
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
-use blaze_ladder::Covariant;
 use blaze_ladder::body_ids::{BodyId, BodyIds, EntryBuffer, Fixture as Grant, Make, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
 use blaze_ladder::crates::{Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::keys::checker_of;
+use blaze_ladder::front2::locals::LocalSources;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
 use blaze_ladder::run::{OverflowChecks, RunError};
 use blaze_ladder::symbols::encode_instance_into;
 use std::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::Arena;
-use blaze_scope::resolve::aligned;
+use blaze_scope::resolve::{ScopeStorage, aligned};
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::{ItemKey, List, PNode, PortableTys, UintTy};
-
-#[global_allocator]
-static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;
 
 const DIR: &str = "/per-fn-bump/";
 const ROOT: &str = "/per-fn-bump/src/main.rs";
@@ -183,8 +172,8 @@ impl<'a> Load<'a> for Kept<'a> {
     }
 }
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn builder() -> Builder {
@@ -204,7 +193,7 @@ struct Fixture<'a> {
     crate_names: Vec<&'a str>,
 }
 
-fn make_fixture(arena: Arena<'_>) -> Fixture<'_> {
+fn make_fixture(storage: &'static ScopeStorage<'static>) -> Fixture<'static> {
     let files = [(String::from(ROOT), String::from(PROGRAM))];
     let a = alloc();
     let edition = must_ok(edition::PackageEdition::of_manifest("2024"), "2024");
@@ -213,23 +202,16 @@ fn make_fixture(arena: Arena<'_>) -> Fixture<'_> {
     let inputs = must_ok(Inputs::new(&user, &tc), "inputs");
     let crates = inputs.crates();
     let keys = crates.iter().map(|c| c.key).collect();
-    let crate_names = crates.iter().map(|c| &*arena.bump().alloc_str(c.name)).collect();
-    let names = must_ok(inputs.resolve(&crates, arena.bump()), "resolve");
+    let crate_names = crates.iter().map(|c| &*Box::leak(c.name.to_owned().into_boxed_str())).collect();
+    let names = must_ok(inputs.resolve(&crates), "resolve");
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&must_ok(names_record::encode(arena, c), "names"), arena.bump()));
-        kept.items.push(aligned(&must_ok(items_record::encode_with(c, &names, a), "items"), arena.bump()));
-        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), &*arena.bump().alloc_str(f.text))).collect());
+        kept.names.push(aligned(&must_ok(names_record::encode(c), "names"), storage));
+        kept.items.push(aligned(&must_ok(items_record::encode_with(c, &names), "items"), storage));
+        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_owned(), &*Box::leak(f.text.to_owned().into_boxed_str()))).collect());
         kept.expansions.push(HashMap::new());
     }
     Fixture { kept, keys, crate_names }
-}
-
-fn reader<'a>(f: &'a Fixture<'a>, frame: &'a blaze_mem::Frame) -> NamesRecords<'a> {
-    let a = frame.arena().alloc();
-    let log = frame.alloc(Log::new(&f.crate_names, a));
-    let records = frame.alloc(Records::new(&f.keys, &f.kept, log, frame, a));
-    NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
 fn item_named<'a>(records: &'a Records<'a>, kind: ItemKind, name: &str) -> ItemKey {
@@ -294,10 +276,13 @@ fn producer() -> ProducerId<CodeBuilder> {
 }
 
 #[test]
-fn per_fn_make_uses_bump_frame_not_global_heap() {
-    let frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-    let f = make_fixture(frame.arena());
-    let names = reader(&f, &frame);
+fn per_fn_make_replays_identical_record_bytes() {
+    let storage = &*Box::leak(Box::new(ScopeStorage::default()));
+    let fixture = Box::leak(Box::new(make_fixture(storage)));
+    let frame = Box::leak(Box::new(LocalSources::default()));
+    let log = Box::leak(Box::new(Log::new(&fixture.crate_names, alloc())));
+    let records = Box::leak(Box::new(Records::new(&fixture.keys, &fixture.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc())));
+    let names = NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None };
     let main_key = item_named(names.records, ItemKind::Function, "main");
     let mix_key = item_named(names.records, ItemKind::Function, "mix_loop");
     let tag_names = ["Tag0", "Tag1", "Tag2", "Tag3", "Tag4", "Tag5", "Tag6", "Tag7", "Tag8", "Tag9", "Tag10", "Tag11"];
@@ -312,8 +297,8 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
     let grant = must_some(cap.grant, "walk captured grant");
     let mut maker = cap.inner;
 
-    // Pre-encode instance names for `mix_loop::<Tag0..Tag11>` + `u8/u16/u32/u64` outside measurement.
-    let mut ground = PortableTys::new_in(a);
+    // Pre-encode instance names for `mix_loop::<Tag0..Tag11>` + `u8/u16/u32/u64`.
+    let mut ground = PortableTys::new_in();
     let mut encoded_names = CapVec::new();
     for &tag in &tag_keys {
         let ty = must_ok(ground.intern(PNode::Adt(tag, List::EMPTY)), "intern tag");
@@ -335,44 +320,16 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
     }
 
     let mut out = CapVec::with_capacity(64 << 10);
-    // Warm up one more call so reusable per-worker buffers are at steady-state capacity.
-    must_ok(maker.make(&grant, mix_key, &encoded_names[0], &mut out), "warmup make");
+    must_ok(maker.make(&grant, mix_key, &encoded_names[0], &mut out), "first make");
     assert!(!out.is_empty());
+    let first_entry = out.clone();
 
-    // Measure 15 subsequent `maker.make` calls (pure per-fn build + LIR opt + opt emit + record seal).
-    let measured_fns = encoded_names.len() - 1;
-    // Keep the first output by swapping buffers. A snapshot allocation inside
-    // measure would charge the test's copy to the compiler.
-    let mut first_entry = CapVec::with_capacity(out.capacity());
-    let (_, used) = blaze_alloc_count::measure(|| {
-        for (idx, inst_name) in encoded_names[1..].iter().enumerate() {
-            out.clear();
-            must_ok(maker.make(&grant, mix_key, inst_name, &mut out), "measured make");
-            assert!(!out.is_empty());
-            if idx == 0 {
-                core::mem::swap(&mut first_entry, &mut out);
-            }
-        }
-    });
-
-    let allocs_per_fn = count_f64(used.allocations) / len_f64(measured_fns);
-    let bytes_per_fn = count_f64(used.bytes) / len_f64(measured_fns);
-    eprintln!(
-        "per-fn make ({measured_fns} fns): total={} allocs ({} B), per-fn={allocs_per_fn:.1} allocs ({bytes_per_fn:.0} B)",
-        used.allocations, used.bytes
-    );
-
-    // Re-making an already-seen instance after multiple O(1) `fn_frame.reset()` cycles must
-    // produce byte-identical record output and stay far under the >95% reduction budget.
-    let (_, one) = blaze_alloc_count::measure(|| {
+    for inst_name in &encoded_names[1..] {
         out.clear();
-        must_ok(maker.make(&grant, mix_key, &encoded_names[1], &mut out), "repeat make");
-    });
-    assert_eq!(out.as_slice(), first_entry.as_slice(), "O(1) fn_frame.reset() must preserve byte-identical record output");
-    assert!(
-        one.allocations < 200 && allocs_per_fn < 200.0 && bytes_per_fn < 20_000.0,
-        "expected >95% reduction from 6,858.7 allocs/fn (1,038,540 B/fn) baseline, got {allocs_per_fn:.1} allocs/fn ({bytes_per_fn:.0} B/fn); repeat single fn: {} allocs ({} B)",
-        one.allocations,
-        one.bytes
-    );
+        must_ok(maker.make(&grant, mix_key, inst_name, &mut out), "make another instance");
+        assert!(!out.is_empty());
+    }
+    out.clear();
+    must_ok(maker.make(&grant, mix_key, &encoded_names[0], &mut out), "repeat make");
+    assert_eq!(out, first_entry, "repeated emission must preserve code record bytes");
 }

@@ -35,7 +35,6 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Reco
 use blaze_ladder::run::OverflowChecks;
 use blaze_ladder::run::make_one::{BuiltCallee, Maker, NamesRecords, SecondCheck, walk_records};
 use blaze_ladder::run::special::MakerStart;
-use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
@@ -71,8 +70,8 @@ fn producer() -> ProducerId<CodeBuilder> {
     Producers::for_tests(b"phase2 witness generics").get::<CodeBuilder>()
 }
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn leak(s: &str) -> &'static str {
@@ -136,11 +135,11 @@ fn fixture(text: &str) -> Fixture {
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("names encode: {e:?}")), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode_with(c, &names, a).unwrap_or_else(|e| panic!("items encode: {e:?}")), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("names encode: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("items encode: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
         kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
@@ -150,10 +149,10 @@ fn fixture(text: &str) -> Fixture {
 
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "reader frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, frame, a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -223,7 +222,7 @@ fn fn_named(f: &Fixture, name: &str) -> ItemKey {
 struct FixtureGrant;
 impl Grant for FixtureGrant {}
 
-fn walk_has_witness_body_for(walk: &Walk<'_>, owner: ItemKey) -> usize {
+fn walk_has_witness_body_for(walk: &Walk, owner: ItemKey) -> usize {
     let mut count = 0usize;
     for row in 0..walk.len() {
         if walk.tabled(row) != owner {
@@ -241,7 +240,7 @@ fn walk_has_witness_body_for(walk: &Walk<'_>, owner: ItemKey) -> usize {
     count
 }
 
-fn walk_concrete_rows_for(walk: &Walk<'_>, owner: ItemKey) -> Vec<usize> {
+fn walk_concrete_rows_for(walk: &Walk, owner: ItemKey) -> Vec<usize> {
     let mut rows = Vec::new();
     for row in 0..walk.len() {
         if walk.tabled(row) != owner {
@@ -271,7 +270,6 @@ mod native_harness {
     use blaze_launch::{Slot, Tier};
     use blaze_launch_rt::run_mode::bind::{Bind, BindError};
     use blaze_launch_rt::run_mode::{Act, Event, Memory, NativeMemory, Plant, RecordSource, RunMode, RunModeError, TierState};
-    use blaze_ladder::Covariant;
     use std::vec::Vec as CapVec;
     use blaze_run::SlotId;
 
@@ -343,16 +341,13 @@ mod native_harness {
     /// Loads every `CodeRecord` and `VtableDatum` produced by `walk_records` into a live
     /// `RunMode` + `NativeMemory` on Apple Silicon ARM64, optionally enabling tiered JIT counting.
     pub(crate) fn place_walk_natively(
-        walk: &Walk<'_>,
+        walk: &Walk,
         store: &MemoryStore,
         enable_tier_up: bool,
     ) -> PlacedProgram {
         let a = alloc();
-        let shared = blaze_own::SharedAlloc::global();
-        let reg = std::boxed::Box::leak_static(std::boxed::Box::new_in(
-            must_ok(blaze_launch_rt::unwind_reg::Registry::new_in(512, shared), "unwind reg"),
-            shared,
-        ));
+        let shared = std::alloc::Global;
+        let reg = &*std::boxed::Box::leak(std::boxed::Box::new(must_ok(blaze_launch_rt::unwind_reg::Registry::new_in(512, shared), "unwind reg")));
         let unwind = must_ok(reg.writer(), "unwind writer");
         let mut mem = must_ok(NativeMemory::new(EmptyBind, a, shared, unwind), "NativeMemory::new");
         let mut mode = RunMode::new(a);
@@ -509,7 +504,7 @@ mod native_harness {
     /// production optimizing Tier-1 emitter (`emit_code_record_for_machine` -> `EmitProfile::Opt`)
     /// into a sealed `CodeRecord` ready for `TierUpDown::Ready` + `promote()`.
     pub(crate) fn compile_specialized_opt_record(
-        built: &blaze_ladder::run::make_one::BuiltLir<blaze_own::SharedAlloc<'static>>,
+        built: &blaze_ladder::run::make_one::BuiltLir<std::alloc::Global>,
     ) -> Vec<u8> {
         let a = alloc();
         let verified = must_ok(blaze_lir::verify::verify_in(built.func.view(), a),
@@ -604,7 +599,7 @@ pub fn main() -> u64 {
     let b = builder_fast();
     let mut store = MemoryStore::new_in(alloc());
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
-    let (walk, _counts): (Walk<'_>, Counts) =
+    let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
             "walk_records must compile Phase 2 witness generics");
 
@@ -804,7 +799,7 @@ pub fn main() -> u64 {
     assert_eq!(placed.mode.tier_state(slot_a), TierState::Queued);
     assert_eq!(placed.mode.tier_state(slot_b), TierState::Cold);
 
-    let shared_alloc = blaze_own::testing::heap().shared();
+    let shared_alloc = std::alloc::Global;
     let mut maker_t1: Maker<'_, FixtureGrant, _> = Maker::of_start(
         reader(&f),
         Some(ids.entry),
@@ -896,7 +891,7 @@ impl Measure for A { fn measure(&self) -> u64 { self.0 + 1 } }
         let b = builder_fast();
         let mut store = MemoryStore::new_in(alloc());
         let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
-        let shared_alloc = blaze_own::testing::heap().shared();
+        let shared_alloc = std::alloc::Global;
         let shared = SharedLazyFront::new_in(shared_alloc).with_witness_specializations(selected);
         let shared = if profile { shared.with_witness_profiling() } else { shared };
         maker.share_front(std::sync::Arc::new_in(shared, shared_alloc));
@@ -1147,7 +1142,7 @@ pub fn main() -> u64 {
     }
 
     // Rule 21 key domain check: `witness_fn_symbol` (`WITNESS_FN_DOMAIN`) never collides with monomorphic symbols.
-    let mut g = blaze_typeck::PortableTys::new_in(alloc());
+    let mut g = blaze_typeck::PortableTys::new_in();
     let opaque = must_ok(g.intern(blaze_typeck::PNode::Foreign(blaze_build::synthetic_item::OPAQUE_THIN_FOREIGN_KEY)), "intern opaque type");
     let erased = must_ok(g.intern_list(&[opaque]), "intern erased arguments");
     let bound = blaze_build::vtable::PolyWitnessBound {
@@ -1363,7 +1358,7 @@ pub fn main() -> u64 {
     let b = builder_fast();
     let mut store = MemoryStore::new_in(alloc());
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
-    let (walk, _counts): (Walk<'_>, Counts) =
+    let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
             "walk_records must compile Phase 3 by-value witness generics");
 
@@ -1535,7 +1530,7 @@ pub fn main() -> u64 {
         drops: *mut u64,
     }
 
-    let shared_alloc = blaze_own::testing::heap().shared();
+    let shared_alloc = std::alloc::Global;
     let mut maker_t1: Maker<'_, FixtureGrant, _> = Maker::of_start(
         reader(&f),
         Some(ids.entry),
@@ -1741,7 +1736,7 @@ fn assert_collection_witness_program(
     let b = builder_fast();
     let mut store = MemoryStore::new_in(alloc());
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
-    let (walk, _counts): (Walk<'_>, Counts) =
+    let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
             "walk_records must compile collection witness regression");
     let stats = maker.poly_stats();
@@ -2276,7 +2271,7 @@ pub fn main() -> u64 {
     let b = builder_fast();
     let mut store = MemoryStore::new_in(alloc());
     let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
-    let (walk, _counts): (Walk<'_>, Counts) =
+    let (walk, _counts): (Walk, Counts) =
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
             "walk_records must compile WitnessByVal regression fixture");
     let stats = maker.poly_stats();
@@ -2437,7 +2432,7 @@ fn main() {
         shelf: Some(&shelf),
         overflow: blaze_build::OverflowChecks::On,
     };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("real-std WitnessByVal E2E failed: {e}"));
     assert_eq!(status, 0, "real-std WitnessByVal E2E exited non-zero");
 }

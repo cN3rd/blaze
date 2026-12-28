@@ -24,7 +24,6 @@
 //! THE CONTROL (rule 23), `a_planted_abi_is_caught`: the lazy side's `fn_abi` answer for one
 //! key is flipped; the comparison must see that very question differ.
 
-use blaze_own::cap::VecCompat;
 use crate::test_assert::Must;
 #[path = "../front_equal/asked.rs"]
 mod asked;
@@ -53,11 +52,8 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 use blaze_ladder::run::make_one::walk_records;
 use blaze_ladder::seam::FrontEnd;
-use blaze_mem::Frame;
-use blaze_ladder::Covariant;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::cap::{String, Vec as CapVec};
+use std::string::String;
+use std::vec::Vec as CapVec;
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::ItemKey;
 
@@ -69,14 +65,13 @@ const WRITES: &str = "a line writes into the test's frame";
 /// The test's one allocator: a frame, its memory from the OS, kept for the process (the
 /// record walk takes `Alloc<'static>`; tests/front2_cast_infer.rs makes it so).
 struct World {
-    frame: &'static Frame,
-    a: Alloc<'static>,
+    frame: &'static blaze_ladder::front2::locals::LocalSources,
+    a: std::alloc::Global,
 }
 
 fn world() -> World {
-    let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    World { frame, a: erased.handle() }
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    World { frame, a: std::alloc::Global }
 }
 
 fn builder(overflow: OverflowChecks) -> Builder {
@@ -183,7 +178,7 @@ impl Total {
 }
 
 /// `v`'s text, its first line only (a refusal's later lines are its detail).
-fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> String {
+fn first_line<'a>(a: std::alloc::Global, v: &impl Display) -> String {
     let mut all = String::new();
     write!(all, "{v}").must(WRITES);
     let end = all.as_str().lines().next().map_or(0, str::len);
@@ -193,7 +188,7 @@ fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> String {
 
 /// Each question's last answer: the log's indices, one per question, sorted by question; and
 /// how many questions were given more than one answer.
-fn last_answers(log: &[Entry], a: Alloc<'static>) -> (CapVec<usize>, usize) {
+fn last_answers(log: &[Entry], a: std::alloc::Global) -> (CapVec<usize>, usize) {
     let mut order = CapVec::new();
     { 
         order.extend(0..log.len());
@@ -224,7 +219,7 @@ fn last_answers(log: &[Entry], a: Alloc<'static>) -> (CapVec<usize>, usize) {
 
 /// Every question both logs hold, compared by its last answer; the first difference printed.
 /// `planted`: the question the control flipped (empty with none).
-fn compare_logs(program: &str, whole: &[Entry], lazy: &[Entry], planted: &str, a: Alloc<'static>) -> Tally {
+fn compare_logs(program: &str, whole: &[Entry], lazy: &[Entry], planted: &str, a: std::alloc::Global) -> Tally {
     let (w, changed_whole) = last_answers(whole, a);
     let (l, changed_lazy) = last_answers(lazy, a);
     let mut t = Tally { whole: w.len(), lazy: l.len(), changed_whole, changed_lazy, ..Tally::default() };
@@ -262,7 +257,7 @@ fn name_shown(o: &mut impl core::fmt::Write, name: &[u8]) -> core::fmt::Result {
 }
 
 /// Every row both walks made, by its symbol: its code record's key and bytes.
-fn compare_bytes(program: &str, ww: &Walk<'_>, sw: &MemoryStore, wl: &Walk<'_>, sl: &MemoryStore, a: Alloc<'static>) -> Bytes {
+fn compare_bytes(program: &str, ww: &Walk, sw: &MemoryStore, wl: &Walk, sl: &MemoryStore, a: std::alloc::Global) -> Bytes {
     let mut b = Bytes::default();
     let mut matched = 0;
     for r in 0..ww.len() {
@@ -321,7 +316,7 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
         }
     };
     let crates = inputs.crates();
-    let names = match inputs.resolve(&crates, blaze_own::testing::bump()) {
+    let names = match inputs.resolve(&crates) {
         Ok(names) => names,
         Err(e) => {
             println!("{program}: SKIPPED: its names over no toolchain: {}", first_line(a, &e).as_str());
@@ -486,7 +481,7 @@ pub extern "C-unwind" fn main() -> i32 {
 
         use blaze_ladder::run::run;
         let new = NewFront { package: rungs::x::PACKAGE, edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-        let status = run(&files, rungs::x::ROOT, None, new, blaze_own::testing::heap().shared()).unwrap_or_else(|why| panic!("the run: {why}"));
+        let status = run(&files, rungs::x::ROOT, None, new, std::alloc::Global).unwrap_or_else(|why| panic!("the run: {why}"));
         assert_eq!(status, 37, "the second field adds three after the first field doubles 17");
         println!("the run called both static fn fields: status 37");
     });
@@ -500,7 +495,7 @@ fn a_planted_abi_is_caught() {
 /// Execute the `bzcode10` code and data records of this walk. The fixtures have an exported
 /// C-unwind entry and no native imports.
 #[cfg(target_arch = "aarch64")]
-fn record_status(front: &impl FrontEnd, walk: &Walk<'_>, store: &MemoryStore, _a: Alloc<'_>) -> i32 {
+fn record_status(front: &impl FrontEnd, walk: &Walk, store: &MemoryStore, _a: std::alloc::Global) -> i32 {
     use std::collections::HashMap;
     use blaze_code::image::ImageError;
     use blaze_code::place::{At, Words};
@@ -508,7 +503,6 @@ fn record_status(front: &impl FrontEnd, walk: &Walk<'_>, store: &MemoryStore, _a
     use blaze_ladder::body_ids::RowKind;
     use blaze_ladder::code_records::{EntryView, statics::StaticEntryView};
     use blaze_launch_rt::sys::{Code, page};
-    use blaze_mem::align::align_up;
 
     struct Table {
         homes: HashMap<Target, u64>,
@@ -550,21 +544,21 @@ fn record_status(front: &impl FrontEnd, walk: &Walk<'_>, store: &MemoryStore, _a
     let mut homes: HashMap<Target, u64> = HashMap::new();
     let mut data = Vec::new();
     for (symbol, datum) in statics {
-        let mapping = Code::map(align_up(usize::try_from(datum.len()).must("datum length"), page)).must("map memory");
+        let mapping = Code::map((usize::try_from(datum.len()).must("datum length")).checked_next_multiple_of(page).must("fixture alignment")).must("map memory");
         homes.insert(Target { space: Space::Static, symbol }, u64::try_from(mapping.base()).must("code address or offset"));
         data.push((symbol, datum, mapping));
     }
     let got_cap = walk.len().max(16).checked_mul(4).must("fixture GOT capacity");
-    let mut off = align_up(got_cap.checked_mul(8).must("fixture GOT size"), 64);
+    let mut off = (got_cap.checked_mul(8).must("fixture GOT size")).checked_next_multiple_of(64).must("fixture alignment");
     let mut layout = Vec::with_capacity(members.len());
     for &(_, view) in &members {
-        let c_off = align_up(off, 1usize << view.code_align());
+        let c_off = (off).checked_next_multiple_of(1usize << view.code_align()).must("fixture alignment");
         off = c_off.checked_add(view.code().len()).must("fixture code end");
-        let r_off = align_up(off, 1usize << view.relro_align());
+        let r_off = (off).checked_next_multiple_of(1usize << view.relro_align()).must("fixture alignment");
         off = r_off.checked_add(view.relro().len()).must("fixture relro end");
         layout.push((c_off, r_off));
     }
-    let mut memory = Code::map(align_up(off, page)).must("map memory");
+    let mut memory = Code::map((off).checked_next_multiple_of(page).must("fixture alignment")).must("map memory");
     let base = u64::try_from(memory.base()).must("code address or offset");
     for (i, &(symbol, _)) in members.iter().enumerate() {
         homes.insert(Target { space: Space::Func, symbol }, base + u64::try_from(layout[i].0).must("code address or offset"));
@@ -621,7 +615,7 @@ fn check_record_status(files: &[SourceFile<'_>], expected: i32) {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("program inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("resolve fixture names");
+    let names = inputs.resolve(&crates).must("resolve fixture names");
     let whole = Front2Program::new(&names, w.frame, files, w.a).must("whole program");
     let entry = whole.function(whole.entry().must("exported main")).must("indexed function row").key;
     let mut lazy = LazyProgram::new(&names, w.frame, files, Some(entry), w.a).must("lazy program");
@@ -647,7 +641,7 @@ fn check_pointer_status(text: &str, expected: u8) {
     check_record_status(&files, i32::from(expected));
     let overflow = OverflowChecks::Off;
     let new = NewFront { package: rungs::x::PACKAGE, edition: "2024", shelf: None, overflow };
-    let status = run(&files, rungs::x::ROOT, None, new, blaze_own::testing::heap().shared()).unwrap_or_else(|why| panic!("the run: {why}"));
+    let status = run(&files, rungs::x::ROOT, None, new, std::alloc::Global).unwrap_or_else(|why| panic!("the run: {why}"));
     assert_eq!(status, expected, "the run's status");
 }
 

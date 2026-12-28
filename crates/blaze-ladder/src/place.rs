@@ -29,8 +29,6 @@ use blaze_launch::wire::{self, List, RecordId};
 use blaze_launch::{CodeId, Slot, Tier, Txn};
 use blaze_launch_rt::{Config, Driver, Place, Records, Shared};
 use blaze_lir::VtableSlotOffset;
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
 use std::vec::Vec as CapVec;
 
 
@@ -184,7 +182,7 @@ struct Vtables<'b> {
 impl Vtables<'_> {
     fn write(images: &[VtableImage]) -> Result<Vtables<'_>, PlaceError> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
-        let _alloc = Alloc::global();
+        let _alloc = std::alloc::Global;
         let mut at = {
             CapVec::with_capacity(images.len())
         };
@@ -196,7 +194,7 @@ impl Vtables<'_> {
             // SAFETY: `memory` is a fresh allocation of at least `image.bytes.len()` bytes, owned
             // here and never freed; nothing else refers to it yet.
             unsafe { core::ptr::copy_nonoverlapping(image.bytes.as_ptr(), base, image.bytes.len()) };
-            at.push(blaze_own::Int::widen_to::<u64>(base.expose_provenance()));
+            at.push(((base.expose_provenance()) as u64));
         }
         let mut tables = Vtables { images, at, slots_filled: false };
         for (n, image) in images.iter().enumerate() {
@@ -423,7 +421,7 @@ fn symbol(name: &str) -> Option<u64> {
         // Hidden linker symbol in ELF objects (`crtbeginS.o`), never exported to `dlsym`.
         // Matches `blaze-launch-rt`'s `LauncherOwn` / `signals` interception.
         static DSO_HANDLE: u8 = 0;
-        return Some(blaze_own::Int::widen_to::<u64>(core::ptr::addr_of!(DSO_HANDLE).expose_provenance()));
+        return Some(((core::ptr::addr_of!(DSO_HANDLE).expose_provenance()) as u64));
     }
     let name = CString::new(name).ok()?;
     #[cfg(unix)]
@@ -432,11 +430,11 @@ fn symbol(name: &str) -> Option<u64> {
         // handle `RTLD_DEFAULT` searches every image loaded, as a static link of the program
         // against the system's libraries would bind it.
         let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
-        (!at.is_null()).then_some(blaze_own::Int::widen_to::<u64>(at.expose_provenance()))
+        (!at.is_null()).then_some(((at.expose_provenance()) as u64))
     }
     #[cfg(windows)]
     {
-        windows_symbol(&name).map(|at| blaze_own::Int::widen_to::<u64>(at))
+        windows_symbol(&name).map(|at| ((at) as u64))
     }
 }
 
@@ -510,9 +508,9 @@ impl Records for Table<'_> {
                 },
                 Some(Target::Stops) => {
                     let owner = self.stub_owner.get_or_insert_with(|| Rc::clone(self.stops));
-                    blaze_own::Int::widen_to::<u64>(Rc::as_ptr(owner).expose_provenance())
+                    ((Rc::as_ptr(owner).expose_provenance()) as u64)
                 }
-                Some(Target::Stop) => blaze_own::Int::widen_to::<u64>((crate::stub::stopped as *const ()).expose_provenance()),
+                Some(Target::Stop) => (((crate::stub::stopped as *const ()).expose_provenance()) as u64),
                 None => return Err(format!("slot {slot}: reference {p} is not in the body's table")),
             };
             let at = (at as usize);
@@ -639,7 +637,7 @@ pub(crate) fn load_statics(image: &StaticImage<Global>) -> Result<u64, PlaceErro
     let align = 1usize.checked_shl(u32::from(image.align)).ok_or(PlaceError::Statics(DataError::Placement))?;
     let layout = Layout::from_size_align(bytes, align).map_err(|_| PlaceError::NoMemory { bytes })?;
     let memory = Global.allocate_zeroed(layout).map_err(|_| PlaceError::NoMemory { bytes })?;
-    Ok(blaze_own::Int::widen_to::<u64>(memory.as_ptr().cast::<u8>().expose_provenance()))
+    Ok(((memory.as_ptr().cast::<u8>().expose_provenance()) as u64))
 }
 
 /// Writes `image` at `base` (from [`load_statics`]), each fn word the entry thunk of the slot
@@ -722,18 +720,21 @@ pub(crate) unsafe fn place(
 ) -> Result<Placed, PlaceError> {
     let stops = Rc::new(crate::stub::Stops::new(said));
     let mut vtables = Vtables::write(vtables)?;
-    let page = blaze_own::Int::widen_to::<u64>(blaze_launch_rt::sys::page().map_err(|e| PlaceError::Launcher(e.into()))?);
+    let page = blaze_launch_rt::sys::page().map_err(|e| PlaceError::Launcher(e.into()))? as u64;
+    if !page.is_power_of_two() {
+        return Err(PlaceError::LayoutOverflow);
+    }
     // Match the launcher's Area::plan: align each start, including when
     // consecutive bodies have different alignments. Bind stores alignment in u32.
     let mut code_len = 0u64;
     for body in bodies {
         let align = 1u32.checked_shl(u32::from(body.code.align)).ok_or(PlaceError::LayoutOverflow)?;
-        code_len = blaze_mem::align::checked_align_up_u64(code_len, u64::from(align))
-            .and_then(|at| at.checked_add(blaze_own::Int::widen_to::<u64>(body.code.bytes.len())))
+        code_len = code_len.checked_next_multiple_of(u64::from(align))
+            .and_then(|at| at.checked_add(body.code.bytes.len() as u64))
             .ok_or(PlaceError::LayoutOverflow)?;
     }
     let minimum = page.checked_mul(16).ok_or(PlaceError::LayoutOverflow)?;
-    let area = code_len.checked_add(page).and_then(|len| blaze_mem::align::checked_align_up_u64(len, page))
+    let area = code_len.checked_add(page).and_then(|len| len.checked_next_multiple_of(page))
         .ok_or(PlaceError::LayoutOverflow)?.max(minimum);
     let slots = u32::try_from(bodies.len()).map_err(|_| PlaceError::LayoutOverflow)?.max(1);
     let mut driver = Driver::new(Config { slots, area }).map_err(PlaceError::Launcher)?;
@@ -746,7 +747,7 @@ pub(crate) unsafe fn place(
         // No placed code can access it before the edit commits below.
         unsafe { write_statics(image, base, static_fns, static_vtables, &mut vtables, driver.place()) }?;
     }
-    let _alloc = Alloc::global();
+    let _alloc = std::alloc::Global;
     let binds = {
         let mut binds = CapVec::with_capacity(bodies.len());
         // The slots conversion and alignment pass above bound both fields.
@@ -757,7 +758,7 @@ pub(crate) unsafe fn place(
                 record: RecordId(id),
                 code: CodeId(id),
                 tier: Tier::Zero,
-                len: blaze_own::Int::widen_to::<u64>(body.code.bytes.len()),
+                len: ((body.code.bytes.len()) as u64),
                 align: 1 << body.code.align,
                 refs: List::of(&[]),
             });
@@ -810,7 +811,7 @@ impl Placed {
     /// The address of `slot`'s entry thunk: what the function's address is. `None` for a slot
     /// not declared.
     pub(crate) fn thunk(&self, slot: u32) -> Option<u64> {
-        self._driver.thunk(Slot(slot)).map(|at| blaze_own::Int::widen_to::<u64>(at))
+        self._driver.thunk(Slot(slot)).map(|at| ((at) as u64))
     }
 
     /// Calls the function in `slot` on this thread: the process status it ends with, or the
@@ -875,7 +876,7 @@ impl Placed {
             // `fn()`: nothing is returned.
             Entry::Unit => 0,
             // An `i32` in `w0`: its low 8 bits, as the C runtime's `exit` takes it.
-            Entry::I32 | Entry::Hosted(_) | Entry::Main(_) | Entry::CMainShim => blaze_own::Int::truncate_to::<u8>(left.value),
+            Entry::I32 | Entry::Hosted(_) | Entry::Main(_) | Entry::CMainShim => ((left.value) as u8),
         }))
     }
 }

@@ -35,7 +35,6 @@ use blaze_ladder::front2::consts::{ConstFail, Consts};
 use blaze_ladder::front2::heads::Store;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -141,16 +140,16 @@ fn static_fields_ground_through_projections() {
     let user = UserCrate { name: "statics", dir: "/statics/", root: "/statics/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut buckets = None;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, Alloc::global())
+        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -161,7 +160,7 @@ fn static_fields_ground_through_projections() {
     let arc_like = front.keys.item(arc_like).must("ARC_LIKE's key");
     let bad = front.keys.item(bad).must("BAD's key");
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
 
     // `Atom<u32>`'s one field is `<u32 as Prim>::Storage` = `Al8<u32>`: size 8, align 8. So
     // `Inner<[u8; 1]>` (repr C) is strong at 0, weak at 8, data at 16, size 24; `Holder`'s
@@ -274,16 +273,16 @@ pub const SUMMARY: Summary = Summary {
     let user = UserCrate { name: "icu", dir: "/icu/", root: "/icu/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SRC }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut buckets = None;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let root = names.root(0);
     let lookup = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, Alloc::global())
+        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -292,7 +291,7 @@ pub const SUMMARY: Summary = Summary {
     let singleton = front.keys.item(lookup("SINGLETON")).must("SINGLETON's key");
     let summary = front.keys.item(lookup("SUMMARY")).must("SUMMARY's key");
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let rec = consts.value(&mut records, prepared, singleton).unwrap_or_else(|e| panic!("SINGLETON: {e}"));
     assert!(!rec.data.allocs.is_empty(), "SINGLETON evaluated to a record");
     let sum = consts.value(&mut records, prepared, summary).unwrap_or_else(|e| panic!("SUMMARY: {e}"));

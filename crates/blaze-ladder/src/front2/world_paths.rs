@@ -3,8 +3,6 @@
 //! module. The library's kind of the item it found picks the checker's [`Def`]; a struct or
 //! variant named as a value needs its ADT's record (its constructor kind).
 
-use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use blaze_typeck::{Def, Fetch, MissWhy, Name, PNode, PTy, PathAnswer, PathIdx, PathMiss, PathRes, Prim, ScopeId};
 
 use super::locals::{LocalGap, LocalKind, LocalNs};
@@ -19,12 +17,12 @@ use crate::resolve::{Kind, Ns, ResolveError};
 /// paths spill into the scratch `Alloc`).
 pub(super) enum SmallPathBuf<'a> {
     Inline { buf: [&'a str; 8], len: usize },
-    Spill(OwnedVec<'a, &'a str>),
+    Spill(Vec<&'a str>),
 }
 
 impl<'a> SmallPathBuf<'a> {
     #[inline]
-    fn with_capacity(cap: usize, _alloc: Alloc<'_>) -> Self {
+    fn with_capacity(cap: usize, _alloc: std::alloc::Global) -> Self {
         if cap <= 8 {
             Self::Inline { buf: [""; 8], len: 0 }
         } else {
@@ -33,7 +31,7 @@ impl<'a> SmallPathBuf<'a> {
     }
 
     #[inline]
-    fn push(&mut self, value: &'a str, _alloc: Alloc<'_>) {
+    fn push(&mut self, value: &'a str, _alloc: std::alloc::Global) {
         match self {
             Self::Inline { buf, len } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -432,7 +430,7 @@ const MOST_ALIAS_NODES: u32 = 4096;
 /// `lower_holes`, so several holes in one argument stay apart). An alias of an alias is already its aliased type here: the head
 /// of an alias is made with every alias in it substituted (types.rs `path_ty`). `None`: any
 /// other aliased type (a tuple, a reference, a projection), or one past [`MOST_ALIAS_NODES`].
-pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy, _alloc: Alloc<'a>) -> Option<(blaze_typeck::ItemKey, OwnedVec<'a, PTy>)> {
+pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy, _alloc: std::alloc::Global) -> Option<(blaze_typeck::ItemKey, Vec<PTy>)> {
     let PNode::Adt(adt, args) = *view.get(ty)? else { return None };
     let args = view.list(args).ok()?;
     // Unused const parameters contribute no nodes. Keep large indices sparse.
@@ -440,7 +438,7 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
     let mut used = Vec::with_capacity(dense);
     used.resize(dense, false);
     let mut sparse = Vec::new();
-    let mut work: OwnedVec<'a, PTy> = Vec::new();
+    let mut work: Vec<PTy> = Vec::new();
     let mut steps = 0u32;
     for &arg in args {
         work.clear();
@@ -494,12 +492,12 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
 
 /// Result of expanding a block-local `use` binding (following chained local `use` rows and
 /// block-module items).
-pub(super) struct ExpandedLocalUse<'a, 'l> {
+pub(super) struct ExpandedLocalUse<'a, 'l, 'r> {
     pub(crate) abs: bool,
     pub(crate) segments: SmallPathBuf<'a>,
     pub(crate) module: blaze_id::ItemKey,
     pub(crate) dollar: Option<blaze_id::CrateItemKey>,
-    pub(crate) local_type: Option<super::locals::Row<'l>>,
+    pub(crate) local_type: Option<&'r super::locals::Row<'l>>,
 }
 
 /// Rewrites a path starting at a block-local `use` row `row` (followed by `tail`), following
@@ -509,15 +507,15 @@ pub(super) struct ExpandedLocalUse<'a, 'l> {
 /// caller-local lookup and resolve at their mark's definition site via [`super::item_site::site_in`].
 /// Cycle detection tracks visited `(key, scope, range, name)` rows rather than imposing a fixed
 /// hop limit, so arbitrarily deep valid chains resolve while cyclic imports terminate cleanly.
-pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource<'n>>(
+pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource<'n>>(
     names: S,
-    locals: &super::locals::Locals<'l>,
+    locals: &'r super::locals::Locals<'l>,
     owner: blaze_typeck::ItemKey,
     default_module: blaze_id::ItemKey,
-    row: super::locals::Row<'l>,
+    row: &super::locals::Row<'l>,
     tail: &[&'a str],
-    alloc: Alloc<'b>,
-) -> Result<ExpandedLocalUse<'a, 'l>, LocalGap> {
+    alloc: std::alloc::Global,
+) -> Result<ExpandedLocalUse<'a, 'l, 'r>, LocalGap> {
     let mut abs = row.abs;
     let mut cur_scope = row.scope;
     let mut first_mark = row.first_mark;
@@ -528,7 +526,7 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
     let mut module = default_module;
     let mut local_type = None;
     let first_id = (row.key, row.scope, row.range, row.name);
-    let mut visited: OwnedVec<'b, (blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = Vec::new();
+    let mut visited: Vec<(blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = Vec::new();
     loop {
         let Some(&head) = prefix.first() else { break };
         if !super::scope_table::invocation_name(abs, head, first_mark) {
@@ -617,7 +615,7 @@ pub(super) fn resolve_body_path<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     texts: &[&'a str],
     ns: Ns,
     mark: Option<blaze_zir::body::mark_site::TextMark>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<ResolvedBodyPath>, LocalGap>
 where
     'l: 'a,
@@ -647,8 +645,8 @@ fn resolve_body_path_at<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     texts: &[&'a str],
     ns: Ns,
     site: blaze_zir::body::mark_site::PathSite,
-    prefix: Option<(Option<super::locals::Row<'l>>, Option<super::glob_uses::Hit<'a>>)>,
-    alloc: Alloc<'a>,
+    prefix: Option<(Option<&super::locals::Row<'l>>, Option<super::glob_uses::Hit<'a>>)>,
+    alloc: std::alloc::Global,
 ) -> Option<ResolvedBodyPath>
 where
     'l: 'a,
@@ -792,7 +790,7 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             &texts,
             ns,
             mark,
-            tys.alloc(),
+            std::alloc::Global,
         )
         .map_err(|gap| Why::Unsupported(gap.form, r))?
         else {
@@ -840,7 +838,7 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
         let made = super::types::Heads::alias(self.builder.heads, target.key).ok_or(Why::Need(target.key))?;
         // A refused alias head is the world's gap naming it (`Gap::AliasHead`).
         let Some((generics, ty)) = made else { return Ok(None) };
-        let alloc = tys.alloc();
+        let alloc = std::alloc::Global;
         let Some((_, of)) = fixed_alias(tys.view(), generics, ty, alloc) else { return Ok(None) };
         let Ok(generics_len) = usize::try_from(generics) else { return Ok(None) };
         let same = of.len() == generics_len && {

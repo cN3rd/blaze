@@ -34,7 +34,6 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::run::OverflowChecks;
 use blaze_ladder::run::make_one::{CheckCount, Maker, NamesRecords, PolyCanonStats, walk_records};
-use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
@@ -66,8 +65,8 @@ fn producer() -> ProducerId<CodeBuilder> {
     Producers::for_tests(b"poly canon pipeline").get::<CodeBuilder>()
 }
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn leak(s: &str) -> &'static str {
@@ -131,11 +130,11 @@ fn fixture(text: &str) -> Fixture {
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("names encode: {e:?}")), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode_with(c, &names, a).unwrap_or_else(|e| panic!("items encode: {e:?}")), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("names encode: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("items encode: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
         kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
@@ -145,10 +144,10 @@ fn fixture(text: &str) -> Fixture {
 
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("reader frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, frame, a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -217,7 +216,7 @@ fn fn_named(f: &Fixture, name: &str) -> ItemKey {
 }
 
 struct WalkSummary {
-    walk: Walk<'static>,
+    walk: Walk,
     counts: Counts,
     checks: CheckCount,
     poly_stats: PolyCanonStats,
@@ -1131,7 +1130,7 @@ pub extern "C-unwind" fn main() -> u64 {
 
     // Helper verifying every captured BLZLIR02 passes `blaze_lir::verify::verify` AND every
     // direct call site in `main` matches its callee's exact LIR `Ty` signature (zero PTR vs I64).
-    let shared_alloc = blaze_own::testing::heap().shared();
+    let shared_alloc = std::alloc::Global;
     let machine = Machine { arch: Arch::Arm64, os: TierOs::MacOs, features: Machine::LSE };
     let verify_aot_run = |lir_only: bool, with_shared_front: bool| {
         let names = reader(&f);
@@ -1157,7 +1156,7 @@ pub extern "C-unwind" fn main() -> u64 {
         let mut tag_insts = Vec::new();
         let mut ptr_insts = Vec::new();
         let mut id_insts = Vec::new();
-        let mut by_sym: HashMap<Symbol, blaze_ladder::run::make_one::BuiltLir<blaze_own::SharedAlloc<'static>>> =
+        let mut by_sym: HashMap<Symbol, blaze_ladder::run::make_one::BuiltLir<std::alloc::Global>> =
             HashMap::new();
         for row in 0..walk.len() {
             let tabled = walk.tabled(row);
@@ -1361,7 +1360,7 @@ pub fn main() -> usize {
     let f = fixture(SRC);
     let ids = ids_of(&f);
     let outer_key = fn_named(&f, "outer");
-    let shared_alloc = blaze_own::testing::heap().shared();
+    let shared_alloc = std::alloc::Global;
     let sf = std::sync::Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
     let b = builder();
     let mut store = MemoryStore::new_in(alloc());

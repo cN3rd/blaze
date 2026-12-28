@@ -5,8 +5,6 @@
 //! A child of `links` (its `mod` line is in links.rs, `#[cfg(test)]`), so it reads `Gather`.
 
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Bump;
-use blaze_own::Erased;
 use blaze_surface::{Edition, ItemIndex};
 
 use super::{CrateExport, CrateInit, CrateLinks, Entry, Gather, KeyFor, LinksError, TextOf};
@@ -22,9 +20,9 @@ pub(super) fn index_key(at: ItemIndex) -> ItemKey {
 }
 
 /// The facts of one file `text` as the only text of crate `t`, on macOS.
-fn links_of<'a>(text: &'a str, bump: Bump<'a>) -> Result<CrateLinks<'a>, LinksError<'a>> {
-    let outline = blaze_zir::file_items::outline(text, Edition::E2021, bump.alloc());
-    let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump)?;
+fn links_of<'a>(text: &'a str, bump: &'a elsa::FrozenVec<String>) -> Result<CrateLinks<'a>, LinksError<'a>> {
+    let outline = blaze_zir::file_items::outline(text, Edition::E2021);
+    let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
     gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| Entry::Keyed(index_key(at)))?;
     gather.finish()
 }
@@ -43,9 +41,7 @@ fn links_of<'a>(text: &'a str, bump: Bump<'a>) -> Result<CrateLinks<'a>, LinksEr
 /// first `expect_err` panics with "two exporters of `f` were merged".
 #[test]
 fn two_exporters_of_one_name_refused() {
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let erased = Erased::new(&frame);
-    let bump = erased.bump();
+    let bump = &elsa::FrozenVec::new();
 
     // Entries in outline order: 0 `fn f`, 1 `mod m`, 2 `m::f`.
     let two = "#[no_mangle] pub extern \"C\" fn f() {}\n\
@@ -76,8 +72,8 @@ fn two_exporters_of_one_name_refused() {
     );
 
     // An exported entry the names source gives no key is refused by name, never passed over.
-    let outline = blaze_zir::file_items::outline(one, Edition::E2021, bump.alloc());
-    let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump).unwrap_or_else(|e| panic!("gather: {e:?}"));
+    let outline = blaze_zir::file_items::outline(one, Edition::E2021);
+    let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
     assert_eq!(
         gather.text(TextOf::File("src/lib.rs"), one, &outline, &|_| Entry::Unkeyed).err(),
         Some(LinksError::Unkeyed { krate: "t", text: TextOf::File("src/lib.rs"), at: ItemIndex(0), line: 1, item: "S", needs: KeyFor::Export })
@@ -91,10 +87,8 @@ fn two_exporters_of_one_name_refused() {
 /// through `native_links::write_table` / `open_table` (TABLE_FORM 2).
 #[test]
 fn link_section_init_array_statics_collected_sorted_and_round_tripped() {
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let erased = Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let bump = &elsa::FrozenVec::new();
+    let alloc = std::alloc::Global;
 
     let src = "\
 #[used]\n\
@@ -112,8 +106,8 @@ static NOT_AN_INIT: u8 = 0;\n\
 static CFG_OUT_INIT: extern \"C\" fn() = f;\n";
 
     let linux: &[(&str, Option<&str>)] = &[("target_os", Some("linux")), ("unix", None)];
-    let outline = blaze_zir::file_items::outline(src, Edition::E2024, alloc);
-    let mut gather = crate::must_ok(Gather::new("bstd", Edition::E2024, linux, &[], bump), "gather");
+    let outline = blaze_zir::file_items::outline(src, Edition::E2024);
+    let mut gather = Gather::new("bstd", Edition::E2024, linux, &[], bump);
     crate::must_ok(gather.text(TextOf::File("src/rt/block.rs"), src, &outline, &|at| Entry::Keyed(index_key(at))), "text");
     let links = crate::must_ok(gather.finish(), "finish");
     assert_eq!(

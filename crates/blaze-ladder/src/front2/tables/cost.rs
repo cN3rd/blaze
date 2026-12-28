@@ -284,7 +284,7 @@ impl<'g> Cost<'g> {
 
     /// A check round ended in `needs`: one round more, for its first hole. Each hole is classed
     /// by the body's `gate` (front2 asks.rs `Gate`, its set from the syntactic prefetch).
-    pub(crate) fn again(&self, needs: &blaze_typeck::Needs<'_>, gate: &super::super::asks::Gate) {
+    pub(crate) fn again(&self, needs: &blaze_typeck::Needs, gate: &super::super::asks::Gate) {
         let mut spent = self.spent.get();
         if let Some(first) = needs.first {
             if let Some(count) = spent.again_for.get_mut(blaze_typeck::question_kind(first)) {
@@ -372,6 +372,6 @@ mod tests {
         assert_eq!(cost.take_slowest()[0], Some((1, want)));
         drop(parts);
         assert_eq!(cost.spent().too_deep, 1);
-        assert_eq!(cost.spent().ns[Part::Lower.index()], 2 * blaze_own::Int::widen_to::<u64>(MOST_DEPTH) + 1);
+        assert_eq!(cost.spent().ns[Part::Lower.index()], 2 * ((MOST_DEPTH) as u64) + 1);
     }
 }

@@ -58,7 +58,6 @@
 //! - the feature gate (E0658 without `adt_const_params` / `unsized_const_params`): front2
 //!   reads no crate's `#![feature]` list (no `NamesSource` question answers it).
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use blaze_typeck::{Mutbl, PNode, PTy, PortableTys};
@@ -148,11 +147,11 @@ pub(super) fn value_has_node(want: Option<&PNode>) -> bool {
 /// Whether `t` may be a const parameter's type by its shape (the module's rule), by a work
 /// list (no recursion): `Ok(())`, or the first node that refuses it. `alloc` holds the work
 /// list for the call.
-pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
+pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: std::alloc::Global) -> Result<(), NotConstParamTy> {
     admits_in(tys, t, alloc)
 }
 
-fn admits_in(tys: &PortableTys<'_>, t: PTy, _alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
+fn admits_in(tys: &PortableTys<'_>, t: PTy, _alloc: std::alloc::Global) -> Result<(), NotConstParamTy> {
     let view = tys.view();
     // Each entry: a type, and whether it stands right behind a `&` (where `str` and `[T]`
     // are admitted).

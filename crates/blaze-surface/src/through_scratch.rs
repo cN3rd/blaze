@@ -75,6 +75,7 @@ pub struct ThroughScratch {
     finds: u64,
     /// How many walks used this scratch (lookups answered before any walk do not count).
     walks: u64,
+    stale_values: bool,
 }
 
 impl ThroughScratch {
@@ -91,6 +92,7 @@ impl ThroughScratch {
             vals: Vec::new(),
             finds: 0,
             walks: 0,
+            stale_values: false,
         }
     }
 
@@ -106,6 +108,11 @@ impl ThroughScratch {
         self.walks
     }
 
+    #[doc(hidden)]
+    pub fn plant_stale_values(&mut self) {
+        self.stale_values = true;
+    }
+
     fn clear(&mut self) {
         self.keys.clear();
         self.index.clear();
@@ -115,7 +122,9 @@ impl ThroughScratch {
         {
             self.pops = 0;
         }
-        self.vals.clear();
+        if !self.stale_values {
+            self.vals.clear();
+        }
     }
 
     /// The node list lent to one walk of a world `'w`, the rest cleared: the walk borrows the

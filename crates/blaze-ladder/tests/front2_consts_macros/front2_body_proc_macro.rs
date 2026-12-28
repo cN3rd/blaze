@@ -25,7 +25,6 @@ use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcK
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
-use blaze_own::Alloc;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
@@ -70,14 +69,14 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if def.site().krate != RUNNER || !matches!(call.kind, ProcKind::FnLike) || def.proc_name() != Some("make") {
             return Err(refused);
         }
         self.runs.fetch_add(1, Ordering::Relaxed);
-        let tokens = lex("0", Edition::E2021, alloc).map_err(|_| refused)?;
-        Ok(crate::proc_macro_fixture::produced(tokens, alloc, Transparency::Transparent))
+        let tokens = lex("0", Edition::E2021).map_err(|_| refused)?;
+        Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
     }
 }
 
@@ -116,12 +115,13 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
 
 #[test]
 fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
-    let g = blaze_own::Alloc::global();
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let g = std::alloc::Global;
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)], false), input("macros", "/macros/lib.rs", &[], true)];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let roots = [fn_named(&names, "main")];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
-    let sources: &'static dyn BodySources = Box::leak(Box::new(Sourced(&FILES)));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let sources: &'static dyn BodySources = Box::leak(Box::new(Sourced::new(&FILES)));
 
     // With the body sources: `two` lowers through the runner.
     let mut left_out = Vec::new();

@@ -52,10 +52,8 @@
 //! ring in body: unreached exports: ["c_calls_this", "renamed_export"]
 //! ```
 
-use blaze_own::BoxCompat;
 use blaze_expand::seen::SeenRoot;
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use blaze_scope::attr_values::{RowRefusal, ValueRefused, ValueWhy, row};
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;
@@ -84,14 +82,12 @@ impl SourceTexts<'static> for OneCrate {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
-fn bump_static() -> blaze_own::Bump<'static> {
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, a()));
-    frame.alloc(blaze_own::Erased::new(frame)).bump()
+fn scope_storage() -> &'static blaze_scope::resolve::ScopeStorage<'static> {
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))
 }
 
 /// `text` after ring's macros, solved as crate `ring` of package version 0.17.14.
@@ -109,7 +105,7 @@ fn solved(text: &str) -> &'static Names<'static> {
         bin_exes: blaze_scope::crate_env::BinNames::NONE,
         meta: None,
     };
-    let sources = OneCrate { text, env: CrateEnv::of(facts, a()).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
+    let sources = OneCrate { text, env: CrateEnv::of(facts).unwrap_or_else(|e| panic!("the crate's environment: {e:?}")) };
     let input = CrateInput {
         name: "ring",
         key: CrateItemKey(ContentId::of("blaze-ladder ring in-body test crate", b"ring")),
@@ -122,9 +118,9 @@ fn solved(text: &str) -> &'static Names<'static> {
         cfg: &[],
         script: None,
     };
-    let bump = bump_static();
+    let bump = scope_storage();
     let names = resolve_crates(&[input], Sysroot::default(), &sources, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    std::boxed::Box::leak_static(std::boxed::Box::new_in(names, a()))
+    &*std::boxed::Box::leak(std::boxed::Box::new(names))
 }
 
 /// The text of the item named `name` among the crate's item texts.
@@ -136,7 +132,7 @@ fn text_named<'a>(c: &CrateNames<'a>, name: &str) -> ItemText<'a> {
 /// library item (links.rs `values_key` of a key with no `INNER` bit is the key).
 fn code_symbol(names: &'static Names<'static>, name: &str) -> Result<Option<std::string::String>, std::string::String> {
     let item = text_named(names.crates()[0], name);
-    super::symbols_of(names, item.key, item.key, item.text, name, blaze_own::testing::heap().alloc()).map(|s| s.link_name.map(|l| l.into_string())).map_err(|e| std::format!("{e:?}"))
+    super::symbols_of(names, item.key, item.key, item.text, name, std::alloc::Global).map(|s| s.link_name.map(|l| l.into_string())).map_err(|e| std::format!("{e:?}"))
 }
 
 /// ring 0.17.14 src/prefixed.rs, its four macros as written (as blaze-scope attr_values.rs's
@@ -216,7 +212,8 @@ fn ring_s_in_body_call_is_one_symbol() {
     assert!(!item.key.is_inner(), "the block's module holds it under the library's key: {:x}", item.key);
     let code = code_symbol(names, "LIMBS_less_than").unwrap_or_else(|e| panic!("the code's symbol: {e}"));
     assert_eq!(code.as_deref(), Some("ring_core_0_17_14__LIMBS_less_than"), "the code's symbol");
-    let links = scope_links(c, bump_static()).unwrap_or_else(|e| panic!("the link table: {e:?}"));
+    let strings = elsa::FrozenVec::new();
+    let links = scope_links(c, &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
     assert_eq!(links.foreign.as_slice(), ["ring_core_0_17_14__LIMBS_less_than"], "the link root");
     std::println!("ring in body: code {}, root {}", code.as_deref().unwrap_or(""), links.foreign[0]);
 }
@@ -246,7 +243,8 @@ fn ring_s_call_in_an_expression_macro_is_one_symbol() {
     assert!(!item.key.is_inner(), "the expansion's block module holds it under the library's key: {:x}", item.key);
     let code = code_symbol(names, "aes_hw_set_encrypt_key").unwrap_or_else(|e| panic!("the code's symbol: {e}"));
     assert_eq!(code.as_deref(), Some("ring_core_0_17_14__aes_hw_set_encrypt_key"), "the code's symbol");
-    let links = scope_links(c, bump_static()).unwrap_or_else(|e| panic!("the link table: {e:?}"));
+    let strings = elsa::FrozenVec::new();
+    let links = scope_links(c, &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
     assert_eq!(links.foreign.as_slice(), ["ring_core_0_17_14__aes_hw_set_encrypt_key"], "the link root");
     std::println!("ring in an expression macro: code {}, root {}", code.as_deref().unwrap_or(""), links.foreign[0]);
 }
@@ -266,7 +264,7 @@ fn a_macro_written_after_the_item_in_its_block_is_not_in_scope() {
     let below = solved(&body(false));
     let c = below.crates()[0];
     let key = text_named(c, "late_fn").key;
-    let refused = row(&c.values, key, "link_name").map(|r| r.value).unwrap_or_else(|| panic!("no row of `late_fn`: {:?}", c.values.as_slice()));
+    let refused = row(&c.values, key, "link_name").map(|r| r.value.as_ref()).unwrap_or_else(|| panic!("no row of `late_fn`: {:?}", c.values.as_slice()));
     assert!(
         matches!(refused, Err(ValueRefused { why: ValueWhy::NotFound { mac: "late", .. }, .. })),
         "a macro written after the item is not in its textual scope: {:?}",
@@ -274,14 +272,15 @@ fn a_macro_written_after_the_item_in_its_block_is_not_in_scope() {
     );
     assert!(code_symbol(below, "late_fn").is_err(), "the code refuses it");
     assert!(
-        matches!(scope_links(c, bump_static()), Err(LinksError::Symbol { item: "late_fn", why: SymbolWhy::Value(RowRefusal::Typed(ValueRefused { why: ValueWhy::NotFound { mac: "late", .. }, .. })), .. })),
+        matches!(scope_links(c, &elsa::FrozenVec::new()), Err(LinksError::Symbol { item: "late_fn", why: SymbolWhy::Value(RowRefusal::Typed(ValueRefused { why: ValueWhy::NotFound { mac: "late", .. }, .. })), .. })),
         "the link table refuses it, naming the item and the macro"
     );
 
     // CONTROL: written above the item, it is in scope; both sides give its value.
     let above = solved(&body(true));
     assert_eq!(code_symbol(above, "late_fn").as_ref().map(|s| s.as_deref()), Ok(Some("late_fn")));
-    let links = scope_links(above.crates()[0], bump_static()).unwrap_or_else(|e| panic!("the link table: {e:?}"));
+    let strings = elsa::FrozenVec::new();
+    let links = scope_links(above.crates()[0], &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
     assert_eq!(links.foreign.as_slice(), ["late_fn"]);
     std::println!("ring in body: after the item: refused on both sides; before it: late_fn on both sides");
 }
@@ -291,10 +290,11 @@ fn a_macro_written_after_the_item_in_its_block_is_not_in_scope() {
 /// statement call, so the library writes none: the link table reads them itself.
 #[test]
 fn an_extern_block_in_an_unwritten_block_is_a_root() {
-    let roots = |text: &str| -> std::vec::Vec<&'static str> {
+    let roots = |text: &str| -> std::vec::Vec<std::string::String> {
         let names = solved(text);
-        let links = scope_links(names.crates()[0], bump_static()).unwrap_or_else(|e| panic!("the link table: {e:?}"));
-        links.foreign.iter().copied().collect()
+        let strings = elsa::FrozenVec::new();
+        let links = scope_links(names.crates()[0], &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
+        links.foreign.iter().map(|name| (*name).into()).collect()
     };
     let plain = "pub fn plain() -> usize {\n\
             extern \"C\" { fn hand_written(x: usize) -> usize; #[link_name = \"renamed_c\"] fn other(); }\n\
@@ -314,7 +314,7 @@ fn an_extern_block_in_an_unwritten_block_is_a_root() {
     // A value written as a macro call has no row in a block the library does not write.
     let names = solved("pub fn called() { extern \"C\" { #[link_name = concat!(\"a\", \"b\")] fn ab(); } }\n");
     assert!(
-        matches!(scope_links(names.crates()[0], bump_static()), Err(LinksError::Symbol { item: "ab", attr: "link_name", why: SymbolWhy::InBody, .. })),
+        matches!(scope_links(names.crates()[0], &elsa::FrozenVec::new()), Err(LinksError::Symbol { item: "ab", attr: "link_name", why: SymbolWhy::InBody, .. })),
         "a call value in an unwritten block is refused by name"
     );
     std::println!("ring in body: unwritten blocks: {found:?}; under cfg(any()): none; a call: InBody");
@@ -345,14 +345,15 @@ fn gcloud_s_member_shape_gathers_an_empty_table() {
         }\n",
     );
     let c = names.crates()[0];
-    let links = scope_links(c, bump_static()).unwrap_or_else(|e| panic!("gcloud's shape was refused: {e:?}"));
+    let strings = elsa::FrozenVec::new();
+    let links = scope_links(c, &strings).unwrap_or_else(|e| panic!("gcloud's shape was refused: {e:?}"));
     assert!(links.foreign.is_empty() && links.exports.is_empty() && links.decls.is_empty(), "nothing to link");
 
     let member = c.tables.members.values().flat_map(|list| list.iter()).find(|m| m.name == Some("merge_field") && m.text.contains("external_id"));
     let member = member.unwrap_or_else(|| panic!("no member `merge_field` with a body"));
     assert!(!c.tables.by_place.values().any(|k| *k == member.key), "a member has no key by place");
     assert!(member.text.contains("extern"), "the bytes `extern` (`external_id`)");
-    assert!({ let alloc = a(); blaze_zir::nested::scan(member.text, alloc) }.writes(), "the body writes a block (its `stringify!` call)");
+    assert!({ let alloc = a(); blaze_zir::nested::scan(member.text) }.writes(), "the body writes a block (its `stringify!` call)");
     std::println!("ring in body: gcloud's member: an empty table; the old rule's three conditions hold");
 }
 
@@ -374,7 +375,8 @@ fn an_unreached_no_mangle_fn_is_an_export() {
         pub extern \"C\" fn plain_c_abi() {}\n",
     );
     let c = names.crates()[0];
-    let links = scope_links(c, bump_static()).unwrap_or_else(|e| panic!("the link table: {e:?}"));
+    let strings = elsa::FrozenVec::new();
+    let links = scope_links(c, &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
     let found: std::vec::Vec<(&str, blaze_id::ItemKey)> = links.exports.iter().map(|e| (e.name, e.item)).collect();
     assert_eq!(found, [("c_calls_this", text_named(c, "c_calls_this").key), ("renamed_export", text_named(c, "inner").key)], "each export with its item");
     assert!(!links.exports.iter().any(|e| e.ident == "plain_c_abi"), "twin: an `extern \"C\"` fn with no attribute is no export");
@@ -397,7 +399,8 @@ fn an_extern_block_in_a_method_is_a_root() {
             pub fn written(&self) { noop! {} extern \"C\" { fn in_written_method(); } }\n\
         }\n",
     );
-    let links = scope_links(names.crates()[0], bump_static()).unwrap_or_else(|e| panic!("the link table: {e:?}"));
+    let strings = elsa::FrozenVec::new();
+    let links = scope_links(names.crates()[0], &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
     assert_eq!(links.foreign.as_slice(), ["in_method", "in_written_method"]);
     std::println!("ring in body: methods: {:?}", links.foreign.as_slice());
 }

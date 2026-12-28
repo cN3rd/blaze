@@ -60,7 +60,6 @@ use blaze_id::CrateItemKey;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::Hasher;
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
-use blaze_ladder::Covariant;
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
 use blaze_ladder::crates::{Inputs, Toolchain, UserCrate};
@@ -68,10 +67,8 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::run::OverflowChecks;
 use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
-use blaze_mem::Frame;
-use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::Alloc;
-use blaze_own::Erased;
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 use blaze_scope::expansion_origins::OriginsError;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
@@ -656,7 +653,7 @@ struct Fixture {
 
 /// `text` solved once, its one crate's two records and its expansions written from the solve
 /// into `frame`.
-fn fixture(frame: &'static Frame, a: Alloc<'static>, text: &str) -> Fixture {
+fn fixture(frame: &'static blaze_ladder::front2::locals::LocalSources, a: std::alloc::Global, text: &str) -> Fixture {
     // `UserCrate` takes its files as std strings.
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
@@ -665,13 +662,13 @@ fn fixture(frame: &'static Frame, a: Alloc<'static>, text: &str) -> Fixture {
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let [krate] = crates.as_slice() else { panic!("{} crates (a no_core program is one)", crates.len()) };
-    let keys: &'static [CrateItemKey] = frame.alloc_slice_copy(&[krate.key]);
-    let name: &'static str = frame.alloc_str(krate.name);
-    let crate_names: &'static [&'static str] = frame.alloc_slice_copy(&[name]);
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
+    let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&[krate.key]).to_vec());
+    let name: &'static str = &*std::boxed::Box::leak(std::string::String::from(krate.name).into_boxed_str());
+    let crate_names: &'static [&'static str] = &*std::vec::Vec::leak((&[name]).to_vec());
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let [c] = names.crates() else { panic!("{} solved crates (one wanted)", names.crates().len()) };
-    let names_bytes = aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record: {e:?}")), blaze_own::testing::bump());
-    let items_bytes = aligned(&items_record::encode_with(c, &names, a).unwrap_or_else(|e| panic!("the items record: {e:?}")), blaze_own::testing::bump());
+    let names_bytes = aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+    let items_bytes = aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
     let [file] = c.files.as_slice() else { panic!("{} files (one wanted)", c.files.len()) };
     // Each call's made text and origins (tests/const_fn_pointers.rs `made_origins`: a text the
     // solve rewrote or could not place keeps no origins).
@@ -679,29 +676,29 @@ fn fixture(frame: &'static Frame, a: Alloc<'static>, text: &str) -> Fixture {
     for (call, e) in c.expansions.iter() {
         let Some(m) = e.made else { continue };
         let origins: &'static [u8] = match &m.origins {
-            Ok(bytes) => frame.alloc_slice_copy(bytes),
+            Ok(bytes) => &*std::vec::Vec::leak((bytes).to_vec()),
             Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => &[],
             Err(err) => panic!("the origins of expansion {call:x}: {err:?}"),
         };
         { 
-            made.push((*call, frame.alloc_str(m.text), origins));
+            made.push((*call, &*std::boxed::Box::leak(std::string::String::from(m.text).into_boxed_str()), origins));
         }
     }
-    let expansions: &'static [Made] = frame.alloc_slice_copy(made.as_slice());
-    let kept: &'static Kept = frame.alloc(Kept {
+    let expansions: &'static [Made] = &*std::vec::Vec::leak((made.as_slice()).to_vec());
+    let kept: &'static Kept = &*std::boxed::Box::leak(std::boxed::Box::new(Kept {
         names: names_bytes,
         items: items_bytes,
-        path: frame.alloc_str(file.package.as_str()),
-        text: frame.alloc_str(file.text),
+        path: &*std::boxed::Box::leak(std::string::String::from(file.package.as_str()).into_boxed_str()),
+        text: &*std::boxed::Box::leak(std::string::String::from(file.text).into_boxed_str()),
         expansions,
-    });
+    }));
     Fixture { kept, keys, crate_names }
 }
 
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it, in `frame`.
-fn reader(frame: &'static Frame, a: Alloc<'static>, f: &Fixture) -> NamesRecords<'static> {
-    let log: &'static Log<'static> = frame.alloc(Log::new(f.crate_names, a));
-    let records: &'static Records<'static> = frame.alloc(Records::new(f.keys, f.kept, log, frame, a));
+fn reader(frame: &'static blaze_ladder::front2::locals::LocalSources, a: std::alloc::Global, f: &Fixture) -> NamesRecords<'static> {
+    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names, a)));
+    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(f.keys, f.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -748,9 +745,8 @@ fn casts_to_inferred_targets_check_over_records() {
     // The test's one allocator, made at its top: a frame, its memory from the OS. The record
     // walk takes `Alloc<'static>` (run/make_one.rs `walk_records`), so the frame is kept for
     // the process (as tests/front2_block_use_types.rs keeps it).
-    let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let a = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let a = std::alloc::Global;
     let b = builder();
     let mut failed = 0usize;
     for row in ROWS {

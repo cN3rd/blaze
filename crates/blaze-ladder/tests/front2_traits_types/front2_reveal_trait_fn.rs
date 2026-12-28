@@ -195,7 +195,7 @@ fn check_bodies(bodies: &[&str]) -> Vec<(bool, String)> {
 
 /// Each named body of `text` checked: (clean, verdict as printed).
 fn check_program(text: &str, bodies: &[&str]) -> Vec<(bool, String)> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/rtf/src/main.rs";
@@ -206,9 +206,9 @@ fn check_program(text: &str, bodies: &[&str]) -> Vec<(bool, String)> {
     };
     let inputs = Inputs::new(&program, &tc).must("fixture crate");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
+    let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     bodies

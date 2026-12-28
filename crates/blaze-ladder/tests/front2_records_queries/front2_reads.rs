@@ -27,7 +27,6 @@ use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld};
 use blaze_ladder::front2::reads::{BodyReads, FactKind, Reach, Read};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::{Ns, Paths};
-use blaze_own::Alloc;
 
 const EDITION: &str = "2024";
 
@@ -69,7 +68,7 @@ struct Lists {
 }
 
 /// A whole list's rows, checked sorted by fact bytes with no fact twice.
-fn rows_of(name: &str, verdict: &BodyVerdict<'_>) -> Vec<Read> {
+fn rows_of(name: &str, verdict: &BodyVerdict) -> Vec<Read> {
     let list: &BodyReads = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e}"));
     assert_eq!(list.reach, Reach::Whole, "`{name}`'s check finished, so its list is whole: {verdict:?}");
     assert!(list.rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()), "`{name}`'s list is sorted by fact with no fact twice: {:?}", list.rows);
@@ -88,11 +87,11 @@ fn lists(param: &str) -> Lists {
     let user = UserCrate { name: "reads", dir: "/reads/", root: "/reads/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: &text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let body = |name: &str| {
         bodies
             .iter()
@@ -102,15 +101,15 @@ fn lists(param: &str) -> Lists {
     };
     let f = Paths { names: &names }.path(names.root(0), false, &["a", "f"], Ns::Value).unwrap_or_else(|e| panic!("`a::f` from the crate root: {e}")).key;
 
-    let calls = world.check(body("calls"), Alloc::global());
+    let calls = world.check(body("calls"), std::alloc::Global);
     assert!(calls.is_clean(), "calls: {calls:?}");
-    let quiet = world.check(body("quiet"), Alloc::global());
+    let quiet = world.check(body("quiet"), std::alloc::Global);
     assert!(quiet.is_clean(), "quiet: {quiet:?}");
-    let wrong = world.check(body("wrong"), Alloc::global());
+    let wrong = world.check(body("wrong"), std::alloc::Global);
     assert!(wrong.gaps.is_empty() && wrong.refused.is_none(), "wrong: {wrong:?}");
     // The same body checked again, after others: the same list (a list does not depend on
     // what was checked before it).
-    let again = world.check(body("calls"), Alloc::global());
+    let again = world.check(body("calls"), std::alloc::Global);
     assert_eq!(rows_of("calls", &calls), rows_of("calls", &again), "calls checked again lists the same facts");
     assert!(calls.reads.is_some() && calls.reads == again.reads, "calls' digest is its list's: {:?} then {:?}", calls.reads, again.reads);
     Lists {

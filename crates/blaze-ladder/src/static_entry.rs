@@ -45,7 +45,6 @@ use blaze_build::{InstanceKey, StaticItem};
 use blaze_code::datum::{Datum, DatumError, DatumView, OWN_DATUM, Place};
 use blaze_code::record::{Space, Symbol, Target, Word};
 use std::vec::Vec as CapVec;
-use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
 use super::{Cursor, Declared, ENTRY_FORM, EntryError, VtableDatum, canonical_vtables, each_key, put_statics};
@@ -140,7 +139,7 @@ impl DeclaredName<'_> {
 #[cfg(test)]
 /// A static's entry from the evaluator's record of its initializer, `value`, and its kind (the
 /// module doc).
-pub(crate) fn make_static_entry<'a>(value: &SeamData, kind: StaticItem, alloc: Alloc<'a>) -> Result<EntryBuffer<'a>, StaticRecordError> {
+pub(crate) fn make_static_entry<'a>(value: &SeamData, kind: StaticItem, alloc: std::alloc::Global) -> Result<EntryBuffer<'a>, StaticRecordError> {
     make_static_entry_with_targets(value, kind, |_| Ok(None), |_| Ok(None), |_| None, &[], &[], alloc)
 }
 
@@ -155,7 +154,7 @@ pub(crate) fn make_static_entry_with_targets<'a, 's, F, V, S>(
     mut foreign_static: S,
     extra_declared: &[Declared<'_>],
     vtables: &[VtableDatum<'_>],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<EntryBuffer<'a>, StaticRecordError>
 where
     F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a>>, SymbolError>,
@@ -181,7 +180,7 @@ where
 /// template's, shared by every thread, which is right only while that allocation is immutable:
 /// a mutable one is refused, and so is a word naming the value's own bytes (each copy would
 /// point at the template, not at itself).
-pub(crate) fn make_template_entry<'a>(value: &SeamData, kind: StaticItem, alloc: Alloc<'a>) -> Result<EntryBuffer<'a>, StaticRecordError> {
+pub(crate) fn make_template_entry<'a>(value: &SeamData, kind: StaticItem, alloc: std::alloc::Global) -> Result<EntryBuffer<'a>, StaticRecordError> {
     make_template_entry_with_targets(value, kind, |_| Ok(None), |_| Ok(None), |_| None, &[], &[], alloc)
 }
 
@@ -195,7 +194,7 @@ pub(crate) fn make_template_entry_with_targets<'a, 's, F, V, S>(
     mut foreign_static: S,
     extra_declared: &[Declared<'_>],
     vtables: &[VtableDatum<'_>],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<EntryBuffer<'a>, StaticRecordError>
 where
     F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a>>, SymbolError>,
@@ -223,7 +222,7 @@ fn datum_entry<'a, 's, F, V, S>(
     foreign_static: &mut S,
     extra_declared: &[Declared<'_>],
     vtables: &[VtableDatum<'_>],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<EntryBuffer<'a>, StaticRecordError>
 where
     F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a>>, SymbolError>,
@@ -238,7 +237,7 @@ where
     let too_large = |what| StaticRecordError::TooLarge { what };
     for a in value.allocs.iter() {
         let at = 1u64.checked_shl(u32::from(a.align))
-            .and_then(|boundary| blaze_mem::align::checked_align_up_u64(end, boundary))
+            .and_then(|boundary| end.checked_next_multiple_of(boundary))
             .ok_or_else(|| too_large("value"))?;
         let start = u32::try_from(at).map_err(|_| too_large("value"))?;
         starts.push(start);
@@ -248,7 +247,7 @@ where
     }
     let len = u32::try_from(end).map_err(|_| too_large("value"))?;
     let len = usize::try_from(len).map_err(|_| too_large("value"))?;
-    let mut d = Datum::new_in(place, align, alloc);
+    let mut d = Datum::new(place, align);
     d.bytes.resize(len, 0);
     for (a, &start) in value.allocs.iter().zip(starts.iter()) {
         let at = usize::try_from(start).map_err(|_| too_large("value"))?;
@@ -329,7 +328,7 @@ where
     let datum_len_at = out.len();
     out.extend_from_slice(&0u32.to_le_bytes());
     let datum_start = out.len();
-    sealed.encode(&mut (&mut out, alloc));
+    sealed.encode(&mut out);
     let datum_len = u32::try_from(out.len() - datum_start).map_err(|_| too_large("datum"))?;
     out.as_mut_slice().get_mut(datum_len_at..datum_start).ok_or_else(|| too_large("datum"))?.copy_from_slice(&datum_len.to_le_bytes());
     declared.sort_unstable_by(|a, b| (a.0, a.1.as_slice()).cmp(&(b.0, b.1.as_slice())));
@@ -545,9 +544,8 @@ mod tests {
     /// Prints "template: read-only, 26 bytes, one own word at +24; a thread-local as a static, a shared mutable, a self pointer and a plain static refused".
     #[test]
     fn a_thread_local_is_a_read_only_template_and_never_a_static() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let tls = StaticItem { thread_local: true, mutable: false, extern_weak: false };
         let made = crate::must_ok(make_template_entry(&value(false, DataTarget::Local(1)), tls, alloc), "the template");
         let view = crate::must_ok(StaticEntryView::read(&made), "the template's entry reads as a static's");
@@ -572,9 +570,8 @@ mod tests {
 
     #[test]
     fn a_fn_word_names_its_slot_and_declares_its_instance() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let key = blaze_build::InstanceKey(blaze_ids::ContentId([7; 32]));
         let value = value(false, DataTarget::Fn(key));
         // The canonical name of fn 11 with no generic arguments.
@@ -616,9 +613,8 @@ mod tests {
 
     #[test]
     fn a_foreign_fn_word_names_outside_and_omits_declared() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let key = blaze_build::InstanceKey(blaze_ids::ContentId([9; 32]));
         let value = value(false, DataTarget::Fn(key));
         for thread_local in [false, true] {
@@ -654,16 +650,15 @@ mod tests {
 
     #[test]
     fn a_vtable_word_names_its_table_and_carries_its_datum() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let vkey = blaze_build::vtable::VtableKey(blaze_ids::ContentId([9; 32]));
         let vsym = blaze_code::record::Symbol([3; 32]);
         let value = value(false, DataTarget::Vtable(vkey));
         let kind = StaticItem { thread_local: false, mutable: false, extern_weak: false };
         assert_eq!(make_static_entry(&value, kind, alloc).map(|_| ()), Err(StaticRecordError::Vtable { alloc: 0, at: 0 }));
 
-        let mut vd = blaze_code::datum::Datum::new_in(Place::ReadOnly, 3, alloc);
+        let mut vd = blaze_code::datum::Datum::new(Place::ReadOnly, 3);
         vd.bytes.extend_from_slice(&[0; 24]);
         let sealed = crate::must_ok(vd.seal(), "vtable datum seals");
         let mut vbytes = Vec::new();
@@ -712,8 +707,7 @@ mod tests {
             }
         }
 
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let words = |values: &[u64]| values.iter().flat_map(|n| n.to_le_bytes()).collect();
         let fill = |second_offset: u64| {
             // The root slice points at two string slices. The first borrows from
@@ -727,7 +721,7 @@ mod tests {
                 DataAlloc { align: 0, mutable: false, bytes: b"/ab".to_vec(), relocs: vec![] },
             ] };
             let kind = StaticItem { mutable: false, thread_local: false, extern_weak: false };
-            let entry = crate::must_ok(make_static_entry(&value, kind, erased.handle()), "the slice's entry");
+            let entry = crate::must_ok(make_static_entry(&value, kind, std::alloc::Global), "the slice's entry");
             let datum = crate::must_ok(StaticEntryView::read(&entry), "the slice's datum").datum;
             let mut bytes = vec![0; datum.bytes().len()];
             crate::must_ok(datum::fill(&datum, static_symbol(ItemKey(23)), OWN, &mut OtherStatic, &mut bytes), "place the slice");
@@ -753,9 +747,8 @@ mod tests {
         use blaze_emit::{Named, Names, Outside};
         use crate::code_records::{ForeignStatic, InstanceNames};
 
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
 
         let weak_key = ItemKey(101);
         let strong_key = ItemKey(102);

@@ -94,12 +94,9 @@ fn solve_std_library() -> Result<&'static Library<'static>, String> {
         Inputs::new(user, tc).map_err(|e| format!("toolchain inputs: {e}"))?,
     );
     let crates = kept(inputs.crates());
-    let frame: &'static blaze_mem::Frame = kept(
-        blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer)
-            .map_err(|e| format!("library frame: {e}"))?,
-    );
-    let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let library = Library::solve(inputs, crates, bump)
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let library = Library::solve(inputs, crates)
         .map_err(|e| format!("solving std library: {e}"))?;
     Ok(kept(library))
 }
@@ -128,11 +125,11 @@ fn run_over_std(
         Ok(n) => n,
         Err(e) => return StdOutcome::Err(format!("names: {e}")),
     };
-    let built = match build_over(&names, &files, texts, blaze_own::Alloc::global()) {
+    let built = match build_over(&names, &files, texts, std::alloc::Global) {
         Ok(b) => b,
         Err(e) => return StdOutcome::Err(format!("build: {e}")),
     };
-    match run_built(built, None, blaze_own::testing::heap().shared()) {
+    match run_built(built, None, std::alloc::Global) {
         Ok(status) => StdOutcome::Status(status),
         Err(RunError::UnwindRaised { function }) => StdOutcome::UnwindRaised(format!("{function}")),
         Err(e) => StdOutcome::Err(format!("run: {e}")),
@@ -187,7 +184,7 @@ fn run_no_core(edition: &str, overflow: OverflowChecks, head: &str, body: &str) 
     let text = [head, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let new = NewFront { package: "canary", edition, shelf: None, overflow };
-    run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    run(&files, "src/main.rs", None, new, std::alloc::Global)
         .map_err(|e| format!("{e}").replace('\n', " "))
 }
 

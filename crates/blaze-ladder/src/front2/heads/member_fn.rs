@@ -20,8 +20,6 @@
 //! Recursively defining constants is not allowed."
 
 use blaze_id::ItemKey as LibKey;
-use crate::guarded::OwnedVec;
-use blaze_own::cap;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::{Edition, ItemDetail, Range};
 use blaze_typeck::{ItemKey, Name, PTy};
@@ -36,7 +34,7 @@ use super::super::source::NamesSource;
 use super::super::types::{Bounds, Env, ParamBound, SelfTy, Why};
 // The parent's own imports of the allocator and `format!` (no new line naming `std`:
 // tools/ratchets/std-alloc.txt).
-use super::{Alloc, FrameLowering, Member, Store, Want, format, members};
+use super::{FrameLowering, Member, Store, Want, format, members};
 
 /// What an impl's member fns are made in, kept when the impl's head is made (its module, its
 /// generic parameters, their bounds, its `Self`): a member fn's want reads it, never lowers
@@ -52,10 +50,10 @@ pub(crate) struct MemberFrame {
     /// Bitmask of impl generic type parameter indices (`0..64`) carrying ``.
     pub(crate) linear_type_params: u64,
     /// Effect bounds declared on impl generic type parameters `(param_index, row)`.
-    pub(crate) effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
-    pub(crate) params: OwnedVec<'static, (Name, u32)>,
-    pub(crate) consts: OwnedVec<'static, (u32, PTy)>,
-    pub(crate) bounds: OwnedVec<'static, ParamBound>,
+    pub(crate) effect_type_params: Vec<(u32, blaze_effects::ItemRow)>,
+    pub(crate) params: Vec<(Name, u32)>,
+    pub(crate) consts: Vec<(u32, PTy)>,
+    pub(crate) bounds: Vec<ParamBound>,
     pub(crate) self_: SelfTy,
 }
 
@@ -65,16 +63,16 @@ pub(super) struct FnParent {
     pub(super) module: LibKey,
     pub(super) parent: u32,
     pub(super) linear: u64,
-    pub(super) effects: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
-    pub(super) params: OwnedVec<'static, (Name, u32)>,
-    pub(super) consts: OwnedVec<'static, (u32, PTy)>,
-    pub(super) bounds: Option<OwnedVec<'static, ParamBound>>,
+    pub(super) effects: Vec<(u32, blaze_effects::ItemRow)>,
+    pub(super) params: Vec<(Name, u32)>,
+    pub(super) consts: Vec<(u32, PTy)>,
+    pub(super) bounds: Option<Vec<ParamBound>>,
     pub(super) self_: SelfTy,
-    pub(super) assoc: OwnedVec<'static, (Name, PTy)>,
+    pub(super) assoc: Vec<(Name, PTy)>,
 }
 
 impl FnParent {
-    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)], _alloc: Alloc<'static>) -> Self {
+    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)], _alloc: std::alloc::Global) -> Self {
         Self {
             module: env.module,
             parent,
@@ -141,7 +139,7 @@ impl<'n> Store<'n> {
                 return Err(Why::Program(format!("member fn {fn_:?} is filed as {origin:?}, not as a fn of impl {ck:?}").into_boxed_str(), whole));
             }
         };
-        let alloc = self.tys.alloc();
+        let alloc = std::alloc::Global;
         let ms = { members(names, impl_, alloc) }
             .map_err(super::HeadError::lowering_why)?;
         for m in ms.iter() {
@@ -204,7 +202,7 @@ impl<'n> Store<'n> {
     fn selected_member_fn<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, impl_: LibKey, fn_: ItemKey, member: &Member<'n>, v: &ZirBodyView<'_>) -> Result<(), Why> {
         let ck = checker_of(impl_);
         let whole = Range::new(0, 0);
-        let alloc = self.tys.alloc();
+        let alloc = std::alloc::Global;
         let frame = self.member_frames.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: its head is made but its members' frame is not kept").into_boxed_str(), whole))?;
         let head = self.impls.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: a member fn asked before its head").into_boxed_str(), whole))?;
         let clauses = self.preds.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: its head is made but its clauses are not filed").into_boxed_str(), whole))?;
@@ -231,8 +229,8 @@ impl<'n> Store<'n> {
     }
 }
 
-/// Appends a decimal `usize` to a `cap::String` without `std::fmt`.
-fn push_usize(out: &mut cap::String, mut n: usize) {
+/// Appends a decimal `usize` without `std::fmt`.
+fn push_usize(out: &mut std::string::String, mut n: usize) {
     let mut buf = [0u8; 20];
     let mut pos = buf.len();
     for digit in buf.iter_mut().rev() {
@@ -259,8 +257,8 @@ pub(crate) fn synthesize_delegated_method<'a>(
     method_name: &str,
     delegate_expr: &str,
     edition: Edition,
-    _alloc: Alloc<'a>,
-) -> Result<cap::String, Why>
+    _alloc: std::alloc::Global,
+) -> Result<std::string::String, Why>
 {
     #[derive(Clone, Copy)]
     struct Tok {
@@ -310,7 +308,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     if lexed.errors().next().is_some() {
         return Err(Why::Program(format!("delegated trait method `{method_name}` failed to lex").into_boxed_str(), whole));
     }
-    let mut toks = cap::Vec::with_capacity(lexed.len().min(1024));
+    let mut toks = std::vec::Vec::with_capacity(lexed.len().min(1024));
     let mut offset = 0usize;
     for i in 0..lexed.len() {
         let start = offset;
@@ -353,7 +351,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     // Scan optional `<generics>` right after `fn <name>` and collect type/const parameter names
     // (skipping lifetimes so we never emit invalid late-bound lifetime turbofish).
     let mut at = fn_idx + 2;
-    let mut generic_args = cap::Vec::<&str>::new();
+    let mut generic_args = Vec::<&str>::new();
     if toks.get(at).is_some_and(|t| t.kind == L_ANGLE) {
         let mut angle_depth = 0usize;
         let mut paren_depth = 0usize;
@@ -419,7 +417,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     };
 
     // Save the whole receiver and only the type of each forwarded argument.
-    let mut param_spans = cap::Vec::<&str>::new();
+    let mut param_spans = Vec::<&str>::new();
     {
         let mut p_start = lparen_idx + 1;
         let mut br_depth = 0usize;
@@ -521,7 +519,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     let suffix = trait_fn_text.get(rparen.start..sig_end_byte).ok_or_else(|| {
         Why::Program(format!("delegated trait method `{method_name}` has an invalid suffix span").into_boxed_str(), whole)
     })?.trim_end();
-    let mut out = cap::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096));
+    let mut out = std::string::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096));
     out.push_str(prefix);
     out.push_str(self_param);
     let arg_count = param_spans.len().saturating_sub(1);
@@ -574,7 +572,7 @@ mod tests {
     use super::{Edition, synthesize_delegated_method};
 
     fn assert_synth(trait_fn: &str, name: &str, delegate: &str, expected: &str) {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let out = {
             synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024, alloc)
         }

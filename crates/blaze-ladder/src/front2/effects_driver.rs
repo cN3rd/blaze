@@ -24,8 +24,8 @@ use blaze_effects::marks::{ItemRow, MarkError};
 use blaze_effects::scan::{Cause, Op, ScanError, scan};
 use blaze_effects::solve::{Known, SolveError, Solver, Source, Summary};
 use blaze_effects::{EffectError, EffectSet};
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec as CapVec};
+use std::string::String;
+use std::vec::Vec as CapVec;
 
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys};
 
@@ -486,7 +486,7 @@ pub(crate) enum Callback {
 pub(crate) struct EffectAir<'a> {
     /// The defining body's target travels with its AIR, including cached callees.
     pub(crate) layout: blaze_ty::TargetLayout,
-    pub(crate) air: crate::guarded::Covariant<'a, blaze_build::LoweredAir<Alloc<'a>>>,
+    pub(crate) air: blaze_build::LoweredAir<std::alloc::Global>,
     pub(crate) ground: blaze_typeck::PortableTys<'a>,
     pub(crate) calls: CapVec<(Range, List)>,
     pub(crate) callbacks: CapVec<(AirTy, Callback)>,
@@ -1433,7 +1433,7 @@ pub(crate) fn check_body_effects_with_solver<'a, 'b, P, B>(
     owner_summary: FnEffectSummary<'b>,
     provider: &'b P,
     bodies: &mut B,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> EffectCheckOutcome
 where
     P: EffectProvider,
@@ -1472,10 +1472,10 @@ where
     };
 
     let result = if declaration.is_some() {
-        solver.solve(root, &mut src, alloc)
+        solver.solve(root, &mut src)
     } else {
         // Only scan the root to collect bounded arguments, skipping unrelated callees.
-        solver.ensure_known(root, &mut src, alloc)
+        solver.ensure_known(root, &mut src)
     };
     match result {
         Ok(Answer::Have(())) => {}
@@ -1493,7 +1493,7 @@ where
     let root_bound_args = <[_]>::to_vec(solver.bound_args(root));
     for ba in root_bound_args.iter() {
         if let Target::Body(inst) | Target::Allocator(inst) = ba.value {
-            match solver.solve(inst, &mut src, alloc) {
+            match solver.solve(inst, &mut src) {
                 Ok(Answer::Have(())) => {}
                 Ok(Answer::Need(need)) => return EffectCheckOutcome::Need(need),
                 Err(e) => return EffectCheckOutcome::Error(EffectCheckError::from_solve(e)),
@@ -1501,7 +1501,7 @@ where
         }
     }
 
-    let arg_violations = match check_bound_args(root_bound_args.as_slice(), |i| solver.summary(i), alloc) {
+    let arg_violations = match check_bound_args(root_bound_args.as_slice(), |i| solver.summary(i)) {
         Ok(vs) => vs,
         Err(unsolved) => return EffectCheckOutcome::Error(EffectCheckError::UnsolvedBoundArg(unsolved)),
     };
@@ -1596,7 +1596,7 @@ impl<P: EffectProvider, B: EffectBodies> Source for DriverSource<'_, '_, P, B> {
     type Need = EffectNeed;
     type Error = EffectCheckError;
 
-    fn ask(&mut self, inst: EffectInst, alloc: Alloc<'_>) -> Result<Answer<Known<EffectInst>, EffectNeed>, EffectCheckError> {
+    fn ask(&mut self, inst: EffectInst) -> Result<Answer<Known<EffectInst>, EffectNeed>, EffectCheckError> {
         let got = match self.bodies.ask_body(inst) {
             Ok(Answer::Have(b)) => b,
             Ok(Answer::Need(need)) => return Ok(Answer::Need(need)),
@@ -1605,11 +1605,11 @@ impl<P: EffectProvider, B: EffectBodies> Source for DriverSource<'_, '_, P, B> {
         let (declared, scanned) = match got {
             BodyOrSummary::RootBody(body) => {
                 let facts = CheckedEffectFacts::from_parts(body, self.root, self.owner_summary, self.provider);
-                (self.owner_summary.declared, scan(body.body, &facts, alloc))
+                (self.owner_summary.declared, scan(body.body, &facts))
             }
             BodyOrSummary::Body { body, summary } => {
                 let facts = CheckedEffectFacts::from_parts(body, inst, summary, self.provider);
-                (summary.declared, scan(body.body, &facts, alloc))
+                (summary.declared, scan(body.body, &facts))
             }
             BodyOrSummary::Summary(summary) => {
                 if inst == self.root && self.need_root_bound_args {
@@ -1638,10 +1638,10 @@ fn format_declared_finding<'a, P: EffectProvider>(
     violation: Violation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> EffectFinding {
     let steps = violation.witness.zip(violation.word.first())
-        .map(|(first, word_ix)| chain(root, first, word_ix, |i| solver.summary(i), alloc));
+        .map(|(first, word_ix)| chain(root, first, word_ix, |i| solver.summary(i)));
     let span = violation.witness.map_or(Span::default(), |w| w.at);
     let mut msg = String::new();
     msg.push('`');
@@ -1681,11 +1681,11 @@ fn format_arg_finding<'a, P: EffectProvider>(
     violation: ArgViolation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> EffectFinding {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
-            Some(chain(callee_inst, first, word_ix, |i| solver.summary(i), alloc))
+            Some(chain(callee_inst, first, word_ix, |i| solver.summary(i)))
         }
         (Target::Body(_) | Target::Allocator(_), None) | (Target::Row { .. } | Target::Unseen(_), _) => None,
     };
@@ -1843,13 +1843,11 @@ mod unmarked_tests {
         EffectDriverError, EffectInst, EffectNeed, EffectProvider, FnEffectSummary,
         check_body_effects_with_solver, format_declared,
     };
-    use crate::guarded::Covariant;
     use blaze_effects::EffectSet;
     use blaze_effects::check::Declared;
     use blaze_effects::facts::{Answer, StaticKind, Target};
 
     use blaze_effects::solve::Solver;
-    use blaze_own::Alloc;
     use std::string::String;
     use blaze_typeck::typed_body::{
         AirBodyBuilder, BlockDecl, BlockKind, Local, LocalDecl, LocalKind, Place, PortableTy,
@@ -1862,7 +1860,7 @@ mod unmarked_tests {
 
     #[test]
     fn declarations_separate_capabilities_from_intrinsic_rows() {
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         for (declared, expected) in [
             (Declared::Exact(EffectSet::PURE), "`/ {}`"),
             (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
@@ -1934,7 +1932,7 @@ mod unmarked_tests {
         use blaze_ty::{PtrBytes, TargetLayout};
         use blaze_typeck::{IntTy, List, PNode, UintTy};
 
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -1948,8 +1946,8 @@ mod unmarked_tests {
             builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None });
             builder.statements.push(Statement { kind: StmtKind::Return, span: SITE });
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
-            let body = Covariant::new(builder.finish(), alloc);
-            let mut ground = blaze_typeck::PortableTys::new_in(alloc);
+            let body = builder.finish();
+            let mut ground = blaze_typeck::PortableTys::new_in();
             let ground_types = [
                 PNode::Tuple(List::EMPTY), PNode::Int(IntTy::Isize),
                 PNode::Uint(UintTy::Usize), PNode::Uint(UintTy::U64),
@@ -1975,7 +1973,7 @@ mod unmarked_tests {
     }
 
     fn check_unmarked(kind: StmtKind) -> (EffectCheckOutcome, bool) {
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -1986,7 +1984,7 @@ mod unmarked_tests {
             builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None });
             builder.statements.push(Statement { kind, span: SITE });
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
-            let body = Covariant::new(builder.finish(), alloc);
+            let body = builder.finish();
             let view = EffectAirView {
                 layout: blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B8),
                 body: crate::must_ok(body.verify(), "verify single-block effect fixture"),
@@ -1997,7 +1995,7 @@ mod unmarked_tests {
                 drops: &[],
             };
             let mut bodies = Root { view, requested: false };
-            let mut solver = Covariant::new(Solver::new(), alloc);
+            let mut solver = Solver::new();
             let summary = FnEffectSummary::unmarked(&[], PTys::EMPTY);
             let outcome = check_body_effects_with_solver(
                 &mut solver, EffectInst::item(OWNER), &[], summary, &NoCallees, &mut bodies,
@@ -2021,12 +2019,11 @@ mod param_unwrap_tests {
     use blaze_effects::EffectSet;
     use blaze_effects::check::Declared;
     use blaze_effects::marks::ItemRow;
-    use blaze_own::Alloc;
     use blaze_typeck::{ItemKey, Mutbl, PNode, PTy, PortableTys};
 
     #[test]
     fn arg_bound_fails_closed_at_unwrap_cap_and_on_missing_node() {
-        let mut tys = PortableTys::new_in(Alloc::global());
+        let mut tys = PortableTys::new_in();
         let p0 = crate::must_ok(tys.intern(PNode::Param(0)), "Param(0)");
         let bool_ty = crate::must_ok(tys.intern(PNode::Bool), "bool");
 

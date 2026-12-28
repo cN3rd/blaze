@@ -3,14 +3,10 @@
 //! member that does have a row. A macro preceding the declaration can change
 //! the checker's ordinal by contributing more declarations, but cannot change
 //! the ordinal of the declarations actually written in the enclosing text.
-
 use super::{Anchor, LibKey, NamesSource, PositionGap, PositionSource, Start, checker_of, position_at, text_span};
 use blaze_zir::file_items::OutlineScratch;
 use blaze_zir::nested::{NestedEnd, NestedKind};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_mem::{Frame, Tag};
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use std::vec::Vec;
 use blaze_surface::{Edition, Range};
 use blaze_typeck::ItemKey;
@@ -37,14 +33,14 @@ fn local_tag(kind: NestedKind) -> Option<&'static str> {
 /// descend along its containing declarations only. For a key keep a second
 /// match as a refusal, as for a library key whose first 16 bytes collide.
 fn find(
-    krate: CrateItemKey, top: LibKey, text: &str, edition: Edition, seek: Find, alloc: Alloc<'_>,
+    krate: CrateItemKey, top: LibKey, text: &str, edition: Edition, seek: Find, alloc: std::alloc::Global,
 ) -> Result<Option<(LibKey, u32)>, PositionGap> {
     let mut bodies = Vec::new();
     bodies.push((top, 0u32, text));
     let mut found = None;
     let mut scratch = OutlineScratch::new();
     while let Some((parent, base, body)) = bodies.pop() {
-        let nested = { blaze_zir::nested::scan(body, alloc) };
+        let nested = { blaze_zir::nested::scan(body) };
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
@@ -56,7 +52,7 @@ fn find(
                 break;
             }
             let part = text_span(body, entry.range.start, entry.range.end).ok_or(PositionGap::PastText)?;
-            let declaration = scratch.outline_item(part, edition, alloc);
+            let declaration = scratch.outline_item(part, edition);
             let item = declaration.items().first().ok_or(PositionGap::NoItem)?;
             let name = item.name.map(|r| item.text(part, r)).unwrap_or("_");
             let ordinal = ranks.entry((tag, name)).or_insert(0u32);
@@ -87,7 +83,7 @@ fn find(
 /// The source key of the written local declared at byte `declaration` of `top`'s text (the
 /// lowering's start of it), and the byte its site counts from: [`first_token`] of it, the start
 /// [`find`] and the cold reading ([`in_source`]) give the same declaration.
-pub(super) fn key_at<'n, S: NamesSource<'n>>(names: S, krate: usize, top: Anchor<'n>, declaration: u32, alloc: Alloc<'_>) -> Result<(LibKey, u32), PositionGap> {
+pub(super) fn key_at<'n, S: NamesSource<'n>>(names: S, krate: usize, top: Anchor<'n>, declaration: u32, alloc: std::alloc::Global) -> Result<(LibKey, u32), PositionGap> {
     let text = top.text(names).ok_or(PositionGap::NoItem)?;
     let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
     let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
@@ -153,15 +149,14 @@ fn collect_all<'n>(
     top: LibKey,
     text: &str,
     edition: Edition,
-    out: &mut hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, Alloc<'n>>,
-    alloc: Alloc<'_>,
-    scratch: &mut OutlineScratch<'_>,
-    outline_frame: &mut Frame,
+    out: &mut hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, std::alloc::Global>,
+    alloc: std::alloc::Global,
+    scratch: &mut OutlineScratch,
 ) -> Result<(), PositionGap> {
     let mut bodies = Vec::new();
     bodies.push((top, 0u32, text));
     while let Some((parent, base, body)) = bodies.pop() {
-        let nested = { blaze_zir::nested::scan(body, alloc) };
+        let nested = { blaze_zir::nested::scan(body) };
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
@@ -173,13 +168,10 @@ fn collect_all<'n>(
             let end = usize::try_from(entry.range.end).map_err(|_| PositionGap::PastText)?;
             let part = body.get(start..end).ok_or(PositionGap::PastText)?;
             let name = {
-                let erased = Erased::new(&*outline_frame);
-                let declaration = scratch.outline_item(part, edition, erased.handle());
+                let declaration = scratch.outline_item(part, edition);
                 let item = declaration.items().first().ok_or(PositionGap::NoItem)?;
                 item.name.map(|r| item.text(part, r)).unwrap_or("_")
             };
-            // The name borrows the source text, so no outline allocation survives the reset.
-            outline_frame.reset();
             let ordinal = ranks.entry((tag, name)).or_insert(0u32);
             let mut key = blaze_scope::task::key_of(krate, parent, tag, name, *ordinal);
             *key.0.0.get_mut(8).ok_or(PositionGap::NoItem)? |= LibKey::INNER;
@@ -197,25 +189,21 @@ fn collect_all<'n>(
 
 impl<'n> crate::front2::source::Records<'n> {
     pub(in crate::front2) fn scan_local_starts<'a>(
-        &'n self, krate: usize, map_alloc: Alloc<'a>,
-    ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, Alloc<'a>>, PositionGap> {
+        &'n self, krate: usize, map_alloc: std::alloc::Global,
+    ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, std::alloc::Global>, PositionGap> {
         let names = self;
         let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
         let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
         let mut out = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), map_alloc);
         // Written locals have no FileItems rows. Reuse one parser's columns
-        // across all declaration fragments, independent of both reset frames.
+        // across all declaration fragments.
         let mut scratch = OutlineScratch::new();
-        let mut scan_frame = Frame::new(Tag::Parse).map_err(|_| PositionGap::NoItem)?;
-        let mut outline_frame = Frame::new(Tag::Parse).map_err(|_| PositionGap::NoItem)?;
         names.enclosing_keys(krate, |lib| {
             let anchor = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
             let text = anchor.text(names).ok_or(PositionGap::NoItem)?;
             {
-                let erased = Erased::new(&scan_frame);
-                collect_all(key, lib, text, edition, &mut out, erased.handle(), &mut scratch, &mut outline_frame)?;
+                collect_all(key, lib, text, edition, &mut out, std::alloc::Global, &mut scratch)?;
             }
-            scan_frame.reset();
             Ok(())
         })?;
         if !self.log().is_empty() {
@@ -227,7 +215,7 @@ impl<'n> crate::front2::source::Records<'n> {
 
 /// A written local's key can arrive before its enclosing body is checked.
 pub(super) fn in_source<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, wanted: ItemKey, site: u32, alloc: Alloc<'_>,
+    names: S, krate: usize, wanted: ItemKey, site: u32, alloc: std::alloc::Global,
 ) -> Result<(u32, u32), PositionGap> {
     let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
     let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
@@ -238,15 +226,12 @@ pub(super) fn in_source<'n, S: PositionSource<'n>>(
         }
         None => {
             let mut found = None;
-            let mut scan_frame = Frame::new(Tag::Parse).map_err(|_| PositionGap::NoItem)?;
             names.enclosing_keys(krate, |lib| {
                 let anchor = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
                 let text = anchor.text(names).ok_or(PositionGap::NoItem)?;
                 let hit = {
-                    let erased = Erased::new(&scan_frame);
-                    find(key, lib, text, edition, Find::Key(wanted), erased.handle())?
+                    find(key, lib, text, edition, Find::Key(wanted), std::alloc::Global)?
                 };
-                scan_frame.reset();
                 if let Some((_, start)) = hit {
                     if found.replace((anchor, start)).is_some() {
                         return Err(PositionGap::NoItem);
@@ -297,7 +282,7 @@ fn block_body_of<'n, S: PositionSource<'n>>(
 /// Refused (`NoItem`): today's rendering is not the text the call was counted in, or the byte
 /// is in no copied slice.
 pub(super) fn block_call_site<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, fragment: LibKey, text: &str, at: impl FnOnce() -> Result<u32, PositionGap>, alloc: Alloc<'_>,
+    names: S, krate: usize, fragment: LibKey, text: &str, at: impl FnOnce() -> Result<u32, PositionGap>, alloc: std::alloc::Global,
 ) -> Result<(Anchor<'n>, u32), PositionGap> {
     let lib = block_body_of(names, krate, fragment)?;
     let body = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
@@ -308,13 +293,13 @@ pub(super) fn block_call_site<'n, S: PositionSource<'n>>(
 /// The byte of `body` that byte `at` of its blocks' module text `rendered` was copied from:
 /// `body` rendered again (`blaze_scope::blocks::module_text`) must be `rendered`, else the
 /// byte would be counted in another text (refused, `NoItem`, as a byte in no copied slice).
-fn copied_from(body: &str, rendered: &str, at: u32, alloc: Alloc<'_>) -> Result<u32, PositionGap> {
-    let nested = { blaze_zir::nested::scan(body, alloc) };
+fn copied_from(body: &str, rendered: &str, at: u32, alloc: std::alloc::Global) -> Result<u32, PositionGap> {
+    let nested = { blaze_zir::nested::scan(body) };
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
     let mut copies = Vec::new();
-    let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); }, alloc);
+    let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); });
     if today.as_str() != rendered {
         return Err(PositionGap::NoItem);
     }
@@ -333,12 +318,12 @@ fn copied_from(body: &str, rendered: &str, at: u32, alloc: Alloc<'_>) -> Result<
 /// declaration in today's rendering by outline chain, then invert the renderer's
 /// copy range. Whitespace inside the enclosing body can change either offset.
 pub(super) fn copied_declaration<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, anchor: Anchor<'n>, call: LibKey, alloc: Alloc<'_>,
+    names: S, krate: usize, anchor: Anchor<'n>, call: LibKey, alloc: std::alloc::Global,
 ) -> Result<(Anchor<'n>, ContentId), PositionGap> {
     let original = names.expansion_text(krate, call).ok_or(PositionGap::NoFile)?;
     let edition = names.edition_of(krate).ok_or(PositionGap::NoFile)?;
     let lib = block_body_of(names, krate, call)?;
-    let outline = blaze_zir::file_items::outline(original, edition, alloc);
+    let outline = blaze_zir::file_items::outline(original, edition);
     let parent = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
     let index = match anchor {
         Anchor::Item(lib) => names.place_of(lib).ok_or(PositionGap::NoItem)?.item,
@@ -350,17 +335,17 @@ pub(super) fn copied_declaration<'n, S: PositionSource<'n>>(
 
 /// The original source range of the declaration with this outline chain in the
 /// block module rendered from today's enclosing body.
-pub(super) fn written_range(body: &str, chain: ContentId, edition: Edition, alloc: Alloc<'_>) -> Result<Range, PositionGap> {
-    let nested = { blaze_zir::nested::scan(body, alloc) };
+pub(super) fn written_range(body: &str, chain: ContentId, edition: Edition, alloc: std::alloc::Global) -> Result<Range, PositionGap> {
+    let nested = { blaze_zir::nested::scan(body) };
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
     let mut copies = Vec::new();
-    let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); }, alloc);
+    let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); });
     // The one item of this chain in the block module's text as rendered now: an outline of
     // this small text alone (not a lookup in a record; the items record no longer finds an item
     // by chain, lane A4). Two items of one chain is no answer.
-    let outline = blaze_zir::file_items::outline(&rendered, edition, alloc);
+    let outline = blaze_zir::file_items::outline(&rendered, edition);
     let mut current = None;
     for item in outline.items() {
         if blaze_zir::item_chain(&outline, item, &rendered) == chain {
@@ -448,12 +433,12 @@ mod tests {
     /// span in the body (past the attribute and `let events = `), matching both paren and brace calls.
     #[test]
     fn attributed_expr_macro_call_in_body_resolves_to_call_span() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         for call in ["stream_select!(a, b)", "stream_select! { a, b }"] {
             let body = format!("fn f() {{\n    #[expect(clippy::needless_continue)]\n    let events = {call};\n}}\n");
-            let nested = { blaze_zir::nested::scan(&body, alloc) };
-            let rendered = blaze_scope::blocks::module_text(&body, &nested, &mut |_| {}, alloc);
-            let outline = blaze_zir::file_items::outline(&rendered, Edition::E2024, alloc);
+            let nested = { blaze_zir::nested::scan(&body) };
+            let rendered = blaze_scope::blocks::module_text(&body, &nested, &mut |_| {});
+            let outline = blaze_zir::file_items::outline(&rendered, Edition::E2024);
             let macro_item = crate::must_some(outline
                 .items()
                 .iter()
@@ -461,7 +446,7 @@ mod tests {
             let chain = blaze_zir::item_chain(&outline, macro_item, &rendered);
             let range = written_range(&body, chain, Edition::E2024, alloc)
                 .unwrap_or_else(|e| panic!("attributed `{call}` must resolve: {e:?}"));
-            assert_eq!(&body[blaze_own::blaze_int::idx(range.start)..blaze_own::blaze_int::idx(range.end)], call);
+            assert_eq!(&body[(range.start as usize)..(range.end as usize)], call);
         }
     }
 

@@ -33,7 +33,6 @@ mod front2_lower_made;
 mod front2_main;
 mod front2_member_gaps;
 mod front2_member_records;
-mod front2_no_maps;
 mod front2_order;
 mod front2_panic_entry;
 mod front2_panics;

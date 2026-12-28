@@ -26,7 +26,6 @@ use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_build::BuildError;
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, PTy, PortableTys};
 
@@ -164,7 +163,7 @@ impl<'w> ProjectAsk<'w> {
             reveal: super::opaque_auto::Reveal::All,
         };
         let used_before = store.provisional_used.borrow().len();
-        let out = tc::normalize_projection(&world, trait_, name, args, ground, alloc);
+        let out = tc::normalize_projection(&world, trait_, name, args, ground);
         let pending_hit = {
             let mut used = store.provisional_used.borrow_mut();
             let hit = used.as_slice().get(used_before..).is_some_and(|slice| {

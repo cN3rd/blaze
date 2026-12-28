@@ -311,19 +311,19 @@ pub extern \"C\" fn main() -> i32 {
 fn survey(tail: &str) -> (Vec<String>, usize, usize) {
     let text = [HEAD, tail].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off, std::alloc::Global).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("SURVEY: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
     (rows, counts.built, counts.tried)
@@ -333,7 +333,7 @@ fn survey(tail: &str) -> (Vec<String>, usize, usize) {
 fn run(tail: &str) -> Result<u8, String> {
     let text = [HEAD, tail].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| {
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())
     })

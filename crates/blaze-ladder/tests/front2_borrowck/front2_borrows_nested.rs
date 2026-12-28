@@ -94,7 +94,6 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 
 #[test]
 fn closures_and_async_bodies_are_move_and_borrow_checked() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -103,12 +102,12 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -126,7 +125,7 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
 
     // The owner reads what its closure holds mutably borrowed: one E0502 at `&n`.
     let conflict = find("closure_conflict");
-    let (types, v) = world.check_borrows(conflict, heap.alloc());
+    let (types, v) = world.check_borrows(conflict, std::alloc::Global);
     let item = text_of(conflict);
     println!("borrows closure_conflict: {}", shown(item, &v));
     assert!(types.is_clean(), "closure_conflict's types: {types:?}");
@@ -140,7 +139,7 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
     // Clean bodies, each checked to its end: no finding, not refused.
     for name in ["clean_closure", "clean_async", "clean_async_fn"] {
         let b = find(name);
-        let (types, v) = world.check_borrows(b, heap.alloc());
+        let (types, v) = world.check_borrows(b, std::alloc::Global);
         println!("borrows {name}: {}", shown(text_of(b), &v));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         assert!(v.is_clean(), "{name}: {}", shown(text_of(b), &v));
@@ -148,7 +147,7 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
 
     // A capture by move, then a use of the moved variable: one E0382 at the `t` of `let u = t`.
     let moved = find("moved_into_closure");
-    let (types, v) = world.check_borrows(moved, heap.alloc());
+    let (types, v) = world.check_borrows(moved, std::alloc::Global);
     let item = text_of(moved);
     println!("borrows moved_into_closure: {}", shown(item, &v));
     assert!(types.is_clean(), "moved_into_closure's types: {types:?}");

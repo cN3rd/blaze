@@ -12,7 +12,7 @@ use blaze_emit::EmitError;
 /// `emit: <variant>[: <op name>][: <reason>]` for one emission refusal; never an instruction,
 /// row or place number.
 pub(crate) fn emit_class(error: &EmitError) -> Box<str> {
-    match *error {
+    match error {
         EmitError::Unsupported { inst: _, op, why } => format!("emit: Unsupported: `{}`: {why}", op.name()),
         EmitError::Signature { why } => format!("emit: Signature: {why}"),
         EmitError::Data { row: _, why } => format!("emit: Data: {why}"),
@@ -49,24 +49,24 @@ pub(crate) fn emit_class(error: &EmitError) -> Box<str> {
 const BUG: &str = "emit: BUG";
 
 /// A simplify pass's failure as a class: the cause, without the instruction number.
-fn simplify_class(error: blaze_lir::simplify::SimplifyError) -> String {
+fn simplify_class(error: &blaze_lir::simplify::SimplifyError) -> String {
     match error {
-        blaze_lir::simplify::SimplifyError::Build(build) => format!("its builder refused: {}", variant(&build)),
+        blaze_lir::simplify::SimplifyError::Build(build) => format!("its builder refused: {}", variant(build)),
         blaze_lir::simplify::SimplifyError::Verify(why) => format!("its output is not LIR: {}", why.rule),
-        blaze_lir::simplify::SimplifyError::Refused { inst: _, what } => what.to_owned(),
+        blaze_lir::simplify::SimplifyError::Refused { inst: _, what } => (*what).to_owned(),
     }
 }
 
 /// A selector's refusal as a class: the reason, without the instruction, row or place number.
-fn tier_class(error: blaze_tier::TierError) -> String {
+fn tier_class(error: &blaze_tier::TierError) -> String {
     match error {
-        blaze_tier::TierError::Refused { tier: _, inst: _, what } => what.to_owned(),
-        blaze_tier::TierError::NoName { tier: _, of } => format!("no name for a reference of kind {}", variant(&of)),
+        blaze_tier::TierError::Refused { tier: _, inst: _, what } => (*what).to_owned(),
+        blaze_tier::TierError::NoName { tier: _, of } => format!("no name for a reference of kind {}", variant(of)),
         blaze_tier::TierError::Machine { tier: _, machine } => {
             format!("does not compile for {:?} on {:?}", machine.arch, machine.os)
         }
         blaze_tier::TierError::TooLarge { tier: _, what } => format!("too large: {what}"),
-        blaze_tier::TierError::Record { tier: _, error } => format!("its record: {}", variant(&error)),
+        blaze_tier::TierError::Record { tier: _, error } => format!("its record: {}", variant(error)),
         blaze_tier::TierError::Pass { tier: _, pass, error } => format!("BUG: pass `{pass}` failed: {}", simplify_class(error)),
         blaze_tier::TierError::PassBrokeVerify { tier: _, pass, why } => {
             format!("BUG: pass `{pass}` made a function that is not LIR: {}", why.rule)

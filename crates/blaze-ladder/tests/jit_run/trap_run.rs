@@ -66,7 +66,7 @@ const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", sh
 #[test]
 fn a_trap_in_placed_code_names_its_function_and_caller() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let ended = match run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
+    let ended = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
         Err(e) => e,
         Ok(status) => panic!("the program returned status {status} past an `unreachable`"),
     };

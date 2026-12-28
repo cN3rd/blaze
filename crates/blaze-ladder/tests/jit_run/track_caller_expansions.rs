@@ -22,15 +22,13 @@ use blaze_build::{OverflowChecks, Panic};
 use blaze_id::ItemKey as LibKey;
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::{Front2Program, lazy::LazyProgram};
-use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
+use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records, RecordsStorage};
 use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 use blaze_ladder::seam::{FrontEnd, PositionGap};
-use blaze_mem::Frame;
-use blaze_own::Erased;
 use blaze_scope::package_path::PackagePath;
-use blaze_scope::resolve::{Names, aligned};
+use blaze_scope::resolve::{Names, ScopeStorage, aligned};
 use blaze_scope::{items_record, names_record};
 use blaze_typeck::{Expr, ExprId, ItemKey};
 
@@ -80,7 +78,7 @@ impl<'a> Load<'a> for Kept<'a> {
     }
 }
 
-fn keep<'a>(names: &Names<'_>, frame: &'a Frame, alloc: blaze_own::Alloc<'a>) -> &'a Kept<'a> {
+fn keep<'a>(names: &Names<'a>, storage: &'a ScopeStorage<'_>) -> Kept<'a> {
     let crates = names
         .crates()
         .iter()
@@ -89,15 +87,15 @@ fn keep<'a>(names: &Names<'_>, frame: &'a Frame, alloc: blaze_own::Alloc<'a>) ->
             KeptCrate {
                 key: c.key,
                 names: aligned(
-                    &names_record::encode(blaze_own::testing::arena(), c).must("names record"),
-                    blaze_own::testing::bump(),
+                    &names_record::encode(c).must("names record"),
+                    storage,
                 ),
                 items: aligned(
-                    &items_record::encode_with(c, names, alloc).must("items record"),
-                    blaze_own::testing::bump(),
+                    &items_record::encode_with(c, names).must("items record"),
+                    storage,
                 ),
-                path: frame.alloc_str(file.package.as_str()),
-                text: frame.alloc_str(file.text),
+                path: file.package.as_str(),
+                text: file.text,
                 expansions: c
                     .expansions
                     .iter()
@@ -105,19 +103,19 @@ fn keep<'a>(names: &Names<'_>, frame: &'a Frame, alloc: blaze_own::Alloc<'a>) ->
                         use blaze_scope::expansion_origins::OriginsError;
                         let made = e.made?;
                         let origins: &[u8] = match made.origins {
-                            Ok(bytes) => frame.alloc_slice_copy(bytes),
+                            Ok(bytes) => bytes,
                             Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => {
                                 &[]
                             }
                             Err(error) => panic!("origins of expansion {call:x}: {error}"),
                         };
-                        Some((*call, &*frame.alloc_str(made.text), origins))
+                        Some((*call, made.text, origins))
                     })
                     .collect(),
             }
         })
         .collect();
-    frame.alloc(Kept(crates))
+    Kept(crates)
 }
 
 fn on_checker_stack<R: Send + 'static>(run: impl FnOnce() -> R + Send + 'static) -> R {
@@ -167,11 +165,8 @@ fn with_programs_kept<R: Send + 'static>(
     inspect: impl for<'n> FnOnce(&'n Names<'n>, &dyn FrontEnd, &mut dyn FrontEnd) -> R + Send + 'static,
 ) -> R {
     let run = move || {
-        let frame: &'static Frame = Box::leak(Box::new(
-            Frame::new(blaze_mem::tag::Tag::Infer).must("the fixture's frame"),
-        ));
-        let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-        let a = erased.handle();
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text }];
         let tc = Toolchain::none(a);
         let texts = ProgramTexts::new(&files, ROOT, NEW, &tc, Panic::Unwind)
@@ -180,19 +175,25 @@ fn with_programs_kept<R: Send + 'static>(
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("fixture inputs: {e}"));
         let crates = inputs.crates();
         let names = inputs
-            .resolve(&crates, blaze_own::testing::bump())
+            .resolve(&crates)
             .unwrap_or_else(|e| panic!("fixture names: {e}"));
-        let whole = Front2Program::new(&names, frame, &files, a)
+        let whole = Front2Program::new(&names, &frame, &files, a)
             .unwrap_or_else(|e| panic!("whole program: {e}"));
         let entry = whole.function(whole.entry().must("the fixture exports main")).must("indexed function row").key;
-        let c = names.krate(0);
-        let kept = keep(&names, frame, a);
-        let kept: &Kept<'_> =
-            if drop_call_parts { frame.alloc(without_call_parts(kept)) } else { kept };
-        let log = frame.alloc(Log::new(&["ladder"], a));
-        let records =
-            frame.alloc(Records::new(frame.alloc_slice_copy(&[c.key]), kept, log, frame, a));
-        let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry), a)
+        let scope_storage = ScopeStorage::default();
+        let kept = keep(&names, &scope_storage);
+        let dropped;
+        let kept = if drop_call_parts {
+            dropped = without_call_parts(&kept);
+            &dropped
+        } else {
+            &kept
+        };
+        let log = Log::new(&["ladder"], a);
+        let keys = [names.krate(0).key];
+        let storage = RecordsStorage::default();
+        let records = Records::new(&keys, kept, &log, &storage, a);
+        let mut lazy = LazyProgram::from_records(&records, &frame, &[0], Some(entry), a)
             .unwrap_or_else(|e| panic!("lazy program: {e}"));
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule)
             .unwrap_or_else(|e| panic!("lazy entry: {e}"));
@@ -214,17 +215,14 @@ fn cold_position(
     item: ItemKey,
     offset: u32,
 ) -> Result<(u32, u32), PositionGap> {
-    let frame = Box::leak(Box::new(
-        Frame::new(blaze_mem::tag::Tag::Infer).must("records reader's frame"),
-    ));
-    let erased = frame.alloc(Erased::new(&*frame));
-    let a = erased.handle();
-    let mut old = keep(names, frame, a).0.clone();
-    old[0].text = current;
-    let kept = frame.alloc(Kept(old));
-    let keys = frame.alloc_slice_copy(&[names.krate(0).key]);
-    let log = frame.alloc(Log::new(&["ladder"], a));
-    let records = frame.alloc(Records::new(keys, kept, log, frame, a));
+    let scope_storage = ScopeStorage::default();
+    let a = std::alloc::Global;
+    let mut kept = keep(names, &scope_storage);
+    kept.0[0].text = current;
+    let keys = [names.krate(0).key];
+    let log = Log::new(&["ladder"], a);
+    let storage = RecordsStorage::default();
+    let records = Records::new(&keys, &kept, &log, &storage, a);
     let result = records.source_position(item, offset, a);
     if result.is_ok() {
         assert!(records.errors().is_empty(), "{:?}", records.errors());
@@ -663,11 +661,7 @@ fn an_expansion_record_without_a_call_part_is_a_typed_answer_and_no_records_erro
     use blaze_ladder::front2::source::NamesSource;
     let text = no_call_part_text();
     on_checker_stack(move || {
-        let frame: &'static Frame = Box::leak(Box::new(
-            Frame::new(blaze_mem::tag::Tag::Infer).must("the fixture's frame"),
-        ));
-        let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-        let a = erased.handle();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text }];
         let tc = Toolchain::none(a);
         let texts = ProgramTexts::new(&files, ROOT, NEW, &tc, Panic::Unwind)
@@ -676,7 +670,7 @@ fn an_expansion_record_without_a_call_part_is_a_typed_answer_and_no_records_erro
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("fixture inputs: {e}"));
         let crates = inputs.crates();
         let names = inputs
-            .resolve(&crates, blaze_own::testing::bump())
+            .resolve(&crates)
             .unwrap_or_else(|e| panic!("fixture names: {e}"));
         let calls: Vec<LibKey> = names
             .krate(0)
@@ -686,17 +680,14 @@ fn an_expansion_record_without_a_call_part_is_a_typed_answer_and_no_records_erro
             .map(|(call, _)| *call)
             .collect();
         assert!(!calls.is_empty(), "the derive made a text");
-        let kept = keep(&names, frame, a);
-        let dropped: &'static Kept<'static> = frame.alloc(without_call_parts(kept));
-        for (drop, served) in [(true, dropped), (false, kept)] {
-            let log = frame.alloc(Log::new(&["ladder"], a));
-            let records: &'static Records<'static> = frame.alloc(Records::new(
-                frame.alloc_slice_copy(&[names.krate(0).key]),
-                served,
-                log,
-                frame,
-                a,
-            ));
+        let scope_storage = ScopeStorage::default();
+        let kept = keep(&names, &scope_storage);
+        let dropped = without_call_parts(&kept);
+        let keys = [names.krate(0).key];
+        for (drop, served) in [(true, &dropped), (false, &kept)] {
+            let log = Log::new(&["ladder"], a);
+            let storage = RecordsStorage::default();
+            let records = Records::new(&keys, served, &log, &storage, a);
             for &call in &calls {
                 let origin = records.call_origin(0, call).map(|_| ());
                 let calling = records.call_text(0, call);
@@ -811,7 +802,7 @@ fn run_status(main: &str) -> u8 {
         "{RUN_HEAD}\n#[unsafe(no_mangle)]\npub extern \"C\" fn main() -> i32 {{ {main} as i32 }}\n"
     );
     let files = [SourceFile { path: ROOT, text: &text }];
-    blaze_ladder::run::run(&files, ROOT, None, NEW, blaze_own::testing::heap().shared())
+    blaze_ladder::run::run(&files, ROOT, None, NEW, std::alloc::Global)
         .unwrap_or_else(|e| panic!("TRACK CALLER EXPANSIONS: refused: {e}"))
 }
 
@@ -896,7 +887,7 @@ struct T;
         );
         let files = [SourceFile { path: ROOT, text: &text }];
         u32::from(
-            blaze_ladder::run::run(&files, ROOT, None, NEW, blaze_own::testing::heap().shared())
+            blaze_ladder::run::run(&files, ROOT, None, NEW, std::alloc::Global)
                 .unwrap_or_else(|e| panic!("TRACK CALLER EXPANSIONS ({expr}): refused: {e}")),
         )
     };

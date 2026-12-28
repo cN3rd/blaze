@@ -15,19 +15,17 @@ use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld, Refused};
 use blaze_ladder::front2::project_records::BodySource;
-use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
+use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records, RecordsStorage};
 use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::{Ns, Paths};
 use blaze_scope::body_macros::Prepares;
-use blaze_mem::{Frame, tag::Tag};
-use blaze_own::Alloc;
 use blaze_scope::expansion_origins::{OriginsError, split};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::package_path::PackagePath;
-use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
+use blaze_scope::resolve::{CrateInput, Names, ScopeStorage, SourceTexts, aligned, resolve_crates};
 use blaze_scope::{items_record, names_record, task::Serial};
 
 const ROOT: &str = r#"
@@ -316,7 +314,7 @@ pub const PREFIX: dep::FixedBytes<2> = dep::fixed_bytes!("00" "ff");
 struct Files<'a> {
     app: &'a str,
     dep: &'a str,
-    frame: &'a Frame,
+    library_bytes: &'a elsa::FrozenVec<Vec<u8>>,
 }
 
 impl<'a> Files<'a> {
@@ -325,7 +323,7 @@ impl<'a> Files<'a> {
         assert!(relative.components().all(|p| matches!(p, std::path::Component::Normal(_))), "{path}");
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library").join(relative);
         match std::fs::read(&file) {
-            Ok(bytes) => Some(self.frame.alloc_slice_copy(&bytes)),
+            Ok(bytes) => Some(self.library_bytes.push_get(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => panic!("reading {}: {e}", file.display()),
         }
@@ -363,10 +361,10 @@ struct CrateRecords<'a> {
 struct Saved<'a>(Vec<CrateRecords<'a>>);
 
 impl<'a> Saved<'a> {
-    fn new<'n: 'a>(names: &Names<'n>, keep: blaze_own::Bump<'a>, scratch: Alloc<'_>) -> Self {
+    fn new<'n: 'a>(names: &Names<'n>, keep: &'a ScopeStorage<'_>) -> Self {
         Self(names.crates().iter().map(|c| CrateRecords {
-            names: aligned(&names_record::encode(blaze_own::testing::arena(), c).must("names record"), keep),
-            items: aligned(&items_record::encode_with(c, names, scratch).must("items record"), keep),
+            names: aligned(&names_record::encode(c).must("names record"), keep),
+            items: aligned(&items_record::encode_with(c, names).must("items record"), keep),
             files: c.files.iter().map(|f| (f.package.as_str(), f.text)).collect(),
             expansions: c.expansions.iter().filter_map(|(key, row)| {
                 let made = row.made?;
@@ -417,7 +415,7 @@ enum Case {
     InvalidStrings,
 }
 
-fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provider, case: Case, label: &str, arena: blaze_own::Bump<'n>) {
+fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provider, case: Case, label: &str) {
     let names = world.front.names;
     let wrappers: &[&str] = match provider {
         Provider::HexLiteral => &[],
@@ -425,7 +423,7 @@ fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provi
     };
     let inbox = (provider == Provider::Alloy).then_some("inbox_token");
     for name in ["in_body", "BYTES", "STATIC_BYTES", "argument", "TWO_LITERALS"].into_iter().chain(inbox).chain(wrappers.iter().copied()) {
-        let result = world.check(BodyRef::Free(item(names, 0, &[name])), arena.alloc());
+        let result = world.check(BodyRef::Free(item(names, 0, &[name])), std::alloc::Global);
         match case {
             Case::Valid => assert!(result.is_clean() && result.undecided.is_empty(), "{label} {name}: {result:?}"),
             Case::Longer => {
@@ -473,9 +471,9 @@ fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provi
         }
     }
     if case != Case::Valid { return; }
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
-    let prepared = Prepares::new_in(arena);
-    let mut store = Store::new(world.front.index.lang("sized"), world.front.frame, blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
+    let prepared = &Prepares::new();
+    let mut store = Store::new(world.front.index.lang("sized"), world.front.frame, std::alloc::Global);
     store.pointers = blaze_ladder::front2::receiver::Pointers::find(&world.front.index, world.front.resolver);
     let mut buckets = None;
     let mut check = Check { names, keys: &mut world.front.keys, index: &world.front.index, store: &mut store,
@@ -515,7 +513,7 @@ fn dependency_definition<'n>(records: &'n Records<'n>, krate: usize, key: ItemKe
     };
     let file = items.file_surface(at).must("read dependency file").must("dep::len file");
     let text = records.file_text(krate, at).must("resolve dependency file text");
-    let outline = blaze_zir::file_items::outline(text, items.edition(), blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(text, items.edition());
     let pieces = items.pieces(key).must("read dependency item grain").must("dep::len grain");
     let of = Name::file(format!("dep/{}", file.path.as_str()).as_bytes());
     let cell = blaze_drive::cells::Cell(pieces.chain.0[..16].try_into().must("item chain prefix"));
@@ -531,7 +529,7 @@ fn caller_request<'engine>(
     caller_text: &str,
     mut check_caller: impl FnMut() -> (CellId, usize),
 ) -> Answer<'engine> {
-    let heap = blaze_own::testing::heap().shared();
+    let heap = std::alloc::Global;
     let app = Name::new(Kind::BodyCheck, caller.0);
     let app_file = Name::file(b"app/src/lib.rs");
     let len = definition.cell;
@@ -546,9 +544,9 @@ fn caller_request<'engine>(
         files.push((app_file, app_plan.as_slice()));
     }
     let tools = Tools([Tool(ContentId::of("hex fixture tools", b"1")); blaze_drive::key::KINDS]);
-    let prior = previous.unwrap_or_else(|| Answer::new_in(heap));
-    let mut engine = Engine::new_in(tools, prior, &Edit { files: &files }, Everything, Plant::None, heap).must("plan hex caller");
-    let mut buffers = [Buffer::new_in(heap)];
+    let prior = previous.unwrap_or_else(|| Answer::new_in());
+    let mut engine = Engine::new_in(tools, prior, &Edit { files: &files }, Everything, Plant::None).must("plan hex caller");
+    let mut buffers = [Buffer::new_in()];
     loop {
         if engine.next_phase_in(Stage::Outlines, &mut |_, _| true).must("enter outline").is_none()
             && engine.next_phase().must("enter next phase").is_none()
@@ -586,19 +584,8 @@ fn caller_request<'engine>(
     finished.answer
 }
 
-fn reader<'r>(
-    frame: &'r Frame,
-    arena: Alloc<'r>,
-    keys: &'r [CrateItemKey],
-    labels: &'r [&'r str],
-    saved: &'r Saved<'_>,
-) -> &'r Records<'r> {
-    let log: &'r Log<'r> = frame.alloc(Log::new(labels, arena));
-    frame.alloc(Records::new(keys, saved, log, frame, arena))
-}
-
 fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<Answer<'engine>>) -> Option<Answer<'engine>> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let edition = edition::PackageEdition { syntax: edition::Edition::Edition2024 };
@@ -630,27 +617,28 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
         Provider::Alloy => &crates[..],
     };
     let sysroot = Sysroot { core: Some(CrateId(2)), ..Sysroot::default() };
-    let solve_frame = Frame::new(Tag::Infer).must("names frame");
-    let texts = Files { app: &app, dep, frame: &solve_frame };
-    let keep_names = blaze_own::Erased::new(&solve_frame);
-    let names = resolve_crates(crates, sysroot, &texts, &Serial, keep_names.bump()).must("resolve app and dep");
+    let solve_frame = blaze_ladder::front2::locals::LocalSources::default();
+    let library_bytes = elsa::FrozenVec::new();
+    let texts = Files { app: &app, dep, library_bytes: &library_bytes };
+    let scope_storage = ScopeStorage::default();
+    let names = resolve_crates(crates, sysroot, &texts, &Serial, &scope_storage).must("resolve app and dep");
     let sources = [SourceFile { path: "src/lib.rs", text: &app }];
     {
         let mut solved = ProjectWorld::new(&names, &solve_frame, &sources, alloc).must("world over names");
-        check(&mut solved, provider, case, "names", keep_names.bump());
+        check(&mut solved, provider, case, "names");
     }
 
     let labels: Vec<_> = crates.iter().map(|c| c.name).collect();
     let keys: Vec<_> = crates.iter().map(|c| c.key).collect();
-    let saved = Saved::new(&names, keep_names.bump(), alloc);
-    let frame = Frame::new(Tag::Infer).must("records frame");
-    let keep_records = blaze_own::Erased::new(&frame);
-    let arena = keep_records.handle();
+    let saved = Saved::new(&names, &scope_storage);
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let lang = [0, 2];
-    let records = reader(&frame, arena, &keys, &labels, &saved);
-    let base = Front2::from_records(records, &frame, &lang, blaze_own::testing::heap().alloc()).must("records front end");
+    let log = Log::new(&labels, alloc);
+    let reader_storage = RecordsStorage::default();
+    let records = &Records::new(&keys, &saved, &log, &reader_storage, alloc);
+    let base = Front2::from_records(records, &frame, &lang, std::alloc::Global).must("records front end");
     let len = item(records, dep_index, len_path);
-    let recorder = Recorder::new(RecorderOpts { alloc: arena });
+    let recorder = Recorder::new(RecorderOpts { alloc });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &lang, reads: &recorder });
     let front = Front2 { names: tables, resolver: Paths { names: tables }, index: base.index, keys: base.keys, texts: base.texts, frame: &frame };
     let mut world = ProjectWorld::over(front, alloc);
@@ -665,7 +653,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
                 let setup = recorder.keys().must("fixture setup reads");
                 assert!(!setup.contains(&metadata) && !setup.contains(&text));
             }
-            let result = world.check(BodyRef::Free(caller), arena);
+            let result = world.check(BodyRef::Free(caller), alloc);
             if case == Case::Valid {
                 assert!(result.is_clean(), "{result:?}");
             } else {
@@ -677,7 +665,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
             (dependency_definition(records, dep_index, len).cell, result.diagnostics.len())
         })
     });
-    check(&mut world, provider, case, "records", keep_records.bump());
+    check(&mut world, provider, case, "records");
     assert!(records.errors().is_empty(), "record reads: {:?}", records.errors());
     request
 }

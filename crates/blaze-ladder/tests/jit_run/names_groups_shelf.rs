@@ -23,7 +23,7 @@ struct Grouped;
 
 impl Par for Grouped {
     // The output buffer is supplied by blaze_scope::task::Par.
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -53,13 +53,13 @@ fn the_shelf_s_crates_are_written_per_group() {
     let crates = inputs.crates();
 
     let t0 = Instant::now();
-    let plain = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let plain = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let plain_s = t0.elapsed().as_secs_f64();
     drop(plain);
     let t1 = Instant::now();
-    let first = inputs.resolve_with(&crates, &Grouped, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates with groups: {e}"));
+    let first = inputs.resolve_with(&crates, &Grouped).unwrap_or_else(|e| panic!("resolve_crates with groups: {e}"));
     let grouped_s = t1.elapsed().as_secs_f64();
-    let second = inputs.resolve_with(&crates, &Grouped, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates with groups, again: {e}"));
+    let second = inputs.resolve_with(&crates, &Grouped).unwrap_or_else(|e| panic!("resolve_crates with groups, again: {e}"));
 
     // Each line printed is kept too, and written to `names_groups_shelf.out` in the temp
     // directory: the build queue shows a passing test's output to no one.

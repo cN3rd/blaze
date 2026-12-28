@@ -56,9 +56,6 @@ use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
@@ -159,7 +156,7 @@ const ROWS: [(&str, &str, &str); 14] = [
 /// The texts of the two-crate layout: the library's file for crate `dep`, the rest as
 /// [`Inputs`] reads them.
 struct WithDep<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     dep: usize,
     files: &'t [(String, String)],
 }
@@ -176,13 +173,13 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 /// Expected: see the header.
 #[test]
 fn written_types_across_crates() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     // The test's one allocator, made at its top: a frame, its memory from the OS, kept for the
     // process (the store takes `Alloc<'static>`), as tests/front2_cast_infer.rs keeps it.
     // Two crates over the real library's names: more than a frame's default reserve (first run,
     // 2026-11-18: "the allocator refused 16384 bytes"); the census tests' size.
-    let frame: &'static Frame = Box::leak(Box::new(Frame::with_reserve(32 << 30, blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let alloc: Alloc<'static> = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let alloc: std::alloc::Global = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -211,17 +208,17 @@ fn written_types_across_crates() {
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
+    let texts = WithDep { base: inputs.texts(), dep, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
     let mut front = Front2::new(&names, frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
     let mut buckets = None;
 
     let mut failed: Vec<String> = Vec::new();
     for (n, want, proves) in ROWS {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let said = match lower_fn(&names, prepared, &mut front.keys, &mut store, k) {
             Err(e) => format!("not lowered: {e} ({e:?})"),

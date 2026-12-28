@@ -28,9 +28,8 @@ use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcK
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
-use blaze_ladder::{Covariant, format_covariant};
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec as CapVec};
+use std::string::String;
+use std::vec::Vec as CapVec;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
@@ -237,10 +236,9 @@ impl SourceTexts<'static> for TransparentEditionRunner {
     fn run_proc_macro<'b>(
         &self,
         _: usize,
-        def: &MacroDefinition<'_>,
+        def: &MacroDefinition,
         call: ProcCall<'_>,
-        alloc: Alloc<'b>,
-    ) -> Result<Produced<'b>, HostError> {
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let (edition, text) = match (def.site().krate, call.kind, def.proc_name()) {
             (k, ProcKind::FnLike, Some("async_try_ident")) if k == RUNNER_2015 => (
@@ -277,8 +275,8 @@ impl SourceTexts<'static> for TransparentEditionRunner {
             ),
             (_, ProcKind::Derive | ProcKind::Attr | ProcKind::FnLike, Some(_) | None) => return Err(refused),
         };
-        let tokens = lex(text, edition, alloc).map_err(|_| refused)?;
-        let mut produced = crate::proc_macro_fixture::produced(tokens, alloc, Transparency::Transparent);
+        let tokens = lex(text, edition).map_err(|_| refused)?;
+        let mut produced = crate::proc_macro_fixture::produced(tokens, Transparency::Transparent);
         // `match_ref_mut!($x)` forwards the input token `x` with its input span (like `quote!(match #input { ... })`),
         // so calling it from inside a `macro_rules!` preserves the caller's hygiene for `x` after #2840.
         if def.proc_name() == Some("match_ref_mut") {
@@ -335,7 +333,8 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
 
 #[test]
 fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
-    let g = blaze_own::testing::heap().alloc();
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let g = std::alloc::Global;
     let crates = [
         crate_input(
             "user",
@@ -351,10 +350,10 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         crate_input("rules_2021", "/rules_2021/lib.rs", Edition::E2021, edition::Edition::Edition2021, &[("macros_2024", 2)], false),
         crate_input("macros_2015", "/macros_2015/lib.rs", Edition::E2015, edition::Edition::Edition2015, &[], true),
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, blaze_own::testing::bump())
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the survey's frame");
-    let sources_val = Sourced(&FILES);
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let sources_val = Sourced::new(&FILES);
     let sources: &dyn BodySources = &sources_val;
 
     // Positive: edition-2021 transparent derive + body proc-macro (both direct AND nested inside
@@ -364,7 +363,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         let mut rows = CapVec::new();
         { 
             for (f, row) in left_out {
-                rows.push(format_covariant(g, format_args!("{f}: {}", row.class)));
+                rows.push(std::fmt::format(format_args!("{f}: {}", row.class)));
             }
         }
         rows
@@ -389,7 +388,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, root_name)], &mut left_out, Some(sources), g);
         let rows = diagnostics(&left_out);
         let err_text = res.as_ref().err()
-            .map(|e| format_covariant(g, format_args!("{e}")))
+            .map(|e| std::fmt::format(format_args!("{e}")))
             .unwrap_or_else(|| String::new());
         assert!(
             rows.iter().any(|r| r.contains(target_fn) && r.contains("check: Diags: E0000")),

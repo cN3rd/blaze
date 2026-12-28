@@ -33,12 +33,10 @@
 //! NOT YET RUN (written 2026-11-21 by a write-only lane). UNSURE: that a `const` item's body is
 //! found by name and checked as `BodyRef::Free` as a fn's is.
 
-use blaze_own::cap::VecCompat;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowRefused;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
-use blaze_ladder::Covariant;
 use std::vec::Vec;
 
 const SOURCE: &str = r#"
@@ -346,8 +344,7 @@ fn main() {}
 type Verdict = (Vec<&'static str>, Option<BorrowRefused>);
 
 fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Vec<(&'static str, Verdict)> {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/temps/src/main.rs";
@@ -362,9 +359,9 @@ fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Vec<(&'static s
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     let mut out = Vec::new();
     for name in names_wanted {

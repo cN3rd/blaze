@@ -41,8 +41,6 @@ use blaze_ladder::front2::receiver::Pointers;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_mem::Frame;
-use blaze_own::Erased;
 use blaze_typeck::{DiagCode, Shape, UintTy};
 
 const MAIN: &str = "pub struct Mine;
@@ -74,7 +72,7 @@ enum Outcome {
 
 /// `target` lowered and checked the walk's way (front2/reach.rs `reach_all`), its findings
 /// printed under `what`.
-fn check<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, target: LowerTarget, what: &str) -> Outcome {
+fn check<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarget, what: &str) -> Outcome {
     let body = match lower_made(r, prepared, target) {
         Ok(b) => b,
         Err(e) => {
@@ -112,9 +110,8 @@ fn check<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, target: LowerTarg
 
 #[test]
 fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
-    let frame: &'static Frame = Box::leak(Box::new(Frame::with_reserve(32 << 30, blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let a = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -123,7 +120,7 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
     let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let core = crates.iter().position(|c| c.name == "core").must("the toolchain's `core`");
     let program = 0usize;
@@ -133,7 +130,7 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
         .find(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for ")) && t.text.contains("fn from_prim")))
         .must("core's `impl ErrorKind` with `from_prim`");
     let g = names.items(program).map(|(k, _, _)| k).find(|&k| names.item_text(k).is_some_and(|t| t.text.starts_with("fn g()"))).must("the program's `fn g`");
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
 
     // (planted, core's body first)
     for (planted, core_first) in [(false, true), (false, false), (true, false)] {
@@ -141,13 +138,13 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
         let mine_impl = front.index.impls.iter().find(|at| at.krate == program && at.header.contains("Mine")).map(|at| checker_of(at.key)).must("the program's `impl PartialEq<Mine> for u32`");
         let mut store = Store::new(front.index.lang("sized"), front.frame, a);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let mut buckets = Some(Buckets::for_source_in(&names, &front.index, blaze_own::testing::heap().alloc()));
+        let mut buckets = Some(Buckets::for_source_in(&names, &front.index, std::alloc::Global));
         if planted {
             if let Some(b) = buckets.as_mut() {
                 b.plant_whole_program_sight();
             }
         }
-        let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+        let mut consts = Consts::new_in(std::alloc::Global);
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = checker_of(front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)"));

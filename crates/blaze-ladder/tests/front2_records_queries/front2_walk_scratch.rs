@@ -22,9 +22,6 @@
 use crate::test_assert::Must;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::names::{PathError, Resolved, Written};
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
@@ -209,94 +206,82 @@ fn walk_all<'n>(records: &'n Records<'n>, names: &Names<'_>, order: impl Iterato
     differ
 }
 
-/// Resolves the crate, writes its two records in `frame` and opens records over them.
-fn records<'n>(frame: &'n Frame, a: Alloc<'n>) -> (&'n Names<'n>, &'n Records<'n>) {
-    let (names, records, _) = records_and_items(frame, a);
-    (names, records)
-}
-
-/// [`records`], and the items record's bytes the records read.
-fn records_and_items<'n>(frame: &'n Frame, a: Alloc<'n>) -> (&'n Names<'n>, &'n Records<'n>, &'n [u8]) {
+fn with_records(test: impl for<'n> FnOnce(&Names<'n>, &'n Records<'n>, &'n [u8])) {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let crates = [input()];
-    let names: &'n Names<'n> = frame.alloc(resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}")));
-    let c = &names.crates()[0];
-    let names_bytes = aligned(&names_record::encode(frame.arena(), c).unwrap_or_else(|e| panic!("app's names record: {e:?}")), blaze_own::testing::bump());
-    let items_bytes = aligned(&items_record::encode(c, a).unwrap_or_else(|e| panic!("app's items record: {e:?}")), blaze_own::testing::bump());
-    let kept: &'n Kept<'n> = frame.alloc(Kept { names: names_bytes, items: items_bytes });
-    let keys: &'n [CrateItemKey] = frame.alloc_slice_copy(&[c.key]);
-    let crate_names: &'n [&'n str] = frame.alloc_slice_copy(&["app"]);
-    let log: &'n Log<'n> = frame.alloc(Log::new(crate_names, a));
-    let records: &'n Records<'n> = frame.alloc(Records::new(keys, kept, log, frame, a));
-    (names, records, items_bytes)
+    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let c = names.crates()[0];
+    let names_bytes = aligned(&names_record::encode(c).must("app's names record"), &scope_storage);
+    let items_bytes = aligned(&items_record::encode(c).must("app's items record"), &scope_storage);
+    let kept = Kept { names: names_bytes, items: items_bytes };
+    let keys = [c.key];
+    let alloc = std::alloc::Global;
+    let log = Log::new(&["app"], alloc);
+    let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+    let records = Records::new(&keys, &kept, &log, &reader_storage, alloc);
+    test(&names, &records, items_bytes);
 }
 
 #[test]
 fn a_held_scratch_walks_every_path_as_a_fresh_one() {
-    // The test's one allocator, made at its top: a frame, its memory from the OS.
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let erased = Erased::new(&frame);
-    let a: Alloc<'_> = erased.handle();
-    let (names, records) = records(&frame, a);
-    let forward = walk_all(records, names, 0..CORPUS.len());
-    assert_eq!(forward, 0, "{forward} paths differ between the held scratch and a fresh one (forward)");
-    let (warm_from, caps) = records.scratch_use();
-    assert!(warm_from > 0, "the corpus walks through globs: {warm_from} walks");
-    let backward = walk_all(records, names, (0..CORPUS.len()).rev());
-    assert_eq!(backward, 0, "{backward} paths differ between the held scratch and a fresh one (backward)");
-    let (walks, after) = records.scratch_use();
-    let growth: usize = after.iter().zip(caps.iter()).map(|(x, y)| x - y).sum();
-    assert_eq!(after, caps, "the held scratch grew on the warm (backward) pass");
-    // The corpus exercises what it is for: the globs, the cycle and the nesting resolve.
-    let in_root = module(names, "");
-    for segments in [&["c", "X"][..], &["c", "Y"][..], &["a", "inner", "Y"][..], &["c", "n", "Z"][..]] {
-        let r = NamesSource::walk(records, in_root, T, Written { kind: PathKind::Crate, segments });
-        assert_eq!(r.map(|r| r.consumed), Ok(segments.len()), "crate::{segments:?} resolves whole");
-    }
-    println!("walk scratch: paths {} x 2 orders, walks {walks}, scratches made 1, bytes copied 0, growth on the warm pass {growth}", CORPUS.len());
+    with_records(|names, records, _| {
+        let forward = walk_all(records, names, 0..CORPUS.len());
+        assert_eq!(forward, 0, "{forward} paths differ between the held scratch and a fresh one (forward)");
+        let (warm_from, caps) = records.scratch_use();
+        assert!(warm_from > 0, "the corpus walks through globs: {warm_from} walks");
+        let backward = walk_all(records, names, (0..CORPUS.len()).rev());
+        assert_eq!(backward, 0, "{backward} paths differ between the held scratch and a fresh one (backward)");
+        let (walks, after) = records.scratch_use();
+        let growth: usize = after.iter().zip(caps.iter()).map(|(x, y)| x - y).sum();
+        assert_eq!(after, caps, "the held scratch grew on the warm (backward) pass");
+        // The corpus exercises what it is for: the globs, the cycle and the nesting resolve.
+        let in_root = module(names, "");
+        for segments in [&["c", "X"][..], &["c", "Y"][..], &["a", "inner", "Y"][..], &["c", "n", "Z"][..]] {
+            let r = NamesSource::walk(records, in_root, T, Written { kind: PathKind::Crate, segments });
+            assert_eq!(r.map(|r| r.consumed), Ok(segments.len()), "crate::{segments:?} resolves whole");
+        }
+        println!("walk scratch: paths {} x 2 orders, walks {walks}, scratches made 1, bytes copied 0, growth on the warm pass {growth}", CORPUS.len());
+    });
 }
 
 #[test]
 fn a_scratch_not_cleared_is_caught() {
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let erased = Erased::new(&frame);
-    let a: Alloc<'_> = erased.handle();
-    let (names, records) = records(&frame, a);
-    records.plant_stale_scratch();
-    let differ = walk_all(records, names, 0..CORPUS.len()) + walk_all(records, names, (0..CORPUS.len()).rev());
-    println!("walk scratch control: a scratch not cleared between walks answers {differ} paths otherwise than a fresh one");
-    assert!(differ > 0, "the oracle missed a held scratch whose values are not cleared between walks");
+    with_records(|names, records, _| {
+        records.plant_stale_scratch();
+        let differ = walk_all(records, names, 0..CORPUS.len()) + walk_all(records, names, (0..CORPUS.len()).rev());
+        println!("walk scratch control: a scratch not cleared between walks answers {differ} paths otherwise than a fresh one");
+        assert!(differ > 0, "the oracle missed a held scratch whose values are not cleared between walks");
+    });
 }
 
 #[test]
 fn an_items_record_is_opened_once() {
     const READS: usize = 64;
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let erased = Erased::new(&frame);
-    let a: Alloc<'_> = erased.handle();
-    let (names, records, items_bytes) = records_and_items(&frame, a);
-    let files = records.items_record(0).must("app's items record").files();
-    assert!(files > 0, "app has a file row");
-    let mut rows = 0usize;
-    for read in 0..READS {
-        let items = records.items_record(0).must("app's items record");
-        let index = u32::try_from(read % files).must("file index");
-        assert!(matches!(items.file_surface(index), Ok(Some(_))), "file {index} of app reads");
-        rows += 1;
-        // Questions of the records between the reads: they share the one open.
-        if read % 8 == 0 {
-            assert_eq!(walk_all(records, names, 0..CORPUS.len()), 0, "the corpus walks as a fresh scratch does");
+    with_records(|names, records, items_bytes| {
+        let files = records.items_record(0).must("app's items record").files();
+        assert!(files > 0, "app has a file row");
+        let mut rows = 0usize;
+        for read in 0..READS {
+            let items = records.items_record(0).must("app's items record");
+            let index = u32::try_from(read % files).must("file index");
+            assert!(matches!(items.file_surface(index), Ok(Some(_))), "file {index} of app reads");
+            rows += 1;
+            // Questions of the records between the reads: they share the one open.
+            if read % 8 == 0 {
+                assert_eq!(walk_all(records, names, 0..CORPUS.len()), 0, "the corpus walks as a fresh scratch does");
+            }
         }
-    }
-    let opened = records.opened().items;
-    assert_eq!(opened.crates, 1, "{READS} reads of one items record opened it {} times", opened.crates);
-    assert_eq!(opened.string_checks, 1, "the record's strings were checked {} times", opened.string_checks);
-    // The control (rule 23): the read heads.rs made before, an open per read, counts an open each.
-    let mut per_read = 0usize;
-    for read in 0..READS {
-        let items = items_record::ItemsRecord::open(items_bytes, a).must("app's items record opens");
-        assert!(matches!(items.file_surface(u32::try_from(read % files).must("file index")), Ok(Some(_))));
-        per_read += items.decoded().crates;
-    }
-    assert_eq!(per_read, READS, "an open per read is counted per read");
-    println!("items record: reads {rows}, opens {} (an open per read: {per_read})", opened.crates);
+        let opened = records.opened().items;
+        assert_eq!(opened.crates, 1, "{READS} reads of one items record opened it {} times", opened.crates);
+        assert_eq!(opened.string_checks, 1, "the record's strings were checked {} times", opened.string_checks);
+        // The control (rule 23): the read heads.rs made before, an open per read, counts an open each.
+        let mut per_read = 0usize;
+        for read in 0..READS {
+            let items = items_record::ItemsRecord::open(items_bytes).must("app's items record opens");
+            assert!(matches!(items.file_surface(u32::try_from(read % files).must("file index")), Ok(Some(_))));
+            per_read += items.decoded().crates;
+        }
+        assert_eq!(per_read, READS, "an open per read is counted per read");
+        println!("items record: reads {rows}, opens {} (an open per read: {per_read})", opened.crates);
+    });
 }

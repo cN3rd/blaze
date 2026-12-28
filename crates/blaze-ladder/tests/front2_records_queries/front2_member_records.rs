@@ -52,7 +52,6 @@ use blaze_ladder::front2::source::NamesSource;
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::expansion_origins::offset_in;
 use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::Names;
@@ -145,13 +144,13 @@ fn members_lower_by_their_own_heads() {
     let user = UserCrate { name: "members", dir: "/members/", root: "/members/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let mut front = Front2::new(&names, &frame, &sources, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
-    let mut store = Store::new(front.index.lang("sized"), front.frame, Alloc::global());
-    let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let prepared = &Prepares::new();
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
     let mut failed: Vec<String> = Vec::new();
 
     // (a) A member a call nested in its container's body wrote.
@@ -214,7 +213,7 @@ fn members_lower_by_their_own_heads() {
     // (b) An anonymous constant over a ground `Self` in a macro-written fn's signature.
     let mut anon = Vec::new();
     for (n, must_be_clean) in [("own_two", true), ("own_three", false)] {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, Alloc::global()).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {

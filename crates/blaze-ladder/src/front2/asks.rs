@@ -29,7 +29,6 @@ use core::fmt::Write as _;
 use blaze_ask::{AskError, After, Asked, Asker, AskerOpts, Board, Counts, Detail, Fact, GateSet, Given, Maker, Need, Plant, Step, Subject};
 use blaze_core::claim_table::{ClaimError, TaskId};
 use blaze_id::ContentId;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 
@@ -71,7 +70,7 @@ pub enum AsksPlant {
 pub(crate) enum Asks {
     Again,
     Once {
-        board: Board<Alloc<'static>>,
+        board: Board,
         plant: AsksPlant,
         /// The first ask refused in the store, kept for the question that met it: an impl
         /// question's import refusal is a gap of that question (rule 3: never dropped).
@@ -121,10 +120,10 @@ pub(crate) enum Imported {
 
 impl Asks {
     /// The store's side of `met`, its board taken from `alloc` now (rule 75).
-    pub(crate) fn of(met: AsksMet, alloc: Alloc<'static>) -> Result<Asks, ClaimError> {
+    pub(crate) fn of(met: AsksMet, alloc: std::alloc::Global) -> Result<Asks, ClaimError> {
         Ok(match met {
             AsksMet::Again => Asks::Again,
-            AsksMet::Once(plant) => Asks::Once { board: Board::new_in(BOARD_SLOTS, 1, alloc)?, plant, refused: RefCell::new(None) },
+            AsksMet::Once(plant) => Asks::Once { board: Board::new(BOARD_SLOTS, 1)?, plant, refused: RefCell::new(None) },
         })
     }
 
@@ -259,7 +258,7 @@ pub(crate) fn ask_seed<'n>(store: &Store<'n>, keys: &Keys, seeds: &dyn HeadSeed<
         return Err(AskRefused { need, why: "the store meets its heads again (`AsksMet::Again`); the one ask is the `Once` path" });
     };
     let mut maker = SeedMaker { store, keys, seeds, want };
-    let mut asker: Asker<'_, Alloc<'static>, ()> = Asker::new(AskerOpts { board, me: ONE_TASK, alloc: store.work_alloc(), most: blaze_ask::ask::MOST_DEPTH, plant: Plant::Clean });
+    let mut asker: Asker<'_, ()> = Asker::new(AskerOpts { board, me: ONE_TASK, most: blaze_ask::ask::MOST_DEPTH, plant: Plant::Clean });
     // One task: a publish of this store's asks wakes nobody.
     let got = asker.ask(&mut maker, need, FUEL, &mut |_| {});
     let counts: Counts = *asker.counts();
@@ -282,7 +281,7 @@ pub(crate) fn ask_seed<'n>(store: &Store<'n>, keys: &Keys, seeds: &dyn HeadSeed<
     out
 }
 
-fn refused_why(error: &AskError<Alloc<'static>>) -> &'static str {
+fn refused_why(error: &AskError) -> &'static str {
     match error {
         AskError::Cycle { .. } => "a cycle among the store's head needs",
         AskError::Abandoned { .. } => "its claim was abandoned",
@@ -302,12 +301,12 @@ pub(crate) enum Gate {
     Off,
     Collecting(Vec<tc::Question>),
     Deferred(Vec<tc::Question>),
-    Set(GateSet<Alloc<'static>>),
+    Set(GateSet),
 }
 
 impl Gate {
     /// A body's check starts: its gate collects the prefetch (round 0, before the walk).
-    pub(crate) fn start(&mut self, _alloc: Alloc<'static>) {
+    pub(crate) fn start(&mut self, _alloc: std::alloc::Global) {
         *self = Gate::Collecting(Vec::new());
     }
 
@@ -322,7 +321,7 @@ impl Gate {
 
     /// Round 0's walk is over: stops collecting and defers building the [`GateSet`] until a
     /// round actually inspects the gate (a clean round-0 check hashes nothing).
-    pub(crate) fn freeze(&mut self, _alloc: Alloc<'static>) {
+    pub(crate) fn freeze(&mut self, _alloc: std::alloc::Global) {
         if matches!(self, Gate::Collecting(_)) {
             if let Gate::Collecting(qs) = core::mem::replace(self, Gate::Off) {
                 *self = Gate::Deferred(qs);
@@ -331,10 +330,10 @@ impl Gate {
     }
 
     /// Builds the [`GateSet`] from the deferred round-0 prefetch questions on demand.
-    pub(crate) fn materialize(&mut self, alloc: Alloc<'static>) {
+    pub(crate) fn materialize(&mut self, alloc: std::alloc::Global) {
         if matches!(self, Gate::Deferred(_)) {
             if let Gate::Deferred(qs) = core::mem::replace(self, Gate::Off) {
-                *self = Gate::Set(GateSet::of(qs.iter().copied().map(need_of_question), alloc));
+                *self = Gate::Set(GateSet::of(qs.iter().copied().map(need_of_question)));
             }
         }
     }

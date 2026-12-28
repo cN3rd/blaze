@@ -22,7 +22,6 @@ use std::alloc::Global;
 
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::program::Front2Program;
-use blaze_own::Alloc;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::Written;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
@@ -138,8 +137,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
@@ -158,13 +157,14 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("app", "/app/lib.rs", &[("core", CORE_AT), ("dep", DEP_AT)]),
         input("core", "/core/lib.rs", &[]),
         input("dep", "/dep/lib.rs", &[("core", CORE_AT)]),
     ];
     let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -176,10 +176,10 @@ fn names() -> &'static Names<'static> {
 #[test]
 fn a_kept_item_with_a_doc_comment_in_a_dependency_reads_its_head() {
     let names = names();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let segments = ["go"];
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
-    let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written, a()).unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
+    let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written).unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
     let roots = [found.whole(1).unwrap_or_else(|| panic!("`app::go` names no fn")).key];
     let mut left_out = Vec::new();
     let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None, a()).unwrap_or_else(|e| panic!("no survey: {e}"));

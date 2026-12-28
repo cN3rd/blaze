@@ -93,7 +93,6 @@ struct Version {
 }
 
 fn version(text: &'static str) -> Version {
-    let heap = blaze_own::testing::heap();
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -102,11 +101,11 @@ fn version(text: &'static str) -> Version {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let find = |n: &str| {
         bodies
             .iter()
@@ -115,7 +114,7 @@ fn version(text: &'static str) -> Version {
             .unwrap_or_else(|| panic!("`{n}` listed"))
     };
     let mut seen = |n: &str| -> Seen {
-        let (types, borrows) = world.check_borrows(find(n), heap.alloc());
+        let (types, borrows) = world.check_borrows(find(n), std::alloc::Global);
         assert!(types.is_clean(), "`{n}`'s types are clean: {types:?}");
         assert!(borrows.findings.is_empty(), "`{n}` has no borrow finding: {borrows:?}");
         let list: &BodyReads = types.facts.as_ref().unwrap_or_else(|e| panic!("`{n}`'s read list: {e}"));

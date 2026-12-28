@@ -37,7 +37,6 @@ pub use blaze_consteval::code_id::{CrateInputs, HashedEnvironment};
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use std::string::String;
 use blaze_scope::resolve::{At, SourceTexts};
 use blaze_zir::body::{BodyCall, BodyOut, CallInput, Expand, Expansion};
@@ -59,8 +58,8 @@ pub trait BodySources {
     /// Bytes of a data include at `path`, with the calling file for the job's read list.
     fn read_data(&self, krate: usize, from: &str, path: &str) -> Option<&[u8]>;
     /// Fallible sources keep an unread include distinct from an absent file.
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> blaze_own::found::Found<&[u8], blaze_own::found::Unread<'_>> {
-        blaze_own::found::Found::of_table(self.read_data(krate, from, path))
+    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
+        Ok(self.read_data(krate, from, path))
     }
     /// The variable `name` of the crate's environment: `Ok(None)` when it is unset; refused
     /// when the source has no environment for the crate or cargo sets it to a value not known.
@@ -79,7 +78,7 @@ pub trait BodySources {
     /// What `file!()` gives for the file at `path` (package-relative) in the crate: the item
     /// host's answer (`blaze_scope::crate_env::CrateEnv::shown_file`, D96 (4)). `None`: no
     /// environment naming the package, and the read is refused.
-    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
+    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: std::alloc::Global) -> Option<String> {
         let _ = (krate, path, alloc);
         None
     }
@@ -89,12 +88,12 @@ pub trait BodySources {
     /// under it (or the crate has no joined record).
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>>;
     /// Runs the proc macro `def` on `call`, written in the crate at `krate`.
-    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError>;
+    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>, alloc: std::alloc::Global) -> Result<Produced, HostError>;
     /// Decision D111: files, as findings at `call`, the reads of `reads` in `span` a member's
     /// proc macro made outside its own dir, through blaze-scope's one filing
     /// (`blaze_scope::left_reads::file_left_reads`), the item host's own; returns how many.
     /// Required, never defaulted: no body source can leave the finding out (super::body_left).
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32;
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: std::alloc::Global) -> u32;
     /// Decision D111: an include a body's call made whose file lies outside its member's own
     /// package and inside the workspace, told as `left` to the item host's one sink
     /// (`SourceTexts::left_package`: a warning at the call). Required, never defaulted: no body
@@ -104,9 +103,19 @@ pub trait BodySources {
 
 /// A [`SourceTexts`] as a body's [`BodySources`]: the same texts, environment and runner
 /// item-level expansion reads.
-pub struct Sourced<'s, S>(pub &'s S);
+pub struct Sourced<'a, S>(pub S, core::marker::PhantomData<&'a ()>);
 
-impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
+impl<S> Sourced<'_, S> {
+    pub fn new(source: S) -> Self {
+        Self(source, core::marker::PhantomData)
+    }
+}
+
+impl<'a, S> BodySources for Sourced<'a, S>
+where
+    S: core::ops::Deref,
+    S::Target: SourceTexts<'a>,
+{
     fn read(&self, krate: usize, path: &str) -> Option<&str> {
         self.0.read(krate, path)
     }
@@ -115,7 +124,7 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
         self.0.read_data(krate, from, path)
     }
 
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> blaze_own::found::Found<&[u8], blaze_own::found::Unread<'_>> {
+    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
         self.0.source_data(krate, from, path)
     }
 
@@ -137,8 +146,8 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
         self.0.crate_env(krate).map(|env| env.seen())
     }
 
-    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
-        let text = self.0.crate_env(krate)?.shown_file(path, alloc)?;
+    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: std::alloc::Global) -> Option<String> {
+        let text = self.0.crate_env(krate)?.shown_file(path)?;
         Some({ String::from(text.as_str()) })
     }
 
@@ -150,12 +159,12 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
         script.file_at(path).map(|file| file.map(|file| script.bytes_of(file).map_err(unreadable)).transpose())
     }
 
-    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
-        self.0.run_proc_macro(krate, def, call, alloc)
+    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>, alloc: std::alloc::Global) -> Result<Produced, HostError> {
+        self.0.run_proc_macro(krate, def, call)
     }
 
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32 {
-        blaze_scope::left_reads::file_left_reads(self.0, krate, call, reads, span, alloc)
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: std::alloc::Global) -> u32 {
+        blaze_scope::left_reads::file_left_reads(&*self.0, krate, call, reads, span)
     }
 
     fn left_package(&self, krate: usize, left: blaze_scope::include_place::LeftPackage<'_>) {
@@ -274,7 +283,7 @@ impl<'h> Placed<'h> {
     /// is at the OUTERMOST call's site, and so is every call in it, whatever `at` says (core
     /// `line!`). `None`: no place in crate `krate` (an item of another crate, a call whose
     /// origins are not kept): `line!()` refused by name.
-    fn of<S: NamesSource<'h>>(names: S, krate: usize, at: BodyAt<'h>, alloc: Alloc<'_>) -> Option<Placed<'h>> {
+    fn of<S: NamesSource<'h>>(names: S, krate: usize, at: BodyAt<'h>, alloc: std::alloc::Global) -> Option<Placed<'h>> {
         if let Some(loc) = included_body(names, krate, at.lib) {
             let text = names.file_text(krate, loc.file)?;
             return Some(Placed { text, start: loc.offset.checked_add(at.off)?, sub: at.sub, fixed: at.fixed, edits: at.edits });
@@ -309,18 +318,18 @@ struct IncludedSite<'a> {
 }
 
 pub(super) struct IncludeFiles<'a> {
-    bump: blaze_own::Bump<'a>,
+    paths: &'a elsa::FrozenVec<String>,
     current: Cell<Option<IncludedSite<'a>>>,
     supplied: Cell<Option<IncludedSite<'a>>>,
 }
 
 impl<'a> IncludeFiles<'a> {
-    pub(super) fn new(bump: blaze_own::Bump<'a>) -> Self {
-        Self { bump, current: Cell::new(None), supplied: Cell::new(None) }
+    pub(super) fn new(paths: &'a elsa::FrozenVec<String>) -> Self {
+        Self { paths, current: Cell::new(None), supplied: Cell::new(None) }
     }
 
     pub(super) fn track<'s, E: Expand>(&'s self, inner: &'s mut E, sites: &'s mut hashbrown::HashMap<u32, (&'a str, u32), foldhash::fast::FixedState>) -> impl Expand + 's {
-        Tracking { files: self, inner, sites, origins: blaze_scope::GuardedVec::new_in(self.bump.alloc()) }
+        Tracking { files: self, inner, sites, origins: Vec::new() }
     }
 }
 
@@ -330,23 +339,24 @@ struct Tracking<'s, 'a, E> {
     sites: &'s mut hashbrown::HashMap<u32, (&'a str, u32), foldhash::fast::FixedState>,
     // Only expansions inside an include have rows. A direct include maps
     // ZIR's space-separated words back to the original lexer positions.
-    origins: blaze_scope::GuardedVec<'a, (u32, IncludedSite<'a>, &'a [(u32, u32)])>,
+    origins: Vec<(u32, IncludedSite<'a>, Vec<(u32, u32)>)>,
 }
 
 impl<E: Expand> Expand for Tracking<'_, '_, E> {
     fn begin_body(&mut self) {
         self.inner.begin_body();
         self.sites.clear();
-        self.origins = blaze_scope::GuardedVec::new_in(self.files.bump.alloc());
+        self.origins.clear();
         self.files.current.set(None);
         self.files.supplied.set(None);
     }
 
-    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut, alloc: Alloc<'out>) -> Expansion {
+    fn expand_body(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut) -> Expansion {
         let parent = match call.input {
             CallInput::Text(_) => None,
             CallInput::Expanded { expansion, .. } => self.origins.binary_search_by_key(&expansion, |row| row.0).ok()
-                .and_then(|i| self.origins.as_slice().get(i)).map(|&(_, mut site, words)| {
+                .and_then(|i| self.origins.get(i)).map(|(_, site, words)| {
+                    let mut site = *site;
                     if !words.is_empty() {
                         site.byte = call.expansions.holding(call.range.start).and_then(|(_, offset)| {
                             words.binary_search_by_key(&offset, |w| w.0).ok().and_then(|j| words.get(j)).map(|w| w.1)
@@ -356,21 +366,18 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
                 }),
         };
         if let Some(site) = parent {
-            { let _alloc = self.files.bump.alloc();
-                self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)));
-            }
+            self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)));
         }
         self.files.current.set(parent);
-        let result = self.inner.expand_body(call, cfg, out, alloc);
+        let result = self.inner.expand_body(call, cfg, out);
         self.files.current.set(None);
         let supplied = self.files.supplied.take();
         if matches!(result, Expansion::Expanded) {
             let index = call.expansions.len();
             if let Some(site) = supplied {
                 use blaze_expand::origin_column::{InputShape, input_places};
-                let bump = self.files.bump;
-                let mut words = blaze_scope::GuardedVec::new_in(alloc);
-                if let Ok(places) = input_places(site.text, InputShape::Whole, call.edition, alloc) {
+                let mut words = Vec::new();
+                if let Ok(places) = input_places(site.text, InputShape::Whole, call.edition) {
                     let mut spaces = 0u32;
                     for word in out.words.words.iter() {
                         spaces += u32::from(word.space_before);
@@ -381,9 +388,9 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
                         }
                     }
                 }
-                self.origins.push((index, site, bump.alloc_slice_copy(&words)));
+                self.origins.push((index, site, words));
             } else if let Some(site) = parent {
-                self.origins.push((index, site, &[]));
+                self.origins.push((index, site, Vec::new()));
             }
         }
         result
@@ -424,14 +431,14 @@ pub(crate) struct BodyHost<'h, F = fn() -> Option<FilePaths<'h>>, G = fn() -> Op
     shown_file: OnceCell<Option<String>>,
     module_path: Option<&'h str>,
     cfg: CrateCfg<'h>,
-    alloc: Alloc<'h>,
+    alloc: std::alloc::Global,
 }
 
 impl<'h> BodyHost<'h> {
     /// The host of the body of `item` (a fn, or a member's container), written in `module` of
     /// the crate at `krate`; `sources` is the run's ([`super::heads::Store::sources`]): `None`
     /// refuses every env read, include and proc macro by name.
-    pub(crate) fn of<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, alloc: Alloc<'h>) -> impl ExpandCx {
+    pub(crate) fn of<'n: 'h, S: NamesSource<'n>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, alloc: std::alloc::Global) -> impl ExpandCx {
         Self::of_body(names, sources, krate, item, Some(BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }), module, None, alloc)
     }
 
@@ -439,7 +446,7 @@ impl<'h> BodyHost<'h> {
     /// enclosing item's): `file!()` and the includes are `at.lib`'s file, `line!()`/`column!()`
     /// count from its place. `None`: a text with no place in a file (an anonymous constant's
     /// rendering): `file!()` is `item`'s, `line!()` refused by name.
-    pub(super) fn of_body<'n: 'h, S: NamesSource<'n>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, at: Option<BodyAt<'n>>, module: LibKey, includes: Option<&'h IncludeFiles<'h>>, alloc: Alloc<'h>) -> impl ExpandCx {
+    pub(super) fn of_body<'n: 'h, S: NamesSource<'n>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, at: Option<BodyAt<'n>>, module: LibKey, includes: Option<&'h IncludeFiles<'h>>, alloc: std::alloc::Global) -> impl ExpandCx {
         let file_of = at.map_or(item, |at| at.lib);
         let mut host = Self::from_file_lookup(names, sources, krate, module, alloc, move || body_file(names, krate, file_of), move || at.and_then(|at| Placed::of(names, krate, at, alloc)));
         host.includes = includes;
@@ -450,7 +457,7 @@ impl<'h> BodyHost<'h> {
     /// The host of a body whose item was written by a macro. The body stage supplies the
     /// physical file of the invocation because records do not retain the expansion-origin
     /// column needed to recover it from the item key alone.
-    pub(crate) fn of_with_file<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, file: FilePaths<'h>, alloc: Alloc<'h>) -> impl ExpandCx {
+    pub(crate) fn of_with_file<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, file: FilePaths<'h>, alloc: std::alloc::Global) -> impl ExpandCx {
         Self::from_file_lookup(
             names,
             sources,
@@ -466,7 +473,7 @@ impl<'h> BodyHost<'h> {
     }
 
     fn from_file_lookup<'n: 'h, S: NamesSource<'n>, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>>(
-        names: S, sources: Option<&'h dyn BodySources>, krate: usize, module: LibKey, alloc: Alloc<'h>, file: F, placed: G,
+        names: S, sources: Option<&'h dyn BodySources>, krate: usize, module: LibKey, alloc: std::alloc::Global, file: F, placed: G,
     ) -> BodyHost<'h, F, G> {
         BodyHost {
             includes: None,
@@ -482,7 +489,7 @@ impl<'h> BodyHost<'h> {
     }
 
     #[cfg(test)]
-    pub(super) fn planted_solved_file<S: NamesSource<'h>>(names: S, sources: &'h dyn BodySources, krate: usize, item: LibKey, module: LibKey, alloc: Alloc<'h>) -> impl ExpandCx {
+    pub(super) fn planted_solved_file<S: NamesSource<'h>>(names: S, sources: &'h dyn BodySources, krate: usize, item: LibKey, module: LibKey, alloc: std::alloc::Global) -> impl ExpandCx {
         Self::from_file_lookup(names, Some(sources), krate, module, alloc, move || body_file(names.solved()?, krate, item), move || Placed::of(names, krate, BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }, alloc))
     }
 }
@@ -503,8 +510,8 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
     }
 
     /// The crate's cfg atoms: a predicate is true exactly when the crate is compiled with it.
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
-        blaze_zir::body::cfg_outcome(predicate, &mut { self.cfg }, self.alloc)
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
+        blaze_zir::body::cfg_outcome(predicate, &mut { self.cfg })
     }
 
     fn cfg_version_enabled(&self) -> bool {
@@ -520,13 +527,14 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
                     let origin = match package {
                         None => IncludeOrigin::Script,
                         Some(package) => {
-                            let relative = blaze_scope::package_path::PackagePath::of(path, package, files.bump);
+                            let paths = blaze_scope::resolve::ScopeStorage::default();
+                            let relative = blaze_scope::package_path::PackagePath::of(path, package, &paths);
                             let shown = sources.shown_file(self.krate, relative.as_str(), self.alloc);
-                            IncludeOrigin::Package(shown.map(|s| &*files.bump.alloc_str(s.as_str())))
+                            IncludeOrigin::Package(shown.map(|s| files.paths.push_get(s)))
                         }
                     };
                     files.supplied.set(Some(IncludedSite {
-                        path: files.bump.alloc_str(path),
+                        path: files.paths.push_get(path.to_owned()),
                         origin,
                         text: text.strip_prefix('\u{feff}').unwrap_or(text),
                         byte: None,
@@ -539,7 +547,7 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
         if let Some(site) = current.filter(|s| matches!(s.origin, IncludeOrigin::Script) && !written.starts_with('/')) {
             // Normalize relative to the generated file. Only the joined record
             // can serve the result, so leaving OUT_DIR cannot reach package data.
-            let Some(path) = blaze_scope::included::included_file("/", None, site.path, written, self.alloc) else {
+            let Some(path) = blaze_scope::included::included_file("/", None, site.path, written) else {
                 return Ok(Included::Outside);
             };
             return match sources.script_file(self.krate, &path) {
@@ -556,13 +564,13 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
             Some(site) => site.path,
             None => {
                 let file = self.file.get().ok_or(refused(HostAsk::Include))?;
-                root = file.package.in_package(package, self.alloc).ok_or(refused(HostAsk::Include))?;
+                root = file.package.in_package(package).ok_or(refused(HostAsk::Include))?;
                 root.as_str()
             }
         };
         // The one place an include's path is made, the item host's too (D96 (4): an absolute
         // path under the root the crate sees is its package's).
-        let Some(path) = blaze_scope::included::included_file(package, sources.seen(self.krate), from, written, self.alloc) else {
+        let Some(path) = blaze_scope::included::included_file(package, sources.seen(self.krate), from, written) else {
             return Ok(Included::Outside);
         };
         // Every kind is a read of the file's bytes, listed with the calling file (the body's
@@ -571,7 +579,7 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
         // text, as blaze-scope's item host reads a body's `include!` (resolve.rs
         // `Host::include`). Read as a module text it was in no read list, and an edit of the
         // file left the body's check standing.
-        let bytes = sources.source_data(self.krate, from, &path).known()
+        let bytes = sources.source_data(self.krate, from, &path)
             .map_err(|_| HostError { ask: HostAsk::Include, why: HostWhy::Unreadable })?;
         Ok(supply(&path, Some(package), bytes))
     }
@@ -630,15 +638,14 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
         }
     }
 
-    fn run_proc_macro<'b>(&self, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
-        self.sources.ok_or(refused(HostAsk::ProcMacro))?.run_proc_macro(self.krate, def, call, alloc)
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        self.sources.ok_or(refused(HostAsk::ProcMacro))?.run_proc_macro(self.krate, def, call, self.alloc)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced};
-    use blaze_own::Alloc;
 
     use super::{BodyHost, BodySources, FilePaths, Lookup, OnceCell, Placed};
 
@@ -653,12 +660,12 @@ mod tests {
         fn read_data(&self, krate: usize, from: &str, path: &str) -> Option<&[u8]> {
             (krate == 0 && from == "/package/3/src/lib.rs" && path == "/package/3/src/abi.json").then_some(b"[]")
         }
-        fn source_data(&self, krate: usize, from: &str, path: &str) -> blaze_own::found::Found<&[u8], blaze_own::found::Unread<'_>> {
+        fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
             const UNREAD: &str = "/package/3/src/unread";
             if path == UNREAD {
-                return blaze_own::found::Found::Unknown(blaze_own::found::Unread { path: UNREAD, why: &"denied" });
+                return Err(blaze_scope::resolve::Unread { path: UNREAD, why: &"denied" });
             }
-            blaze_own::found::Found::of_table(self.read_data(krate, from, path))
+            Ok(self.read_data(krate, from, path))
         }
         fn env(&self, krate: usize, name: &str) -> Result<Option<&str>, HostError> {
             match (krate, name) {
@@ -679,7 +686,7 @@ mod tests {
         fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
             (krate == 0).then_some(blaze_expand::seen::SeenRoot::Package)
         }
-        fn shown_file<'b>(&self, krate: usize, path: &str, _alloc: Alloc<'b>) -> Option<String> {
+        fn shown_file<'b>(&self, krate: usize, path: &str, _alloc: std::alloc::Global) -> Option<String> {
             // As `CrateEnv::shown_file` for the dependency tempo-node 1.0.0.
             let mut out = String::new();
             core::fmt::Write::write_fmt(&mut out, format_args!("tempo-node-1.0.0/{path}")).ok()?;
@@ -688,11 +695,11 @@ mod tests {
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, HostError>> {
             None
         }
-        fn run_proc_macro<'b>(&self, _: usize, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+        fn run_proc_macro<'b>(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>, _: std::alloc::Global) -> Result<Produced, HostError> {
             Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
         }
         // Its macros never run: nothing to file.
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 {
+        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: std::alloc::Global) -> u32 {
             0
         }
         // Its one data file is in its package: nothing to tell.
@@ -718,7 +725,7 @@ mod tests {
             shown_file: OnceCell::new(),
             module_path: Some("tempo_node::rpc"),
             cfg: super::CrateCfg::atoms_only(&[("unix", None)]),
-            alloc: blaze_own::testing::heap().alloc(),
+            alloc: std::alloc::Global,
         }
     }
 

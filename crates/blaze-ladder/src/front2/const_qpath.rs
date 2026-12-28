@@ -44,8 +44,6 @@
 
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use blaze_ty::TargetLayout;
 use blaze_typeck as tc;
 use blaze_typeck::{PNode, Shape};
@@ -383,7 +381,7 @@ pub(crate) struct QAsk {
 /// are a member key under the TRAIT's checker key (the form of an anonymous constant's key,
 /// keys.rs `anon_const_key`, so the names library finds its crate by the prefix), the rest a
 /// hash under this module's own domain: no library item and no anonymous constant has it.
-pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<'_>) -> LibKey {
+pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: std::alloc::Global) -> LibKey {
     fn hex_pair(byte: u8) -> [u8; 2] {
         let mut digits = [0u8; 2];
         const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
@@ -426,15 +424,15 @@ pub(crate) type LeafTy = (PNode, TargetLayout);
 /// The asked leaves and what was learned of them, kept with the heads (`Maps::qpaths`).
 pub struct Table {
     /// Every leaf asked, in asking order; one is asked once.
-    asked: OwnedVec<'static, QAsk>,
+    asked: Vec<QAsk>,
     /// The type of each answered leaf's value (its bits are in `Maps::const_bits`).
-    tys: OwnedVec<'static, (LibKey, LeafTy)>,
+    tys: Vec<(LibKey, LeafTy)>,
     /// The leaves being answered now, outermost first.
     running: [Option<LibKey>; MOST_NESTED],
 }
 
 impl Table {
-    pub(crate) fn new_in(_alloc: Alloc<'static>) -> Table {
+    pub(crate) fn new_in(_alloc: std::alloc::Global) -> Table {
         Table { asked: Vec::new(), tys: Vec::new(), running: [None; MOST_NESTED] }
     }
 
@@ -638,7 +636,7 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_ty: Option<QSelf>,
     text: &str,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String>, Stop<'h>> {
     let mut out = String::new();
@@ -840,7 +838,7 @@ fn eval_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: LibKey
 /// asked qualified leaf. `Some(Err)`: preparing or evaluating the leaf needs another constant
 /// first (`const_open::needed_first`) or hit an infrastructure head error; the leaf stays
 /// unfiled so the work list evaluates that dependency first and retries `c`.
-pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares, c: LibKey) -> Option<Result<(), ConstFail>> {
     let (trait_, self_, name) = r.store.maps.qpaths.borrow().find(c)?;
     if r.store.maps.const_bits.contains_key(&c) || r.store.maps.anon_failed.contains_key(&c) {
         return Some(Ok(()));

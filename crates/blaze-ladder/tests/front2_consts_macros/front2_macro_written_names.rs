@@ -14,9 +14,7 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Reco
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::resolve::Ns;
 use blaze_scope::body_macros::Prepares;
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_scope::expansion_records::{self, Directory, ExpansionRecord, Split};
+use blaze_scope::expansion_records::{self, Directory, ExpansionPayload, ExpansionRecord, Split};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::package_path::PackagePath;
 use blaze_scope::resolve::{At, CrateInput, Names, SourceTexts, aligned, resolve_crates};
@@ -69,13 +67,13 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
         (krate == 2).then(|| CrateItemKey(ContentId::of("fixture proc macro", identity.as_bytes())))
     }
 
-    fn run_proc_macro<'a>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro<'a>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if Some(def.site().krate) != self.proc_macro_key(2) {
             return Err(refused);
         }
         let count = call.input.tokens().len();
-        let mut produced = crate::proc_macro_fixture::produced(TokenStream::new_in(alloc), alloc, Transparency::Transparent);
+        let mut produced = crate::proc_macro_fixture::produced(TokenStream::new(), Transparency::Transparent);
         let tokens = &mut produced.tokens;
         let origins = &mut produced.origins;
         if (call.kind, def.proc_name()) == (ProcKind::Attr, Some("layout")) {
@@ -91,7 +89,7 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
                 // either an unconditional declaration or no declaration at all.
                 let bytes = if self.guest == Guest::Dev { format!("pub const {slot}_BYTES: usize = 1;") } else { String::new() };
                 let module = format!("pub mod slots {{ use super::*; pub const {slot}: u8 = 1; pub const {slot}_OFFSET: usize = 0; {bytes} }}");
-                let slots = lex(&module, Edition::E2021, alloc).map_err(|_| refused)?;
+                let slots = lex(&module, Edition::E2021).map_err(|_| refused)?;
                 for i in 0..slots.len() {
                     tokens.push_from(&slots, i).map_err(|_| refused)?;
                     origins.push(TokenOrigin::Made(Transparency::Transparent));
@@ -100,7 +98,7 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
             let transformed = format!("pub struct Layout {{ pub {field}: u8 }}
                 impl Layout {{ fn __new() -> Self {{ Self {{ {field}: slots::{slot} }} }} }}
                 impl crate::ContractStorage for Layout {{}}");
-            let layout = lex(&transformed, Edition::E2021, alloc).map_err(|_| refused)?;
+            let layout = lex(&transformed, Edition::E2021).map_err(|_| refused)?;
             for i in 0..layout.len() {
                 let word = layout.text_at(i);
                 if i == 0 || word == field || matches!(word, "Layout" | "u8") {
@@ -118,7 +116,7 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
             // The real helper returns vec![RustStorageField::new(...)]. Forward the
             // three slot paths through one more macro in the consumer, as vec! does.
             let fields = format!("one_field![(slots::{slot}, slots::{slot}_OFFSET, slots::{slot}_BYTES)]");
-            *tokens = lex(&fields, Edition::E2021, alloc).map_err(|_| refused)?;
+            *tokens = lex(&fields, Edition::E2021).map_err(|_| refused)?;
             for i in 0..tokens.len() {
                 origins.push(if tokens.text_at(i).starts_with(slot.as_str()) { TokenOrigin::Input(0) } else { TokenOrigin::Made(Transparency::Transparent) });
             }
@@ -133,7 +131,7 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
                 let case = lex("#[cfg(test)] mod record_gas {
                     use super::*;
                     fn t7() { let _body = async { super::record_gas(1u8, 2u8).await }; }
-                }", Edition::E2021, alloc).map_err(|_| refused)?;
+                }", Edition::E2021).map_err(|_| refused)?;
                 for i in 0..case.len() {
                     tokens.push_from(&case, i).map_err(|_| refused)?;
                     origins.push(TokenOrigin::Made(Transparency::Transparent));
@@ -150,8 +148,8 @@ struct Held<'a> {
     names: &'a [u8],
     items: &'a [u8],
     file: &'a str,
-    expansions: &'a Split<'a>,
-    bump: blaze_own::Bump<'a>,
+    expansions: &'a Split,
+    payloads: &'a elsa::FrozenVec<Box<ExpansionPayload<'a>>>,
 }
 
 impl<'a> Held<'a> {
@@ -159,8 +157,8 @@ impl<'a> Held<'a> {
         let directory = Directory::open(&self.expansions.directory).must("open the expansion directory");
         let entry = directory.entry(key).must("read the expansion entry")?;
         let row = self.expansions.records.iter().find(|r| r.key == entry.record).must("stored expansion bytes");
-        let record = ExpansionRecord::open_in(&row.bytes, self.bump).must("open the expansion record");
-        Some((entry, record))
+        let payload = ExpansionRecord::open(&row.bytes).must("open the expansion record");
+        Some((entry, self.payloads.push_get(Box::new(payload)).as_record()))
     }
 }
 
@@ -178,21 +176,6 @@ impl<'a> Load<'a> for Kept<'a> {
         let (entry, record) = self.0.get(krate)?.expansion(call)?;
         Some(LoadedExpansion { text: entry.text(&record).must("text extent"), origins: Some((entry.call_part, record.column)) })
     }
-}
-
-fn keep<'a>(names: &Names<'_>, frame: &'a Frame, alloc: Alloc<'a>) -> Kept<'a> {
-    let erased = frame.alloc(blaze_own::Erased::new(frame));
-    let bump = erased.bump();
-    Kept(names.crates().iter().map(|c| {
-        let [file] = c.files.as_slice() else { panic!("expected one file in {}", c.name) };
-        Held {
-            names: aligned(&names_record::encode(blaze_own::testing::arena(), c).must("encode names"), blaze_own::testing::bump()),
-            items: aligned(&items_record::encode_with(c, names, alloc).must("encode items"), blaze_own::testing::bump()),
-            file: frame.alloc_str(file.text),
-            expansions: frame.alloc(expansion_records::write(c, alloc).must("encode expansions")),
-            bump,
-        }
-    }).collect())
 }
 
 #[derive(Clone, Copy)]
@@ -232,8 +215,8 @@ fn check_recording_captures(body: &Body<'_>) {
 }
 
 fn check<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, cases: &[Case], source: &str, host: &'n dyn BodySources) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let alloc = std::alloc::Global;
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
     store.sources = Some(host);
     for case in cases {
@@ -271,7 +254,8 @@ fn check<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, cases: &[Case], sour
 }
 
 fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
-    let host = Sourced(&files);
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let host = Sourced::new(&files);
     let input = |i: usize| CrateInput {
         name: ["app", "dep", "macros"][i],
         key: CrateItemKey(ContentId::of(if feature { "macro written names fixture with fields" } else { "macro written names fixture" }, ROOTS[i].as_bytes())),
@@ -290,22 +274,32 @@ fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
         },
         script: None,
     };
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let inputs = [input(0), input(1), input(2)];
-    let records_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("records frame");
-    let records_memory = blaze_own::Erased::new(&records_frame);
-    let records_alloc = records_memory.handle();
-    let kept = {
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("solved body frame");
-        let names = resolve_crates(&inputs, Sysroot::default(), &files, &Serial, blaze_own::testing::bump()).must("solve the fixture");
+    let records_frame = blaze_ladder::front2::locals::LocalSources::default();
+    let names = resolve_crates(&inputs, Sysroot::default(), &files, &Serial, &scope_storage).must("solve the fixture");
+    {
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut front = Front2::new(&names, &frame, &[], alloc).must("front end over solved names");
         check(&mut front, cases, "names", &host);
-        keep(&names, &records_frame, records_alloc)
-    };
-    let keys = records_frame.alloc(inputs.map(|c| c.key));
-    let log = records_frame.alloc(Log::new(&["app", "dep", "macros"], records_alloc));
-    let records = &*records_frame.alloc(Records::new(keys, &kept, log, &records_frame, records_alloc));
-    let mut front = Front2::from_records(records, &records_frame, &[0, 1], blaze_own::testing::heap().alloc()).must("front end over records");
+    }
+    let splits: Vec<_> = names.crates().iter().map(|c| expansion_records::write(c).must("encode expansions")).collect();
+    let payloads = elsa::FrozenVec::new();
+    let kept = Kept(names.crates().iter().zip(&splits).map(|(c, expansions)| {
+        let [file] = c.files.as_slice() else { panic!("expected one file in {}", c.name) };
+        Held {
+            names: aligned(&names_record::encode(c).must("encode names"), &scope_storage),
+            items: aligned(&items_record::encode_with(c, &names).must("encode items"), &scope_storage),
+            file: file.text,
+            expansions,
+            payloads: &payloads,
+        }
+    }).collect());
+    let keys = &(inputs.map(|c| c.key));
+    let log = &(Log::new(&["app", "dep", "macros"], alloc));
+    let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+    let records = &Records::new(keys, &kept, log, &reader_storage, alloc);
+    let mut front = Front2::from_records(records, &records_frame, &[0, 1], std::alloc::Global).must("front end over records");
     check(&mut front, cases, "records", &host);
     assert!(records.errors().is_empty(), "{:?}", records.errors());
 }

@@ -22,7 +22,6 @@ use std::collections::HashMap;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::project::ProjectWorld;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use blaze_own::Alloc;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::names::Written;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
@@ -59,8 +58,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
@@ -79,8 +78,9 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [input("app", "/app/lib.rs", &[("dep", DEP_AT)]), input("dep", "/dep/lib.rs", &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -116,16 +116,16 @@ fn records(names: &'static Names<'static>) -> &'static Records<'static> {
     let mut keys: Vec<CrateItemKey> = Vec::new();
     for at in [APP_AT, DEP_AT] {
         let c = &names.crates()[at];
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the records reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, frame, g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
 }
 
 /// `app`'s module `m` and its root module.
@@ -143,13 +143,13 @@ fn a_module_s_extern_crate_resolves_over_records_as_over_names() {
     let (m, root) = modules(names);
     let segments = ["d2", "T"];
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
-    let solved = names.path(m, Namespace::Types, written, a()).map(|r| (r.def.key, r.consumed));
+    let solved = names.path(m, Namespace::Types, written).map(|r| (r.def.key, r.consumed));
     let over_records = NamesSource::walk(records, m, Namespace::Types, written).map(|r| (r.def.key, r.consumed));
     println!("d2::T in m: solved {solved:?}; over records {over_records:?}");
     assert!(solved.is_ok(), "the solved names resolve `d2::T` in `m`: {solved:?}");
     assert_eq!(over_records, solved, "over records as over the solved names");
     // The control: the binding is `m`'s alone, so at the root `d2` is no name.
-    let at_root = names.path(root, Namespace::Types, written, a()).map(|r| r.def.key);
+    let at_root = names.path(root, Namespace::Types, written).map(|r| r.def.key);
     let at_root_records = NamesSource::walk(records, root, Namespace::Types, written).map(|r| r.def.key);
     println!("d2::T at the root: solved {at_root:?}; over records {at_root_records:?}");
     assert!(at_root.is_err() && at_root_records.is_err(), "`d2` is bound in `m` only");
@@ -159,7 +159,7 @@ fn a_module_s_extern_crate_resolves_over_records_as_over_names() {
 fn an_alias_through_a_module_s_extern_crate_checks_over_records() {
     let names = names();
     let records = records(names);
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the world's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let mut world = ProjectWorld::from_records(records, frame, &[0, 1], a()).unwrap_or_else(|e| panic!("app's world did not start: {e}"));
     let g = a();
     let bodies: Vec<_> = world.bodies(g).iter().map(|(b, _)| *b).collect();

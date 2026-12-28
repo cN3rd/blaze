@@ -12,16 +12,13 @@ use std::sync::OnceLock;
 use hashbrown::hash_map::Entry;
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
-use blaze_own::cap::{String, Vec};
+use std::string::String;
+use std::vec::Vec;
 use blaze_scope::resolve::Names;
 
 use super::linked::Linked;
 use super::source::NamesSource;
-use crate::guarded::{Covariant, dedup_sorted};
-
+use crate::sorted::dedup_sorted;
 /// One impl of the program's crates.
 #[derive(Clone, Copy, Debug)]
 pub struct ImplAt<'n> {
@@ -50,10 +47,10 @@ impl core::fmt::Display for LangTwice {
 }
 
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
-fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
+fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: std::alloc::Global) -> IndexOwned<'n>
 {
-    let mut langs = Covariant::new(Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
-    let mut lang_by_key = Covariant::new(Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
+    let mut langs = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
+    let mut lang_by_key = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
     for (&name, &(key, _)) in found.iter() {
         langs.insert(name, key);
         // Aliases use the lexicographically smallest name, regardless of iteration order.
@@ -66,7 +63,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>
     IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
 }
 
-fn copy_scope<'a>(scope: &[usize], _alloc: Alloc<'a>) -> Vec<usize> {
+fn copy_scope<'a>(scope: &[usize], _alloc: std::alloc::Global) -> Vec<usize> {
     let mut copy = <[_]>::to_vec(scope);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
@@ -77,10 +74,10 @@ fn copy_scope<'a>(scope: &[usize], _alloc: Alloc<'a>) -> Vec<usize> {
 fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
-    alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>>, LangTwice>
+    alloc: std::alloc::Global,
+) -> Result<Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, LangTwice>
 {
-    let mut langs = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut langs = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut twice: Option<LangTwice> = None;
     // A source of names by records holds no crate's name: its crate key and index name it.
     let named = |krate: usize| (std::format!("{:?}", names.crate_key(krate)), std::format!("crate {krate} of the records"));
@@ -88,7 +85,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
         if names.proc_macro(krate) == Some(true) {
             continue;
         }
-        names.each_lang(krate, &mut |name, key| match langs.get().0.get(name) {
+        names.each_lang(krate, &mut |name, key| match langs.get(name) {
             Some(&(first, in_crate)) if first != key => {
                 if twice.is_none() {
                     twice = Some(LangTwice { name: name.into(), first, second: key, crates: [named(in_crate), named(krate)] });
@@ -133,9 +130,9 @@ impl Hash for IndexName {
 /// lend it to every body and lazy head freezer via [`IndexIn::borrow`].
 pub struct IndexIn {
     obligations: Obligations,
-    shared: SharedAlloc<'static>,
-    langs: Covariant<'static, Map<IndexName, LibKey, foldhash::fast::FixedState>>,
-    lang_by_key: Covariant<'static, Map<LibKey, IndexName, foldhash::fast::FixedState>>,
+    shared: std::alloc::Global,
+    langs: Map<IndexName, LibKey, foldhash::fast::FixedState>,
+    lang_by_key: Map<LibKey, IndexName, foldhash::fast::FixedState>,
     scope: Vec<usize>,
 }
 
@@ -160,15 +157,15 @@ impl IndexIn {
     pub fn from_source_in<'n, S: super::source::NamesSource<'n>>(
         names: S,
         lang_crates: &[usize],
-        alloc: blaze_own::SharedAlloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<IndexIn, LangTwice> {
         let shared = alloc;
-        let alloc = shared.local();
+        let alloc = shared;
         {
             let found = collect_source_langs(names, lang_crates, alloc)?;
             let scope = copy_scope(lang_crates, alloc);
-            let mut langs = Covariant::new(Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
-            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName, foldhash::fast::FixedState>::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
+            let mut langs = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
+            let mut lang_by_key = Map::<LibKey, IndexName, foldhash::fast::FixedState>::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
             for (&name, &(key, _)) in found.iter() {
                 langs.insert(IndexName(String::from(name)), key);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
@@ -200,8 +197,8 @@ struct IndexOwned<'n> {
     // The graph owns this nonempty allocation for the index's lifetime.
     // Use it only to reject a different solve, never as fingerprint bytes.
     graph_order: Option<&'n [blaze_scope::graph::CrateId]>,
-    langs: Covariant<'n, Map<&'n str, LibKey, foldhash::fast::FixedState>>,
-    lang_by_key: Covariant<'n, Map<LibKey, &'n str, foldhash::fast::FixedState>>,
+    langs: Map<&'n str, LibKey, foldhash::fast::FixedState>,
+    lang_by_key: Map<LibKey, &'n str, foldhash::fast::FixedState>,
     /// What the lang rows are a function of (with the names; rule 21): the roots of the
     /// program they were filed for ([`Linked::roots`]), or, from records, the lang crates
     /// given, sorted. Two indexes of different scope are two programs' and never shared.
@@ -218,21 +215,21 @@ enum IndexData<'n> {
 struct Obligations(OnceLock<Option<Proofs>>);
 
 struct Proofs {
-    cache: blaze_typeck::SharedObligationCache<'static>,
+    cache: blaze_typeck::SharedObligationCache,
     index: blaze_ids::ContentId,
 }
 
 /// Every impl, and every lang item of ONE program by its name.
 pub struct Index<'n> {
     /// Made once, by key, in the command's frame ([`Index::new`]); empty from records.
-    pub impls: &'n [ImplAt<'n>],
+    pub impls: Vec<ImplAt<'n>>,
     data: IndexData<'n>,
 }
 
 impl<'n> Index<'n> {
     pub(super) fn obligations<S: NamesSource<'n>>(
         &self, names: S, krate: usize,
-    ) -> Option<(&blaze_typeck::SharedObligationCache<'static>, u128)> {
+    ) -> Option<(&blaze_typeck::SharedObligationCache, u128)> {
         let (session, alloc, solved) = match &self.data {
             IndexData::Borrowed(group) => (&group.obligations, group.shared, None),
             // Without a group, a table task builds a new index per body. Never
@@ -242,7 +239,7 @@ impl<'n> Index<'n> {
                 if !core::ptr::eq(index.graph_order?, solved.graph().order()) {
                     return None;
                 }
-                (&index.obligations, SharedAlloc::global(), Some(solved))
+                (&index.obligations, std::alloc::Global, Some(solved))
             }
         };
         let proofs = session.0.get_or_init(|| self.proofs(solved, alloc)).as_ref()?;
@@ -261,7 +258,7 @@ impl<'n> Index<'n> {
 
     // Only the index's immutable inputs belong in its OnceLock. Each
     // stretch supplies its own verified record and shelf generation above.
-    fn proofs(&self, solved: Option<&Names<'_>>, alloc: SharedAlloc<'static>) -> Option<Proofs> {
+    fn proofs(&self, solved: Option<&Names<'_>>, alloc: std::alloc::Global) -> Option<Proofs> {
         let mut h = blaze_ids::Hasher::new("front2 obligation snapshot");
         h.update(&u64::try_from(self.scope().len()).ok()?.to_le_bytes());
         for &i in self.scope() {
@@ -343,11 +340,11 @@ impl<'n> Index<'n> {
                 }
             }
             // Index::new sorts by stable library key, including generated impls.
-            for row in self.impls {
+            for row in &self.impls {
                 h.id(&row.key.0).id(&row.module.0).part(row.header.as_bytes());
             }
         }
-        Some(Proofs { cache: blaze_typeck::SharedObligationCache::new_in(alloc), index: h.finish() })
+        Some(Proofs { cache: blaze_typeck::SharedObligationCache::new_in(), index: h.finish() })
     }
 
     /// The impls and the lang items of the program `linked`: each linked crate's own rows
@@ -358,12 +355,10 @@ impl<'n> Index<'n> {
     /// wasm32 core, alloc and std only it reaches: a second core's impls of one trait for one
     /// type beside the target core's would be duplicate impls, as its lang rows were
     /// duplicate lang items). Two linked crates declaring one lang name differently is
-    /// [`LangTwice`], naming both crates. The impls and the lang maps are in `frame` (the
-    /// command's, which the `Front2` holding the index lives within).
-    pub(crate) fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
-        let alloc: Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
+    /// [`LangTwice`], naming both crates.
+    pub(crate) fn new(names: &'n Names<'n>, linked: &Linked) -> Result<Index<'n>, LangTwice> {
         let mut impls = Vec::new();
-        let mut langs = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut langs = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let named = |krate: usize| {
             let Some(c) = names.crates().get(krate) else {
                 return (std::format!("missing crate {krate}"), std::string::String::from("no file"));
@@ -383,7 +378,7 @@ impl<'n> Index<'n> {
                 impls.extend(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }));
             };
             for l in c.tables.langs.iter() {
-                match langs.get().0.get(l.name) {
+                match langs.get(l.name) {
                     Some(&(first, in_crate)) if first != l.key => {
                         return Err(LangTwice { name: l.name.into(), first, second: l.key, crates: [named(in_crate), named(krate)] });
                     }
@@ -396,10 +391,9 @@ impl<'n> Index<'n> {
         }
         // By key: the order selection reads them in is a function of the records.
         impls.sort_by_key(|i| i.key);
-        let impls: &'n [ImplAt<'n>] = frame.alloc_slice_copy(&impls);
         let data = {
             let scope = <[_]>::to_vec(linked.roots());
-            keys_of(&langs, scope, Some(names), alloc)
+            keys_of(&langs, scope, Some(names), std::alloc::Global)
         };
         Ok(Index { impls, data: IndexData::Owned(data) })
     }
@@ -423,12 +417,12 @@ impl<'n> Index<'n> {
     /// (blaze-cli engine_head_consts.rs `lang_index`); it moves to [`Index::from_source_in`]
     /// with the allocator it holds, then this goes.
     pub fn from_source<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize]) -> Result<Index<'n>, LangTwice> {
-        Self::from_source_in(names, lang_crates, Alloc::global())
+        Self::from_source_in(names, lang_crates, std::alloc::Global)
     }
 
     /// As [`Index::from_source`], the lang maps and the scope in `alloc` (alive as long as the
     /// index: the command's frame, or a world's allocator).
-    pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize], alloc: Alloc<'n>) -> Result<Index<'n>, LangTwice> {
+    pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize], alloc: std::alloc::Global) -> Result<Index<'n>, LangTwice> {
         {
             let langs = collect_source_langs(names, lang_crates, alloc)?;
             let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates, alloc), names.solved(), alloc));
@@ -439,8 +433,8 @@ impl<'n> Index<'n> {
     /// The item `#[lang = "name"]` declares.
     pub fn lang(&self, name: &str) -> Option<LibKey> {
         match &self.data {
-            IndexData::Owned(owned) => owned.langs.get().0.get(name).copied(),
-            IndexData::Borrowed(shared) => shared.langs.get().0.get(name).copied(),
+            IndexData::Owned(owned) => owned.langs.get(name).copied(),
+            IndexData::Borrowed(shared) => shared.langs.get(name).copied(),
         }
     }
 
@@ -464,8 +458,8 @@ impl<'n> Index<'n> {
     /// The `#[lang]` name `key` is declared under, if any (O(1) reverse map lookup).
     pub fn lang_name_of(&self, key: LibKey) -> Option<&'n str> {
         match &self.data {
-            IndexData::Owned(owned) => owned.lang_by_key.get().0.get(&key).copied(),
-            IndexData::Borrowed(shared) => shared.lang_by_key.get().0.get(&key).map(|s| s.0.as_str()),
+            IndexData::Owned(owned) => owned.lang_by_key.get(&key).copied(),
+            IndexData::Borrowed(shared) => shared.lang_by_key.get(&key).map(|s| s.0.as_str()),
         }
     }
 
@@ -481,10 +475,6 @@ impl<'n> Index<'n> {
 mod tests {
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
-    use blaze_mem::{Frame, tag::Tag};
-    use blaze_own::Bump;
-    use blaze_own::Erased;
-    use blaze_own::SharedAlloc;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
     use blaze_scope::task::Serial;
@@ -518,7 +508,7 @@ mod tests {
 
     // Start at the output of blaze-world (not a ladder dependency). The app's
     // The app reaches the pinned DropWith through its ordinary bstd dependency.
-    fn resolved<'a>(bump: Bump<'a>) -> Names<'a> {
+    fn resolved<'a>(bump: &'a blaze_scope::resolve::ScopeStorage<'a>) -> Names<'a> {
         let input = |name: &'static str, root: &'static str, manifest, deps: &'static [(&'static str, usize)]| CrateInput {
             name,
             key: CrateItemKey(ContentId::of("ladder lang item test", root.as_bytes())),
@@ -544,15 +534,14 @@ mod tests {
 
     #[test]
     fn canonical_blaze_own_reached_through_bstd_and_app_has_one_drop_with() {
-        let frame = must_ok(Frame::new(Tag::Infer), "frame");
-        let erased = Erased::new(&frame);
-        let names = resolved(erased.bump());
-        let linked = must_ok(Linked::of(&names, &[APP], erased.bump().alloc()), "app closure");
+        let storage = blaze_scope::resolve::ScopeStorage::default();
+        let names = resolved(&storage);
+        let linked = must_ok(Linked::of(&names, &[APP], std::alloc::Global), "app closure");
         assert!(linked.links(BSTD) && linked.links(OWN) && !linked.links(OTHER));
-        let pinned = must_ok(Linked::of(&names, &[BSTD], erased.bump().alloc()), "sysroot closure");
+        let pinned = must_ok(Linked::of(&names, &[BSTD], std::alloc::Global), "sysroot closure");
         assert!(pinned.links(OWN));
-        let sysroot = must_ok(Index::new(&names, &pinned, &frame), "pinned lang items");
-        let index = must_ok(Index::new(&names, &linked, &frame), "one pinned DropWith");
+        let sysroot = must_ok(Index::new(&names, &pinned), "pinned lang items");
+        let index = must_ok(Index::new(&names, &linked), "one pinned DropWith");
         let key = must_some(index.lang(DROP_WITH), "DropWith lang item");
         assert_eq!(sysroot.lang(DROP_WITH), Some(key));
         assert_eq!(index.lang_count(), 1);
@@ -561,15 +550,14 @@ mod tests {
 
     #[test]
     fn distinct_linked_drop_with_declarations_still_conflict() {
-        let frame = must_ok(Frame::new(Tag::Infer), "frame");
-        let erased = Erased::new(&frame);
-        let names = resolved(erased.bump());
-        let linked = must_ok(Linked::of(&names, &[APP, OTHER], erased.bump().alloc()), "both roots");
+        let storage = blaze_scope::resolve::ScopeStorage::default();
+        let names = resolved(&storage);
+        let linked = must_ok(Linked::of(&names, &[APP, OTHER], std::alloc::Global), "both roots");
         assert!(linked.links(OWN) && linked.links(OTHER));
-        let clash = must_err(Index::new(&names, &linked, &frame).map(|_| ()), "distinct DropWith items");
+        let clash = must_err(Index::new(&names, &linked).map(|_| ()), "distinct DropWith items");
         assert_eq!(clash.name, DROP_WITH);
         assert_ne!(clash.first, clash.second);
-        let shared = IndexIn::from_source_in(&names, &[OWN, OTHER], SharedAlloc::global());
+        let shared = IndexIn::from_source_in(&names, &[OWN, OTHER], std::alloc::Global);
         let duplicate = must_err(shared.map(|_| ()), "shared index must reject both declarations");
         assert_eq!((duplicate.name, duplicate.first, duplicate.second), (clash.name, clash.first, clash.second));
     }

@@ -107,7 +107,7 @@ fn main() {}
 /// The texts of the three-crate layout: the libraries' files for crates `t` and `t24`, the rest
 /// as [`Inputs`] reads them.
 struct WithLibs<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     first: usize,
     files: &'t [(String, String)],
 }
@@ -123,7 +123,8 @@ impl<'t> SourceTexts<'t> for WithLibs<'t> {
 
 /// Each user body's verdict: `Some(n)` checked with `n` findings, `None` refused; each printed.
 fn verdicts() -> Vec<(&'static str, Option<usize>)> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -168,10 +169,10 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
             script: None,
         });
     }
-    let texts = WithLibs { base: &inputs.texts, first, files: &lib_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates (three crates): {e}"));
+    let texts = WithLibs { base: inputs.texts(), first, files: &lib_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (three crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("the body checker: {e}"));
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     let mut out = Vec::new();

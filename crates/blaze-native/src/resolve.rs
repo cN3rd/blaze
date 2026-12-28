@@ -65,10 +65,10 @@ pub struct Input<'a> {
 /// What the program asks of its native image: the names its crates' foreign items declare
 /// (`roots`), the names Rust exports (`rust`), both platform-mangled, and the libraries its
 /// crates declare, resolved, in link order.
-pub struct Wanted<'a> {
-    pub roots: &'a [&'a [u8]],
-    pub rust: &'a [&'a [u8]],
-    pub libraries: &'a [Linked<'a>],
+pub struct Wanted<'w, 'a> {
+    pub roots: &'w [&'a [u8]],
+    pub rust: &'w [&'a [u8]],
+    pub libraries: &'w [Linked<'a>],
 }
 
 /// One object the image holds: input `input`'s member `member` (`u32::MAX` for a plain object).
@@ -188,7 +188,7 @@ pub fn mangle<'a>(platform: Platform, name: &str) -> Result<Vec<u8>, ResolveErro
 pub fn plan<'a>(
     platform: Platform,
     inputs: &[Input<'a>],
-    wanted: Wanted<'a>,
+    wanted: Wanted<'_, 'a>,
     seed: FixedState,
 ) -> Result<Plan<'a>, ResolveError<'a>> {
     for &library in wanted.libraries {
@@ -353,7 +353,7 @@ fn merge<'a>(
 }
 
 impl<'i, 'a> Resolver<'i, 'a> {
-    fn resolve(mut self, wanted: Wanted<'a>) -> Result<(), ResolveError<'a>> {
+    fn resolve(mut self, wanted: Wanted<'_, 'a>) -> Result<(), ResolveError<'a>> {
         for &name in wanted.rust {
             self.rust.entry(name).or_insert(());
         }

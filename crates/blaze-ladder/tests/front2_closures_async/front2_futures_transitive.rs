@@ -117,7 +117,7 @@ fn leak(s: String) -> &'static str {
 /// The texts of the two-crate layout: the dependency's file for crate `dep`, the rest as
 /// [`Inputs`] reads them.
 struct WithDep<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     dep: usize,
     files: &'t [(String, String)],
 }
@@ -134,7 +134,8 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 /// Checks each of `bodies` (fns of the program crate) in one world: the program `user`, with
 /// the library crate `w3dep` of text `dep` when given.
 fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) -> Vec<Got> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/w3/src/main.rs";
@@ -147,7 +148,7 @@ fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) 
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
     let dep_files = [("/w3dep/src/lib.rs".to_owned(), dep.unwrap_or("").to_owned())];
     let names = match dep {
-        None => crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names"),
+        None => crate::must_ok(inputs.resolve(&crates), "fixture names"),
         Some(_) => {
             let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "crate index")));
             let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
@@ -167,12 +168,12 @@ fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) 
                 cfg,
                 script: None,
             });
-            let texts = WithDep { base: &inputs.texts, dep: dep_at, files: &dep_files };
-            resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"))
+            let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
+            resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"))
         }
     };
     let sources = [SourceFile { path: "src/main.rs", text: user }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
     let mut out = Vec::new();

@@ -50,7 +50,7 @@ fn main() {}
 
 #[test]
 fn exact_pattern_infers_the_async_test_conversion_target() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/eb2/src/main.rs";
@@ -59,9 +59,9 @@ fn exact_pattern_infers_the_async_test_conversion_target() {
     let user = UserCrate { name: "eb2", dir: "/eb2/", root, files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "fixture and standard library");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     let mut check = |name: &str| {
         let (key, text) = names.items(0)

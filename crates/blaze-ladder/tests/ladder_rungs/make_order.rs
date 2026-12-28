@@ -51,7 +51,6 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
 use blaze_ladder::run::{OverflowChecks, RunError};
-use blaze_own::Alloc;
 use blaze_surface::ItemKind;
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::ItemKey;
@@ -99,8 +98,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
 const DIR: &str = "/make-order/";
 const ROOT: &str = "/make-order/src/main.rs";
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn builder(panic: blaze_build::Panic) -> Builder {
@@ -271,10 +270,10 @@ const LANG_CRATES: [usize; 1] = [0];
 impl Program for Alone {
     fn reader(&self) -> NamesRecords<'static> {
         let a = alloc();
-        let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the reader's frame")));
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
         let log: &'static blaze_ladder::front2::source::Log<'static> = Box::leak(Box::new(blaze_ladder::front2::source::Log::new(self.crate_names, a)));
         let load: &'static Kept = Box::leak(Box::new(self.kept.clone()));
-        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(self.keys, load, log, frame, a)));
+        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(self.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
         NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
     }
 
@@ -349,11 +348,11 @@ fn alone(files: &[(String, String)]) -> Alone {
     let crates = inputs.crates();
     let keys: &'static [blaze_id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("the one solve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the one solve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode_with(c, &names, a).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
         kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());

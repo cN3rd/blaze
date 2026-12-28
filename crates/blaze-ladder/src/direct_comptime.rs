@@ -17,20 +17,20 @@ use core::time::Duration;
 use blaze_code::image::ImageError;
 use blaze_code::place::{At, PlaceError, Words};
 use blaze_code::record::{Symbol, Target};
-#[cfg(not(test))]
+#[cfg(all(target_arch = "aarch64", unix))]
 use blaze_core::wait::Clock;
-#[cfg(not(test))]
+#[cfg(all(target_arch = "aarch64", unix))]
 use blaze_emit::Optimizer;
-#[cfg(not(test))]
+#[cfg(all(target_arch = "aarch64", unix))]
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::{VerifyError, func::View, verify};
 #[cfg(any(test, all(target_arch = "aarch64", unix)))]
 use blaze_lir::{Ty, func::{Conv, Ext, FnAttrs, ParamKind, Sig, SigId}};
-#[cfg(not(test))]
-use blaze_own::Alloc;
+use blaze_tier::{Names, Outside, RoutinePlaces, TierError, record::FormError};
+#[cfg(all(target_arch = "aarch64", unix))]
 use blaze_tier::{
-    Arch, Machine, Names, Os, Outside, RoutinePlaces, Tier, TierError,
-    record::{FormError, encode, place, read, seal},
+    Arch, Machine, Os, Tier,
+    record::{encode, place, read, seal},
 };
 
 /// Errors from direct native LIR comptime execution.
@@ -254,7 +254,7 @@ pub(crate) struct CompiledComptime {
 impl CompiledComptime {
     /// Compiles and places a pure `blaze_lir::View` through `Optimizer` into a sealed W^X [`Executable`],
     /// timing the compile on `clock`; the emitted code and its record live in `alloc` until placed.
-    pub(crate) fn compile(view: View<'_>, clock: &dyn Clock, alloc: Alloc<'_>) -> Result<Self, DirectExecError> {
+    pub(crate) fn compile(view: View<'_>, clock: &dyn Clock, alloc: std::alloc::Global) -> Result<Self, DirectExecError> {
         let start = clock.now();
         let os = if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux };
         let machine = Machine { arch: Arch::Arm64, os, features: Machine::LSE };
@@ -286,8 +286,8 @@ impl CompiledComptime {
                 return;
             };
             let at = At {
-                code: blaze_own::Int::widen_to::<u64>(code.as_ptr().expose_provenance()),
-                relro: blaze_own::Int::widen_to::<u64>(relro.as_ptr().expose_provenance()),
+                code: ((code.as_ptr().expose_provenance()) as u64),
+                relro: ((relro.as_ptr().expose_provenance()) as u64),
             };
             let mut words = PureLeafWords;
             place_res = place(&rec_view, sym, at, &mut words, code, relro);
@@ -343,7 +343,7 @@ mod tests {
         ComptimeSig, Conv, DirectExecError, Ext, ParamKind, Sig, Ty, verify, verify_pure_comptime_lir,
     };
     #[cfg(all(target_arch = "aarch64", unix))]
-    use super::{Alloc, CompiledComptime, View, exec_lir_u64_1};
+    use super::{CompiledComptime, View, exec_lir_u64_1};
     use blaze_lir::{
         Flags, IntCond, Op,
         builder::{Builder, Full, MemAttrs, Param, Variadic},
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn rejects_trapping_terminators_before_emission() {
         for op in [Op::Trap, Op::Unreachable] {
-            let mut b = Builder::<_, Full>::new_in(64, blaze_own::testing::heap().alloc());
+            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn rejects_non_normal_blocks_and_unused_references() {
         for kind in [BlockKind::Cold, BlockKind::Normal] {
-            let mut b = Builder::<_, Full>::new_in(64, blaze_own::testing::heap().alloc());
+            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             if kind == BlockKind::Normal {
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn rejects_load_and_both_call_forms_independently_of_entry_abi() {
         for op in [Op::Load, Op::Call, Op::CallIndirect] {
-            let mut b = Builder::<_, Full>::new_in(64, blaze_own::testing::heap().alloc());
+            let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
             let word = Param::of(Ty::I64);
             let callee = b.sig(Conv::C, Variadic::No, &[], &[word]);
             let own = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[word]);
@@ -412,7 +412,7 @@ mod tests {
     }
 
     fn binary_policy(ty: Ty, op: Op, flags: Flags, rhs: Option<u128>) -> Result<(), DirectExecError> {
-        let mut b = Builder::<_, Full>::new_in(64, blaze_own::testing::heap().alloc());
+        let mut b = Builder::<_, Full>::new_in(64, std::alloc::Global);
         let arg = Param::of(ty);
         let sig = b.sig(Conv::C, Variadic::No, &[arg], &[arg]);
         b.set_signature(sig);
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn only_the_actual_entry_arity_is_callable() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let word = Param::of(Ty::I64);
         // An unrelated first signature must not determine the entry's ABI.
@@ -552,7 +552,7 @@ mod tests {
         // Pure comptime kernel: sum(i * 8 + (n * 3)) for i in 0..n
         // Exercises SROA + Aegraph strength reduction (`* 8 -> shl 3`) + LICM (`n * 3` hoisted!)
         // + frameless AArch64 execution through `blaze_launch_rt::exec::Executable` (zero Wasm, zero libc!).
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -594,7 +594,7 @@ mod tests {
     }
 
     #[cfg(all(target_arch = "aarch64", unix))]
-    fn execute_loop(view: View<'_>, alloc: Alloc<'_>) {
+    fn execute_loop(view: View<'_>, alloc: std::alloc::Global) {
         let n_val: u64 = 10_000;
         let expected: u64 = (0..n_val).map(|k| k * 8 + n_val * 3).sum();
         let clock = blaze_core::wait::Monotonic::new();

@@ -665,7 +665,7 @@ pub fn touch_tuple<'w, 's>(
 "#,
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = Toolchain::none(alloc);
         let root = "/qd/src/main.rs";
         let files = [(root.to_owned(), source.clone())];
@@ -679,9 +679,9 @@ pub fn touch_tuple<'w, 's>(
         };
         let inputs = Inputs::new(&user, &tc).must("inputs");
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("resolve");
+        let names = inputs.resolve(&crates).must("resolve");
         let sources = [SourceFile { path: "src/main.rs", text: &source }];
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let gauge = NoopGauge;
         let cost = Cost::new(&gauge);
         let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("world");

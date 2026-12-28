@@ -24,7 +24,6 @@
 //! done once, rule 77); a program's table is a join over the closure, a scan of a bitmap.
 
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use blaze_scope::graph::CrateId;
 use blaze_scope::resolve::Names;
 use blaze_surface::ExternTarget;
@@ -72,7 +71,7 @@ impl Linked {
     /// graph (no recursion), each linked crate's links read once. A root is linked whatever
     /// its kind; a proc-macro unit reached from one is not. No roots: nothing is linked (a
     /// program of no crate), never a guessed root.
-    pub fn of(names: &Names<'_>, roots: &[usize], alloc: Alloc<'_>) -> Result<Linked, RootsError> {
+    pub fn of(names: &Names<'_>, roots: &[usize], alloc: std::alloc::Global) -> Result<Linked, RootsError> {
         let crates = names.crates();
         let graph = names.graph();
         let closure = Linked::closure(
@@ -90,7 +89,7 @@ impl Linked {
                 // what `extern crate` may name (`externs.deps`); one it cannot is the names
                 // library's refusal, already made. `extern crate self` links nothing new.
                 for (_, (_, decls)) in c.decls.iter() {
-                    for e in decls.as_ref().extern_crates.iter() {
+                    for e in decls.extern_crates.iter() {
                         if let ExternTarget::Dep(name) = &e.target {
                             if let Some(dep) = externs.deps.iter().find(|d| d.name == *name) {
                                 link(dep.krate.index());
@@ -114,7 +113,7 @@ impl Linked {
     pub fn closure<E>(
         crates: usize,
         roots: &[usize],
-        _alloc: Alloc<'_>,
+        _alloc: std::alloc::Global,
         mut links: impl FnMut(usize, &mut dyn FnMut(usize)) -> Result<(), E>,
         proc_macro: impl Fn(usize) -> Result<bool, E>,
     ) -> Result<Result<Linked, RootsError>, E> {
@@ -156,7 +155,7 @@ impl Linked {
 
     /// The link closure of the crates of the root fns `roots` (each a library key, of any
     /// crate): a root of no crate is [`RootsError::NoCrateOf`].
-    pub(crate) fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'_>) -> Result<Linked, RootsError> {
+    pub(crate) fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: std::alloc::Global) -> Result<Linked, RootsError> {
         let mut krates: Vec<usize> = Vec::with_capacity(roots.len());
         for &root in roots {
             krates.push(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);

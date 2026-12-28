@@ -107,7 +107,6 @@ fn run() -> i32 {
 
 #[test]
 fn every_slot_of_a_made_table_is_reached() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -117,13 +116,13 @@ fn every_slot_of_a_made_table_is_reached() {
     let user = UserCrate { name: "slots", dir, root, files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SLOTS }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let lib = |ns: Namespace, name: &'static str| {
-        names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[name] }, heap.alloc())
+        names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -133,7 +132,7 @@ fn every_slot_of_a_made_table_is_reached() {
     let key = |ns: Namespace, n: &'static str| -> (ItemKey, &'static str) { (front.keys.item(lib(ns, n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")), n) };
     let types: Vec<(ItemKey, &'static str)> = ["A", "B", "C"].iter().map(|&t| key(Namespace::Types, t)).collect();
     let traits: Vec<(ItemKey, &'static str)> = ["Base", "Tr", "Other"].iter().map(|&t| key(Namespace::Types, t)).collect();
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     store.ensure(&names, &mut front.keys, Want::Fn(run)).unwrap_or_else(|e| panic!("run's head: {e:?}"));
     let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run).unwrap_or_else(|e| panic!("run lowers: {e}"));

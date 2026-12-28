@@ -19,7 +19,6 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Reco
 use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts};
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Facts, Make, MakeRefused, check_body, verdict_bytes};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
-use blaze_own::Alloc;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::Written;
 use blaze_scope::names_cells::NameCell;
@@ -168,8 +167,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
@@ -222,14 +221,15 @@ fn kept() -> &'static Kept {
 }
 
 fn kept_with_app(app: &'static str) -> &'static Kept {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [input("app", "/app/lib.rs", &[("core", CORE_AT)]), input("core", "/core/lib.rs", &[])];
     let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts(app), &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
+    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts(app), &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
     let g = a();
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), keys: Vec::new(), crate_names: Vec::new() };
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
         kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))).collect());
         kept.keys.push(c.key);
@@ -241,9 +241,9 @@ fn kept_with_app(app: &'static str) -> &'static Kept {
 /// One worker's reader over the shared bytes (`Records` opens lazily: never shared).
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     let g = a();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()), g)));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, frame, g)))
+    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
 }
 
 /// Every crate's impl tables (lane BK's E3), written from the reader's rows.
@@ -260,7 +260,7 @@ fn impl_tables(records: &'static Records<'static>) -> &'static TableSet<'static>
 
 /// The program's bodies, by their item keys (a member by its own key), in key order.
 fn bodies(records: &'static Records<'static>) -> Vec<(ItemKey, BodyRef<'static>)> {
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the listing's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let world = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut out = Vec::new();
     for (body, _) in world.bodies(a()).iter() {
@@ -294,7 +294,7 @@ struct MapMake {
 }
 
 impl<'a> Make<'a> for MapMake {
-    fn make(&self, want: &CellId, _made: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
+    fn make(&self, want: &CellId, _made: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
         let mut text = format!("{want:?}");
         if self.edited.contains(want) {
             text.push_str(" edited");
@@ -304,20 +304,20 @@ impl<'a> Make<'a> for MapMake {
 }
 
 /// One body task over `records`.
-fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'static>>, key: ItemKey, frame: &BodyFrame<'static>, make: &dyn Make<'static>) -> BodyOut<'static> {
+fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'static>>, key: ItemKey, frame: &BodyFrame<'static>, make: &dyn Make<'static>) -> BodyOut {
     let g = a();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let tables = Tables::new(TablesOpts { records, impls, lang_crates: LANG, reads: &unused });
-    check_body(tables, &task_of(key), frame, make, blaze_own::testing::heap().shared()).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
+    check_body(tables, &task_of(key), frame, make, std::alloc::Global).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 fn body_frame(plant: Option<NameCell>) -> BodyFrame<'static> {
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the body's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     BodyFrame { frame, alloc: a(), plant_drop: plant, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
 }
 
 /// What two runs are compared by: each body's whole result, by key.
-fn shown(outs: &[(ItemKey, BodyOut<'static>)]) -> Vec<String> {
+fn shown(outs: &[(ItemKey, BodyOut)]) -> Vec<String> {
     let mut lines: Vec<String> = outs.iter().map(|(k, o)| format!("{k:x} {:?} {}", o.done, String::from_utf8_lossy(&o.bytes))).collect();
     lines.sort();
     lines
@@ -333,7 +333,7 @@ fn the_task_answers_as_todays_path() {
     let records = reader(kept);
     let list = bodies(records);
     assert!(list.len() >= 8, "the program's bodies: {list:?}");
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("today's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let tables = impl_tables(reader(kept));
     let make = MapMake { edited: Vec::new() };
@@ -378,8 +378,8 @@ fn order_and_workers_give_equal_bytes() {
     let tables = impl_tables(records);
     let list = bodies(records);
     let make = MapMake { edited: Vec::new() };
-    let forward: Vec<(ItemKey, BodyOut<'static>)> = list.iter().map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
-    let reversed: Vec<(ItemKey, BodyOut<'static>)> = list.iter().rev().map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
+    let forward: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
+    let reversed: Vec<(ItemKey, BodyOut)> = list.iter().rev().map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
     assert_eq!(shown(&forward), shown(&reversed), "reversed order answers otherwise");
     let keys: Vec<ItemKey> = list.iter().map(|(k, _)| *k).collect();
     // Each worker gives its results as lines (a result lives in its worker's allocator).
@@ -392,7 +392,7 @@ fn order_and_workers_give_equal_bytes() {
                     let records = reader(kept);
                     let tables = impl_tables(records);
                     let make = MapMake { edited: Vec::new() };
-                    let mine: Vec<(ItemKey, BodyOut<'static>)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
+                    let mine: Vec<(ItemKey, BodyOut)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
                     shown(&mine)
                 })
             })
@@ -418,7 +418,7 @@ fn several_runs_read_one_shelf() {
     let list = bodies(records);
     let make = MapMake { edited: Vec::new() };
     let own = impl_tables(records);
-    let want: Vec<(ItemKey, BodyOut<'static>)> = list.iter().map(|(k, _)| (*k, run(records, Some(own), *k, &body_frame(None), &make))).collect();
+    let want: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(own), *k, &body_frame(None), &make))).collect();
     let mut shelf = ImplShelf::new(ImplShelfOpts {});
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
@@ -448,7 +448,7 @@ fn several_runs_read_one_shelf() {
                     let records = reader(kept);
                     let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(shelf, a())));
                     let make = MapMake { edited: Vec::new() };
-                    let mine: Vec<(ItemKey, BodyOut<'static>)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
+                    let mine: Vec<(ItemKey, BodyOut)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
                     shown(&mine)
                 })
             })
@@ -499,7 +499,7 @@ fn a_paged_shelf_answers_as_the_whole_one() {
         let done = impl_tables_task(records, krate, &rows, a());
         let tables = done.records.must("the task's records");
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
-        let bytes: &'static [u8] = aligned(&framed(&tables, std::alloc::Global), blaze_own::testing::bump());
+        let bytes: &'static [u8] = aligned(&framed(&tables, std::alloc::Global), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
         check_framed(key, bytes).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         // THE CAUSE'S CONTROL (rule 23): the same bytes one byte off an aligned address are
         // refused by name, never handed on to be read in place (where every record's reader
@@ -521,11 +521,11 @@ fn a_paged_shelf_answers_as_the_whole_one() {
     let empty: &'static ImplShelf = Box::leak(Box::new(ImplShelf::new(ImplShelfOpts {})));
     let source: &'static Framed = Box::leak(Box::new(Framed { by_key, asks: std::sync::atomic::AtomicUsize::new(0) }));
     let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(whole, a())));
-    let want: Vec<(ItemKey, BodyOut<'static>)> = list.iter().map(|(k, _)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
+    let want: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
     for (label, shelf, most) in [("an empty shelf", empty, crates), ("a shelf of one crate", half, crates - 1)] {
         source.asks.store(0, std::sync::atomic::Ordering::Relaxed);
         let paged: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(shelf, source, a())));
-        let got: Vec<(ItemKey, BodyOut<'static>)> = list.iter().map(|(k, _)| (*k, run(records, Some(paged), *k, &body_frame(None), &make))).collect();
+        let got: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(paged), *k, &body_frame(None), &make))).collect();
         assert_eq!(shown(&got), shown(&want), "over {label} and the source, the bodies answer otherwise than over the whole shelf");
         let asks = source.asks.load(std::sync::atomic::Ordering::Relaxed);
         assert!(asks <= most, "over {label}: {asks} asks of the source, more than the {most} crate(s) it alone holds");
@@ -569,10 +569,10 @@ fn an_edit_dirties_the_body_and_a_dropped_read_is_caught() {
 
 // Use the writer's real impl definitions in both revisions. Holding every other table
 // fixed isolates whether the body's impl reads alone carry the change.
-struct AppImpls(&'static ImplTables<'static>);
+struct AppImpls(&'static ImplTables);
 
 impl<'a> Make<'a> for AppImpls {
-    fn make(&self, want: &CellId, _: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
+    fn make(&self, want: &CellId, _: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
         if want.of != impl_tables_name(self.0.krate) {
             return Ok(ABSENT);
         }
@@ -581,7 +581,7 @@ impl<'a> Make<'a> for AppImpls {
     }
 }
 
-fn side_revision(source: &'static str) -> (AppImpls, CellId, BodyOut<'static>) {
+fn side_revision(source: &'static str) -> (AppImpls, CellId, BodyOut) {
     use blaze_drive::cells::Cell;
     use blaze_ladder::front2::buckets::bucket_cell;
     use blaze_surface::{BucketKey, SelfShape, Shape};
@@ -766,7 +766,7 @@ fn every_head_the_check_touches_is_read() {
 }
 
 /// Whether a result's row is not today's under `edit`: a read whose digest moved.
-fn dirtied(out: &BodyOut<'_>, edit: &dyn Make<'static>) -> bool {
-    let mut made = SVec::new_in(blaze_own::testing::heap().shared());
+fn dirtied(out: &BodyOut, edit: &dyn Make<'static>) -> bool {
+    let mut made = SVec::new_in(std::alloc::Global);
     out.done.reads.iter().any(|(id, saw)| edit.make(id, &mut made).must("a digest") != *saw)
 }

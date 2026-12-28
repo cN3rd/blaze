@@ -57,7 +57,6 @@ use std::vec::Vec;
 use blaze_zir::nested::{NestedEnd, NestedKind, scan};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_zir::body::{AttrMeta, head};
-use blaze_own::Alloc;
 use std::string::String;
 use std::vec::Vec as CapVec;
 use blaze_surface::{Edition, Item, ItemDetail, ItemKind, Range};
@@ -70,7 +69,6 @@ use super::locals::LocalKind;
 use super::program::Front2Refusal;
 use super::source::NamesSource;
 use crate::front_words::HOSTED_START;
-use crate::guarded::Covariant;
 
 /// The key every local item of a body is derived under: from the body's item `item` (a
 /// member's body: its container) and the body's checker key `owner` (a member's body is not
@@ -236,11 +234,11 @@ pub struct Top<'a> {
 
 /// The crate's facts the walk reads with.
 #[derive(Clone, Copy)]
-pub struct Reading<'a, 'c> {
+pub struct Reading<'c> {
     pub edition: Edition,
     pub atoms: &'c [(&'c str, Option<&'c str>)],
     pub cfg_version: bool,
-    pub alloc: Alloc<'a>,
+    pub alloc: std::alloc::Global,
 }
 
 /// What an item's signature says.
@@ -260,7 +258,7 @@ enum Bad {
 struct Walker<'a, 'c> {
     edition: Edition,
     cfg: CrateCfg<'c>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     library: Option<(CrateItemKey, LibKey)>,
     /// [`walk_every`]: every fn, static and const of every block is listed and every body
     /// walked into, not only the texts that can hold an export.
@@ -279,7 +277,7 @@ struct Walker<'a, 'c> {
 
 #[cfg(test)]
 /// Every export declared inside `top`, by a work list over the texts in it (module comment).
-pub(crate) fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal> {
+pub(crate) fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'c>) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, blaze_zir::detect_verification_enabled(top.text), false, false, None)
 }
 
@@ -291,7 +289,7 @@ pub(crate) fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'a, 'c>) -> Result<Wal
 pub(crate) fn walk_in_body_exports<'a, 'c>(
     top: Top<'a>,
     top_body: Option<(LibKey, ItemKey)>,
-    reading: Reading<'a, 'c>,
+    reading: Reading<'c>,
 ) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, blaze_zir::detect_verification_enabled(top.text), false, true, top_body)
 }
@@ -300,14 +298,14 @@ pub(crate) fn walk_in_body_exports<'a, 'c>(
 /// `Locals::keep` keys it by, or [`Unkeyed`] saying why the text cannot), and its exports, by
 /// the same work list into every body. `top_body`: for a member's body, its container's library
 /// key and the member's checker key (the body key's inputs); `None` for a free item's.
-pub fn walk_every<'a, 'c>(top: Top<'a>, top_body: Option<(LibKey, ItemKey)>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal> {
+pub fn walk_every<'a, 'c>(top: Top<'a>, top_body: Option<(LibKey, ItemKey)>, reading: Reading<'c>) -> Result<Walk<'a>, NestedRefusal> {
     walk_every_with_verification(top, top_body, reading, blaze_zir::detect_verification_enabled(top.text))
 }
 
 pub(super) fn walk_every_with_verification<'a, 'c>(
     top: Top<'a>,
     top_body: Option<(LibKey, ItemKey)>,
-    reading: Reading<'a, 'c>,
+    reading: Reading<'c>,
     verification: parser::VerificationEnabled,
 ) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, verification, true, false, top_body)
@@ -315,7 +313,7 @@ pub(super) fn walk_every_with_verification<'a, 'c>(
 
 fn walk_in<'a, 'c>(
     top: Top<'a>,
-    reading: Reading<'a, 'c>,
+    reading: Reading<'c>,
     verification: parser::VerificationEnabled,
     every: bool,
     export_scan: bool,
@@ -352,7 +350,7 @@ fn walk_in<'a, 'c>(
 }
 
 impl<'a> Walk<'a> {
-    fn encloser(&self, i: u32, _alloc: Alloc<'a>) -> Result<Encloser<'a>, NestedRefusal> {
+    fn encloser(&self, i: u32, _alloc: std::alloc::Global) -> Result<Encloser<'a>, NestedRefusal> {
         usize::try_from(i).ok().and_then(|index| self.bodies.as_slice().get(index)).copied().ok_or_else(|| NestedRefusal::Attr {
             path: String::new(),
             why: "an encloser outside the walk's body list",
@@ -360,7 +358,7 @@ impl<'a> Walk<'a> {
     }
 
     /// The indices of the enclosers from the top to `within`, outermost first.
-    fn line(&self, within: u32, alloc: Alloc<'a>) -> Result<CapVec<u32>, NestedRefusal> {
+    fn line(&self, within: u32, alloc: std::alloc::Global) -> Result<CapVec<u32>, NestedRefusal> {
         let mut line = CapVec::new();
         let mut at = Some(within);
         // A chain is at most as long as the list.
@@ -375,31 +373,31 @@ impl<'a> Walk<'a> {
 
     /// The whole path of an item named `last` declared in `within`: the enclosers' names from
     /// the top, then `last` (none when empty: the path of `within` itself), joined by `::`.
-    pub(crate) fn path(&self, within: u32, last: &str, alloc: Alloc<'a>) -> Result<String, NestedRefusal> {
+    pub(crate) fn path(&self, within: u32, last: &str, alloc: std::alloc::Global) -> Result<String, NestedRefusal> {
         let mut out = String::new();
         for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
             if n > 0 {
-                ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
+                ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
             }
             let name = self.encloser(i, alloc)?.name;
-            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str(name)) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, std::collections::TryReserveError>(out.push_str(name)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         if !last.is_empty() {
-            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
-            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str(last)) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, std::collections::TryReserveError>(out.push_str(last)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         Ok(out)
     }
 
     /// The keys of the bodies around an export, outermost first (the top's library key first):
     /// each must be lowered, in this order, before the export's own head is kept.
-    pub(crate) fn chain(&self, export: &NestedExport<'a>, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain(&self, export: &NestedExport<'a>, alloc: std::alloc::Global) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         self.chain_to(export.within, alloc)
     }
 
     /// The keys of the bodies from the top to encloser `within`, outermost first: what is
     /// lowered, in this order, before an item declared in `within` is kept.
-    pub(crate) fn chain_to(&self, within: u32, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain_to(&self, within: u32, alloc: std::alloc::Global) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         let mut keys: CapVec<LibKey> = CapVec::new();
         for &i in self.line(within, alloc)?.iter() {
             match self.encloser(i, alloc)?.key {
@@ -414,7 +412,7 @@ impl<'a> Walk<'a> {
 impl<'a, 'c> Walker<'a, 'c> {
     fn outline(&self, text: &str) -> blaze_zir::file_items::Outline {
         blaze_zir::file_items::outline_with_syntax(
-            text, self.edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, self.cfg.verification, self.alloc,
+            text, self.edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, self.cfg.verification,
         )
     }
 
@@ -445,7 +443,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         if !(sig.contains("no_mangle") || sig.contains("export_name") || sig.contains("cfg")) {
             return Ok(Read::On { symbol: None });
         }
-        let low = blaze_zir::body::lower_signature(item_text, self.edition, &mut { self.cfg }, self.alloc).map_err(|_| Bad::Cfg)?;
+        let low = blaze_zir::body::lower_signature(item_text, self.edition, &mut { self.cfg }).map_err(|_| Bad::Cfg)?;
         let v = low.view();
         if v.cfg_out() {
             return Ok(Read::Off);
@@ -488,7 +486,7 @@ impl<'a, 'c> Walker<'a, 'c> {
     fn body(&mut self, at: u32) -> Result<(), NestedRefusal> {
         let b = self.out.encloser(at, self.alloc)?;
         let alloc = self.alloc;
-        let nested = { scan(b.text, alloc) };
+        let nested = { scan(b.text) };
         if nested.end == NestedEnd::Unbalanced {
             return Err(self.unbalanced(at));
         }
@@ -498,7 +496,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         // The blocks the names library writes as modules: only the top item's body is the
         // library's (a local item's own body is scanned when it is lowered).
         let written = match (at, self.library) {
-            (0, Some((crate_key, lib))) => Some(blaze_scope::blocks::block_modules(crate_key, lib, &nested, alloc)),
+            (0, Some((crate_key, lib))) => Some(blaze_scope::blocks::block_modules(crate_key, lib, &nested)),
             (_, Some(_)) | (_, None) => None,
         };
         // The key every local item of this body is derived under.
@@ -518,7 +516,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         }
         order.sort_unstable_by_key(|&i| usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index)).map(|it| (it.block, it.range.start)));
         // One counter per local key prefix, shared by Rust items and foreign declarations.
-        let mut counts = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut counts = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut next_ordinal = |kind: LocalKind, name: &'a str| -> Result<u32, NestedRefusal> {
             let entry = { counts.entry((kind.tag(), name)) };
             let count = entry.or_insert(0u32);
@@ -701,7 +699,7 @@ fn rule_refusal(top: &str, refusal: NestedRefusal) -> Front2Refusal {
 }
 
 /// Crate 0's free fns, consts and statics whose text can hold an export, in key order.
-fn tops<'n, S: NamesSource<'n>>(names: S, _alloc: Alloc<'n>) -> Result<CapVec<LibKey>, Front2Refusal> {
+fn tops<'n, S: NamesSource<'n>>(names: S, _alloc: std::alloc::Global) -> Result<CapVec<LibKey>, Front2Refusal> {
     let mut keys = CapVec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
@@ -717,7 +715,7 @@ fn tops<'n, S: NamesSource<'n>>(names: S, _alloc: Alloc<'n>) -> Result<CapVec<Li
 
 /// Walks the top item `key` of crate 0 (module comment), `None` when its text holds no
 /// export's word.
-fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'n>) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
+fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey, alloc: std::alloc::Global) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
     let Some(it) = names.text_of(key) else { return Ok(None) };
     if !mentions(it.text) {
         return Ok(None);
@@ -739,7 +737,7 @@ fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'n>) -> 
 /// under its own local item key and shown by its whole path, pushed onto `found` beside the
 /// module-level candidates. One needed as the entry whose key the text does not give is
 /// refused by name ([`Unkeyed`]).
-pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(names: S, alloc: Alloc<'n>, found: &mut Vec<(u8, LibKey, Box<str>), A>) -> Result<(), Front2Refusal> {
+pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(names: S, alloc: std::alloc::Global, found: &mut Vec<(u8, LibKey, Box<str>), A>) -> Result<(), Front2Refusal> {
     for &key in tops(names, alloc)?.iter() {
         let Some((walked, top)) = walk_top(names, key, alloc)? else { continue };
         for e in walked.exports.iter() {
@@ -762,7 +760,7 @@ pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
 /// crate 0 item (an [`LibKey::is_inner`] key); empty for any other entry. Each is lowered
 /// before the entry, in this order, so its local items are kept (locals.rs `Locals::keep`)
 /// and the next one's (at last the entry's) head and text are known.
-pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
+pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Global, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
     if !entry.is_inner() {
         return Ok(CapVec::new());
     }
@@ -812,7 +810,7 @@ mod tests {
                     \x20   impl S { #[no_mangle] fn in_impl() {} }\n\
                     }\n";
         let top = Top { text, name: "outer", library: None };
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let walked = walk(top, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc }).unwrap_or_else(|e| panic!("refused: {e}"));
         let mut symbols: std::vec::Vec<&str> = walked.exports.iter().map(|e| e.symbol).collect();
         symbols.sort_unstable();
@@ -833,7 +831,7 @@ mod tests {
             { extern "C" { fn same(); } }
         }"#;
         let top = Top { text, name: "outer", library: Some((crate_key, outer)) };
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let walked = walk_every(top, None, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false, alloc })
             .unwrap_or_else(|e| panic!("refused: {e}"));
         let body = body_key(crate_key, outer, checker_of(outer));
@@ -856,7 +854,7 @@ mod tests {
         let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"cfg_extern"));
         let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
         let top = Top { text, name: "outer", library: Some((crate_key, fn_key)) };
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let walked = walk_every(top, None, Reading { edition: Edition::E2024, atoms: MAC, cfg_version: false, alloc })
             .unwrap_or_else(|e| panic!("cfg-disabled extern blocks must be skipped: {e}"));
         let names: std::vec::Vec<&str> = walked.locals.iter().map(|l| l.name).collect();
@@ -868,7 +866,7 @@ mod tests {
     fn macro_call_in_written_block_extern_is_skipped_by_walk_every() {
         let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"macro_extern"));
         let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         // Written block (`struct Helper;` makes the block a module in `block_modules`): a macro
         // call inside `extern "C"` expands into that module's items, so `walk_every` skips it
@@ -909,7 +907,7 @@ mod tests {
     fn walk_in_body_exports_preserves_exports_beside_unreadable_extern_block() {
         let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"export_scan"));
         let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let text = "fn outer() {\n\
                     \x20   extern \"C\" { type Opaque; }\n\
                     \x20   extern \"C\" { unknown_macro!(); }\n\

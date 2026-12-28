@@ -26,7 +26,6 @@
 
 use blaze_expand::{CfgAttrError, CfgPredicateError, Delim, TokenKind};
 use blaze_zir::body::{Cfg, CfgAnswer};
-use blaze_own::Alloc;
 use std::string::String;
 use std::vec::Vec;
 use blaze_scope::items_record::wasm_import_attr;
@@ -138,9 +137,9 @@ fn slice(text: &str, r: Range) -> Result<&str, Refused> {
 /// (`link_name`, as the pinned library's `core::arch` writes it) stay in the declaration's
 /// text for its signature's lowering, which applies them under the same cfg
 /// (`blaze_zir::body::lower_signature`).
-pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, alloc: Alloc<'a>) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
+pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, alloc: std::alloc::Global) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
     let outline = blaze_zir::file_items::outline_with_syntax(
-        block, edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, cfg.verification_enabled(), alloc,
+        block, edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, cfg.verification_enabled(),
     );
     if !outline.errors().is_empty() {
         return Err(Refused::Syntax);
@@ -236,9 +235,9 @@ pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn C
 /// by name. The predicate's reading is blaze-expand's (`cfg_predicate_at`), the one every
 /// `#[cfg]` and `cfg!` is read by.
 fn attr_keeps(
-    attr: &str, kind: AttrKind, edition: Edition, cfg: &mut dyn Cfg, alloc: Alloc<'_>, mut wasm_import: Option<&mut bool>,
+    attr: &str, kind: AttrKind, edition: Edition, cfg: &mut dyn Cfg, alloc: std::alloc::Global, mut wasm_import: Option<&mut bool>,
 ) -> Result<bool, Refused> {
-    let tokens = blaze_expand::lex(attr, edition, alloc).map_err(|_| Refused::CfgForm)?;
+    let tokens = blaze_expand::lex(attr, edition).map_err(|_| Refused::CfgForm)?;
     let cfg_version = cfg.cfg_version_enabled();
     let mut atom = |name: &str, value: Option<&str>| match cfg.atom(name, value) {
         CfgAnswer::Yes => Ok(true),
@@ -269,7 +268,7 @@ fn attr_keeps(
             core::slice::from_ref(&single)
         }
         AttrKind::CfgAttr => {
-            expanded = blaze_expand::cfg_attr_metas_with_version(&tokens, cfg_version, alloc, &mut atom).map_err(|e| match e {
+            expanded = blaze_expand::cfg_attr_metas_with_version(&tokens, cfg_version, &mut atom).map_err(|e| match e {
                 CfgAttrError::Predicate(p) => predicate(p),
                 CfgAttrError::NotCfgAttr | CfgAttrError::NoPredicate { .. } => Refused::CfgForm,
             })?;
@@ -308,7 +307,7 @@ fn attr_keeps(
         if span.len() < 3 || !matches!(span.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren))) || tokens.close_of(start + 1) != Some(end - 1) {
             return Err(Refused::CfgForm);
         }
-        if !blaze_expand::cfg_predicate_at_with_version(&tokens, start + 2..end - 1, cfg_version, alloc, &mut atom).map_err(predicate)? {
+        if !blaze_expand::cfg_predicate_at_with_version(&tokens, start + 2..end - 1, cfg_version, &mut atom).map_err(predicate)? {
             return Ok(false);
         }
     }
@@ -322,7 +321,7 @@ mod tests {
 
     #[test]
     fn body_wasm_import_uses_active_block_attributes() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut cfg = CrateCfg::atoms_only(&[("on", None)]);
         for (block, expected) in [
             ("extern { #![cfg(false) // comment\n] fn f(); }", None),

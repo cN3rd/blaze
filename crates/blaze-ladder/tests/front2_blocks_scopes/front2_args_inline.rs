@@ -19,7 +19,6 @@ use blaze_ladder::front2::head_record::{HeadAt, HeadRef, decode, encode, from_st
 use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -72,18 +71,18 @@ fn findings() -> Vec<(String, Result<Vec<(String, String, String)>, String>)> {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let mut out = Vec::new();
     for (b, _) in bodies.iter() {
         let (name, item) = match *b {
             BodyRef::Free(k) => (names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string(), k),
             BodyRef::Member { container, name, .. } => (name.to_string(), container),
         };
-        let v = world.check(*b, Alloc::global());
+        let v = world.check(*b, std::alloc::Global);
         let got = if !v.is_clean() {
             Err(format!("{v:?}"))
         } else {
@@ -161,21 +160,21 @@ fn the_mark_survives_the_head_record() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut front = Front2::new(&names, &frame, &sources, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     for (n, marked) in [("MapOpts", true), ("Plain", false)] {
-        let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[n] }, Alloc::global()).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         store.ensure(&names, &mut front.keys, Want::Adt(k)).unwrap_or_else(|e| panic!("`{n}`'s head: {e:?}"));
         let head = from_store(&store, HeadAt::Adt(k)).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let HeadRef::Adt { row, .. } = head else { panic!("`{n}` is no ADT head") };
         assert_eq!(row.args, marked, "`{n}`'s made head");
-        let bytes = encode(head, store.tys.view(), Alloc::global()).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
+        let bytes = encode(head, store.tys.view(), std::alloc::Global).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
         let text = head.text();
-        let decoded = decode(&bytes, text, &store.tys, Alloc::global()).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
+        let decoded = decode(&bytes, text, &store.tys, std::alloc::Global).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
         let HeadRef::Adt { row, .. } = decoded.as_ref() else { panic!("`{n}` decoded as no ADT head") };
         assert_eq!(row.args, marked, "`{n}`'s head read back from its record");
         println!("args-inline: `{n}` marked {marked}, kept through its head record");

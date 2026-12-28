@@ -23,10 +23,9 @@
 
 use core::fmt::{self, Write as _};
 
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec;
 
-use crate::guarded::Covariant;
 
 /// The most lines a block prints before `... N more`.
 pub(crate) const MOST_LINES: usize = 20;
@@ -38,15 +37,15 @@ pub(crate) const MOST_CHARS: usize = 400;
 const LINKS: [&str; 3] = [": a body it needs: ", " an array length names: ", ": its head was refused: "];
 
 /// One row's evidence: at most [`MOST_LINES`] lines, and how many more were found.
-pub(crate) struct WhyBlock<'a> {
+pub(crate) struct WhyBlock {
     lines: Vec<String>,
     more: usize,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
-impl<'a> WhyBlock<'a> {
+impl<'a> WhyBlock {
     #[cfg(test)]
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> WhyBlock<'a> {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> WhyBlock {
         let lines = {
             Vec::with_capacity(MOST_LINES)
         };
@@ -97,9 +96,9 @@ impl<'a> WhyBlock<'a> {
 }
 
 // Preserve the formatting result for callers that report or inspect `fmt::Error`.
-struct TextWriter<'s, 'a>(&'s mut String, Alloc<'a>);
+struct TextWriter<'s>(&'s mut String, std::alloc::Global);
 
-impl fmt::Write for TextWriter<'_, '_> {
+impl fmt::Write for TextWriter<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { 
             self.0.push_str(text);
@@ -110,7 +109,7 @@ impl fmt::Write for TextWriter<'_, '_> {
 
 #[cfg(test)]
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
-pub(crate) fn flat_cut<'a>(text: &str, most: usize, _alloc: Alloc<'a>) -> String {
+pub(crate) fn flat_cut<'a>(text: &str, most: usize, _alloc: std::alloc::Global) -> String {
     {
         let mut out = String::with_capacity(text.len().min(most.saturating_add(3)));
         for (n, c) in text.chars().enumerate() {
@@ -127,7 +126,7 @@ pub(crate) fn flat_cut<'a>(text: &str, most: usize, _alloc: Alloc<'a>) -> String
 #[cfg(test)]
 /// The links of a refusal's chain (`text` cut at each of [`LINKS`]), INNERMOST FIRST: the
 /// last thing needed leads. A text with no marker is one link.
-pub(crate) fn chain_links<'t, 'a>(text: &'t str, _alloc: Alloc<'a>) -> Vec<&'t str> {
+pub(crate) fn chain_links<'t, 'a>(text: &'t str, _alloc: std::alloc::Global) -> Vec<&'t str> {
     {
         let mut links = Vec::with_capacity(4);
         links.extend(chain_parts(text));
@@ -154,7 +153,7 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 /// The line of `text` that holds `start`, the bytes `start..end` (cut at the line's end)
 /// between `[[` and `]]`, and that line's number (1-based); `None` when the range is not in
 /// `text` on character boundaries.
-pub(crate) fn marked_line<'a>(text: &str, start: usize, end: usize, _alloc: Alloc<'a>) -> Option<(usize, String)> {
+pub(crate) fn marked_line<'a>(text: &str, start: usize, end: usize, _alloc: std::alloc::Global) -> Option<(usize, String)> {
     let (number, parts) = marked_parts(text, start, end)?;
     {
         let mut out = String::with_capacity(parts.iter().map(|part| part.len()).sum());
@@ -198,7 +197,7 @@ pub(crate) fn failed_segment(why: &str) -> Option<usize> {
 
 #[cfg(test)]
 /// The segments of a written path, each without its generic arguments (`a::B<T>` is `a`, `B`).
-pub(crate) fn plain_segments<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
+pub(crate) fn plain_segments<'t, 'a>(written: &'t str, alloc: std::alloc::Global) -> Vec<&'t str> {
     segment_scratch(written, alloc)
 }
 
@@ -239,7 +238,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
 }
 
 #[cfg(test)]
-fn segment_scratch<'t, 'a>(written: &'t str, _alloc: Alloc<'a>) -> Vec<&'t str> {
+fn segment_scratch<'t, 'a>(written: &'t str, _alloc: std::alloc::Global) -> Vec<&'t str> {
     let mut out = Vec::with_capacity(4);
     each_plain_segment(written, |segment| {
         out.push(segment);
@@ -249,10 +248,10 @@ fn segment_scratch<'t, 'a>(written: &'t str, _alloc: Alloc<'a>) -> Vec<&'t str> 
 
 #[cfg(test)]
 /// Each `ItemKey(..)` token of `text`, in order, each once.
-pub(crate) fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
+pub(crate) fn key_tokens<'t, 'a>(text: &'t str, alloc: std::alloc::Global) -> Vec<&'t str> {
     {
         let mut out = Vec::with_capacity(4);
-        let mut seen = Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for token in key_parts(text) {
             if seen.insert(token) {
                 out.push(token);
@@ -323,8 +322,7 @@ mod tests {
     /// A made-up chain in the front end's words: the innermost link leads, one a line.
     #[test]
     fn census_why_chain_is_innermost_first() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let text = "ConstPath(\"<P>::LIMBS: constant ItemKey(aaaaaaaaaaaa): a body it needs: checking ItemKey(bbbbbbbbbbbb): the constant ItemKey(cccccccccccc) (the anonymous constant `const _: usize = 4`) an array length names: Nested { item: ItemKey(dddddddddddd), shown: \"N\" }\", Range { start: 68, end: 94 })";
         let links = chain_links(text, alloc);
         assert_eq!(links.len(), 3);
@@ -340,8 +338,7 @@ mod tests {
     /// A block keeps [`MOST_LINES`] lines and counts the rest; a line is flat and cut.
     #[test]
     fn census_why_block_is_bounded() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let mut block = WhyBlock::new_in(alloc);
         for i in 0..(MOST_LINES + 3) {
             block.line(format_args!("link {i}\nsecond half"));
@@ -360,8 +357,7 @@ mod tests {
     /// The header's words: the path as written, its plain segments and the failing one.
     #[test]
     fn census_why_header_parts() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let why = "item ImplKey: Resolve(Path(PathError { module: ItemKey(0123456789ab), at: 1, why: NotFound }), Range { start: 5, end: 13 }); the header's path as written: `objc2::NSString<'a, T>`";
         let written = crate::must_some(written_path(why), "the written path");
         assert_eq!(written, "objc2::NSString<'a, T>");

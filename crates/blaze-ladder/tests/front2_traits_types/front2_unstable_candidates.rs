@@ -85,8 +85,8 @@ fn main() {}
 "#;
 
 /// Checks each of `bodies` of the one-crate program `source`, handing each verdict to `see`.
-fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict<'_>)) {
-    let alloc = blaze_own::testing::heap().alloc();
+fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/unstable/src/main.rs";
@@ -97,9 +97,9 @@ fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerd
     };
     let inputs = Inputs::new(&user, &tc).must("fixture crate");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
+    let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: source }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
     for &name in bodies {
         let key = names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
@@ -108,12 +108,12 @@ fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerd
     }
 }
 
-fn clean(what: &str, name: &str, v: &BodyVerdict<'_>) {
+fn clean(what: &str, name: &str, v: &BodyVerdict) {
     assert!(v.is_clean() && v.reads.is_some(), "{what}: `{name}` must be clean (the trait's item picked): {v:?}");
     println!("{what} {name}: clean");
 }
 
-fn mismatch(what: &str, name: &str, v: &BodyVerdict<'_>) {
+fn mismatch(what: &str, name: &str, v: &BodyVerdict) {
     assert!(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(), "{what}: `{name}`: a gap or a refusal: {v:?}");
     assert!(!v.diagnostics.is_empty() && v.diagnostics.iter().all(|d| d.code == "E0308"), "{what}: `{name}` must be E0308 (std's inherent item picked): {v:?}");
     println!("{what} {name}: E0308 (std's inherent item picked)");

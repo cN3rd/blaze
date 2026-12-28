@@ -237,7 +237,6 @@ impl CheckFail {
             // be reserved or committed: the machine's address space or memory, which no test's
             // code causes and every later check shares; as one test's NOT RUN it would hide that
             // the run cannot check at all.
-            CheckFail::Frame { .. } => Scope::Suite,
             // Each was `matches!`'s `false`.
             CheckFail::Gap { .. }
             | CheckFail::NothingToFill { .. }

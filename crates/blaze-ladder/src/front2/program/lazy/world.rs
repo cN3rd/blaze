@@ -9,9 +9,6 @@ use blaze_build::compiled_world::{
     WorldFnId, WorldFormatError, WorldItemId, WorldOpaqueId,
 };
 use blaze_build::compiled_world::wire::Wire;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
-use crate::guarded::SharedVec;
 use std::sync::Arc;
 use blaze_typeck::ItemKey;
 
@@ -48,25 +45,25 @@ struct Rows {
 }
 
 struct Tables {
-    rows: SharedVec<Rows>,
-    decoded: SharedVec<super::typed::Decoded>,
+    rows: Vec<Rows>,
+    decoded: Vec<super::typed::Decoded>,
 }
 
 type SharedRows = Arc<Tables>;
 
 enum Index {
-    Local(SharedVec<Rows, Alloc<'static>>),
+    Local(Vec<Rows>),
     Shared(SharedRows),
 }
 
-fn index_in<A: Allocator + Copy>(image: WorldImage<'_>, alloc: A) -> SharedVec<Rows, A> {
+fn index_in<A: Allocator + Copy>(image: WorldImage<'_>, alloc: A) -> Vec<Rows> {
     let (items, bodies, constants, opaques) = image.read(
         |v| (v.outlines().len(), v.checked_bodies(), v.consts(), v.opaques()),
         |v| (v.outlines().len(), v.checked_bodies(), v.consts(), v.opaques()),
     );
     let empty = Rows { function: u32::MAX, constant: u32::MAX, opaque: u32::MAX };
-    let mut rows = SharedVec::new_in(alloc);
-    rows.extend_in((0..items).map(|_| empty));
+    let mut rows = Vec::new();
+    rows.extend((0..items).map(|_| empty));
     for i in 0..bodies.len() {
         if let Some(row) = bodies.get(i) {
             if let Some(entry) = usize::try_from(row.fn_item).ok().and_then(|at| rows.get_mut(at)) {
@@ -99,11 +96,11 @@ pub struct SharedWorld<'w> {
 }
 
 impl<'w> SharedWorld<'w> {
-    pub fn new(image: WorldImage<'w>, alloc: SharedAlloc<'static>) -> Self {
+    pub fn new(image: WorldImage<'w>, alloc: std::alloc::Global) -> Self {
         // TableView derives its row count from the validated byte slice and row width.
         let count = image.read(|v| v.checked_bodies().len(), |v| v.checked_bodies().len());
-        let mut decoded = SharedVec::new_in(alloc);
-        decoded.extend_in((0..count).map(|_| super::typed::Decoded::default()));
+        let mut decoded = Vec::new();
+        decoded.extend((0..count).map(|_| super::typed::Decoded::default()));
         let tables = Tables { rows: index_in(image, alloc), decoded };
         Self { image, index: Arc::new_in(tables, alloc) }
     }
@@ -205,7 +202,7 @@ impl<'w> WorldBridge<'w> {
         self.image.edges(columns, |b| (b.dep_start, b.dep_len), |r| r.0, |row| row.fn_item)
     }
 
-    fn new(image: &WorldImage<'w>, alloc: Alloc<'static>) -> Self {
+    fn new(image: &WorldImage<'w>, alloc: std::alloc::Global) -> Self {
         Self { image: *image, index: Index::Local(index_in(*image, alloc)) }
     }
 
@@ -217,20 +214,20 @@ impl<'w> WorldBridge<'w> {
         }
     }
 
-    pub(crate) fn from_view(view: impl Borrow<CompiledWorldView<'w>>, alloc: Alloc<'static>) -> Self {
+    pub(crate) fn from_view(view: impl Borrow<CompiledWorldView<'w>>, alloc: std::alloc::Global) -> Self {
         Self::new(&WorldImage::Framed(*view.borrow()), alloc)
     }
 
-    pub(crate) fn from_live_view(view: impl Borrow<CompiledWorldView<'w, ()>>, alloc: Alloc<'static>) -> Self {
+    pub(crate) fn from_live_view(view: impl Borrow<CompiledWorldView<'w, ()>>, alloc: std::alloc::Global) -> Self {
         Self::new(&WorldImage::Live(*view.borrow()), alloc)
     }
 
-    pub(crate) fn from_buf<A: Allocator + Copy>(buf: &'w CompiledWorldBuf<A>, alloc: Alloc<'static>) -> Self {
+    pub(crate) fn from_buf<A: Allocator + Copy>(buf: &'w CompiledWorldBuf<A>, alloc: std::alloc::Global) -> Self {
         Self::from_view(buf.view(), alloc)
     }
 
     #[cfg(test)]
-    pub(crate) fn from_bytes(bytes: &'w [u8], alloc: Alloc<'static>) -> Result<Self, WorldFormatError> {
+    pub(crate) fn from_bytes(bytes: &'w [u8], alloc: std::alloc::Global) -> Result<Self, WorldFormatError> {
         Ok(Self::from_view(CompiledWorldView::from_bytes(bytes)?, alloc))
     }
 
@@ -263,7 +260,7 @@ impl<'w> WorldBridge<'w> {
         self.image.read(|v| v.checked_bytes(id), |v| v.checked_bytes(id))
     }
 
-    pub(super) fn checked(&self, key: ItemKey, alloc: Alloc<'static>)
+    pub(super) fn checked(&self, key: ItemKey, alloc: std::alloc::Global)
         -> Option<(WorldFnId, Result<blaze_typeck::Checked<'static>, super::typed::TypedGap>)>
     {
         let id = self.fn_id(key)?;
@@ -272,7 +269,7 @@ impl<'w> WorldBridge<'w> {
             return None;
         }
         let result = match &self.index {
-            Index::Local(_) => blaze_typeck::checked_record::decode(bytes, alloc),
+            Index::Local(_) => blaze_typeck::checked_record::decode(bytes),
             Index::Shared(tables) => tables.decoded.get(usize::try_from(id.0).ok()?)?.copy(|| bytes, *Arc::allocator(tables), alloc),
         };
         Some((id, result.map_err(|why| super::typed::TypedGap::Record { key, why })))
@@ -305,41 +302,41 @@ impl<'w> WorldBridge<'w> {
 
 /// A maker can reuse an existing index or build it from borrowed world columns.
 pub trait IntoWorldBridge<'w> {
-    fn into_world_bridge(self, alloc: Alloc<'static>) -> WorldBridge<'w>;
+    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w>;
 }
 
 impl<'w> IntoWorldBridge<'w> for WorldBridge<'w> {
-    fn into_world_bridge(self, _: Alloc<'static>) -> Self {
+    fn into_world_bridge(self, _: std::alloc::Global) -> Self {
         self
     }
 }
 
 impl<'w, A: Allocator + Copy> IntoWorldBridge<'w> for &'w CompiledWorldBuf<A> {
-    fn into_world_bridge(self, alloc: Alloc<'static>) -> WorldBridge<'w> {
+    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
         WorldBridge::from_buf(self, alloc)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for CompiledWorldView<'w> {
-    fn into_world_bridge(self, alloc: Alloc<'static>) -> WorldBridge<'w> {
+    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
         WorldBridge::from_view(self, alloc)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for CompiledWorldView<'w, ()> {
-    fn into_world_bridge(self, alloc: Alloc<'static>) -> WorldBridge<'w> {
+    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
         WorldBridge::from_live_view(self, alloc)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for &CompiledWorldView<'w> {
-    fn into_world_bridge(self, alloc: Alloc<'static>) -> WorldBridge<'w> {
+    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
         WorldBridge::from_view(self, alloc)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for &CompiledWorldView<'w, ()> {
-    fn into_world_bridge(self, alloc: Alloc<'static>) -> WorldBridge<'w> {
+    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
         WorldBridge::from_live_view(self, alloc)
     }
 }
@@ -348,7 +345,7 @@ impl<'w> IntoWorldBridge<'w> for &CompiledWorldView<'w, ()> {
 fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), WorldFormatError> {
     use blaze_build::compiled_world::{AirRow, CompiledWorldBuilder, HeadRow};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let mut builder = CompiledWorldBuilder::new_in(alloc);
     for item_key in [11, 22, 33, 44, 55] {
         builder.push_outline(OutlineRow { item_key, parent_item: u32::MAX, ..Default::default() })?;
@@ -384,7 +381,7 @@ fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), Worl
     {
         let live = (&builder.view()?).into_world_bridge(alloc);
         verify(&live);
-        let shared = SharedWorld::new(live.image, blaze_own::SharedAlloc::global());
+        let shared = SharedWorld::new(live.image, std::alloc::Global);
         let a = shared.bridge();
         let b = shared.bridge();
         verify(&a);

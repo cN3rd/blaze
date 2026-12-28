@@ -6,7 +6,6 @@
 
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{DefKind, Namespace, PathKind};
 
@@ -30,7 +29,7 @@ fn his_main_names_bstds_and_cores_items() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let root = names.root(0);
     // (path, namespace, the crate its definition is in, its name, its kind when not `Other`).
     let expected: [(&str, Namespace, &str, Option<&str>, Option<DefKind>); 5] = [
@@ -42,7 +41,7 @@ fn his_main_names_bstds_and_cores_items() {
         ("Ok", Namespace::Values, "core", None, None),
     ];
     for (path, ns, krate, name, kind) in expected {
-        let found = names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[path] }, Alloc::global())
+        let found = names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[path] })
             .unwrap_or_else(|e| panic!("`{path}` from his crate root: {e}"));
         let def = found.whole(1).unwrap_or_else(|| panic!("`{path}`: only {} of 1 segments named", found.consumed));
         let at = names.crate_of(def.key).map(|c| crates[c].name);
@@ -55,6 +54,6 @@ fn his_main_names_bstds_and_cores_items() {
         }
     }
     // One name only: bstd is `std` under the blaze edition, and `bstd` is not bound.
-    let bstd = names::path(&names, root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["bstd", "cx", "Cx"] }, Alloc::global());
+    let bstd = names::path(&names, root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["bstd", "cx", "Cx"] });
     assert!(bstd.is_err(), "`bstd::cx::Cx` resolved, yet only `std` names bstd: {bstd:?}");
 }

@@ -33,7 +33,6 @@
 
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use blaze_scope::crate_roots::TextMarks;
@@ -62,7 +61,7 @@ pub(crate) struct BodyScope<'e> {
     pub(crate) locals: &'e Locals<'e>,
     pub(crate) owner: ItemKey,
     pub(crate) module: LibKey,
-    pub(crate) alloc: Alloc<'e>,
+    pub(crate) alloc: std::alloc::Global,
 }
 
 /// Whether two rows are the one kept row (a `use` tree of several leaves is several rows at
@@ -151,7 +150,7 @@ pub(crate) fn through_use<'n, S: NamesSource<'n>>(
     }
     let dollar = if row.abs { None } else { dollar_of(row.path.first().copied(), row.first_mark) };
     let mut through = Vec::new();
-    through.extend_from_slice(row.path);
+    through.extend_from_slice(&row.path);
     through.extend_from_slice(rest);
     let target = match resolver.path_with(at_module, dollar, row.abs, through.as_slice(), ns) {
         Ok(t) => t,

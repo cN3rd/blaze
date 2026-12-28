@@ -13,7 +13,6 @@ use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::front2::types::Why;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -48,15 +47,15 @@ fn dyn_types_through_front2() {
     let user = UserCrate { name: "dyns", dir: "/dyns/", root: "/dyns/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
-        let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let sized_key = checker_of(crate::must_some(front.index.lang("sized"), "core's `Sized` is a lang item"));
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, Alloc::global())
+        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -144,7 +143,7 @@ fn dyn_types_through_front2() {
     }
 
     // A trait that is not dyn compatible (an associated const) in `dyn`: the checker's E0038.
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let user_fn = lib("not_dyn_user");
     let mut buckets = None;
     let body = lower_fn(&names, prepared, &mut front.keys, &mut store, user_fn).unwrap_or_else(|e| panic!("not_dyn_user lowers: {e}"));
@@ -236,10 +235,10 @@ fn typed_receivers_through_front2() {
     let user = UserCrate { name: "rcvs", dir: "/rcvs/", root: "/rcvs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: RECEIVERS }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     let pointers = blaze_ladder::front2::receiver::Pointers::find(&front.index, front.resolver);
     println!("pointers: {pointers:?}");
     // A library key's `Debug` prints only its crate: prove `Box`, `Rc` and `Arc` are three items.
@@ -248,17 +247,17 @@ fn typed_receivers_through_front2() {
         let (Pointer::At(b), Pointer::At(r), Pointer::At(a)) = (pointers.boxed, pointers.rc, pointers.arc) else { panic!("alloc's Box, Rc and Arc are all found: {pointers:?}") };
         assert!(b != r && b != a && r != a, "`Box`, `Rc` and `Arc` are three different items");
     }
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     store.pointers = pointers;
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, Alloc::global())
+        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
             .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     // (body, clean expected)
     let cases: [(&'static str, bool); 5] = [
@@ -301,7 +300,7 @@ fn typed_receivers_through_front2() {
 
     // The control: the cause removed. A store that never looked up `Box`, `Rc`, `Arc` and `Pin`
     // reads no typed receiver, so `dyn Recv` is the checker's named gap again.
-    let mut bare = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let mut bare = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut bare_buckets = None;
     let k = lib("use_recv");
     bare.ensure(&names, &mut front.keys, Want::Fn(k)).unwrap_or_else(|e| panic!("use_recv's head over the bare store: {e:?}"));
@@ -666,7 +665,7 @@ pub extern \"C\" fn main() -> i32 {
 ";
 
     fn survey_clean(tail: &str, label: &str) {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let text = [HEAD, tail].concat();
         let files = [SourceFile { path: "src/main.rs", text: &text }];
         let tc = Toolchain::none(alloc);
@@ -675,8 +674,8 @@ pub extern \"C\" fn main() -> i32 {
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("{label}: inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("{label}: resolve: {e}"));
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the survey's frame");
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{label}: resolve: {e}"));
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Default::default();
         let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, alloc)
             .unwrap_or_else(|e| panic!("{label}: survey: {e}"));
@@ -691,7 +690,7 @@ pub extern \"C\" fn main() -> i32 {
     fn run(tail: &str) -> Result<u8, String> {
         let text = [HEAD, tail].concat();
         let files = [SourceFile { path: "src/main.rs", text: &text }];
-        blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| format!("{e}"))
+        blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}"))
     }
 
     #[test]
@@ -716,7 +715,7 @@ pub extern \"C\" fn main() -> i32 {
     }
 
     fn shape_for(arg_ty: &str) -> (blaze_ids::ContentId, blaze_ids::ContentId) {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tail = format!(
             "
 pub trait AsRef<T: PointeeSized>: PointeeSized {{
@@ -740,16 +739,16 @@ pub extern \"C\" fn main() -> i32 {{
         let user = texts.user();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "names");
+        let names = crate::must_ok(inputs.resolve(&crates), "names");
         let key = |ns: Namespace, name: &'static str| {
-            let found = crate::must_ok(names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[name] }, alloc), "path");
+            let found = crate::must_ok(names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[name] }), "path");
             checker_of(crate::must_some(found.whole(1), "whole").key)
         };
         let sub = key(Namespace::Types, "Sub");
         let use_sub = key(Namespace::Values, "use_sub");
         let main = key(Namespace::Values, "main");
-        let wf = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "whole frame");
-        let lf = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "lazy frame");
+        let wf = blaze_ladder::front2::locals::LocalSources::default();
+        let lf = blaze_ladder::front2::locals::LocalSources::default();
         let whole = crate::must_ok(Front2Program::new(&names, &wf, &files, alloc), "whole program");
         let mut lazy = crate::must_ok(LazyProgram::new(&names, &lf, &files, Some(main), alloc), "lazy program");
         crate::must_some(crate::must_ok(lazy.check_one(use_sub), "check_one"), "use_sub fn");
@@ -898,7 +897,7 @@ pub extern \"C\" fn main() -> i32 {
         let files = [SourceFile { path: "src/main.rs", text: AUTOREF_PROMOTED_DYN_PROGRAM }];
         #[cfg(target_arch = "aarch64")]
         assert_eq!(
-            blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| format!("{e}")),
+            blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}")),
             Ok(55),
             "promoted autoref `&'static Fork` (33) + `(&Fork::Homestead).score()` (22)"
         );
@@ -1374,6 +1373,7 @@ pub extern \"C\" fn main() -> i32 {
 ";
 
     fn walk_lazy_twice(text: &str) {
+        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use blaze_emit::{Isa, Os};
         use blaze_id::{CrateItemKey, ItemKey as LibKey};
         use blaze_ids::Hasher;
@@ -1427,17 +1427,17 @@ pub extern \"C\" fn main() -> i32 {
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 edition");
         let files = [("/ladder/src/main.rs".into(), text.into())];
         let user = UserCrate { name: "ladder", dir: "/ladder/", root: "/ladder/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let tc = Toolchain::none(alloc);
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
         let c = &names.crates()[0];
-        let names_bytes = aligned(&crate::must_ok(names_record::encode(blaze_own::testing::arena(), c), "names record"), blaze_own::testing::bump());
-        let items_bytes = aligned(&crate::must_ok(items_record::encode_with(c, &names, alloc), "items record"), blaze_own::testing::bump());
+        let names_bytes = aligned(&crate::must_ok(names_record::encode(c), "names record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+        let items_bytes = aligned(&crate::must_ok(items_record::encode_with(c, &names), "items record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
         let keys_slice: [CrateItemKey; 1] = [c.key];
         let crate_names: [&str; 1] = ["ladder"];
         let lang_crates: [usize; 1] = [0];
@@ -1452,10 +1452,11 @@ pub extern \"C\" fn main() -> i32 {
         };
         let mut store = MemoryStore::new_in(alloc);
 
-        let frame1 = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame1");
-        let log1 = frame1.alloc(Log::new(&crate_names, alloc));
-        let load1 = frame1.alloc(SingleCrate { names: names_bytes, items: items_bytes, text });
-        let rec1 = frame1.alloc(Records::new(&keys_slice, load1, log1, &frame1, alloc));
+        let frame1 = blaze_ladder::front2::locals::LocalSources::default();
+        let log1 = &(Log::new(&crate_names, alloc));
+        let load1 = &(SingleCrate { names: names_bytes, items: items_bytes, text });
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let rec1 = &(Records::new(&keys_slice, load1, log1, &reader_storage, alloc));
         let mut main_key = None;
         assert!(rec1.each_item(0, &mut |key, _| if main_key.is_none() && rec1.kind_of_item(key) == Some(ItemKind::Function) && rec1.name_of(key) == Some("main") {
             main_key = Some(checker_of(key));
@@ -1467,10 +1468,11 @@ pub extern \"C\" fn main() -> i32 {
             .unwrap_or_else(|e| panic!("first lazy walk refused: {e}"));
         assert!(counts1.made > 0, "first walk must build entries");
 
-        let frame2 = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame2");
-        let log2 = frame2.alloc(Log::new(&crate_names, alloc));
-        let load2 = frame2.alloc(SingleCrate { names: names_bytes, items: items_bytes, text });
-        let rec2 = frame2.alloc(Records::new(&keys_slice, load2, log2, &frame2, alloc));
+        let frame2 = blaze_ladder::front2::locals::LocalSources::default();
+        let log2 = &(Log::new(&crate_names, alloc));
+        let load2 = &(SingleCrate { names: names_bytes, items: items_bytes, text });
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let rec2 = &(Records::new(&keys_slice, load2, log2, &reader_storage, alloc));
         let nr2 = NamesRecords { records: rec2, frame: &frame2, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
         let mut maker2 = Maker::new(nr2, Some(main), &builder, alloc);
         let (_, counts2) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2, alloc)
@@ -1484,7 +1486,7 @@ pub extern \"C\" fn main() -> i32 {
         #[cfg(target_arch = "aarch64")]
         {
             let files = [SourceFile { path: "src/main.rs", text: NO_CORE_PROGRAM }];
-            let status = blaze_ladder::run::run(&files, "src/main.rs", None, NEW_NO_CORE, blaze_own::testing::heap().shared())
+            let status = blaze_ladder::run::run(&files, "src/main.rs", None, NEW_NO_CORE, std::alloc::Global)
                 .unwrap_or_else(|e| panic!("box_dyn_fnonce no_core run refused: {e}"));
             assert_eq!(status, 0, "all 10 Box<dyn FnOnce> cases must pass, failed at step {status}");
         }
@@ -1611,8 +1613,8 @@ fn main() {
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
-        let built = build_stubbed(&names, &files, &texts, blaze_own::testing::heap().alloc())
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
+        let built = build_stubbed(&names, &files, &texts, std::alloc::Global)
             .unwrap_or_else(|e| panic!("real-std Box<dyn FnOnce> build_stubbed refused: {e}"));
         assert!(built.reached() > 0, "expected reached instances");
         for r in built.refused() {
@@ -1898,7 +1900,7 @@ pub extern \"C\" fn main() -> i32 {
         #[cfg(target_arch = "aarch64")]
         {
             let files = [SourceFile { path: "src/main.rs", text: REPRO_PROGRAM }];
-            let status = blaze_ladder::run::run(&files, "src/main.rs", None, NEW_NO_CORE, blaze_own::testing::heap().shared())
+            let status = blaze_ladder::run::run(&files, "src/main.rs", None, NEW_NO_CORE, std::alloc::Global)
                 .unwrap_or_else(|e| panic!("box_dyn_supertrait run refused: {e}"));
             assert_eq!(status, 0, "box_dyn_supertrait failed with status {status}");
         }

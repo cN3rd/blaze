@@ -20,7 +20,6 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::project_records::{Listing, list_crate_with};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{Given, build_with, ran_built_given};
-use blaze_own::Alloc;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
@@ -56,7 +55,7 @@ fn load_disk_std_files() -> BTreeMap<String, String> {
 }
 
 struct WithDiskStd<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     std_krate: usize,
     std_files: &'t BTreeMap<String, String>,
 }
@@ -81,9 +80,8 @@ fn check_std_modules(
     sources: &[SourceFile<'_>],
     module_filter: impl Fn(&str) -> bool,
 ) -> usize {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "infer frame");
+    let alloc = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(names, &frame, sources, alloc)
         .unwrap_or_else(|e| panic!("ProjectWorld::new: {e}"));
 
@@ -318,6 +316,7 @@ pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
 
 #[test]
 fn exo_std_host_bridge_typechecks_and_runs() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
@@ -345,7 +344,7 @@ fn exo_std_host_bridge_typechecks_and_runs() {
         proc_macro: at("proc_macro"),
     };
     let texts = WithDiskStd { base: inputs.texts(), std_krate: std_idx, std_files: &std_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump())
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
         .unwrap_or_else(|e| panic!("resolve_crates (host): {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: HOST_BRIDGE_PROGRAM }];
@@ -358,20 +357,19 @@ fn exo_std_host_bridge_typechecks_and_runs() {
     println!("host std exo+caps+stdio items typeck+borrowck clean: {checked} bodies");
 
     // Compile and JIT-execute HOST_BRIDGE_PROGRAM against the overlaid `library/std`.
-    let frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "program frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &sources, &mut left_out, Alloc::global())
+    let mut program = Front2Program::survey(&names, &frame, &sources, &mut left_out, std::alloc::Global)
         .unwrap_or_else(|e| panic!("Front2Program::survey: {e}"));
     assert!(
         program.own_left_out().is_none(),
         "user program item left out: {:?}",
         program.own_left_out()
     );
-    let built = build_with(&mut program, blaze_build::OverflowChecks::On, Alloc::global())
+    let built = build_with(&mut program, blaze_build::OverflowChecks::On, std::alloc::Global)
         .unwrap_or_else(|e| panic!("build_with: {e}"));
-    let heap = blaze_own::testing::heap();
-    let argv = must_ok(Argv::new_in("exo_app", &[], heap.alloc()), "argv");
-    let ran = ran_built_given(built, Given { host: None, args: Some(argv.c()) }, heap.shared())
+    let argv = must_ok(Argv::new_in("exo_app", &[], std::alloc::Global), "argv");
+    let ran = ran_built_given(built, Given { host: None, args: Some(argv.c()) }, std::alloc::Global)
         .unwrap_or_else(|e| panic!("ran_built_given: {e}"));
     drop(argv);
     assert_eq!(
@@ -384,6 +382,7 @@ fn exo_std_host_bridge_typechecks_and_runs() {
 
 #[test]
 fn exo_target_os_pal_resolves_and_typechecks() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
@@ -440,7 +439,7 @@ fn exo_target_os_pal_resolves_and_typechecks() {
     crates[std_idx].cfg = exo_cfg;
 
     let texts = WithDiskStd { base: inputs.texts(), std_krate: std_idx, std_files: &std_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump())
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
         .unwrap_or_else(|e| panic!("resolve_crates (target_os = \"exo\"): {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: user_src }];

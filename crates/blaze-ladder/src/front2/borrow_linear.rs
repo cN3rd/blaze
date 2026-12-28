@@ -45,19 +45,17 @@ use blaze_borrow::lower::linear::{
     Callee, DropWithCandidate, HOLDS_LINEAR, HOLDS_MUST_HANDLE, Holds, LinearAdt, LinearFacts,
     LinearFinding, LinearKind, LinearOutcome, Mark, NotChecked, check_linear,
 };
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::PNode as N;
 use blaze_typeck::StableHasher;
 
-use super::super::check::with_round_scratch;
 use super::super::drop_with::{self, CandidateBinding, ImplPattern, MultiResolveOutcome};
 use super::super::item_shown::ItemShown;
 use super::super::keys::{MemberKind, member_key_of};
 use super::super::reads::{Fact, FactKind};
 use super::{AdtUnmade, Body, BorrowDiagnostic, BorrowFacts, BorrowLangs, BorrowRefused, BorrowVerdict, FactUnread, NamesSource, Origin, Read, Records, Want, Words, checker_of};
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 
 /// The `detail` of an ADT's linearity summary read.
 pub(super) const LINEAR_DETAIL: u64 = 18;
@@ -101,7 +99,7 @@ pub(super) struct Summaries {
 }
 
 impl<'a> Summaries {
-    fn new(_alloc: Alloc<'a>, consumes: bool, linear_params: u64, consumes_params: u64) -> Self {
+    fn new(_alloc: std::alloc::Global, consumes: bool, linear_params: u64, consumes_params: u64) -> Self {
         Self {
             nodes: Vec::new(),
             index: Vec::new(),
@@ -149,7 +147,7 @@ struct LinearView<'a, 's> {
     s: &'a Summaries,
     using_params: &'a [tc::UsingParam],
     store_tys: tc::PTys<'s>,
-    resolution: RefCell<Option<blaze_mem::Frame>>,
+    resolution: RefCell<()>,
 }
 
 /// Owned edges shared by gathering, field summaries and contextual teardown.
@@ -199,7 +197,7 @@ fn alternatives(
     count: usize,
     used: &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>,
     mut visit: impl FnMut(usize, &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>) -> Option<Result<(), LinearKind>>,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Option<Result<(), LinearKind>> {
     if count == 1 {
         return visit(0, used);
@@ -266,7 +264,7 @@ impl LinearView<'_, '_> {
         scratch: &mut Vec<tc::drop_with::ScopeBinding>,
         used: &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>,
         depth: u32,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Option<Result<(), LinearKind>> {
         if depth > MAX_DROP_DEPTH {
             return None;
@@ -542,36 +540,29 @@ impl LinearFacts for LinearView<'_, '_> {
         }
         // A drop can try every live binding. Only the decision survives this query,
         // so release all copied types and matching scratch before the next drop.
-        let Ok(mut scratch) = self.resolution.try_borrow_mut() else {
+        let Ok(_resolution) = self.resolution.try_borrow_mut() else {
             self.s.scratch_error.set(Some("DropWith resolution scratch is already borrowed"));
             return None;
         };
-        match with_round_scratch(&mut scratch, |alloc| {
-            let mut work_tys = tc::PortableTys::new_in(alloc);
-            let root_ty = drop_with::copy_ty_into_portable(tys, self_ty, &[], &mut work_tys, alloc, 0)?;
-            let mut work_cands = Vec::with_capacity(candidates.len());
-            for c in candidates {
-                let base_ty = drop_with::copy_ty_into_portable(tys, c.base_ty, &[], &mut work_tys, alloc, 0)?;
-                work_cands.push(CandidateBinding {
-                    local: c.local, base_ty, form: c.form, initialized: c.initialized, borrow: c.borrow,
-                });
-            }
-            let mut tiers = Vec::new();
-            let mut rest = work_cands.as_slice();
-            for tier in DropWithCandidate::tiers(candidates) {
-                let frame = rest.get(..tier.len())?;
-                tiers.push(CandidateTier { bindings: frame, converted: tier.first()?.converted });
-                rest = rest.get(tier.len()..)?;
-            }
-            let mut bindings = Vec::new();
-            self.resolve_ty_in_work(&mut work_tys, root_ty, tiers.as_slice(), &mut bindings, used, 0, alloc)
-        }) {
-            Ok(answer) => answer,
-            Err(_) => {
-                self.s.scratch_error.set(Some("could not reserve scratch for DropWith resolution"));
-                None
-            }
+        let alloc = std::alloc::Global;
+        let mut work_tys = tc::PortableTys::new_in();
+        let root_ty = drop_with::copy_ty_into_portable(tys, self_ty, &[], &mut work_tys, alloc, 0)?;
+        let mut work_cands = Vec::with_capacity(candidates.len());
+        for c in candidates {
+            let base_ty = drop_with::copy_ty_into_portable(tys, c.base_ty, &[], &mut work_tys, alloc, 0)?;
+            work_cands.push(CandidateBinding {
+                local: c.local, base_ty, form: c.form, initialized: c.initialized, borrow: c.borrow,
+            });
         }
+        let mut tiers = Vec::new();
+        let mut rest = work_cands.as_slice();
+        for tier in DropWithCandidate::tiers(candidates) {
+            let bindings = rest.get(..tier.len())?;
+            tiers.push(CandidateTier { bindings, converted: tier.first()?.converted });
+            rest = rest.get(tier.len()..)?;
+        }
+        let mut bindings = Vec::new();
+        self.resolve_ty_in_work(&mut work_tys, root_ty, tiers.as_slice(), &mut bindings, used, 0, alloc)
     }
 }
 
@@ -688,10 +679,10 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'n>,
     done: &tc::Checked<'_>,
-    facts: &BorrowFacts<'_>,
+    facts: &BorrowFacts,
     langs: BorrowLangs,
     reads: &mut Vec<Read>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<Summaries>, FactUnread> {
     let owner_head = r.store.fns.get(&body.owner).ok_or(FactUnread::Malformed {
         item: body.owner,
@@ -1112,7 +1103,7 @@ fn held_word(fixed: u8) -> &'static str {
 /// first marked or holding ADT its type names (`via v0.f2 L (blaze_std::fs::txn::Txn)`), or
 /// `args <bits>` for a field that holds a type parameter. An ADT with no answer (head not made)
 /// is `unread <path>`.
-fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries, _alloc: Alloc<'a>) -> core::fmt::Result {
+fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries, _alloc: std::alloc::Global) -> core::fmt::Result {
     writeln!(w, "linear marks of the types the body reaches ({} ADTs):", s.nodes.len())?;
     let tys = r.store.tys.view();
     let mut stack = Vec::new();
@@ -1281,7 +1272,7 @@ fn callee_kind<'n, 'a, S: NamesSource<'n>>(
     langs: BorrowLangs,
     desugar_containers: &[tc::ItemKey],
     k: tc::ItemKey,
-    _alloc: Alloc<'a>,
+    _alloc: std::alloc::Global,
 ) -> Result<Callee, FactUnread> {
     if r.store.ctors.contains_key(&k) {
         return Ok(Callee::Plain);
@@ -1429,17 +1420,15 @@ fn words(kind: LinearKind, must_handle: bool) -> &'static str {
 /// caller files that refusal next) or the body names no marked type. `show` (the borrow
 /// check's `check_borrows_shown`): each flow's rows and their bits per statement, as the pass
 /// saw them (linear.rs `Pass::show_rows`).
-#[expect(clippy::too_many_arguments, reason = "the records, bound body, summaries, resolution frame, outputs and allocator")]
 pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
-    lowering: super::ReadBy<'_, '_>,
+    lowering: super::ReadBy<'_>,
     s: Summaries,
-    resolution: &mut Option<blaze_mem::Frame>,
     verdict: &mut BorrowVerdict,
     show: Option<&mut (dyn core::fmt::Write + '_)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) {
     let mut show = show;
     if let Some(w) = show.as_deref_mut() {
@@ -1457,11 +1446,10 @@ pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
         s: &s,
         using_params: owner.authority.using_params(),
         store_tys: r.store.tys.view(),
-        resolution: RefCell::new(resolution.take()),
+        resolution: RefCell::new(()),
     };
     let nested = super::super::borrows_nested::NestedFacts::new(lowering);
-    let outcome = check_linear(view, done, &nested, &linear_view, show, alloc);
-    *resolution = linear_view.resolution.into_inner();
+    let outcome = check_linear(view, done, &nested, &linear_view, show);
     if let Some(what) = s.scratch_error.get() {
         if verdict.refused.is_none() {
             verdict.refused = Some(BorrowRefused::FactUnread(FactUnread::Malformed { item: view.owner, what }));
@@ -1510,9 +1498,8 @@ mod tests {
     const RESULT: tc::ItemKey = tc::ItemKey(3);
 
     fn result_teardown(direct: bool) {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut store = tc::PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut store = tc::PortableTys::new_in();
         let mut s = Summaries::new(alloc, false, 0, 0);
         let cap = crate::must_ok(store.intern(N::Adt(CAP_VEC, tc::List::EMPTY)), "intern cap");
         let tok = crate::must_ok(store.intern(N::Adt(TOK, tc::List::EMPTY)), "intern tok");
@@ -1563,14 +1550,14 @@ mod tests {
                     generics: 3, self_ty: pattern, ctx_ty: c, delegates,
                 });
             }
-            let mut work = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
+            let mut work = crate::must_ok(tc::PortableTys::over(&store), "body types");
             crate::must_ok(drop_with::resolve_all_needs(
                 &|shape| s.drop_with_for(shape), store.view(), &mut work, bad, &mut needs,
                 alloc,
             ), "resolve result delegates");
         }
         assert_eq!(!needs.is_empty(), direct);
-        let view = LinearView { s: &s, using_params: &[], store_tys: store.view(), resolution: RefCell::new(None) };
+        let view = LinearView { s: &s, using_params: &[], store_tys: store.view(), resolution: RefCell::new(()) };
         let candidate = DropWithCandidate {
             local: 1, depth: 0, converted: false, base_ty: ctx, form: BindingForm::Owned,
             initialized: true, borrow: BorrowState::Unborrowed,
@@ -1613,9 +1600,8 @@ mod tests {
     fn borrow_linear_exclusive_variants_share_one_move_but_sibling_fields_cannot() {
         const EITHER: tc::ItemKey = tc::ItemKey(3);
         const PAIR: tc::ItemKey = tc::ItemKey(4);
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut store = tc::PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut store = tc::PortableTys::new_in();
         let mut s = Summaries::new(alloc, false, 0, 0);
         let cap = crate::must_ok(store.intern(N::Adt(CAP_VEC, tc::List::EMPTY)), "intern cap");
         let tok = crate::must_ok(store.intern(N::Adt(TOK, tc::List::EMPTY)), "intern tok");
@@ -1647,7 +1633,7 @@ mod tests {
                 s.nodes.push(Node { key, adt, variants: Some((start, variants)), inert: false });
             }
         }
-        let view = LinearView { s: &s, using_params: &[], store_tys: store.view(), resolution: RefCell::new(None) };
+        let view = LinearView { s: &s, using_params: &[], store_tys: store.view(), resolution: RefCell::new(()) };
         let candidates = [DropWithCandidate {
             local: 1, depth: 0, converted: false, base_ty: ctx, form: BindingForm::Owned,
             initialized: true, borrow: BorrowState::Unborrowed,
@@ -1670,8 +1656,7 @@ mod tests {
 
     #[test]
     fn borrow_linear_gathering_and_teardown_agree_on_stored_payloads() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
         s.index.push((TOK, 0));
@@ -1695,7 +1680,7 @@ mod tests {
         ];
         let lists = [token, tc::PTy(8)];
         let tys = tc::PTys::flat(&nodes, &lists);
-        let view = LinearView { s: &s, using_params: &[], store_tys: tys, resolution: RefCell::new(None) };
+        let view = LinearView { s: &s, using_params: &[], store_tys: tys, resolution: RefCell::new(()) };
         let mut stack = Vec::new();
         let mut keys = Vec::new();
         for i in 2..=10 {
@@ -1712,8 +1697,7 @@ mod tests {
 
     #[test]
     fn borrow_linear_bad_type_rows_are_distinct_from_walk_exhaustion() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let s = Summaries::new(alloc, false, 0, 0);
         let nodes = [N::Bool, N::Tuple(tc::List { start: 0, len: 1 })];
         let tys = tc::PTys::flat(&nodes, &[]);
@@ -1737,8 +1721,7 @@ mod tests {
 
     #[test]
     fn borrow_linear_incomplete_payload_walk_never_proves_a_field_inert() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { holder: true, ..unmarked() };
         s.index.push((CAP_VEC, 0));
@@ -1752,7 +1735,7 @@ mod tests {
         ];
         let args = [tc::PTy(0); 65];
         let tys = tc::PTys::flat(&nodes, &args);
-        let view = LinearView { s: &s, using_params: &[], store_tys: tys, resolution: RefCell::new(None) };
+        let view = LinearView { s: &s, using_params: &[], store_tys: tys, resolution: RefCell::new(()) };
         assert!(!view.ty_holds_linear(tys, tc::PTy(0), 16));
         assert!(view.ty_holds_linear(tys, tc::PTy(0), 17));
         for i in 1..=5 {

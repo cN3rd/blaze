@@ -57,8 +57,7 @@ fn main() {}
 
 #[test]
 fn a_stricter_step_refuses_only_a_body_with_a_region_finding_and_keeps_move_findings() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/strict/src/main.rs";
@@ -69,9 +68,9 @@ fn a_stricter_step_refuses_only_a_body_with_a_region_finding_and_keeps_move_find
     };
     let inputs = Inputs::new(&user, &tc).must("fixture inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
+    let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
     let mut check = |name: &str| {
         let key = names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must("fixture body");

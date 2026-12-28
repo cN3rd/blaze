@@ -79,7 +79,7 @@ fn need_of(store_need: impl Fn(LibKey) -> Want, e: &BodyError) -> Option<Result<
 /// ([`Why::NeedConst`]) its lowering asks for first, then lowering again; at most
 /// [`MOST_MADE`] makes. The one loop every driver calls (rule 30): an error it returns is a
 /// refusal that stays.
-pub fn lower_made<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, target: LowerTarget) -> Result<Body<'n>, BodyError> {
+pub fn lower_made<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares, target: LowerTarget) -> Result<Body<'n>, BodyError> {
     let mut makes = 0u32;
     // The need made last: asked again at once, it was made and the lowering still reads it
     // as missing (no progress), which is refused by name.

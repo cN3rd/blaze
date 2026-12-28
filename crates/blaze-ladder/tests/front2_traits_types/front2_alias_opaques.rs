@@ -20,8 +20,6 @@ use blaze_ladder::front2::tables::seeds::{FrozenTable, HeadSeed, SeedError};
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyReads, CellAsk, TaskError, check_body_reads};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_ladder::refusal::SourceFile;
-use blaze_mem::Frame;
-use blaze_own::Alloc;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::package_path::PackagePath;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
@@ -82,8 +80,8 @@ pub struct LazyHolder { pub lock: LazyLock<u8, Hidden> }
 const FILES: [(&str, &str); 3] = [("/user/src/lib.rs", USER), ("/dep/src/lib.rs", DEP), ("/core/src/lib.rs", CORE)];
 const LANG: &[usize] = &[0, 1, 2];
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 struct Texts { dep: &'static str }
@@ -114,12 +112,13 @@ impl Load<'static> for Kept {
 struct Fixture {
     names: &'static Names<'static>,
     records: &'static Records<'static>,
-    frame: &'static Frame,
+    frame: &'static blaze_ladder::front2::locals::LocalSources,
     heads: Vec<(Want, Vec<u8>)>,
 }
 
 impl Fixture {
     fn solve(dep: &'static str) -> Self {
+        let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
         let input = |name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]| CrateInput {
             name, root, shown_from: "/", deps, features: &[], cfg: &[], script: None,
             key: CrateItemKey(ContentId::of("front2 alias opaque fixture", name.as_bytes())),
@@ -132,17 +131,17 @@ impl Fixture {
             input("core", FILES[2].0, &[]),
         ];
         let sysroot = Sysroot { core: Some(CrateId(2)), ..Sysroot::default() };
-        let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts { dep }, &Serial, blaze_own::testing::bump()).must("fixture names")));
-        let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame")));
+        let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts { dep }, &Serial, scope_storage).must("fixture names")));
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), dep };
         let mut crate_keys = Vec::new();
         for c in names.crates() {
             crate_keys.push(c.key);
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).must("names record"), blaze_own::testing::bump()));
-            kept.items.push(aligned(&items_record::encode(c, alloc()).must("items record"), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).must("names record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(&items_record::encode(c).must("items record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         }
         let log = Box::leak(Box::new(Log::new(&["user", "dep", "core"], alloc())));
-        let records = Box::leak(Box::new(Records::new(crate_keys.leak(), Box::leak(Box::new(kept)), log, frame, alloc())));
+        let records = Box::leak(Box::new(Records::new(crate_keys.leak(), Box::leak(Box::new(kept)), log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc())));
         Fixture { names, frame, records, heads: Vec::new() }
     }
 
@@ -193,21 +192,21 @@ impl Fixture {
         &mut self.heads.iter_mut().find(|(w, _)| *w == want).must("published cell").1
     }
 
-    fn table(&self) -> FrozenTable<'static> {
+    fn table(&self) -> FrozenTable {
         FrozenTable::from_frozen(self.heads.iter().map(|(_, bytes)| bytes.as_slice()), alloc()).must("open published heads")
     }
 
-    fn task(&self, name: &str) -> Result<BodyReads<'static>, TaskError> {
+    fn task(&self, name: &str) -> Result<BodyReads, TaskError> {
         let recorder = Recorder::new(RecorderOpts { alloc: alloc() });
-        let table = self.frame.alloc(self.table());
-        let seed = self.frame.alloc(table.view(self.records));
+        let table = &*std::boxed::Box::leak(std::boxed::Box::new(self.table()));
+        let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(self.records)));
         let tables = Tables::new(TablesOpts { records: self.records, impls: None, lang_crates: LANG, reads: &recorder });
-        let frame = BodyFrame { frame: self.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(seed), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame { frame: self.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, self.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
         check_body_reads(tables, &task, &frame, alloc())
     }
 
-    fn clean(&self, name: &str) -> BodyReads<'static> {
+    fn clean(&self, name: &str) -> BodyReads {
         let result = self.task(name).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(!result.failed && result.findings == 0 && result.said.is_empty(), "{name}: {:?}", result.said);
         assert!(self.records.errors().is_empty(), "unexpected record errors: {:?}", self.records.errors());
@@ -282,7 +281,7 @@ fn alias_head_round_trips_its_opaque_bounds() {
     for e in frozen.heads() {
         assert_eq!(&e.record[4..8], &head_record::VERSION.to_le_bytes());
     }
-    let front = Front2::from_records(fixture.records, fixture.frame, LANG, blaze_own::testing::heap().alloc()).must("reader front end");
+    let front = Front2::from_records(fixture.records, fixture.frame, LANG, std::alloc::Global).must("reader front end");
     let mut store = Store::new(front.index.lang("sized"), fixture.frame, alloc());
     let table = fixture.table();
     let seed = table.view(fixture.records);
@@ -369,7 +368,7 @@ fn a_scalar_alias_cannot_fulfil_an_already_imported_opaque_reference() {
     *fixture.bytes(want) = head::export(scalar.names, &front.keys, &mut producer, want, Plant::None, alloc()).must("scalar alias bytes").to_vec();
     let table = fixture.table();
     let seed = table.view(fixture.records);
-    let reader = Front2::from_records(fixture.records, fixture.frame, LANG, blaze_own::testing::heap().alloc()).must("fixture front end");
+    let reader = Front2::from_records(fixture.records, fixture.frame, LANG, std::alloc::Global).must("fixture front end");
     let store = Store::new(reader.index.lang("sized"), fixture.frame, alloc());
     seed.seed(&store, &reader.keys, holder, alloc()).must("register the holder's field reference");
     let refused = seed.seed(&store, &reader.keys, want, alloc()).must_err("the alias owes the promised opaque row");
@@ -391,7 +390,7 @@ fn forged_opaque_owner_is_refused() {
     assert_eq!(positions.len(), 1, "the holder has one reference to the checker owner");
     bytes[positions[0]] ^= 1;
     let table = fixture.table();
-    let front = Front2::from_records(fixture.records, fixture.frame, LANG, blaze_own::testing::heap().alloc()).must("records front end");
+    let front = Front2::from_records(fixture.records, fixture.frame, LANG, std::alloc::Global).must("records front end");
     let store = Store::new(front.index.lang("sized"), fixture.frame, alloc());
     let refusal = table.view(fixture.records).seed(&store, &front.keys, want, alloc()).must_err("forged owner must be refused");
     assert!(matches!(&refusal, SeedError::Freeze(error) if matches!(error.failure(), Some(FreezeFailure::Record { error: HeadRecordError::InvalidOpaqueOrigin { key, .. }, .. }) if *key == opaque)), "{refusal:?}");
@@ -424,10 +423,10 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
     use blaze_ladder::front2::tables::task::compare_asks;
     let fixture = Fixture::new();
     let recorder = Recorder::new(RecorderOpts { alloc: alloc() });
-    let table = fixture.frame.alloc(fixture.table());
-    let seed = fixture.frame.alloc(table.view(fixture.records));
+    let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
+    let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
     let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
-    let frame = BodyFrame { frame: fixture.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(seed), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let frame = BodyFrame { frame: fixture.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let mut seen = 0;
     for name in ["direct", "nested", "scalar"] {
         let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, fixture.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
@@ -459,10 +458,10 @@ fn a_repeated_question_offers_nothing_and_leaves_each_read_list_equal_and_its_pl
     use blaze_ladder::front2::tables::task::{RepeatsPlant, compare_repeats};
     let fixture = Fixture::new();
     let recorder = Recorder::new(RecorderOpts { alloc: alloc() });
-    let table = fixture.frame.alloc(fixture.table());
-    let seed = fixture.frame.alloc(table.view(fixture.records));
+    let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
+    let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
     let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
-    let frame = BodyFrame { frame: fixture.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(seed), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let frame = BodyFrame { frame: fixture.frame, alloc: alloc(), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let (mut memo, mut seen) = (0u64, 0u32);
     for name in ["direct", "nested", "scalar"] {
         let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, fixture.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };

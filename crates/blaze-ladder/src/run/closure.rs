@@ -8,13 +8,13 @@
 //!
 //! - [`AffinityScheduler`]: affinity-first LIFO-home + FIFO deepest-victim work stealing with
 //!   deterministic lowest-worker tie-breaking.
-//! - [`WorkerEpochBudget`] / [`EpochReset`]: bounded worker frame memory and cache reset policy.
+//! - [`WorkerEpochBudget`] / [`EpochReset`]: bounded worker front-end cache policy.
 //! - [`SharedTyping`] / [`AlwaysCheck`]: attaches a command-scoped [`SharedLazyFrontHandle`] to
 //!   [`RecordsProgram`] and deduplicates typechecked `Checked` records across parallel workers and
 //!   epoch resets.
 
-use blaze_own::Alloc;
-use blaze_own::cap::{Vec, VecDeque};
+use std::vec::Vec;
+use std::collections::VecDeque;
 use blaze_typeck::{Checked, ItemKey};
 
 use crate::front2::program::lazy::SharedLazyFrontHandle;
@@ -49,7 +49,7 @@ impl<'a, J> AffinityScheduler<J> {
     /// Creates a scheduler for `active_workers` (clamped to `>= 1`), with at most
     /// `per_worker_cap` (clamped to `>= 1`) jobs in flight per worker and stealing triggered
     /// whenever a worker has fewer than `steal_low_water` jobs in flight.
-    pub fn new_in(active_workers: usize, per_worker_cap: usize, steal_low_water: usize, _alloc: Alloc<'a>) -> Self {
+    pub fn new_in(active_workers: usize, per_worker_cap: usize, steal_low_water: usize, _alloc: std::alloc::Global) -> Self {
         let active_workers = active_workers.max(1);
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
@@ -152,9 +152,9 @@ impl<'a, J> AffinityScheduler<J> {
             self.in_flight += 1;
             return Some((home, job));
         }
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
-        queue.push_back((tabled, job), alloc);
+        queue.push_back((tabled, job));
         self.queued += 1;
         if self.allow_steal {
             if let Some(thief) = self.least_loaded_below(self.steal_low_water) {
@@ -243,15 +243,9 @@ impl<'a, J> AffinityScheduler<J> {
     }
 }
 
-/// Shared worker epoch memory and front-end cache reset policy (Rule 18).
+/// Shared worker front-end cache reset policy (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct WorkerEpochBudget {
-    /// Additional bump-frame headroom allowed above the first-make baseline before soft reset.
-    pub frame_headroom: usize,
-    /// Hard bump-frame byte ceiling forcing an immediate epoch reset.
-    pub frame_hard_reset_at: usize,
-    /// Committed bump-frame bytes retained across `Frame::reset()` / `Frame::trim()`.
-    pub frame_keep: usize,
     /// Live lowered bodies in a worker's `LazyProgram` triggering a soft reset on fn switch.
     pub soft_live_bodies: usize,
     /// Live lowered bodies forcing an immediate hard reset.
@@ -270,42 +264,26 @@ pub enum EpochReset {
     /// Soft threshold crossed: preserve warm bursts of sibling monomorphizations of the same
     /// `tabled` fn, and reset as soon as the next job switches functions or the inbox is empty.
     Soft,
-    /// Hard ceiling crossed: reset the worker frame and `LazyProgram` epoch immediately.
+    /// Hard ceiling crossed: reset the worker's `LazyProgram` epoch immediately.
     Hard,
 }
 
 impl WorkerEpochBudget {
-    /// Default epoch budget for parallel codegen / LIR closure workers (512 MiB soft headroom,
-    /// 1024 MiB hard ceiling, 64 MiB trimmed warm keep, 2048/4096 bodies, 1M/2M store types).
+    /// Default epoch budget for parallel codegen / LIR closure workers.
     pub const EXPORT_DEFAULT: Self = Self {
-        frame_headroom: 512 << 20,
-        frame_hard_reset_at: 1024 << 20,
-        frame_keep: 64 << 20,
         soft_live_bodies: 2048,
         hard_live_bodies: 4096,
         soft_store_tys: 1_048_576,
         hard_store_tys: 2_097_152,
     };
 
-    /// Computes the soft frame reset threshold after a worker completes its first make in an epoch.
-    #[inline]
-    pub fn first_make_reset_at(&self, frame_used: usize) -> usize {
-        frame_used.saturating_add(self.frame_headroom).min(self.frame_hard_reset_at)
-    }
-
     /// Evaluates whether the worker should continue, soft-reset, or hard-reset its epoch.
     #[inline]
-    pub fn check(&self, frame_used: usize, reset_at: usize, live_bodies: usize, store_tys: usize) -> EpochReset {
-        if frame_used >= self.frame_hard_reset_at
-            || live_bodies >= self.hard_live_bodies
-            || store_tys >= self.hard_store_tys
-        {
+    pub fn check(&self, live_bodies: usize, store_tys: usize) -> EpochReset {
+        if live_bodies >= self.hard_live_bodies || store_tys >= self.hard_store_tys {
             return EpochReset::Hard;
         }
-        if frame_used >= reset_at
-            || live_bodies >= self.soft_live_bodies
-            || store_tys >= self.soft_store_tys
-        {
+        if live_bodies >= self.soft_live_bodies || store_tys >= self.soft_store_tys {
             return EpochReset::Soft;
         }
         EpochReset::Continue
@@ -340,12 +318,12 @@ impl Drop for TypedClaimGuard<'_> {
 pub struct SharedTyping<K> {
     pub kept: K,
     shared: SharedLazyFrontHandle,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
     counts: TypingCounts,
 }
 
 impl<K> SharedTyping<K> {
-    pub fn new(kept: K, shared: &SharedLazyFrontHandle, alloc: Alloc<'static>) -> Self {
+    pub fn new(kept: K, shared: &SharedLazyFrontHandle, alloc: std::alloc::Global) -> Self {
         Self {
             kept,
             shared: SharedLazyFrontHandle::clone(shared),
@@ -400,7 +378,7 @@ impl<K> SharedTyping<K> {
     {
         if !is_local(key) {
             if let Some(bytes) = self.shared.get_typed_bytes(key) {
-                if let Ok(checked) = blaze_typeck::checked_record::decode(bytes.as_slice(), self.alloc) {
+                if let Ok(checked) = blaze_typeck::checked_record::decode(bytes.as_slice()) {
                     let made = use_typed(ctx, key, Ok(checked))?;
                     if made.is_some() {
                         self.counts.read += 1;
@@ -415,7 +393,7 @@ impl<K> SharedTyping<K> {
                 let _claim_guard = if shareable {
                     match self.shared.claim_or_wait_typed(key, TYPED_SINGLEFLIGHT_WAIT) {
                         SingleflightClaim::Hit(bytes) | SingleflightClaim::WaitedHit(bytes) => {
-                            if let Ok(checked) = blaze_typeck::checked_record::decode(bytes.as_slice(), self.alloc) {
+                            if let Ok(checked) = blaze_typeck::checked_record::decode(bytes.as_slice()) {
                                 let made = use_typed(ctx, key, Ok(checked))?;
                                 if made.is_some() {
                                     self.counts.read += 1;
@@ -438,7 +416,7 @@ impl<K> SharedTyping<K> {
                     *count += 1;
                     let mut should_persist = true;
                     if shareable {
-                        if let Ok(encoded) = blaze_typeck::checked_record::encode(checked, self.alloc) {
+                        if let Ok(encoded) = blaze_typeck::checked_record::encode(checked) {
                             should_persist = self.shared.put_typed_bytes(key, encoded.as_slice());
                         }
                     }
@@ -450,7 +428,7 @@ impl<K> SharedTyping<K> {
             }
             Ok(BodySource::Read(checked)) => {
                 if !is_local(key) {
-                    if let Ok(encoded) = blaze_typeck::checked_record::encode(&checked, self.alloc) {
+                    if let Ok(encoded) = blaze_typeck::checked_record::encode(&checked) {
                         let _ = self.shared.put_typed_bytes(key, encoded.as_slice());
                     }
                 }
@@ -504,16 +482,11 @@ impl KeptBodies for AlwaysCheck {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AffinityScheduler, Alloc, AlwaysCheck, BodySource, Checked, EpochReset, ItemKey,
-        KeptBodies, RunChecked, RunError, SharedLazyFront, SharedTyping, TypedGap, WorkerEpochBudget,
-        is_local,
-    };
-    use blaze_own::testing::heap;
+    use super::{AffinityScheduler, AlwaysCheck, BodySource, Checked, EpochReset, ItemKey, KeptBodies, RunChecked, RunError, SharedLazyFront, SharedTyping, TypedGap, WorkerEpochBudget, is_local};
 
     #[test]
     fn affinity_scheduler_routes_siblings_lifo_and_steals_fifo_deterministically() {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let mut sched = AffinityScheduler::<u32>::new_in(4, 3, 2, alloc);
         assert_eq!(sched.active_workers(), 4);
         assert_eq!(sched.max_in_flight(), 12);
@@ -581,7 +554,7 @@ mod tests {
 
     #[test]
     fn affinity_scheduler_planted_control_no_steal_keeps_home_only() {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let mut sched = AffinityScheduler::<u32>::new_in(4, 2, 1, alloc);
         sched.disable_stealing_for_test();
         let key = ItemKey(0xDEAD_BEEF);
@@ -599,7 +572,7 @@ mod tests {
 
     #[test]
     fn affinity_scheduler_clamps_zero_inputs_safely() {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let mut sched = AffinityScheduler::<u32>::new_in(0, 0, 0, alloc);
         assert_eq!(sched.active_workers(), 1);
         assert_eq!(sched.max_in_flight(), 1);
@@ -613,23 +586,11 @@ mod tests {
     fn worker_epoch_budget_transitions_and_caps() {
         let b = WorkerEpochBudget::EXPORT_DEFAULT;
 
-        // First-make reset_at adds headroom and saturates at frame_hard_reset_at.
-        assert_eq!(b.first_make_reset_at(10 << 20), (10 << 20) + b.frame_headroom);
-        assert_eq!(b.first_make_reset_at(900 << 20), b.frame_hard_reset_at);
-        assert_eq!(b.first_make_reset_at(usize::MAX), b.frame_hard_reset_at);
-
-        let reset_at = b.first_make_reset_at(16 << 20);
-        assert_eq!(b.check(16 << 20, reset_at, 10, 100), EpochReset::Continue);
-
-        // Soft triggers on each dimension independently.
-        assert_eq!(b.check(reset_at, reset_at, 10, 100), EpochReset::Soft);
-        assert_eq!(b.check(16 << 20, reset_at, b.soft_live_bodies, 100), EpochReset::Soft);
-        assert_eq!(b.check(16 << 20, reset_at, 10, b.soft_store_tys), EpochReset::Soft);
-
-        // Hard overrides soft on every dimension independently.
-        assert_eq!(b.check(b.frame_hard_reset_at, reset_at, 0, 0), EpochReset::Hard);
-        assert_eq!(b.check(0, reset_at, b.hard_live_bodies, 0), EpochReset::Hard);
-        assert_eq!(b.check(0, reset_at, 0, b.hard_store_tys), EpochReset::Hard);
+        assert_eq!(b.check(b.soft_live_bodies - 1, b.soft_store_tys - 1), EpochReset::Continue);
+        assert_eq!(b.check(b.soft_live_bodies, 0), EpochReset::Soft);
+        assert_eq!(b.check(0, b.soft_store_tys), EpochReset::Soft);
+        assert_eq!(b.check(b.hard_live_bodies, b.soft_store_tys), EpochReset::Hard);
+        assert_eq!(b.check(b.soft_live_bodies, b.hard_store_tys), EpochReset::Hard);
     }
 
     #[test]
@@ -646,40 +607,39 @@ mod tests {
         assert!(matches!(ac.source(local), Ok(BodySource::Run(RunChecked::Local))));
     }
 
-    fn empty_checked(alloc: Alloc<'static>) -> Checked<'static> {
-        use blaze_own::Soa;
+    fn empty_checked(alloc: std::alloc::Global) -> Checked<'static> {
         use std::vec::Vec;
         use blaze_typeck::{Needs, PortableTys, ReadList, suggest::Suggests};
         Checked {
-            types: PortableTys::new_in(alloc),
+            types: PortableTys::new_in(),
             expr_ty: Vec::new(),
             pat_ty: Vec::new(),
             local_ty: Vec::new(),
-            adjusts: Soa::new_in(alloc),
-            callees: Soa::new_in(alloc),
-            expr_defs: Soa::new_in(alloc),
-            const_args: Soa::new_in(alloc),
-            pat_const_args: Soa::new_in(alloc),
-            pat_defs: Soa::new_in(alloc),
-            union_pats: Soa::new_in(alloc),
-            fields: Soa::new_in(alloc),
-            captures: Soa::new_in(alloc),
-            capture_places: Soa::new_in(alloc),
-            capture_projs: Soa::new_in(alloc),
-            closures: Soa::new_in(alloc),
+            adjusts: Default::default(),
+            callees: Default::default(),
+            expr_defs: Default::default(),
+            const_args: Default::default(),
+            pat_const_args: Default::default(),
+            pat_defs: Default::default(),
+            union_pats: Default::default(),
+            fields: Default::default(),
+            captures: Default::default(),
+            capture_places: Default::default(),
+            capture_projs: Default::default(),
+            closures: Default::default(),
             diags: Vec::new(),
             why: Vec::new(),
-            reads: ReadList { rows: Soa::new_in(alloc) },
-            needs: Needs::new_in(alloc),
-            suggests: Suggests::new_in(alloc),
+            reads: ReadList { rows: Default::default() },
+            needs: Needs::new_in(),
+            suggests: Suggests::new_in(),
             hidden: Vec::new(),
             promoted: Vec::new(),
             stalled: Vec::new(),
             coroutine_witnesses: Vec::new(),
             awaited: Vec::new(),
             selected: Vec::new(),
-            fru_fields: Soa::new_in(alloc),
-            default_fields: Soa::new_in(alloc),
+            fru_fields: Default::default(),
+            default_fields: Default::default(),
             index_mut: Vec::new(),
             bounds_elided: Vec::new(),
             findings: Vec::new(),
@@ -697,8 +657,8 @@ mod tests {
         use core::time::Duration;
         use std::sync::{Arc, Barrier};
 
-        let shared_alloc = blaze_own::testing::heap().shared();
-        let alloc = blaze_own::testing::heap().alloc();
+        let shared_alloc = std::alloc::Global;
+        let alloc = std::alloc::Global;
         let shared = Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
 
         // 1. Concurrent thundering herd of 8 workers on one uncached dependency body:
@@ -732,7 +692,7 @@ mod tests {
                 let reads = &read_counts;
                 let checked = &checked_counts;
                 scope.spawn(move || {
-                    let thread_alloc = blaze_own::testing::heap().alloc();
+                    let thread_alloc = std::alloc::Global;
                     let mut typing = SharedTyping::new(CountingDepKept { keeps }, &s, thread_alloc);
                     b.wait();
                     let out = crate::must_ok(
@@ -780,7 +740,7 @@ mod tests {
         // A sibling thread immediately claims and succeeds without waiting for lease expiry.
         let s2 = Arc::clone(&shared);
         let recovery = std::thread::spawn(move || {
-            let thread_alloc = blaze_own::testing::heap().alloc();
+            let thread_alloc = std::alloc::Global;
             let mut typing = SharedTyping::new(AlwaysCheck, &s2, thread_alloc);
             typing
                 .check_one_with(
@@ -800,7 +760,7 @@ mod tests {
         let source_calls = AtomicUsize::new(0);
         struct CountingReadKept<'a> {
             calls: &'a AtomicUsize,
-            alloc: Alloc<'static>,
+            alloc: std::alloc::Global,
         }
         impl KeptBodies for CountingReadKept<'_> {
             fn source(&mut self, _key: ItemKey) -> Result<BodySource, TypedGap> {

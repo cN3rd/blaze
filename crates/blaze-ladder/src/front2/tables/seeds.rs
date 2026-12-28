@@ -32,7 +32,6 @@
 
 use core::cell::{Cell, RefCell};
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::super::heads::{Seeded, Store, Want};
@@ -44,7 +43,24 @@ use super::head::{CellFailure, FreezeError, FreezeFailure, FrozenHead, HeadSourc
 pub trait HeadSeed<'n> {
     /// Need `need`'s cell filed into `store` from its frozen record ([`Seeded::Filed`]);
     /// `scratch` holds the import's work.
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: Alloc<'static>) -> Result<Seeded, SeedError>;
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError>;
+}
+
+#[derive(Clone)]
+pub enum Heads<'n> {
+    Borrowed(&'n dyn HeadSeed<'n>),
+    Shared(std::rc::Rc<dyn HeadSeed<'n> + 'n>),
+}
+
+impl<'n> core::ops::Deref for Heads<'n> {
+    type Target = dyn HeadSeed<'n> + 'n;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Borrowed(seed) => *seed,
+            Self::Shared(seed) => seed.as_ref(),
+        }
+    }
 }
 
 /// Why a head could not be seeded.
@@ -64,11 +80,11 @@ pub enum SeedError {
     /// reader's only (blaze-cli engine_heads.rs `head_cell`: one cell a unit): another unit's
     /// bytes name that unit's keys, so none is taken. `said`: the head by path, the units that
     /// froze it and the reader's (rule 19).
-    NotInItsUnit { cell: Want, said: &'static str },
+    NotInItsUnit { cell: Want, said: std::sync::Arc<str> },
     /// Member cell `cell`'s head has no cell of its head task this request for the reader's
     /// unit (the task failed, was not planned, holds no such cell, or no task covers it:
     /// `said` names which): a body never freezes a member's head, so it is refused (rule 3).
-    NoMemberCell { cell: Want, said: &'static str },
+    NoMemberCell { cell: Want, said: std::sync::Arc<str> },
 }
 
 impl SeedError {
@@ -79,8 +95,8 @@ impl SeedError {
     /// itself and failed). Every other is the freeze's.
     pub fn of_freeze(error: FreezeError) -> SeedError {
         match error.failure() {
-            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::OtherUnits { said } }) => SeedError::NotInItsUnit { cell: *want, said },
-            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::NoCell { said } }) => SeedError::NoMemberCell { cell: *want, said },
+            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::OtherUnits { said } }) => SeedError::NotInItsUnit { cell: *want, said: said.clone() },
+            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::NoCell { said } }) => SeedError::NoMemberCell { cell: *want, said: said.clone() },
             // `NotTheirs::Failed` among them: the project's head, said by its task's reason.
             Some(_) | None => SeedError::Freeze(error),
         }
@@ -153,8 +169,8 @@ pub const MOST_CELLS: usize = 1 << 20;
 /// reads them, so one table serves every member group and every worker of the request. What
 /// differs per group is only how a body's NEED becomes a cell (head.rs `cell_of` through that
 /// group's names): a body reads the table through a [`TableView`] of its own names.
-pub struct FrozenTable<'a> {
-    cells: Vec<OwnedHead<'a>>,
+pub struct FrozenTable {
+    cells: Vec<OwnedHead>,
 }
 
 // SAFETY: the table is read by every worker of a request at once (blaze-cli engine_seeds.rs
@@ -164,13 +180,13 @@ pub struct FrozenTable<'a> {
 // this file's `bytes_of`, `iter`, `len`, `view`), none of which allocates or frees. Growing or
 // dropping the table takes `&mut` or ownership, so one thread. The owned head's only other
 // fields are a plain `Want` and its verified entry count.
-unsafe impl Sync for FrozenTable<'_> {}
+unsafe impl Sync for FrozenTable {}
 
 /// One group's view of the request's [`FrozenTable`]: its names turn a need into a cell, the
 /// table gives the cell's bytes. Copied freely; nothing in it changes.
-pub struct TableView<'t, 'a, N> {
+pub struct TableView<'t, N> {
     pub(crate) names: N,
-    pub(crate) table: &'t FrozenTable<'a>,
+    pub(crate) table: &'t FrozenTable,
 }
 
 /// Why a table could not be made.
@@ -185,9 +201,9 @@ pub enum TableError {
     Twice { cell: Want },
 }
 
-impl<'a> FrozenTable<'a> {
+impl<'a> FrozenTable {
     /// Every cell `freezing` froze, copied into `alloc`.
-    pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>, alloc: Alloc<'a>) -> Result<FrozenTable<'a>, TableError> {
+    pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>, alloc: std::alloc::Global) -> Result<FrozenTable, TableError> {
         let mut heads = freezing.heads.borrow_mut();
         let mut wants = Vec::new();
         wants.extend(heads.cells());
@@ -208,7 +224,7 @@ impl<'a> FrozenTable<'a> {
     /// The table of frozen heads `each` hands (each the `BZFZ` form, its cell read from its own
     /// header), copied into `alloc`: the request's table from its head tasks' records. A cell
     /// handed twice with equal bytes is kept once; with other bytes it is refused (rule 21).
-    pub fn from_frozen<'b>(each: impl Iterator<Item = &'b [u8]>, alloc: Alloc<'a>) -> Result<FrozenTable<'a>, TableError> {
+    pub fn from_frozen<'b>(each: impl Iterator<Item = &'b [u8]>, alloc: std::alloc::Global) -> Result<FrozenTable, TableError> {
         let mut cells = Vec::new();
         for bytes in each {
             if cells.len() == MOST_CELLS {
@@ -233,7 +249,7 @@ impl<'a> FrozenTable<'a> {
     }
 
     /// This table read through `names`: what a body of that names' group is handed.
-    pub fn view<N>(&self, names: N) -> TableView<'_, 'a, N> {
+    pub fn view<N>(&self, names: N) -> TableView<'_, N> {
         TableView { names, table: self }
     }
 
@@ -249,8 +265,8 @@ impl<'a> FrozenTable<'a> {
     }
 }
 
-impl<'n, N: NamesSource<'n>> HeadSeed<'n> for TableView<'_, '_, N> {
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: Alloc<'static>) -> Result<Seeded, SeedError> {
+impl<'n, N: NamesSource<'n>> HeadSeed<'n> for TableView<'_, N> {
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError> {
         if of_the_body(store, need) {
             return Ok(Seeded::Lower);
         }
@@ -274,7 +290,7 @@ impl<'n, 'a, N: NamesSource<'n>> Freezing<'n, 'a, N> {
 }
 
 impl<'n, N: NamesSource<'n>> HeadSeed<'n> for Freezing<'n, '_, N> {
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: Alloc<'static>) -> Result<Seeded, SeedError> {
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError> {
         if of_the_body(store, need) {
             return Ok(Seeded::Lower);
         }
@@ -324,7 +340,7 @@ impl<'k, 'n, 'a, N: NamesSource<'n>, H: RequestHeads> RequestSeed<'k, 'n, 'a, N,
 }
 
 impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, 'n, '_, N, H> {
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: Alloc<'static>) -> Result<Seeded, SeedError> {
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError> {
         // An item declared in the asking body: the body's own store lowers it (module docs),
         // before the need is made a cell or asked of the request (which holds none of it).
         if self.body_locals == BodyLocals::Lowered && of_the_body(store, need) {

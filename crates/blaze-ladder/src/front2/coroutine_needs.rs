@@ -23,8 +23,6 @@ use blaze_build::{BuildError, CoroutineOf, coroutine_of};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
 
 #[inline]
@@ -50,8 +48,8 @@ pub(crate) fn held_coroutines<'a>(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,
-    alloc: Alloc<'a>,
-) -> Result<OwnedVec<'a, CoroutineOf>, BuildError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<CoroutineOf>, BuildError> {
     collect_coroutines(ground, roots, facts, false, alloc)
 }
 
@@ -67,8 +65,8 @@ pub(crate) fn referenced_coroutines<'a>(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,
-    alloc: Alloc<'a>,
-) -> Result<OwnedVec<'a, CoroutineOf>, BuildError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<CoroutineOf>, BuildError> {
     collect_coroutines(ground, roots, facts, true, alloc)
 }
 
@@ -151,20 +149,20 @@ fn collect_coroutines<'a>(
     roots: &[PTy],
     facts: &dyn LayoutFacts,
     through_ptrs: bool,
-    alloc: Alloc<'a>,
-) -> Result<OwnedVec<'a, CoroutineOf>, BuildError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<CoroutineOf>, BuildError> {
     let past = |_| BuildError::Malformed { what: "a type past the ground table (held_coroutines)" };
-    let mut out: OwnedVec<'a, CoroutineOf> = Vec::new();
-    let mut todo: OwnedVec<'a, (PTy, Walk)> = Vec::with_capacity(roots.len());
+    let mut out: Vec<CoroutineOf> = Vec::new();
+    let mut todo: Vec<(PTy, Walk)> = Vec::with_capacity(roots.len());
     for &r in roots {
         todo.push((r, Walk::Inline));
     }
     // Every ground type entered, storing the strongest `Walk` mode already run (O(1) per type).
-    let mut seen: Map<PTy, Walk, FixedState, Alloc<'a>> =
+    let mut seen: Map<PTy, Walk, FixedState, std::alloc::Global> =
         Map::with_hasher_in(FixedState::default(), alloc);
-    let mut out_seen: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
+    let mut out_seen: Set<(ItemKey, List, u32), FixedState, std::alloc::Global> =
         Set::with_hasher_in(FixedState::default(), alloc);
-    let mut args: OwnedVec<'a, PTy> = Vec::new();
+    let mut args: Vec<PTy> = Vec::new();
     // Batch all missing ADT / askable needs across the reachable frontier in one traversal so
     // lazy front ends materialize the entire level in a single `make_asked` round (`O(depth)`
     // rounds instead of `O(N_adts)` rounds for wide error enums).
@@ -390,15 +388,15 @@ struct Frame {
 /// while it is on the stack ([`HOLDS_ITSELF`], E0733), and a chain or a list past [`MOST_HELD`].
 pub(crate) fn layout_order<'a>(
     roots: &[CoroutineOf],
-    held_by: &mut dyn FnMut(CoroutineOf) -> Result<Option<OwnedVec<'a, CoroutineOf>>, BuildError>,
-    alloc: Alloc<'a>,
-) -> Result<OwnedVec<'a, CoroutineOf>, OrderError> {
-    let mut order: OwnedVec<'a, CoroutineOf> = Vec::new();
-    let mut ordered: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
+    held_by: &mut dyn FnMut(CoroutineOf) -> Result<Option<Vec<CoroutineOf>>, BuildError>,
+    alloc: std::alloc::Global,
+) -> Result<Vec<CoroutineOf>, OrderError> {
+    let mut order: Vec<CoroutineOf> = Vec::new();
+    let mut ordered: Set<(ItemKey, List, u32), FixedState, std::alloc::Global> =
         Set::with_hasher_in(FixedState::default(), alloc);
-    let mut on_stack: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
+    let mut on_stack: Set<(ItemKey, List, u32), FixedState, std::alloc::Global> =
         Set::with_hasher_in(FixedState::default(), alloc);
-    let mut stack: OwnedVec<'a, Frame> = Vec::new();
+    let mut stack: Vec<Frame> = Vec::new();
     for &root in roots {
         let root_key = coro_key(root);
         if ordered.contains(&root_key) {
@@ -427,7 +425,7 @@ pub(crate) fn layout_order<'a>(
                 if let Some(at) = stack.iter().position(|f| f.of == child) {
                     // The cycle, item by item: from the first frame that is `child` to the top,
                     // then `child` again.
-                    let mut cycle: OwnedVec<'a, CoroutineOf> = Vec::with_capacity(stack.len() - at + 1);
+                    let mut cycle: Vec<CoroutineOf> = Vec::with_capacity(stack.len() - at + 1);
                     cycle.extend(stack.iter().skip(at).map(|f| f.of));
                     cycle.push(child);
                     return Err(OrderError::HoldsItself(cycle));
@@ -461,7 +459,6 @@ pub(crate) enum OrderError {
 mod tests {
     use blaze_build::layout::{ClosureFacts, LayoutFacts, Missing, ReprAttrs, ValidRange};
     use blaze_build::{CoroutineFacts, StateShape};
-    use blaze_mem::Frame as MemFrame;
     use blaze_typeck::{Adt, ItemKey, Mutbl, Name, PNode, PTy, PTys, PortableTys};
 
     use super::{BuildError, CoroutineOf, held_coroutines, referenced_coroutines};
@@ -488,10 +485,9 @@ mod tests {
 
     #[test]
     fn referenced_finds_coroutines_behind_ptrs_refs_and_fndefs_while_held_skips_them() {
-        let Ok(frame) = MemFrame::new(blaze_mem::tag::Tag::Infer) else { unreachable!() };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut ground = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let owner = ItemKey(42);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
         let coro = crate::must_ok(ground.intern(PNode::Coroutine { owner, ordinal: 0, args: empty }), "intern coroutine fixture type");
@@ -512,10 +508,9 @@ mod tests {
 
     #[test]
     fn held_reports_unchecked_closure_owner_instead_of_unsupported() {
-        let Ok(frame) = MemFrame::new(blaze_mem::tag::Tag::Infer) else { unreachable!() };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut ground = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let owner = ItemKey(99);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
         let closure = crate::must_ok(ground.intern(PNode::Closure { owner, ordinal: 2, args: empty }), "intern coroutine fixture type");
@@ -555,10 +550,9 @@ mod tests {
             }
         }
 
-        let Ok(frame) = MemFrame::new(blaze_mem::tag::Tag::Infer) else { unreachable!() };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut ground = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
         let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(101), empty)), "intern coroutine fixture type");
         let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(102), empty)), "intern coroutine fixture type");

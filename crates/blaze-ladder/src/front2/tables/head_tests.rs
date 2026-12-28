@@ -13,11 +13,9 @@
 //! planted bug (a job-local `PTy` index exported) is caught by the same comparison
 //! (`a_job_local_id_is_caught`), and the two `HeadSource`s answer alike.
 
-use blaze_own::BoxCompat;
-use blaze_own::cap::VecInCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
+use std::string::String;
+use std::vec::Vec;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
 use blaze_scope::task::Serial;
@@ -33,7 +31,7 @@ use crate::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
 use crate::front2::lifetimes::LifeOf;
 use crate::front2::project::head_digest::{import_with_opaque_origins, opaque_origin, want_digest_in};
 use crate::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 
 pub(crate) const CORE: &str = "#![no_core]
 #![feature(no_core, lang_items)]
@@ -163,8 +161,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-pub(crate) fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+pub(crate) fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 /// Corrupt the same field in a live head and in a valid record. Compare the
@@ -191,7 +189,7 @@ fn signature_columns_have_one_canonical_shape() {
     head.input_names = <[_]>::to_vec(&[None; 4]);
     head.positional_opt_out = <[_]>::to_vec(&[true, false, true, true]);
     head.authority = FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None,
-        UsingParams::from_slice_in(&[UsingParam { name: Name::of("fs"), mutbl: Mutbl::Not, param_index: 3 }], a()), false);
+        (&[UsingParam { name: Name::of("fs"), mutbl: Mutbl::Not, param_index: 3 }]).to_vec(), false);
     let contract = |base| Some((CallableCapture::Move, EffectRowSet::concrete(base)));
     let callables = [None, None, contract(EffectSet::PURE), None];
     head.param_callables = <[_]>::to_vec(&callables);
@@ -372,6 +370,7 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 
 #[test]
 fn pointer_defaults_without_a_width_must_agree_on_both_targets() {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     use blaze_typeck::{IntTy, PNode, UintTy};
 
     let tys = crate::must_ok(crate::front2::rows::stable_tys(a()), "default type table");
@@ -382,7 +381,7 @@ fn pointer_defaults_without_a_width_must_agree_on_both_targets() {
         krate.cfg = cfg;
         let texts = Texts { app: "#![feature(no_core)] #![no_core]", core: CORE };
         let names = crate::must_ok(
-            resolve_crates(&[krate], Sysroot::default(), &texts, &Serial, blaze_own::testing::bump()),
+            resolve_crates(&[krate], Sysroot::default(), &texts, &Serial, scope_storage),
             "resolve cfg",
         );
         let module = crate::must_some(names.try_root(APP_AT), "app root");
@@ -439,12 +438,12 @@ pub(crate) type Src =&'static Records<'static>;
 
 /// Each crate's records as `blaze check`'s body job gives them, kept for the test run.
 struct Kept {
-    names: &'static [&'static [u8]],
-    items: &'static [&'static [u8]],
+    names: Vec<&'static [u8]>,
+    items: Vec<&'static [u8]>,
     /// Per crate: (package path, text).
-    files: &'static [&'static [(&'static str, &'static str)]],
+    files: Vec<Vec<(&'static str, &'static str)>>,
     /// Per crate: (macro call, the text it made), as the engine's store serves an expansion.
-    expansions: &'static [&'static [(LibKey, &'static str)]],
+    expansions: Vec<Vec<(LibKey, &'static str)>>,
 }
 
 impl Load<'static> for Kept {
@@ -471,12 +470,12 @@ impl Load<'static> for Kept {
 /// Over records, as the engine's head tasks read: a key is found from the records when first
 /// met, so a fresh key map is a whole one (the solved `Names` source needs every key filed
 /// first, `Front2::for_program`).
-fn world() -> (Src, Option<LibKey>, &'static blaze_mem::Frame) {
+fn world() -> (Src, Option<LibKey>, &'static crate::front2::locals::LocalSources) {
     world_of(APP)
 }
 
 /// [`world`] over `app` as the app's text.
-pub(crate) fn world_of(app: &'static str) -> (Src, Option<LibKey>, &'static blaze_mem::Frame) {
+pub(crate) fn world_of(app: &'static str) -> (Src, Option<LibKey>, &'static crate::front2::locals::LocalSources) {
     let (_, names, frame) = paired_world_with_core(app, CORE);
     let mut sized = None;
     NamesSource::each_lang(names, CORE_AT, &mut |name, key| {
@@ -488,46 +487,39 @@ pub(crate) fn world_of(app: &'static str) -> (Src, Option<LibKey>, &'static blaz
     (names, sized, frame)
 }
 
-fn paired_world(app: &'static str) -> (&'static Names<'static>, Src, &'static blaze_mem::Frame) {
+fn paired_world(app: &'static str) -> (&'static Names<'static>, Src, &'static crate::front2::locals::LocalSources) {
     paired_world_with_core(app, CORE)
 }
 
 /// Keep the same records pipeline when a test needs declarations in the dependency.
-pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (&'static Names<'static>, Src, &'static blaze_mem::Frame) {
+pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (&'static Names<'static>, Src, &'static crate::front2::locals::LocalSources) {
     let g = a();
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the records reader's frame");
-    let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, g));
-    let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
+    let frame = crate::front2::locals::LocalSources::default();
+    let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
+    let storage = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let app_input = input("app", "/app/lib.rs", &[("core", CORE_AT)]);
     let crates = [app_input, input("core", "/core/lib.rs", &[])];
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "core crate index"))), ..Sysroot::default() };
-    let solved = resolve_crates(&crates, sysroot, &Texts { app, core }, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let solved: &'static Names<'static> = std::boxed::Box::leak_static(std::boxed::Box::new_in(solved, g));
+    let solved = resolve_crates(&crates, sysroot, &Texts { app, core }, &Serial, storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let solved: &'static Names<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(solved));
     let crates = solved.crates();
     let kept = Kept {
-        names: frame.alloc_slice_from_iter(crates.iter().map(|c| {
-            aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), bump)
-        })),
-        items: frame.alloc_slice_from_iter(crates.iter().map(|c| {
-            aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), bump)
-        })),
-        files: frame.alloc_slice_from_iter(crates.iter().map(|c| {
-            &*frame.alloc_slice_from_iter(c.files.iter().map(|f| (f.package.as_str(), f.text)))
-        })),
-        expansions: frame.alloc_slice_from_iter(crates.iter().map(|c| {
-            // Found by its call's key (`expansion`), so the map's order is never read.
-            let mut made = Vec::new();
-            { 
-                made.extend(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text))));
-            }
-            &*frame.alloc_slice_copy(&made)
-        })),
+        names: crates.iter().map(|c| {
+            aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), storage)
+        }).collect(),
+        items: crates.iter().map(|c| {
+            aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), storage)
+        }).collect(),
+        files: crates.iter().map(|c| c.files.iter().map(|f| (f.package.as_str(), f.text)).collect()).collect(),
+        expansions: crates.iter().map(|c| {
+            c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text))).collect()
+        }).collect(),
     };
-    let crate_names = frame.alloc_slice_from_iter(crates.iter().map(|c| c.name));
-    let crate_keys = frame.alloc_slice_from_iter(crates.iter().map(|c| c.key));
-    let log: &'static Log<'static> = std::boxed::Box::leak_static(std::boxed::Box::new_in(Log::new(crate_names, g), g));
-    let load: &'static Kept = frame.alloc(kept);
-    let names: Src = std::boxed::Box::leak_static(std::boxed::Box::new_in(Records::new(crate_keys, load, log, frame, g), g));
+    let crate_names = Vec::leak(crates.iter().map(|c| c.name).collect());
+    let crate_keys = Vec::leak(crates.iter().map(|c| c.key).collect());
+    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(crate_names, g)));
+    let load = std::boxed::Box::leak(std::boxed::Box::new(kept));
+    let names: Src = std::boxed::Box::leak(std::boxed::Box::new(Records::new(crate_keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(crate::front2::source::RecordsStorage::default())), g)));
     (solved, names, frame)
 }
 
@@ -623,11 +615,11 @@ pub(crate) fn cells(names: Src) -> Vec<Want> {
     out
 }
 
-type CellBytes = (Want, blaze_surface::RecordBytes<'static>);
+type CellBytes = (Want, blaze_surface::RecordBytes);
 
 /// Each cell's bytes made in ONE store: in `order`; each exported right after it is made
 /// (`each_at_once`), or all made first.
-fn in_one_store(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, order: &[Want], each_at_once: bool, plant: Plant) -> Vec<CellBytes> {
+fn in_one_store(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], each_at_once: bool, plant: Plant) -> Vec<CellBytes> {
     let mut store = Store::new(sized, frame, a());
     let mut keys = Keys::new_in(a());
     let mut out: Vec<CellBytes> = Vec::new();
@@ -652,7 +644,7 @@ fn in_one_store(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Fr
 
 /// Each cell's bytes made alone, each in a fresh store: through `freeze`, or (a planted run)
 /// through a fresh store and `export` with the plant.
-fn alone(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, order: &[Want], plant: Plant) -> Vec<CellBytes> {
+fn alone(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], plant: Plant) -> Vec<CellBytes> {
     let mut out: Vec<CellBytes> = Vec::new();
     for w in order.iter().copied() {
         let entry = if plant == Plant::None {
@@ -1270,9 +1262,9 @@ fn a_seeded_store_answers_every_ctor_lookup_as_lowering() {
         assert_eq!(s.non_exhaustive, row.non_exhaustive, "frozen ADT {adt:?}'s non-exhaustive flag");
         assert_eq!(s.variant_non_exhaustive[..], row.variant_non_exhaustive[..]);
         for (at, field) in row.fields.iter().enumerate() {
-            assert_eq!(s.field_index.0.get(&field.name), row.field_index.0.get(&field.name));
+            assert_eq!(s.field_index.get(&field.name), row.field_index.get(&field.name));
             if row.kind != blaze_typeck::AdtKind::Enum {
-                assert_eq!(s.field_index.0.get(&field.name), Some(&at));
+                assert_eq!(s.field_index.get(&field.name), Some(&at));
             }
         }
         adts += 1;
@@ -1368,7 +1360,7 @@ fn head_tasks_are_equal_in_any_order() {
     let tool = blaze_drive::key::Tool(ContentId::of("blaze-ladder head task test", b"head"));
     let run = |order: &[Want]| {
         let mut source = SeededHeads::new(SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: a(), alloc: a(), consts: None, known: None, owners: None });
-        let mut done: Vec<(Want, super::head::HeadDone<'static>)> = Vec::new();
+        let mut done: Vec<(Want, super::head::HeadDone)> = Vec::new();
         for w in order.iter().copied() {
             let d = head_task(names, &mut source, w, tool, a());
             if let Some(e) = &d.failed {
@@ -1435,7 +1427,7 @@ fn a_lifetime_bound_alone_moves_the_head() {
 struct Longer {
     frozen: ContentId,
     today: ContentId,
-    bytes: blaze_surface::RecordBytes<'static>,
+    bytes: blaze_surface::RecordBytes,
     bounds: usize,
 }
 
@@ -1472,7 +1464,7 @@ fn edited(from: &'static str, old: &str, new: &str) -> &'static str {
         text.push_str(new);
         text.push_str(&from[at + old.len()..]);
     }
-    blaze_own::testing::bump().alloc_str(&text)
+    std::boxed::Box::leak(text.into_boxed_str())
 }
 
 /// D148 across stores (tempo: 9,115 bodies refused `[NoHead]`, every callee whose head came
@@ -1578,7 +1570,7 @@ pub fn unmade(x: &u8) -> &u8 { x }
 struct Handed {
     names: Src,
     sized: Option<LibKey>,
-    frame: &'static blaze_mem::Frame,
+    frame: &'static crate::front2::locals::LocalSources,
     bytes: std::vec::Vec<u8>,
     want: Want,
 }
@@ -1778,8 +1770,8 @@ pub const MADE: u32 = {
             "frozen ADT field default must file its `MemberKind::Anon` origin into `Keys`",
         );
     }
-    let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let prepared = blaze_scope::prepares::Prepares::new_in(bump);
+    let bump = &blaze_scope::resolve::ScopeStorage::default();
+    let prepared = blaze_scope::prepares::Prepares::new();
     let lowered = crate::front2::body::lower_member(names, &prepared, &mut seeded_keys, &mut seeded, dk1)
         .unwrap_or_else(|e| panic!("lower imported field default body: {e:?}"));
     assert_eq!(lowered.owner, dk1);

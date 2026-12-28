@@ -27,7 +27,6 @@
 
 use core::fmt;
 
-use crate::guarded::OwnedVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ClosureKind, ItemKey, PNode, PTy, PortableTys};
 
@@ -76,7 +75,7 @@ impl fmt::Display for Missing {
 }
 
 impl ClosureRows {
-    pub fn new_in(_alloc: blaze_own::Alloc<'_>) -> ClosureRows {
+    pub fn new_in(_alloc: std::alloc::Global) -> ClosureRows {
         ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 
@@ -99,7 +98,7 @@ impl ClosureRows {
             Ok(_) => return,
             Err(at) => at,
         };
-        let scratch = into.alloc();
+        let scratch = std::alloc::Global;
         let Ok(count) = u32::try_from(checked.closures.len()) else {
             // An unrepresentable owner must not publish a truncated row range.
             return;
@@ -177,7 +176,7 @@ fn places_env(
     ordinal: u32,
     upvars: PTy,
     into: &mut PortableTys<'_>,
-    scratch: blaze_own::Alloc<'_>,
+    scratch: std::alloc::Global,
 ) -> Result<PTy, blaze_build::BuildError> {
     let malformed = blaze_build::BuildError::Malformed {
         what: "a closure's checked type does not identify its owner, ordinal and generic arguments",
@@ -195,7 +194,7 @@ fn places_env(
     let Ok(identity) = from.list(args) else {
         return Err(malformed);
     };
-    let mut params: OwnedVec<'_, PTy> = Vec::with_capacity(identity.len());
+    let mut params: Vec<PTy> = Vec::with_capacity(identity.len());
     for &arg in identity {
         let Ok(node) = from.node(arg) else {
             return Err(malformed);

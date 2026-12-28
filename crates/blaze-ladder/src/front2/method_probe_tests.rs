@@ -74,19 +74,17 @@ fn main() {}
 /// Prints `test front2::method_probe_tests::a_trait_candidate_whose_impl_clause_fails_is_dropped ... ok`.
 #[test]
 fn a_trait_candidate_whose_impl_clause_fails_is_dropped() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
     let files = [("/probe_clauses/src/main.rs".to_string(), SOURCE.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
     let user = UserCrate { name: "probe_clauses", dir: "/probe_clauses/", root: "/probe_clauses/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let frame = crate::front2::locals::LocalSources::default();
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
     let bodies = world.bodies(alloc);

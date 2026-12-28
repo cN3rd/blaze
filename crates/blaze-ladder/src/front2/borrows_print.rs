@@ -6,7 +6,6 @@
 //! anything (flow.md, "For a successor"; piece BR4). Not used by the command.
 
 use blaze_borrow::lower::lower;
-use blaze_own::Alloc;
 use core::fmt::Write;
 
 use super::borrows::{BorrowLangs, gather_facts};
@@ -33,7 +32,7 @@ pub enum NotPrinted {
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Writes `body`'s flow and its findings to `out`: the lines `flow:`, the flow, `stats:`
     /// and the lowering's counts, then `finding: <Debug>` per finding, then `findings N`.
-    pub fn print_borrows(&mut self, body: BodyRef<'n>, alloc: Alloc<'_>, out: &mut impl Write) -> Result<(), NotPrinted> {
+    pub fn print_borrows(&mut self, body: BodyRef<'n>, alloc: std::alloc::Global, out: &mut impl Write) -> Result<(), NotPrinted> {
         let mut result: Result<(), NotPrinted> = Err(NotPrinted::Untyped);
         let _verdict = self.check_then(body, super::stalled_goals::Stalls::Gap, alloc, |r, lowered, done| {
             result = (|| {
@@ -64,15 +63,15 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                         || (matches!(x, blaze_typeck::Expr::AsyncBlock { .. }) && !(view.coroutine.is_some() && i == view.root.ix()))
                 });
                 let l = if makes_nested {
-                    lower(&view, done, &facts, alloc)
+                    lower(&view, done, &facts)
                 } else {
-                    lower(&view, done, &super::borrows_nested::NestedFacts::new(facts), alloc)
+                    lower(&view, done, &super::borrows_nested::NestedFacts::new(facts))
                 }
                 .map_err(NotPrinted::Lower)?;
                 writeln!(out, "flow:").map_err(|_| NotPrinted::Write)?;
                 l.flow.print(out).map_err(|_| NotPrinted::Write)?;
                 writeln!(out, "stats: {:?}", l.stats).map_err(|_| NotPrinted::Write)?;
-                let record = blaze_flow::check_named(view.owner, &l.flow, alloc).map_err(NotPrinted::Bound)?;
+                let record = blaze_flow::check_named(view.owner, &l.flow).map_err(NotPrinted::Bound)?;
                 for m in record.moves.iter() {
                     writeln!(out, "finding: {m:?}").map_err(|_| NotPrinted::Write)?;
                 }

@@ -11,7 +11,6 @@ use blaze_ladder::front2::head_record::{HeadAt, HeadRef, decode, encode, from_st
 use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -109,7 +108,7 @@ pub fn make_driver(alloc: Alloc, wrap: DriverWrap) -> DriverState {
 
 #[test]
 fn capability_firewall_end_to_end_and_head_record_roundtrip() {
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
+    let alloc: std::alloc::Global = std::alloc::Global;
     let files = [(String::from("/cap-test/src/lib.rs"), String::from(TEXT))];
     let edition = edition::PackageEdition::of_manifest("2024").must("edition 2024");
     let user = UserCrate {
@@ -123,9 +122,9 @@ fn capability_firewall_end_to_end_and_head_record_roundtrip() {
     let tc = Toolchain::none(alloc);
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("resolve");
+    let names = inputs.resolve(&crates).must("resolve");
     let sources = [SourceFile { path: "src/lib.rs", text: TEXT }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, alloc).must("front2");
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
 
@@ -135,7 +134,6 @@ fn capability_firewall_end_to_end_and_head_record_roundtrip() {
             names.root(0),
             ns,
             Written { kind: PathKind::Plain, segments: segs },
-            alloc,
         )
         .unwrap_or_else(|e| panic!("resolve {segs:?}: {e}"));
         found.whole(segs.len()).unwrap_or_else(|| panic!("{segs:?} not named")).key

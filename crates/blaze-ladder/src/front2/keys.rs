@@ -9,10 +9,8 @@
 
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
-use crate::guarded::Covariant;
 
 /// What a member of a trait or impl is: what its key is made from beside its name. Ordered (in
 /// the order written) so a body that names one sorts (`project::BodyRef`).
@@ -115,11 +113,11 @@ impl core::fmt::Display for KeyClash {
 pub struct Keys {
     /// Filed through `&self` ([`super::rows::Rows`]): a head imported during a body's check
     /// files its keys while the check holds the map.
-    origins: super::rows::Rows<ItemKey, (Origin, Option<ItemKey>), Alloc<'static>>,
+    origins: super::rows::Rows<ItemKey, (Origin, Option<ItemKey>)>,
     /// The kind of each item declared in a body ([`Keys::local`]): the names library keys no
     /// such item and holds no outline entry for it, so what it is is told here, beside its
     /// origin, and never guessed from a missing entry.
-    locals: Covariant<'static, Map<ItemKey, super::locals::LocalKind, foldhash::fast::FixedState>>,
+    locals: Map<ItemKey, super::locals::LocalKind, foldhash::fast::FixedState>,
 }
 
 /// The checker key of a library key: its first 16 bytes.
@@ -139,12 +137,12 @@ impl Keys {
     /// allocator (D170 C1).
     #[expect(clippy::new_without_default, reason = "the old form over the process heap, going once its outside callers move")]
     pub fn new() -> Keys {
-        Keys::new_in(Alloc::global())
+        Keys::new_in(std::alloc::Global)
     }
 
     /// Creates a key map whose backing tables live in `alloc` (e.g. a body's resettable scratch).
-    pub fn new_in(alloc: Alloc<'static>) -> Keys {
-        Keys { origins: super::rows::Rows::new_in(alloc), locals: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
+    pub fn new_in(alloc: std::alloc::Global) -> Keys {
+        Keys { origins: super::rows::Rows::new(), locals: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     /// Resets all filed keys to empty while retaining bounded backing allocations for reuse.
@@ -152,7 +150,7 @@ impl Keys {
         self.origins.clear();
         self.locals.clear();
         if self.locals.capacity() > 256 {
-            { let _alloc = self.locals.get().1;
+            { let _alloc = std::alloc::Global;
                 self.locals.shrink_to(64);
             }
         }
@@ -160,18 +158,18 @@ impl Keys {
 
     /// Rebinds the per-body `locals` map to `work` (the body's resettable scratch frame) before
     /// checking a body over a stretch-reused [`Keys`].
-    pub(super) fn begin_body_reuse(&mut self, work: Alloc<'static>) {
-        self.locals = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
+    pub(super) fn begin_body_reuse(&mut self, work: std::alloc::Global) {
+        self.locals = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     }
 
     /// Removes every body-local key filed during the body check from `origins` and swaps `locals`
     /// back to a zero-capacity shell in `heads_alloc` so no pointer into `work` survives
     /// `scratch.reset()` and zero bytes of the stretch heads frame are spent on `locals`.
-    pub(super) fn end_body_reuse(&mut self, heads_alloc: Alloc<'static>) {
+    pub(super) fn end_body_reuse(&mut self, heads_alloc: std::alloc::Global) {
         for &ck in self.locals.keys() {
             self.origins.remove(&ck);
         }
-        self.locals = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
+        self.locals = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     }
 
     /// Every body-local checker key filed by [`Keys::local`] during the current body check.
@@ -241,7 +239,7 @@ impl Keys {
     /// key is never filed with two kinds.
     pub(crate) fn local(&mut self, key: LibKey, kind: super::locals::LocalKind) -> Result<ItemKey, KeyClash> {
         let k = self.item(key)?;
-        { let _alloc = self.locals.get().1;
+        { let _alloc = std::alloc::Global;
             self.locals.insert(k, kind);
         }
         Ok(k)
@@ -250,7 +248,7 @@ impl Keys {
     /// The kind of the body-local item `key` if [`Keys::local`] filed it; `None` for every
     /// other key.
     pub(crate) fn local_kind(&self, key: ItemKey) -> Option<super::locals::LocalKind> {
-        (*self.locals).get(&key).copied()
+        self.locals.get(&key).copied()
     }
 }
 

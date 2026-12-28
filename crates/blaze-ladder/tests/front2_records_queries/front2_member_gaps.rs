@@ -23,7 +23,6 @@ use blaze_ladder::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::tables::head::{HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts, cell_of, seed};
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -36,7 +35,7 @@ struct Members {
 }
 
 fn members_of(text: &str) -> Members {
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -45,13 +44,13 @@ fn members_of(text: &str) -> Members {
     let user = UserCrate { name: "gaps", dir: "/gaps/", root: "/gaps/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] }, alloc).unwrap_or_else(|e| panic!("`Tr`: {e}"));
+    let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] }).unwrap_or_else(|e| panic!("`Tr`: {e}"));
     let tr = found.whole(1).unwrap_or_else(|| panic!("`Tr` not named")).key;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut evaluator = StoreConsts { names: &names, index: &front.index, prepared };
     let sized = front.index.lang("sized");
     let mut source = SeededHeads::new(SeededHeadsOpts { names: &names, sized, pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: &frame, scratch: alloc, alloc, consts: Some(&mut evaluator), known: None, owners: None });
@@ -64,7 +63,7 @@ fn members_of(text: &str) -> Members {
     };
     // A store seeded from the frozen record, as a body's view is.
     let store = Store::new(sized, &frame, alloc);
-    let keys = Keys::new_in(blaze_own::testing::heap().alloc());
+    let keys = Keys::new_in(std::alloc::Global);
     seed(&names, None, cell, &mut source, &store, &keys, alloc).unwrap_or_else(|e| panic!("seeding `Tr`'s members: {e}"));
     let container = checker_of(tr);
     let member = |name: &str| -> Result<(), String> {

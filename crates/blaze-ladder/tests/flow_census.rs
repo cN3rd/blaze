@@ -28,8 +28,6 @@ use std::time::Instant;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::ProjectWorld;
 use blaze_ladder::refusal::SourceFile;
-use blaze_mem::Frame;
-use blaze_own::Erased;
 
 const EDITION: &str = "2024";
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
@@ -46,9 +44,8 @@ fn flow_census() {
     // The test's one allocator, made at its top: a frame kept for the process (the store and
     // the front end take `Alloc<'static>`), as tests/front2_core_from_prim.rs keeps it; 32 GiB of
     // address space, committed only as used.
-    let frame: &'static Frame = Box::leak(Box::new(must_ok(Frame::with_reserve(32 << 30, blaze_mem::tag::Tag::Infer), "the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let a = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let a = std::alloc::Global;
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc_ = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -57,7 +54,7 @@ fn flow_census() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc_).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let cname = if crates.iter().any(|c| c.name == "bstd") { "bstd" } else { "blaze_std" };
     let krate = must_some(crates.iter().position(|c| c.name == cname), "bstd is a crate");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];

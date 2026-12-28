@@ -27,9 +27,7 @@
 use blaze_zir::file_items::Outline;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use std::vec::Vec;
-use crate::guarded::guard;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::{FileItemsView, Item, ItemIndex, ItemKind};
 
@@ -47,7 +45,7 @@ pub trait BodySource<'n>: NamesSource<'n> {
     /// Calls `each` once with the text of file `file` of the program's own crate and its
     /// outline; `false`, `each` not called, when there is no such text. An outline made for
     /// the call is made in `alloc`.
-    fn with_outline(self, file: u32, alloc: Alloc<'_>, each: &mut dyn FnMut(&str, &Outline)) -> bool;
+    fn with_outline(self, file: u32, alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &Outline)) -> bool;
 
     /// The text the item `key` is written in (a file or an expansion), from its row alone: no
     /// text is read and no file is proved at item grain ([`list_files_with`] asks it of every
@@ -65,7 +63,7 @@ impl<'n> BodySource<'n> for &'n Names<'n> {
         self.outline_at(0, At::File(file)).map(|(text, _)| text)
     }
 
-    fn with_outline(self, file: u32, _alloc: Alloc<'_>, each: &mut dyn FnMut(&str, &Outline)) -> bool {
+    fn with_outline(self, file: u32, _alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &Outline)) -> bool {
         // The solve's own outline of the file: nothing is outlined twice.
         match self.outline_at(0, At::File(file)) {
             Some((text, outline)) => {
@@ -90,7 +88,7 @@ impl<'n> BodySource<'n> for &'n source::Records<'n> {
         self.file_now(0, file)
     }
 
-    fn with_outline(self, file: u32, alloc: Alloc<'_>, each: &mut dyn FnMut(&str, &Outline)) -> bool {
+    fn with_outline(self, file: u32, alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &Outline)) -> bool {
         let Some(text) = self.file_now(0, file) else { return false };
         let Some(edition) = self.edition_of(0) else { return false };
         // The outline today's item rows' `outline` indexes are in: the same function over the
@@ -99,7 +97,7 @@ impl<'n> BodySource<'n> for &'n source::Records<'n> {
         let (written, local) = blaze_zir::syntax_settings(text);
         let verification = if local.is_enabled() { local } else { self.verification_enabled(0) };
         let outline = blaze_zir::file_items::outline_with_syntax(
-            text, edition, blaze_zir::Bodies::Skipped, extensions.with(written), verification, alloc,
+            text, edition, blaze_zir::Bodies::Skipped, extensions.with(written), verification,
         );
         each(text, &outline);
         true
@@ -133,46 +131,46 @@ pub enum Listing {
 /// Every body of the program's own crate (crate 0) over `names`, sorted by [`BodyRef`]: each
 /// free fn with a body, then each fn member of each impl and trait. A free fn's row that is
 /// also filed as a member is one body, the member.
-pub(crate) fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
+pub(crate) fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
     list_with(names, Listing::Fns, alloc)
 }
 
 /// [`list_bodies`] holding what `listing` names.
-pub fn list_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
+pub fn list_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
     list_crate_with(names, 0, listing, alloc)
 }
 
 /// Lists a crate's bodies in a shared names world.
-pub fn list_crate_with<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
+pub fn list_crate_with<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
     list_in(names, krate, listing, None, alloc)
 }
 
 /// The one listing of [`list_with`] and [`list_files_with`]: `files` `None` lists every item.
-fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
+fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
     let initializers = listing == Listing::FnsAndInitializers;
     // Whether the item `key` is listed by `files`: asked only of an item with text (a fn,
     // initializer or container), whose row has a place, so no row without one is asked.
     let selected = files.map(|files| {
-        let mut selected = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut selected = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &file in files {
-            selected.0.insert(file);
+            selected.insert(file);
         }
         selected
     });
     let in_files = |key: LibKey| match &selected {
         None => true,
-        Some(files) => matches!(names.written_in(key), Some(At::File(file)) if files.0.contains(&file)),
+        Some(files) => matches!(names.written_in(key), Some(At::File(file)) if files.contains(&file)),
     };
     let mut items = Vec::new();
     names.each_item(krate, &mut |key, _module| { items.push(key) });
     // Each file's text, asked once: a body's start is its text's offset in it.
-    let mut files = guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut files = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut start_in = |file: u32, text: &str| -> Option<u32> {
-        let base = match files.0.get(&file) {
+        let base = match files.get(&file) {
             Some(base) => *base,
             None => {
                 let base = if krate == 0 { names.own_file(file) } else { names.file_text(krate, file) };
-                files.0.insert(file, base);
+                files.insert(file, base);
                 base
             }
         }?;
@@ -344,7 +342,7 @@ impl<'n> ByChain<'n> {
 /// The index of `listed` (from [`list_bodies`] over the same `names`) by (file, chain), each
 /// chain computed by `chain` from the body's entry in its file's outline. Each file is
 /// outlined at most once; the rows and any outline made live in `alloc`.
-pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>, alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
+pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>, alloc: std::alloc::Global) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = Vec::new();
     let mut unplaced = 0u32;
     for l in listed {
@@ -391,7 +389,7 @@ pub fn index_outlined_by_chain<'n>(
     text: &str,
     outline: &Outline,
     chain: ChainOf<'_>,
-    alloc: Alloc<'n>,
+    alloc: std::alloc::Global,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
@@ -418,7 +416,7 @@ pub fn index_view_by_chain<'n>(
     view: FileItemsView<'_>,
     only_entries: Option<&[u32]>,
     chain: &dyn Fn(FileItemsView<'_>, ItemIndex) -> ContentId,
-    alloc: Alloc<'n>,
+    alloc: std::alloc::Global,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
@@ -483,7 +481,7 @@ fn chain_rows<'n>(
 /// are refused with [`ChainError::Collision`]. Multiple distinct `BodyRef`s at the exact same
 /// `(file, chain, entry)` — produced when one physical file is mounted in multiple modules of the
 /// same crate via `#[path = "..."]` — are all preserved in deterministic `BodyRef` order.
-fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32, _alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
+fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32, _alloc: std::alloc::Global) -> Result<ByChain<'n>, ChainError<'n>> {
     rows.sort_unstable_by(|a, b| (a.0, &a.1.0, a.3, a.2).cmp(&(b.0, &b.1.0, b.3, b.2)));
     for pair in rows.windows(2) {
         if let [first, second] = pair {
@@ -508,8 +506,7 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
 
     #[test]
     fn by_chain_preserves_multi_mounted_same_entry_and_refuses_collisions() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let chain = ContentId([7u8; 32]);
         let body_a = BodyRef::Free(key(1));
         let body_b = BodyRef::Free(key(2));

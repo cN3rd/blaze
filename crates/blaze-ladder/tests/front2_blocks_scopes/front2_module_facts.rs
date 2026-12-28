@@ -31,7 +31,6 @@ use blaze_ladder::front2::tables::head::signature_name;
 use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Make, MakeRefused, SaidWhat, check_body};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
-use blaze_own::Alloc;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::Written;
 use blaze_scope::names_cells::{Section, crate_table, seen_in};
@@ -244,8 +243,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
@@ -306,12 +305,12 @@ fn kept(dep: &'static str) -> &'static Kept {
     ];
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "crate index"))), ..Sysroot::default() };
     let g = a();
-    let bump = blaze_own::testing::bump();
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts { dep }, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), keys: Vec::new(), crate_names: Vec::new(), cells: HashMap::new() };
     for c in names.crates().iter() {
-        let names_bytes = aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), bump);
-        let items_bytes = aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), bump);
+        let names_bytes = aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), bump);
+        let items_bytes = aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), bump);
         let wholes = [(Section::Names, names_bytes), (Section::Items, items_bytes)];
         let table = crate_table(c, names_bytes, items_bytes, &wholes, bump).unwrap_or_else(|e| panic!("the cell table of `{}`: {e:?}", c.name));
         let mut prefix = [0u8; 8];
@@ -330,9 +329,9 @@ fn kept(dep: &'static str) -> &'static Kept {
 /// One worker's reader over the shared bytes.
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     let g = a();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()), g)));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, frame, g)))
+    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
 }
 
 /// The item `path` names from crate `krate`'s root, in `ns` for its last segment.
@@ -353,7 +352,7 @@ struct MapMake {
 }
 
 impl<'a> Make<'a> for MapMake {
-    fn make(&self, want: &CellId, _made: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
+    fn make(&self, want: &CellId, _made: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
         let mut text = format!("{want:?}");
         if self.edited.contains(want) {
             text.push_str(" edited");
@@ -363,22 +362,22 @@ impl<'a> Make<'a> for MapMake {
 }
 
 fn body_frame() -> BodyFrame<'static> {
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the body's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
 }
 
 /// One body task: a task error (the find's refusal) fails the test by the body's path.
-fn run(records: &'static Records<'static>, path: &[&str]) -> BodyOut<'static> {
+fn run(records: &'static Records<'static>, path: &[&str]) -> BodyOut {
     let key = item(records, APP_AT, Namespace::Values, path);
     let g = a();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
-    check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }, blaze_own::testing::heap().shared()).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))
+    check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }, std::alloc::Global).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))
 }
 
 /// Whether a result is not today's under `edit`: a read whose digest moved.
-fn dirtied(out: &BodyOut<'_>, edit: &MapMake) -> bool {
-    let mut made = SVec::new_in(blaze_own::testing::heap().shared());
+fn dirtied(out: &BodyOut, edit: &MapMake) -> bool {
+    let mut made = SVec::new_in(std::alloc::Global);
     out.done.reads.iter().any(|(id, saw)| crate::must_ok(edit.make(id, &mut made), "a digest") != *saw)
 }
 

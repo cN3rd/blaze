@@ -19,14 +19,11 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, RunError};
 use blaze_ladder::seam::FrontEnd;
-use blaze_mem::Frame;
-use blaze_ladder::Covariant;
-use blaze_own::Erased;
 use std::vec::Vec as CapVec;
 use blaze_scope::package_path::PackagePath;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::names_cells::{NameCell, Section};
-use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
+use blaze_scope::resolve::{CrateInput, Names, ScopeStorage, SourceTexts, aligned, resolve_crates};
 use blaze_scope::task::Serial;
 use blaze_scope::{items_record, names_record};
 use blaze_typeck::{Expr, ExprId, ItemKey, List, PortableTys};
@@ -156,28 +153,28 @@ impl<'a> Load<'a> for Kept<'a> {
     }
 }
 
-fn keep<'a>(names: &Names<'_>, frame: &'a Frame, alloc: blaze_own::Alloc<'a>) -> &'a Kept<'a> {
+fn keep<'a>(names: &Names<'a>, storage: &'a ScopeStorage<'_>) -> Kept<'a> {
     let crates = names.crates().iter().map(|c| {
         let file = &c.files[0];
         KeptCrate {
             key: c.key,
-            names: aligned(&names_record::encode(blaze_own::testing::arena(), c).must("names record"), blaze_own::testing::bump()),
-            items: aligned(&items_record::encode_with(c, names, alloc).must("items record"), blaze_own::testing::bump()),
-            path: frame.alloc_str(file.package.as_str()),
-            text: frame.alloc_str(file.text),
+            names: aligned(&names_record::encode(c).must("names record"), storage),
+            items: aligned(&items_record::encode_with(c, names).must("items record"), storage),
+            path: file.package.as_str(),
+            text: file.text,
             expansions: c.expansions.iter().filter_map(|(call, e)| {
                 use blaze_scope::expansion_origins::OriginsError;
                 let made = e.made?;
                 let origins: &[u8] = match made.origins {
-                    Ok(bytes) => frame.alloc_slice_copy(bytes),
+                    Ok(bytes) => bytes,
                     Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => &[],
                     Err(error) => panic!("origins of expansion {call:x}: {error}"),
                 };
-                Some((*call, &*frame.alloc_str(made.text), origins))
+                Some((*call, made.text, origins))
             }).collect(),
         }
     }).collect();
-    frame.alloc(Kept(crates))
+    Kept(crates)
 }
 
 fn on_checker_stack<R: Send + 'static>(run: impl FnOnce() -> R + Send + 'static) -> R {
@@ -230,9 +227,8 @@ fn row(front: &dyn FrontEnd, key: ItemKey) -> Row<'_> {
 
 fn with_programs<R: Send + 'static>(text: &'static str, inspect: impl for<'n> FnOnce(&'n Names<'n>, &dyn FrontEnd, &mut dyn FrontEnd) -> R + Send + 'static) -> R {
     let run = move || {
-        let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("the fixture's frame")));
-        let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-        let a = erased.handle();
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -240,14 +236,17 @@ fn with_programs<R: Send + 'static>(text: &'static str, inspect: impl for<'n> Fn
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("fixture inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("fixture names: {e}"));
+        let scope_storage = ScopeStorage::default();
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("fixture names: {e}"));
         let whole = Front2Program::new(&names, frame, &files, a).unwrap_or_else(|e| panic!("whole program: {e}"));
         let entry = whole.function(whole.entry().must("the fixture exports main")).must("indexed function row").key;
 
         let c = names.krate(0);
-        let kept = keep(&names, frame, a);
-        let log = frame.alloc(Log::new(&["ladder"], a));
-        let records = frame.alloc(Records::new(frame.alloc_slice_copy(&[c.key]), kept, log, frame, a));
+        let kept = keep(&names, &scope_storage);
+        let log = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(&["ladder"], a)));
+        let record_keys = &[c.key];
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
         let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry), a).unwrap_or_else(|e| panic!("lazy program: {e}"));
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).unwrap_or_else(|e| panic!("lazy entry: {e}"));
         lazy.check_one(entry).unwrap_or_else(|e| panic!("checking main: {e}")).must("main has a body");
@@ -347,7 +346,7 @@ struct FixtureFiles<'a>(&'a [(&'a str, &'static str)]);
 /// Supply the real digest of the items sections used by binding. The remaining checker
 /// cells need only be stable within this fixture.
 impl<'a> Make<'a> for Kept<'_> {
-    fn make(&self, want: &CellId, _: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
+    fn make(&self, want: &CellId, _: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
         for c in &self.0 {
             let items = NameCell::Whole { krate: c.key.prefix(), section: Section::Items };
             if want.of == blaze_drive::key::crate_scope_name(&c.key) && want.cell.0 == items.key() {
@@ -357,10 +356,12 @@ impl<'a> Make<'a> for Kept<'_> {
             if want.of == blaze_drive::key::crate_scope_name(&c.key) && want.cell.0 == syms.key() {
                 let record = blaze_scope::names_record::NamesRecord::open(blaze_scope::names_record::Verified::check(c.names).must("names record"));
                 let text = c.text;
-                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(c.items, blaze_own::testing::heap().alloc(), move |index, _, _, edition| {
+                let current_files = &ScopeStorage::default();
+                let read_file = move |index, _, _, edition| {
                     if index != 0 { return Ok(None); }
-                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, blaze_own::testing::bump()).map(Some)
-                }).must("items record");
+                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, current_files).map(Some)
+                };
+                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(c.items, &read_file).must("items record");
                 let read = |of: blaze_scope::items_record::TextOf<'_>| match of {
                     blaze_scope::items_record::TextOf::File { index: 0, .. } => Some(text),
                     blaze_scope::items_record::TextOf::File { .. } | blaze_scope::items_record::TextOf::Expansion { .. } => None,
@@ -371,10 +372,12 @@ impl<'a> Make<'a> for Kept<'_> {
             if want.of == blaze_drive::key::crate_scope_name(&c.key) && want.cell.0 == exports.key() {
                 let record = blaze_scope::names_record::NamesRecord::open(blaze_scope::names_record::Verified::check(c.names).must("names record"));
                 let text = c.text;
-                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(c.items, blaze_own::testing::heap().alloc(), move |index, _, _, edition| {
+                let current_files = &ScopeStorage::default();
+                let read_file = move |index, _, _, edition| {
                     if index != 0 { return Ok(None); }
-                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, blaze_own::testing::bump()).map(Some)
-                }).must("items record");
+                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, current_files).map(Some)
+                };
+                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(c.items, &read_file).must("items record");
                 let read = |of: blaze_scope::items_record::TextOf<'_>| match of {
                     blaze_scope::items_record::TextOf::File { index: 0, .. } => Some(text),
                     blaze_scope::items_record::TextOf::File { .. } | blaze_scope::items_record::TextOf::Expansion { .. } => None,
@@ -397,9 +400,8 @@ impl<'a> SourceTexts<'a> for FixtureFiles<'_> {
 /// its caller, the crate keys and the definition's signature identical.
 fn compare_binding(provider: &'static str, plant: bool) {
     on_checker_stack(move || {
-        let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame")));
-        let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-        let a = erased.handle();
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: CALLER }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -415,9 +417,10 @@ fn compare_binding(provider: &'static str, plant: bool) {
                 root: "/provider/src/lib.rs", shown_from: "/provider", deps: &[], ..app
             },
         ];
+        let scope_storage = ScopeStorage::default();
         let solve = |provider| {
             let roots = [(app.root, CALLER), (crates[1].root, provider)];
-            resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names")
+            resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names")
         };
         let names = solve(provider);
         let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named fixture item");
@@ -432,9 +435,11 @@ fn compare_binding(provider: &'static str, plant: bool) {
         } else {
             &names
         };
-        let log = frame.alloc(Log::new(&["ladder", "provider"], a));
-        let kept = keep(from, frame, a);
-        let records = frame.alloc(Records::new(frame.alloc_slice_copy(&[crates[0].key, crates[1].key]), kept, log, frame, a));
+        let log = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(&["ladder", "provider"], a)));
+        let kept = keep(from, &scope_storage);
+        let record_keys = &[crates[0].key, crates[1].key];
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
         let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry), a).must("lazy fixture");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let checked = lazy.check_one(entry);
@@ -450,7 +455,7 @@ fn compare_binding(provider: &'static str, plant: bool) {
         };
         let body = BodyFrame { frame, alloc: a, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
         heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, kept, blaze_own::testing::heap().shared())
+        let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, &kept, std::alloc::Global)
             .must("the caller's BodyCheck read list");
         let reads = recorder.finish().must("binding reads");
         for c in crates {
@@ -475,7 +480,7 @@ fn compare_binding(provider: &'static str, plant: bool) {
         let (i, checked) = checked.must("lazy check").must("main has a body");
         let &[called] = checked.callees.column::<1>() else { panic!("main calls just the declaration") };
         assert_eq!(called, checker_of(declaration));
-        let mut ground = PortableTys::new_in(a);
+        let mut ground = PortableTys::new_in();
         let w = whole.resolve(whole.entry().must("whole main"), called, List::EMPTY, &mut ground).must("whole binding");
         let l = lazy.resolve(i, called, List::EMPTY, &mut ground).must("lazy binding");
         assert_eq!(w, (checker_of(lib(1, DROP_PANIC)), List::EMPTY));
@@ -483,15 +488,17 @@ fn compare_binding(provider: &'static str, plant: bool) {
         if plant {
             assert_ne!(w, l, "the comparison must catch the other module's definition");
             let syms = NameCell::InternalSymbols { krate: crates[1].key.prefix() };
-            let bump = blaze_own::testing::bump();
-            let orig_names = blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(erased.arena(), names.krate(1)).must("original provider names"), bump);
-            let orig_items = blaze_scope::resolve::aligned(&items_record::encode_with(names.krate(1), &names, a).must("original provider items"), bump);
-            let digest_of = |n_bytes: &[u8], i_bytes: &[u8], text: &'static str| {
+            let bump = &blaze_scope::resolve::ScopeStorage::default();
+            let orig_names = blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(names.krate(1)).must("original provider names"), bump);
+            let orig_items = blaze_scope::resolve::aligned(&items_record::encode_with(names.krate(1), &names).must("original provider items"), bump);
+            let digest_of = |n_bytes: &[u8], i_bytes: &[u8], text: &str| {
                 let record = blaze_scope::names_record::NamesRecord::open(blaze_scope::names_record::Verified::check(n_bytes).must("names record"));
-                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(i_bytes, blaze_own::testing::heap().alloc(), move |index, _, _, edition| {
+                let current_files = &ScopeStorage::default();
+                let read_file = move |index, _, _, edition| {
                     if index != 0 { return Ok(None); }
-                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, blaze_own::testing::bump()).map(Some)
-                }).must("items record");
+                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, current_files).map(Some)
+                };
+                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(i_bytes, &read_file).must("items record");
                 let read = |of: blaze_scope::items_record::TextOf<'_>| match of {
                     blaze_scope::items_record::TextOf::File { index: 0, .. } => Some(text),
                     blaze_scope::items_record::TextOf::File { .. } | blaze_scope::items_record::TextOf::Expansion { .. } => None,
@@ -553,9 +560,8 @@ pub extern "C" fn main() -> i32 {
 "#;
     on_checker_stack(|| {
         for (panic, selected, other) in [(Panic::Abort, 2, 1), (Panic::Unwind, 1, 2)] {
-            let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame")));
-            let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-            let a = erased.handle();
+            let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+            let a = std::alloc::Global;
             let files = [SourceFile { path: ROOT, text: MAIN }];
             let tc = Toolchain::none(a);
             let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -576,16 +582,19 @@ pub extern "C" fn main() -> i32 {
                 runtime("panic_abort", "/panic_abort/src/lib.rs"),
             ];
             let roots = [(app.root, MAIN), (crates[1].root, RUNTIME), (crates[2].root, RUNTIME)];
-            let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names");
+            let scope_storage = ScopeStorage::default();
+            let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
             let key = |krate, name: &str| {
                 let (lib, _, _) = names.items(krate).find(|(lib, _, _)| names.name_of(*lib) == Some(name)).must("named fixture item");
                 checker_of(lib)
             };
             let entry = key(0, "main");
             let whole = Front2Program::new(&names, frame, &files, a).must("whole program");
-            let kept = keep(&names, frame, a);
-            let log = frame.alloc(Log::new(&["ladder", "panic_unwind", "panic_abort"], a));
-            let records = frame.alloc(Records::new(frame.alloc_slice_copy(&crates.map(|c| c.key)), kept, log, frame, a));
+            let kept = keep(&names, &scope_storage);
+            let log = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(&["ladder", "panic_unwind", "panic_abort"], a)));
+            let record_keys = &crates.map(|c| c.key);
+            let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+            let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
             let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry), a).must("lazy program");
             lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
             let (i, checked) = lazy.check_one(entry).must("check main").must("main has a body");
@@ -593,7 +602,7 @@ pub extern "C" fn main() -> i32 {
                 let decl = key(0, symbol);
                 assert!(checked.callees.column::<1>().contains(&decl));
                 let expected = key(selected, symbol);
-                let mut ground = PortableTys::new_in(a);
+                let mut ground = PortableTys::new_in();
                 let w = whole.resolve(whole.entry().must("whole main"), decl, List::EMPTY, &mut ground).must("whole binding");
                 let l = lazy.resolve(i, decl, List::EMPTY, &mut ground).must("lazy binding");
                 assert_eq!(w, (expected, List::EMPTY), "{panic:?} {symbol}");
@@ -693,16 +702,17 @@ fn a_stored_caller_site_uses_the_current_file_before_building_a_body() {
 
         // Use the original names and items bytes over the changed file, exactly as a
         // first-call store hit does. No program has been made over these records.
-        let frame: &'static Frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame")));
-        let erased = frame.alloc(Erased::new(frame));
-        let a = erased.handle();
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let a = std::alloc::Global;
         let c = names.krate(0);
-        let kept = keep(names, frame, a);
-        let mut moved = kept.0.clone();
-        moved[0].text = frame.alloc_str(&format!("\n\n\n{TRACKED}"));
-        let kept = frame.alloc(Kept(moved));
-        let log = frame.alloc(Log::new(&["ladder"], a));
-        let records = frame.alloc(Records::new(frame.alloc_slice_copy(&[c.key]), kept, log, frame, a));
+        let scope_storage = ScopeStorage::default();
+        let mut kept = keep(names, &scope_storage);
+        let moved = format!("\n\n\n{TRACKED}");
+        kept.0[0].text = &moved;
+        let log = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(&["ladder"], a)));
+        let record_keys = &[c.key];
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
         assert_eq!(records.source_position(key, site, a), Ok((line + 3, 5)));
         assert!(records.errors().is_empty(), "{:?}", records.errors());
         println!("stored caller site: three lines later in the current file, still column 5");
@@ -720,15 +730,14 @@ impl Copy for u8 {}
 
 /// Place a previously sealed site using the original names records and today's file.
 fn cold_position(names: &Names<'_>, current: &'static str, item: ItemKey, offset: u32) -> Result<(u32, u32), blaze_ladder::seam::PositionGap> {
-    let frame = Box::leak(Box::new(Frame::new(blaze_mem::tag::Tag::Infer).must("records reader's frame")));
-    let erased = frame.alloc(Erased::new(&*frame));
-    let a = erased.handle();
-    let mut old = keep(names, frame, a).0.clone();
-    old[0].text = current;
-    let kept = frame.alloc(Kept(old));
-    let keys = frame.alloc_slice_copy(&[names.krate(0).key]);
-    let log = frame.alloc(Log::new(&["ladder"], a));
-    let records = frame.alloc(Records::new(keys, kept, log, frame, a));
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let a = std::alloc::Global;
+    let mut kept = keep(names, &scope_storage);
+    kept.0[0].text = current;
+    let keys = &*(&[names.krate(0).key]).to_vec();
+    let log = &(Log::new(&["ladder"], a));
+    let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+    let records = &(Records::new(keys, &kept, log, &reader_storage, a));
     let result = records.source_position(item, offset, a);
     if result.is_ok() {
         assert!(records.errors().is_empty(), "{:?}", records.errors());
@@ -1020,8 +1029,8 @@ mod inner {
     pub unsafe extern "C" fn weak_fallback_fn() -> i32 { 0 }
 }
 "#;
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
-        let a = blaze_own::testing::heap().alloc();
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1042,7 +1051,8 @@ mod inner {
             },
         ];
         let roots = [(app.root, caller), (crates[1].root, provider)];
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names");
+        let scope_storage = ScopeStorage::default();
+        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
         let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named item");
         let main = lib(0, "main");
         let entry = checker_of(main);
@@ -1054,15 +1064,17 @@ mod inner {
         let def_custom = checker_of(lib(1, "impl_custom"));
 
         let whole = Front2Program::new(&names, &frame, &files, a).must("whole program");
-        let log = frame.alloc(Log::new(&["ladder", "provider"], a));
-        let kept = keep(&names, &frame, a);
-        let records = frame.alloc(Records::new(frame.alloc_slice_copy(&[crates[0].key, crates[1].key]), kept, log, &frame, a));
+        let log = &(Log::new(&["ladder", "provider"], a));
+        let kept = keep(&names, &scope_storage);
+        let record_keys = &[crates[0].key, crates[1].key];
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
         let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry), a).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(entry).must("lazy check main").must("main has a body");
         let wi = whole.entry().must("whole main");
 
-        let mut ground = PortableTys::new_in(a);
+        let mut ground = PortableTys::new_in();
         // Strong Rust exports resolve identically in whole and lazy to their Rust definitions and become FnKind::Free.
         assert_eq!(whole.resolve(wi, decl_nm, List::EMPTY, &mut ground).must("whole no_mangle"), (def_nm, List::EMPTY));
         assert_eq!(lazy.resolve(li, decl_nm, List::EMPTY, &mut ground).must("lazy no_mangle"), (def_nm, List::EMPTY));
@@ -1098,7 +1110,7 @@ mod inner {
             frame: &frame, alloc: a, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
             heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None,
         };
-        let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, kept, blaze_own::testing::heap().shared())
+        let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, &kept, std::alloc::Global)
             .must("caller BodyCheck read list");
         for c in crates {
             let exports = TableRead::Names(NameCell::Exports { krate: c.key.prefix() });
@@ -1127,8 +1139,8 @@ pub extern "C" fn main() -> i32 {
 mod a { #[unsafe(no_mangle)] pub unsafe extern "C" fn dup_sym() -> i32 { 1 } }
 mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i32 { 2 } }
 "#;
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
-        let a = blaze_own::testing::heap().alloc();
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1149,14 +1161,17 @@ mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i
             },
         ];
         let roots = [(app.root, caller), (crates[1].root, provider)];
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names");
+        let scope_storage = ScopeStorage::default();
+        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
         let main = names.items(0).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some("main")).must("main");
         let entry = checker_of(main);
 
         let whole = Front2Program::new(&names, &frame, &files, a);
-        let log = frame.alloc(Log::new(&["ladder", "provider"], a));
-        let kept = keep(&names, &frame, a);
-        let records = frame.alloc(Records::new(frame.alloc_slice_copy(&[crates[0].key, crates[1].key]), kept, log, &frame, a));
+        let log = &(Log::new(&["ladder", "provider"], a));
+        let kept = keep(&names, &scope_storage);
+        let record_keys = &[crates[0].key, crates[1].key];
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
         let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry), a).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let checked = lazy.check_one(entry);
@@ -1215,8 +1230,8 @@ pub unsafe extern "C" fn mismatch_arity(_a: i32) -> i32 { 40 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
 "#;
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
-        let a = blaze_own::testing::heap().alloc();
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1237,7 +1252,8 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
             },
         ];
         let roots = [(app.root, caller), (crates[1].root, provider)];
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names");
+        let scope_storage = ScopeStorage::default();
+        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
         let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named item");
         let main = lib(0, "main");
         let entry = checker_of(main);
@@ -1248,9 +1264,11 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
         let def_matched = checker_of(lib(1, "matched_rt"));
 
         let whole = Front2Program::new(&names, &frame, &files, a).must("whole program");
-        let log = frame.alloc(Log::new(&["ladder", "provider"], a));
-        let kept = keep(&names, &frame, a);
-        let records = frame.alloc(Records::new(frame.alloc_slice_copy(&[crates[0].key, crates[1].key]), kept, log, &frame, a));
+        let log = &(Log::new(&["ladder", "provider"], a));
+        let kept = keep(&names, &scope_storage);
+        let record_keys = &[crates[0].key, crates[1].key];
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(record_keys, &kept, log, &reader_storage, a));
         let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry), a).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, checked) = lazy.check_one(entry).must("lazy check main").must("main has a body");
@@ -1281,7 +1299,7 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
         check_row(&lazy, decl_mismatch, FnKind::Foreign, "mismatch_arity");
 
         // Plain extern with matching arity still binds to the same-program Rust export.
-        let mut ground = PortableTys::new_in(a);
+        let mut ground = PortableTys::new_in();
         assert_eq!(whole.resolve(wi, decl_matched, List::EMPTY, &mut ground).must("whole matched_rt"), (def_matched, List::EMPTY));
         assert_eq!(lazy.resolve(li, decl_matched, List::EMPTY, &mut ground).must("lazy matched_rt"), (def_matched, List::EMPTY));
         check_row(&whole, decl_matched, FnKind::Free, "");
@@ -1323,8 +1341,8 @@ pub unsafe extern "C" fn rt_getenv() -> i32 { 20 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rt_other() -> i32 { 30 }
 "#;
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
-        let a = blaze_own::testing::heap().alloc();
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: app_src }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1370,7 +1388,8 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
             (crates[2].root, shim_a_src),
             (crates[3].root, shim_b_src),
         ];
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names");
+        let scope_storage = ScopeStorage::default();
+        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
         let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named item");
         let entry = checker_of(lib(0, "main"));
         let decl_getenv = checker_of(lib(0, "rt_getenv"));
@@ -1379,17 +1398,18 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
         let base_other = checker_of(lib(1, "rt_other"));
         let shim_a_getenv = checker_of(lib(2, "rt_getenv"));
 
-        let log = frame.alloc(Log::new(&["ladder", "base_rt", "shim_a", "shim_b"], a));
-        let kept = keep(&names, &frame, a);
-        let keys = frame.alloc_slice_copy(&[crates[0].key, crates[1].key, crates[2].key, crates[3].key]);
-        let records = frame.alloc(Records::new(keys, kept, log, &frame, a));
+        let log = &(Log::new(&["ladder", "base_rt", "shim_a", "shim_b"], a));
+        let kept = keep(&names, &scope_storage);
+        let keys = &*(&[crates[0].key, crates[1].key, crates[2].key, crates[3].key]).to_vec();
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(keys, &kept, log, &reader_storage, a));
 
         // An unlinked sysroot crate can supply lang rows. Its exports stay out of the
         // program even when the same symbol exists in a workspace dependency.
         let mut ordinary = LazyProgram::from_records(records, &frame, &[0, 2], Some(entry), a).must("lang rows from shim_a");
         ordinary.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = ordinary.check_one(entry).must("lazy check main").must("main has a body");
-        let mut ground = PortableTys::new_in(a);
+        let mut ground = PortableTys::new_in();
         assert_eq!(ordinary.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("workspace getenv"), (base_getenv, List::EMPTY));
 
         // Replacing shim_b must also remove it from the link roots or its rt_other
@@ -1399,7 +1419,7 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
         lazy.set_export_override_crates(&[2]);
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(entry).must("lazy check main").must("main has a body");
-        let mut ground = PortableTys::new_in(a);
+        let mut ground = PortableTys::new_in();
         assert_eq!(lazy.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("override getenv"), (shim_a_getenv, List::EMPTY));
         assert_eq!(lazy.resolve(li, decl_other, List::EMPTY, &mut ground).must("fallback other"), (base_other, List::EMPTY));
 
@@ -1422,16 +1442,18 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
         // conflicts. Without injection, linking shim_a directly conflicts on rt_getenv.
         let duplicate = |dep: (&'static str, usize), overrides: &[usize], symbol: &str| {
             let deps = [("base_rt", 1), dep];
+            let scope_storage = ScopeStorage::default();
             let mut linked = crates;
             linked[0].deps = &deps;
             linked[0].key = CrateItemKey(ContentId::of("override fixture app with dependency", dep.0.as_bytes()));
-            let names = resolve_crates(&linked, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("linked names");
+            let names = resolve_crates(&linked, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("linked names");
             let main = names.items(0).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some("main")).must("linked main");
             let entry = checker_of(main);
-            let log = frame.alloc(Log::new(&["ladder", "base_rt", "shim_a", "shim_b"], a));
-            let kept = keep(&names, &frame, a);
-            let keys = frame.alloc_slice_copy(&linked.map(|c| c.key));
-            let records = frame.alloc(Records::new(keys, kept, log, &frame, a));
+            let log = &(Log::new(&["ladder", "base_rt", "shim_a", "shim_b"], a));
+            let kept = keep(&names, &scope_storage);
+            let keys = &*(&linked.map(|c| c.key)).to_vec();
+            let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+            let records = &(Records::new(keys, &kept, log, &reader_storage, a));
             let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry), a).must("linked program");
             lazy.set_export_override_crates(overrides);
             lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
@@ -1624,8 +1646,8 @@ pub extern "C" fn __non_cb_weak_rt() -> i32 { 0 }
 pub extern "C" fn __rust_enable_lse() {}
 "#;
 
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
-        let a = blaze_own::testing::heap().alloc();
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text: app_src }];
         let tc = Toolchain::none(a);
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
@@ -1669,7 +1691,8 @@ pub extern "C" fn __rust_enable_lse() {}
             (crates[2].root, other_src),
             (crates[3].root, strong_override_src),
         ];
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, blaze_own::testing::bump()).must("fixture names");
+        let scope_storage = ScopeStorage::default();
+        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
         let lib = |krate, name| {
             names
                 .items(krate)
@@ -1703,15 +1726,16 @@ pub extern "C" fn __rust_enable_lse() {}
         // 1. Verify Front2Program & LazyProgram agree on every compiler_builtins weak runtime symbol
         //    AND every negative control (fma, roundeven, non-compiler_builtins weak).
         let whole = Front2Program::new(&names, &frame, &files, a).must("whole program");
-        let log = frame.alloc(Log::new(&["ladder", "compiler_builtins", "other_rt", "strong_lse"], a));
-        let kept = keep(&names, &frame, a);
-        let crate_keys = frame.alloc_slice_copy(&[crates[0].key, crates[1].key, crates[2].key, crates[3].key]);
-        let records = frame.alloc(Records::new(crate_keys, kept, log, &frame, a));
+        let log = &(Log::new(&["ladder", "compiler_builtins", "other_rt", "strong_lse"], a));
+        let kept = keep(&names, &scope_storage);
+        let crate_keys = &*(&[crates[0].key, crates[1].key, crates[2].key, crates[3].key]).to_vec();
+        let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &(Records::new(crate_keys, &kept, log, &reader_storage, a));
         let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(main_key), a).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(main_key).must("lazy check main").must("main has body");
         let wi = whole.entry().must("whole main");
-        let mut ground = PortableTys::new_in(a);
+        let mut ground = PortableTys::new_in();
 
         for sym in ["__rust_divhc3", "__powitf2", "__aarch64_cas4_acq_rel", "sqrtf128", "fmaximum"] {
             let decl = checker_of(lib(0, sym));
@@ -1802,6 +1826,7 @@ pub extern "C" fn __rust_enable_lse() {}
         let main_sym = walk.symbol(main_row);
         let init_sym = walk.symbol(init_row);
         let mut exported_fns = CapVec::<blaze_export::RecordFunction<'_>>::new();
+        let data_words = elsa::FrozenVec::new();
         let mut exported_data = CapVec::<blaze_export::Data<'_>>::new();
         for r in 0..walk.len() {
             let key = walk.key(r).unwrap_or_else(|| panic!("row {r} missing code key"));
@@ -1836,7 +1861,7 @@ pub extern "C" fn __rust_enable_lse() {}
                         blaze_code::datum::Place::Zeroed { len } => blaze_export::DataPlace::Zeroed { len },
                     };
                     let align = u32::try_from(dv.align()).must("datum align");
-                    let words_slice = frame.alloc_slice_copy(words.as_slice());
+                    let words_slice = data_words.push_get(words);
                     { 
                         exported_data.push(blaze_export::Data {
                             target: blaze_code::record::Target { space: blaze_code::record::Space::Static, symbol: sym },
@@ -1874,8 +1899,7 @@ pub extern "C" fn __rust_enable_lse() {}
             &[],
             blaze_export::Platform::LinuxArm64,
             blaze_export::IncrementalLayoutConfig::COMPACT,
-            &mut blaze_export::VecImageSink::new(&mut elf_bytes, a),
-            a,
+            &mut blaze_export::VecImageSink::new(&mut elf_bytes),
             &blaze_export::SequentialExportRunner,
         )
         .must("in-memory ELF sink is infallible")

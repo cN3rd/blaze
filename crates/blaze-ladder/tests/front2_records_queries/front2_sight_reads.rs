@@ -22,8 +22,6 @@ use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::buckets::{BucketRead, Buckets, Seen, Unseen};
 use blaze_ladder::front2::source::NamesSource;
-use blaze_mem::Frame;
-use blaze_own::Erased;
 
 const MAIN: &str = "pub struct Mine;
 
@@ -47,9 +45,8 @@ fn id(key: blaze_id::CrateItemKey) -> u128 {
 
 #[test]
 fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
-    let frame: &'static Frame = Box::leak(Box::new(Frame::with_reserve(32 << 30, blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let erased: &'static Erased<&'static Frame> = frame.alloc(Erased::new(frame));
-    let a = erased.handle();
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -58,7 +55,7 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
     let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let core = crates.iter().position(|c| c.name == "core").must("the toolchain's `core`");
     let program = 0usize;
     let core_id = id((&names).crate_key(core).must("core's key"));
@@ -70,7 +67,7 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
         rows.iter().filter(|r| sight.sees_read(r)).count()
     };
 
-    let b = Buckets::lazy_in(&names, blaze_own::testing::heap().alloc());
+    let b = Buckets::lazy_in(&names, std::alloc::Global);
     assert!(
         matches!(b.sight_made(Seen::From(core)), Err(Unseen::NotMade { krate }) if krate == core),
         "before any trait question of core's bodies, core's sight is refused by name, never the program's"
@@ -87,7 +84,7 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
     assert_eq!(kept(&b, Seen::Program), 3, "a ground question's rows are the whole program's");
 
     // The control: the cause removed, core's rows keep the program's crate's bucket again.
-    let mut planted = Buckets::lazy_in(&names, blaze_own::testing::heap().alloc());
+    let mut planted = Buckets::lazy_in(&names, std::alloc::Global);
     planted.plant_whole_program_sight();
     let _ = planted.sight(&names, Seen::From(core), a).unwrap_or_else(|e| panic!("core's planted sight: {e}"));
     let planted_kept = kept(&planted, Seen::From(core));

@@ -31,18 +31,15 @@
 //! The lines are the test's own format strings, moved: one phrase of `REACHABLE:`, the test's
 //! `his main`, is the caller's [`Ask::label`], and the test passes exactly `his main`.
 
-use super::{
-    Alloc, Body, BuildOrder, CheckFail, Checked, Consts, First, Front2, Front2Program, LibKey, Names,
-    Prepares, Reached, Records, SourceFile, Spelling, Start, Starts, Store, check_body, reach_all,
-};
+use super::{Body, BuildOrder, CheckFail, Checked, Consts, First, Front2, Front2Program, LibKey, Names, Prepares, Reached, Records, SourceFile, Spelling, Start, Starts, Store, check_body, reach_all};
 
 use crate::front2::body::lower_fn;
 
 use core::fmt::{self, Write as _};
 
 use hashbrown::HashMap as Map;
-use blaze_own::cap::{String, Vec};
-use crate::guarded::Covariant;
+use std::string::String;
+use std::vec::Vec;
 
 /// The resolved world a walk runs over: the names (every crate, every dependency, with the
 /// proc-macro expansions and build-script outputs they were resolved with), the frames, and
@@ -50,11 +47,11 @@ use crate::guarded::Covariant;
 pub struct World<'w, 'n> {
     pub names: &'n Names<'n>,
     /// The command's frame: the walk's front end keeps its bodies' local items here.
-    pub frame: &'n blaze_mem::Frame,
+    pub frame: &'n crate::front2::locals::LocalSources,
     /// The builds survey's frame: the program it builds is made apart from the walk.
-    pub survey_frame: &'n blaze_mem::Frame,
+    pub survey_frame: &'n crate::front2::locals::LocalSources,
     /// The declarative macros' prepared definitions, shared by every lowering.
-    pub prepared: &'n Prepares<'n>,
+    pub prepared: &'n Prepares,
     pub sources: &'w [SourceFile<'w>],
     /// By crate index, the crate's name: how a fn is named in the class lists ([`Shown`]).
     pub crate_names: &'w [&'w str],
@@ -115,7 +112,7 @@ pub struct Ask<'a> {
 /// One stage of a walk, for a caller's own lines between the walk's ([`WalkHooks`]).
 pub struct Stage<'a, 'r, 'n> {
     pub records: &'a mut Records<'r, 'n>,
-    pub prepared: &'n Prepares<'n>,
+    pub prepared: &'n Prepares,
     /// Every root that lowered, in the order given.
     pub bodies: &'a [Body<'n>],
     /// The indices in [`Self::bodies`] of the roots the walk starts from (those that spelled).
@@ -235,7 +232,7 @@ impl fmt::Display for Shown<'_, '_> {
 const MOST_SAID: usize = 300;
 
 /// `what` on one line (a newline written as a space), cut at [`MOST_SAID`] characters.
-fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, _alloc: Alloc<'_>) -> fmt::Result {
+fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, _alloc: std::alloc::Global) -> fmt::Result {
     let mut text = String::new();
     write!(text, "{what}")?;
     for c in text.chars().take(MOST_SAID) {
@@ -247,9 +244,9 @@ fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, _alloc: Alloc<'_
 /// Count each class once, retaining the first example and its encounter order.
 fn classes_of<'a, 's, T: Copy>(
     examples: impl Iterator<Item = (&'s str, T)>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Vec<(&'s str, usize, T)>, fmt::Error> {
-    let mut by_class = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut by_class = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut classes = Vec::new();
     for (class, example) in examples {
         let at = *by_class.entry(class).or_insert(classes.len());
@@ -265,7 +262,7 @@ fn classes_of<'a, 's, T: Copy>(
 /// The walk of `world` from `ask`'s roots, its report written to `out` (module docs), `hooks`'
 /// lines where they belong; the counts returned. Returns early, after the roots' refusals and
 /// with nothing walked, when no root lowered and spelled.
-pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<'n>, out: &mut dyn fmt::Write, alloc: Alloc<'static>) -> Result<WalkCounts, WalkError> {
+pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<'n>, out: &mut dyn fmt::Write, alloc: std::alloc::Global) -> Result<WalkCounts, WalkError> {
     let names = world.names;
     let prepared = world.prepared;
     let mut front = Front2::new(names, world.frame, world.sources, alloc).map_err(WalkError::Front)?;

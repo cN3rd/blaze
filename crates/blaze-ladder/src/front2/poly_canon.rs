@@ -45,7 +45,6 @@
 //!   - Observed drop glue for `T: Drop` (`needs_drop == true`) keeps the argument concrete.
 //! - [`CanonLevel::Concrete`] -> [`CanonTy::Concrete`]`(arg.ty)`: default whenever uncertain.
 
-use blaze_own::blaze_int::idx as u32_idx;
 use core::fmt;
 
 use blaze_build::abi::Pass;
@@ -56,13 +55,10 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_lir::Ty as LirTy;
 use blaze_lir::func::Ext;
 use std::vec::Vec as CapVec;
-use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::Alloc;
 use blaze_build::synthetic_item::OPAQUE_THIN_FOREIGN_KEY;
 use blaze_typeck::{Abi, FloatTy, IntTy, ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys, UintTy};
 use parser::{Edition, LexedStr, SyntaxKind};
 
-use crate::guarded::Covariant;
 use crate::symbols::{NAME_MOST_BYTES, NAME_MOST_NODES};
 
 /// BLAKE3 domain for canonicalized function instance symbols (distinct from `symbols::FN_DOMAIN`
@@ -525,7 +521,7 @@ impl NicheShape {
         NicheShape {
             offset: n.offset,
             // Prim::Int stores a u8 width. All other primitives are at most 16 bytes.
-            scalar_bytes: blaze_own::blaze_int::Cast::<u64, u8>::truncate(n.scalar.prim.size()),
+            scalar_bytes: (n.scalar.prim.size() as u8),
             valid_start: n.scalar.valid.start,
             valid_end: n.scalar.valid.end,
         }
@@ -534,7 +530,7 @@ impl NicheShape {
     /// Standard non-null 8-byte pointer niche (`offset = 0`, `1..=u64::MAX`), shared by `&T`,
     /// `&mut T`, `NonNull<T>`, `Box<T>`, `fn()`, and `NonZero<u64>` / `NonZero<usize>`.
     pub(crate) const NON_NULL_PTR: NicheShape =
-        NicheShape { offset: 0, scalar_bytes: 8, valid_start: 1, valid_end: blaze_own::blaze_int::Cast::<u64, u128>::widen(u64::MAX) };
+        NicheShape { offset: 0, scalar_bytes: 8, valid_start: 1, valid_end: (u64::MAX as u128) };
 
     /// Standard `bool` niche (`offset = 0`, `0..=1`, `None` encoded as `2`).
     pub(crate) const BOOL: NicheShape = NicheShape { offset: 0, scalar_bytes: 1, valid_start: 0, valid_end: 1 };
@@ -808,12 +804,12 @@ impl<'a> CanonicalArgs {
 pub(crate) fn canonicalize_args<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<CanonicalArgs, PolyError> {
-    map_canonical_args(usage, args, alloc, |u, arg| canonical_arg(u, arg, NoPlant))
+    map_canonical_args(usage, args, alloc, |u, arg| canonical_arg(u, arg, PolyGuardPlant::None))
 }
 
-fn canonical_arg(u: ParamUse, arg: ArgInfo, plant: impl Planted<PolyGuardPlant>) -> CanonTy {
+fn canonical_arg(u: ParamUse, arg: ArgInfo, plant: PolyGuardPlant) -> CanonTy {
     match u.level() {
         CanonLevel::Unused => CanonTy::Unused,
         CanonLevel::OpaquePtr | CanonLevel::WitnessRef | CanonLevel::WitnessByVal => {
@@ -825,7 +821,7 @@ fn canonical_arg(u: ParamUse, arg: ArgInfo, plant: impl Planted<PolyGuardPlant>)
         }
         CanonLevel::LayoutOnly => {
             let drop_blocks = u.contains(ParamUse::DROP_GLUE) && arg.needs_drop
-                && !plant.has(PolyGuardPlant::IgnoreDropGlue);
+                && plant != PolyGuardPlant::IgnoreDropGlue;
             if arg.kind == ParamKind::Type && !drop_blocks {
                 arg.layout.map_or(CanonTy::Concrete(arg.ty), CanonTy::Layout)
             } else {
@@ -840,7 +836,7 @@ fn canonical_arg(u: ParamUse, arg: ArgInfo, plant: impl Planted<PolyGuardPlant>)
 fn map_canonical_args<'a, T: Copy>(
     usage: &[ParamUse],
     args: &[T],
-    _alloc: Alloc<'a>,
+    _alloc: std::alloc::Global,
     map: impl Fn(ParamUse, T) -> CanonTy,
 ) -> Result<CanonicalArgs, PolyError> {
     check_arg_count(usage, args.len())?;
@@ -871,7 +867,7 @@ fn check_arg_count(usage: &[ParamUse], got: usize) -> Result<(), PolyError> {
 pub(crate) fn canonicalize_canon<'a>(
     usage: &[ParamUse],
     canon: &[CanonTy],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<CanonicalArgs, PolyError> {
     map_canonical_args(usage, canon, alloc, |u, ct| match u.level() {
         CanonLevel::Unused => CanonTy::Unused,
@@ -1076,7 +1072,7 @@ impl<'a> AdtGraphSummary {
 pub(crate) fn analyze_adt_graph<'a>(
     adts: &[AdtDefInput<'_>],
     external_facts: &dyn AnalysisFacts,
-    _alloc: Alloc<'a>,
+    _alloc: std::alloc::Global,
 ) -> Result<AdtGraphSummary, PolyError> {
     {
         let mut keys = CapVec::with_capacity(adts.len());
@@ -1087,8 +1083,9 @@ pub(crate) fn analyze_adt_graph<'a>(
             }
             total_params = total_params.checked_add(a.param_count).ok_or(PolyError::TableFull)?;
         }
-        let total_params = u32_idx(total_params);
-        let mut uses = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_params).map_err(|_| PolyError::TableFull)?;
+        let total_params = (total_params as usize);
+        let mut uses = CapVec::new();
+        uses.try_reserve_exact(total_params).map_err(|_| PolyError::TableFull)?;
         uses.resize(total_params, AdtParamUse::Unused);
 
         // Build deterministic index sorted by ItemKey so lookups are O(log N) and order-independent.
@@ -1102,7 +1099,7 @@ pub(crate) fn analyze_adt_graph<'a>(
         for &(key, a) in sorted_order.iter() {
             keys.push((key, offset, a.param_count, a.has_drop_impl));
             if external_facts.non_null() == Some(key) && a.param_count > 0 {
-                *uses.get_mut(u32_idx(offset)).ok_or(PolyError::TableFull)? = AdtParamUse::OpaquePtr;
+                *uses.get_mut((offset as usize)).ok_or(PolyError::TableFull)? = AdtParamUse::OpaquePtr;
             }
             offset += a.param_count;
         }
@@ -1117,8 +1114,8 @@ pub(crate) fn analyze_adt_graph<'a>(
                     continue;
                 }
                 let (_, start, len, mut has_drop) = *keys.as_slice().get(pos).ok_or(PolyError::TableFull)?;
-                let start = u32_idx(start);
-                let len = u32_idx(len);
+                let start = (start as usize);
+                let len = (len as usize);
                 scratch_out.clear();
                 scratch_out.extend_from_slice(uses.as_slice().get(start..start + len).ok_or(PolyError::TableFull)?);
                 let graph_lookup = AdtGraphView { keys: keys.as_slice(), uses: uses.as_slice() };
@@ -1157,7 +1154,7 @@ impl<'a> AdtGraphView<'a> {
     fn get(&self, adt: ItemKey) -> Option<(&'a [AdtParamUse], bool)> {
         let idx = self.keys.binary_search_by_key(&adt, |row| row.0).ok()?;
         let (_, start, len, has_drop) = *self.keys.get(idx)?;
-        Some((self.uses.get(u32_idx(start)..u32_idx(start.checked_add(len)?))?, has_drop))
+        Some((self.uses.get((start as usize)..(start.checked_add(len)? as usize))?, has_drop))
     }
 }
 
@@ -1227,7 +1224,7 @@ fn walk_usage(
                 let constant = matches!(node, PNode::ConstParam(_));
                 match &mut target {
                     UsageTarget::Fields { out, .. } => {
-                        let Some(slot) = out.get_mut(u32_idx(index)) else {
+                        let Some(slot) = out.get_mut((index as usize)) else {
                             let param_count = u32::try_from(out.len()).map_err(|_| PolyError::TableFull)?;
                             return Err(PolyError::ParamOutOfRange { index, param_count });
                         };
@@ -1239,7 +1236,7 @@ fn walk_usage(
                         if constant && ctx == WalkCtx::Phantom {
                             continue;
                         }
-                        let Some(slot) = out.get_mut(u32_idx(index)) else {
+                        let Some(slot) = out.get_mut((index as usize)) else {
                             let param_count = u32::try_from(out.len()).map_err(|_| PolyError::TableFull)?;
                             return Err(PolyError::ParamOutOfRange { index, param_count });
                         };
@@ -1607,8 +1604,8 @@ impl<'a> FnAnalysis {
     /// Generic arguments passed on `edge`, empty for an invalid range.
     #[inline]
     pub(crate) fn edge_arg_slice(&self, edge: &CallEdge) -> &[PTy] {
-        let start = u32_idx(edge.args_start);
-        let end = start.saturating_add(u32_idx(edge.args_len));
+        let start = (edge.args_start as usize);
+        let end = start.saturating_add((edge.args_len as usize));
         self.edge_args.as_slice().get(start..end).unwrap_or_default()
     }
 }
@@ -1684,7 +1681,7 @@ impl<'a> PropagatedUsage {
     pub(crate) fn get(&self, item: ItemKey) -> Option<&[ParamUse]> {
         let pos = self.index.binary_search_by_key(&item, |row| row.0).ok()?;
         let (_, start, len) = *self.index.as_slice().get(pos)?;
-        self.usage.as_slice().get(u32_idx(start)..u32_idx(start.checked_add(len)?))
+        self.usage.as_slice().get((start as usize)..(start.checked_add(len)? as usize))
     }
 }
 
@@ -1703,7 +1700,7 @@ pub(crate) fn propagate_call_graph<'a, 't>(
     analyses: &[FnAnalysis],
     tys_of: &dyn Fn(usize) -> PTys<'t>,
     facts: &dyn AnalysisFacts,
-    _alloc: Alloc<'a>,
+    _alloc: std::alloc::Global,
 ) -> Result<PropagatedUsage, PolyError> {
     let mut total_params: u32 = 0;
     for a in analyses {
@@ -1711,7 +1708,8 @@ pub(crate) fn propagate_call_graph<'a, 't>(
         total_params = total_params.checked_add(len).ok_or(PolyError::TableFull)?;
     }
     {
-        let mut usage = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(u32_idx(total_params)).map_err(|_| PolyError::TableFull)?;
+        let mut usage = CapVec::new();
+        usage.try_reserve_exact(total_params as usize).map_err(|_| PolyError::TableFull)?;
         let mut by_order = CapVec::with_capacity(analyses.len());
         let mut index = CapVec::with_capacity(analyses.len());
 
@@ -1734,23 +1732,23 @@ pub(crate) fn propagate_call_graph<'a, 't>(
                     continue;
                 }
                 let (c_start, c_len) = *by_order.as_slice().get(caller_idx).ok_or(PolyError::TableFull)?;
-                let c_start = u32_idx(c_start);
-                let c_len = u32_idx(c_len);
+                let c_start = (c_start as usize);
+                let c_len = (c_len as usize);
                 next_caller.clear();
                 next_caller.extend_from_slice(usage.as_slice().get(c_start..c_start + c_len).ok_or(PolyError::TableFull)?);
                 let caller_tys = tys_of(caller_idx);
 
                 for edge in caller.call_edges.iter() {
                     let edge_args = caller.edge_arg_slice(edge);
-                    if edge_args.len() != u32_idx(edge.args_len) {
-                        return Err(PolyError::ArgCountMismatch { expected: u32_idx(edge.args_len), got: edge_args.len() });
+                    if edge_args.len() != (edge.args_len as usize) {
+                        return Err(PolyError::ArgCountMismatch { expected: (edge.args_len as usize), got: edge_args.len() });
                     }
                     let callee_slice = index
                         .binary_search_by_key(&edge.callee, |row| row.0)
                         .ok()
                         .and_then(|pos| {
                             let (_, s, l) = *index.as_slice().get(pos)?;
-                            usage.as_slice().get(u32_idx(s)..u32_idx(s.checked_add(l)?))
+                            usage.as_slice().get((s as usize)..(s.checked_add(l)? as usize))
                         });
 
                     // Missing and arity-mismatched callees both force every argument concrete.
@@ -1809,7 +1807,7 @@ pub(crate) fn encode_canonical_instance(
     item: ItemKey,
     canon: &[CanonTy],
     ground: PTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
     out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
     { let alloc = scratch;
@@ -1822,7 +1820,7 @@ fn encode_canonical_instance_in(
     canon: &[CanonTy],
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     out.extend_from_slice(&item.0.to_le_bytes());
@@ -1833,7 +1831,7 @@ fn encode_canonical_args_in(
     canon: &[CanonTy],
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     let count = u32::try_from(canon.len()).map_err(|_| PolyError::TableFull)?;
@@ -1883,7 +1881,7 @@ fn encode_canonical_args_in(
 pub(crate) struct PolyShapeKey(pub(crate) ContentId);
 
 impl PolyShapeKey {
-    pub(crate) fn from_canon(canon: &[CanonTy], ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Self, PolyError> {
+    pub(crate) fn from_canon(canon: &[CanonTy], ground: PTys<'_>, scratch: std::alloc::Global) -> Result<Self, PolyError> {
         { let alloc = scratch;
             let mut bytes = CapVec::new();
             encode_canonical_args_in(canon, ground, &mut bytes, alloc)?;
@@ -1902,7 +1900,7 @@ pub(crate) fn canonical_fn_symbol(
     item: ItemKey,
     canon: &[CanonTy],
     ground: PTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
 ) -> Result<Symbol, PolyError> {
     { let alloc = scratch;
         let mut bytes = CapVec::new();
@@ -1924,7 +1922,7 @@ pub fn witness_fn_symbol(
     erased_args: List,
     bounds: &[blaze_build::vtable::PolyWitnessBound],
     ground: PTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
 ) -> Result<Symbol, PolyError> {
     let mut h = Hasher::new(WITNESS_FN_DOMAIN);
     h.update(&item.0.to_le_bytes());
@@ -1936,7 +1934,7 @@ pub fn witness_fn_symbol(
         if !arg_slice.is_empty() {
             encode_ground_forest(arg_slice, ground, &mut bytes, alloc)?;
         }
-        h.update(&blaze_own::Int::widen_to::<u64>(bytes.len()).to_le_bytes()).update(bytes.as_slice());
+        h.update(&((bytes.len()) as u64).to_le_bytes()).update(bytes.as_slice());
         let count = u32::try_from(bounds.len()).map_err(|_| PolyError::TableFull)?;
         h.update(&count.to_le_bytes());
         for b in bounds {
@@ -1949,7 +1947,7 @@ pub fn witness_fn_symbol(
             if !b_args.is_empty() {
                 encode_ground_forest(b_args, ground, &mut bytes, alloc)?;
             }
-            h.update(&blaze_own::Int::widen_to::<u64>(bytes.len()).to_le_bytes()).update(bytes.as_slice());
+            h.update(&((bytes.len()) as u64).to_le_bytes()).update(bytes.as_slice());
         }
         Ok(Symbol(h.finish().0))
     }
@@ -2051,17 +2049,17 @@ pub(crate) fn canonicalize_instance_to_ground<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Option<(CapVec<CanonTy>, List)>, PolyError> {
     check_arg_count(usage, args.len())?;
     // Skip both buffers if no type argument can change.
     if !usage.iter().zip(args).any(|(&u, &arg)| {
-        arg.kind == ParamKind::Type && canonical_arg(u, arg, NoPlant).is_canonicalized()
+        arg.kind == ParamKind::Type && canonical_arg(u, arg, PolyGuardPlant::None).is_canonicalized()
     }) {
         return Ok(None);
     }
-    let instance = ground_args(usage, args, ground, scratch, alloc, NoPlant)?;
+    let instance = ground_args(usage, args, ground, scratch, alloc, PolyGuardPlant::None)?;
     if !instance.rep_changed {
         return Ok(None);
     }
@@ -2083,9 +2081,9 @@ fn ground_args<'a, 's>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
-    _scratch: Alloc<'s>,
-    _alloc: Alloc<'a>,
-    plant: impl Planted<PolyGuardPlant>,
+    _scratch: std::alloc::Global,
+    _alloc: std::alloc::Global,
+    plant: PolyGuardPlant,
 ) -> Result<GroundArgs, PolyError> {
     check_arg_count(usage, args.len())?;
     let mut canon = { CapVec::with_capacity(args.len()) };
@@ -2162,10 +2160,10 @@ pub(crate) fn canonicalize_instance_key<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<CanonicalInstance, PolyError> {
-    canonicalize_instance_key_planted(item, usage, args, ground, scratch, alloc, NoPlant)
+    canonicalize_instance_key_planted(item, usage, args, ground, scratch, alloc, PolyGuardPlant::None)
 }
 
 fn canonicalize_instance_key_planted<'a>(
@@ -2173,9 +2171,9 @@ fn canonicalize_instance_key_planted<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
-    plant: impl Planted<PolyGuardPlant>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
+    plant: PolyGuardPlant,
 ) -> Result<CanonicalInstance, PolyError> {
     let GroundArgs { canon: out_canon, reps, is_canonicalized, lir_signature_invariant, rep_changed } =
         ground_args(usage, args, ground, scratch, alloc, plant)?;
@@ -2263,7 +2261,7 @@ pub(crate) enum PolyDedupDecision {
     OptOut { reason: PolyOptOutReason },
 }
 
-/// Safeguards removed by the causal controls; shipped calls use [`NoPlant`].
+/// Safeguards removed by the causal controls; shipped calls use [`Self::None`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub(crate) enum PolyGuardPlant {
     #[default]
@@ -2274,19 +2272,18 @@ pub(crate) enum PolyGuardPlant {
     IgnoreAbiAndNiche,
 }
 
-impl Plants for PolyGuardPlant {}
 
 // Apply the simulation controls at each read, keeping the production arguments
 // borrowed and avoiding a second pair of vectors in the controls.
 #[inline]
-fn planted_arg(mut u: ParamUse, mut arg: ArgInfo, plant: impl Planted<PolyGuardPlant>) -> (ParamUse, ArgInfo) {
-    if plant.has(PolyGuardPlant::IgnoreNominalIdentity) {
+fn planted_arg(mut u: ParamUse, mut arg: ArgInfo, plant: PolyGuardPlant) -> (ParamUse, ArgInfo) {
+    if plant == PolyGuardPlant::IgnoreNominalIdentity {
         u = ParamUse::from_bits(u.bits() & !ParamUse::REFLECTION.bits());
     }
-    if plant.has(PolyGuardPlant::IgnoreTraitDispatch) {
+    if plant == PolyGuardPlant::IgnoreTraitDispatch {
         u = ParamUse::from_bits(u.bits() & !(ParamUse::TRAIT_DISPATCH | ParamUse::WITNESS_REF).bits());
     }
-    if plant.has(PolyGuardPlant::IgnoreAbiAndNiche) {
+    if plant == PolyGuardPlant::IgnoreAbiAndNiche {
         u = ParamUse::from_bits(u.bits() & !(ParamUse::NON_RUST_ABI | ParamUse::UNSIZED_META).bits());
         if matches!(u.level(), CanonLevel::LayoutOnly | CanonLevel::OpaquePtr) {
             arg.thin_pointee = true;
@@ -2305,10 +2302,10 @@ pub(crate) fn evaluate_poly_dedup<'a>(
     args: &[ArgInfo],
     usage: &[ParamUse],
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'a>,
+    scratch: std::alloc::Global,
     opt_tier: OptTier,
 ) -> Result<PolyDedupDecision, PolyError> {
-    evaluate_poly_dedup_planted(item, args, usage, ground, scratch, opt_tier, NoPlant)
+    evaluate_poly_dedup_planted(item, args, usage, ground, scratch, opt_tier, PolyGuardPlant::None)
 }
 
 /// The same production decision seam with a typed plant supplied by deterministic simulation.
@@ -2317,9 +2314,9 @@ pub(crate) fn evaluate_poly_dedup_planted<'a>(
     args: &[ArgInfo],
     usage: &[ParamUse],
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'a>,
+    scratch: std::alloc::Global,
     opt_tier: OptTier,
-    plant: impl Planted<PolyGuardPlant>,
+    plant: PolyGuardPlant,
 ) -> Result<PolyDedupDecision, PolyError> {
     check_arg_count(usage, args.len())?;
     let opt_out = |reason| Ok(PolyDedupDecision::OptOut { reason });
@@ -2332,7 +2329,7 @@ pub(crate) fn evaluate_poly_dedup_planted<'a>(
         if u.contains(ParamUse::REFLECTION) {
             return opt_out(PolyOptOutReason::NominalIdentity);
         }
-        if u.contains(ParamUse::DROP_GLUE) && arg.needs_drop && !plant.has(PolyGuardPlant::IgnoreDropGlue) {
+        if u.contains(ParamUse::DROP_GLUE) && arg.needs_drop && plant != PolyGuardPlant::IgnoreDropGlue {
             return opt_out(PolyOptOutReason::DistinctDropGlue);
         }
         if u.intersects(ParamUse::TRAIT_DISPATCH | ParamUse::WITNESS_REF) {
@@ -2397,7 +2394,7 @@ pub(crate) fn poly_body_text_digest(
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
     verification: Option<parser::VerificationEnabled>,
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
 ) -> Result<ContentId, PolyError> {
     let mut h = Hasher::new(POLY_TEXT_DOMAIN);
     h.update(&[super::consts::verification_byte(verification)]);
@@ -2580,8 +2577,8 @@ pub(crate) fn analyze_witness_free_text<'a>(
     is_impl_method: bool,
     text: &str,
     phantom_data: Option<ItemKey>,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<CapVec<ParamUse>, PolyError> {
     witness_text_usage(sig, abi, is_impl_method, WitnessSource::Text(text), phantom_data, scratch, alloc)
 }
@@ -2592,8 +2589,8 @@ fn witness_text_usage<'a>(
     is_impl_method: bool,
     source: WitnessSource<'_>,
     phantom_data: Option<ItemKey>,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<CapVec<ParamUse>, PolyError> {
     let param_count_u32 = sig.parent_count.saturating_add(sig.own_count);
     if param_count_u32 == 0 {
@@ -2602,9 +2599,9 @@ fn witness_text_usage<'a>(
     if param_count_u32 > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count_u32 });
     }
-    let param_count = u32_idx(param_count_u32);
-    let parent_count = u32_idx(sig.parent_count);
-    let own_count = u32_idx(sig.own_count);
+    let param_count = (param_count_u32 as usize);
+    let parent_count = (sig.parent_count as usize);
+    let own_count = (sig.own_count as usize);
 
     let mut usage = { CapVec::with_capacity(param_count) };
     let fill_concrete = |u: &mut CapVec<ParamUse>, flag: ParamUse| {
@@ -2643,8 +2640,8 @@ fn witness_text_usage<'a>(
                     let args = sig.types.list(l).map_err(|_| PolyError::TyList(l))?;
                     if let &[ty] = args {
                         if let PNode::Param(p) = sig.types.node(ty).map_err(|_| PolyError::Ty(ty))? {
-                            if u32_idx(p) < param_count {
-                                input_kind = SigInputKind::Phantom { param: u32_idx(p) };
+                            if (p as usize) < param_count {
+                                input_kind = SigInputKind::Phantom { param: (p as usize) };
                             }
                         }
                     }
@@ -2932,7 +2929,7 @@ pub(crate) enum WitnessFreePlan {
 
 impl<'a> WitnessFreePlan {
     /// Copies this plan into allocator `alloc`.
-    pub(crate) fn clone_in<'b>(&self, _alloc: Alloc<'b>) -> WitnessFreePlan {
+    pub(crate) fn clone_in<'b>(&self, _alloc: std::alloc::Global) -> WitnessFreePlan {
         match self {
             WitnessFreePlan::Usage { usage, adt_deps, can_canon, shared_witness_eligible } => {
                 WitnessFreePlan::Usage {
@@ -2965,8 +2962,8 @@ pub(crate) fn analyze_witness_free_plan<'a>(
     text: &str,
     impl_header: Option<&str>,
     facts: &dyn AnalysisFacts,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<WitnessFreePlan, PolyError> {
     let param_count_u32 = sig.parent_count.saturating_add(sig.own_count);
     if param_count_u32 == 0 {
@@ -2980,9 +2977,9 @@ pub(crate) fn analyze_witness_free_plan<'a>(
     if param_count_u32 > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count_u32 });
     }
-    let param_count = u32_idx(param_count_u32);
-    let parent_count = u32_idx(sig.parent_count);
-    let own_count = u32_idx(sig.own_count);
+    let param_count = (param_count_u32 as usize);
+    let parent_count = (sig.parent_count as usize);
+    let own_count = (sig.own_count as usize);
 
     let concrete_plan = |flag: ParamUse| -> WitnessFreePlan {
         let mut u = { CapVec::with_capacity(param_count) };
@@ -3407,10 +3404,10 @@ fn match_special_witness_free_plan<'a>(
     param_pats: &[WitnessParamPat<'_>],
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
-    _alloc: Alloc<'a>,
+    _alloc: std::alloc::Global,
 ) -> Result<Option<WitnessFreePlan>, PolyError> {
-    let parent_count = u32_idx(sig.parent_count);
-    let own_count = u32_idx(sig.own_count);
+    let parent_count = (sig.parent_count as usize);
+    let own_count = (sig.own_count as usize);
     let param_count = parent_count + own_count;
     let tys = sig.types;
     let inner = strip_unsafe_and_semi(body);
@@ -3840,11 +3837,11 @@ fn analyze_witness_free_pure_layout<'a>(
     param_pats: &[WitnessParamPat<'_>],
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
-    scratch: Alloc<'_>,
-    _alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    _alloc: std::alloc::Global,
 ) -> Result<Option<CapVec<ParamUse>>, PolyError> {
-    let parent_count = u32_idx(sig.parent_count);
-    let own_count = u32_idx(sig.own_count);
+    let parent_count = (sig.parent_count as usize);
+    let own_count = (sig.own_count as usize);
     let param_count = parent_count + own_count;
 
     if !witness_body_allowed(body, is_impl_method) {
@@ -3859,7 +3856,7 @@ fn analyze_witness_free_pure_layout<'a>(
     // Index each spelling once, keeping the first matching input for tuple checks.
     // The full body matters for shadowing, but only its stripped tokens are value uses.
     let inner = strip_unsafe_and_semi(body);
-    let mut names = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let mut names = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut next_use = CapVec::new();
     { let _alloc = scratch;
         for (i, &pat) in param_pats.iter().enumerate() {
@@ -3877,7 +3874,7 @@ fn analyze_witness_free_pure_layout<'a>(
             }
         }
     }
-    let names = &names.get().0;
+    let names = &names;
     let where_toks = witness_where(header_after_params);
     for (slot, param) in usage.iter_mut().skip(parent_count).zip(own_params.iter()) {
         let Some(name) = param.name else {
@@ -3903,7 +3900,7 @@ fn analyze_witness_free_pure_layout<'a>(
             node
         };
         if let PNode::Param(p) = target {
-            let pi = u32_idx(p);
+            let pi = (p as usize);
             if pi >= parent_count {
                 if let Some(slot) = usage.get_mut(pi) {
                     *slot |= ParamUse::BY_VALUE | ParamUse::DROP_GLUE;
@@ -4123,11 +4120,11 @@ fn analyze_witness_free_impl_and_adts<'a>(
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
     facts: &dyn AnalysisFacts,
-    scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Option<(CapVec<ParamUse>, CapVec<ItemKey>)>, PolyError> {
-    let parent_count = u32_idx(sig.parent_count);
-    let own_count = u32_idx(sig.own_count);
+    let parent_count = (sig.parent_count as usize);
+    let own_count = (sig.own_count as usize);
     let param_count = parent_count + own_count;
     if param_count == 0 {
         return Ok(None);
@@ -4143,7 +4140,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
     let fn_where = witness_where(header_after_params);
     let mut usage = { CapVec::with_capacity(param_count.min(4096)) };
     let mut param_names = {  CapVec::with_capacity(param_count.min(4096)) };
-    let mut by_name = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let mut by_name = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for p in 0..param_count {
         let (param, span, toks, impl_where) = if p < parent_count {
             (parent_params.get(p), impl_gen_span, impl_toks, impl_where_toks)
@@ -4247,7 +4244,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
 
     // Duplicate names and unnamed parameters are already concrete. Look up each token once.
     for (j, &(tok, _)) in inner.iter().enumerate() {
-        let Some(&p) = by_name.get().0.get(&tok) else { continue };
+        let Some(&p) = by_name.get(&tok) else { continue };
         let Some(slot) = usage.get_mut(p) else { return Ok(None) };
         let level = slot.level();
         if level == CanonLevel::Concrete {
@@ -4280,7 +4277,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
 fn thin_param(tys: PTys<'_>, node: PNode, count: usize) -> Result<Option<(usize, bool)>, PolyError> {
     if let PNode::Ref(_, inner) | PNode::Ptr(_, inner) = node {
         if let PNode::Param(p) = tys.node(inner).map_err(|_| PolyError::Ty(inner))? {
-            let index = u32_idx(p);
+            let index = (p as usize);
             if index < count {
                 return Ok(Some((index, matches!(node, PNode::Ptr(..)))));
             }
@@ -4292,31 +4289,31 @@ fn thin_param(tys: PTys<'_>, node: PNode, count: usize) -> Result<Option<(usize,
 /// Reuse one work stack across a signature. Without facts only direct pointer and input
 /// PhantomData parameters qualify. With facts, an ADT behind a reference can still observe
 /// its layout (for example the discriminant of Option<T>), even when no drop runs.
-struct WitnessWalk<'f, 's> {
+struct WitnessWalk<'f> {
     facts: Option<&'f dyn AnalysisFacts>,
     phantom_data: Option<ItemKey>,
     stack: CapVec<(PTy, WalkCtx, bool)>,
-    seen: Covariant<'s, hashbrown::HashSet<u128, foldhash::fast::FixedState>>,
+    seen: hashbrown::HashSet<u128, foldhash::fast::FixedState>,
     adt_deps: CapVec<ItemKey>,
 }
 
-impl<'f, 's, 'a> WitnessWalk<'f, 's> {
-    fn new(facts: Option<&'f dyn AnalysisFacts>, phantom_data: Option<ItemKey>, scratch: Alloc<'s>, _alloc: Alloc<'a>) -> Self {
+impl<'f, 's, 'a> WitnessWalk<'f> {
+    fn new(facts: Option<&'f dyn AnalysisFacts>, phantom_data: Option<ItemKey>, scratch: std::alloc::Global, _alloc: std::alloc::Global) -> Self {
         Self {
             facts,
             phantom_data,
             stack: CapVec::new(),
-            seen: Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch),
+            seen: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             adt_deps: CapVec::new(),
         }
     }
 
-    fn visit(&mut self, root: PTy, tys: PTys<'_>, input: bool, usage: &mut [ParamUse], _alloc: Alloc<'_>) -> Result<(), PolyError> {
+    fn visit(&mut self, root: PTy, tys: PTys<'_>, input: bool, usage: &mut [ParamUse], _alloc: std::alloc::Global) -> Result<(), PolyError> {
         let stack = &mut self.stack;
         let strict = self.facts.is_none();
         stack.push((root, WalkCtx::ByValue, input));
         let mut visited = 0usize;
-        let param_count_u32 = blaze_own::blaze_int::Int::saturate::<u32>(usage.len());
+        let param_count_u32 = u32::try_from(usage.len()).unwrap_or(u32::MAX);
 
         while let Some((ty, ctx, check_drop)) = stack.pop() {
             visited += 1;
@@ -4339,7 +4336,7 @@ impl<'f, 's, 'a> WitnessWalk<'f, 's> {
                 | PNode::Infer
                 | PNode::Error => {}
                 PNode::Param(i) | PNode::ConstParam(i) => {
-                    let Some(slot) = usage.get_mut(u32_idx(i)) else {
+                    let Some(slot) = usage.get_mut((i as usize)) else {
                         return Err(PolyError::ParamOutOfRange { index: i, param_count: param_count_u32 });
                     };
                     let layout = if strict {
@@ -4571,7 +4568,7 @@ fn match_nonnull_transmute_as_ptr(
     let PNode::Param(out_p) = sig.types.node(out_inner).ok()? else {
         return None;
     };
-    let p_idx = u32_idx(out_p);
+    let p_idx = (out_p as usize);
     let t_name = (*param_names.get(p_idx)?)?;
     // Input must be an `OpaquePtr` ADT (like `NonNull<T>`).
     let PNode::Adt(adt_k, args_l) = sig.types.node(*sig.inputs.first()?).ok()? else {
@@ -5086,21 +5083,20 @@ fn is_direct_tuple_return(
     elem_i == out_elems.len()
 }
 
-use super::heads::ExtendScratch as TypeChildren;
 
 fn mark_all_params_in_ty(
     root: PTy,
     tys: PTys<'_>,
     flag: ParamUse,
     usage: &mut [ParamUse],
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
 ) -> Result<(), PolyError> {
     { let alloc = scratch;
         let mut stack = CapVec::with_capacity(16);
         let mut children = CapVec::new();
         stack.push(root);
         let mut visited = 0usize;
-        let param_count_u32 = blaze_own::blaze_int::Int::saturate::<u32>(usage.len());
+        let param_count_u32 = u32::try_from(usage.len()).unwrap_or(u32::MAX);
         while let Some(ty) = stack.pop() {
             visited += 1;
             if visited > MAX_TYPE_WALK_NODES {
@@ -5108,13 +5104,13 @@ fn mark_all_params_in_ty(
             }
             let node = tys.node(ty).map_err(|_| PolyError::Ty(ty))?;
             if let PNode::Param(i) | PNode::ConstParam(i) = node {
-                let Some(slot) = usage.get_mut(u32_idx(i)) else {
+                let Some(slot) = usage.get_mut((i as usize)) else {
                     return Err(PolyError::ParamOutOfRange { index: i, param_count: param_count_u32 });
                 };
                 *slot |= if matches!(node, PNode::ConstParam(_)) { ParamUse::CONST_PARAM } else { flag };
             } else {
                 children.clear();
-                tys.children_of(node, &mut TypeChildren(&mut children, alloc)).map_err(|_| PolyError::Ty(ty))?;
+                tys.children_of(node, &mut children).map_err(|_| PolyError::Ty(ty))?;
                 stack.extend(children.iter().copied());
             }
         }
@@ -5594,7 +5590,7 @@ fn encode_sig_types_structural(
     output: PTy,
     tys: PTys<'_>,
     out: &mut CapVec<u8>,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Result<(), PolyError> {
     if inputs.len() >= MAX_TYPE_WALK_NODES {
         return Err(PolyError::TypeWalkCap { cap: MAX_TYPE_WALK_NODES });
@@ -5684,14 +5680,14 @@ pub(crate) fn analyze_checked_body<'a>(
     checked: &blaze_typeck::Checked<'_>,
     has_inline_for: bool,
     facts: &dyn AnalysisFacts,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<FnAnalysis, PolyError> {
     let param_count = sig.parent_count.saturating_add(sig.own_count);
     if param_count > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count });
     }
-    let mut local_use = { CapVec::with_capacity(u32_idx(param_count)) };
-    local_use.resize(u32_idx(param_count), ParamUse::NONE);
+    let mut local_use = { CapVec::with_capacity((param_count as usize)) };
+    local_use.resize((param_count as usize), ParamUse::NONE);
     let mut call_edges = CapVec::new();
     let mut edge_args = CapVec::new();
 
@@ -5790,8 +5786,8 @@ struct CheckedWalkCx<'r, 'f, 's> {
 }
 
 impl<'e> CheckedWalkCx<'_, '_, '_> {
-    fn pack_edges(&mut self, alloc: Alloc<'_>) -> Result<(), PolyError> {
-        let mut seen = Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    fn pack_edges(&mut self, alloc: std::alloc::Global) -> Result<(), PolyError> {
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut unique = 0;
         for i in 0..self.call_edges.len() {
             let mut edge = *self.call_edges.as_slice().get(i).ok_or(PolyError::TableFull)?;
@@ -6039,7 +6035,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_> {
     }
 
     fn mark_param(&mut self, index: u32, flag: ParamUse) -> Result<(), PolyError> {
-        let Some(slot) = self.local_use.get_mut(u32_idx(index)) else {
+        let Some(slot) = self.local_use.get_mut((index as usize)) else {
             return Err(PolyError::ParamOutOfRange { index, param_count: u32::try_from(self.local_use.len()).map_err(|_| PolyError::TableFull)? });
         };
         *slot |= flag;
@@ -6330,9 +6326,9 @@ impl WitnessPlan {
     /// A spec outside this plan's argument storage yields an empty slice.
     #[inline]
     pub(crate) fn bound_args(&self, bound: WitnessBoundSpec) -> &[PTy] {
-        let start = u32_idx(bound.args_start);
+        let start = (bound.args_start as usize);
         self.bound_arg_tys.as_slice().get(start..)
-            .and_then(|args| args.get(..u32_idx(bound.args_len)))
+            .and_then(|args| args.get(..(bound.args_len as usize)))
             .unwrap_or_default()
     }
 }
@@ -6415,7 +6411,7 @@ fn witness_enum_is_single_payload(
 ) -> bool {
     payloads.iter().filter(|&&payload| match payload {
         WitnessEnumPayload::Empty => true,
-        WitnessEnumPayload::Parameter(i) => args.get(u32_idx(i)).is_some_and(|&arg| {
+        WitnessEnumPayload::Parameter(i) => args.get((i as usize)).is_some_and(|&arg| {
             let node = tys.node(arg);
             matches!(node, Ok(PNode::Tuple(List::EMPTY)))
                 || matches!(node, Ok(PNode::Adt(k, List::EMPTY)) if facts.witness_trivial_zst(k))
@@ -6478,7 +6474,7 @@ fn mark_compound_embedded_params(
         match node {
             PNode::Param(p) => {
                 if embedded {
-                    if let Some(slot) = local_use.get_mut(u32_idx(p)) {
+                    if let Some(slot) = local_use.get_mut((p as usize)) {
                         slot.join_assign(ParamUse::COMPOUND_EMBED);
                     }
                 }
@@ -6520,7 +6516,7 @@ fn mark_compound_embedded_params(
                             let mut payloads_ok = true;
                             for &payload in payloads.iter() {
                                 if let WitnessEnumPayload::Parameter(idx) = payload {
-                                    let Some(&arg) = args.get(u32_idx(idx)) else {
+                                    let Some(&arg) = args.get((idx as usize)) else {
                                         payloads_ok = false;
                                         break;
                                     };
@@ -6537,7 +6533,7 @@ fn mark_compound_embedded_params(
                                 for (i, &arg) in args.iter().enumerate() {
                                     let index = u32::try_from(i).map_err(|_| PolyError::TyList(l))?;
                                     if payloads.contains(&WitnessEnumPayload::Parameter(index)) {
-                                        let param = if let Ok(PNode::Param(p)) = tys.node(arg) { local_use.get_mut(u32_idx(p)) } else { None };
+                                        let param = if let Ok(PNode::Param(p)) = tys.node(arg) { local_use.get_mut((p as usize)) } else { None };
                                         if let Some(slot) = param {
                                             slot.join_assign(ParamUse::WITNESS_REF | ParamUse::BY_VALUE);
                                         } else {
@@ -6620,7 +6616,7 @@ pub(crate) fn analyze_witness_plan<'a>(
     checked: &blaze_typeck::Checked<'_>,
     has_inline_for: bool,
     facts: &dyn AnalysisFacts,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<WitnessPlan>, PolyError> {
     let _ = item;
     let param_count = sig.parent_count.saturating_add(sig.own_count);
@@ -6660,8 +6656,8 @@ pub(crate) fn analyze_witness_plan<'a>(
         }
     }
 
-    let mut local_use = { CapVec::with_capacity(u32_idx(param_count)) };
-    local_use.resize(u32_idx(param_count), ParamUse::NONE);
+    let mut local_use = { CapVec::with_capacity((param_count as usize)) };
+    local_use.resize((param_count as usize), ParamUse::NONE);
     let mut call_edges = CapVec::new();
     let mut edge_args = CapVec::new();
     let mut embed_stack = CapVec::new();
@@ -6799,8 +6795,8 @@ pub(crate) fn analyze_witness_plan<'a>(
 
         // Index by the checked table's immutable argument slices. Keep output
         // rows in encounter order, including traits consulted for discarded bounds.
-        let mut seen_traits = Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut bound_index = Covariant::new(hashbrown::HashMap::<(u32, ItemKey, &[PTy]), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut seen_traits = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut bound_index = hashbrown::HashMap::<(u32, ItemKey, &[PTy]), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut visit_witness_callee = |cx: &mut CheckedWalkCx<'_, '_, '_>,
                                         call_expr: blaze_typeck::ExprId,
                                         overloaded_call: bool,
@@ -6865,7 +6861,7 @@ pub(crate) fn analyze_witness_plan<'a>(
                                                     consulted_traits.push(trait_key);
                                                 }
                                                 let key = (p, trait_key, tail);
-                                                if let Some(&index) = bound_index.get().0.get(&key) {
+                                                if let Some(&index) = bound_index.get(&key) {
                                                     raw_bounds.get_mut(index).ok_or(PolyError::TyList(arg_list))?.slot_mask |= slot_bit;
                                                 } else {
                                                     let _ = bound_index.insert(key, raw_bounds.len());
@@ -6921,7 +6917,7 @@ pub(crate) fn analyze_witness_plan<'a>(
     }
 
     // 8. Finalize per-parameter levels and retain witness bounds for `WitnessRef` and `WitnessByVal`.
-    let mut levels = { CapVec::with_capacity(u32_idx(param_count)) };
+    let mut levels = { CapVec::with_capacity((param_count as usize)) };
     let mut has_witness_param = false;
     for &u in local_use.iter() {
         let lvl = u.level();
@@ -6942,7 +6938,7 @@ pub(crate) fn analyze_witness_plan<'a>(
     let mut kept = 0;
     for read in 0..bounds.len() {
         let bound = *bounds.as_slice().get(read).ok_or(PolyError::TableFull)?;
-        let p = u32_idx(bound.param_index);
+        let p = (bound.param_index as usize);
         let invalid = PolyError::ParamOutOfRange { index: bound.param_index, param_count };
         if matches!(levels.as_slice().get(p).ok_or(invalid)?, CanonLevel::WitnessRef | CanonLevel::WitnessByVal) {
             *has_bound.get_mut(p).ok_or(invalid)? = true;
@@ -6999,26 +6995,25 @@ impl CanonStats {
         if self.unique_canonical == 0 {
             100
         } else {
-            let total = blaze_own::blaze_int::Cast::<usize, u128>::widen(self.total_instances);
-            let unique = blaze_own::blaze_int::Cast::<usize, u128>::widen(self.unique_canonical);
-            blaze_own::blaze_int::Cast::<u128, usize>::saturate(total * 100 / unique)
+            let ratio = self.total_instances as u128 * 100 / self.unique_canonical as u128;
+            if ratio > usize::MAX as u128 { usize::MAX } else { ratio as usize }
         }
     }
 }
 
 /// Sans-IO canonical instance deduplication table (explicit `Alloc`, deterministic open
 /// addressing keyed by canonical [`Symbol`]).
-pub(crate) struct CanonTable<'a> {
-    alloc: Alloc<'a>,
+pub(crate) struct CanonTable {
+    alloc: std::alloc::Global,
     symbols: CapVec<Symbol>,
     /// Open-addressing slots over `symbols`: `0` empty, else `row + 1`.
     slots: CapVec<u32>,
     stats: CanonStats,
 }
 
-impl<'a> CanonTable<'a> {
+impl<'a> CanonTable {
     #[cfg(test)]
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> CanonTable<'a> {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> CanonTable {
         CanonTable { alloc, symbols: CapVec::new(), slots: CapVec::new(), stats: CanonStats::default() }
     }
 
@@ -7032,7 +7027,7 @@ impl<'a> CanonTable<'a> {
         usage: &[ParamUse],
         args: &[ArgInfo],
         ground: PTys<'_>,
-        scratch: Alloc<'_>,
+        scratch: std::alloc::Global,
     ) -> Result<(Symbol, bool), PolyError> {
         let canon = canonicalize_args(usage, args, scratch)?;
         let sym = canonical_fn_symbol(item, canon.as_slice(), ground, scratch)?;
@@ -7088,7 +7083,7 @@ impl<'a> CanonTable<'a> {
                 *slot = link;
                 return Ok(true);
             }
-            if self.symbols.as_slice().get(u32_idx(*slot) - 1).ok_or(PolyError::TableFull)? == &sym {
+            if self.symbols.as_slice().get((*slot as usize) - 1).ok_or(PolyError::TableFull)? == &sym {
                 return Ok(false);
             }
             at = (at + 1) & mask;
@@ -7101,7 +7096,7 @@ impl<'a> CanonTable<'a> {
 fn sym_slot(s: Symbol, mask: usize) -> usize {
     let [a, b, c, d, e, f, g, h, ..] = s.0;
     // Only the low bits selected by the table mask are part of the slot.
-    blaze_own::Int::truncate_to::<usize>(u64::from_le_bytes([a, b, c, d, e, f, g, h])) & mask
+    ((u64::from_le_bytes([a, b, c, d, e, f, g, h])) as usize) & mask
 }
 
 // ---------------------------------------------------------------------------
@@ -7121,7 +7116,7 @@ fn encode_ground_forest(
     top: &[PTy],
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
     let top_len = u32::try_from(top.len()).map_err(|_| PolyError::ForestTooLarge {
@@ -7133,42 +7128,42 @@ fn encode_ground_forest(
     let base = out.len();
 
     let mut spans = CapVec::new();
-    let mut by_bytes = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-    let mut memo = Covariant::new(hashbrown::HashMap::<PTy, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut by_bytes = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut memo = hashbrown::HashMap::<PTy, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     // Pending heads stack in the same buffer. Closing a child restores its parent's bytes.
     let mut node_buf = CapVec::new();
     let mut frames = CapVec::new();
     let mut kids = CapVec::new();
     // Each completed subtree leaves one ID. Completed roots stay below the active frames.
-    let mut done = CapVec::<u32>::with_capacity(top.len().min(u32_idx(MAX_GENERIC_PARAMS)));
+    let mut done = CapVec::<u32>::with_capacity(top.len().min((MAX_GENERIC_PARAMS as usize)));
 
     for &root in top {
-        if let Some(&existing) = memo.get().0.get(&root) {
+        if let Some(&existing) = memo.get(&root) {
             done.push(existing);
             continue;
         }
         open_forest_node(root, ground, &mut node_buf, &mut frames, &mut kids, &done, alloc)?;
         while let Some(&f) = frames.last() {
-            let have = done.len().checked_sub(u32_idx(f.done_at)).ok_or(PolyError::Ty(f.ty))?;
-            if have < u32_idx(f.kids_len) {
-                let at = u32_idx(f.kids_at).checked_add(have).ok_or(PolyError::Ty(f.ty))?;
+            let have = done.len().checked_sub((f.done_at as usize)).ok_or(PolyError::Ty(f.ty))?;
+            if have < (f.kids_len as usize) {
+                let at = (f.kids_at as usize).checked_add(have).ok_or(PolyError::Ty(f.ty))?;
                 let child = *kids.as_slice().get(at).ok_or(PolyError::Ty(f.ty))?;
-                match memo.get().0.get(&child) {
+                match memo.get(&child) {
                     Some(&id) => done.push(id),
                     None => open_forest_node(child, ground, &mut node_buf, &mut frames, &mut kids, &done, alloc)?,
                 }
                 continue;
             }
             node_buf.extend_from_slice(&f.kids_len.to_le_bytes());
-            for id in done.as_slice().get(u32_idx(f.done_at)..).ok_or(PolyError::Ty(f.ty))? {
+            for id in done.as_slice().get((f.done_at as usize)..).ok_or(PolyError::Ty(f.ty))? {
                 node_buf.extend_from_slice(&id.to_le_bytes());
             }
             let bytes = node_buf.as_slice().get(f.head_at..).ok_or(PolyError::Ty(f.ty))?;
             let id = write_forest_node(&mut spans, &mut by_bytes, bytes, out, base, alloc)?;
             memo.insert(f.ty, id);
             node_buf.truncate(f.head_at);
-            kids.truncate(u32_idx(f.kids_at));
-            done.truncate(u32_idx(f.done_at));
+            kids.truncate((f.kids_at as usize));
+            done.truncate((f.done_at as usize));
             done.push(id);
             frames.pop();
         }
@@ -7189,13 +7184,13 @@ fn open_forest_node(
     frames: &mut CapVec<ForestFrame>,
     kids: &mut CapVec<PTy>,
     done: &CapVec<u32>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), PolyError> {
     let node = ground.node(ty).map_err(|_| PolyError::NotGround { what: "a type past the ground table" })?;
     let head_at = node_buf.len();
     encode_pnode_head(node, node_buf, true)?;
     let kids_at = kids.len();
-    ground.children_of(node, &mut TypeChildren(kids, alloc)).map_err(|_| PolyError::NotGround { what: "a type's list past the ground table" })?;
+    ground.children_of(node, kids).map_err(|_| PolyError::NotGround { what: "a type's list past the ground table" })?;
     let kids_len = kids.len() - kids_at;
     frames.push(ForestFrame {
         ty,
@@ -7311,17 +7306,17 @@ fn write_forest_node(
     node_bytes: &[u8],
     out: &mut CapVec<u8>,
     base: usize,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Result<u32, PolyError> {
     use blaze_format::WriteBuffer;
     // Hashes only index collision chains. Compare the complete encoded bytes for identity.
     // Links are one-based so zero terminates a chain, while IDs on the wire start at zero.
-    let head = by_bytes.entry(blaze_fnv::fnv1a_64(node_bytes)).or_insert(0);
+    let head = by_bytes.entry(crate::symbols::name_hash(node_bytes)).or_insert(0);
     let mut link = *head;
     while link != 0 {
-        let &(start, len, next) = spans.as_slice().get(u32_idx(link) - 1).ok_or(PolyError::TableFull)?;
-        let at = base.checked_add(u32_idx(start)).ok_or(PolyError::TableFull)?;
-        let end = at.checked_add(u32_idx(len)).ok_or(PolyError::TableFull)?;
+        let &(start, len, next) = spans.as_slice().get((link as usize) - 1).ok_or(PolyError::TableFull)?;
+        let at = base.checked_add((start as usize)).ok_or(PolyError::TableFull)?;
+        let end = at.checked_add((len as usize)).ok_or(PolyError::TableFull)?;
         if out.as_slice().get(at..end).ok_or(PolyError::TableFull)? == node_bytes {
             return Ok(link - 1);
         }
@@ -7347,16 +7342,7 @@ fn write_forest_node(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AbiClass, AdtDefInput, AdtGraphSummary, AdtParamUse, Alloc, AnalysisFacts, ArgInfo, CallEdge,
-        CanonLevel, CanonTable, CanonTy, CapVec, CheckedWalkCx, FloatTy, FnAnalysis, IntTy, ItemKey,
-        LayoutShape, List, Mutbl, NicheShape, NoFacts, OPAQUE_THIN_FOREIGN_KEY, PNode, PTy, PTys, ParamUse,
-        PolyError, PortableTys, SyntaxKind, UintTy, WalkCtx, Which, WitnessFreePlan, analyze_adt_graph,
-        analyze_witness_free_plan, analyze_witness_free_text, canonical_fn_symbol, canonical_representative_pty,
-        canonical_symbol_of_bytes, canonicalize_args, canonicalize_canon, canonicalize_instance_key,
-        canonicalize_instance_to_ground, combine_adt_ctx, encode_canonical_instance,
-        encode_canonical_instance_in, poly_body_text_digest, propagate_call_graph, tokens_are,
-    };
+    use super::{AbiClass, AdtDefInput, AdtGraphSummary, AdtParamUse, AnalysisFacts, ArgInfo, CallEdge, CanonLevel, CanonTable, CanonTy, CapVec, CheckedWalkCx, FloatTy, FnAnalysis, IntTy, ItemKey, LayoutShape, List, Mutbl, NicheShape, NoFacts, OPAQUE_THIN_FOREIGN_KEY, PNode, PTy, PTys, ParamUse, PolyError, PortableTys, SyntaxKind, UintTy, WalkCtx, Which, WitnessFreePlan, analyze_adt_graph, analyze_witness_free_plan, analyze_witness_free_text, canonical_fn_symbol, canonical_representative_pty, canonical_symbol_of_bytes, canonicalize_args, canonicalize_canon, canonicalize_instance_key, canonicalize_instance_to_ground, combine_adt_ctx, encode_canonical_instance, encode_canonical_instance_in, poly_body_text_digest, propagate_call_graph, tokens_are};
 
     use blaze_build::layout::{LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
     use blaze_typeck::{Adt, Name};
@@ -7395,18 +7381,13 @@ mod tests {
         }
     }
 
-    fn test_frame() -> blaze_mem::Frame {
-        crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "test frame")
+    fn test_frame() -> crate::front2::locals::LocalSources {
+        crate::front2::locals::LocalSources::default()
     }
 
     mod poly_dedup_tests {
         use super::test_frame;
-        use super::super::{
-            AbiClass, Alloc, ArgInfo, CanonTable, CanonTy, ContentId, ItemKey, LayoutShape, List, Mutbl,
-            NicheShape, OptTier, PNode, ParamUse, PolyDedupDecision, PolyError, PolyGuardPlant,
-            PolyOptOutReason, PolyShapeKey, PortableTys, Symbol, UintTy, canonical_fn_symbol,
-            canonical_representative_pty, evaluate_poly_dedup, evaluate_poly_dedup_planted, fmt,
-        };
+        use super::super::{AbiClass, ArgInfo, CanonTable, CanonTy, ContentId, ItemKey, LayoutShape, List, Mutbl, NicheShape, OptTier, PNode, ParamUse, PolyDedupDecision, PolyError, PolyGuardPlant, PolyOptOutReason, PolyShapeKey, PortableTys, Symbol, UintTy, canonical_fn_symbol, canonical_representative_pty, evaluate_poly_dedup, evaluate_poly_dedup_planted, fmt};
         use blaze_sim::{Broken, Config, Point, Tape};
 
         blaze_sim::points! {
@@ -7455,22 +7436,12 @@ mod tests {
             }
         }
 
-        blaze_sim::plants! {
-            impl PolyGuardPlant breaks PolyBroken {
-                None,
-                IgnoreNominalIdentity => PolyBroken::ReflectionShared,
-                IgnoreDropGlue => PolyBroken::DropShared,
-                IgnoreTraitDispatch => PolyBroken::TraitShared,
-                IgnoreAbiAndNiche => PolyBroken::AbiShared,
-            }
-        }
-
         fn decide<'a>(
             item: ItemKey,
             args: &[ArgInfo],
             usage: &[ParamUse],
             ground: &mut PortableTys<'_>,
-            alloc: Alloc<'a>,
+            alloc: std::alloc::Global,
             tier: OptTier,
             plant: PolyGuardPlant,
         ) -> PolyDedupDecision {
@@ -7504,9 +7475,8 @@ mod tests {
         /// Equivalent eligible layouts share, including across independent type tables.
         fn run_poly(tape: &Tape, plant: PolyGuardPlant) -> Result<(), Broken<PolyBroken>> {
             let frame = test_frame();
-            let erased = blaze_own::Erased::new(&frame);
-            let alloc = erased.handle();
-            let mut ground = PortableTys::new_in(alloc);
+            let alloc = std::alloc::Global;
+            let mut ground = PortableTys::new_in();
             let padding = tape.int_in(0..=8u32, "unrelated interned types");
             for i in 0..padding {
                 crate::must_ok(ground.intern(PNode::Foreign(ItemKey(0x9000 + u128::from(i)))), "intern type");
@@ -7600,7 +7570,7 @@ mod tests {
                     continue;
                 }
                 if scenario == 15 {
-                    let mut other = PortableTys::new_in(alloc);
+                    let mut other = PortableTys::new_in();
                     let other_b = crate::must_ok(other.intern(PNode::Adt(ItemKey(0xD002), List::EMPTY)), "intern type");
                     let other_a = crate::must_ok(other.intern(PNode::Adt(ItemKey(0xD001), List::EMPTY)), "intern type");
                     let roots = crate::must_ok(ground.intern_list(&[a, b, a]), "intern type list");
@@ -7707,9 +7677,8 @@ mod tests {
             use crate::code_records::{Builder, PolyKeyParts, Settings, TierName, poly_code_key};
 
             let frame = test_frame();
-            let erased = blaze_own::Erased::new(&frame);
-            let alloc = erased.handle();
-            let mut ground = PortableTys::new_in(alloc);
+            let alloc = std::alloc::Global;
+            let mut ground = PortableTys::new_in();
             let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(1), List::EMPTY)), "intern type");
             let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(2), List::EMPTY)), "intern type");
             let ref_a = crate::must_ok(ground.intern(PNode::Ref(Mutbl::Not, a)), "intern type");
@@ -7780,14 +7749,22 @@ mod tests {
 
         #[test]
         fn poly_dedup_dst_catches_all_four_plants() {
-            blaze_sim::controls(POLY_CONFIG, run_poly);
+            for (plant, reason) in [
+                (PolyGuardPlant::IgnoreNominalIdentity, PolyBroken::ReflectionShared),
+                (PolyGuardPlant::IgnoreDropGlue, PolyBroken::DropShared),
+                (PolyGuardPlant::IgnoreTraitDispatch, PolyBroken::TraitShared),
+                (PolyGuardPlant::IgnoreAbiAndNiche, PolyBroken::AbiShared),
+            ] {
+                let error = blaze_sim::check_given(POLY_CONFIG, blaze_sim::Given::NOTHING, |tape| run_poly(tape, plant))
+                    .expect_err("the oracle must catch the planted failure");
+                assert!(error.contains(&reason.to_string()), "{error}");
+            }
         }
 
         fn causal_guard(plant: PolyGuardPlant, usage: ParamUse, needs_drop: bool, tier: OptTier, reason: PolyOptOutReason) {
             let frame = test_frame();
-            let erased = blaze_own::Erased::new(&frame);
-            let alloc = erased.handle();
-            let mut ground = PortableTys::new_in(alloc);
+            let alloc = std::alloc::Global;
+            let mut ground = PortableTys::new_in();
             let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(0xD001), List::EMPTY)), "intern type");
             let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(0xD002), List::EMPTY)), "intern type");
             let item = ItemKey(0xF001);
@@ -7846,9 +7823,8 @@ mod tests {
         #[test]
         fn decision_validates_arity_and_retains_const_identity() {
             let frame = test_frame();
-            let erased = blaze_own::Erased::new(&frame);
-            let alloc = erased.handle();
-            let mut ground = PortableTys::new_in(alloc);
+            let alloc = std::alloc::Global;
+            let mut ground = PortableTys::new_in();
             let ty = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
             let arg = ArgInfo::sized(ty, LayoutShape::INT64, false);
             let item = ItemKey(0xF001);
@@ -7882,10 +7858,9 @@ mod tests {
     #[test]
     fn adt_graph_discovers_vec_opaque_ptr_and_assoc_concrete() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let usize_ty = crate::must_ok(tys.intern(PNode::Uint(UintTy::Usize)), "intern type");
         let t0_list = crate::must_ok(tys.intern_list(&[t0]), "intern type list");
@@ -7939,12 +7914,11 @@ mod tests {
     #[test]
     fn phantom_parameter_erases_sized_unsized_and_droppable_arguments() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
         let fn_key = ItemKey(0x1001);
         let usage = [ParamUse::PHANTOM];
         // Ground instantiations: u64, String (Drop!), str (unsized!) ALL collapse to ONE symbol!
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let g_u64 = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
         let g_string = crate::must_ok(ground.intern(PNode::Adt(STRING_ADT, List::EMPTY)), "intern type");
         let g_str = crate::must_ok(ground.intern(PNode::Str), "intern type");
@@ -7972,10 +7946,9 @@ mod tests {
     #[test]
     fn transitive_call_graph_propagation_and_drop_edge_soundness() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
 
         let fn_rec_a = ItemKey(0x3001);
@@ -8015,7 +7988,7 @@ mod tests {
         item: ItemKey,
         usage: ParamUse,
         edge: Option<(ItemKey, PTy, bool)>,
-        _alloc: Alloc<'a>,
+        _alloc: std::alloc::Global,
     ) -> FnAnalysis {
         let mut local_use = CapVec::new();
         local_use.push(usage);
@@ -8052,17 +8025,16 @@ mod tests {
     #[test]
     fn determinism_idempotency_and_native_blaze_layout_integration() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         // Build two ground tables with different insertion order (different PTy ids).
-        let mut g1 = PortableTys::new_in(alloc);
+        let mut g1 = PortableTys::new_in();
         let u64_1 = crate::must_ok(g1.intern(PNode::Uint(UintTy::U64)), "intern type");
         let foo_1 = crate::must_ok(g1.intern(PNode::Adt(FOO, List::EMPTY)), "intern type");
         let pair_1_list = crate::must_ok(g1.intern_list(&[foo_1, u64_1]), "intern type list");
         let pair_1 = crate::must_ok(g1.intern(PNode::Tuple(pair_1_list)), "intern type");
 
-        let mut g2 = PortableTys::new_in(alloc);
+        let mut g2 = PortableTys::new_in();
         // Insert unrelated noise types first so every PTy index differs!
         let _ = crate::must_ok(g2.intern(PNode::Bool), "intern type");
         let _ = crate::must_ok(g2.intern(PNode::Char), "intern type");
@@ -8098,8 +8070,7 @@ mod tests {
         // The public encoder's output must survive the end of its scratch frame.
         {
             let scratch = test_frame();
-            let scratch_alloc = blaze_own::Erased::new(&scratch);
-            crate::must_ok(encode_canonical_instance(fn_key, c1.as_slice(), g1.view(), scratch_alloc.handle(), &mut bytes1), "encode canonical instance");
+            crate::must_ok(encode_canonical_instance(fn_key, c1.as_slice(), g1.view(), std::alloc::Global, &mut bytes1), "encode canonical instance");
         }
         crate::must_ok(encode_canonical_instance_in(fn_key, c2.as_slice(), g2.view(), &mut bytes2, alloc), "encode canonical instance in");
         assert_eq!(bytes1.as_slice(), bytes2.as_slice());
@@ -8117,7 +8088,7 @@ mod tests {
         // 3. Native integration with `blaze_build::layout::Layouts::of` + `canonical_representative_pty`!
         let target = blaze_build::layout::TargetLayout::new(blaze_build::layout::PtrBytes::B8);
         let mut layouts = Layouts::with_target_layout_in(target, alloc);
-        let mut g3 = PortableTys::new_in(alloc);
+        let mut g3 = PortableTys::new_in();
         let l_u64 = crate::must_ok(g3.intern(PNode::Uint(UintTy::U64)), "intern type");
         let l_f64 = crate::must_ok(g3.intern(PNode::Float(FloatTy::F64)), "intern type");
         let l_ptr = crate::must_ok(g3.intern(PNode::Ptr(Mutbl::Not, l_u64)), "intern type");
@@ -8126,7 +8097,7 @@ mod tests {
         let l_ref_str = crate::must_ok(g3.intern(PNode::Ref(Mutbl::Not, l_str)), "intern type");
 
         let lf = MiniLayoutFacts;
-        let shape_of = |g: &mut PortableTys<'_>, ls: &mut Layouts<Alloc<'_>>, ty: PTy| {
+        let shape_of = |g: &mut PortableTys<'_>, ls: &mut Layouts<std::alloc::Global>, ty: PTy| {
             let mut cx = LayoutCx { ground: g, facts: &lf, scratch: alloc };
             let id = crate::must_ok(ls.of(ty, &mut cx), "compute type layout");
             LayoutShape::from_layout(ls.get(id), cx.ground.view())
@@ -8160,10 +8131,9 @@ mod tests {
     #[test]
     fn wave26_dedup_table_collapses_monomorphization_blowup() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let mut table = CanonTable::new_in(alloc);
 
         let fn_vec_len = ItemKey(0x5001);
@@ -8204,11 +8174,10 @@ mod tests {
     #[test]
     fn slice_length_erases_element_type_but_stride_preserves_layout() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
         let len_usage = [ParamUse::OPAQUE_PTR];
         let index_usage = [ParamUse::SIZE_ALIGN];
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let g_u8 = crate::must_ok(ground.intern(PNode::Uint(UintTy::U8)), "intern type");
         let g_u64 = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
         let info_u8 = ArgInfo::sized(g_u8, LayoutShape::plain(1, 1, AbiClass::Int8Zext), false);
@@ -8231,10 +8200,9 @@ mod tests {
     #[test]
     fn passing_drop_adt_to_layout_only_callee_promotes_to_concrete() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let t0_list = crate::must_ok(tys.intern_list(&[t0]), "intern type list");
         let vec_t = crate::must_ok(tys.intern(PNode::Adt(VEC, t0_list)), "intern type");
@@ -8264,9 +8232,8 @@ mod tests {
         }
 
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut tys = PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut tys = PortableTys::new_in();
         let param = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let args = crate::must_ok(tys.intern_list(&[param]), "intern type list");
         let cases = [
@@ -8308,8 +8275,7 @@ mod tests {
     #[test]
     fn doubling_dag_concrete_type_encodes_linearly() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         let build_dag = |g: &mut PortableTys<'_>, depth: u32, noise: bool| {
             if noise {
@@ -8325,8 +8291,8 @@ mod tests {
             t
         };
 
-        let mut g1 = PortableTys::new_in(alloc);
-        let mut g2 = PortableTys::new_in(alloc);
+        let mut g1 = PortableTys::new_in();
+        let mut g2 = PortableTys::new_in();
         let d40_a = build_dag(&mut g1, 40, false);
         let d40_b = build_dag(&mut g2, 40, true);
         assert_ne!(d40_a, d40_b);
@@ -8346,10 +8312,9 @@ mod tests {
     #[test]
     fn canonicalize_instance_to_ground_refs_and_guards() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut g = PortableTys::new_in(alloc);
+        let mut g = PortableTys::new_in();
         let t_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "intern type");
         let t_u32 = crate::must_ok(g.intern(PNode::Uint(UintTy::U32)), "intern type");
         let t_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "intern type");
@@ -8455,10 +8420,9 @@ mod tests {
     #[test]
     fn poly_body_text_digest_trivia_free_and_table_independent() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut t1 = PortableTys::new_in(alloc);
+        let mut t1 = PortableTys::new_in();
         let p0_a = crate::must_ok(t1.intern(PNode::Param(0)), "intern type");
         let sig_a = blaze_typeck::FnSig {
             types: t1.view(),
@@ -8481,7 +8445,7 @@ mod tests {
         };
 
         // Second PortableTys with extra noise nodes so Param(0) gets a different PTy index.
-        let mut t2 = PortableTys::new_in(alloc);
+        let mut t2 = PortableTys::new_in();
         let b = crate::must_ok(t2.intern(PNode::Bool), "intern type");
         let _ = crate::must_ok(t2.intern(PNode::Char), "intern type");
         let p0_b = crate::must_ok(t2.intern(PNode::Param(0)), "intern type");
@@ -8549,8 +8513,7 @@ mod tests {
     #[test]
     fn custom_drop_ref_and_concrete_phantom_stay_concrete() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         // Lattice check: `WalkCtx::Concrete` must NEVER be downgraded to `Phantom` by an unused
         // ADT parameter (e.g. `<Marker<T> as Trait>::f()` or `TypeId::of::<Marker<T>>()`).
@@ -8561,7 +8524,7 @@ mod tests {
         // Regression for `Arc<T, A>::drop_slow`: builds & drops `Weak<T, &A>` where `Weak` has a
         // custom `Drop` impl (`impl<T, A: Allocator> Drop for Weak<T, A>`). `A` appears only behind
         // `&A`, so `walk_drop_ty` MUST recurse through `PNode::Ref` when `ctx == WalkCtx::Concrete`!
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let a1 = crate::must_ok(tys.intern(PNode::Param(1)), "intern type");
         let ref_a1 = crate::must_ok(tys.intern(PNode::Ref(Mutbl::Not, a1)), "intern type");
@@ -8613,15 +8576,14 @@ mod tests {
     #[test]
     fn canonicalize_instance_key_shares_layout_identical_ptrs_and_guards_soundness() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         let fn_ptr_addr = ItemKey(0xF00D_0001);
         let ptr_usage = [ParamUse::OPAQUE_PTR];
 
         // Ground types: u8, u64, struct A, struct B, Option<&A>, Option<&B>, NonNull<A>, NonNull<B>,
         // HasDropA, HasDropB, Box<A>, Box<B>.
-        let mut g = PortableTys::new_in(alloc);
+        let mut g = PortableTys::new_in();
         let g_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let g_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "u64");
         let g_f64 = crate::must_ok(g.intern(PNode::Float(FloatTy::F64)), "f64");
@@ -8919,10 +8881,9 @@ mod tests {
     #[test]
     fn lir_signature_invariant_allows_matching_layouts_and_blocks_ptr_i64_mismatch() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
-        let mut g = PortableTys::new_in(alloc);
+        let mut g = PortableTys::new_in();
         let g_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "intern type");
         let g_i64 = crate::must_ok(g.intern(PNode::Int(IntTy::I64)), "intern type");
         let g_adt_a = crate::must_ok(g.intern(PNode::Adt(ItemKey(0xAA11), List::EMPTY)), "intern type");
@@ -9054,11 +9015,10 @@ mod tests {
     #[test]
     fn witness_free_text_analysis_soundness_and_adversarial_controls() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         let phantom_k = ItemKey(0xFACE_0001);
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         let p0 = crate::must_ok(t.intern(PNode::Param(0)), "intern type");
         let p1 = crate::must_ok(t.intern(PNode::Param(1)), "intern type");
         let p3 = crate::must_ok(t.intern(PNode::Param(3)), "intern type");
@@ -9418,11 +9378,10 @@ mod tests {
         use blaze_build::Abi;
 
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         let phantom_k = ItemKey(0xFACE_0001);
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         let p0 = crate::must_ok(t.intern(PNode::Param(0)), "intern type");
         let p1 = crate::must_ok(t.intern(PNode::Param(1)), "intern type");
         let unit = crate::must_ok(t.intern(PNode::Tuple(List::EMPTY)), "intern type");
@@ -9648,7 +9607,7 @@ mod tests {
         assert!(c_read && u_read[0].level() == CanonLevel::LayoutOnly);
 
         // 8. `AbiClass::Ptr64` makes `*const A` and `*const B` LIR-signature-invariant (`*const ()`)!
-        let mut g = PortableTys::new_in(alloc);
+        let mut g = PortableTys::new_in();
         let a_ty = crate::must_ok(g.intern(PNode::Adt(ItemKey(0xAA01), List::EMPTY)), "intern type");
         let b_ty = crate::must_ok(g.intern(PNode::Adt(ItemKey(0xAA02), List::EMPTY)), "intern type");
         let pa = crate::must_ok(g.intern(PNode::Ptr(Mutbl::Not, a_ty)), "intern type");
@@ -9793,9 +9752,8 @@ mod tests {
         }
 
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut types = PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut types = PortableTys::new_in();
         let usize_ty = crate::must_ok(types.intern(PNode::Uint(UintTy::Usize)), "intern type");
         let bool_ty = crate::must_ok(types.intern(PNode::Bool), "intern type");
         let unit = crate::must_ok(types.intern(PNode::Tuple(List::EMPTY)), "intern type");
@@ -9836,8 +9794,7 @@ mod tests {
     #[test]
     fn impl_parent_param_witness_free_canon_and_soundness_controls() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         // Synthetic ADT keys for Idx<Tag>, NonNull<T>, Vec<T>, Option<T>, ManuallyDrop<T>, Outer<T>.
         let phantom_k = ItemKey(0xFACE_0100);
@@ -9848,7 +9805,7 @@ mod tests {
         let md_k = ItemKey(0xFACE_0105);
         let outer_sneaky_k = ItemKey(0xFACE_0106);
 
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         let p0 = crate::must_ok(t.intern(PNode::Param(0)), "intern type");
         let u32_ty = crate::must_ok(t.intern(PNode::Uint(UintTy::U32)), "intern type");
         let usize_ty = crate::must_ok(t.intern(PNode::Uint(UintTy::Usize)), "intern type");
@@ -9903,7 +9860,7 @@ mod tests {
         let _ = mk_impl_sig;
 
         // Ground types for canonical symbol equality checks.
-        let mut g = PortableTys::new_in(alloc);
+        let mut g = PortableTys::new_in();
         let g_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "intern type");
         let g_i8 = crate::must_ok(g.intern(PNode::Int(IntTy::I8)), "intern type");
         let g_u32 = crate::must_ok(g.intern(PNode::Uint(UintTy::U32)), "intern type");
@@ -10419,8 +10376,7 @@ mod tests {
     #[test]
     fn reentrant_lock_guard_deref_stays_layout_only_never_opaque_ptr() {
         let frame = test_frame();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         assert_eq!(
             combine_adt_ctx(WalkCtx::BehindThinPtr, AdtParamUse::ByValue),
@@ -10431,7 +10387,7 @@ mod tests {
         let lock_k = ItemKey(0xDEAD_1001);
         let guard_k = ItemKey(0xDEAD_1002);
 
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let u64_ty = crate::must_ok(tys.intern(PNode::Uint(UintTy::U64)), "intern type");
         let t0_list = crate::must_ok(tys.intern_list(&[t0]), "intern type list");

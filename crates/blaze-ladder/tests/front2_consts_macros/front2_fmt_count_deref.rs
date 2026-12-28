@@ -20,7 +20,6 @@ fn shelf() -> String {
 }
 
 fn check_project(text: &str) -> Vec<(String, bool, Vec<String>, Option<String>, Vec<String>)> {
-    let heap = blaze_own::testing::heap();
     let shelf = shelf();
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("toolchain at {shelf}: {e}"));
     let files = [("/fmt-count/src/main.rs".to_string(), text.to_string())];
@@ -35,18 +34,18 @@ fn check_project(text: &str) -> Vec<(String, bool, Vec<String>, Option<String>, 
     };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let mut out = Vec::new();
     for &(body, _) in bodies.iter() {
         let name = match body {
             BodyRef::Free(k) => names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         };
-        let (types, borrows) = world.check_borrows(body, heap.alloc());
+        let (types, borrows) = world.check_borrows(body, std::alloc::Global);
         let type_diags: Vec<String> = types.diagnostics.iter().map(|d| d.code.to_string()).collect();
         let borrow_findings: Vec<String> = borrows.findings.iter().map(|d| d.code.to_string()).collect();
         let refused = borrows.refused.map(|r| format!("{r:?}"));
@@ -347,7 +346,7 @@ pub extern "C" fn main() -> i32 {
         shelf: None,
         overflow: blaze_build::OverflowChecks::On,
     };
-    let status = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    let status = run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("build/run failed: {e}"));
     // 4 + 4 + 4 + 5 + 6 + 9 (counts = 32) + (70 + 6 = 76) + (71 + 6 = 77) = 185.
     assert_eq!(status, 185);

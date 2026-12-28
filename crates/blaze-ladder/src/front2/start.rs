@@ -33,7 +33,6 @@
 use std::{boxed::Box, string::String};
 
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use blaze_typeck::PTy;
 use blaze_unit_graph::StdIs;
@@ -126,7 +125,7 @@ impl Entry2 {
 /// - `NamesSource::sysroot_std(self) -> Option<Option<usize>>`: the index of Rust's `std` among
 ///   the crates, if the program has one. Over the solved names
 ///   `Some(self.graph().sysroot().std.map(|s| s.index()))`.
-pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'_>) -> Result<Option<LibKey>, Front2Refusal> {
+pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Global) -> Result<Option<LibKey>, Front2Refusal> {
     let count = names.crate_count();
     if count == 0 {
         return Ok(None);

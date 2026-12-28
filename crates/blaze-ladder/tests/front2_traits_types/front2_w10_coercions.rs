@@ -61,8 +61,7 @@ fn main() {}
 
 #[test]
 fn closure_output_from_object_and_impl_trait_in_scope() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/w10/src/main.rs";
@@ -73,9 +72,9 @@ fn closure_output_from_object_and_impl_trait_in_scope() {
     };
     let inputs = Inputs::new(&user, &tc).must("fixture and standard library");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
+    let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
     let bodies = world.bodies(alloc);
     let named = |body: BodyRef<'_>| -> Option<String> {

@@ -36,8 +36,6 @@ use blaze_ladder::front2::keys::{MemberKind, checker_of};
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
-use blaze_own::Int;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::ItemDetail;
 
@@ -97,7 +95,7 @@ struct St<'n> {
 }
 
 impl<'n> St<'n> {
-    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_mem::Frame, tables: blaze_own::Alloc<'static>) -> St<'n> { St { store: Store::new(sized, frame, tables), buckets: None, consts: Consts::new_in(tables), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
+    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources, tables: std::alloc::Global) -> St<'n> { St { store: Store::new(sized, frame, tables), buckets: None, consts: Consts::new_in(tables), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -295,7 +293,7 @@ fn dist(label: &str, mut v: Vec<u64>) -> String {
         "{label}: n {}, total {}, mean {}, p50 {}, p90 {}, p99 {}, max {}",
         v.len(),
         ms(sum),
-        us(sum.checked_div(v.len().widen_to::<u64>()).unwrap_or(0)),
+        us(sum.checked_div(u64::try_from(v.len()).unwrap_or(u64::MAX)).unwrap_or(0)),
         us(pct(&v, 50)),
         us(pct(&v, 90)),
         us(pct(&v, 99)),
@@ -321,7 +319,7 @@ fn make<'n>(r: &mut Records<'_, 'n>, w: Want) -> bool {
 }
 
 /// One body over `st`: its container's head (once per container in `st`), lowered, checked.
-fn one<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, st: &mut St<'n>, prepared: &Prepares<'n>, t: Target<'_>) -> Rec {
+fn one<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, st: &mut St<'n>, prepared: &Prepares, t: Target<'_>) -> Rec {
     let resolver = front.resolver;
     let (h0, n0) = (heads_of(&st.store), st.store.tys.len());
     let mut rec = Rec { container_ns: 0, lower_ns: 0, check_ns: 0, outcome: Outcome::Panic, heads_made: 0, nodes_made: 0, tally: Tally::default() };
@@ -435,12 +433,11 @@ fn pass_lines(label: &str, recs: &[Rec], out: &mut String) {
 fn main() -> Result<(), String> {
     // The program's one allocator, made at its top and handed down: a frame, whose memory comes
     // from the OS (no global heap). Each worker thread makes its own (below).
-    let held = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(|e| format!("the program's frame: {e:?}"))?;
-    let held_erased = blaze_own::Erased::new(&held);
+    let held = blaze_ladder::front2::locals::LocalSources::default();
     // The store's and the key map's tables are `'static` (front2 heads.rs `Store::new`, mod.rs
     // `Front2::new`), which a frame made here is not: until a tool's main is handed its heap,
     // the global allocator is the one it can name.
-    let tables = blaze_own::Alloc::global();
+    let tables = std::alloc::Global;
     let start = Instant::now();
     let mut args = std::env::args().skip(1);
     let cname = args.next().unwrap_or_else(|| "bstd".to_string());
@@ -469,11 +466,11 @@ fn main() -> Result<(), String> {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).map_err(|e| format!("the crates: {e}"))?;
     let crates = inputs.crates();
-    let names: Names<'_> = inputs.resolve(&crates, held_erased.bump()).map_err(|e| format!("resolve_crates: {e}"))?;
+    let names: Names<'_> = inputs.resolve(&crates).map_err(|e| format!("resolve_crates: {e}"))?;
     out.push_str(&format!("phase names: toolchain opened and names resolved in {} (not the subject)\n", ms(ns(t0))));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let t0 = Instant::now();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(|e| format!("the command's frame: {e:?}"))?;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources, tables).map_err(|e| format!("front2: {e}"))?;
     out.push_str(&format!("phase front2: Front2::new (keys filed, index) in {}\n", ms(ns(t0))));
     out.push_str(&format!(
@@ -488,10 +485,10 @@ fn main() -> Result<(), String> {
         SendP::<Buckets>::YES,
         SyncP::<Consts<'static>>::YES,
         SendP::<Consts<'static>>::YES,
-        SyncP::<Prepares<'static>>::YES,
-        SendP::<Prepares<'static>>::YES,
-        SyncP::<Alloc<'static>>::YES,
-        SendP::<Alloc<'static>>::YES,
+        SyncP::<Prepares>::YES,
+        SendP::<Prepares>::YES,
+        SyncP::<std::alloc::Global>::YES,
+        SendP::<std::alloc::Global>::YES,
     ));
     let crate_names: Vec<&str> = crates.iter().map(|c| c.name).collect();
     let Some(krate) = crate_names.iter().position(|n| *n == cname) else { return Err(format!("no crate named {cname:?} among {crate_names:?}")) };
@@ -579,7 +576,7 @@ fn main() -> Result<(), String> {
     out.clear();
 
     // Phase 1: every head of the crate, one shared store.
-    let prepared = Prepares::new_in(held_erased.bump());
+    let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
     let mut st = St::new(sized, front.frame, tables);
     let kinds_order = ["struct/enum/union", "trait", "trait alias", "impl", "fn", "const", "static", "type alias"];
@@ -778,23 +775,22 @@ fn main() -> Result<(), String> {
                             let f0 = Instant::now();
                             // This thread's own allocator, at its top: a frame is not `Sync`, so
                             // main's cannot be shared.
-                            let held = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(|e| format!("thread {t} frame: {e:?}"))?;
-                            let held_erased = blaze_own::Erased::new(&held);
+                            let held = blaze_ladder::front2::locals::LocalSources::default();
                             // The `'static` tables' allocator (as main's `tables`): the handle is
                             // not `Send`, so each thread names its own.
-                            let tables = blaze_own::Alloc::global();
+                            let tables = std::alloc::Global;
                             let tc = Toolchain::open(&mut DirShelf::new(shelf_r.clone())).map_err(|e| format!("the toolchain: {e}"))?;
                             let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
                             let edition = edition::PackageEdition::of_manifest(EDITION).map_err(|e| format!("edition {EDITION}: {e:?}"))?;
                             let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
                             let inputs = Inputs::new(&user, &tc).map_err(|e| format!("the crates: {e}"))?;
                             let crates = inputs.crates();
-                            let names: Names<'_> = inputs.resolve(&crates, held_erased.bump()).map_err(|e| format!("resolve_crates: {e}"))?;
+                            let names: Names<'_> = inputs.resolve(&crates).map_err(|e| format!("resolve_crates: {e}"))?;
                             let srcs = [SourceFile { path: "src/main.rs", text: MAIN }];
-                            let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(|e| format!("thread {t} command frame: {e:?}"))?;
+                            let frame = blaze_ladder::front2::locals::LocalSources::default();
                             let mut fr = Front2::new(&names, &frame, &srcs, tables).map_err(|e| format!("front2: {e}"))?;
                             let front_ns = ns(f0);
-                            let prep = Prepares::new_in(held_erased.bump());
+                            let prep = &Prepares::new();
                             let mut st = St::new(fr.index.lang("sized"), fr.frame, tables);
                             let (mut low, mut chk, mut done) = (0u64, 0u64, 0usize);
                             for (i, (k, name)) in entries_r.iter().enumerate() {

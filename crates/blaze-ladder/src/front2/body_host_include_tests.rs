@@ -3,11 +3,11 @@ use core::cell::Cell;
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{DefAt, DefSite, ExpandCx, Export, HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, ReadAnswer, ReadKind};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_mem::Frame;
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::package_path::PackagePath;
-use blaze_scope::resolve::{CrateInput, SourceTexts, aligned, resolve_crates};
+use blaze_scope::resolve::{CrateInput, ScopeStorage, SourceTexts, aligned, resolve_crates};
+use std::vec::Vec;
 use blaze_scope::surface::BlockScopes;
 use blaze_scope::task::{Par, Serial};
 use blaze_scope::{items_record, names_record};
@@ -114,10 +114,10 @@ impl<'a> SourceTexts<'a> for Files<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Kept<'a> {
-    names: &'a [&'a [u8]],
-    items: &'a [&'a [u8]],
+    names: Vec<&'a [u8]>,
+    items: Vec<&'a [u8]>,
     original: Original,
     /// The generated function's expansion as its record keeps it: the call, its text, its origins
     /// in their joined form (empty: the solve kept none).
@@ -157,13 +157,13 @@ impl<'a> Load<'a> for Kept<'a> {
     }
 }
 
-fn package_files<'a>(version: &'static str, alloc: blaze_own::Alloc<'a>) -> Files<'a> {
+fn package_files<'a>(version: &'static str, alloc: std::alloc::Global) -> Files<'a> {
     Files {
         env: crate::must_ok(CrateEnv::of(EnvFacts {
             crate_name: "pkg", package: Some(("pkg", version)), bin: None,
             seen: SeenRoot::Package, read_folder: "/7/pkg/", build_script: false,
             script: None, test_or_bench: false, bin_exes: blaze_scope::crate_env::BinNames::NONE, meta: None,
-        }, alloc), "the reader's package"),
+        }), "the reader's package"),
         reads: Cell::new(0),
     }
 }
@@ -178,7 +178,7 @@ fn package() -> CrateInput<'static> {
 }
 
 fn encode<'a>(
-    frame: &'a Frame, bump: blaze_own::Bump<'a>, solved: &blaze_scope::resolve::Names<'a>, original: Original,
+    storage: &'a ScopeStorage<'_>, solved: &blaze_scope::resolve::Names<'a>, original: Original,
 ) -> Kept<'a> {
     let pkg = crate::must_some(solved.try_krate(0), "package");
     let (_, at) = crate::must_some(pkg.tables.texts.values().find(|(row, _)| row.name == Some("generated")), "generated function");
@@ -187,12 +187,12 @@ fn encode<'a>(
     };
     let made = crate::must_some(pkg.expansions.get(&call).and_then(|e| e.made), "generated function expansion");
     Kept {
-        names: frame.alloc_slice_from_iter(solved.crates().iter().map(|krate| {
-            aligned(&crate::must_ok(names_record::encode(blaze_own::Arena::of(bump), krate), "names record"), bump)
-        })),
-        items: frame.alloc_slice_from_iter(solved.crates().iter().map(|krate| {
-            aligned(&crate::must_ok(items_record::encode(krate, bump.alloc()), "items record"), bump)
-        })),
+        names: solved.crates().iter().map(|krate| {
+            aligned(&crate::must_ok(names_record::encode(krate), "names record"), storage)
+        }).collect(),
+        items: solved.crates().iter().map(|krate| {
+            aligned(&crate::must_ok(items_record::encode(krate), "items record"), storage)
+        }).collect(),
         original,
         made: (call, made.text, crate::must_some(made.origins.ok(), "the make! origins")),
     }
@@ -207,7 +207,7 @@ fn linked_code_identity_matches_records_across_dependency_and_host_edits() {
 fn linked_code_identity_matches_records_across_held_bodies_and_host_edits() {
     struct Bodies;
     impl Par for Bodies {
-        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
+        fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
             Serial.map(n, f, out);
         }
 
@@ -223,12 +223,10 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
     use super::keys::{Keys, checker_of};
 
     let identity = |last: &'static str, version: &'static str| {
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "the records frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let alloc = bump.alloc();
+        let bump = &ScopeStorage::default();
+        let alloc = std::alloc::Global;
         let files = package_files(version, alloc);
-        let sources = Sourced(&files);
+        let sources = Sourced::new(&files);
         let pkg = package();
         let app = CrateInput {
             name: "app", key: CrateItemKey(ContentId::of("record-backed body include test", b"app")),
@@ -243,13 +241,16 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
             assert!(app_names.bodies.iter().any(|body| body.src.key == root.key));
             assert!(pkg_names.bodies.iter().any(|body| body.src.text.contains("require_capability!")));
         }
-        let kept = encode(&frame, bump, &solved, original);
-        let log = &*frame.alloc(Log::new(&["pkg", "app"], alloc));
+        let kept = encode(bump, &solved, original);
+        let log = Log::new(&["pkg", "app"], alloc);
         let crates = [pkg.key, app.key];
-        let records = &*frame.alloc(Records::new(&crates, &kept, log, &frame, alloc));
+        let scope_storage = ScopeStorage::default();
+        let reader_storage = crate::front2::source::RecordsStorage::default();
+        let records_owner = Records::new(&crates, &kept, &log, &reader_storage, alloc);
+        let records = &records_owner;
 
         // Separate caches force both paths to read the dependency and its host inputs.
-        let heap = blaze_own::testing::heap().alloc();
+        let heap = std::alloc::Global;
         let keys = Keys::new_in(heap);
         let item = checker_of(root.key);
         let expected = crate::must_ok(linked_code_id(
@@ -297,9 +298,12 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
 
         // Losing the trailing source must refuse the whole closure, even
         // though every item row still has its text.
-        let missing = Kept { original: Original { last: None, ..original }, ..kept };
-        let missing_log = &*frame.alloc(Log::new(&["pkg", "app"], alloc));
-        let incomplete = &*frame.alloc(Records::new(&crates, &missing, missing_log, &frame, alloc));
+        let missing = Kept { original: Original { last: None, ..original }, ..kept.clone() };
+        let missing_log = Log::new(&["pkg", "app"], alloc);
+        let missing_storage = ScopeStorage::default();
+        let reader_storage = crate::front2::source::RecordsStorage::default();
+        let incomplete_owner = Records::new(&crates, &missing, &missing_log, &reader_storage, alloc);
+        let incomplete = &incomplete_owner;
         let reason = items_record::IncompleteReason::MissingFileText;
         assert_eq!(linked_code_id(
             incomplete, Some(&sources), &keys, item, root.key, root.text, &[],
@@ -307,7 +311,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         ), Err(DigestError::Incomplete(reason)));
         assert!(incomplete.errors().iter().any(|error| matches!(error,
             super::source::SourceError::Gap { question, key: Some(key) }
-                if *question == reason.message() && *key == pkg_names.root
+                if question.as_bytes() == reason.message().as_bytes() && *key == pkg_names.root
         )));
         expected
     };
@@ -329,26 +333,24 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
 /// the macro-made body is `Missing`, asked relative to the calling file.
 #[test]
 fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
-    use blaze_build_script::guarded::GuardedVec;
+    let scope_storage = ScopeStorage::default();
     use blaze_build_script::outputs::{FileLimits, Outputs, OutputsRef};
 
-    let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "the records frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let bump = &ScopeStorage::default();
+    let alloc = std::alloc::Global;
     let mut files = package_files("1.0.0", alloc);
-    let mut script = Outputs::new_in("/out", alloc);
+    let mut script = Outputs::new_in("/out");
     let generated_files: &[(&str, &[u8])] = &[
         ("gen/outer.rs", br#"(include!("sub/inner.rs"), include_bytes!("blob"))"#),
         ("gen/sub/inner.rs", b"(\n\n    concat!(file!(), line!(), column!()))"),
         ("gen/blob", b"generated"),
     ];
     for &(path, bytes) in generated_files {
-        crate::must_ok(script.add_file(path, bytes, FileLimits::DEFAULT, alloc), "generated file");
+        crate::must_ok(script.add_file(path, bytes, FileLimits::DEFAULT), "generated file");
     }
-    let mut encoded = GuardedVec::new_in(alloc);
+    let mut encoded = Vec::new();
     script.encode_into(&mut encoded);
-    let outputs = crate::must_ok(OutputsRef::open(bump.alloc_slice_copy(encoded.as_slice())), "script outputs");
+    let outputs = crate::must_ok(OutputsRef::open(&encoded), "script outputs");
     files.env = files.env.joined(outputs, bump);
     let input = package();
     let original = Original { lib: LIB, app: APP, last: None };
@@ -358,19 +360,19 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
     let generated = crate::must_some(solved.items(0)
         .find(|(key, _, _)| solved.item_text(*key).and_then(|row| row.name) == Some("generated"))
         .map(|(key, _, _)| key), "the macro-made function");
-    let kept = encode(&frame, bump, &solved, original);
-    let sources = Sourced(&files);
+    let kept = encode(bump, &solved, original);
+    let sources = Sourced::new(&files);
     {
         let solved_host = BodyHost::of(&solved, Some(&sources), 0, generated, module, alloc);
         assert_eq!(solved_host.include("../assets/text", IncludeAs::Str), Ok(Included::Bytes(TEXT)));
     }
     files.reads.set(0);
     let keys = [input.key];
-    // In the frame, so it lives as long as the records made in it (first compile: a local
-    // declared after the frame did not).
-    let log = &*frame.alloc(Log::new(&["pkg"], alloc));
-    let records = frame.alloc(Records::new(&keys, &kept, log, &frame, alloc));
-    let place = crate::must_some(super::body_left::body_place(&*records, 0, item, LIB.len(), || Some("/7/pkg/src/lib.rs")), "record-backed diagnostic location");
+    let log = Log::new(&["pkg"], alloc);
+    let reader_storage = crate::front2::source::RecordsStorage::default();
+    let records_owner = Records::new(&keys, &kept, &log, &reader_storage, alloc);
+        let records = &records_owner;
+    let place = crate::must_some(super::body_left::body_place(records, 0, item, LIB.len(), || Some("/7/pkg/src/lib.rs")), "record-backed diagnostic location");
     assert_eq!(place.from, "/7/pkg/src/lib.rs");
     assert!(LIB[crate::must_ok(usize::try_from(place.start), "start offset")..].starts_with("pub fn f"));
     let recorder = Recorder::new(RecorderOpts { alloc });
@@ -410,9 +412,9 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
         site: DefSite { krate: input.key, module: Some(module) },
         edition: input.edition, export: Export::Exported, local_inner: LocalInner::No, transparency: None,
     };
-    let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host, alloc);
+    let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host);
     let text = crate::must_some(tables.text_of(item), "the recorded function body").text;
-    let lowered = crate::must_ok(blaze_zir::body::lower_body_expanding(text, input.edition, &mut super::heads::CrateCfg::atoms_only(&[]), &mut blaze_zir::body::NoModule, &mut expand, alloc), "lower the two builtins");
+    let lowered = crate::must_ok(blaze_zir::body::lower_body_expanding(text, input.edition, &mut super::heads::CrateCfg::atoms_only(&[]), &mut blaze_zir::body::NoModule, &mut expand), "lower the two builtins");
     assert_eq!(lowered.view().unhandled().count(), 0);
     assert!(expand.findings().is_empty());
     let reads = expand.reads();
@@ -424,16 +426,17 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
     assert!(records.errors().is_empty(), "{:?}", records.errors());
 
     // The sibling reads after each include must return to the parent's file.
-    let includes = super::body_host::IncludeFiles::new(erased.bump());
-    let mut sites = crate::guarded::Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let paths = elsa::FrozenVec::new();
+    let includes = super::body_host::IncludeFiles::new(&paths);
+    let mut sites = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let host = BodyHost::of_body(tables, Some(&sources), 0, item, None, module, Some(&includes), alloc);
-    let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host, alloc);
+    let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host);
     let text = r#"fn f() {
         let _ = (include!("sub/outer.rs"), include!(concat!(env!("OUT_DIR"), "/gen/outer.rs")), include_bytes!("blob"));
     }"#;
     let lowered = crate::must_ok(blaze_zir::body::lower_body_expanding(
         text, input.edition, &mut super::heads::CrateCfg::atoms_only(&[]), &mut blaze_zir::body::NoModule,
-        &mut includes.track(&mut expand, &mut sites), alloc,
+        &mut includes.track(&mut expand, &mut sites),
     ), "lower nested includes");
     assert_eq!(lowered.view().unhandled().count(), 0);
     assert!(expand.findings().is_empty(), "{:?}", expand.findings());

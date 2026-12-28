@@ -125,9 +125,8 @@ fn local_static_bisect() {
                     }
                 };
                 let crates = inputs.crates();
-                let names_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("names frame");
-                let names_erased = blaze_own::Erased::new(&names_frame);
-                let names = match inputs.resolve(&crates, names_erased.bump()) {
+                let names_frame = blaze_ladder::front2::locals::LocalSources::default();
+                let names = match inputs.resolve(&crates) {
                     Ok(n) => n,
                     Err(e) => {
                         let _ = writeln!(lines, "case {case}: resolve_crates: {e}");
@@ -135,7 +134,7 @@ fn local_static_bisect() {
                         continue;
                     }
                 };
-                let said = match build_stubbed(&names, &files, &texts, blaze_own::Alloc::global()) {
+                let said = match build_stubbed(&names, &files, &texts, std::alloc::Global) {
                     Ok(_) => {
                         let _ = writeln!(lines, "case {case}: ok");
                         results.lock().must("lock results")[idx] = Some(lines);

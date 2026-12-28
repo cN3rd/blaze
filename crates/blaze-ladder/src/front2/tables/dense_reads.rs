@@ -4,7 +4,6 @@
 use core::hash::{BuildHasher, Hash};
 use core::mem::size_of;
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::recorder::{MOST_READS, ReadKey, TableRead};
@@ -24,7 +23,7 @@ pub(super) struct CoarseBitset {
 }
 
 impl<'a> CoarseBitset {
-    fn new(_alloc: Alloc<'a>) -> Self {
+    fn new(_alloc: std::alloc::Global) -> Self {
         Self { inline: [0; INLINE_WORDS], spill: Vec::new(), touched: Vec::new() }
     }
 
@@ -71,7 +70,7 @@ const INLINE_KEYS: usize = 4;
 // The recorder checks its cap before inserting. Pack the generation into the rest
 // of each slot so a small check following a large one has no table-sized clear.
 const GENERATION: u32 = 1 << 20;
-const _: () = assert!(MOST_READS == blaze_own::blaze_int::idx(GENERATION));
+const _: () = assert!(MOST_READS == (GENERATION as usize));
 const INDEX_MASK: u32 = GENERATION - 1;
 
 pub(super) struct DenseReadIndex<K> {
@@ -83,7 +82,7 @@ pub(super) struct DenseReadIndex<K> {
 }
 
 impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
-    pub(super) fn new(_alloc: Alloc<'a>) -> Self {
+    pub(super) fn new(_alloc: std::alloc::Global) -> Self {
         Self {
             inline: None,
             small: 0,
@@ -218,7 +217,7 @@ pub struct BodyReadScratch {
 }
 
 impl<'a> BodyReadScratch {
-    pub fn new(alloc: Alloc<'a>) -> Self {
+    pub fn new(alloc: std::alloc::Global) -> Self {
         Self {
             seen: DenseReadIndex::new(alloc),
             mapped: DenseReadIndex::new(alloc),
@@ -233,7 +232,7 @@ impl<'a> BodyReadScratch {
 
     pub fn reset(&mut self) {
         if self.bytes() > RETAIN_BYTES {
-            *self = Self::new(Alloc::global());
+            *self = Self::new(std::alloc::Global);
             return;
         }
         self.seen.clear();

@@ -58,7 +58,7 @@ fn user() -> &'static UserCrate<'static> {
 
 fn world() -> OverRecords {
     // Matched, not `unwrap_or_else`: that discards the must-handle error by its kind.
-    match front_over_records(&shelf_dir(), user(), blaze_own::testing::heap().alloc()) {
+    match front_over_records(&shelf_dir(), user(), std::alloc::Global) {
         Ok(over) => over,
         Err(e) => panic!("the std world: {e}"),
     }
@@ -157,7 +157,7 @@ fn a_changed_key_makes_the_world_again() {
     // The world made under the real key, so "not made" below is the key's doing, not an
     // empty store's.
     let made = world();
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf_dir())).must("the toolchain shelf")));
     let inputs: &'static Inputs<'static> = Box::leak(Box::new(Inputs::new(user(), tc).must("the program's crates")));
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());

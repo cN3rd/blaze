@@ -113,31 +113,26 @@ fn sym(name: &str) -> Symbol {
 }
 
 fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> TestResult<RecordBytes> {
-    let a = alloc();
     let mut r = Emitted::new();
-    { let alloc = a;
-        for &inst in code {
-            r.code.extend_from_slice(&inst.to_le_bytes());
-        }
-        for &(at, target) in sites {
-            let index = r.target(target);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
-        }
-        for &(at, name) in outside {
-            let index = r.outside(name);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
-        }
-        if let Some(frame) = frame {
-            r.unwind_frame = Some(frame);
-            for row in rows {
-                r.unwind.push(*row);
-            }
-        }
+    for &inst in code {
+        r.code.extend_from_slice(&inst.to_le_bytes());
+    }
+    for &(at, target) in sites {
+        let index = r.target(target);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+    }
+    for &(at, name) in outside {
+        let index = r.outside(name);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+    }
+    if let Some(frame) = frame {
+        r.unwind_frame = Some(frame);
+        r.unwind.extend_from_slice(rows);
     }
     declare(&mut r, &BasicDeclares)?;
-    Ok(encoded(&seal(r)?, a))
+    Ok(encoded(&seal(r)?))
 }
 
 /// A fresh folder of this process for one test's files.
@@ -204,18 +199,16 @@ fn compile(source: &str, name: &str, dir: &Path) -> TestResult<common::TestBytes
 
 /// The native image of one object: resolved from `wanted` and laid for macOS arm64, as the run
 /// path's native library record holds it.
-fn native<'a>(object: &'a [u8], file: &'a str, wanted: Wanted<'a>) -> Image<'a> {
-    let a = alloc();
+fn native<'a>(object: &'a [u8], file: &'a str, wanted: Wanted<'_, 'a>) -> Image<'a> {
     let inputs = [Input { from: Origin { package: "native-run", file }, bytes: object, kind: InputKind::Object }];
-    let planned = guard(plan(NativePlatform::MacosArm64, &inputs, wanted, FixedState, a).unwrap_or_else(|e| panic!("resolve {file}: {e:?}")));
-    lay(&planned, &inputs, Layout::MACOS_ARM64, a).unwrap_or_else(|e| panic!("lay {file}: {e:?}"))
+    let planned = plan(NativePlatform::MacosArm64, &inputs, wanted, FixedState::default()).unwrap_or_else(|e| panic!("resolve {file}: {e:?}"));
+    lay(&planned, &inputs, Layout::MACOS_ARM64).unwrap_or_else(|e| panic!("lay {file}: {e:?}"))
 }
 
 /// `program` exported for this Mac, written to `dir`, marked executable and run: its status.
 fn export_and_run(program: &RecordsProgramIn<'_>, dir: &Path) -> TestResult<ExitStatus> {
-    let a = alloc();
     let mut file = guard_bytes(Vec::new());
-    ({ export_records(program, Platform::MacosArm64, &mut file, a) })?;
+    export_records(program, Platform::MacosArm64, &mut file)?;
     let path = dir.join(program.name);
     std::fs::write(&path, &file[..]).map_err(|error| format!("{}: {error}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;

@@ -21,15 +21,13 @@
 //! item indices of the text's outline (rule 71); the lists are in links.rs's order (decls in
 //! source order, foreign and exports sorted), so one crate gives one byte string anywhere.
 
-use blaze_own::cap::VecCompat;
 use blaze_build_script::outputs::OutputsRef;
 use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 pub use blaze_native::Platform;
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::Bump;
+use std::string::String;
+use std::vec::Vec;
 use blaze_scope::resolve::CrateNames;
 use blaze_surface::ItemIndex;
 
@@ -49,23 +47,20 @@ const DIGEST_DOMAIN: &str = "blaze-ladder link table digest";
 /// The digest a `Links` part's source and out are: of the table's whole bytes.
 pub fn table_digest(table: &[u8]) -> ContentId {
     let mut h = Hasher::new(DIGEST_DOMAIN);
-    h.update(&blaze_own::Int::widen_to::<u64>(table.len()).to_le_bytes()).update(table);
+    h.update(&((table.len()) as u64).to_le_bytes()).update(table);
     h.finish()
 }
 
-/// The table of the crate `c` resolved by its `CrateScope` job, as bytes in `bump`. A
+/// The table of the crate `c` resolved by its `CrateScope` job. A
 /// refused table is written as its refusal's words (state 1), never as an empty table.
-pub fn scope_table<'n, 'b>(c: &CrateNames<'n>, bump: Bump<'b>) -> Result<Vec<u8>, TableError>
-where
-    'n: 'b,
-{
-    let alloc = bump.alloc();
+pub fn scope_table(c: &CrateNames<'_>) -> Result<Vec<u8>, TableError> {
+    let strings = elsa::FrozenVec::new();
     let mut out = Vec::new();
-    match scope_links(c, bump) {
+    match scope_links(c, &strings) {
         Ok(links) => { write_table(&links, &mut out) }?,
         Err(refused) => {
             let mut words = String::new();
-            write_words(&mut words, refused, alloc).map_err(|_| TableError::Alloc)?;
+            write_words(&mut words, refused, std::alloc::Global).map_err(|_| TableError::Alloc)?;
             let mut append = |bytes: &[u8]| { push_all(&mut out, bytes) };
             head(&mut append, 1)?;
             put_str(&mut append, words.as_str())?;
@@ -126,7 +121,7 @@ pub enum Table<'a> {
 
 /// Reads a table written by [`write_table`] or [`scope_table`], every range checked once; the
 /// names borrow `bytes`.
-pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, TableError> {
+pub fn open_table<'a>(bytes: &'a [u8], alloc: std::alloc::Global) -> Result<Table<'a>, TableError> {
     let mut r = Reader { b: bytes, at: 0 };
     let magic = r.take(4)?;
     if magic != TABLE_MAGIC {
@@ -198,22 +193,22 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
 }
 
 /// One crate of the program as [`program_image`] takes it.
-pub struct ProgramCrate<'a> {
+pub struct ProgramCrate<'b, 'a> {
     /// The crate's name, as messages and the image's key name it.
     pub package: &'a str,
     /// Its build script's outputs record and that record's out, when it has a script.
     pub outputs: Option<(ContentId, OutputsRef<'a>)>,
-    pub links: &'a CrateLinks<'a>,
+    pub links: &'b CrateLinks<'a>,
 }
 
 /// The image's key (natives.rs `native_key`: the link line, the root and export names, the
 /// libraries; never a Rust body).
 pub fn program_key<'a>(
-    crates: &'a [ProgramCrate<'a>],
-    installs: &'a [Linked<'a>],
+    crates: &[ProgramCrate<'_, 'a>],
+    installs: &[Linked<'a>],
     platform: Platform,
-    producer: &'a ProducerId<Native>,
-    alloc: Alloc<'a>,
+    producer: &ProducerId<Native>,
+    alloc: std::alloc::Global,
 ) -> Result<ContentId, NativeError<'a>> {
     let natives = as_natives(crates, alloc)?;
     native_key(&NativeInputs { platform, producer, crates: &natives, installs }, alloc)
@@ -223,7 +218,7 @@ pub fn program_key<'a>(
 /// install name comes from (natives.rs `asked`): the caller reads each SDK stub
 /// (`Source::Stub`) through the file system it holds and hands the libraries back resolved as
 /// [`program_key`]'s and [`program_image`]'s `installs`.
-pub fn program_libraries<'a>(crates: &'a [ProgramCrate<'a>], platform: Platform, producer: &'a ProducerId<Native>, alloc: Alloc<'a>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
+pub fn program_libraries<'a>(crates: &[ProgramCrate<'_, 'a>], platform: Platform, producer: &ProducerId<Native>, alloc: std::alloc::Global) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
     let natives = as_natives(crates, alloc)?;
     asked(&NativeInputs { platform, producer, crates: &natives, installs: &[] }, alloc)
 }
@@ -231,33 +226,33 @@ pub fn program_libraries<'a>(crates: &'a [ProgramCrate<'a>], platform: Platform,
 /// The image's bytes appended to `out` (natives.rs `native_library`): a program with no C
 /// input still gets a real image naming only the system library.
 pub fn program_image<'a>(
-    crates: &'a [ProgramCrate<'a>],
-    installs: &'a [Linked<'a>],
+    crates: &[ProgramCrate<'_, 'a>],
+    installs: &[Linked<'a>],
     platform: Platform,
-    producer: &'a ProducerId<Native>,
+    producer: &ProducerId<Native>,
     seed: FixedState,
     out: &mut Vec<u8>,
-    bump: Bump<'a>,
+    symbols: &'a elsa::FrozenVec<Box<[u8]>>,
 ) -> Result<NativeSummary, NativeError<'a>> {
-    let natives = as_natives(crates, bump.alloc())?;
-    native_library(&NativeInputs { platform, producer, crates: &natives, installs }, seed, out, bump)
+    let natives = as_natives(crates, std::alloc::Global)?;
+    native_library(&NativeInputs { platform, producer, crates: &natives, installs }, seed, out, symbols)
 }
 
 /// The laid-out native image at image-relative addresses (base 0) for `blaze export`'s native
 /// merge (`blaze_export::RecordsProgramIn::natives`).
 pub fn program_layout<'a>(
-    crates: &'a [ProgramCrate<'a>],
-    installs: &'a [Linked<'a>],
+    crates: &[ProgramCrate<'_, 'a>],
+    installs: &[Linked<'a>],
     platform: Platform,
-    producer: &'a ProducerId<Native>,
+    producer: &ProducerId<Native>,
     seed: FixedState,
-    bump: Bump<'a>,
+    symbols: &'a elsa::FrozenVec<Box<[u8]>>,
 ) -> Result<blaze_native::image::Image<'a>, NativeError<'a>> {
-    let natives = as_natives(crates, bump.alloc())?;
-    native_layout(&NativeInputs { platform, producer, crates: &natives, installs }, seed, bump)
+    let natives = as_natives(crates, std::alloc::Global)?;
+    native_layout(&NativeInputs { platform, producer, crates: &natives, installs }, seed, symbols)
 }
 
-fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], _alloc: Alloc<'a>) -> Result<Vec<CrateNative<'a>>, NativeError<'a>> {
+fn as_natives<'b, 'a>(crates: &[ProgramCrate<'b, 'a>], _alloc: std::alloc::Global) -> Result<Vec<CrateNative<'b, 'a>>, NativeError<'a>> {
     let mut natives = Vec::new();
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
@@ -273,7 +268,9 @@ fn head(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, state: u8) -> 
 }
 
 fn push_all(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TableError> {
-    out.try_extend_from_slice(bytes).map_err(|_| TableError::Alloc)
+    out.try_reserve(bytes.len()).map_err(|_| TableError::Alloc)?;
+    out.extend_from_slice(bytes);
+    Ok(())
 }
 
 fn put_u32(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, n: usize) -> Result<(), TableError> {
@@ -287,12 +284,12 @@ fn put_str(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, s: &str) ->
 }
 
 /// A refusal's words, as `{:?}` prints the typed error (it names the crate and the item).
-fn write_words(out: &mut String, refused: LinksError<'_>, alloc: Alloc<'_>) -> core::fmt::Result {
-    struct Sink<'o, 'a>(&'o mut String, Alloc<'a>);
-    impl core::fmt::Write for Sink<'_, '_> {
+fn write_words(out: &mut String, refused: LinksError<'_>, alloc: std::alloc::Global) -> core::fmt::Result {
+    struct Sink<'o>(&'o mut String, std::alloc::Global);
+    impl core::fmt::Write for Sink<'_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {
             { 
-                Ok::<_, blaze_own::AllocFailure>(self.0.push_str(s)).map_err(|_| core::fmt::Error)
+                Ok::<_, std::collections::TryReserveError>(self.0.push_str(s)).map_err(|_| core::fmt::Error)
             }
         }
     }

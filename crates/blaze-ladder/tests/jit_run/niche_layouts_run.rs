@@ -28,8 +28,6 @@
 use std::sync::OnceLock;
 
 use blaze_ladder::run::OverflowChecks;
-use blaze_mem::{Root, RootOpts};
-use blaze_own::SharedAlloc;
 
 const PASSED: u8 = 250;
 
@@ -190,22 +188,13 @@ fn opt_gap(k: u8) -> Option<Gap> {
 }
 ";
 
-/// The run's heap (the module doc): one root for every test of this file.
-fn shared() -> SharedAlloc<'static> {
-    static ROOT: OnceLock<&'static Root> = OnceLock::new();
-    ROOT.get_or_init(|| {
-        let root = Root::new(RootOpts::TEST_ARENA).unwrap_or_else(|e| panic!("the test's root: {e}"));
-        Root::leak(root).unwrap_or_else(|e| panic!("the test's root, kept for the process: {e}"))
-    })
-    .shared()
-}
 
 /// `HEAD` and `rest` built by the new front end and run whole: its status, or the refusal's text.
 fn run_whole(rest: &str) -> (String, Result<u8, String>) {
     let text = format!("{HEAD}{rest}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: &text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-    let ran = blaze_ladder::run::run(&files, "src/main.rs", None, new, shared()).map_err(|e| e.to_string());
+    let ran = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global).map_err(|e| e.to_string());
     (text, ran)
 }
 

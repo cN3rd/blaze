@@ -9,7 +9,6 @@ extern crate alloc;
 use self::alloc::{alloc::Global, string::String, vec::Vec};
 
 use blaze_build::layout::{IntRepr, ReprAttrs};
-use blaze_own::Alloc;
 use blaze_surface::ItemDetail;
 use blaze_typeck as tc;
 
@@ -116,7 +115,7 @@ fn strip_raw_quotes(raw: &str) -> Option<&str> {
 /// continuations, `<CR><LF>` normalized to `<LF>` in quoted and raw literals, bare `<CR>` and
 /// invalid escapes refused; continuation whitespace warnings are not fatal. The bytes are in
 /// `alloc`.
-pub(crate) fn string_bytes<'a>(text: &str, alloc: Alloc<'a>) -> Option<Vec<u8>> {
+pub(crate) fn string_bytes<'a>(text: &str, alloc: std::alloc::Global) -> Option<Vec<u8>> {
     use parser::unescape::{
         MixedUnit, check_raw_byte_str, check_raw_c_str, check_raw_str, unescape_byte_str,
         unescape_c_str, unescape_str,
@@ -374,7 +373,7 @@ mod tests {
 
     #[test]
     fn string_bytes_continuations_crlf_and_escapes() {
-        let sb = |s| string_bytes(s, blaze_own::testing::heap().alloc()).map(|v| v.to_vec());
+        let sb = |s| string_bytes(s, std::alloc::Global).map(|v| v.to_vec());
 
         // Exact vcpkg-0.2.15 `find_vcpkg_root` pattern (`\<CR><LF>` + indentation).
         let vcpkg = "\"No vcpkg installation found. Set the VCPKG_ROOT environment \\\r\n             variable or run 'vcpkg integrate install'\"";
@@ -525,14 +524,13 @@ mod tests {
 
         use blaze_zir::{ZirFile, repr_flags};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         {
             let file = crate::must_ok(ZirFile::parse("
                 #[repr(wire)] struct A;
                 #[repr(wire(v1))] struct B;
                 #[repr(align(1073741824))] struct C;
-            ",
-            alloc), "parse repr attributes");
+            "), "parse repr attributes");
             assert_eq!(file.item_metadata(0).repr.flags, repr_flags::WIRE);
             assert_eq!(file.item_metadata(1).repr.flags, repr_flags::OTHER);
             // ZIR records syntax even when the value exceeds the layout limit.

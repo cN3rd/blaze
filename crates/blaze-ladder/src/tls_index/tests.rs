@@ -64,7 +64,7 @@ fn the_descriptor_has_a_32_byte_row_per_index() {
     assert_eq!((count, cap), (2, 2));
     assert_eq!(head.relocs.as_slice(), [DataReloc { offset: 32, target: DataTarget::Local(1) }]);
     let rows = &desc.allocs[1];
-    assert_eq!(blaze_own::Int::widen_to::<u64>(rows.bytes.len()), cap * 32, "cap rows of 32 bytes each");
+    assert_eq!(((rows.bytes.len()) as u64), cap * 32, "cap rows of 32 bytes each");
     assert_eq!([word(&rows.bytes, 0), word(&rows.bytes, 8), word(&rows.bytes, 24)], [8, 8, 8], "row 0: size, align, init_len");
     assert_eq!([word(&rows.bytes, 32), word(&rows.bytes, 40), word(&rows.bytes, 56)], [1, 8, 1], "row 1: size, align, init_len");
     assert_eq!(
@@ -116,8 +116,8 @@ extern "C" fn no_op_ender(_table: *mut core::ffi::c_void) {}
 fn create_key_writes_the_key_and_the_root() {
     let mut desc = [0u64; 5];
     desc[0] = u64::MAX;
-    let at = blaze_own::Int::widen_to::<u64>(desc.as_mut_ptr().expose_provenance());
-    let ender = blaze_own::Int::widen_to::<u64>((no_op_ender as *const ()).expose_provenance());
+    let at = ((desc.as_mut_ptr().expose_provenance()) as u64);
+    let ender = (((no_op_ender as *const ()).expose_provenance()) as u64);
     // SAFETY: desc is an exclusive, initialized five-word array. Zero is the
     // documented missing-ender sentinel and never gets registered.
     assert!(matches!(unsafe { create_key(at, 0) }, Err(crate::place::PlaceError::NoEnder)));

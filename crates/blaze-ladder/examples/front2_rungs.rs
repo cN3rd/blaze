@@ -67,7 +67,6 @@ enum Stop {
     Toolchain(CratesError),
     StandIn { edition: String, error: RunError },
     Library { edition: String, error: ApartError<'static> },
-    Frame(blaze_mem::MemError),
     System(&'static str, Errno),
     Io(&'static str, std::io::Error),
     Threaded,
@@ -82,7 +81,6 @@ impl fmt::Display for Stop {
             Stop::Toolchain(error) => write!(f, "the toolchain: {error}"),
             Stop::StandIn { edition, error } => write!(f, "the stand-in program of edition `{edition}`: {error}"),
             Stop::Library { edition, error } => write!(f, "the toolchain library's names for edition `{edition}`: {error}"),
-            Stop::Frame(error) => write!(f, "the library's frame: {error}"),
             Stop::System(operation, error) => write!(f, "{operation}: {error}"),
             Stop::Io(operation, error) => write!(f, "{operation}: {error}"),
             Stop::Threaded => write!(
@@ -293,21 +291,21 @@ fn library_of(tc: &'static Toolchain, edition: &str) -> Result<&'static Library<
     let user: &'static UserCrate<'static> = kept(texts.user());
     let inputs: &'static Inputs<'static> = kept(Inputs::new(user, tc).map_err(Stop::Toolchain)?);
     let crates = kept(inputs.crates());
-    let frame: &'static blaze_mem::Frame = kept(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(Stop::Frame)?);
-    let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let library = Library::solve(inputs, crates, bump).map_err(|error| Stop::Library { edition: edition.to_string(), error })?;
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let library = Library::solve(inputs, crates).map_err(|error| Stop::Library { edition: edition.to_string(), error })?;
     Ok(kept(library))
 }
 
 /// One program built and run over `library` (IN A CHILD: see the module doc): `run::run`'s
 /// stages, the names resolved for the program's crate alone.
-fn run_over(library: &'static Library<'static>, views: &[SourceFile<'_>], new: NewFront<'_>, alloc: blaze_own::SharedAlloc<'static>) -> Result<u8, RunError> {
+fn run_over(library: &'static Library<'static>, views: &[SourceFile<'_>], new: NewFront<'_>, alloc: std::alloc::Global) -> Result<u8, RunError> {
     let texts = kept(ProgramTexts::new(views, x::ROOT, new, library.toolchain(), blaze_build::Panic::Unwind)?);
     let user: &'static UserCrate<'static> = kept(texts.user());
     let inputs: &'static Inputs<'static> = kept(library.inputs_for(user));
     let crates = inputs.crates();
     let names = library.names(inputs, &crates).map_err(|e| RunError::Names { shown: format!("{e}").into_boxed_str() })?;
-    let built = build_over(&names, views, texts, alloc.local())?;
+    let built = build_over(&names, views, texts, alloc)?;
     run_built(built, None, alloc)
 }
 
@@ -336,7 +334,7 @@ fn threaded() -> Result<bool, Stop> {
     Ok(threads.trim() != "1")
 }
 
-fn run(heap: &'static blaze_own::Heap) -> Result<i32, Stop> {
+fn run(heap: std::alloc::Global) -> Result<i32, Stop> {
     let mut args = std::env::args().skip(1);
     let (Some(ladder), Some(out)) = (args.next(), args.next()) else { return Err(Stop::Usage) };
     let prefix = args.next().filter(|p| p != "-").unwrap_or_default();
@@ -395,9 +393,9 @@ fn run(heap: &'static blaze_own::Heap) -> Result<i32, Stop> {
         let verdict = x::run_one(&dir, Some(shelf.as_str()), |views, new| {
             let new = if std_census { NewFront { shelf: Some(shelf.as_str()), ..new } } else { new };
             match libraries.iter().find(|(e, _)| e == new.edition) {
-                Some((_, library)) if new.shelf.is_some() => run_over(*library, views, new, heap.shared()),
+                Some((_, library)) if new.shelf.is_some() => run_over(*library, views, new, heap),
                 // A `no_core` twin: no toolchain crate, nothing shared.
-                Some(_) | None => blaze_ladder::run::run(views, x::ROOT, None, new, heap.shared()),
+                Some(_) | None => blaze_ladder::run::run(views, x::ROOT, None, new, heap),
             }
         });
         x::verdict_line(&dir, verdict)
@@ -407,7 +405,7 @@ fn run(heap: &'static blaze_own::Heap) -> Result<i32, Stop> {
 }
 
 fn main() {
-    match run(blaze_own::Heap::process()) {
+    match run(std::alloc::Global) {
         Ok(status) => std::process::exit(status),
         Err(stop) => {
             let _ = writeln!(std::io::stderr(), "front2_rungs: {stop}");
@@ -457,12 +455,9 @@ mod tests {
                 _ => unsafe { libc::abort() },
             }
         };
-        use blaze_own::DropWith;
-        use blaze_own::LinearGuard;
-        use blaze_own::cap;
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut lines = cap::Vec::<String>::new();
+        let alloc = std::alloc::Global;
+        let mut lines = Vec::<String>::new();
         let started = Instant::now();
         let counts = table(&names, Duration::from_secs(1), &mut rung, &mut |line| {
             lines.push(line.to_string());

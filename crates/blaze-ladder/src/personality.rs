@@ -109,7 +109,6 @@ pub fn personality_of<'n, S: NamesSource<'n>>(names: S, lang_crates: &[usize], p
 mod tests {
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
-    use blaze_mem::Frame;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::task::Serial;
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
@@ -129,9 +128,8 @@ mod tests {
 
     #[test]
     fn personality_of_fast_path_finds_skips_proc_macro_and_catches_duplicates() {
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
 
         let files: &[(&str, &str)] = &[
             ("/a/lib.rs", "#![no_core]\n#[lang = \"eh_personality\"] pub fn pers_a() {}\n"),

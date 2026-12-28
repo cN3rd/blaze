@@ -43,7 +43,6 @@ use blaze_code::record::Symbol;
 use blaze_emit::Isa;
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::func::RefKind;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_typeck::{ItemKey, List, PTys};
 
@@ -306,7 +305,7 @@ impl Roots {
 ///
 /// The start alone: no personality row ([`Roots::head`] names none). `blaze run`'s parent
 /// takes [`run_roots`].
-pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Roots, RootsError> {
+pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::locals::LocalSources, tables: std::alloc::Global, alloc: std::alloc::Global) -> Result<Roots, RootsError> {
     roots_with(names, None, &[], frame, tables, alloc)
 }
 
@@ -325,9 +324,9 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
     lang_crates: &[usize],
     panic: crate::code_records::PanicStrategy,
     exports: &[blaze_id::ItemKey],
-    frame: &'n blaze_mem::Frame,
-    tables: Alloc<'static>,
-    alloc: Alloc<'a>,
+    frame: &'n crate::front2::locals::LocalSources,
+    tables: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Roots, RootsError> {
     roots_with(names, Some((lang_crates, panic)), exports, frame, tables, alloc)
 }
@@ -338,7 +337,7 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
 /// generic), so the row's symbol is the word's (engine_native.rs `send_of`: `fn_symbol` of
 /// `checker_of` the item, no arguments). An item already a row (an exported entry C also
 /// names) is not pushed twice.
-fn push_exports(table: &mut RootTable<'_>, exports: &[blaze_id::ItemKey], ground: PTys<'_>) -> Result<(), RootsError> {
+fn push_exports(table: &mut RootTable, exports: &[blaze_id::ItemKey], ground: PTys<'_>) -> Result<(), RootsError> {
     for &export in exports {
         let item = checker_of(export);
         if (0..table.rows.len()).any(|i| table.rows.row(i).0 == item) {
@@ -353,9 +352,9 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
     names: S,
     unwinding: Option<(&[usize], crate::code_records::PanicStrategy)>,
     exports: &[blaze_id::ItemKey],
-    frame: &'n blaze_mem::Frame,
-    tables: Alloc<'static>,
-    alloc: Alloc<'a>,
+    frame: &'n crate::front2::locals::LocalSources,
+    tables: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<Roots, RootsError> {
     // The entry rule reads the names through its lists (`start_of` takes `Alloc<'n>`): the
     // tables' allocator, which outlives them; `alloc` is the roots' own, of no tie to `'n`.
@@ -392,16 +391,16 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// The root rows as [`roots`] fills them.
-struct RootTable<'a> {
+struct RootTable {
     rows: DeclaredList,
     symbols: CapVec<Symbol>,
     /// The instance name being encoded, reused.
     name: CapVec<u8>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
-impl<'a> RootTable<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl<'a> RootTable {
+    fn new(alloc: std::alloc::Global) -> Self {
         Self {
             rows: DeclaredList::new_in(alloc),
             symbols: CapVec::new(),
@@ -432,7 +431,7 @@ impl<'a> RootTable<'a> {
     /// The roots of a Rust start: `lang_start::<T>` (row 0) and `main` (row 1), `T` from
     /// `main`'s head, lowered in `store`; the shim's symbol.
     fn rust<'n, S: NamesSource<'n>>(&mut self, names: S, lang_start: blaze_id::ItemKey, main: blaze_id::ItemKey, store: &mut Store<'n>) -> Result<Symbol, RootsError> {
-        let mut keys = Keys::new_in(store.tys.alloc());
+        let mut keys = Keys::new_in(std::alloc::Global);
         let start = rust_start(names, lang_start, main, store, &mut keys).map_err(RootsError::Start)?;
         let args = store.tys.intern_list(&[start.returns]).map_err(RootsError::Types)?;
         let lang_start = self.push("`lang_start::<T>`", checker_of(start.lang_start), args, store.tys.view())?;
@@ -485,7 +484,7 @@ impl Special<'_> {
 
     /// Its entry, made for `isa` in `alloc`.
     // All three constructors forward the buffer required by blaze_tier::record::encode.
-    fn make<'a>(&self, isa: Isa, alloc: Alloc<'a>) -> Result<EncodedRecord<'a>, CodeRecordError> {
+    fn make<'a>(&self, isa: Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
         match self {
             Special::Shim(shim) => make_shim_entry(shim, isa, alloc),
             Special::Getter => make_getter_entry(isa, alloc),
@@ -523,7 +522,7 @@ pub struct SpecialMade {
 /// `which`'s entry for `builder`: found in `store` under its key, or made and put there as a
 /// plain entry (made once: a repeat run finds it). `alloc` is the scratch for the entry until it
 /// is put. The parent files and publishes the entry under `key`.
-pub fn make_special(which: Special<'_>, builder: &Builder, store: &mut dyn CodeStore, alloc: Alloc<'_>) -> Result<SpecialMade, CodeRecordError> {
+pub fn make_special(which: Special<'_>, builder: &Builder, store: &mut dyn CodeStore, alloc: std::alloc::Global) -> Result<SpecialMade, CodeRecordError> {
     let parts = which.parts();
     let key = code_key(&parts, builder);
     let found = store.get(key).map_err(CodeRecordError::Store)?.is_some();
@@ -553,8 +552,8 @@ fn shim_parts(shim: &Shim<'_>) -> KeyParts {
 
 /// The shim's entry: blaze-build's `start::c_main_shim` built at [`PTR_BITS`], its two calls
 /// named by the callees' symbols, declaring both callees (so the walk reaches them from it).
-fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: Alloc<'a>) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    let mut b = blaze_lir::Builder::<Alloc<'a>, blaze_lir::Full>::new_in(PTR_BITS, alloc);
+fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
+    let mut b = blaze_lir::Builder::<std::alloc::Global, blaze_lir::Full>::new_in(PTR_BITS, alloc);
     let lang_start = b.reference(RefKind::Func, LANG_START_PLACE);
     let main = b.reference(RefKind::Func, MAIN_PLACE);
     blaze_build::start::c_main_shim(&mut b, lang_start, main).map_err(CodeRecordError::Shim)?;

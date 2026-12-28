@@ -21,7 +21,6 @@ use std::vec::Vec;
 
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBody, ZirBodyView, form as lf};
-use blaze_own::Alloc;
 use blaze_surface::Range;
 
 
@@ -32,8 +31,8 @@ use super::source::NamesSource;
 use super::types::{Why, return_impls};
 
 /// A type's own text lowered with every macro call in it expanded, and the type it is.
-pub(super) struct Expanded<'a, 't> {
-    lowered: ZirBody<'a, 't>,
+pub(super) struct Expanded<'t> {
+    lowered: ZirBody<'t>,
     /// The expanded type, in [`Expanded::view`].
     pub(crate) root: lf::TypeId,
     /// Origin-mark column built over `lowered.view().expanded` when any expansion token carried a
@@ -41,7 +40,7 @@ pub(super) struct Expanded<'a, 't> {
     marks_bytes: Option<std::vec::Vec<u8>>,
 }
 
-impl<'a, 't> Expanded<'a, 't> {
+impl<'t> Expanded<'t> {
     /// The expansion's own view: [`Expanded::root`] and every type id from it are ids of this
     /// view alone.
     pub(super) fn view(&self) -> ZirBodyView<'_> {
@@ -78,15 +77,15 @@ impl<'a, 't> Expanded<'a, 't> {
 /// every macro call expanded at the textual position of the library item or member `owner`
 /// using its crate's cfg and edition.
 /// `r` is the written type's place in the item, for a refusal. The expansion is made in `alloc`.
-pub(super) fn expand_type_text<'n, 'a, 't, S: NamesSource<'n>>(
+pub(super) fn expand_type_text<'n, 't, S: NamesSource<'n>>(
     names: S,
     module: LibKey,
     owner: LibKey,
     text: &'t str,
     marks: Option<blaze_scope::crate_roots::TextMarks<'t>>,
     r: Range,
-    alloc: Alloc<'a>,
-) -> Result<Expanded<'a, 't>, Why> {
+    alloc: std::alloc::Global,
+) -> Result<Expanded<'t>, Why> {
     let krate = names.crate_of(module).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the crate of module {module:x} is not read").into_boxed_str(), r))?;
     let atoms = names.cfg_atoms(krate).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the cfg of the crate of module {module:x} is not read").into_boxed_str(), r))?;
     let edition = names.edition_of(krate).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the edition of the crate of module {module:x} is not read").into_boxed_str(), r))?;
@@ -119,10 +118,10 @@ pub(super) fn expand_type_text<'n, 'a, 't, S: NamesSource<'n>>(
     let lowered = with_expander(&scoped, NoHost, alloc, |expand| {
         let lowered = match marked {
             Some(item) => blaze_zir::body::lower_type_text_expanding_marked_with_extensions(
-                item, edition, extensions, &mut cfg, expand, alloc,
+                item, edition, extensions, &mut cfg, expand,
             ),
             None => blaze_zir::body::lower_type_text_expanding_with_extensions(
-                text, edition, extensions, &mut cfg, expand, alloc,
+                text, edition, extensions, &mut cfg, expand,
             ),
         }
         .map_err(|e| Why::TypeMacro(format!("`{text}`: {e}").into_boxed_str(), r))?;
@@ -145,8 +144,8 @@ pub(super) fn expand_type_text<'n, 'a, 't, S: NamesSource<'n>>(
     }
     let root = view.type_root().ok_or_else(|| Why::TypeMacro(format!("`{text}` expanded to no type").into_boxed_str(), r))?;
     let marks_bytes = {
-        lowered.view().expanded_marks(alloc).ok().flatten()
-            .and_then(|(exp_str, marked)| blaze_zir::body::mark_site::column_of_copy(exp_str, &marked, alloc).ok())
+        lowered.view().expanded_marks().ok().flatten()
+            .and_then(|(exp_str, marked)| blaze_zir::body::mark_site::column_of_copy(exp_str, &marked).ok())
             .map(|bytes| bytes)
     };
     Ok(Expanded { lowered, root, marks_bytes })

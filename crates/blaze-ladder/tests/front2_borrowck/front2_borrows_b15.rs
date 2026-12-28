@@ -45,7 +45,6 @@ use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::{BorrowVerdict, FactsPlant};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
-use blaze_mem::{Root, RootOpts};
 
 const EDITION: &str = "2024";
 
@@ -97,15 +96,9 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
     format!("{found:?} refused {:?}", v.refused)
 }
 
-/// The test's heap: one root, made here and kept for the process.
-fn root() -> &'static Root {
-    let root = Root::new(RootOpts::TEST_ARENA).unwrap_or_else(|e| panic!("the test's root: {e}"));
-    Root::leak(root).unwrap_or_else(|e| panic!("the test's root, kept for the process: {e}"))
-}
 
 #[test]
 fn b15_fn_pointer_binders() {
-    let root = root();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -114,12 +107,12 @@ fn b15_fn_pointer_binders() {
     let user = UserCrate { name: "b15", dir: "/b15/", root: "/b15/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, root.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(root.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -137,7 +130,7 @@ fn b15_fn_pointer_binders() {
     // One body checked with one plant: (clean and checked, has a finding, refused, the line).
     let mut check = |n: &str, plant: FactsPlant| -> (bool, bool, bool, String) {
         let b = find(n);
-        let (types, v) = world.check_borrows_planted(b, plant, root.alloc());
+        let (types, v) = world.check_borrows_planted(b, plant, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows {n} [{plant:?}]: {line}");
         assert!(types.is_clean(), "{n}'s types: {types:?}");

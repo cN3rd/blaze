@@ -38,7 +38,6 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, build_survey};
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -89,21 +88,21 @@ const MOST_LENS: u32 = 8;
 fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let mut front = Front2::new(&names, &frame, &files, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
-    let mut store = Store::new(front.index.lang("sized"), front.frame, Alloc::global());
-    let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let prepared = &Prepares::new();
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, Alloc::global()).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -276,18 +275,18 @@ impl Decode for Word {
 fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-    let mut front = Front2::new(&names, &frame, &files, Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
-    let mut store = Store::new(front.index.lang("sized"), front.frame, Alloc::global());
-    let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let prepared = &Prepares::new();
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
     // The impl whose header names `ty` (as tests/front2_self_ty.rs finds an impl's members).
     let mut imp = None;
     for (k, _, _) in names.items(0) {
@@ -390,20 +389,20 @@ pub extern \"C\" fn main() -> i32 {
 ";
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, Alloc::global()).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, Alloc::global()).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, std::alloc::Global).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
     assert!(rows.is_empty(), "every instance builds: {rows:?}");
@@ -508,8 +507,7 @@ fn use_role() -> [u8; 32] {
 ";
     expect("const item method arg", &check_fns(TEXT, &["use_role"]), &[true]);
     // Also evaluate `ROLE` directly through `Consts::value` (the exact `ISSUER_ROLE` path).
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none(alloc);
@@ -518,13 +516,13 @@ fn use_role() -> [u8; 32] {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("program inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("resolve fixture names");
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
+    let names = inputs.resolve(&crates).must("resolve fixture names");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files, alloc).must("fixture front end");
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["ROLE"] }, alloc).must("resolve fixture path");
+    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["ROLE"] }).must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
@@ -612,8 +610,7 @@ fn check_self_form() -> u32 {
 ";
     expect("gat const arg", &check_fns(TEXT, &["make_selector_tables", "qualified_forms", "check_tables", "check_qualified", "check_self_form"]), &[true, true, true, true, true]);
     // Also evaluate `TABLES` via `Consts::value` to verify end-to-end consteval.
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none(alloc);
@@ -622,13 +619,13 @@ fn check_self_form() -> u32 {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("program inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("resolve fixture names");
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("fixture frame");
+    let names = inputs.resolve(&crates).must("resolve fixture names");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files, alloc).must("fixture front end");
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(blaze_own::testing::heap().alloc()));
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["TABLES"] }, alloc).must("resolve fixture path");
+    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["TABLES"] }).must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };

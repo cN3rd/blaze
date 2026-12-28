@@ -30,7 +30,6 @@ use core::cell::RefCell;
 use std::alloc::Global;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, List, PortableTys};
 
@@ -127,7 +126,7 @@ pub(super) fn select_once<'n, S: NamesSource<'n>>(
     trait_: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Selection {
     let self_ty = {
         let g = ground.view();
@@ -162,7 +161,7 @@ pub(super) fn select_once<'n, S: NamesSource<'n>>(
         // opaque in the arguments or the impls' where-clauses is its hidden type.
         reveal: super::opaque_auto::Reveal::All,
     };
-    let out = tc::resolve_instance(&world, constant, args, ground, alloc);
+    let out = tc::resolve_instance(&world, constant, args, ground);
     let fills = world.fills.into_inner();
     let gaps = world.gaps.into_inner();
     if !fills.is_empty() || !gaps.is_empty() {
@@ -185,7 +184,7 @@ pub(super) fn select_made<'n, S: NamesSource<'n>>(
     trait_: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(ItemKey, List), ConstFail> {
     // For a refusal past the last round (check.rs `rounds_fail`).
     let mut made = 0u64;

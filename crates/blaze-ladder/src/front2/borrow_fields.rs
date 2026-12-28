@@ -26,7 +26,6 @@
 use hashbrown::HashMap as Map;
 use blaze_typeck::borrow_air::FieldRegion;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::region_facts::RegionFacts;
@@ -47,8 +46,7 @@ use crate::front2::reads::Read;
 use crate::front2::source::NamesSource;
 use crate::front2::tables::view::BodyHeadFacts;
 use crate::front2::types::{HeadsArity, Why};
-use crate::guarded::{Covariant, dedup_sorted};
-
+use crate::sorted::dedup_sorted;
 /// A field with no row in `at` (its regions not known).
 pub(crate) const NO_ROW: (u32, u32) = (u32::MAX, 0);
 
@@ -84,7 +82,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
     v: &ZirBodyView<'_>,
     kind: tc::AdtKind,
     fields: &[tc::Field],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<(u32, Vec<(u32, u32)>, Vec<FieldRegion>), Why> {
     let lifetimes = declared_lifetimes(v)?;
     // Each field's (variant, field within it, written type), in the erased fields' order: the
@@ -210,7 +208,7 @@ fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, 
 /// onto `out`. A trait object's one position is its own slot; its traits' slots and a fn
 /// item's arguments' are no position of the lowering's and are stepped over by the counter
 /// (`slots`). Every slot must be taken, none past the column.
-fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion), _alloc: Alloc<'a>) -> Result<(), Unlaid> {
+fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion), _alloc: std::alloc::Global) -> Result<(), Unlaid> {
     let mut stack = Vec::new();
     let mut late = Vec::new();
     stack.push(root);
@@ -302,7 +300,7 @@ pub(super) fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     need: &mut Vec<bool>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<(u32, u32)>, FactUnread> {
     let mut scratch = Vec::new();
     let known = {
@@ -327,7 +325,7 @@ fn copy_requirements<'n, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     need: &mut Vec<bool>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<bool, FactUnread> {
     if copy_answered != Some(true) {
         return Ok(false);
@@ -350,7 +348,7 @@ fn read_copy_impl(
     adt: tc::ItemKey,
     imp: tc::ItemKey,
     need: &mut Vec<bool>,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Result<Option<()>, FactUnread> {
     let Some(copy) = langs.copy else { return Ok(None) };
     let tys = store.tys.view();
@@ -470,7 +468,7 @@ fn read_copy_impl(
                     matches!(
                         *ac,
                         tc::PClause::TypeOutlives { ty: aty, region: ar }
-                            if ar == region && matches!(tys.node(aty), Ok(tc::PNode::Param(q)) if blaze_own::blaze_int::idx(q) == j)
+                            if ar == region && matches!(tys.node(aty), Ok(tc::PNode::Param(q)) if (q as usize) == j)
                     )
                 })
             });
@@ -671,7 +669,7 @@ fn is_uncond_copy<'n, 'a, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     scratch: &mut Vec<bool>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<bool, FactUnread> {
     scratch.clear();
     Ok(copy_requirements(r, langs, adt, copy_answered, scratch, alloc)?
@@ -943,7 +941,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
     lt_need: &mut Vec<bool>,
     reads: &mut Vec<Read>,
     unread: &mut Option<FactUnread>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> DropFactsSummary {
     let is_inert = |k: tc::ItemKey| langs.manually_drop == Some(k) || langs.phantom_data == Some(k);
     if is_inert(adt) || adt_uncond_copy {
@@ -1700,18 +1698,18 @@ pub(super) struct InstDropEval<'a, 'f> {
     /// Per-impl Rule 21 read digests: `(is_full, digest)` where `false` covers header-match
     /// inputs (`generics`, `polarity`, `self_ty`, `trait_args`) for rejected candidates and `true`
     /// upgrades matched candidates to cover `default`, `assoc`, regions, and `where`-clauses.
-    read_impls: Covariant<'a, Map<u128, (bool, u64), foldhash::fast::FixedState>>,
+    read_impls: Map<u128, (bool, u64), foldhash::fast::FixedState>,
     read_queries: Vec<(u128, u64, u64)>,
     /// Cached `(imp, has_no_default)` results from structural lowering (`blaze_zir::body::machine::sig::DEFAULT`).
-    impl_no_default: Covariant<'a, Map<tc::ItemKey, bool, foldhash::fast::FixedState>>,
+    impl_no_default: Map<tc::ItemKey, bool, foldhash::fast::FixedState>,
     /// Memoized positive alias normalizations `(strict_outlives, trait_, name, norm_args) -> PTy`.
-    alias_memo: Covariant<'a, Map<(bool, tc::ItemKey, tc::Name, tc::List), tc::PTy, foldhash::fast::FixedState>>,
+    alias_memo: Map<(bool, tc::ItemKey, tc::Name, tc::List), tc::PTy, foldhash::fast::FixedState>,
     /// The first fact the evaluation could not read (a head not made, a `Copy`/`Drop` answer
     /// not given, a type table's node or list not read, an intern past its limit): the body's
     /// refusal ([`InstDropEval::unread`]). An `Unknown` from a stated bound, a cycle or an
     /// ambiguity is an answer, not this: the uninstantiated summary (`needs_drop`) stands.
     unread: Option<FactUnread>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
 /// `result`'s table error kept in `slot` as [`FactUnread::Table`] of `what` (no item: the
@@ -1759,9 +1757,9 @@ const LAST_FIELD_SIZED_ADT: &str = "an ADT proved `Sized` by its last field";
 pub(super) static NO_DEFAULT_SCANS: core::cell::Cell<usize> = core::cell::Cell::new(0);
 
 impl<'a, 'f> InstDropEval<'a, 'f> {
-    pub(super) fn new_in(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>, alloc: Alloc<'a>) -> InstDropEval<'a, 'f> {
+    pub(super) fn new_in(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>, alloc: std::alloc::Global) -> InstDropEval<'a, 'f> {
         InstDropEval {
-            tys: tc::PortableTys::new_in(alloc),
+            tys: tc::PortableTys::new_in(),
             memo: Vec::new(),
             active: Vec::new(),
             active_goals: Vec::new(),
@@ -1773,10 +1771,10 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             owner_traits: Vec::new(),
             owner_projs: Vec::new(),
             read_adts: Vec::new(),
-            read_impls: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            read_impls: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             read_queries: Vec::new(),
-            impl_no_default: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-            alias_memo: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            impl_no_default: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            alias_memo: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             unread: None,
             alloc,
         }
@@ -5802,7 +5800,7 @@ pub(super) fn adt_has_alias_field(tys: tc::PTys<'_>, fields: &[tc::Field]) -> bo
 /// lifetimes. This guard suppresses `Facts::field_regions` to `None` ONLY for fields whose
 /// `PNode::Alias` is not provably unnormalized in the body, while leaving sibling fields and
 /// provably unnormalized alias fields intact.
-pub(super) struct FieldAliasGuard<'a> {
+pub(super) struct FieldAliasGuard {
     owner_projs: Option<(Vec<(tc::ItemKey, tc::Name)>, bool)>,
     blanket_cache: Vec<(tc::ItemKey, bool)>,
     read_blankets: Vec<(u128, u64)>,
@@ -5811,7 +5809,7 @@ pub(super) struct FieldAliasGuard<'a> {
     /// node or list not read): the body's refusal ([`FieldAliasGuard::unread`]). The field is
     /// still suppressed, so nothing is read from a row the guard did not see whole.
     unread: Option<FactUnread>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
 const FIELD_ALIAS_TRAIT: &str = "a trait whose projections a field alias may name";
@@ -5824,8 +5822,8 @@ struct FieldAliases {
     incomplete: bool,
 }
 
-impl<'a> FieldAliasGuard<'a> {
-    pub(super) fn new_in(alloc: Alloc<'a>) -> FieldAliasGuard<'a> {
+impl<'a> FieldAliasGuard {
+    pub(super) fn new_in(alloc: std::alloc::Global) -> FieldAliasGuard {
         FieldAliasGuard {
             owner_projs: None,
             blanket_cache: Vec::new(),
@@ -6526,10 +6524,7 @@ mod field_row_tests {
     //! E0597). The control moves the column's one slot to another parameter and the row moves
     //! with it: the row is read from the column, not from the text or a guess (rule 23).
 
-    use super::{
-        Alloc, Arity, DropNodeClass, FieldRegion, Region, Unlaid, Vec,
-        classify_drop_node, drop_node_initial, field_row, tc,
-    };
+    use super::{Arity, DropNodeClass, FieldRegion, Region, Unlaid, Vec, classify_drop_node, drop_node_initial, field_row, tc};
     use blaze_typeck::{Abi, FnPtrHeader, List, Mutbl, PNode, PortableTys, Safety, UintTy};
 
     const TR: tc::ItemKey = tc::ItemKey(0x7a);
@@ -6553,8 +6548,8 @@ mod field_row_tests {
         }
     }
 
-    fn a() -> Alloc<'static> {
-        Alloc::global()
+    fn a() -> std::alloc::Global {
+        std::alloc::Global
     }
 
     fn row(t: &PortableTys<'_>, ty: tc::PTy, col: &[Region], lifetimes: u32) -> Result<std::vec::Vec<FieldRegion>, Unlaid> {
@@ -6578,7 +6573,7 @@ mod field_row_tests {
     /// u8)` (the slot moved to the other parameter), reads `'b`.
     #[test]
     fn a_reference_field_is_its_adts_lifetime() {
-        let mut t = PortableTys::new_in(a());
+        let mut t = PortableTys::new_in();
         let r = ref_u8(&mut t);
         assert_eq!(row(&t, r, &[Region::Param(0)], 1), Ok(std::vec![FieldRegion::Lifetime(0)]));
         assert_eq!(row(&t, r, &[Region::Param(1)], 2), Ok(std::vec![FieldRegion::Lifetime(1)]));
@@ -6589,7 +6584,7 @@ mod field_row_tests {
     /// refused by name, never read at a wrong index.
     #[test]
     fn a_column_that_does_not_line_up_is_refused() {
-        let mut t = PortableTys::new_in(a());
+        let mut t = PortableTys::new_in();
         let r = ref_u8(&mut t);
         assert!(matches!(row(&t, r, &[Region::Param(1)], 1), Err(Unlaid::Shape(_))));
         assert!(matches!(row(&t, r, &[], 1), Err(Unlaid::Shape(_))));
@@ -6601,7 +6596,7 @@ mod field_row_tests {
     /// `ExTrait` in pre-order matching `RegionCol` / `RegionSlots`, yielding `['a, 'c, 'b]`.
     #[test]
     fn a_trait_objects_position_is_its_own_slot() {
-        let mut t = PortableTys::new_in(a());
+        let mut t = PortableTys::new_in();
         let principal = crate::must_ok(t.intern(PNode::ExTrait(TR, List::EMPTY)), "intern principal");
         let d = crate::must_ok(t.dynamic(&[principal]), "intern d");
         let r = crate::must_ok(t.intern(PNode::Ref(Mutbl::Not, d)), "intern r");
@@ -6613,7 +6608,7 @@ mod field_row_tests {
     /// parameter is its argument's positions.
     #[test]
     fn bound_regions_are_numbered_per_binder_variable() {
-        let mut t = PortableTys::new_in(a());
+        let mut t = PortableTys::new_in();
         let r = ref_u8(&mut t);
         let unit = crate::must_ok(t.intern_list(&[]), "intern unit");
         let unit = crate::must_ok(t.intern(PNode::Tuple(unit)), "intern unit");
@@ -6632,7 +6627,7 @@ mod field_row_tests {
     /// aliases); per-body normalization is guarded by [`FieldAliasGuard`].
     #[test]
     fn alias_field_lays_own_and_arg_slots() {
-        let mut t = PortableTys::new_in(a());
+        let mut t = PortableTys::new_in();
         let p = crate::must_ok(t.intern(PNode::Param(0)), "intern p");
         let args = crate::must_ok(t.intern_list(&[p]), "intern args");
         let alias = crate::must_ok(t.intern(PNode::Alias { trait_: TR, name: tc::Name::of("Maker"), args }), "intern alias");

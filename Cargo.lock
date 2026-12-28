@@ -761,6 +761,7 @@ dependencies = [
 name = "blaze-ladder"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-air",
  "blaze-ask",
  "blaze-borrow",
@@ -804,6 +805,8 @@ dependencies = [
  "blaze-zir",
  "const-hex",
  "edition",
+ "elsa",
+ "fnv",
  "foldhash",
  "hashbrown",
  "indexmap",

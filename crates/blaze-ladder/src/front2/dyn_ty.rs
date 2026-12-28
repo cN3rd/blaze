@@ -4,14 +4,12 @@
 //! (`blaze_typeck::dyn_compat`, the rule's one home). The type itself is built in
 //! [`super::types::Builder`] through `PortableTys::dynamic`.
 
-use crate::guarded::OwnedVec;
 use std::format;
 use std::vec::Vec;
 
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::form as lf;
-use blaze_own::Alloc;
 use blaze_surface::Range;
 use blaze_typeck::dyn_compat::{FnFacts, MemberShape, Receiver, Unread};
 use blaze_typeck::{ItemKey, List, Name, PClause, PNode, PTy, PathIdx, PortableTys};
@@ -33,7 +31,7 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
     sized: Option<LibKey>,
     pointers: &super::receiver::Pointers,
     marks: Option<blaze_scope::crate_roots::TextMarks<'_>>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
     detail: Member,
     v: &ZirBodyView<'_>,
 ) -> Result<MemberShape, Why> {
@@ -291,7 +289,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             at += 1;
             kids.get(at - 1).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))
         };
-        let mut preds: OwnedVec<'_, PTy> = Vec::new();
+        let mut preds: Vec<PTy> = Vec::new();
         let mut principal: Option<(LibKey, List)> = None;
         for &b in v.rows(bounds)? {
             let Some((p, seg)) = dyn_bound(v, lf::Bound::decode(b)?, r)? else { continue };
@@ -390,12 +388,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if last.return_notation {
             return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
         }
-        let _alloc = tys.alloc();
-        let mut given: OwnedVec<'_, PTy> = Vec::new();
-        let mut binds: OwnedVec<'_, (Name, PTy)> = Vec::new();
+        let _alloc = std::alloc::Global;
+        let mut given: Vec<PTy> = Vec::new();
+        let mut binds: Vec<(Name, PTy)> = Vec::new();
         let mut at = 0usize;
         if last.parenthesized {
-            let mut inputs: OwnedVec<'_, PTy> = Vec::new();
+            let mut inputs: Vec<PTy> = Vec::new();
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
                     lf::GenericArg::Type(_) => {
@@ -451,7 +449,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let target = if is_alias { Bounded::Alias(found_key) } else { Bounded::Trait(found_key) };
         let shown = v.text_at(v.path_range(p)?)?;
         let mut principal: Option<(LibKey, List)> = None;
-        let mut preds: OwnedVec<'_, PTy> = Vec::new();
+        let mut preds: Vec<PTy> = Vec::new();
         self.add_dyn_bound(tys, target, &given, &binds, erased, r, shown, r, &mut principal, &mut preds)?;
         self.finish_dyn(tys, principal, &mut preds, erased, real_kids, r)
     }
@@ -471,15 +469,15 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         shown: &str,
         r: Range,
         principal: &mut Option<(LibKey, List)>,
-        preds: &mut OwnedVec<'_, PTy>,
+        preds: &mut Vec<PTy>,
     ) -> Result<(), Why> {
-        let _alloc = tys.alloc();
+        let _alloc = std::alloc::Global;
         // The traits this bound names (`Self` erased) and its `Name = T` projections (the
         // owner's checker key, its arguments `Self` first): one trait and its bindings, or
         // what a trait alias stands for (the unstable book, `trait_alias`: `dyn Alias` is
         // the object of its right-hand side, each trait's dyn-compatibility its own).
-        let mut traits: OwnedVec<'_, (LibKey, List)> = Vec::new();
-        let mut projs: OwnedVec<'_, (ItemKey, Name, List, PTy)> = Vec::new();
+        let mut traits: Vec<(LibKey, List)> = Vec::new();
+        let mut projs: Vec<(ItemKey, Name, List, PTy)> = Vec::new();
         match target {
             Bounded::Trait(key) => {
                 let (key, args) = self.trait_args(tys, key, pr, erased, given)?;
@@ -494,10 +492,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             Bounded::Alias(alias) => {
                 let filled = self.alias_args_with_defaults(tys, alias, given, erased, pr)?;
-                let mut clauses: OwnedVec<'_, PClause> = Vec::new();
+                let mut clauses: Vec<PClause> = Vec::new();
                 self.alias_clauses(tys, alias, pr, erased, &filled, &mut clauses)?;
                 let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
-                let mut sargs: OwnedVec<'_, PTy> = Vec::with_capacity(filled.len() + 1);
+                let mut sargs: Vec<PTy> = Vec::with_capacity(filled.len() + 1);
                 sargs.push(erased);
                 sargs.extend_from_slice(&filled);
                 for &(k, l) in &head.traits {
@@ -574,7 +572,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         &self,
         tys: &mut PortableTys<'_>,
         principal: Option<(LibKey, List)>,
-        preds: &mut OwnedVec<'_, PTy>,
+        preds: &mut Vec<PTy>,
         erased: PTy,
         real_kids: Option<&[PTy]>,
         r: Range,
@@ -586,9 +584,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // `step_upcast`) relies on them being present on the object type.
         if let Some((p_key, p_args)) = principal {
             const MOST_SUPERS: usize = 256;
-            let _alloc = tys.alloc();
-            let mut todo: OwnedVec<'_, (LibKey, List)> = Vec::new();
-            let mut seen: OwnedVec<'_, (LibKey, List)> = Vec::new();
+            let _alloc = std::alloc::Global;
+            let mut todo: Vec<(LibKey, List)> = Vec::new();
+            let mut seen: Vec<(LibKey, List)> = Vec::new();
             todo.push((p_key, p_args));
             for _ in 0..MOST_SUPERS {
                 let Some((t, a)) = todo.pop() else { break };

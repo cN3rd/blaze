@@ -15,7 +15,6 @@
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
-use blaze_own::Alloc;
 use blaze_scope::body_scope::{BodyScope, BodyWorld, body_scope, bodies_impl_table, impl_diff, modules_impl_table};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::items_record::buckets::OwnNames;
@@ -46,7 +45,7 @@ pub fn main() {}
 struct Bodies;
 
 impl Par for Bodies {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -56,7 +55,7 @@ impl Par for Bodies {
 }
 
 struct WithDep<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     dep: usize,
     files: &'t [(String, String)],
 }
@@ -99,20 +98,20 @@ fn two_crates(user: &'static str, dep: &'static str) -> (&'static [CrateInput<'s
         cfg,
         script: None,
     });
-    let texts: &'static WithDep<'static> = Box::leak(Box::new(WithDep { base: &inputs.texts, dep: dep_at, files: dep_files }));
+    let texts: &'static WithDep<'static> = Box::leak(Box::new(WithDep { base: inputs.texts(), dep: dep_at, files: dep_files }));
     (Vec::leak(crates), sysroot, texts, dep_at)
 }
 
 /// `name` walked as a type from `module` in `world`: its key, or `None`.
-fn type_key<W: names::World<&'static str>>(world: &W, module: ItemKey, name: &'static str, alloc: Alloc<'_>) -> Option<ItemKey> {
+fn type_key<W: names::World<&'static str>>(world: &W, module: ItemKey, name: &'static str, alloc: std::alloc::Global) -> Option<ItemKey> {
     let segments = [name];
-    names::path(world, module, Namespace::Types, Written { kind: PathKind::Plain, segments: &segments[..] }, alloc).ok().and_then(|r| r.whole(1)).map(|d| d.key)
+    names::path(world, module, Namespace::Types, Written { kind: PathKind::Plain, segments: &segments[..] }).ok().and_then(|r| r.whole(1)).map(|d| d.key)
 }
 
 #[test]
 fn a_projection_through_a_body_impl_is_the_same_under_both() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let bump = blaze_own::testing::bump();
+    let alloc = std::alloc::Global;
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, dep) = two_crates(USER, DEP);
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
     let bodies: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
@@ -120,8 +119,8 @@ fn a_projection_through_a_body_impl_is_the_same_under_both() {
 
     // `up`'s body, held by the upstream crate's solve under `Bodies`, solved as its own.
     let held = c_bod.bodies.iter().find(|b| b.src.text.contains("struct Local")).copied().unwrap_or_else(|| panic!("`up`'s body is held under Bodies: {} held", c_bod.bodies.len()));
-    let deps = BodyDeps::of_names(bodies, dep, alloc);
-    let prepares = Prepares::new_in(bump);
+    let deps = BodyDeps::of_names(bodies, dep);
+    let prepares = &Prepares::new();
     let scope: BodyScope<'static> = body_scope(c_bod, &deps, &crates[dep], dep, held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope(up): {e}"));
     let block = *crate::must_some(scope.outermost.first(), "`up`'s body has its outermost block");
 
@@ -133,9 +132,9 @@ fn a_projection_through_a_body_impl_is_the_same_under_both() {
     println!("projection: Local modules {under_modules:?} bodies {under_bodies:?}: {}", if same { "SAME" } else { "DIFFER" });
 
     // The impls: the trait impl and the inherent impl, filed alike under both.
-    let rows_mod = modules_impl_table(c_mod, alloc).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
-    let rows_bod = bodies_impl_table(c_bod, core::slice::from_ref(&scope), alloc).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
-    let diff = impl_diff(&rows_mod, &rows_bod, alloc);
+    let rows_mod = modules_impl_table(c_mod).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
+    let rows_bod = bodies_impl_table(c_bod, core::slice::from_ref(&scope)).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
+    let diff = impl_diff(&rows_mod, &rows_bod);
     let in_block = rows_bod.iter().filter(|r| r.module == block).count();
     println!("projection: impls equal {} (in up's block {in_block}); only-modules {} only-bodies {} differ {}", diff.equal, diff.only_modules.len(), diff.only_bodies.len(), diff.differ.len());
     let local_head = scope.locals.iter().find(|l| l.name == "Local").map(|l| l.key);
@@ -155,7 +154,7 @@ fn a_projection_through_a_body_impl_is_the_same_under_both() {
     // The downstream crate solved under both, its one function named alike.
     let down = |n: &'static Names<'static>| {
         let segments = ["down"];
-        names::path(n, n.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments[..] }, alloc).ok().and_then(|r| r.whole(1)).map(|d| d.key)
+        names::path(n, n.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments[..] }).ok().and_then(|r| r.whole(1)).map(|d| d.key)
     };
     let (down_mod, down_bod) = (down(modules), down(bodies));
     assert!(down_mod.is_some() && down_mod == down_bod, "the downstream `down` is one item under both: {down_mod:?} {down_bod:?}");

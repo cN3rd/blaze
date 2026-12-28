@@ -49,6 +49,7 @@ impl SourceTexts<'static> for Texts {
 
 /// One crate, `app`, its root [`ROOT`], resolved over no toolchain crate.
 fn names_of(implicit: Implicit) -> &'static Names<'static> {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [CrateInput {
         name: "app",
         key: CrateItemKey(ContentId::of("blaze-ladder solved root start test crate", b"app")),
@@ -63,7 +64,7 @@ fn names_of(implicit: Implicit) -> &'static Names<'static> {
         cfg: &[],
         script: None,
     }];
-    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -76,9 +77,9 @@ fn a_rust_root_without_std_still_starts_at_main() {
     let names = names_of(rust);
     let start = RootStart::of_names(names).must("the names hold crate 0");
     assert_eq!(start, RootStart::LangStart);
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
-    let program = Front2Program::new(names, frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("a std-less Rust program is refused: {e}"));
+    let program = Front2Program::new(names, frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("a std-less Rust program is refused: {e}"));
     assert!(matches!(program.start(), Some(Entry2::Direct(_))), "a program that links no std starts at its `fn main`: {:?}", program.start());
 }
 
@@ -95,10 +96,10 @@ fn a_rust_root_with_std_starts_through_lang_start() {
     let user = UserCrate { name: "hello", dir: "/hello/", root: "/hello/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names: Names<'_> = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let start = RootStart::of_names(&names).must("the names hold crate 0");
     assert_eq!(start, RootStart::LangStart, "an edition-2024 root with std");
-    let linked = linked_lang_start(&names, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the start rule: {e}"));
+    let linked = linked_lang_start(&names, std::alloc::Global).unwrap_or_else(|e| panic!("the start rule: {e}"));
     let lib = linked.must("a program with std links `#[lang = \"start\"]`");
     let name = names.item_text(lib).and_then(|t| t.name).must("lang_start has a name");
     let krate = names.crate_of(lib).must("lang_start is in a crate");

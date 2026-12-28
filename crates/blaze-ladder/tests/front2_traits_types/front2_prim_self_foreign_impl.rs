@@ -51,7 +51,6 @@ use blaze_ladder::front2::buckets::{Ask, Buckets, Homes};
 use blaze_ladder::front2::keys::{Keys, checker_of};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use blaze_own::Alloc;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::items_record::buckets::{BucketKey, Head};
 use blaze_scope::names::Written;
@@ -155,8 +154,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn sysroot() -> Sysroot {
@@ -179,12 +178,13 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("app", "/app/lib.rs", &[("core", CORE_AT), ("big", BIG_AT)]),
         input("core", "/core/lib.rs", &[]),
         input("big", "/big/lib.rs", &[("core", CORE_AT)]),
     ];
-    let names = resolve_crates(&crates, sysroot(), &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, sysroot(), &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -221,16 +221,16 @@ fn records() -> &'static Records<'static> {
     let mut crate_names: Vec<&'static str> = Vec::new();
     let mut keys: Vec<CrateItemKey> = Vec::new();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the records reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, frame, g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
 }
 
 /// One case: the body's name, the impl's crate, its self path as written, the goal's shape
@@ -252,7 +252,7 @@ const CASES: [Case; 3] = [
 fn a_primitive_self_impl_outside_core_answers_its_goal() {
     let records = records();
     let g = a();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the world's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let mut world = ProjectWorld::from_records(records, frame, &[APP_AT, CORE_AT], g).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mul = world.front.index.lang("mul").must("the lang table has `mul`");
     let mut wrong: Vec<String> = Vec::new();
@@ -307,9 +307,9 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
             Some(u) => Shape::Uint(u),
             None => Shape::Adt(checker_of(self_key)),
         };
-        let mut b = Buckets::lazy_in(records, blaze_own::testing::heap().alloc());
+        let mut b = Buckets::lazy_in(records, std::alloc::Global);
         b.admit(records, Homes::ANY);
-        let keys = Keys::new_in(blaze_own::testing::heap().alloc());
+        let keys = Keys::new_in(std::alloc::Global);
         b.admit_asked(records, &keys, Homes::ANY, Ask::Trait(checker_of(mul), shape)).unwrap_or_else(|e| panic!("admit `Mul` at {shape:?}: {e}"));
         let candidates = b.trait_candidates(checker_of(mul), shape, Homes::ANY);
         let held = candidates.contains(&row.key);

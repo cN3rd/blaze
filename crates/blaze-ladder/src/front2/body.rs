@@ -21,9 +21,7 @@ use std::vec::Vec;
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use hashbrown::HashSet as Set;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
-use crate::guarded::OwnedVec;
 use blaze_scope::body_macros::Prepares;
 use blaze_surface::Range;
 use blaze_typeck::zir::{ArgAt, ConstGapWhy, ConstTerm, LetLayer, LetPeel, Refused, TypeckBody, Types, to_typeck};
@@ -42,7 +40,6 @@ use super::source::NamesSource;
 use super::spell::Spelling;
 use super::type_miss::TypeMiss;
 use super::types::{Bounds, Builder, ContainerParamBound, Env, HeadsArity, ParamBound, SelfGiven, SelfTy, Why};
-use crate::guarded::Covariant;
 use crate::resolve::Paths;
 
 /// One immutable D189 input per member generation. RecordHost requires all
@@ -50,19 +47,12 @@ use crate::resolve::Paths;
 /// Its expansion memo and the current-file callbacks remain worker-local.
 #[derive(Default)]
 pub struct CrateBodyScopes<'a> {
-    files: std::sync::OnceLock<Result<ScopeFiles<'a>, &'static str>>,
+    files: std::sync::OnceLock<Result<&'a [&'a blaze_scope::resolve::SourceFile<'a>], &'static str>>,
     deps: std::sync::OnceLock<Result<ScopeDeps<'a>, &'static str>>,
 }
 
-struct ScopeFiles<'a>(&'a [&'a blaze_scope::resolve::SourceFile<'a>]);
-struct ScopeDeps<'a>(&'a blaze_scope::resolve::BodyDeps<'a, 'a>);
+struct ScopeDeps<'a>(blaze_scope::resolve::BodyDeps<'a, 'a>);
 
-// SAFETY: only the constructors below can publish these. All erased
-// allocators point into the borrowed thread-safe SharedBump. The outlines and
-// path index are immutable, and paths and texts are copied out of worker scratch.
-unsafe impl Send for ScopeFiles<'_> {}
-// SAFETY: shared borrows only, with no interior mutation in SourceFile.
-unsafe impl Sync for ScopeFiles<'_> {}
 // SAFETY: of_dep_records constructs only InPlace slots, never a lazy
 // resolver or worker-local names. DepRecord borrows immutable verified
 // bytes and, for lazy checks, an atomic verification bitmap.
@@ -75,7 +65,7 @@ impl<'a> CrateBodyScopes<'a> {
     /// checkout. Neither borrow needs to outlive the initializing stretch.
     pub fn files<'s>(
         &self,
-        arena: &'a blaze_mem::SharedBump,
+        storage: &'a blaze_scope::resolve::ScopeStorage<'a>,
         count: usize,
         edition: blaze_surface::Edition,
         shown_from: &str,
@@ -83,32 +73,27 @@ impl<'a> CrateBodyScopes<'a> {
     ) -> Result<&'a [&'a blaze_scope::resolve::SourceFile<'a>], &'static str> {
         let result = self.files.get_or_init(|| {
             blaze_scope::resolve::record_files_from_text(
-                count, edition, shown_from, blaze_own::Bump::of(arena), read,
-            ).map(ScopeFiles)
+                count, edition, shown_from, storage, read,
+            )
         });
-        result.as_ref().map(|files| files.0).map_err(|why| *why)
+        *result
     }
 
     /// Read each dependency proof once, keeping the reader's original slots.
     pub fn dependencies(
         &self,
-        arena: &'a blaze_mem::SharedBump,
+        storage: &'a blaze_scope::resolve::ScopeStorage<'a>,
         count: usize,
         mut proof: impl FnMut(usize) -> Result<blaze_scope::scope_record::Verified<'a>, &'static str>,
-    ) -> Result<&'a blaze_scope::resolve::BodyDeps<'a, 'a>, &'static str> {
+    ) -> Result<&blaze_scope::resolve::BodyDeps<'a, 'a>, &'static str> {
         let result = self.deps.get_or_init(|| {
-            let bump = blaze_own::Bump::of(arena);
-            let alloc = bump.alloc();
-            {
-                let mut records = CapVec::with_capacity(count.saturating_sub(1).min(4096));
-                for index in 1..count {
-                    records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
-                }
-                let deps = blaze_scope::resolve::BodyDeps::of_dep_records(&records, count, bump);
-                Ok(ScopeDeps(bump.alloc_val(deps)))
+            let mut records = CapVec::with_capacity(count.saturating_sub(1).min(4096));
+            for index in 1..count {
+                records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
             }
+            Ok(ScopeDeps(blaze_scope::resolve::BodyDeps::of_dep_records(&records, count, storage)))
         });
-        result.as_ref().map(|deps| deps.0).map_err(|why| *why)
+        result.as_ref().map(|deps| &deps.0).map_err(|why| *why)
     }
 }
 
@@ -393,10 +378,10 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
                 None,
                 alloc,
             );
-            enum Found<'n> {
+            enum Found<'r, 'n> {
                 None,
                 Target(crate::resolve::Target),
-                Row(super::locals::Row<'n>),
+                Row(&'r super::locals::Row<'n>),
                 Gap(super::locals::LocalGap),
             }
             let found = match prefix {
@@ -488,30 +473,30 @@ pub struct Body<'n> {
     pub owner: ItemKey,
     pub(crate) module: LibKey,
     /// The body's lowering: its view spells the body's names ([`Spelling::of`]).
-    pub lowered: ZirBody<'static, 'n>,
-    pub typeck: blaze_typeck::zir::Guarded<'static, TypeckBody>,
+    pub lowered: ZirBody<'n>,
+    pub typeck: TypeckBody,
     /// Original expression IDs for checked calls and executable call lookups.
-    pub(super) call_plans: Option<std::boxed::Box<super::borrows::CallArguments<'static>>>,
+    pub(super) call_plans: Option<std::boxed::Box<super::borrows::CallArguments>>,
     /// The body's own types (closures, futures, holes, written types the records' table
     /// lacked), numbered after the records' table (`Store::tys`) as it stood when the body was
     /// lowered: read with it, `tys.view(&store.tys)`. A record is answered from `Store::tys`
     /// alone, which never holds a body's type, whatever bodies were checked before.
-    pub tys: OwnTys<'static>,
-    pub(crate) params: OwnedVec<'static, (Name, u32)>,
+    pub tys: OwnTys,
+    pub(crate) params: Vec<(Name, u32)>,
     pub(crate) self_: SelfTy,
     /// The traits in scope at `module`, checker keys, sorted.
-    pub(crate) traits: OwnedVec<'static, ItemKey>,
+    pub(crate) traits: Vec<ItemKey>,
     /// The traits in scope at each block whose list is not `traits`: the blocks' `use`s
     /// ([`super::block_traits`]).
     pub(crate) blocks: super::block_traits::BlockTraits,
     /// Each written type that names nothing (E0412, [`TypeMiss`]): converted as the error type,
     /// reported by the check beside its own findings (front2 check.rs `check_rounds_as`).
-    pub type_misses: OwnedVec<'static, TypeMiss>,
+    pub type_misses: Vec<TypeMiss>,
     /// Rewritten item text produced by comptime `inline for` unrolling (`None` for ordinary bodies).
     pub(crate) expanded_text: Option<&'n str>,
     /// Original generic owner and concrete ground arguments for a monomorphized `inline for`
     /// specialization (`None` for ordinary bodies).
-    pub(crate) param_subst: Option<(ItemKey, OwnedVec<'static, PTy>)>,
+    pub(crate) param_subst: Option<(ItemKey, Vec<PTy>)>,
 }
 
 impl<'n> Body<'n> {
@@ -537,10 +522,10 @@ impl<'n> Body<'n> {
 pub(super) fn with_expander<'d, C: ExpandCx, R, E>(
     names: &'d dyn MacroNames<'d>,
     host: C,
-    alloc: Alloc<'d>,
+    alloc: std::alloc::Global,
     lower: impl FnOnce(&mut ByName<'d, 'd, C>) -> Result<R, E>,
 ) -> Result<R, E> {
-    let mut expand = ByName::with_names(names, host, alloc);
+    let mut expand = ByName::with_names(names, host);
     lower(&mut expand)
 }
 
@@ -556,7 +541,7 @@ impl ExpandCx for NoHost {
         Err(refused(HostAsk::Env))
     }
 
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
         Err(refused(HostAsk::Cfg))
     }
 
@@ -568,7 +553,7 @@ impl ExpandCx for NoHost {
         Err(refused(HostAsk::Place))
     }
 
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(refused(HostAsk::ProcMacro))
     }
 }
@@ -577,12 +562,12 @@ impl ExpandCx for NoHost {
 /// need a separate membership index, which is never iterated.
 struct BodyNeeds {
     order: CapVec<LibKey>,
-    index: Covariant<'static, Set<LibKey, foldhash::fast::FixedState>>,
+    index: Set<LibKey, foldhash::fast::FixedState>,
 }
 
 impl BodyNeeds {
-    fn new(alloc: Alloc<'static>) -> Self {
-        Self { order: CapVec::new(), index: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
+    fn new(alloc: std::alloc::Global) -> Self {
+        Self { order: CapVec::new(), index: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     fn clear(&mut self) {
@@ -591,7 +576,7 @@ impl BodyNeeds {
     }
 
     fn insert(&mut self, key: LibKey) -> bool {
-        let alloc = self.index.get().1;
+        let alloc = std::alloc::Global;
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
@@ -615,7 +600,7 @@ struct BodyTypes<'b, S> {
     param_subst: Option<&'b [PTy]>,
     builder: Builder<'b, Maps, S>,
     /// The check's allocator. A constant request survives this lowering round.
-    mark_alloc: Alloc<'static>,
+    mark_alloc: std::alloc::Global,
     env: Env<'b>,
     failed: Option<Why>,
     /// The expanded spelling for a refusal whose item-relative range points to the call.
@@ -625,7 +610,7 @@ struct BodyTypes<'b, S> {
     text: &'b str,
     /// Each written type that names nothing (E0412), converted as the error type so the rest of
     /// the body is checked.
-    misses: &'b mut OwnedVec<'static, TypeMiss>,
+    misses: &'b mut Vec<TypeMiss>,
     /// The items declared in bodies, and whose body this is: a path through a type alias is
     /// expanded only where no item of the body takes its first segment
     /// ([`super::world_paths::AliasPaths`]).
@@ -669,7 +654,7 @@ trait LegacyPositions {
     fn legacy_positions(&self, item: ItemKey) -> Option<&[u32]>;
 }
 
-impl LegacyPositions for super::rows::Rows<ItemKey, FnHead<'_>, Alloc<'static>> {
+impl LegacyPositions for super::rows::Rows<ItemKey, FnHead<'_>> {
     fn legacy_positions(&self, item: ItemKey) -> Option<&[u32]> {
         self.get(&item).map(|head| head.legacy_const_generics.as_slice())
     }
@@ -738,10 +723,10 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                             };
                             let name = view.name_text(n)?;
                             let Ok(len) = u32::try_from(name.len()) else { break 'bare None };
-                            TypeMiss::of(names, name, *e, Range::new(0, len), tys.alloc()).map(|miss| TypeMiss { at: *r, ..miss })
+                            TypeMiss::of(names, name, *e, Range::new(0, len), std::alloc::Global).map(|miss| TypeMiss { at: *r, ..miss })
                         }
                     } else {
-                        TypeMiss::of(names, self.text, *e, *r, tys.alloc())
+                        TypeMiss::of(names, self.text, *e, *r, std::alloc::Global)
                     };
                     if let Some(miss) = miss {
                         self.misses.push(miss);
@@ -911,7 +896,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                 };
                 let local = match scope {
                     Some(scope) => {
-                        let marks = { view.marks_in(at, self.mark_alloc) }?;
+                        let marks = { view.marks_in(at) }?;
                         self.body_anon(view.text_at(at)?, &marks, Some(scope), usize_node, range, tys)
                     }
                     None => None,
@@ -1074,7 +1059,7 @@ enum WrittenPeel {
 fn written_region_kinds<'a>(
     slots: &[super::types::Slot],
     whole_record: bool,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> impl Fn(super::types::Slot) -> Option<blaze_typeck::WrittenRegion> + 'a {
     use hashbrown::HashMap as Map;
     use blaze_typeck::{WrittenRegion, regions::Region};
@@ -1085,7 +1070,7 @@ fn written_region_kinds<'a>(
         SlotKind::Late { binder: 0, var } | SlotKind::Given(Region::Late { binder: 0, var }) => Some((true, var)),
         SlotKind::Static | SlotKind::Named(..) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) | SlotKind::ObjectDefault(_) => None,
     };
-    let mut counts = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut counts = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     if !whole_record && slots.len() > 1 {
         for slot in slots {
             if let Some(key) = group(slot.kind) {
@@ -1099,7 +1084,7 @@ fn written_region_kinds<'a>(
         SlotKind::Named(..) | SlotKind::Given(Region::Param(_)) => Some(WrittenRegion::Named),
         kind => {
             let key @ (late, id) = group(kind)?;
-            if whole_record || (*counts).get(&key) == Some(&2) {
+            if whole_record || counts.get(&key) == Some(&2) {
                 Some(if late { WrittenRegion::Late(id) } else { WrittenRegion::Elided(id) })
             } else {
                 None
@@ -1634,7 +1619,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     fn const_text_in(&mut self, view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange, tys: &mut PortableTys<'_>, want: Option<PTy>, scope: Option<lf::ScopeId>, what: &'static str) -> Result<PTy, Refused> {
         let range = view.site(at)?;
         let source = view.text_at(at)?;
-        let marks = { view.marks_in(at, self.mark_alloc) }?;
+        let marks = { view.marks_in(at) }?;
         let mut text = source.trim();
         if let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
             text = inner.trim();
@@ -1969,7 +1954,7 @@ fn scope_within(view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange) -> Resul
 /// Lowers and converts the body of the free fn `item`, making the heads its written types need.
 /// `prepared` is the build's one set of prepared macro definitions (each kept by its item's
 /// key), shared by every body the build lowers.
-pub fn lower_fn<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, item: LibKey) -> Result<Body<'n>, BodyError> {
+pub fn lower_fn<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, item: LibKey) -> Result<Body<'n>, BodyError> {
     lower_fn_into(names, prepared, keys, store, item, None)
 }
 
@@ -1988,7 +1973,7 @@ enum TypesInto<'t> {
 /// head it needs: a head it would still need is a refusal), for a driver that reads every
 /// body and record from one table (the run path's seam). The returned body's own `tys` is
 /// empty: its types are `into`'s.
-pub(crate) fn lower_again<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, body: &Body<'n>, into: &mut PortableTys<'static>) -> Result<Body<'n>, BodyError> {
+pub(crate) fn lower_again<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, body: &Body<'n>, into: &mut PortableTys<'static>) -> Result<Body<'n>, BodyError> {
     if let Some(text) = body.expanded_text {
         let subst = body.param_subst.as_ref().map(|(orig, args)| (*orig, args.as_slice()));
         return lower_body_with_text(names, prepared, keys, store, body.item, body.owner, text, subst, Some(into));
@@ -2011,7 +1996,7 @@ pub(super) fn trim_marks(
     tail.get(..keep).unwrap_or_default()
 }
 
-fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> CapVec<T> {
+fn copy_scratch<'a, T: Copy>(src: &[T], alloc: std::alloc::Global) -> CapVec<T> {
     <[_]>::to_vec(src)
 }
 
@@ -2019,7 +2004,7 @@ fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> CapVec<T> {
 /// optionally substituting generic parameter indices with concrete `subst` arguments from `orig`.
 pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     names: S,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     keys: &mut Keys,
     store: &mut Store<'n>,
     item: LibKey,
@@ -2051,7 +2036,7 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     Ok(body)
 }
 
-fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, item: LibKey, into: Option<&mut PortableTys<'static>>) -> Result<Body<'n>, BodyError> {
+fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, item: LibKey, into: Option<&mut PortableTys<'static>>) -> Result<Body<'n>, BodyError> {
     let krate = names.crate_of(item).ok_or(BodyError::NoText(item))?;
     let owner = checker_of(item);
     // The body's tokens keep their expansion marks. Its generic names, types and bounds
@@ -2080,11 +2065,11 @@ fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys
 /// own; `Self` is the implementing type in an impl, and the trait's implicit type parameter,
 /// index 0, in a trait). A trait's fn's head must be made (a callee the checker picked always
 /// has one); an impl's fn's is made here when it is not yet ([`Want::MemberFn`]).
-pub fn lower_member<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, key: ItemKey) -> Result<Body<'n>, BodyError> {
+pub fn lower_member<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, key: ItemKey) -> Result<Body<'n>, BodyError> {
     lower_member_into(names, prepared, keys, store, key, None)
 }
 
-fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, key: ItemKey, into: Option<&mut PortableTys<'static>>) -> Result<Body<'n>, BodyError> {
+fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, key: ItemKey, into: Option<&mut PortableTys<'static>>) -> Result<Body<'n>, BodyError> {
     // A member's head is made when it is used: a body asked before any check typed a call of
     // it (drop glue, an impl's fn a trait question selected, a trait's provided method) makes
     // it here, by the want that makes it (`member_head_want`), its container's head first.
@@ -2204,7 +2189,7 @@ struct Site<'n> {
     regions_owner: ItemKey,
     /// Enclosing trait or impl container (`FnHead::container`), for `Self` / impl-trait / container bounds.
     container: Option<ItemKey>,
-    params: OwnedVec<'static, (Name, u32)>,
+    params: Vec<(Name, u32)>,
     /// The const generic parameters among `params` ([`Env::consts`]).
     consts: CapVec<(u32, PTy)>,
     bounds: CapVec<ParamBound>,
@@ -2213,7 +2198,7 @@ struct Site<'n> {
 }
 
 impl<'n> Site<'n> {
-    fn from_head(at: Enclosing<'n>, regions_owner: ItemKey, head: &FnHead<'n>, alloc: Alloc<'static>) -> Self {
+    fn from_head(at: Enclosing<'n>, regions_owner: ItemKey, head: &FnHead<'n>, alloc: std::alloc::Global) -> Self {
         Self {
             at,
             regions_owner,
@@ -2333,7 +2318,7 @@ fn body_at<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, at:
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal body lowering entry point")]
-fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, site: Site<'n>, mut into: Option<&mut PortableTys<'static>>, param_subst: Option<&[PTy]>, extra_extensions: parser::Extensions) -> Result<Body<'n>, BodyError> {
+fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, site: Site<'n>, mut into: Option<&mut PortableTys<'static>>, param_subst: Option<&[PTy]>, extra_extensions: parser::Extensions) -> Result<Body<'n>, BodyError> {
     let Site { at: enclosing, regions_owner, container, params, consts, bounds, self_, self_assoc } = site;
     let Enclosing { item, owner, krate, module, text, marks } = enclosing;
     // The body's local items keep these marks for their own heads and bodies (locals.rs
@@ -2356,7 +2341,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     // (`Locals::library_twin`), AND head-level anonymous constants mapped onto their enclosing item
     // all resolve block-local items and macro imports.
     let (blocks, scope_body) = names.crate_key(krate).map_or((None, None), |crate_key| {
-        let nested = { blaze_zir::nested::scan(text, alloc) };
+        let nested = { blaze_zir::nested::scan(text) };
         let (hand, body) = store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc);
         (hand.map(|hand| super::scoped::body_blocks_from(crate_key, nested, hand, alloc)), body)
     });
@@ -2402,11 +2387,12 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         names, module: macro_module, prepared: Some(prepared),
         blocks: blocks.as_ref().map(super::scoped::BodyBlocks::modules),
     }.with_owner(macro_owner);
-    let arena = blaze_own::Erased::new(store.locals.frame);
-    let includes = super::body_host::IncludeFiles::new(arena.bump());
-    let mut included_sites = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), arena.bump().alloc());
-    let host = super::body_host::BodyHost::of_body(names, store.sources, krate, item, at, module, Some(&includes), alloc);
-    let body_sources = store.sources;
+    let paths = elsa::FrozenVec::new();
+    let includes = super::body_host::IncludeFiles::new(&paths);
+    let mut included_sites = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let observed = store.observed_sources.clone();
+    let body_sources = observed.as_deref().map(|s| s as &dyn super::body_host::BodySources).or(store.sources);
+    let host = super::body_host::BodyHost::of_body(names, body_sources, krate, item, at, module, Some(&includes), alloc);
     let record = |why: Why| BodyError::Record { item, owner, why };
     let malformed = |cause| record(Why::body_source(item, cause));
     let (lowered, mut findings, calls) = with_expander(&scoped, host, alloc, |expand| {
@@ -2421,8 +2407,8 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         let lowered = {
             let mut tracked = includes.track(expand, &mut included_sites);
             match marks {
-                Some(marks) => blaze_zir::body::lower_body_expanding_marked_in_context_with_extensions(marks, edition, context, extensions, &mut crate_cfg, &mut values, &mut tracked, alloc),
-                None => blaze_zir::body::lower_body_expanding_in_context_with_extensions(text, edition, context, extensions, &mut crate_cfg, &mut values, &mut tracked, alloc),
+                Some(marks) => blaze_zir::body::lower_body_expanding_marked_in_context_with_extensions(marks, edition, context, extensions, &mut crate_cfg, &mut values, &mut tracked),
+                None => blaze_zir::body::lower_body_expanding_in_context_with_extensions(text, edition, context, extensions, &mut crate_cfg, &mut values, &mut tracked),
             }
         };
         // D111: a body call's proc-macro read outside the member is a finding at the call, filed
@@ -2436,7 +2422,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             let file = core::cell::OnceCell::new();
             let calling = || file.get_or_init(|| {
                 let package = sources.folder(krate)?;
-                super::body_host::body_file(names, krate, item)?.package.in_package(package, alloc)
+                super::body_host::body_file(names, krate, item)?.package.in_package(package)
             }).as_deref();
             let place = if file_read {
                 super::body_left::body_place(names, krate, item, text.len(), calling)
@@ -2550,7 +2536,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     note_body_record_field_names(&view, &store.maps).map_err(|why| BodyError::Record { item, owner, why })?;
     let mut last = item;
     let mut typeck = None;
-    let mut given_param_bounds: OwnedVec<'static, ContainerParamBound> = Vec::new();
+    let mut given_param_bounds: Vec<ContainerParamBound> = Vec::new();
     let mut seen_needs = BodyNeeds::new(alloc);
     let mut head_needs = BodyNeeds::new(alloc);
     let mut region_needs = BodyNeeds::new(alloc);
@@ -2680,19 +2666,19 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             (None, true) => TypesInto::Store,
             (None, false) => TypesInto::Overlay,
         };
-        let mut convert = |tys: &mut PortableTys<'_>| { to_typeck(&view, owner, tys, &mut types, alloc) };
+        let mut convert = |tys: &mut PortableTys<'_>| { to_typeck(&view, owner, tys, &mut types) };
         let (converted, kept) = match target {
             TypesInto::Again(t) => (convert(t), None),
             TypesInto::Store => {
                 let converted = convert(&mut store.tys);
-                let kept = converted.is_ok().then(|| OwnTys::in_base(alloc));
+                let kept = converted.is_ok().then(|| OwnTys::in_base());
                 (converted, kept)
             }
             TypesInto::Overlay => {
-                let mut own = PortableTys::over(&store.tys, alloc).map_err(|error| BodyError::Table { item, error })?;
+                let mut own = PortableTys::over(&store.tys).map_err(|error| BodyError::Table { item, error })?;
                 let converted = convert(&mut own);
                 let kept = match converted {
-                    Ok(_) => Some(own.keep_in(alloc).map_err(|error| BodyError::Table { item, error })?),
+                    Ok(_) => Some(own.keep_in().map_err(|error| BodyError::Table { item, error })?),
                     Err(_) => None,
                 };
                 (converted, kept)
@@ -2755,7 +2741,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
                 // Lowered into another table (`lower_again`): the body keeps no types of its own.
                 let kept = match kept {
                     Some(k) => k,
-                    None => OwnTys::none(alloc),
+                    None => OwnTys::none(),
                 };
                 typeck = Some((b, kept));
                 break;
@@ -3086,7 +3072,7 @@ mod legacy_const_read_tests {
         );
         let module = crate::must_some(names.root_module(0), "app module");
         let edition = crate::front2::const_words::module_edition(names, module);
-        let prepared = Prepares::new_in(frame.alloc(blaze_own::Erased::new(frame)).bump());
+        let prepared = &Prepares::new();
         let mut keys = Keys::new_in(a());
         let mut store = Store::new(sized, frame, a());
         for name in ["late", "early"] {
@@ -3142,7 +3128,7 @@ mod legacy_const_read_tests {
             }
         });
         let item = crate::must_some(found, "fixture function");
-        let prepared = Prepares::new_in(frame.alloc(blaze_own::Erased::new(frame)).bump());
+        let prepared = &Prepares::new();
         let mut keys = Keys::new_in(a());
         let mut store = Store::new(sized, frame, a());
         let mut seen = [false; 2];
@@ -3203,8 +3189,8 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
         let legacy_callee = find_fn("legacy_callee");
         let caller_plain = find_fn("caller_plain");
         let caller_legacy = find_fn("caller_legacy");
-        let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-        let prepared = Prepares::new_in(bump);
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let prepared = &Prepares::new();
 
         // Normal call with expression argument: must record `Head`, never coarse `Text`, on callee.
         {
@@ -3254,7 +3240,6 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
 mod closure_param_regions_tests {
     use blaze_id::{ContentId, CrateItemKey};
     use blaze_scope::body_macros::Prepares;
-    use blaze_mem::Frame;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
     use blaze_scope::task::Serial;
@@ -3272,14 +3257,13 @@ mod closure_param_regions_tests {
         use blaze_typeck::regions::Region;
         use crate::front2::types::{Slot, SlotKind};
 
-        let heap = blaze_own::testing::heap();
         let late = Slot::written(SlotKind::Late { binder: 0, var: 7 });
         let given = Slot::quiet(SlotKind::Given(Region::Late { binder: 0, var: 7 }));
         let inner = Slot::written(SlotKind::Late { binder: 1, var: 7 });
         let single = Slot::written(SlotKind::Elided(7));
         let repeated = Slot::written(SlotKind::Elided(u32::MAX));
         let slots = [late, given, inner, single, repeated, repeated, repeated];
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let param = super::written_region_kinds(&slots, false, alloc);
         assert_eq!(param(late), Some(WrittenRegion::Late(7)));
         assert_eq!(param(given), Some(WrittenRegion::Late(7)));
@@ -3302,7 +3286,7 @@ mod closure_param_regions_tests {
 
     #[test]
     fn body_needs_preserve_first_request_order_across_promotion_and_reset() {
-        let mut needs = super::BodyNeeds::new(blaze_own::testing::heap().alloc());
+        let mut needs = super::BodyNeeds::new(std::alloc::Global);
         let key = |n: u8| {
             let mut bytes = [0; 32];
             bytes[31] = n;
@@ -3321,7 +3305,7 @@ mod closure_param_regions_tests {
         }
     }
 
-    fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
+    fn region_rows<'a>(body: &TypeckBody, alloc: std::alloc::Global) -> CapVec<RegionRow> {
         let mut out = CapVec::with_capacity(body.closure_param_regions.len());
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));
@@ -3329,12 +3313,10 @@ mod closure_param_regions_tests {
         out
     }
 
-    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let heap = blaze_own::testing::heap();
-        let store_alloc = heap.alloc();
+    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: std::alloc::Global) -> CapVec<RegionRow> {
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "fnptr_test",
             key: CrateItemKey(ContentId::of("closure_param_regions_fnptr_test", b"fnptr_test")),
@@ -3348,10 +3330,10 @@ mod closure_param_regions_tests {
             script: None,
         };
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump), "resolve");
-        let front_frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "front frame");
+        let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: source }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
-        let prepared = Prepares::new_in(bump);
+        let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
         let (item, _, _) = crate::must_some(names
             .items(0)
@@ -3360,12 +3342,10 @@ mod closure_param_regions_tests {
         region_rows(&body.typeck, alloc)
     }
 
-    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let heap = blaze_own::testing::heap();
-        let store_alloc = heap.alloc();
+    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: std::alloc::Global) -> CapVec<RegionRow> {
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "fnptr_test",
             key: CrateItemKey(ContentId::of("closure_param_regions_member_test", b"member_test")),
@@ -3379,10 +3359,10 @@ mod closure_param_regions_tests {
             script: None,
         };
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump), "resolve");
-        let front_frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "front frame");
+        let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: source }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
-        let prepared = Prepares::new_in(bump);
+        let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
         let mut target = None;
         let needle = std::format!("fn {method_name}(");
@@ -3401,8 +3381,7 @@ mod closure_param_regions_tests {
 
     #[test]
     fn front2_closure_param_regions_descend_into_fn_ptr_for_and_aliases() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 pub struct Tx;
 pub type Edit<'x> = for<'b> fn(&'b mut Tx, &'x u8) -> &'static u8;
@@ -3457,8 +3436,7 @@ pub fn hrtb_alias_and_tuple<'a>() {
 
     #[test]
     fn front2_closure_param_regions_self_alias_and_dyn() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 pub trait Tr {}
 pub trait Pool<'a> {
@@ -3530,8 +3508,7 @@ pub fn use_dyn<'a>() {
 
     #[test]
     fn closure_param_regions_records_fn_ptr_shared_late_and_static() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 pub struct Wrap<'a>(&'a u8);
 pub fn use_pick() {
@@ -3562,8 +3539,8 @@ pub fn use_pick() {
     /// `Self`'s lifetimes `WrittenRegion::Named` while keeping the outer `&` elided (late).
     #[test]
     fn front2_closure_param_regions_frozen_impl_without_container_regions() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let heap = std::alloc::Global;
+        let alloc = heap;
         let src = r#"#![no_core]
 pub trait Pool<'a> {
     type Cx;
@@ -3592,11 +3569,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
 }
 "#;
         let run_frozen = |method_name: &str| {
-            let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-            let erased = blaze_own::Erased::new(&frame);
-            let bump = erased.bump();
-            let store_heap = blaze_own::testing::heap();
-            let store_alloc = store_heap.alloc();
+            let frame = crate::front2::locals::LocalSources::default();
+            let bump = &blaze_scope::resolve::ScopeStorage::default();
+            let store_alloc = std::alloc::Global;
             let input = CrateInput {
                 name: "frozen_self_test",
                 key: CrateItemKey(ContentId::of("closure_param_regions_frozen_self_test", b"frozen_self_test")),
@@ -3610,10 +3585,10 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
                 script: None,
             };
             let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
-            let front_frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "front frame");
+            let front_frame = crate::front2::locals::LocalSources::default();
             let files = [SourceFile { path: "src/lib.rs", text: src }];
             let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
-            let prepared = Prepares::new_in(bump);
+            let prepared = &Prepares::new();
             let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
             let mut target = None;
             for (item, _, _) in names.items(0) {
@@ -3682,8 +3657,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
     /// `record_closure_param_regions` and dropping the shared `WrittenRegion::Elided(2)` slots.
     #[test]
     fn front2_closure_param_regions_seeded_default_arg_missing_head() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let heap = std::alloc::Global;
+        let alloc = heap;
         let src = r#"#![no_core]
 pub struct Names<'n>(pub &'n u8);
 pub struct Records<'r, 'n, S = &'n Names<'n>> {
@@ -3694,11 +3669,9 @@ pub fn make_from() {
     let _ = |r: &Records<'_, '_>| { let _ = r; };
 }
 "#;
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let store_heap = blaze_own::testing::heap();
-        let store_alloc = store_heap.alloc();
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "seeded_defarg_test",
             key: CrateItemKey(ContentId::of("closure_param_regions_seeded_defarg_test", b"seeded_defarg_test")),
@@ -3712,10 +3685,10 @@ pub fn make_from() {
             script: None,
         };
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
-        let front_frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "front frame");
+        let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: src }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
-        let prepared = Prepares::new_in(bump);
+        let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
 
         let mut names_key = None;
@@ -3773,8 +3746,7 @@ pub fn make_from() {
     /// projection then refuses the record). UNSURE (not run): the late variables' numbers.
     #[test]
     fn let_closure_regions_record_object_and_fn_ptr_kinds() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 #[lang = "pointee_sized"]
 pub trait PointeeSized {}
@@ -3852,8 +3824,7 @@ pub fn f<'a>(a: Alloc<'a>) {
     let _g = |k: &str, v: Value<_>| { let _ = (k, v, a); };
 }
 "#;
-        let heap = blaze_own::testing::heap();
-        let got = lower_regions(src, "f", heap.alloc());
+        let got = lower_regions(src, "f", std::alloc::Global);
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;
         assert_eq!(&got[..], &[(1, step(root, 0), 0, WrittenRegion::Inferred)]);
@@ -3879,11 +3850,9 @@ pub fn use_bit_array() {
     let _b = BitArray::<2, u16>::EMPTY;
 }
 "#;
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let heap = blaze_own::testing::heap();
-        let store_alloc = heap.alloc();
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "alias_const_arg_test",
             key: CrateItemKey(ContentId::of("alias_path_const_arg_test", b"alias_const_arg")),
@@ -3897,10 +3866,10 @@ pub fn use_bit_array() {
             script: None,
         };
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
-        let front_frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "front frame");
+        let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: src }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
-        let prepared = Prepares::new_in(bump);
+        let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
         let (fn_key, _, _) = crate::must_some(names
             .items(0)
@@ -3935,7 +3904,6 @@ pub fn use_bit_array() {
     #[test]
     fn front2_assoc_attr_proc_macro_expands_body_and_typechecks() {
         use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
-        use blaze_own::Alloc;
 
         use crate::front2::check::{BuildOrder, CheckFail, Records, check_body};
         use crate::front2::consts::Consts;
@@ -3972,22 +3940,20 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
             fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
                 (krate == 1).then_some(RUNNER)
             }
-            fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'b>) -> Result<Produced<'b>, HostError> {
+            fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
                 let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
                 let (ProcKind::Attr, Some("my_attr")) = (call.kind, def.proc_name()) else {
                     return Err(refused);
                 };
                 let text = "pub(crate) fn new(x: &'a [u32]) -> &'a S<'a> { unsafe { &*(x as *const [u32] as *const u32 as *const S<'a>) } }";
-                let tokens = crate::must_ok(lex(text, Edition::E2024, alloc), "lex the attribute fixture's output");
-                Ok(crate::proc_macro_fixture::produced(tokens, alloc, Transparency::Transparent))
+                let tokens = crate::must_ok(lex(text, Edition::E2024), "lex the attribute fixture's output");
+                Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
             }
         }
 
-        let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
-        let heap = blaze_own::testing::heap();
-        let store_alloc = heap.alloc();
+        let frame = crate::front2::locals::LocalSources::default();
+        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let store_alloc = std::alloc::Global;
         let inputs = [
             CrateInput {
                 name: "user",
@@ -4015,10 +3981,10 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
             },
         ];
         let names = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &AssocAttrRunner, &Serial, bump), "resolve");
-        let front_frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "front frame");
+        let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: USER }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
-        let prepared = Prepares::new_in(bump);
+        let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
 
         // Locate `impl<'a> S<'a>` and ensure its head + `S::new` member fn head.

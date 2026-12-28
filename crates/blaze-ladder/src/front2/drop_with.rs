@@ -11,7 +11,6 @@
 // #![blaze::sans_io]
 
 use std::vec::Vec;
-use blaze_own::Alloc;
 use blaze_typeck as tc;
 use blaze_typeck::drop_with::{
     BindingForm, BorrowState, ContextNeed, DropWithResolveError, ScopeBinding, TyId,
@@ -381,7 +380,7 @@ pub(crate) fn resolve_all_needs<'p, F>(
     body_tys: &mut tc::PortableTys<'_>,
     self_ty: tc::PTy,
     out: &mut Vec<MatchedNeed>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), tc::CheckError>
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
@@ -407,7 +406,7 @@ fn resolve_all_needs_depth<'p, F>(
     self_ty: tc::PTy,
     out: &mut Vec<MatchedNeed>,
     depth: u32,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), tc::CheckError>
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
@@ -605,7 +604,7 @@ pub(crate) fn copy_ty_into_portable<'a>(
     ty: tc::PTy,
     subst_args: &[tc::PTy],
     dst: &mut tc::PortableTys<'a>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     depth: u32,
 ) -> Option<tc::PTy> {
     if depth > MAX_TY_DEPTH {
@@ -730,10 +729,9 @@ mod tests {
 
     #[test]
     fn g3_multi_impl_resolve_all_needs_and_select_for_candidates() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
 
-        let mut store = tc::PortableTys::new_in(alloc);
+        let mut store = tc::PortableTys::new_in();
         let dual_buf = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xD001), tc::List::EMPTY)), "intern dual_buf");
         let heap_a = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xA001), tc::List::EMPTY)), "intern heap_a");
         let heap_b = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xB001), tc::List::EMPTY)), "intern heap_b");
@@ -764,7 +762,7 @@ mod tests {
 
         let mut needs = Vec::new();
         {
-            let mut body = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
+            let mut body = crate::must_ok(tc::PortableTys::over(&store), "body types");
             crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs, alloc), "dual buffer");
         }
         assert_eq!(needs.len(), 2, "must collect ALL matching DropWith<C> impls, not stop at first");
@@ -804,11 +802,10 @@ mod tests {
 
     #[test]
     fn g4_extract_pattern_supports_four_delegates() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
 
         let dw_tr = tc::ItemKey(0xD777);
-        let mut store = tc::PortableTys::new_in(alloc);
+        let mut store = tc::PortableTys::new_in();
         let p0 = crate::must_ok(store.intern(tc::PNode::Param(0)), "intern p0");
         let p1 = crate::must_ok(store.intern(tc::PNode::Param(1)), "intern p1");
         let p2 = crate::must_ok(store.intern(tc::PNode::Param(2)), "intern p2");
@@ -878,8 +875,7 @@ mod tests {
     #[test]
     fn pair_delegates_must_agree_on_the_instantiated_context() {
         use tc::{ItemKey, List, PNode, PTy, PTys, Shape};
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let leaf = ItemKey(17);
         let one = List { start: 0, len: 1 };
         let store_nodes = [
@@ -908,7 +904,7 @@ mod tests {
         };
         let mut needs = Vec::new();
         {
-            let mut work = tc::PortableTys::new_in(alloc);
+            let mut work = tc::PortableTys::new_in();
             let mixed = crate::must_ok(work.copy_from(body, PTy(5), None), "mixed pair");
             let same = crate::must_ok(work.copy_from(body, PTy(4), None), "same pair");
             crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs, alloc), "mixed pair");
@@ -936,8 +932,7 @@ mod tests {
     #[test]
     fn nested_free_context_survives_delegation_until_binding() -> Result<(), tc::CheckError> {
         use tc::{ItemKey, List, Mutbl, PNode, PTy, PTys, Shape};
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let (leaf, wrap, ctx) = (ItemKey(20), ItemKey(21), ItemKey(22));
         // impl<A> DropWith<&Ctx<A>> for Leaf
         // impl<T: DropWith<&Ctx<A>>, A> DropWith<&Ctx<A>> for Wrap<T>
@@ -959,7 +954,7 @@ mod tests {
         let lookup = |shape| -> &[ImplPattern] {
             if shape == Shape::Adt(leaf) { &leaves } else if shape == Shape::Adt(wrap) { &wrappers } else { &[] }
         };
-        let mut body = tc::PortableTys::new_in(alloc);
+        let mut body = tc::PortableTys::new_in();
         let value = body.intern(PNode::Adt(leaf, List::EMPTY))?;
         let args = body.intern_list(&[value])?;
         let root = body.intern(PNode::Adt(wrap, args))?;
@@ -984,8 +979,7 @@ mod tests {
     #[test]
     fn self_bound_context_intersects_compound_delegate() -> Result<(), tc::CheckError> {
         use tc::{ItemKey, List, Mutbl, PNode, PTy, PTys, Shape};
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let option = ItemKey(19);
         // impl<T, C> DropWith<C> for (T, C) where Option<T>: DropWith<C>
         // impl<T> DropWith<&T> for Option<T>
@@ -1006,7 +1000,7 @@ mod tests {
         let lookup = |shape| -> &[ImplPattern] {
             if shape == Shape::Tuple(2) { &pair } else if shape == Shape::Adt(option) { &inner } else { &[] }
         };
-        let mut work = tc::PortableTys::new_in(alloc);
+        let mut work = tc::PortableTys::new_in();
         let t = work.intern(PNode::Bool)?;
         let other = work.intern(PNode::Char)?;
         let mut needs = Vec::new();
@@ -1027,8 +1021,7 @@ mod tests {
 
     #[test]
     fn g4_parametric_concrete_ctx_delegates_resolve_vec_buf_and_nested_vec_vec_buf() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
 
         let dw_tr = tc::ItemKey(0xD778);
         let vec_k = tc::ItemKey(0xE001);
@@ -1036,7 +1029,7 @@ mod tests {
         let txn_k = tc::ItemKey(0xE003);
         let ctx_k = tc::ItemKey(0xC001);
 
-        let mut store = tc::PortableTys::new_in(alloc);
+        let mut store = tc::PortableTys::new_in();
         let p0 = crate::must_ok(store.intern(tc::PNode::Param(0)), "intern p0");
         let ctx_ty = crate::must_ok(store.intern(tc::PNode::Adt(ctx_k, tc::List::EMPTY)), "intern ctx_ty");
         let ref_ctx = crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, ctx_ty)), "intern ref_ctx");
@@ -1084,7 +1077,7 @@ mod tests {
 
         let mut needs = Vec::new();
         {
-            let mut body = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
+            let mut body = crate::must_ok(tc::PortableTys::over(&store), "body types");
             crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs, alloc), "Vec<Buf>");
             assert_eq!(needs.len(), 1, "Vec<Buf> must resolve DropWith<&Ctx>");
 

@@ -30,44 +30,40 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
-use blaze_own::hash_tables::ReservedSet as _;
 use core::fmt;
 
 #[cfg(test)]
 use hashbrown::HashSet as Set;
 use blaze_consteval::code_id::DeferredReads;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::fixed::FixedString;
-use blaze_own::Alloc;
+use arrayvec::ArrayString;
 use std::vec::Vec;
 
-use crate::guarded::{dedup_sorted, guard};
-
+use crate::sorted::dedup_sorted;
 pub(crate) use crate::code_records::PanicStrategy;
 
-pub(super) type CodeInputs = hashbrown::HashMap<usize, UnitInputs, foldhash::fast::FixedState, Alloc<'static>>;
+pub(super) type CodeInputs = hashbrown::HashMap<usize, UnitInputs, foldhash::fast::FixedState, std::alloc::Global>;
 
 /// Keep the edges too. A second reflected function in this evaluation should
 /// not decode the crate's aliases and expansion inventory again.
 pub(super) struct UnitInputs {
     digest: ContentId,
-    reads: DeferredReads<'static>,
-    deps: crate::guarded::OwnedVec<'static, usize>,
+    reads: DeferredReads,
+    deps: Vec<usize>,
 }
 
 /// A type argument may provide an impl outside the defining crate's links.
 /// The crate merely asking for the identity contributes no root.
 pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
     names: S,
-    sources: Option<&'n dyn super::body_host::BodySources>,
+    sources: Option<&dyn super::body_host::BodySources>,
     keys: &super::keys::Keys,
     item: blaze_typeck::ItemKey,
     owner: blaze_id::ItemKey,
     definition: &str,
     dependencies: &[blaze_typeck::ItemKey],
     inputs: &mut CodeInputs,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<ContentId, DigestError> {
     use DigestError::{Allocation, At, InvalidDependency, Unit};
     // Keep the failing crate for unit-wide diagnostics. Only resolve its
@@ -154,10 +150,10 @@ pub(super) enum DigestError {
 /// Hash one complete unit in the same order for every names source.
 fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
     names: S,
-    sources: Option<&'n dyn super::body_host::BodySources>,
+    sources: Option<&dyn super::body_host::BodySources>,
     krate: usize,
-    kept: Alloc<'static>,
-    alloc: Alloc<'a>,
+    kept: std::alloc::Global,
+    alloc: std::alloc::Global,
 ) -> Result<UnitInputs, DigestError> {
     use blaze_scope::items_record::{CodeBody, CodeUnit, Inventory};
     use DigestError::{Allocation, At, Incomplete, Unit};
@@ -210,7 +206,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
         use blaze_scope::task::MacroBody;
         match definition.body {
             MacroBody::Rules(body) | MacroBody::Macro2 { body, .. } => {
-                if !definition.body.accepts_fn_like(edition, alloc) {
+                if !definition.body.accepts_fn_like(edition) {
                     continue;
                 }
                 let lexed = parser::LexedStr::new(syntax, body);
@@ -287,9 +283,9 @@ fn macro_inputs<'a>(
     syntax: parser::Edition,
     environment: Option<blaze_consteval::code_id::HashedEnvironment>,
     key: blaze_id::ItemKey,
-    deferred: &mut DeferredReads<'_>,
-    alloc: Alloc<'a>,
-) -> Result<blaze_consteval::code_id::MacroInputs<'a>, DigestError> {
+    deferred: &mut DeferredReads,
+    alloc: std::alloc::Global,
+) -> Result<blaze_consteval::code_id::MacroInputs, DigestError> {
     use DigestError::At;
     let lexed = parser::LexedStr::new(syntax, text);
     if lexed.errors().next().is_some() {
@@ -403,7 +399,7 @@ pub(crate) enum CodeIdError {
     /// A reached node invokes a `dyn Trait` method without a closed-world vtable target list.
     UnidentifiedDyn { caller: [u8; 32], trait_id: [u8; 32] },
     /// A reached node calls an FFI symbol without a pinned C-unit / library digest.
-    UnpinnedFfi { caller: [u8; 32], symbol: FixedString<96> },
+    UnpinnedFfi { caller: [u8; 32], symbol: ArrayString<96> },
     /// A reached node contains an opaque indirect call (e.g., transmuted `fn` pointer).
     OpaqueIndirectCall { caller: [u8; 32] },
     /// Computing `code_id` encountered a node currently undergoing const evaluation.
@@ -500,11 +496,11 @@ pub(crate) fn hash_local_node(
             h.update(&[0u8]);
         }
     }
-    h.update(&blaze_own::Int::widen_to::<u64>(read_list_digests.len()).to_le_bytes());
+    h.update(&((read_list_digests.len()) as u64).to_le_bytes());
     for digest in read_list_digests {
         h.update(digest);
     }
-    h.update(&blaze_own::Int::widen_to::<u64>(const_data_digests.len()).to_le_bytes());
+    h.update(&((const_data_digests.len()) as u64).to_le_bytes());
     for digest in const_data_digests {
         h.update(digest);
     }
@@ -522,7 +518,7 @@ pub(crate) fn compute_fn_code_id<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<[u8; 32], CodeIdError> {
     compute_fn_code_id_with_limit(provider, env, root_symbol, MAX_REACHABLE_NODES, alloc)
 }
@@ -534,7 +530,7 @@ pub(crate) fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<[u8; 32], CodeIdError> {
     compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
 }
@@ -545,13 +541,13 @@ fn compute_closure_id<P: CodeGraphProvider>(
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<[u8; 32], CodeIdError> {
-    let mut visited = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut visited = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut worklist = Vec::new();
     let mut reached = Vec::new();
 
-    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist, alloc)?;
+    enqueue_symbol(root_symbol, max_nodes, &mut visited, &mut worklist, alloc)?;
 
     while let Some(sym) = worklist.pop() {
         if provider.is_active_const(sym) {
@@ -574,7 +570,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
                 });
             };
             for &target in targets {
-                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist, alloc)?;
+                enqueue_symbol(target, max_nodes, &mut visited, &mut worklist, alloc)?;
             }
         }
         for ffi in node.ffi_calls {
@@ -586,7 +582,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
             }
         }
         for &callee in node.direct_callees {
-            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist, alloc)?;
+            enqueue_symbol(callee, max_nodes, &mut visited, &mut worklist, alloc)?;
         }
         reached.push(node);
     }
@@ -596,7 +592,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
     let mut h = Hasher::new(CODE_ID_CLOSURE_DOMAIN);
     hash_build_env(&mut h, env);
     h.update(&root_symbol);
-    h.update(&blaze_own::Int::widen_to::<u64>(reached.len()).to_le_bytes());
+    h.update(&((reached.len()) as u64).to_le_bytes());
 
     let mut edges = Vec::new();
     let mut dyn_traits = Vec::new();
@@ -628,7 +624,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
         }
         edges.sort_unstable();
         dedup_sorted(edges);
-        h.update(&blaze_own::Int::widen_to::<u64>(edges.len()).to_le_bytes());
+        h.update(&((edges.len()) as u64).to_le_bytes());
         for &edge in edges.iter() {
             match edge {
                 CodeEdge::Direct { target } => {
@@ -645,7 +641,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
 
         dyn_traits.sort_unstable();
         dedup_sorted(dyn_traits);
-        h.update(&blaze_own::Int::widen_to::<u64>(dyn_traits.len()).to_le_bytes());
+        h.update(&((dyn_traits.len()) as u64).to_le_bytes());
         for trait_id in dyn_traits.iter() {
             h.update(trait_id);
         }
@@ -656,7 +652,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
         }
         ffis.sort_unstable();
         dedup_sorted(ffis);
-        h.update(&blaze_own::Int::widen_to::<u64>(ffis.len()).to_le_bytes());
+        h.update(&((ffis.len()) as u64).to_le_bytes());
         for ffi in ffis.iter() {
             let Some(c_unit_digest) = ffi.c_unit_digest else {
                 return Err(CodeIdError::UnpinnedFfi {
@@ -680,7 +676,7 @@ fn enqueue_symbol(
     max_nodes: usize,
     visited: &mut Set<[u8; 32], foldhash::fast::FixedState>,
     worklist: &mut Vec<[u8; 32]>,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Result<(), CodeIdError> {
     if symbol == [0; 32] {
         return Err(CodeIdError::MissingNode { symbol });
@@ -692,8 +688,9 @@ fn enqueue_symbol(
         return Err(CodeIdError::NodeLimitExceeded { limit: max_nodes });
     }
     visited.try_reserve(1).map_err(|_| CodeIdError::Alloc)?;
+    worklist.try_reserve(1).map_err(|_| CodeIdError::Alloc)?;
     worklist.push(symbol);
-    visited.reserve_and_insert(symbol).map_err(|_| CodeIdError::Alloc)?;
+    visited.insert(symbol);
     Ok(())
 }
 
@@ -714,8 +711,8 @@ fn hash_build_env(h: &mut Hasher, env: &BuildEnv<'_>) {
 }
 
 #[cfg(test)]
-fn fixed_symbol_name(name: &str) -> FixedString<96> {
-    let mut out = FixedString::<96>::new();
+fn fixed_symbol_name(name: &str) -> ArrayString<96> {
+    let mut out = ArrayString::<96>::new();
     let prefix = if name.len() <= 96 {
         name
     } else {
@@ -726,20 +723,16 @@ fn fixed_symbol_name(name: &str) -> FixedString<96> {
         name.get(..end).unwrap_or_default()
     };
     if out.try_push_str(prefix).is_err() {
-        debug_assert!(false, "UTF-8 prefix exceeded FixedString<96> capacity");
+        debug_assert!(false, "UTF-8 prefix exceeded ArrayString<96> capacity");
     }
     out
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::BoxCompat;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-    use blaze_own::Alloc;
-    use blaze_own::Erased;
 
-    use crate::guarded::Covariant;
 
     use super::{
         BuildEnv, CodeEdge, CodeGraphProvider, CodeIdError, CodeNode, DynCallSite, FfiCall,
@@ -765,32 +758,32 @@ use hashbrown::HashSet as Set;
     }
 
     struct MockGraph<'a> {
-        nodes: Covariant<'a, Map<[u8; 32], Result<CodeNode<'a>, CodeIdError>, foldhash::fast::FixedState>>,
-        active_consts: Covariant<'a, Set<[u8; 32], foldhash::fast::FixedState>>,
+        nodes: Map<[u8; 32], Result<CodeNode<'a>, CodeIdError>, foldhash::fast::FixedState>,
+        active_consts: Set<[u8; 32], foldhash::fast::FixedState>,
     }
 
     impl<'a> MockGraph<'a> {
-        fn new(alloc: Alloc<'a>) -> Self {
+        fn new(alloc: std::alloc::Global) -> Self {
             MockGraph {
-                nodes: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-                active_consts: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+                nodes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+                active_consts: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             }
         }
 
         fn insert(&mut self, node: CodeNode<'a>) {
-            { let _alloc = self.nodes.get().1;
+            { let _alloc = std::alloc::Global;
                 self.nodes.insert(node.canonical_symbol, Ok(node));
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
-            { let _alloc = self.nodes.get().1;
+            { let _alloc = std::alloc::Global;
                 self.nodes.insert(symbol, Err(err));
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
-            { let _alloc = self.active_consts.get().1;
+            { let _alloc = std::alloc::Global;
                 self.active_consts.insert(symbol);
             }
         }
@@ -798,7 +791,7 @@ use hashbrown::HashSet as Set;
 
     impl CodeGraphProvider for MockGraph<'_> {
         fn node(&self, symbol: [u8; 32]) -> Result<Option<CodeNode<'_>>, CodeIdError> {
-            match (*self.nodes).get(&symbol) {
+            match self.nodes.get(&symbol) {
                 Some(Ok(node)) => Ok(Some(*node)),
                 Some(Err(err)) => Err(*err),
                 None => Ok(None),
@@ -823,7 +816,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn unreached_sibling_edit_does_not_change_root_code_id() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let helper = sym(2);
@@ -866,7 +859,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn transitive_callee_three_hops_deep_invalidates_only_reaching_root() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let root_a = sym(1);
         let hop1 = sym(2);
@@ -954,11 +947,11 @@ use hashbrown::HashSet as Set;
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let ids = |last: &'static str| {
-            let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-            let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, alloc));
-            let bump = frame.alloc(Erased::new(frame)).bump();
+            let frame = crate::front2::locals::LocalSources::default();
+            let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
+            let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
             let input = CrateInput {
                 name: "app",
                 key: CrateItemKey(ContentId::of("code id test", b"app")),
@@ -973,7 +966,7 @@ use hashbrown::HashSet as Set;
             };
             let solved = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &Files(last), &Serial, bump), "resolve fixture");
             let names: &'static blaze_scope::resolve::Names<'static> =
-                std::boxed::Box::leak_static(std::boxed::Box::new_in(solved, alloc));
+                &*std::boxed::Box::leak(std::boxed::Box::new(solved));
             let user = crate::must_some(names.try_krate(0), "user crate");
             let root = crate::must_some(user.tables.texts.values().find(|(row, _)| row.name == Some("root")), "root function").0;
             let item = checker_of(root.key);
@@ -1000,7 +993,7 @@ use hashbrown::HashSet as Set;
     fn shared_dependency_below_recursive_helpers_moves_both_roots() {
         use blaze_ids::producer::{Producers, Row, SubsystemCodeIds};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let [names, emit, a, b, ty, ids] = [sym(1), sym(2), sym(3), sym(4), sym(5), sym(6)];
         let names_edges = [a];
@@ -1055,7 +1048,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn mutual_recursion_terminates_and_is_edge_order_independent() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let a = sym(10);
         let b = sym(20);
@@ -1117,7 +1110,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn dyn_calls_closed_world_tracks_vtable_targets_and_open_world_refuses() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let trait_id = sym(40);
@@ -1176,7 +1169,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn ffi_calls_unpinned_refuses_and_pinned_tracks_c_unit_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let c_digest_1 = sym(70);
@@ -1296,7 +1289,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn opaque_indirect_call_and_active_const_self_cycle_refuse() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let callee = sym(2);
@@ -1351,7 +1344,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn build_env_changes_invalidate_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let root = sym(1);
         let mut g = MockGraph::new(alloc);
         g.insert(leaf_node(root, b"fn pure(x: u64) -> u64 { x + 1 }"));
@@ -1406,7 +1399,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn node_limit_missing_not_a_fn_and_oom_refuse_cleanly() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let env = default_env();
         let n1 = sym(1);
         let n2 = sym(2);

@@ -40,7 +40,6 @@ use blaze_ladder::run::OverflowChecks;
 use blaze_ladder::run::make_one::{CheckCount, Maker, NamesRecords, RecordsProgram, walk_records};
 use blaze_ladder::seam::FrontEnd;
 use blaze_typeck::ExprId;
-use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
@@ -118,8 +117,8 @@ fn producer() -> ProducerId<CodeBuilder> {
     Producers::for_tests(b"d106 make one").get::<CodeBuilder>()
 }
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn leak(s: &str) -> &'static str {
@@ -200,11 +199,11 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-        kept.items.push(aligned(&items_record::encode_with(c, &names, a).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
         kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
@@ -216,10 +215,10 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
 /// and itself live for the test (leaked: a `Records` borrows itself for its whole life).
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the reader's frame")));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, frame, a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -1579,7 +1578,7 @@ fn format_args_constructors_are_found_over_names_records() {
     assert_eq!((again.reached, again.found, again.make_calls()), (4, 4, 0), "a second walk makes none: {again}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: FMT }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 42, "each placeholder's entry made by its own constructor, from the argument's own bytes");
     println!("d106 fmt over names records: first {first}; again {again}; run status {status}");
@@ -2140,8 +2139,8 @@ fn local_types_of_a_body_are_found_over_names_records() {
         }));
         let g = g.must("g");
         let text = records.text_of(g).must("text").text;
-        let nested = blaze_zir::nested::scan(text, alloc());
-        let modules = blaze_scope::blocks::block_modules(f.keys[0], g, &nested, alloc());
+        let nested = blaze_zir::nested::scan(text);
+        let modules = blaze_scope::blocks::block_modules(f.keys[0], g, &nested);
         let ms: Vec<_> = modules.iter().copied().flatten().collect();
         assert_eq!(ms.len(), 1, "g's body is one block module");
         assert!(records.binds(ms[0], blaze_surface::Namespace::Types, "P"), "the block's module binds P");
@@ -2247,7 +2246,7 @@ fn walk_and_run(text: &str) -> (String, u8) {
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
 
@@ -2462,7 +2461,7 @@ fn a_block_use_whose_cfg_is_false_is_not_read() {
     };
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: &text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 3);
     println!("d106 cfg'd-out block use: {counts}; run status {status}");
@@ -2485,7 +2484,7 @@ fn a_local_generic_union_is_made_over_names_records() {
     assert_eq!((again.found, again.make_calls()), (again.reached, 0), "a second walk makes none: {again}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: CATCH }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 5);
     println!("d106 local union: first {first}; again {again}; run status {status}");

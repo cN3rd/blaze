@@ -72,7 +72,6 @@ use blaze_tier::record::FormError;
 use hashbrown::HashMap as Map;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 pub use blaze_code::Read;
 use blaze_typeck::ItemKey;
@@ -82,7 +81,7 @@ use crate::code_records::reads::{ReadList, Verdict};
 use crate::code_records::statics::{STATIC_ENTRY_MAGIC, StaticEntryView};
 pub(crate) use crate::code_records::PolyCanonicalArtifact;
 use crate::code_records::{Builder, CodeClass, CodeKey, CodeRecordError, CodeStore, Declared, ENTRY_FORM, EntryError, EntryView, KeyPlant, ReadRows, StoreError, VtableDatum, hash_builder_with_producer};
-use crate::guarded::{Covariant, dedup_sorted, unique_prefix_by};
+use crate::sorted::{dedup_sorted, unique_prefix_by};
 use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
 
 /// Magic + format version for lightweight LIR-only walk entries (`BLZLRS01`): carries all
@@ -113,7 +112,7 @@ pub fn make_lir_stub_entry<'a, 'd>(
     direct_calls: &mut [[u8; 32]],
     vtables: &mut [VtableDatum<'_>],
     reads: &ReadList,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<EntryBuffer<'a>, CodeRecordError> {
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
     let declarations = unique_prefix_by(declared, |a, b| a == b);
@@ -504,14 +503,14 @@ struct EdgeEntry {
 /// Stores every visited row's canonical sorted outgoing edge list in flat caller-allocated
 /// arenas so [`Walk::begin_from_cached_edges`] expands unchanged rows in `O(deg)` without
 /// decoding bodies or invoking [`Make::verify_keyed`].
-pub struct WalkEdgeCache<'a> {
+pub struct WalkEdgeCache {
     entries: CapVec<EdgeEntry>,
     callee_rows: CapVec<(ItemKey, u32, u32)>,
     name_arena: CapVec<u8>,
     statics: CapVec<ItemKey>,
     vtables: CapVec<Symbol>,
     thread_locals: CapVec<ItemKey>,
-    index: Covariant<'a, Map<([u8; 32], [u8; 32]), u32, foldhash::fast::FixedState>>,
+    index: Map<([u8; 32], [u8; 32]), u32, foldhash::fast::FixedState>,
 }
 
 pub(super) fn slice_range<T>(buf: &[T], range: (u32, u32)) -> Option<&[T]> {
@@ -521,9 +520,9 @@ pub(super) fn slice_range<T>(buf: &[T], range: (u32, u32)) -> Option<&[T]> {
     buf.get(start..end)
 }
 
-impl<'a> WalkEdgeCache<'a> {
+impl<'a> WalkEdgeCache {
     /// Creates an empty edge cache backed by `alloc`.
-    pub fn new_in(alloc: Alloc<'a>) -> WalkEdgeCache<'a> {
+    pub fn new_in(alloc: std::alloc::Global) -> WalkEdgeCache {
         WalkEdgeCache {
             entries: CapVec::new(),
             callee_rows: CapVec::new(),
@@ -531,7 +530,7 @@ impl<'a> WalkEdgeCache<'a> {
             statics: CapVec::new(),
             vtables: CapVec::new(),
             thread_locals: CapVec::new(),
-            index: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            index: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -549,7 +548,7 @@ impl<'a> WalkEdgeCache<'a> {
     /// Looks up the canonical outgoing [`CallEdges`] for `(symbol, content_digest)` in `O(1)`
     /// with zero allocation and zero decoding.
     pub fn get(&self, symbol: Symbol, content_digest: [u8; 32]) -> Option<CallEdges<'_>> {
-        let &entry_idx_u32 = self.index.get().0.get(&(symbol.0, content_digest))?;
+        let &entry_idx_u32 = self.index.get(&(symbol.0, content_digest))?;
         let entry_idx = usize::try_from(entry_idx_u32).ok()?;
         let entry = self.entries.as_slice().get(entry_idx)?;
         let callees = slice_range(self.callee_rows.as_slice(), entry.callees)?;
@@ -577,7 +576,7 @@ impl<'a> WalkEdgeCache<'a> {
         statics: &[ItemKey],
         vtables: &[Symbol],
         thread_locals: &[ItemKey],
-        scratch: Alloc<'_>,
+        scratch: std::alloc::Global,
     ) -> Result<bool, EntryError> {
         let key = (symbol.0, content_digest);
         if self.index.contains_key(&key) {
@@ -654,7 +653,7 @@ impl<'a> WalkEdgeCache<'a> {
                 vtables: (vtable_start, vtable_len),
                 thread_locals: (tls_start, tls_len),
             });
-            let alloc = self.index.get().1;
+            let alloc = std::alloc::Global;
             self.index.insert(key, entry_idx);
         }
         Ok(true)
@@ -662,7 +661,7 @@ impl<'a> WalkEdgeCache<'a> {
 
     /// Encodes the entire edge cache into a deterministic `BLZCEG01` byte image (entries sorted
     /// ascending by `(symbol, content_digest)`, Rule 25).
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<u8>, EntryError> {
+    pub fn encode<'b>(&self, alloc: std::alloc::Global) -> Result<CapVec<u8>, EntryError> {
         let mut order = {
             let mut order = CapVec::with_capacity(self.entries.len());
             order.extend(0..self.entries.len());
@@ -752,7 +751,7 @@ impl<'a> WalkEdgeCache<'a> {
     /// Validates and decodes a canonical `BLZCEG01` byte image into a [`WalkEdgeCache`],
     /// rejecting any magic/form mismatch, truncation, out-of-order entries, or trailing bytes
     /// (Rule 3).
-    pub fn decode(bytes: &[u8], alloc: Alloc<'a>) -> Result<WalkEdgeCache<'a>, EntryError> {
+    pub fn decode(bytes: &[u8], alloc: std::alloc::Global) -> Result<WalkEdgeCache, EntryError> {
         let mut c = StubCursor { bytes, at: 0 };
         if c.take(8, "BLZCEG01 magic")? != CALL_EDGES_MAGIC {
             return Err(EntryError::Magic);
@@ -902,7 +901,7 @@ pub fn record_key(symbol: Symbol, body: &BodyId<'_>, facts: &[Read], builder: &B
     h.part(&symbol.0);
     h.id(&body.key);
     for list in [body.reads, facts] {
-        h.update(&blaze_own::Int::widen_to::<u64>(list.len()).to_le_bytes());
+        h.update(&((list.len()) as u64).to_le_bytes());
         for read in list {
             h.update(&read.fact);
             h.update(&read.digest);
@@ -923,7 +922,7 @@ pub fn instance_key(
     ids: &dyn BodyIds,
     builder: &Builder,
     producer: &ProducerId<CodeBuilder>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Option<CodeKey> {
     let body = ids.body_check(tabled)?;
     if body.reads.is_empty() {
@@ -1066,7 +1065,7 @@ pub struct DeclaredList {
 }
 
 impl<'a> DeclaredList {
-    pub fn new_in(alloc: Alloc<'a>) -> DeclaredList {
+    pub fn new_in(alloc: std::alloc::Global) -> DeclaredList {
         DeclaredList {
             rows: CapVec::new(),
             text: CapVec::new(),
@@ -1614,43 +1613,41 @@ enum DepthNode {
     Branch { bit: u32, children: [usize; 2] },
 }
 
-blaze_own::soa! {
-    /// One row of [`Walk`]'s per-instance table (9 columns packed into one allocation).
-    #[derive(Clone, Copy)]
-    struct WalkRow, WalkRows, WalkRowRef {
-        symbol: Symbol => symbols / symbols_mut,
-        /// A fn instance's tabled fn; a static's own item.
-        tabled: ItemKey => tabled / tabled_mut,
-        kind: RowKind => kinds / kinds_mut,
-        /// Each name's (start, length) in `arena`.
-        name: (u32, u32) => names / names_mut,
-        /// Each row's state, its key in it once stepped with one ([`Stepped`]): the one home of a
-        /// row's key.
-        how: How => how / how_mut,
-        /// Each row's (start, length) in `edges`: the rows its entry declares, set when the row
-        /// stops being [`How::Waiting`] (empty until then).
-        declares: (u32, u32) => declares / declares_mut,
-        /// Each row's declarer: the row whose step first reached it ([`NO_ROW`] for a root). The
-        /// rows by their declarers are a tree: the chain an error names, and the recursion depth.
-        declarer: u32 => declarer / declarer_mut,
-        /// Each fn instance row's recursion depth: 1 + the depth of the nearest row on its declarer
-        /// chain that instantiates the same item (0 when none does); 0 for a static's row.
-        depth: u32 => depth / depth_mut,
-        /// Includes this row. Statics and thread locals inherit the declarer's root unchanged.
-        depth_root: Option<usize> => depth_roots / depth_roots_mut,
-    }
+/// One row of [`Walk`]'s per-instance table.
+#[derive(Clone, Copy)]
+struct WalkRow {
+    symbol: Symbol,
+    /// A fn instance's tabled fn; a static's own item.
+    tabled: ItemKey,
+    kind: RowKind,
+    /// Each name's (start, length) in `arena`.
+    name: (u32, u32),
+    /// Each row's state, its key in it once stepped with one ([`Stepped`]): the one home of a
+    /// row's key.
+    how: How,
+    /// Each row's (start, length) in `edges`: the rows its entry declares, set when the row
+    /// stops being [`How::Waiting`] (empty until then).
+    declares: (u32, u32),
+    /// Each row's declarer: the row whose step first reached it ([`NO_ROW`] for a root). The
+    /// rows by their declarers are a tree: the chain an error names, and the recursion depth.
+    declarer: u32,
+    /// Each fn instance row's recursion depth: 1 + the depth of the nearest row on its declarer
+    /// chain that instantiates the same item (0 when none does); 0 for a static's row.
+    depth: u32,
+    /// Includes this row. Statics and thread locals inherit the declarer's root unchanged.
+    depth_root: Option<usize>,
 }
 
 /// The record walk's table (the module doc, "The table"): columns, row `n` the `n`th instance
 /// reached.
-pub struct Walk<'a> {
-    alloc: Alloc<'a>,
-    rows: WalkRows<Alloc<'a>>,
+pub struct Walk {
+    alloc: std::alloc::Global,
+    rows: Vec<WalkRow>,
     depth_nodes: CapVec<DepthNode>,
     arena: CapVec<u8>,
     /// The declared rows of every row done, in each entry's order.
     edges: CapVec<u32>,
-    /// Open addressing over `rows.symbols()` by a symbol's first eight bytes (a symbol is a content
+    /// Open addressing over the row symbols by a symbol's first eight bytes (a symbol is a content
     /// digest: its bytes are the hash, so the table has no seed); 0 is empty, else the row + 1.
     /// A power of two long, at most half full.
     slots: CapVec<u32>,
@@ -1699,7 +1696,7 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    pub fn new_in(alloc: Alloc<'_>) -> Scratch {
+    pub fn new_in(alloc: std::alloc::Global) -> Scratch {
         Scratch {
             name: CapVec::new(),
             made: EntryBuffer::new(),
@@ -1745,11 +1742,11 @@ pub struct One<'w> {
     pub(crate) declared: &'w [u32],
 }
 
-impl<'a> Walk<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Walk<'a> {
+impl<'a> Walk {
+    pub fn new_in(alloc: std::alloc::Global) -> Walk {
         Walk {
             alloc,
-            rows: WalkRows::new_in(alloc),
+            rows: Vec::new(),
             depth_nodes: CapVec::new(),
             arena: CapVec::new(),
             edges: CapVec::new(),
@@ -1786,7 +1783,7 @@ impl<'a> Walk<'a> {
 
     /// Row `row`'s declarer: the row whose step first reached it; `None` for a root or absent row.
     pub fn declarer(&self, row: usize) -> Option<usize> {
-        match *self.rows.declarer().get(row)? {
+        match *self.rows.get(row).map(|row| &row.declarer)? {
             NO_ROW => None,
             d => usize::try_from(d).ok(),
         }
@@ -1795,7 +1792,7 @@ impl<'a> Walk<'a> {
     /// The rows row `row`'s entry declares, in the entry's order; empty while it is
     /// [`How::Waiting`] or if the row is absent.
     pub fn declared(&self, row: usize) -> &[u32] {
-        self.rows.declares().get(row).and_then(|&range| slice_range(self.edges.as_slice(), range)).unwrap_or(&[])
+        self.rows.get(row).map(|row| &row.declares).and_then(|&range| slice_range(self.edges.as_slice(), range)).unwrap_or(&[])
     }
 
     /// The row of the instance `symbol`, if the walk has reached it.
@@ -1838,7 +1835,7 @@ impl<'a> Walk<'a> {
 
     /// Kind of row `row`, or [`RowKind::Instance`] for an absent row.
     pub fn kind(&self, row: usize) -> RowKind {
-        self.rows.kinds().get(row).copied().unwrap_or(RowKind::Instance)
+        self.rows.get(row).map(|row| &row.kind).copied().unwrap_or(RowKind::Instance)
     }
 
     /// Instances reached.
@@ -1848,12 +1845,12 @@ impl<'a> Walk<'a> {
 
     /// The symbol, or all zeroes for an absent row.
     pub fn symbol(&self, row: usize) -> Symbol {
-        self.rows.symbols().get(row).copied().unwrap_or(Symbol([0; 32]))
+        self.rows.get(row).map(|row| &row.symbol).copied().unwrap_or(Symbol([0; 32]))
     }
 
     /// Row `row`'s key; `None` for absent, unkeyed or unstepped rows.
     pub fn key(&self, row: usize) -> Option<CodeKey> {
-        match *self.rows.how().get(row)? {
+        match *self.rows.get(row).map(|row| &row.how)? {
             How::Done(stepped) => stepped.key(),
             How::Waiting | How::Making => None,
         }
@@ -1861,21 +1858,21 @@ impl<'a> Walk<'a> {
 
     /// The tabled fn, or a zero key for an absent row.
     pub fn tabled(&self, row: usize) -> ItemKey {
-        self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0))
+        self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0))
     }
 
     /// The instance name, or empty for an absent row.
     pub fn name(&self, row: usize) -> &[u8] {
-        self.rows.names().get(row).and_then(|&range| slice_range(self.arena.as_slice(), range)).unwrap_or(&[])
+        self.rows.get(row).map(|row| &row.name).and_then(|&range| slice_range(self.arena.as_slice(), range)).unwrap_or(&[])
     }
 
     /// The step state, or [`How::Waiting`] for an absent row.
     pub fn how(&self, row: usize) -> How {
-        self.rows.how().get(row).copied().unwrap_or(How::Waiting)
+        self.rows.get(row).map(|row| &row.how).copied().unwrap_or(How::Waiting)
     }
 
     pub fn counts(&self) -> Counts {
-        let longest_name = self.rows.names().iter().map(|&(_, len)| usize::try_from(len).unwrap_or(usize::MAX)).max().unwrap_or(0);
+        let longest_name = self.rows.iter().map(|row| &row.name).map(|&(_, len)| usize::try_from(len).unwrap_or(usize::MAX)).max().unwrap_or(0);
         let mut c = Counts {
             reached: self.len(),
             longest_name,
@@ -1886,7 +1883,7 @@ impl<'a> Walk<'a> {
             first_moved: self.first_moved,
             ..Counts::default()
         };
-        for how in self.rows.how().iter() {
+        for how in self.rows.iter().map(|row| &row.how) {
             match how {
                 How::Waiting | How::Making => {}
                 How::Done(Stepped::Found(_)) => c.found += 1,
@@ -1909,14 +1906,13 @@ impl<'a> Walk<'a> {
     /// The row of `symbol`, or the empty slot it would take.
     fn find(&self, symbol: &Symbol) -> Result<usize, usize> {
         let mask = self.slots.len().saturating_sub(1);
-        let symbols = self.rows.symbols();
         let mut at = Walk::slot_of(symbol, mask);
         loop {
             let Some(row) = self.slots.as_slice().get(at).and_then(|n| n.checked_sub(1)) else {
                 return Err(at);
             };
             let row = usize::try_from(row).map_err(|_| at)?;
-            if symbols.get(row) == Some(symbol) {
+            if self.rows.get(row).is_some_and(|row| row.symbol == *symbol) {
                 return Ok(row);
             }
             at = (at + 1) & mask;
@@ -1929,7 +1925,7 @@ impl<'a> Walk<'a> {
         { 
             self.slots = CapVec::from_iter(core::iter::repeat_n(0, len));
         }
-        for (row, symbol) in self.rows.symbols().iter().enumerate() {
+        for (row, symbol) in self.rows.iter().map(|row| &row.symbol).enumerate() {
             if let Err(at) = self.find(symbol) {
                 let slot = self.slots.as_mut_slice().get_mut(at).ok_or(WalkError::Cap { most })?;
                 *slot = u32::try_from(row + 1).map_err(|_| WalkError::Cap { most })?;
@@ -1954,7 +1950,7 @@ impl<'a> Walk<'a> {
                 DepthNode::Leaf(row) => {
                     let prior = Walk::item_of(self.name(row))?;
                     let split = (prior.0 ^ item.0).trailing_zeros();
-                    let depth = if split == u128::BITS { self.rows.depth().get(row)?.checked_add(1)? } else { 0 };
+                    let depth = if split == u128::BITS { self.rows.get(row).map(|row| &row.depth)?.checked_add(1)? } else { 0 };
                     return Some((depth, split));
                 }
             }
@@ -1990,7 +1986,7 @@ impl<'a> Walk<'a> {
     /// reached from row `declarer` ([`NO_ROW`] for a root): a new row, or the one it has.
     fn reach<E>(&mut self, tabled: ItemKey, name: &[u8], kind: RowKind, most: usize, declarer: u32) -> Result<usize, WalkError<E>> {
         let declarer_fn = (declarer != NO_ROW)
-            .then(|| usize::try_from(declarer).ok().and_then(|d| self.rows.tabled().get(d).copied()))
+            .then(|| usize::try_from(declarer).ok().and_then(|d| self.rows.get(d).map(|row| &row.tabled).copied()))
             .flatten();
         if name.len() > WALK_MOST_NAME {
             let mut heads = [None; 3];
@@ -2013,7 +2009,7 @@ impl<'a> Walk<'a> {
             RowKind::ThreadLocal => tls_symbol(tabled),
         };
         match self.find(&symbol) {
-            Ok(row) if self.rows.tabled().get(row).copied() == Some(tabled) => Ok(row),
+            Ok(row) if self.rows.get(row).map(|row| &row.tabled).copied() == Some(tabled) => Ok(row),
             Ok(row) => Err(WalkError::TwoTabled { symbol, first: self.tabled(row), second: tabled }),
             Err(_) if self.rows.len() >= most => Err(WalkError::Cap { most }),
             Err(_) if u32::try_from(self.arena.len().saturating_add(name.len())).is_err() => Err(WalkError::ArenaFull { tabled, bytes: self.arena.len(), adding: name.len() }),
@@ -2024,7 +2020,7 @@ impl<'a> Walk<'a> {
                     NO_ROW => None,
                     by => {
                         let index = usize::try_from(by).map_err(|_| WalkError::NotBegun { tabled })?;
-                        *self.rows.depth_roots().get(index).ok_or(WalkError::NotBegun { tabled })?
+                        *self.rows.get(index).map(|row| &row.depth_root).ok_or(WalkError::NotBegun { tabled })?
                     }
                 };
                 let (depth, depth_root) = match (kind, Walk::item_of(name)) {
@@ -2090,7 +2086,7 @@ impl<'a> Walk<'a> {
         let mut scratch = Scratch::new_in(self.alloc);
         let grant = Fixture(());
         while at < self.len() {
-            if self.rows.how().get(at).copied() == Some(How::Waiting) {
+            if self.rows.get(at).map(|row| &row.how).copied() == Some(How::Waiting) {
                 self.one(at, ids, store, builder, producer, make, &grant, form, most, &mut scratch)?;
             }
             at += 1;
@@ -2134,7 +2130,7 @@ impl<'a> Walk<'a> {
         };
         let Scratch { name, made, declared, .. } = scratch;
         if let Err(why) = pending.order.make(make, grant, name.as_slice(), made) {
-            if let Some(slot) = self.rows.how_mut().get_mut(pending.row()) {
+            if let Some(slot) = self.rows.get_mut(pending.row()).map(|row| &mut row.how) {
                 *slot = How::Waiting;
             }
             return Err(why);
@@ -2213,16 +2209,16 @@ impl<'a> Walk<'a> {
         most: usize,
         scratch: &mut Scratch,
     ) -> Result<PlacedStep, WalkError<E>> {
-        match self.rows.how().get(row).copied() {
+        match self.rows.get(row).map(|row| &row.how).copied() {
             Some(How::Done(stepped)) => return Ok(PlacedStep::Stepped(stepped)),
             Some(How::Making) => {
-                let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
+                let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
                 return Err(WalkError::Making { tabled });
             }
             Some(How::Waiting) => {}
             None => return Err(WalkError::NotBegun { tabled: ItemKey(0) }),
         }
-        let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
+        let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
         let Some((under, bytes)) = crate::code_records::entry_under(store, key).map_err(WalkError::Store)? else {
             self.placed_evictions = self.placed_evictions.saturating_add(1);
             return Ok(PlacedStep::Evicted { key });
@@ -2256,7 +2252,7 @@ impl<'a> Walk<'a> {
         producer: &ProducerId<CodeBuilder>,
         verify: &mut M,
         form: &dyn Form,
-        edge_cache: &WalkEdgeCache<'_>,
+        edge_cache: &WalkEdgeCache,
         most: usize,
         scratch: &mut Scratch,
     ) -> Result<Begun<'w>, WalkError<M::Error>> {
@@ -2277,21 +2273,21 @@ impl<'a> Walk<'a> {
         producer: &ProducerId<CodeBuilder>,
         verify: &mut M,
         form: &dyn Form,
-        edge_cache: &WalkEdgeCache<'_>,
+        edge_cache: &WalkEdgeCache,
         most: usize,
         scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
-        match self.rows.how().get(row).copied() {
+        match self.rows.get(row).map(|row| &row.how).copied() {
             Some(How::Done(stepped)) => return Ok(Began::Stepped(stepped)),
             Some(How::Making) => {
-                let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
+                let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
                 return Err(WalkError::Making { tabled });
             }
             Some(How::Waiting) => {}
             None => return Err(WalkError::NotBegun { tabled: ItemKey(0) }),
         }
-        let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
-        let symbol = self.rows.symbols().get(row).copied().unwrap_or(Symbol([0u8; 32]));
+        let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
+        let symbol = self.rows.get(row).map(|row| &row.symbol).copied().unwrap_or(Symbol([0u8; 32]));
         let keyed = self.key_row(row, ids, builder, producer, scratch)?;
         if let Ok(key) = keyed {
             if let Some(under) = store.pointed(key).map_err(WalkError::Store)? {
@@ -2314,19 +2310,16 @@ impl<'a> Walk<'a> {
         &self,
         row: usize,
         vtables: &[Symbol],
-        cache: &mut WalkEdgeCache<'_>,
-        scratch: Alloc<'_>,
+        cache: &mut WalkEdgeCache,
+        scratch: std::alloc::Global,
     ) -> Result<bool, EntryError> {
         let Some(content_key) = self.key(row) else {
             return Ok(false);
         };
-        let Some(&symbol) = self.rows.symbols().get(row) else {
+        let Some(&symbol) = self.rows.get(row).map(|row| &row.symbol) else {
             return Ok(false);
         };
         let declared_rows = self.declared(row);
-        let kinds = self.rows.kinds();
-        let tabled_col = self.rows.tabled();
-        let names = self.rows.names();
         let mut callees = {
             CapVec::with_capacity(declared_rows.len())
         };
@@ -2336,20 +2329,17 @@ impl<'a> Walk<'a> {
             let Ok(child) = usize::try_from(child_u32) else {
                 continue;
             };
-            let Some(&kind) = kinds.get(child) else {
+            let Some(child) = self.rows.get(child) else {
                 continue;
             };
-            let Some(&child_tabled) = tabled_col.get(child) else {
-                continue;
-            };
-            match kind {
+            match child.kind {
                 RowKind::Instance => {
-                    if let Some(name_slice) = names.get(child).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
-                        callees.push((child_tabled, name_slice));
+                    if let Some(name_slice) = slice_range(self.arena.as_slice(), child.name) {
+                        callees.push((child.tabled, name_slice));
                     }
                 }
-                RowKind::Static => statics.push(child_tabled),
-                RowKind::ThreadLocal => thread_locals.push(child_tabled),
+                RowKind::Static => statics.push(child.tabled),
+                RowKind::ThreadLocal => thread_locals.push(child.tabled),
             }
         }
         cache.insert(
@@ -2403,7 +2393,7 @@ impl<'a> Walk<'a> {
     /// row is [`How::Waiting`] again, as after a refused `one`.
     pub fn abandon<E>(&mut self, pending: Pending) -> Result<(), WalkError<E>> {
         let row = self.begun(&pending)?;
-        if let Some(slot) = self.rows.how_mut().get_mut(row) {
+        if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.how) {
             *slot = How::Waiting;
         }
         Ok(())
@@ -2413,8 +2403,8 @@ impl<'a> Walk<'a> {
     fn begun<E>(&self, pending: &Pending) -> Result<usize, WalkError<E>> {
         let row = pending.row();
         let tabled = pending.order.tabled;
-        match self.rows.how().get(row) {
-            Some(How::Making) if self.rows.tabled().get(row) == Some(&tabled) => Ok(row),
+        match self.rows.get(row).map(|row| &row.how) {
+            Some(How::Making) if self.rows.get(row).map(|row| &row.tabled) == Some(&tabled) => Ok(row),
             Some(How::Waiting | How::Making | How::Done(_)) | None => Err(WalkError::NotBegun { tabled }),
         }
     }
@@ -2431,10 +2421,10 @@ impl<'a> Walk<'a> {
         scratch: &mut Scratch,
     ) -> Result<Result<CodeKey, Unkeyed>, WalkError<E>> {
         let Scratch { name, made: _, facts, items, declared } = scratch;
-        let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
-        let symbol = self.rows.symbols().get(row).copied().unwrap_or(Symbol([0u8; 32]));
+        let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
+        let symbol = self.rows.get(row).map(|row| &row.symbol).copied().unwrap_or(Symbol([0u8; 32]));
         name.clear();
-        if let Some(slice) = self.rows.names().get(row).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
+        if let Some(slice) = self.rows.get(row).map(|row| &row.name).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
             { 
                 name.extend_from_slice(slice);
             }
@@ -2537,12 +2527,12 @@ impl<'a> Walk<'a> {
         let toolchain = keyed.is_ok() && !items.is_empty() && items.iter().all(|&item| ids.class(item) == CodeClass::Toolchain);
         let class = if toolchain { CodeClass::Toolchain } else { CodeClass::Program };
         let row_u32 = u32::try_from(row).map_err(|_| WalkError::Cap { most })?;
-        let kind = self.rows.kinds().get(row).copied().unwrap_or(RowKind::Instance);
+        let kind = self.rows.get(row).map(|row| &row.kind).copied().unwrap_or(RowKind::Instance);
         let checked_body_digest = if keyed.is_ok() && kind == RowKind::Instance {
             let body = ids.body_check(tabled).ok_or(WalkError::NoBody { tabled })?;
             let mut digest = Hasher::new("blaze-ladder verified body check 1");
             digest.id(&body.key);
-            digest.update(&blaze_own::Int::widen_to::<u64>(body.reads.len()).to_le_bytes());
+            digest.update(&((body.reads.len()) as u64).to_le_bytes());
             for read in body.reads {
                 digest.update(&read.fact).update(&read.digest);
             }
@@ -2554,7 +2544,7 @@ impl<'a> Walk<'a> {
         } else {
             None
         };
-        if let Some(slot) = self.rows.how_mut().get_mut(row) {
+        if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.how) {
             *slot = How::Making;
         }
         Ok(Began::Make(Pending { row: row_u32, order: Order { tabled, kind, checked_body_digest }, keyed, class }))
@@ -2574,16 +2564,16 @@ impl<'a> Walk<'a> {
         most: usize,
         scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
-        match self.rows.how().get(row).copied() {
+        match self.rows.get(row).map(|row| &row.how).copied() {
             Some(How::Done(stepped)) => return Ok(Began::Stepped(stepped)),
             Some(How::Making) => {
-                let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
+                let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
                 return Err(WalkError::Making { tabled });
             }
             Some(How::Waiting) => {}
             None => return Err(WalkError::NotBegun { tabled: ItemKey(0) }),
         }
-        let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
+        let tabled = self.rows.get(row).map(|row| &row.tabled).copied().unwrap_or(ItemKey(0));
         let keyed = self.key_row(row, ids, builder, producer, scratch)?;
         self.start_after_keyed(row, tabled, keyed, ids, store, verify, form, most, scratch)
     }
@@ -2649,10 +2639,10 @@ impl<'a> Walk<'a> {
             self.edges.truncate(start);
             WalkError::Cap { most }
         })?;
-        if let Some(slot) = self.rows.declares_mut().get_mut(row) {
+        if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.declares) {
             *slot = (start_u32, count_u32);
         }
-        if let Some(slot) = self.rows.how_mut().get_mut(row) {
+        if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.how) {
             *slot = How::Done(stepped);
         }
         Ok(())
@@ -2711,7 +2701,7 @@ impl<'a> Walk<'a> {
                 self.reach_declared(row, stepped, most, declared).map(|()| stepped)
             });
         if done.is_err() {
-            if let Some(slot) = self.rows.how_mut().get_mut(row) {
+            if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.how) {
                 *slot = How::Waiting;
             }
         }
@@ -2750,10 +2740,10 @@ impl<'a> Walk<'a> {
         }
         let start_u32 = u32::try_from(start).unwrap_or(u32::MAX);
         let count_u32 = u32::try_from(self.edges.len().saturating_sub(start)).unwrap_or(u32::MAX);
-        if let Some(slot) = self.rows.declares_mut().get_mut(row) {
+        if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.declares) {
             *slot = (start_u32, count_u32);
         }
-        if let Some(slot) = self.rows.how_mut().get_mut(row) {
+        if let Some(slot) = self.rows.get_mut(row).map(|row| &mut row.how) {
             *slot = How::Done(stepped);
         }
         Ok(())
@@ -2873,7 +2863,7 @@ pub(crate) fn local_enclosers_from(
 /// Collects any body-local keys (`LibKey::INNER` set) in `key` or the encoded generic arguments of
 /// `row`, together with their outermost-first same-crate declarer chain from [`Walk::declarer`]
 /// (fast-path returns empty in ~20 ns when no key is local).
-pub fn local_enclosers_of(walk: &Walk<'_>, row: usize, key: ItemKey) -> LocalEnclosers {
+pub fn local_enclosers_of(walk: &Walk, row: usize, key: ItemKey) -> LocalEnclosers {
     local_enclosers_from(
         key,
         walk.name(row),
@@ -2896,14 +2886,7 @@ mod tests {
     //! call `leaf`. Five instances. An entry here is its declared rows alone ([`Toy`]).
 
 
-use super::{
-        Alloc, Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuilder, CodeClass,
-        CodeKey, CodeStore, ContentId, Counts, DeclaredList, EntryBuffer, EntryError,
-        EntryForm, Fixture, Form, How, ItemKey, LIR_STUB_MAGIC, LirStubView, Make, NO_ROW,
-        NameError, PlacedStep, PolyCanonicalArtifact, ProducerId, Read, ReadList, RowKind, Scratch,
-        Stepped, StoreError, Symbol, Unkeyed, Verdict, Walk, WalkEdgeCache, WalkError, each_item,
-        fn_symbol_of_name, instance_key, make_lir_stub_entry, record_key, static_name, static_symbol,
-    };
+use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuilder, CodeClass, CodeKey, CodeStore, ContentId, Counts, DeclaredList, EntryBuffer, EntryError, EntryForm, Fixture, Form, How, ItemKey, LIR_STUB_MAGIC, LirStubView, Make, NO_ROW, NameError, PlacedStep, PolyCanonicalArtifact, ProducerId, Read, ReadList, RowKind, Scratch, Stepped, StoreError, Symbol, Unkeyed, Verdict, Walk, WalkEdgeCache, WalkError, each_item, fn_symbol_of_name, instance_key, make_lir_stub_entry, record_key, static_name, static_symbol};
     use crate::code_records::{MemoryStore, Settings};
     use blaze_emit::{Isa, Os};
     use blaze_toolchain::ToolchainId;
@@ -2926,7 +2909,7 @@ use super::{
     const CALLS: [(u128, &[(u128, Option<u128>)]); 5] =
         [(MAIN, &[(HELPER, None), (TWICE, Some(APP)), (PLAIN, None)]), (HELPER, &[]), (TWICE, &[(LEAF, None)]), (PLAIN, &[(LEAF, None)]), (LEAF, &[])];
 
-    fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> CapVec<u8> {
+    fn name_of<'a>(item: u128, arg: Option<u128>, alloc: std::alloc::Global) -> CapVec<u8> {
         let mut out = CapVec::new();
         out.extend_from_slice(&item.to_le_bytes());
         match arg {
@@ -2970,15 +2953,15 @@ use super::{
     }
 
     /// The maker: counts its calls (the model's `check_body` counter).
-    struct Model<'a> {
-        alloc: Alloc<'a>,
+    struct Model {
+        alloc: std::alloc::Global,
         calls: usize,
     }
 
     /// The model's grant: these tests drive [`Walk::one`] with no gate.
     const GRANT: Fixture = Fixture(());
 
-    impl Make for Model<'_> {
+    impl Make for Model {
         type Error = NameError;
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, _name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
@@ -3080,9 +3063,8 @@ use super::{
     /// Prints "d106 statics: first made 1+2; second found 3; S edited made S; main edited made main".
     #[test]
     fn a_static_is_a_row_keyed_from_its_initializer() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk model").get::<CodeBuilder>();
         let run = |ids: &StaticIds, store: &mut MemoryStore| {
@@ -3120,7 +3102,7 @@ use super::{
 
     /// The crate of a model item: `app`'s keys start 0xA0, `lib`'s 0xB0.
     fn crate_fact_name(item: u128) -> [u8; 32] {
-        ContentId::of("d106 test crate", &[blaze_own::Int::truncate_to::<u8>(item >> 8)]).0
+        ContentId::of("d106 test crate", &[((item >> 8) as u8)]).0
     }
 
     /// The command's side: each fn's text version, each crate's exports version, and the
@@ -3199,7 +3181,7 @@ use super::{
     }
 
     /// One run of the model program over `store`: its counts and the maker's calls.
-    fn run_once(ids: &Ids, store: &mut MemoryStore, alloc: blaze_own::Alloc<'_>) -> (Counts, usize) {
+    fn run_once(ids: &Ids, store: &mut MemoryStore, alloc: std::alloc::Global) -> (Counts, usize) {
         let mut walk = Walk::new_in(alloc);
         let mut model = Model { alloc, calls: 0 };
         let entry = name_of(MAIN, None, alloc);
@@ -3215,9 +3197,8 @@ use super::{
     #[test]
     fn a_second_run_finds_every_record_and_checks_no_body() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         let ids = Ids::new([0, 0]);
         let (first, first_calls) = run_once(&ids, &mut store, alloc);
@@ -3252,9 +3233,8 @@ use super::{
     #[test]
     fn an_edited_body_is_the_one_instance_made_again() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         let mut ids = Ids::new([0, 0]);
         run_once(&ids, &mut store, alloc);
@@ -3275,9 +3255,8 @@ use super::{
     #[test]
     fn a_stale_body_check_is_made_and_never_put() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         run_once(&Ids::new([0, 0]), &mut store, alloc);
         let before = store.puts;
@@ -3295,9 +3274,8 @@ use super::{
     #[test]
     fn a_name_lists_its_items() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut name = name_of(TWICE, Some(APP), alloc);
         let mut items = CapVec::new();
         crate::must_ok(each_item(&name, |item| items.push(item)), "a well-formed name");
@@ -3314,9 +3292,8 @@ use super::{
 
     #[test]
     fn synthetic_name_keys_require_no_crate_fact() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = blaze_ids::producer::Producers::for_tests(b"synthetic name keys").get::<CodeBuilder>();
@@ -3354,7 +3331,7 @@ use super::{
         assert!(key(real_foreign.as_slice()).is_none(), "a real foreign type still requires its crate fact");
 
         // Encode the same layout-only bound used by witness-erased collections.
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let erased = crate::must_ok(ground.intern(blaze_typeck::PNode::Foreign(blaze_build::synthetic_item::witness_byval_foreign_key(0))), "intern erased witness parameter");
         let erased_args = crate::must_ok(ground.intern_list(&[erased]), "intern erased witness arguments");
         let bound = blaze_build::vtable::PolyWitnessBound {
@@ -3396,9 +3373,8 @@ use super::{
 
     #[test]
     fn recursion_depth_tracks_each_item_across_deep_chains_and_siblings() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut walk = Walk::new_in(alloc);
         let mut by = NO_ROW;
         // Each repeated item is 4096 declarers away. The first pair differs
@@ -3409,7 +3385,7 @@ use super::{
                 let name = name_of(item, Some(APP + u128::from(depth)), alloc);
                 let before = walk.depth_nodes.len();
                 let row = crate::must_ok(walk.reach::<NameError>(ItemKey(R), &name, RowKind::Instance, 16384, by), "chain");
-                assert_eq!(walk.rows.depth()[row], depth);
+                assert_eq!(walk.rows[row].depth, depth);
                 assert!(walk.depth_nodes.len() - before <= 129, "one leaf and at most one branch per bit");
                 by = crate::must_ok(u32::try_from(row), "row index fits u32");
             }
@@ -3417,23 +3393,23 @@ use super::{
         // A second edge to the first instance cannot reparent it. Its new
         // descendants inherit the original snapshot through non-instance rows.
         let first = name_of(MAIN, Some(APP), alloc);
-        assert_eq!(crate::must_ok(walk.root_from::<NameError>(blaze_own::blaze_int::idx(by), (ItemKey(R), &first), 16384), "revisit"), 0);
+        assert_eq!(crate::must_ok(walk.root_from::<NameError>((by as usize), (ItemKey(R), &first), 16384), "revisit"), 0);
         assert_eq!(walk.declarer(0), None);
         let key = ItemKey(MAIN);
         let static_row = crate::must_ok(walk.reach::<NameError>(key, &static_name(key), RowKind::Static, 16384, 0), "static");
         let tls = crate::must_ok(walk.reach::<NameError>(key, &static_name(key), RowKind::ThreadLocal, 16384, crate::must_ok(u32::try_from(static_row), "static row index fits u32")), "tls");
         let sibling = name_of(MAIN, Some(LEAF), alloc);
         let row = crate::must_ok(walk.root_from::<NameError>(tls, (ItemKey(R), &sibling), 16384), "sibling");
-        assert_eq!(walk.rows.depth()[row], 1);
+        assert_eq!(walk.rows[row].depth, 1);
     }
 
     /// The model's maker: `r` at depth `d` declares `r` at `d + 1`, while `d + 1 < stop`.
-    struct RecModel<'a> {
-        alloc: Alloc<'a>,
+    struct RecModel {
+        alloc: std::alloc::Global,
         stop: u32,
     }
 
-    impl Make for RecModel<'_> {
+    impl Make for RecModel {
         type Error = NameError;
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
@@ -3467,9 +3443,8 @@ use super::{
     /// = "200"]`) moves the stop to 201; a recursion that ends at depth 128 walks whole.
     #[test]
     fn polymorphic_recursion_stops_at_the_recursion_limit() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let ids = StaticIds { text: [(R, 0), (S, 0), (T, 0)] };
         let producer = model_producer();
         let walk_to = |limit: Option<u32>, stop: u32| {
@@ -3492,7 +3467,7 @@ use super::{
             other => panic!("expected the recursion limit, got {other:?}"),
         }
         assert_eq!(rows, 129, "depths 0..=128 are rows");
-        let shown = crate::format_covariant(alloc, format_args!("{}", WalkError::<NameError>::RecursionLimit { tabled: ItemKey(R), item: ItemKey(R), declarer: Some(ItemKey(R)), depth: 129, limit: 128 }));
+        let shown = std::fmt::format(format_args!("{}", WalkError::<NameError>::RecursionLimit { tabled: ItemKey(R), item: ItemKey(R), declarer: Some(ItemKey(R)), depth: 129, limit: 128 }));
         assert!(shown.starts_with("reached the recursion limit while instantiating fn 0xc001"), "{shown}");
         let (ran, rows) = walk_to(Some(200), u32::MAX);
         assert!(matches!(ran, Err(WalkError::RecursionLimit { depth: 201, limit: 200, .. })), "control: the crate's limit is the one read: {ran:?}");
@@ -3508,7 +3483,7 @@ use super::{
     }
 
     /// The rows not yet done, last first: the order the lazy tests ask in.
-    fn last_waiting(walk: &Walk<'_>) -> Option<usize> {
+    fn last_waiting(walk: &Walk) -> Option<usize> {
         (0..walk.len()).rev().find(|&row| walk.how(row) == How::Waiting)
     }
 
@@ -3519,9 +3494,8 @@ use super::{
     #[test]
     fn one_step_makes_its_row_and_nothing_ahead() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         let ids = Ids::new([0, 0]);
         let builder = builder();
@@ -3537,14 +3511,14 @@ use super::{
         let Stepped::Made(key) = one.stepped else { panic!("main was not made under a key: {:?}", one.stepped) };
         assert_eq!(walk.key(root), Some(key));
         assert_eq!(walk.how(root), How::Done(Stepped::Made(key)), "the row holds what the step answered");
-        assert_eq!(declared.map(|row| walk.tabled(blaze_own::blaze_int::idx(row)).0), [HELPER, TWICE, PLAIN], "the entry's order");
+        assert_eq!(declared.map(|row| walk.tabled((row as usize)).0), [HELPER, TWICE, PLAIN], "the entry's order");
         let twice = name_of(TWICE, Some(APP), alloc);
-        assert_eq!(walk.name(blaze_own::blaze_int::idx(declared[1])), twice.as_slice(), "the second is twice::<App>");
-        assert!(declared.iter().all(|&row| walk.how(blaze_own::blaze_int::idx(row)) == How::Waiting && walk.key(blaze_own::blaze_int::idx(row)).is_none()));
+        assert_eq!(walk.name((declared[1] as usize)), twice.as_slice(), "the second is twice::<App>");
+        assert!(declared.iter().all(|&row| walk.how((row as usize)) == How::Waiting && walk.key((row as usize)).is_none()));
         assert_eq!((walk.len(), model.calls, store.puts, store.len()), (4, 1, 1, 1));
         let leaf = name_of(LEAF, None, alloc);
         assert_eq!(walk.row_of(&fn_symbol_of_name(&leaf)), None, "leaf is not reached: nothing walked ahead");
-        assert_eq!(walk.row_of(&fn_symbol_of_name(&twice)), Some(blaze_own::blaze_int::idx(declared[1])));
+        assert_eq!(walk.row_of(&fn_symbol_of_name(&twice)), Some((declared[1] as usize)));
     }
 
     /// D194's seam (rule 78): the walk driven apart, as the code pool drives it (every waiting
@@ -3558,9 +3532,8 @@ use super::{
     /// Prints "split_steps_equal_one: keyed 5 rows 5 makes; unkeyed 5 rows 5 makes".
     #[test]
     fn split_steps_equal_one() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None, alloc);
@@ -3604,7 +3577,7 @@ use super::{
             }
 
             assert_eq!((split.len(), split_model.calls, split_store.puts), (serial.len(), serial_model.calls, serial_store.puts));
-            let declared = |walk: &Walk<'_>, row: usize| {
+            let declared = |walk: &Walk, row: usize| {
                 {
                     let mut out = CapVec::new();
                     out.extend(walk.declared(row).iter().map(|&c| walk.symbol((c as usize))));
@@ -3633,20 +3606,15 @@ use super::{
             let refused = split.finish::<NameError>(foreign, &[], &ids, &mut split_store, &Toy, 64, &mut scratch).map(|one| one.stepped);
             assert!(matches!(refused, Err(WalkError::NotBegun { tabled: ItemKey(MAIN) })), "control: {refused:?}");
             assert_eq!(split.how(0), before);
-            crate::guarded::format_into(
-                &mut printed,
-                format_args!("{} {} rows {} makes; ", if recorded { "keyed" } else { "unkeyed" }, split.len(), split_model.calls),
-                alloc,
-            );
+            std::fmt::write(&mut printed, format_args!("{} {} rows {} makes; ", if recorded { "keyed" } else { "unkeyed" }, split.len(), split_model.calls)).expect("formatting into a String");
         }
         println!("split_steps_equal_one: {}", printed.trim_end_matches("; "));
     }
 
     #[test]
     fn canonical_publication_failure_leaves_the_row_retryable() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let shared = heap.shared();
+        let alloc = std::alloc::Global;
+        let shared = std::alloc::Global;
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
@@ -3696,9 +3664,8 @@ use super::{
     #[test]
     fn rows_asked_in_any_order_end_where_run_ends() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
@@ -3747,9 +3714,8 @@ use super::{
     #[test]
     fn a_row_asked_twice_is_made_once() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         let ids = Ids::new([0, 0]);
         let builder = builder();
@@ -3776,9 +3742,8 @@ use super::{
     #[test]
     fn rows_over_a_full_store_make_nothing() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let mut store = MemoryStore::new_in(alloc);
         let ids = Ids::new([0, 0]);
         let (filled, _) = run_once(&ids, &mut store, alloc);
@@ -3808,9 +3773,8 @@ use super::{
     #[test]
     fn an_unkeyed_instance_is_served_from_the_scratch() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None, alloc);
@@ -3890,9 +3854,8 @@ use super::{
             }
         }
 
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let builder = builder();
         let producer = model_producer();
 
@@ -3940,9 +3903,8 @@ use super::{
     #[test]
     fn blzlrs01_lir_stub_round_trip_canonicalization_and_entry_form_dispatch() {
 
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
 
         // 1. Empty stub round-trips cleanly and dispatches via `EntryForm`.
         let empty_reads = ReadList::empty(alloc);
@@ -3964,12 +3926,12 @@ use super::{
         assert_eq!(crate::must_ok(EntryForm.reads(empty_bytes.as_slice()), "EntryForm::reads empty"), 0);
 
         // 2. Populated stub with unsorted/duplicate inputs canonicalizes and round-trips losslessly.
-        let mut vt_datum_a = Datum::new_in(Place::ReadOnly, 8, alloc);
+        let mut vt_datum_a = Datum::new(Place::ReadOnly, 8);
         vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
         let mut vt_bytes_a = Vec::new();
         crate::must_ok(vt_datum_a.seal(), "seal vt_a").encode(&mut vt_bytes_a);
 
-        let mut vt_datum_b = Datum::new_in(Place::ReadOnly, 8, alloc);
+        let mut vt_datum_b = Datum::new(Place::ReadOnly, 8);
         vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
         let mut vt_bytes_b = Vec::new();
         crate::must_ok(vt_datum_b.seal(), "seal vt_b").encode(&mut vt_bytes_b);
@@ -4002,7 +3964,7 @@ use super::{
         let log = ReadLog::new(ReadPlant::None, alloc);
         log.ask_foreign_fn(ItemKey(0x99), Some("puts"));
         log.ask_foreign_static(ItemKey(0x88), None);
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let read_list = crate::must_ok(log.seal(&mut ground, alloc), "seal read list");
 
         let stub = crate::must_ok(make_lir_stub_entry(
@@ -4103,11 +4065,11 @@ use super::{
         }
     }
 
-    struct VerifyingModel<'a> {
-        inner: Model<'a>,
+    struct VerifyingModel {
+        inner: Model,
         verify_calls: usize,
     }
-    impl Make for VerifyingModel<'_> {
+    impl Make for VerifyingModel {
         type Error = NameError;
         type Grant = Fixture;
         fn take_poly_artifact(&mut self) -> Option<PolyCanonicalArtifact> {
@@ -4134,9 +4096,8 @@ use super::{
     #[test]
     fn walk_edge_cache_expands_unchanged_rows_without_decoding_or_verify_and_round_trips() {
 
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk edge cache").get::<CodeBuilder>();
         let bld = builder();
 
@@ -4327,9 +4288,8 @@ use super::{
             }
         }
 
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
         let producer = blaze_ids::producer::Producers::for_tests(b"step_placed eviction recovery").get::<CodeBuilder>();
         let bld = builder();
         let ids = Ids::new([0, 0]);

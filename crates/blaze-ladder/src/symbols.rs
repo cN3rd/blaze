@@ -58,15 +58,14 @@
 //! `blaze_code::record::Symbol::of_name` is its one symbol.
 
 use core::fmt;
+use core::hash::Hasher;
 
 use blaze_build::vtable::VtableRef;
 use blaze_code::record::Symbol;
 use blaze_ids::ContentId;
 use std::vec::Vec as CapVec;
-use blaze_own::Alloc;
 use blaze_typeck::{FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, PortableTys, UintTy};
 
-use crate::guarded::ExtendScratch;
 
 // Form 2 (the shared forest): a symbol of form 1 (trees) is never equal to one of form 2, so a
 // record of an old home is never read as a new one's (rule 26: reported and rebuilt).
@@ -75,6 +74,12 @@ const STATIC_DOMAIN: &str = "blaze-ladder static symbol 1";
 const TLS_DOMAIN: &str = "blaze-ladder thread-local symbol 1";
 const VTABLE_DOMAIN: &str = "blaze-ladder vtable symbol 2";
 const TLS_DESC_DOMAIN: &str = "blaze-ladder thread-local descriptor symbol 1";
+
+pub(crate) fn name_hash(bytes: &[u8]) -> u64 {
+    let mut hash = fnv::FnvHasher::default();
+    hash.write(bytes);
+    hash.finish()
+}
 const TLS_GETTER_DOMAIN: &str = "blaze-ladder thread-local getter symbol 1";
 const ITEM_DOMAIN: &str = "blaze-ladder item identity 1";
 
@@ -210,7 +215,7 @@ pub(crate) fn item_identity(item: ItemKey) -> ContentId {
 }
 
 /// Appends the instance name of `item` at `args` (a list of `ground`) to `out`.
-pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: std::alloc::Global) -> Result<(), SymbolError>
 {
     out.extend_from_slice(&item.0.to_le_bytes());
     let top = ground.list(args).map_err(|_| SymbolError::NotGround { what: "an argument list past the ground table" })?;
@@ -220,7 +225,7 @@ pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &m
 /// Appends the forest of `top` (the module doc's form): its count, and when it is not empty,
 /// the count of distinct nodes, the nodes, and a reference per type of `top`. Linear in the
 /// distinct nodes `top` reaches; at most [`NAME_MOST_NODES`] of them and [`NAME_MOST_BYTES`].
-fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: std::alloc::Global) -> Result<(), SymbolError>
 {
     // Nonempty forests have two count words and one reference per root,
     // including repeated roots which cost no additional node bytes.
@@ -290,7 +295,7 @@ fn ty_hash(t: PTy) -> u64 {
 
 /// The slot `hash` starts at in a table of `len` (a power of two).
 fn slot_of(hash: u64, len: usize) -> usize {
-    blaze_own::Int::truncate_to::<usize>(hash ^ (hash >> 31)) & (len - 1)
+    ((hash ^ (hash >> 31)) as usize) & (len - 1)
 }
 
 /// The row of `slots` whose hash is `hash` and that `is` accepts, or the empty slot it would
@@ -338,7 +343,7 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
 }
 
 impl<'s> Forest {
-    fn new_in(_scratch: Alloc<'s>) -> Forest {
+    fn new_in(_scratch: std::alloc::Global) -> Forest {
         Forest {
             spans: CapVec::new(),
             by_bytes: CapVec::new(),
@@ -378,7 +383,7 @@ impl<'s> Forest {
     /// The node of `t`: written once, after its children (post-order, children in order), or
     /// the node already written for it or for a type equal to it in content. By a stack of
     /// open nodes, never by recursion.
-    fn node_of(&mut self, t: PTy, ground: PTys<'_>, out: &mut CapVec<u8>, base: usize, alloc: Alloc<'_>) -> Result<u32, SymbolError>
+    fn node_of(&mut self, t: PTy, ground: PTys<'_>, out: &mut CapVec<u8>, base: usize, alloc: std::alloc::Global) -> Result<u32, SymbolError>
 {
         if let Some(node) = self.memo_get(t) {
             return Ok(node);
@@ -417,13 +422,13 @@ impl<'s> Forest {
     }
 
     /// `t` opened: its node read and checked to have a ground form, its children stacked.
-    fn open(&mut self, t: PTy, ground: PTys<'_>, alloc: Alloc<'_>) -> Result<(), SymbolError> {
+    fn open(&mut self, t: PTy, ground: PTys<'_>, alloc: std::alloc::Global) -> Result<(), SymbolError> {
         let node = ground.node(t).map_err(|_| SymbolError::NotGround { what: "a type past the ground table" })?;
         // Refused here, before any child is walked, when it has no ground form.
         self.node.clear();
         head(node, &mut self.node)?;
         let kids_at = self.kids.len();
-        ground.children_of(node, &mut ExtendScratch(&mut self.kids, alloc))
+        ground.children_of(node, &mut self.kids)
             .map_err(|_| SymbolError::NotGround { what: "a type's list past the ground table" })?;
         // Stack offsets span every open ancestor, not just one ground list.
         let kids_len = u32::try_from(self.kids.len() - kids_at).map_err(|_| SymbolError::TableFull)?;
@@ -446,8 +451,8 @@ impl<'s> Forest {
             };
             // FNV-1a: fixed and seedless, it decides only where a node is looked for, never
             // what is written.
-            room(by_bytes, rows.len(), |row| Some(blaze_fnv::fnv1a_64(at(row)?)))?;
-            probe(by_bytes, blaze_fnv::fnv1a_64(node.as_slice()), |row| at(row) == Some(node.as_slice()))
+            room(by_bytes, rows.len(), |row| Some(crate::symbols::name_hash(at(row)?)))?;
+            probe(by_bytes, crate::symbols::name_hash(node.as_slice()), |row| at(row) == Some(node.as_slice()))
         };
         match found {
             Ok(row) => u32::try_from(row).map_err(|_| SymbolError::TableFull),
@@ -606,7 +611,7 @@ struct Open {
 /// [`encode_instance_into`]. Every count is bounded by the bytes left; each node is interned once,
 /// its children already interned (each reference is to a node before it), so no stack and no
 /// recursion.
-pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<(ItemKey, List), SymbolError> {
+pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Result<(ItemKey, List), SymbolError> {
     let name = instance_without_context(name);
     let mut r = Reader { bytes: name, at: 0 };
     let item = ItemKey(r.u128()?);
@@ -619,7 +624,7 @@ pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc
 
 /// One forest (the module doc's form) read at `r` and interned in `ground`: the list of its
 /// arguments.
-fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, _alloc: Alloc<'_>) -> Result<List, SymbolError>
+fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, _alloc: std::alloc::Global) -> Result<List, SymbolError>
 {
     let bytes = r.left();
     let top = ((r.count(REF)?) as usize);
@@ -753,7 +758,7 @@ pub fn fn_symbol_of_name(name: &[u8]) -> Symbol {
 }
 
 /// The symbol of the function instance `item` at `args` (a list of `ground`).
-pub fn fn_symbol(item: ItemKey, args: List, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
+pub fn fn_symbol(item: ItemKey, args: List, ground: PTys<'_>, scratch: std::alloc::Global) -> Result<Symbol, SymbolError> {
     let mut name = CapVec::new();
     { let alloc = scratch;
         encode_instance_into(item, args, ground, &mut name, alloc)?;
@@ -773,7 +778,7 @@ pub fn tls_symbol(item: ItemKey) -> Symbol {
 
 /// The symbol of the vtable `table`: its principal's key, then the trees of its concrete type
 /// and of the trait's arguments after `Self`.
-pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
+pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: std::alloc::Global) -> Result<Symbol, SymbolError> {
     let mut trees = CapVec::new();
     { let alloc = scratch;
         vtable_trees(table, ground, &mut trees, alloc)?;
@@ -784,7 +789,7 @@ pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'
 /// The forests a vtable's symbol and its declared row hold after the principal: its concrete
 /// type's, then the trait's arguments' after `Self`, appended to `out` (the module doc's form,
 /// each forest on its own; nobody decodes them: they are hashed and stored).
-pub(crate) fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+pub(crate) fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: std::alloc::Global) -> Result<(), SymbolError>
 {
     encode_forest(&[table.concrete], ground, out, alloc)?;
     let args = ground.list(table.args).map_err(|_| SymbolError::NotGround { what: "a vtable's argument list past the ground table" })?;
@@ -800,7 +805,7 @@ pub(crate) fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<
 
 /// The symbol of the vtable of `principal` whose trees are `trees` ([`vtable_trees`]): what a
 /// declared `Vtable` row (blaze-tier record/declared.rs) holds, hashed as [`vtable_symbol`] does.
-pub(crate) fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], _scratch: Alloc<'_>) -> Symbol {
+pub(crate) fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], _scratch: std::alloc::Global) -> Symbol {
     { 
         let mut name = CapVec::with_capacity(16 + trees.len());
         name.extend_from_slice(&principal.0.to_le_bytes());
@@ -824,24 +829,20 @@ mod tests {
     //! The shared forest (form 2): a name is linear in its DISTINCT types, canonical across
     //! ground tables, and decodes back to equal bytes. Each claim with its control.
 
-    use super::{
-        Alloc, CapVec, ExtendScratch, IntTy, ItemKey, List, Mutbl, NAME_MOST_NODES,
-        PNode, PTy, PTys, PortableTys, Symbol, SymbolError, UintTy, decode_instance,
-        encode_instance_into, fn_symbol_of_name,
-    };
+    use super::{CapVec, IntTy, ItemKey, List, Mutbl, NAME_MOST_NODES, PNode, PTy, PTys, PortableTys, Symbol, SymbolError, UintTy, decode_instance, encode_instance_into, fn_symbol_of_name};
 
     const F: ItemKey = ItemKey(0xF001);
     const OWNER: ItemKey = ItemKey(0xF0AA);
 
     /// The nodes of `t`'s TREE (form 1 wrote each), counted over the DAG with a memo: the
     /// control the forest is measured against.
-    fn tree_nodes(ground: PTys<'_>, t: PTy, memo: &mut [Option<u128>], scratch: Alloc<'_>) -> u128 {
+    fn tree_nodes(ground: PTys<'_>, t: PTy, memo: &mut [Option<u128>], scratch: std::alloc::Global) -> u128 {
         if let Some(n) = memo[(t.0 as usize)] {
             return n;
         }
         let node = crate::must_ok(ground.node(t), "a ground type");
         let mut kids = CapVec::new();
-        crate::must_ok(ground.children_of(node, &mut ExtendScratch(&mut kids, scratch)), "its children");
+        crate::must_ok(ground.children_of(node, &mut kids), "its children");
         let n = 1 + kids.iter().map(|&k| tree_nodes(ground, k, memo, scratch)).sum::<u128>();
         memo[(t.0 as usize)] = Some(n);
         n
@@ -876,11 +877,10 @@ mod tests {
     /// tree (form 1) holds 2^41 - 1 nodes, past [`NAME_MOST_NODES`] 130 thousand times.
     #[test]
     fn a_doubling_chain_is_linear_and_its_tree_is_past_the_cap() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut a = PortableTys::new_in(alloc);
-        let mut b = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut a = PortableTys::new_in();
+        let mut b = PortableTys::new_in();
         let mut lens = [0; 3];
         let mut name_a = CapVec::new();
         for (len, depth) in lens.iter_mut().zip([10, 20, 40]) {
@@ -914,10 +914,9 @@ mod tests {
     /// a closure nested in a closure of the same owner arguments adds one node, not a copy.
     #[test]
     fn a_closure_at_three_types_names_each_once() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut g = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let u16_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U16)), "u16");
         let pair_l = crate::must_ok(g.intern_list(&[u8_, u16_]), "list");
@@ -954,10 +953,9 @@ mod tests {
     /// count past the bytes, are typed refusals, never a read past the end.
     #[test]
     fn a_name_round_trips_and_a_bad_reference_is_refused() {
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut g = PortableTys::new_in(alloc);
+        let frame = crate::front2::locals::LocalSources::default();
+        let alloc = std::alloc::Global;
+        let mut g = PortableTys::new_in();
         let t = doubling(&mut g, 30, 0);
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let owner_args = crate::must_ok(g.intern_list(&[t, u8_]), "owner args");
@@ -968,7 +966,7 @@ mod tests {
         let args = crate::must_ok(g.intern_list(&[r, t, u8_, i56, u17]), "args");
         let mut name = CapVec::new();
         crate::must_ok(encode_instance_into(F, args, g.view(), &mut name, alloc), "a name");
-        let mut fresh = PortableTys::new_in(alloc);
+        let mut fresh = PortableTys::new_in();
         let _ = crate::must_ok(fresh.intern(PNode::Bool), "noise first, so ids differ");
         let (item, back) = crate::must_ok(decode_instance(&name, &mut fresh, alloc), "it decodes");
         assert_eq!(item, F);

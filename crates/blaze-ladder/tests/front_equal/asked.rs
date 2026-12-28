@@ -29,9 +29,8 @@ use blaze_ladder::front2::program::lazy::{SharedLazyFrontHandle, shared::SharedK
 use blaze_ladder::front2::start::RustStart;
 use blaze_ladder::run::RunError;
 use blaze_ladder::seam::{CheckedBodies, FnFacts, FrontEnd, LangRefusal, PositionGap, SeamData, SeamRecipe};
-use blaze_ladder::Covariant;
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
+use std::string::String;
+use std::vec::Vec;
 use blaze_typeck::{Adt, Checked, ExprId, FmtTrait, FnSig, ItemKey, LangItem, List, Name, PTy, PTys, PatId, PortableTys, ResolveError};
 
 use super::shown;
@@ -59,7 +58,7 @@ pub(super) struct Asked<P> {
 }
 
 impl<P: FrontEnd> Asked<P> {
-    pub(super) fn new(inner: P, plant: Option<ItemKey>, a: Alloc<'_>) -> Asked<P> {
+    pub(super) fn new(inner: P, plant: Option<ItemKey>, a: std::alloc::Global) -> Asked<P> {
         Asked { inner, log: RefCell::new(Vec::new()), plant, first_abi: Cell::new(None) }
     }
 
@@ -222,7 +221,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn adt_drop_impl(&self, i: usize, drop_trait: ItemKey, adt: ItemKey, alloc: Alloc<'_>) -> Result<Option<ItemKey>, ResolveError> {
+    fn adt_drop_impl(&self, i: usize, drop_trait: ItemKey, adt: ItemKey, alloc: std::alloc::Global) -> Result<Option<ItemKey>, ResolveError> {
         let r = self.inner.adt_drop_impl(i, drop_trait, adt, alloc);
         self.note(format_args!("adt_drop_impl in {:?}: {drop_trait:?} {adt:?}", self.key_of(i)), |o| write!(o, "{r:?}"));
         r
@@ -272,7 +271,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.can_share_resolve(item, resolved)
     }
 
-    fn key_origin(&self, key: ItemKey, alloc: blaze_own::SharedAlloc<'static>) -> Option<SharedKeyOrigin> {
+    fn key_origin(&self, key: ItemKey, alloc: std::alloc::Global) -> Option<SharedKeyOrigin> {
         self.inner.key_origin(key, alloc)
     }
 
@@ -292,7 +291,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.specialize_inline_for(i, args, ground)
     }
 
-    fn soft_float_routines(&self, alloc: Alloc<'_>) -> Builtins {
+    fn soft_float_routines(&self, alloc: std::alloc::Global) -> Builtins {
         let r = self.inner.soft_float_routines(alloc);
         self.note(format_args!("soft_float_routines"), |o| write!(o, "{r:?}"));
         r
@@ -394,7 +393,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         &self,
         i: usize,
         adt: ItemKey,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<bool, ResolveError> {
         self.inner.adt_is_bump_alloc(i, adt, alloc)
     }
@@ -408,7 +407,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         i: usize,
         drop_with_trait: ItemKey,
         shape: blaze_typeck::Shape,
-        alloc: Alloc<'b>,
+        alloc: std::alloc::Global,
     ) -> Result<Vec<blaze_ladder::front2::drop_with::ImplPattern>, ResolveError> {
         self.inner.drop_with_impls(i, drop_with_trait, shape, alloc)
     }
@@ -614,7 +613,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<Instance> {
+    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Option<Instance> {
         let r = self.inner.const_fn_instance(key, ground, scratch);
         let mut o = self.text();
         must_write(match &r {
@@ -627,7 +626,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::vtable::VtableRef> {
+    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Option<blaze_build::vtable::VtableRef> {
         let r = self.inner.const_vtable_ref(key, ground, scratch);
         let mut o = self.text();
         must_write(match &r {

@@ -41,7 +41,6 @@ use blaze_ladder::code_records::{
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, OverflowChecks, build_records_new};
 use blaze_ladder::symbols::{decode_instance, encode_instance_into, fn_symbol_of_name};
-use blaze_own::Alloc;
 use blaze_ladder::code_records::TierName;
 use blaze_ladder::code_records::reads::ReadPlant;
 use blaze_toolchain::ToolchainId;
@@ -130,8 +129,8 @@ fn walk_reading(files: &[(String, String)], edition: &str, store: &mut dyn CodeS
     let root = files.iter().find(|(path, _)| path == "src/main.rs").map_or("", |(_, text)| text.as_str());
     let shelf = rungs::x::root_on_shelf(root).then(rungs::x::shelf);
     let new = NewFront { package: "ladder", edition, shelf: shelf.as_deref(), overflow };
-    let mut run = RecordRun::planted(store, builder_of(tier, overflow, edition), plant, blaze_own::testing::heap().alloc()).map_err(|e| e.to_string())?;
-    build_records_new(&views, "src/main.rs", new, &mut run, blaze_own::Alloc::global()).map_err(|e| e.to_string())?;
+    let mut run = RecordRun::planted(store, builder_of(tier, overflow, edition), plant, std::alloc::Global).map_err(|e| e.to_string())?;
+    build_records_new(&views, "src/main.rs", new, &mut run, std::alloc::Global).map_err(|e| e.to_string())?;
     let summary = run.summary();
     let stale = run.stale;
     Ok((run.met, summary, stale))
@@ -192,12 +191,12 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
     let record = entry.record;
     let mut out = Targets::default();
     let mut declared: BTreeMap<Symbol, Vec<u8>> = BTreeMap::new();
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     entry
         .each_declared(
             |d| {
-                let (item, args) = decode_instance(d.name, &mut ground, Alloc::global()).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
-                let a = Alloc::global();
+                let (item, args) = decode_instance(d.name, &mut ground, std::alloc::Global).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
+                let a = std::alloc::Global;
                 let mut again = blaze_ladder::body_ids::EntryBuffer::new();
                 { let alloc = a;
                     encode_instance_into(item, args, ground.view(), &mut again, alloc).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
@@ -240,7 +239,7 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
 #[test]
 fn hello_records_name_targets_by_symbol() {
     let dir = ladder().join("3-hello");
-    let mut store = MemoryStore::new_in(Alloc::global());
+    let mut store = MemoryStore::new_in(std::alloc::Global);
     let (met, _) = walk(&sources(&dir), &edition_of(&dir), &mut store, TierName::Reference, rungs::x::overflow_of(&dir)).unwrap_or_else(|e| panic!("3-hello: {e}"));
     let mut by_symbol = 0;
     let mut c_names = Vec::new();
@@ -272,7 +271,7 @@ fn every_rung_records_name_targets_by_symbol() {
     let mut broken = Vec::new();
     for rung in RUNNING.iter().chain(SUPPORT) {
         let dir = ladder().join(rung);
-        let mut store = MemoryStore::new_in(Alloc::global());
+        let mut store = MemoryStore::new_in(std::alloc::Global);
         let met = match walk(&sources(&dir), &edition_of(&dir), &mut store, TierName::Reference, rungs::x::overflow_of(&dir)) {
             Ok((met, _)) => met,
             Err(e) => {
@@ -314,7 +313,7 @@ fn keys(met: &[Met]) -> Vec<(String, CodeKey)> {
 /// Piece 7: prints `second build: built 0 of 6: all found; keys equal, entries byte-equal`.
 #[test]
 fn a_second_build_makes_nothing() {
-    let mut store = MemoryStore::new_in(Alloc::global());
+    let mut store = MemoryStore::new_in(std::alloc::Global);
     let (first, made) = walk_program(PROGRAM, &mut store, TierName::Reference);
     assert_eq!(made, format!("built {n} of {n}: 0 found", n = first.len()), "the first build makes every instance");
     let puts = store.puts;
@@ -322,7 +321,7 @@ fn a_second_build_makes_nothing() {
     assert_eq!(keys(&first), keys(&second), "a second build meets the same instances under the same keys");
     assert_eq!(store.puts, puts, "a second build writes nothing");
     // A build into an empty store elsewhere writes equal bytes under equal keys (rule 25).
-    let mut other = MemoryStore::new_in(Alloc::global());
+    let mut other = MemoryStore::new_in(std::alloc::Global);
     let (third, _) = walk_program(PROGRAM, &mut other, TierName::Reference);
     assert_eq!(keys(&first), keys(&third));
     for m in &first {
@@ -353,17 +352,17 @@ fn moved(before: &[Met], after: &[Met]) -> Vec<String> {
 /// Prints `body edit: 1 of 6 keys moved (alpha); comment edit: 0 of 6 moved`.
 #[test]
 fn an_edit_moves_exactly_its_keys() {
-    let (base, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(Alloc::global()), TierName::Reference);
+    let (base, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(std::alloc::Global), TierName::Reference);
     let edited = PROGRAM.replace("fn alpha() -> i32 {\n    1\n}", "fn alpha() -> i32 {\n    5\n}");
     assert_ne!(edited, PROGRAM);
-    let (body, _) = walk_program(&edited, &mut MemoryStore::new_in(Alloc::global()), TierName::Reference);
+    let (body, _) = walk_program(&edited, &mut MemoryStore::new_in(std::alloc::Global), TierName::Reference);
     let body_moved = moved(&base, &body);
     // Comments inside a body and between items: no token, no read changes.
     let commented = PROGRAM
         .replace("fn beta() -> i32 {\n    alpha()\n}", "fn beta() -> i32 {\n    // the one call\n    alpha() /* inline */\n}")
         .replace("fn hello()", "// prints a line\nfn hello()");
     assert_ne!(commented, PROGRAM);
-    let (comment, _) = walk_program(&commented, &mut MemoryStore::new_in(Alloc::global()), TierName::Reference);
+    let (comment, _) = walk_program(&commented, &mut MemoryStore::new_in(std::alloc::Global), TierName::Reference);
     let comment_moved = moved(&base, &comment);
     let names: Vec<&str> = body_moved.iter().map(|f| if f.contains("alpha") { "alpha" } else { f.as_str() }).collect();
     let line = format!(
@@ -384,9 +383,9 @@ fn an_edit_moves_exactly_its_keys() {
 /// Prints `tier: 6 of 6 keys moved; the planted key without the tier: caught (6 of 6 equal across tiers)`.
 #[test]
 fn the_tier_moves_every_key() {
-    let (fast, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(Alloc::global()), TierName::Reference);
-    let mut store = MemoryStore::new_in(Alloc::global());
-    assert!(RecordRun::new_in(&mut store, builder(TierName::Optimizer, PROGRAM_OVERFLOW), blaze_own::testing::heap().alloc()).is_err(), "a walk keyed as Optimizer was let make Reference code");
+    let (fast, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(std::alloc::Global), TierName::Reference);
+    let mut store = MemoryStore::new_in(std::alloc::Global);
+    assert!(RecordRun::new_in(&mut store, builder(TierName::Optimizer, PROGRAM_OVERFLOW), std::alloc::Global).is_err(), "a walk keyed as Optimizer was let make Reference code");
     let moved = fast.iter().filter(|m| code_key(&m.parts, &builder(TierName::Optimizer, PROGRAM_OVERFLOW)) != m.key).count();
     for m in &fast {
         assert_eq!(code_key(&m.parts, &builder(TierName::Reference, PROGRAM_OVERFLOW)), m.key, "`{}`: the walk's key is `code_key` of its parts", m.function);
@@ -410,7 +409,7 @@ fn the_tier_moves_every_key() {
 /// Prints `overflow: 6 of 6 keys moved; the planted key without it: caught (6 of 6 equal)`.
 #[test]
 fn the_overflow_setting_moves_every_key() {
-    let (met, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(Alloc::global()), TierName::Reference);
+    let (met, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(std::alloc::Global), TierName::Reference);
     let with = |overflow| builder(TierName::Reference, overflow);
     let (on, off) = (with(OverflowChecks::On), with(OverflowChecks::Off));
     let moved = met.iter().filter(|m| code_key(&m.parts, &on) != code_key(&m.parts, &off)).count();
@@ -436,15 +435,15 @@ impl LirSeen for Seen {
 /// Prints `census: 6 of 6 instances handed over in the walk's order, every one with LIR; 0 records made`.
 #[test]
 fn a_census_walk_hands_over_every_instance_and_makes_no_record() {
-    let (made, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(Alloc::global()), TierName::Reference);
-    let mut store = MemoryStore::new_in(Alloc::global());
+    let (made, _) = walk_program(PROGRAM, &mut MemoryStore::new_in(std::alloc::Global), TierName::Reference);
+    let mut store = MemoryStore::new_in(std::alloc::Global);
     let mut seen = Seen(Vec::new());
     let files = program(PROGRAM);
     {
         let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
         let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: PROGRAM_OVERFLOW };
-        let mut run = RecordRun::census_in(&mut store, builder(TierName::Reference, PROGRAM_OVERFLOW), &mut seen, blaze_own::testing::heap().alloc()).must("the builder names the emitting tier");
-        build_records_new(&views, "src/main.rs", new, &mut run, Alloc::global()).unwrap_or_else(|e| panic!("the census walk: {e}"));
+        let mut run = RecordRun::census_in(&mut store, builder(TierName::Reference, PROGRAM_OVERFLOW), &mut seen, std::alloc::Global).must("the builder names the emitting tier");
+        build_records_new(&views, "src/main.rs", new, &mut run, std::alloc::Global).unwrap_or_else(|e| panic!("the census walk: {e}"));
     }
     let in_order = seen.0.iter().map(|s| s.0).eq(made.iter().map(|m| m.symbol));
     let with_lir = seen.0.iter().filter(|s| s.1 > 0).count();
@@ -475,7 +474,7 @@ struct ThreeWalks {
 /// does not move, only an answer its entry read) must find the entry stale and build it again;
 /// walk 3 over `after` finds every entry and builds nothing. `plant` is the recorder's.
 fn three_walks(before: &str, after: &str, plant: ReadPlant) -> ThreeWalks {
-    let mut store = MemoryStore::new_in(Alloc::global());
+    let mut store = MemoryStore::new_in(std::alloc::Global);
     let mut go = |text: &str| {
         let (met, _, stale) = walk_reading(&program(&format!("{PREAMBLE}{text}")), "2024", &mut store, TierName::Reference, PROGRAM_OVERFLOW, plant)
             .unwrap_or_else(|e| panic!("the program's records were not built: {e}"));

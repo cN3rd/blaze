@@ -85,7 +85,7 @@ pub fn main() {}
 struct Bodies;
 
 impl Par for Bodies {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -96,8 +96,8 @@ impl Par for Bodies {
 
 #[test]
 fn the_impl_table_is_the_same_under_both_strategies() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let bump = blaze_own::testing::bump();
+    let alloc = std::alloc::Global;
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))));
@@ -108,14 +108,14 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
     let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")));
     let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
-    let texts = &inputs.texts;
+    let texts = &*Box::leak(Box::new(inputs.texts()));
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
     let bodies: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);
 
     // Every held body solved as its own; a refusal is a verdict, never skipped.
-    let deps = BodyDeps::of_names(bodies, 0, alloc);
-    let prepares = Prepares::new_in(bump);
+    let deps = BodyDeps::of_names(bodies, 0);
+    let prepares = &Prepares::new();
     let mut scopes = std::vec::Vec::<BodyScope<'static>>::new();
     let mut refused = Vec::new();
     let mut deterministic = true;
@@ -123,7 +123,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
         match body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump) {
             Ok(scope) => {
                 let again = body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope again: {e}"));
-                let (one, two) = (scope.write(alloc).unwrap_or_else(|e| panic!("write: {e:?}")), again.write(alloc).unwrap_or_else(|e| panic!("write again: {e:?}")));
+                let (one, two) = (scope.write().unwrap_or_else(|e| panic!("write: {e:?}")), again.write().unwrap_or_else(|e| panic!("write again: {e:?}")));
                 deterministic &= one.as_slice() == two.as_slice() && scope.key == again.key;
                 scopes.push(scope);
             }
@@ -131,9 +131,9 @@ fn the_impl_table_is_the_same_under_both_strategies() {
         }
     }
 
-    let rows_mod = modules_impl_table(c_mod, alloc).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
-    let rows_bod = bodies_impl_table(c_bod, &scopes, alloc).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
-    let diff = impl_diff(&rows_mod, &rows_bod, alloc);
+    let rows_mod = modules_impl_table(c_mod).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
+    let rows_bod = bodies_impl_table(c_bod, &scopes).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
+    let diff = impl_diff(&rows_mod, &rows_bod);
     let in_bodies: usize = scopes.iter().map(|s| s.solved.tables.impls.len()).sum();
     println!(
         "impls differential: {}: modules {} bodies {} (from bodies {in_bodies}) equal {} only-modules {} only-bodies {} differ {}; held {} solved {} refused {}; records deterministic {deterministic}",
@@ -152,20 +152,20 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     // Control 1: the record of the body with the most impls dropped (its rows leave the table).
     let biggest = scopes.iter().max_by_key(|s| s.solved.tables.impls.len()).map(|s| s.solved.tables.impls.iter().map(|i| i.key).collect::<Vec<_>>()).unwrap_or_default();
     let dropped: Vec<ImplRow> = rows_bod.iter().filter(|r| !biggest.contains(&r.key)).copied().collect();
-    let dropped_diff = impl_diff(&rows_mod, &dropped, alloc);
+    let dropped_diff = impl_diff(&rows_mod, &dropped);
     // Control 2: the body impls filed through the crate's names alone.
     let own = OwnNames(c_bod);
-    let mut blind: Vec<ImplRow> = modules_impl_table(c_bod, alloc).unwrap_or_else(|e| panic!("the crate's own impls: {e:?}")).iter().copied().collect();
+    let mut blind: Vec<ImplRow> = modules_impl_table(c_bod).unwrap_or_else(|e| panic!("the crate's own impls: {e:?}")).iter().copied().collect();
     for s in scopes.iter() {
         for i in s.solved.tables.impls.iter() {
-            let filing = impl_filing(&own, c_bod.key, c_bod.edition, i, alloc).unwrap_or_else(|e| panic!("an impl's filing: {e:?}"));
+            let filing = impl_filing(&own, c_bod.key, c_bod.edition, i).unwrap_or_else(|e| panic!("an impl's filing: {e:?}"));
             blind.push(ImplRow { key: i.key, module: i.module, filing });
         }
     }
     blind.sort_unstable_by_key(|r| r.key);
-    let blind_diff = impl_diff(&rows_mod, &blind, alloc);
+    let blind_diff = impl_diff(&rows_mod, &blind);
     println!("impls control: one body dropped: only-modules {}; filed without the body's record: differ {}", dropped_diff.only_modules.len(), blind_diff.differ.len());
-    let headers = ImplHeaders::of(c_bod, &scopes, alloc);
+    let headers = ImplHeaders::of(c_bod, &scopes);
     for (m, b) in blind_diff.differ.iter().take(4) {
         let header = headers.of_key(m.key).map_or_else(|| "an impl with no header".to_string(), |h| format!("`{h}`"));
         let filed = |f: &Filing| match f {
@@ -181,18 +181,18 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     let mut round_trips = 0usize;
     let mut first_bytes: Option<&'static [u8]> = None;
     for s in scopes.iter() {
-        let bytes = blaze_scope::resolve::aligned(&s.write(alloc).unwrap_or_else(|e| panic!("write: {e:?}")), bump);
-        let view = BodyScopeView::read(bytes, alloc).unwrap_or_else(|e| panic!("a written body scope reads back: {e}"));
+        let bytes = blaze_scope::resolve::aligned(&s.write().unwrap_or_else(|e| panic!("write: {e:?}")), bump);
+        let view = BodyScopeView::read(bytes).unwrap_or_else(|e| panic!("a written body scope reads back: {e}"));
         assert_eq!(s.differs_from(&view), None, "a body scope read back answers as its builder");
         round_trips += 1;
         first_bytes.get_or_insert(bytes);
     }
     let first = crate::must_some(first_bytes, "at least one body scope");
-    let other = scopes.last().map(|s| BodyScopeView::read(first, alloc).map(|v| s.differs_from(&v)));
-    let short = BodyScopeView::read(&first[..first.len() - 1], alloc).err();
+    let other = scopes.last().map(|s| BodyScopeView::read(first).map(|v| s.differs_from(&v)));
+    let short = BodyScopeView::read(&first[..first.len() - 1]).err();
     let mut old = first.to_vec();
     old[4..8].copy_from_slice(&1u32.to_le_bytes());
-    let old_version = BodyScopeView::read(blaze_scope::resolve::aligned(&old, bump), alloc).err();
+    let old_version = BodyScopeView::read(blaze_scope::resolve::aligned(&old, bump)).err();
     println!("impls records: {round_trips} read back equal; control: another body's {other:?}, cut short {short:?}, version 1 {old_version:?}");
     if scopes.len() > 1 {
         assert!(matches!(other, Some(Ok(Some(_)))), "another body's record must differ, or the round trip proves nothing");
@@ -206,7 +206,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     // `{ let left = ..; }` block `check_eq!` wrote) does not bind it, so the same path written
     // there is not found.
     let ty = blaze_surface::Namespace::Types;
-    let binds = |s: &BodyScope<'_>, m: blaze_id::ItemKey| s.blocks.iter().find(|b| b.module == m).map(|b| b.scope.as_ref().get(ty, "alloc").is_some());
+    let binds = |s: &BodyScope<'_>, m: blaze_id::ItemKey| s.blocks.iter().find(|b| b.module == m).map(|b| b.scope.get(ty, "alloc").is_some());
     let mut extern_blocks = 0usize;
     let mut twin_found = 0usize;
     for s in scopes.iter() {
@@ -287,7 +287,7 @@ impl<'t> SourceTexts<'t> for Unplaced<'t> {
 /// `text` as the user crate over the installed toolchain, its names solved under both
 /// strategies: (crates, the `Modules` names, the `Bodies` names, the texts).
 fn both_strategies(text: &'static str) -> (&'static [CrateInput<'static>], &'static Names<'static>, &'static Names<'static>, &'static blaze_ladder::crates::Texts<'static>) {
-    let bump = blaze_own::testing::bump();
+    let bump = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))));
@@ -298,7 +298,7 @@ fn both_strategies(text: &'static str) -> (&'static [CrateInput<'static>], &'sta
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
     let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")));
     let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
-    let texts = &inputs.texts;
+    let texts = &*Box::leak(Box::new(inputs.texts()));
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
     let bodies: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
     (crates, modules, bodies, texts)
@@ -306,12 +306,12 @@ fn both_strategies(text: &'static str) -> (&'static [CrateInput<'static>], &'sta
 
 #[test]
 fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let bump = blaze_own::testing::bump();
+    let alloc = std::alloc::Global;
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, modules, bodies, texts) = both_strategies(GLOBS);
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);
-    let deps = BodyDeps::of_names(bodies, 0, alloc);
-    let prepares = Prepares::new_in(bump);
+    let deps = BodyDeps::of_names(bodies, 0);
+    let prepares = &Prepares::new();
     let mut scopes = std::vec::Vec::<BodyScope<'static>>::new();
     let mut refused: Vec<String> = Vec::new();
     // Each fixture body by the struct only it declares.
@@ -326,10 +326,10 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
             Err(e) => refused.push(format!("{e}")),
         }
     }
-    let rows_mod = modules_impl_table(c_mod, alloc).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
-    let rows_bod = bodies_impl_table(c_bod, &scopes, alloc).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
-    let diff = impl_diff(&rows_mod, &rows_bod, alloc);
-    let headers = ImplHeaders::of(c_bod, &scopes, alloc);
+    let rows_mod = modules_impl_table(c_mod).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
+    let rows_bod = bodies_impl_table(c_bod, &scopes).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
+    let diff = impl_diff(&rows_mod, &rows_bod);
+    let headers = ImplHeaders::of(c_bod, &scopes);
     let in_bodies: Vec<String> = scopes.iter().flat_map(|s| s.impls.iter().map(|i| i.header.split_whitespace().collect::<Vec<_>>().join(" "))).collect();
     println!(
         "globs differential: {}: held {} solved {} refused {}; modules {} bodies {} only-modules {} only-bodies {} differ {}; impls in bodies {in_bodies:?}",
@@ -377,7 +377,7 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
 
     // The enum glob is the block's own edge, its source the enum; the twin: a block with no
     // `use Kind::*;` (`root_glob`'s) has no edge of an enum.
-    let enum_edges = |s: &BodyScope<'_>| s.blocks.iter().flat_map(|b| b.scope.as_ref().globs.iter()).filter(|g| matches!(g.source.kind, blaze_scope::DefKind::Enum)).count();
+    let enum_edges = |s: &BodyScope<'_>| s.blocks.iter().flat_map(|b| b.scope.globs.iter()).filter(|g| matches!(g.source.kind, blaze_scope::DefKind::Enum)).count();
     let with_kind = scopes.iter().find(|s| s.locals.iter().any(|l| l.name == "K")).map(enum_edges);
     let without = scopes.iter().find(|s| s.locals.iter().any(|l| l.name == "R")).map(enum_edges);
     println!("globs enum: block edges of an enum in `enum_glob` {with_kind:?}, in `root_glob` {without:?}");

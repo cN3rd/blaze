@@ -119,7 +119,7 @@ struct Version {
     calls: Seen,
 }
 
-fn seen(name: &str, verdict: &BodyVerdict<'_>) -> Seen {
+fn seen(name: &str, verdict: &BodyVerdict) -> Seen {
     assert!(verdict.is_clean(), "`{name}`'s types are clean: {verdict:?}");
     let list: &BodyReads = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e}"));
     assert_eq!(list.reach, Reach::Whole, "`{name}`'s list is whole: {verdict:?}");
@@ -129,7 +129,6 @@ fn seen(name: &str, verdict: &BodyVerdict<'_>) -> Seen {
 }
 
 fn version(text: &'static str) -> Version {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -138,11 +137,11 @@ fn version(text: &'static str) -> Version {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -150,10 +149,10 @@ fn version(text: &'static str) -> Version {
         }
     };
     let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
-    let (moves, borrows) = world.check_borrows(find("moves"), heap.alloc());
+    let (moves, borrows) = world.check_borrows(find("moves"), std::alloc::Global);
     assert!(borrows.is_clean(), "`moves` is borrow checked clean: {borrows:?}");
     let moves = seen("moves", &moves);
-    let (calls, borrows) = world.check_borrows(find("calls"), heap.alloc());
+    let (calls, borrows) = world.check_borrows(find("calls"), std::alloc::Global);
     assert!(borrows.findings.is_empty(), "`calls` has no borrow finding: {borrows:?}");
     let calls = seen("calls", &calls);
     Version { moves, calls }
@@ -246,7 +245,6 @@ where
 }
 ";
     let run = |text: &'static str| -> Seen {
-        let heap = blaze_own::testing::heap();
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -255,11 +253,11 @@ where
         let user = UserCrate { name: "outlives_read", dir: "/outlives-read/", root: "/outlives-read/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-        let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(heap.alloc());
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies(std::alloc::Global);
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -268,7 +266,7 @@ where
             })
             .map(|(b, _)| *b)
         else { panic!("`check_outlives` listed") };
-        let (types, borrows) = world.check_borrows(target, heap.alloc());
+        let (types, borrows) = world.check_borrows(target, std::alloc::Global);
         assert!(borrows.is_clean(), "`check_outlives` is borrow checked clean: {borrows:?}");
         seen("check_outlives", &types)
     };
@@ -291,7 +289,6 @@ where
 #[test]
 fn fn_ptr_abi_and_wide_tuple_clause_subjects_move_clauses_read_digest() {
     let run = |text: String| -> Seen {
-        let heap = blaze_own::testing::heap();
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -300,11 +297,11 @@ fn fn_ptr_abi_and_wide_tuple_clause_subjects_move_clauses_read_digest() {
         let user = UserCrate { name: "clause_hash", dir: "/clause-hash/", root: "/clause-hash/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: text.as_str() }];
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-        let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(heap.alloc());
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies(std::alloc::Global);
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -313,7 +310,7 @@ fn fn_ptr_abi_and_wide_tuple_clause_subjects_move_clauses_read_digest() {
             })
             .map(|(b, _)| *b)
         else { panic!("`target` listed") };
-        let (types, borrows) = world.check_borrows(target, heap.alloc());
+        let (types, borrows) = world.check_borrows(target, std::alloc::Global);
         assert!(borrows.is_clean(), "`target` is borrow checked clean: {borrows:?}");
         seen("target", &types)
     };
@@ -360,7 +357,6 @@ where
 {}
 ";
     let run = |text: &'static str| -> Seen {
-        let heap = blaze_own::testing::heap();
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -369,11 +365,11 @@ where
         let user = UserCrate { name: "unread_owner", dir: "/unread-owner/", root: "/unread-owner/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-        let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(heap.alloc());
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies(std::alloc::Global);
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -382,7 +378,7 @@ where
             })
             .map(|(b, _)| *b)
         else { panic!("`unread_owner` listed") };
-        let (types, _borrows) = world.check_borrows(target, heap.alloc());
+        let (types, _borrows) = world.check_borrows(target, std::alloc::Global);
         seen("unread_owner", &types)
     };
     const CLAUSES_DETAIL: u64 = 11;
@@ -400,7 +396,6 @@ where
 #[test]
 fn conditional_copy_impl_default_and_adt_outlives_move_read_digests() {
     let run = |text: String| -> Seen {
-        let heap = blaze_own::testing::heap();
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -409,11 +404,11 @@ fn conditional_copy_impl_default_and_adt_outlives_move_read_digests() {
         let user = UserCrate { name: "copy_reads", dir: "/copy-reads/", root: "/copy-reads/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: text.as_str() }];
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-        let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(heap.alloc());
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
+        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies(std::alloc::Global);
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -422,7 +417,7 @@ fn conditional_copy_impl_default_and_adt_outlives_move_read_digests() {
             })
             .map(|(b, _)| *b)
         else { panic!("`target` listed") };
-        let (types, _borrows) = world.check_borrows(target, heap.alloc());
+        let (types, _borrows) = world.check_borrows(target, std::alloc::Global);
         seen("target", &types)
     };
 

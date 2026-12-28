@@ -20,18 +20,18 @@
 
 use crate::test_assert::Must;
 use hashbrown::HashMap as Map;
-use blaze_ladder::Covariant;
 use blaze_ladder::body_ids::EntryBuffer;
 use blaze_ladder::front2::program::lazy::typed::{TypedGap, TypedRecords};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, run};
-use blaze_own::cap::{String as CapString, Vec as CapVec};
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 use blaze_typeck::ItemKey;
 
 // Keep the encoder's original buffers and look up each requested body by key.
 struct RefTyped<'r, B> {
     records: &'r Map<ItemKey, B, foldhash::fast::FixedState>,
-    alloc: blaze_own::Alloc<'static>,
+    alloc: std::alloc::Global,
 }
 
 impl<B: AsRef<[u8]>> TypedRecords for RefTyped<'_, B> {
@@ -39,7 +39,7 @@ impl<B: AsRef<[u8]>> TypedRecords for RefTyped<'_, B> {
         let Some(bytes) = self.records.get(&key) else {
             return Err(TypedGap::NoRecord { key });
         };
-        blaze_typeck::checked_record::decode(bytes.as_ref(), self.alloc)
+        blaze_typeck::checked_record::decode(bytes.as_ref())
             .map_err(|why| TypedGap::Record { key, why })
     }
 }
@@ -98,7 +98,7 @@ fn show(o: Opts) -> u32 {
 fn run_head(head: &str, main: &str) -> Result<u8, String> {
     let text = [head, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| format!("{e}").replace('\n', " "))
+    run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// Two base-less literals of a three-field options struct, each unwritten field its default.
@@ -1607,7 +1607,6 @@ fn lazy_program_generic_inline_for_second_check_and_from_record_run() {
     use blaze_ladder::run::RunError;
     use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
     use blaze_ladder::seam::FrontEnd;
-    use blaze_mem::Frame;
     use blaze_toolchain::ToolchainId;
 
     let body = "
@@ -1777,21 +1776,20 @@ pub extern \"C\" fn main() -> i32 {
     // 2. Build `Names` once for `ProjectWorld` (`blaze check`) and `LazyProgram` (`blaze run`).
     let text = [RECORDS_HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let alloc = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none(alloc);
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
+    let names = inputs.resolve(&crates).must("names");
 
     // Pre-check every free fn with `ProjectWorld::check_borrows` (the exact path `blaze check`
     // uses to write typed records for `blaze run`).
-    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
-        let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
+        let check_frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
         let mut fn_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
@@ -1836,7 +1834,7 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: blaze_own::Alloc<'static>,
+        alloc: std::alloc::Global,
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -1875,7 +1873,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry), alloc).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
         let mut store = MemoryStore::new_in(alloc);
-        let walk: Walk<'_> = if use_records {
+        let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
                 typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
@@ -1926,7 +1924,7 @@ pub extern \"C\" fn main() -> i32 {
 
 #[cfg(target_arch = "aarch64")]
 fn exec_bzcode10_walk(
-    walk: &blaze_ladder::body_ids::Walk<'_>,
+    walk: &blaze_ladder::body_ids::Walk,
     store: &blaze_ladder::code_records::MemoryStore<'_>,
     mut pos_of: impl FnMut(blaze_typeck::ItemKey, u32) -> (u32, u32),
     label: &str,
@@ -1938,7 +1936,6 @@ fn exec_bzcode10_walk(
     use blaze_ladder::body_ids::RowKind;
     use blaze_ladder::code_records::{CodeStore, EntryView};
     use blaze_launch_rt::sys::{Code, page};
-    use blaze_mem::align::align_up;
 
     struct Table {
         homes: HashMap<Target, u64, foldhash::fast::FixedState>,
@@ -1973,16 +1970,16 @@ fn exec_bzcode10_walk(
     }
     let pg = page().must("page size");
     let got_cap = members.len().max(16).checked_mul(4).must("fixture GOT capacity");
-    let mut off = align_up(got_cap.checked_mul(8).must("fixture GOT size"), 64);
+    let mut off = (got_cap.checked_mul(8).must("fixture GOT size")).checked_next_multiple_of(64).must("fixture alignment");
     let mut layout = Vec::with_capacity(members.len());
     for &(_, view) in &members {
-        let c_off = align_up(off, 1usize << view.code_align());
+        let c_off = (off).checked_next_multiple_of(1usize << view.code_align()).must("fixture alignment");
         off = c_off.checked_add(view.code().len()).must("fixture code end");
-        let r_off = align_up(off, 1usize << view.relro_align());
+        let r_off = (off).checked_next_multiple_of(1usize << view.relro_align()).must("fixture alignment");
         off = r_off.checked_add(view.relro().len()).must("fixture relro end");
         layout.push((c_off, r_off));
     }
-    let mut memory = Code::map(align_up(off, pg)).must("map");
+    let mut memory = Code::map((off).checked_next_multiple_of(pg).must("fixture alignment")).must("map");
     let base = u64::try_from(memory.base()).must("code address or offset");
     let mut homes = HashMap::new();
     for (i, &(symbol, _)) in members.iter().enumerate() {
@@ -2034,7 +2031,6 @@ fn project_world_checks_concrete_inline_for_diagnostics() {
     use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_ladder::program_texts::ProgramTexts;
-    use blaze_mem::Frame;
 
     let bad = [
         RECORDS_HEAD,
@@ -2054,15 +2050,14 @@ pub extern \"C\" fn main() -> i32 {
     ]
     .concat();
     let files = [SourceFile { path: "src/main.rs", text: &bad }];
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let alloc = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none(alloc);
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
+    let names = inputs.resolve(&crates).must("names");
     let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("project world");
     let mut main_item = None;
     (&names).each_item(0, &mut |it, _| {
@@ -2100,7 +2095,6 @@ fn for_fields_bounded_generic_inline_for_and_recursive_blanket_impl() {
     use blaze_ladder::run::RunError;
     use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
     use blaze_ladder::seam::FrontEnd;
-    use blaze_mem::Frame;
     use blaze_toolchain::ToolchainId;
 
     let body = "
@@ -2277,8 +2271,7 @@ pub extern \"C\" fn main() -> i32 {
     assert_eq!(run_head(RECORDS_HEAD, body), Ok(44));
 
     // 2. Build `Names` once for `ProjectWorld` and `LazyProgram`.
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let text = {
         let mut text = CapString::with_capacity(RECORDS_HEAD.len() + body.len());
         text.push_str(RECORDS_HEAD);
@@ -2286,10 +2279,7 @@ pub extern \"C\" fn main() -> i32 {
         text
     };
     let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
-    let Ok(frame) = Frame::new(blaze_mem::tag::Tag::Infer) else {
-        assert!(false, "frame");
-        return;
-    };
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none(alloc);
     let Ok(texts) = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort) else {
         assert!(false, "program texts");
@@ -2301,18 +2291,15 @@ pub extern \"C\" fn main() -> i32 {
         return;
     };
     let crates = inputs.crates();
-    let Ok(names) = inputs.resolve(&crates, blaze_own::testing::bump()) else {
+    let Ok(names) = inputs.resolve(&crates) else {
         assert!(false, "names");
         return;
     };
 
     // Pre-check every body (both free fns and impl methods) with `ProjectWorld::check_borrows`.
-    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
-        let Ok(check_frame) = Frame::new(blaze_mem::tag::Tag::Infer) else {
-            assert!(false, "check frame");
-            return;
-        };
+        let check_frame = blaze_ladder::front2::locals::LocalSources::default();
         let Ok(mut world) = ProjectWorld::new(&names, &check_frame, &files, alloc) else {
             assert!(false, "project world");
             return;
@@ -2358,7 +2345,7 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: blaze_own::Alloc<'static>,
+        alloc: std::alloc::Global,
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -2474,11 +2461,9 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
     use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_ladder::program_texts::ProgramTexts;
-    use blaze_mem::Frame;
 
     let check_fn_fails = |label: &str, body_src: &str, target_fn: &str| {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = {
             let mut src = CapString::with_capacity(RECORDS_HEAD.len() + body_src.len());
             src.push_str(RECORDS_HEAD);
@@ -2486,10 +2471,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
             src
         };
         let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
-        let Ok(frame) = Frame::new(blaze_mem::tag::Tag::Infer) else {
-            assert!(false, "{label}: frame");
-            return;
-        };
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let tc = Toolchain::none(alloc);
         let Ok(texts) = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort) else {
             assert!(false, "{label}: program texts");
@@ -2501,7 +2483,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
             return;
         };
         let crates = inputs.crates();
-        let Ok(names) = inputs.resolve(&crates, blaze_own::testing::bump()) else {
+        let Ok(names) = inputs.resolve(&crates) else {
             assert!(false, "{label}: names");
             return;
         };
@@ -2616,7 +2598,6 @@ fn lazy_program_comptime_enum_reflection_run() {
     use blaze_ladder::run::RunError;
     use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
     use blaze_ladder::seam::FrontEnd;
-    use blaze_mem::Frame;
     use blaze_toolchain::ToolchainId;
 
     let body = "
@@ -2729,19 +2710,18 @@ pub extern \"C\" fn main() -> i32 {
     // 2. LazyProgram (`SecondCheck` + `FromRecord` `blaze check -> blaze run`).
     let text = [RECORDS_HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let alloc = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none(alloc);
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
+    let names = inputs.resolve(&crates).must("names");
 
-    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
-        let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
+        let check_frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
         let mut fn_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
@@ -2786,7 +2766,7 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: blaze_own::Alloc<'static>,
+        alloc: std::alloc::Global,
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -2825,7 +2805,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry), alloc).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
         let mut store = MemoryStore::new_in(alloc);
-        let walk: Walk<'_> = if use_records {
+        let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
                 typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
@@ -3260,7 +3240,7 @@ pub extern "C" fn main() -> i32 {
 
     // 1. Front2Program end-to-end native execution
     let files = [SourceFile { path: "src/main.rs", text: &src }];
-    let got = run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared())
+    let got = run(&files, "src/main.rs", None, NEW, std::alloc::Global)
         .map_err(|e| format!("{e}").replace('\n', " "));
     assert_eq!(got, Ok(60), "Front2Program enum traits failed");
 
@@ -3281,22 +3261,20 @@ pub extern "C" fn main() -> i32 {
     use blaze_ladder::run::RunError;
     use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
     use blaze_ladder::seam::FrontEnd;
-    use blaze_mem::Frame;
     use blaze_toolchain::ToolchainId;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+    let alloc = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none(alloc);
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
+    let names = inputs.resolve(&crates).must("names");
 
-    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
-        let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
+        let check_frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
         let mut fn_items = CapVec::new();
         let mut impl_items = CapVec::new();
@@ -3365,7 +3343,7 @@ pub extern "C" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-        alloc: blaze_own::Alloc<'static>,
+        alloc: std::alloc::Global,
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
@@ -3404,7 +3382,7 @@ pub extern "C" fn main() -> i32 {
         let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry), alloc).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
         let mut store = MemoryStore::new_in(alloc);
-        let walk: Walk<'_> = if use_records {
+        let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
                 typing: FromRecord(RefTyped { records: &encoded_records, alloc }),
@@ -3512,7 +3490,7 @@ pub extern "C" fn main() -> i32 {
     for (label, body) in run_cases {
         let src = [ENUM_TRAITS_HARNESS, body].concat();
         let files = [SourceFile { path: "src/main.rs", text: &src }];
-        let res = run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared());
+        let res = run(&files, "src/main.rs", None, NEW, std::alloc::Global);
         assert!(res.is_err(), "expected compile-time rejection for: {label}");
     }
 
@@ -3522,7 +3500,6 @@ pub extern "C" fn main() -> i32 {
     use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_ladder::program_texts::ProgramTexts;
-    use blaze_mem::Frame;
 
     let def_time_cases = [
         (
@@ -3577,15 +3554,14 @@ pub extern "C" fn main() -> i32 { 0 }
     for (label, target_fn, body) in def_time_cases {
         let src = [ENUM_TRAITS_HARNESS, body].concat();
         let files = [SourceFile { path: "src/main.rs", text: &src }];
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let frame = Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let alloc = std::alloc::Global;
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let tc = Toolchain::none(alloc);
         let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("inputs");
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
+        let names = inputs.resolve(&crates).must("names");
         let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("project world");
         let mut found = None;
         (&names).each_item(0, &mut |item, _| {

@@ -9,7 +9,6 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
-use blaze_own::Alloc;
 
 const PRELUDE: &str = r#"
 #[lang = "pointee_sized"]
@@ -254,7 +253,7 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
         SourceFile { path: "src/main.rs", text: &source },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let new = NewFront {
         package: "view_types_e2e",
@@ -267,8 +266,8 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("fixture inputs");
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("fixture names");
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("checker frame");
+    let names = inputs.resolve(&crates).must("fixture names");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("body checker");
     let bodies = world.bodies(alloc);
 

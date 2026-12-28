@@ -122,14 +122,14 @@ fn of_profile_answers() {
 /// The cfg the inputs give crate 0 for `panic`, and the strategy front2 reads back.
 fn derived(panic: Panic) -> (Vec<String>, Panic) {
     let files = [SourceFile { path: "src/main.rs", text: PLAIN }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, panic).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let atoms: Vec<String> = crates[0].cfg.iter().filter(|(n, _)| *n == "panic").map(|(n, v)| format!("{n}={v:?}")).collect();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let read = of_program(&names).unwrap_or_else(|e| panic!("read back: {e}"));
     (atoms, read)
 }
@@ -166,9 +166,10 @@ impl<'t> SourceTexts<'t> for Files<'t> {
 /// depends on both). Crate 0's cfg is `Toolchain::program_cfg(user.panic)`, derived as
 /// `crates::Inputs::new` derives it ([`derive_cfg`]); the runtimes keep their records' cut.
 fn tabled_runtime(panic: Panic) -> String {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let libs: [(&str, &str); 2] = [("panic_unwind", UNWIND), ("panic_abort", ABORT)];
     let files = [SourceFile { path: "src/main.rs", text: ROOT }];
-    let tc = Toolchain::none(blaze_own::Alloc::global());
+    let tc = Toolchain::none(std::alloc::Global);
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, panic).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -213,11 +214,11 @@ fn tabled_runtime(panic: Panic) -> String {
         });
     }
     let sources = Files { user: user.files, libs: &roots };
-    let names = resolve_crates(&crates, Sysroot::default(), &sources, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &sources, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert_eq!(of_program(&names), Ok(panic), "front2 reads the program's strategy");
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the survey's frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let program = Front2Program::survey(&names, &frame, &files, &mut left_out, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let program = Front2Program::survey(&names, &frame, &files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
     // The runtime entry tabled with its body, found by its KEY and its crate by the key's crate:

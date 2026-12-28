@@ -17,21 +17,17 @@
 //! iterative (zero recursion), zero panics, zero integer `as` casts, and allocator-parametric
 //! (`blaze_own` + `hashbrown`).
 
-use core::alloc::Allocator;
 use core::fmt::Write as _;
 
 use hashbrown::HashMap as Map;
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::String as OwnString;
-use crate::guarded::SharedVec;
+use std::string::String;
+use std::vec::Vec;
+use std::string::String as OwnString;
 use blaze_surface::{Attr, AttrKind, Item, ItemDetail, ItemIndex, ItemKind};
 use blaze_zir::file_items::{Outline, outline_with_extensions};
 use blaze_zir::{Bodies, Extensions};
 use edition::PackageEdition;
 
-use crate::guarded::{format_scratch, guard};
 
 use super::inspect::{
     Hint, InspectError, InspectOpts, LineIndex, clamp_char_boundary, decimal_digits,
@@ -151,20 +147,20 @@ impl Default for ViewOpts {
 
 /// Explicit report of whether `front2` semantic typeck inlay hints ran for the inspected file.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum SemanticStatus<A: Allocator> {
+pub(crate) enum SemanticStatus {
     Complete { checked: u32 },
-    Partial { checked: u32, skipped: u32, reason: OwnString<A> },
-    Unavailable { reason: OwnString<A> },
+    Partial { checked: u32, skipped: u32, reason: OwnString },
+    Unavailable { reason: OwnString },
     Disabled,
 }
 
 /// One outline entry (top-level item or impl/trait/module member) overlapping the viewed slice.
 #[derive(Debug)]
-pub(crate) struct OutlineEntry<A: Allocator> {
+pub(crate) struct OutlineEntry {
     pub(crate) kind: &'static str,
-    pub(crate) name: OwnString<A>,
-    pub(crate) signature: OwnString<A>,
-    pub(crate) doc_summary: Option<OwnString<A>>,
+    pub(crate) name: OwnString,
+    pub(crate) signature: OwnString,
+    pub(crate) doc_summary: Option<OwnString>,
     pub(crate) line: u32,
     pub(crate) end_line: u32,
     pub(crate) depth: u8,
@@ -172,15 +168,15 @@ pub(crate) struct OutlineEntry<A: Allocator> {
 
 /// Resolved hover documentation for a local or cross-file symbol referenced in the viewed slice.
 #[derive(Debug)]
-pub(crate) struct SymbolDoc<A: Allocator + Copy> {
-    pub(crate) name: OwnString<A>,
+pub(crate) struct SymbolDoc {
+    pub(crate) name: OwnString,
     pub(crate) kind: &'static str,
-    pub(crate) signature: OwnString<A>,
-    pub(crate) doc: OwnString<A>,
-    pub(crate) summary: OwnString<A>,
-    pub(crate) defined_file: OwnString<A>,
+    pub(crate) signature: OwnString,
+    pub(crate) doc: OwnString,
+    pub(crate) summary: OwnString,
+    pub(crate) defined_file: OwnString,
     pub(crate) defined_line: u32,
-    pub(crate) ref_lines: SharedVec<u32, A>,
+    pub(crate) ref_lines: Vec<u32>,
 }
 
 /// First-reference inline `@doc` attachment for one source line in the viewed slice.
@@ -193,50 +189,46 @@ pub(crate) struct InlineDoc {
 /// Import & module hints extracted from a source file so a thin `bstd::fs` driver knows which
 /// sibling modules and workspace crates to read as [`ContextFile`]s.
 #[derive(Debug)]
-pub(crate) struct ImportHints<A: Allocator + Copy> {
+pub(crate) struct ImportHints {
     /// Non-inline `mod foo;` declarations (`(mod_name, optional_explicit_path)`).
-    pub(crate) mods: SharedVec<(OwnString<A>, Option<OwnString<A>>), A>,
+    pub(crate) mods: Vec<(OwnString, Option<OwnString>)>,
     /// Expanded `use` path segments (e.g. `["crate", "foo", "Bar"]` or `["blaze_core", "Driver"]`).
-    pub(crate) use_paths: SharedVec<SharedVec<OwnString<A>, A>, A>,
+    pub(crate) use_paths: Vec<Vec<OwnString>>,
 }
 
 /// Complete LLM-ready view of a file or file slice.
 #[derive(Debug)]
-pub(crate) struct FileView<A: Allocator + Copy> {
-    pub(crate) path: OwnString<A>,
+pub(crate) struct FileView {
+    pub(crate) path: OwnString,
     pub(crate) edition: PackageEdition,
     pub(crate) total_lines: u32,
     pub(crate) view_range: LineRange,
-    pub(crate) module_doc: Option<OwnString<A>>,
-    pub(crate) semantic_status: SemanticStatus<A>,
-    pub(crate) outline: SharedVec<OutlineEntry<A>, A>,
-    pub(crate) source: OwnString<A>,
-    pub(crate) hints: SharedVec<Hint<A>, A>,
-    pub(crate) inline_docs: SharedVec<InlineDoc, A>,
-    pub(crate) referenced_docs: SharedVec<SymbolDoc<A>, A>,
+    pub(crate) module_doc: Option<OwnString>,
+    pub(crate) semantic_status: SemanticStatus,
+    pub(crate) outline: Vec<OutlineEntry>,
+    pub(crate) source: OwnString,
+    pub(crate) hints: Vec<Hint>,
+    pub(crate) inline_docs: Vec<InlineDoc>,
+    pub(crate) referenced_docs: Vec<SymbolDoc>,
     pub(crate) show_outline: bool,
     pub(crate) show_docs: bool,
 }
 
 /// Extracts `mod` declarations and expanded `use` paths from `source` so the CLI driver can load
 /// referenced workspace/sibling files through `bstd::fs`.
-pub(crate) fn collect_import_hints<A: Allocator + Copy>(
+pub(crate) fn collect_import_hints(
     source: &str,
     edition: PackageEdition,
-    alloc: A,
-) -> ImportHints<A> {
-    let mut mods = SharedVec::new_in(alloc);
-    let mut use_paths = SharedVec::new_in(alloc);
+    alloc: std::alloc::Global,
+) -> ImportHints {
+    let mut mods = Vec::new();
+    let mut use_paths = Vec::new();
 
-    let Ok(frame) = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer) else {
-        return ImportHints { mods, use_paths };
-    };
-    let erased = blaze_own::Erased::new(&frame);
-    let outline = outline_for_edition(source, edition, erased.handle());
+    let frame = crate::front2::locals::LocalSources::default();
+    let outline = outline_for_edition(source, edition, std::alloc::Global);
 
     // Iterative stack over outline children (`None` = top-level, plus inline `mod` bodies).
-    let output_erased = Erased::new(alloc);
-    let scratch = output_erased.handle();
+    let scratch = std::alloc::Global;
     let mut parents = Vec::new();
     {  parents.push(None) };
     let mut steps = 0usize;
@@ -258,9 +250,9 @@ pub(crate) fn collect_import_hints<A: Allocator + Copy>(
                         let name = item.text(source, name_r).trim();
                         let explicit = path.map(|pr| {
                             let raw = item.text(source, pr).trim();
-                            OwnString::from_str_in(unquote_basic_str(raw), alloc)
+                            (unquote_basic_str(raw)).to_owned()
                         });
-                        mods.push_in((OwnString::from_str_in(name, alloc), explicit));
+                        mods.push(((name).to_owned(), explicit));
                     }
                 }
                 ItemDetail::Use { tree: Some(tree_r) } => {
@@ -269,11 +261,11 @@ pub(crate) fn collect_import_hints<A: Allocator + Copy>(
                     expand_use_tree(tree_text, &mut expanded, scratch);
                     for entry in expanded.iter() {
                         if !entry.path.is_empty() {
-                            let mut segs = SharedVec::with_capacity_in(entry.path.len().min(4096), alloc);
+                            let mut segs = Vec::with_capacity(entry.path.len().min(4096));
                             for &seg in entry.path.iter() {
-                                segs.push_in(OwnString::from_str_in(seg, alloc));
+                                segs.push((seg).to_owned());
                             }
-                            use_paths.push_in(segs);
+                            use_paths.push(segs);
                         }
                     }
                 }
@@ -292,16 +284,16 @@ pub(crate) fn collect_import_hints<A: Allocator + Copy>(
 
 /// Builds a complete [`FileView`] for `source` (and optional cross-file `context_files`) with
 /// zero filesystem I/O.
-pub(crate) fn inspect_file_view<A: Allocator + Copy>(
+pub(crate) fn inspect_file_view(
     path: &str,
     source: &str,
     edition: PackageEdition,
     target: InspectTarget<'_>,
     context_files: &[ContextFile<'_>],
     opts: ViewOpts,
-    store_alloc: Alloc<'static>,
-    alloc: A,
-) -> Result<FileView<A>, InspectError> {
+    store_alloc: std::alloc::Global,
+    alloc: std::alloc::Global,
+) -> Result<FileView, InspectError> {
     let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
         source,
         edition,
@@ -310,21 +302,19 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
     .map_err(InspectError::ComptimeFor)?;
     let source = expanded_comptime.expanded_text().unwrap_or(source);
 
-    let parse_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).map_err(InspectError::Frame)?;
-    let parse_erased = blaze_own::Erased::new(&parse_frame);
-    let parse_alloc = parse_erased.handle();
+    let parse_frame = crate::front2::locals::LocalSources::default();
+    let parse_alloc = std::alloc::Global;
 
-    let line_index = LineIndex::new(source, alloc);
+    let line_index = LineIndex::new(source);
     let total_lines = line_index.line_count(source);
     let outline = outline_for_edition(source, edition, parse_alloc);
 
     let module_doc = { let alloc = parse_alloc;
         extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS, alloc)
-    }.map(|doc| OwnString::from_str_in(doc.as_str(), alloc));
+    }.map(|doc| (doc.as_str()).to_owned());
 
     // 1. Collect all outline items & local symbols from the target file.
-    let output_erased = Erased::new(alloc);
-    let scratch = output_erased.handle();
+    let scratch = std::alloc::Global;
     let mut all_outline = Vec::new();
     let mut use_ranges = Vec::new();
     let mut local_defs = Vec::new();
@@ -358,26 +348,26 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
     };
 
     // Keep outline entries overlapping the viewed slice.
-    let mut filtered_outline: SharedVec<OutlineEntry<A>, A> = SharedVec::new_in(alloc);
+    let mut filtered_outline: Vec<OutlineEntry> = Vec::new();
     all_outline.as_mut_slice().reverse();
     while let Some(entry) = all_outline.pop() {
         if view_range.overlaps(entry.line, entry.end_line) {
-            filtered_outline.push_in(entry);
+            filtered_outline.push(entry);
         }
     }
 
     // 3. Collect `front2` semantic inlay hints (explicit status on partial/unavailable, never hidden).
-    let mut hints: SharedVec<Hint<A>, A> = SharedVec::new_in(alloc);
+    let mut hints: Vec<Hint> = Vec::new();
     let semantic_status = if !opts.show_types {
         SemanticStatus::Disabled
     } else {
         match inspect_source_detailed(source, edition, item_filter_for_typeck, opts.inspect, store_alloc, alloc) {
             Ok(detailed) => {
                 let checked = u32::try_from(detailed.output.items.len()).unwrap_or(u32::MAX);
-                for item in detailed.output.items.into_items() {
-                    for h in item.hints.into_items() {
+                for item in detailed.output.items.into_iter() {
+                    for h in item.hints.into_iter() {
                         if h.line >= view_range.start && h.line <= view_range.end {
-                            hints.push_in(h);
+                            hints.push(h);
                         }
                     }
                 }
@@ -388,13 +378,13 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
                     let reason = detailed
                         .first_failure
                         .map(|m| shorten_reason(m.as_str(), alloc))
-                        .unwrap_or_else(|| OwnString::from_str_in("unresolved dependency", alloc));
+                        .unwrap_or_else(|| ("unresolved dependency").to_owned());
                     SemanticStatus::Partial { checked, skipped: detailed.skipped, reason }
                 } else {
                     let reason = detailed
                         .first_failure
                         .map(|m| shorten_reason(m.as_str(), alloc))
-                        .unwrap_or_else(|| OwnString::from_str_in("no checkable functions in single-file scope", alloc));
+                        .unwrap_or_else(|| ("no checkable functions in single-file scope").to_owned());
                     SemanticStatus::Unavailable { reason }
                 }
             }
@@ -403,7 +393,7 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
                 SemanticStatus::Complete { checked: 0 }
             }
             Err(err) => {
-                let raw = format_scratch(scratch, format_args!("{err}"));
+                let raw = std::fmt::format(format_args!("{err}"));
                 let reason = shorten_reason(raw.as_str(), alloc);
                 SemanticStatus::Unavailable { reason }
             }
@@ -411,14 +401,14 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
     };
 
     // 4. Build workspace-aware DocIndex and resolve LSP-like inline + appendix hover docs.
-    let mut inline_docs: SharedVec<InlineDoc, A> = SharedVec::new_in(alloc);
-    let mut referenced_docs: SharedVec<SymbolDoc<A>, A> = SharedVec::new_in(alloc);
+    let mut inline_docs: Vec<InlineDoc> = Vec::new();
+    let mut referenced_docs: Vec<SymbolDoc> = Vec::new();
 
     if opts.show_docs {
         let mut all_defs = local_defs;
         for ctx in context_files {
             let ctx_outline = outline_for_edition(ctx.text, edition, parse_alloc);
-            let ctx_lines = LineIndex::new(ctx.text, alloc);
+            let ctx_lines = LineIndex::new(ctx.text);
             let mut unused_outline = Vec::new();
             let mut unused_imports = Vec::new();
             let mut unused_uses = Vec::new();
@@ -453,14 +443,14 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
     }
 
     Ok(FileView {
-        path: OwnString::from_str_in(path, alloc),
+        path: (path).to_owned(),
         edition,
         total_lines,
         view_range,
         module_doc,
         semantic_status,
         outline: filtered_outline,
-        source: OwnString::from_str_in(source, alloc),
+        source: (source).to_owned(),
         hints,
         inline_docs,
         referenced_docs,
@@ -471,10 +461,10 @@ pub(crate) fn inspect_file_view<A: Allocator + Copy>(
 
 /// Renders [`FileView`] into a clean, token-efficient Markdown/text view designed for LLMs and
 /// humans.
-pub(crate) fn render_llm_view<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> OwnString<A> {
+pub(crate) fn render_llm_view(view: &FileView, alloc: std::alloc::Global) -> OwnString {
     let source = view.source.as_str();
-    let lines = LineIndex::new(source, alloc);
-    let mut out = OwnString::with_capacity_in(source.len().saturating_mul(2).clamp(1024, 65536), alloc);
+    let lines = LineIndex::new(source);
+    let mut out = String::with_capacity(source.len().saturating_mul(2).clamp(1024, 65536));
 
     // 1. Compact file & slice header.
     let _ = writeln!(
@@ -654,8 +644,8 @@ pub(crate) fn render_llm_view<A: Allocator + Copy>(view: &FileView<A>, alloc: A)
 }
 
 /// Renders [`FileView`] as deterministic, properly escaped JSON.
-pub(crate) fn render_llm_json<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> OwnString<A> {
-    let mut out = OwnString::with_capacity_in(1024, alloc);
+pub(crate) fn render_llm_json(view: &FileView, alloc: std::alloc::Global) -> OwnString {
+    let mut out = String::with_capacity(1024);
     out.push_str("{\n  \"file\": ");
     write_json_str(view.path.as_str(), &mut out);
     let _ = write!(
@@ -785,9 +775,9 @@ struct UseBinding<'src> {
     alias: &'src str,
 }
 
-fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: Alloc<'a>) -> Outline {
+fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: std::alloc::Global) -> Outline {
     let surf_ed = to_surface_edition(edition.syntax);
-    outline_with_extensions(source, surf_ed, Bodies::Skipped, Extensions::NONE, alloc)
+    outline_with_extensions(source, surf_ed, Bodies::Skipped, Extensions::NONE)
 }
 
 struct FrameItem {
@@ -798,19 +788,19 @@ struct FrameItem {
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal collector threading output buffers")]
-fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
+fn collect_file_items<'src>(
     file_path: &'src str,
     source: &'src str,
     outline: &Outline,
-    line_index: &LineIndex<A>,
+    line_index: &LineIndex,
     is_local: bool,
     max_inline_doc_chars: usize,
-    out_outline: &mut Vec<OutlineEntry<A>>,
+    out_outline: &mut Vec<OutlineEntry>,
     out_defs: &mut Vec<DefRecord<'src>>,
     out_imports: &mut Vec<UseBinding<'src>>,
     out_use_ranges: &mut Vec<(usize, usize)>,
-    alloc: A,
-    scratch: Alloc<'mem>,
+    alloc: std::alloc::Global,
+    scratch: std::alloc::Global,
 ) {
     let mut work = Vec::new();
     { 
@@ -905,9 +895,9 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                 { 
                     out_outline.push(OutlineEntry {
                         kind: kind_str,
-                        name: OwnString::from_str_in(qualified.as_str(), output_alloc),
-                        signature: OwnString::from_str_in(sig.as_str(), output_alloc),
-                        doc_summary: summary_opt.map(|s| OwnString::from_str_in(s, output_alloc)),
+                        name: (qualified.as_str()).to_owned(),
+                        signature: (sig.as_str()).to_owned(),
+                        doc_summary: summary_opt.map(|s| (s).to_owned()),
                         line,
                         end_line,
                         depth: frame.depth,
@@ -968,10 +958,10 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
     }
 }
 
-fn find_outline_item<'a, A: Allocator>(
-    outline: &'a [OutlineEntry<A>],
+fn find_outline_item<'a>(
+    outline: &'a [OutlineEntry],
     wanted: &str,
-) -> Option<&'a OutlineEntry<A>> {
+) -> Option<&'a OutlineEntry> {
     // 1. Exact match on qualified or short name (`Type::method` or `foo`).
     for entry in outline {
         if entry.name.as_str() == wanted {
@@ -990,17 +980,17 @@ fn find_outline_item<'a, A: Allocator>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal doc resolver over pre-built tables")]
-fn resolve_slice_docs<A: Allocator + Copy>(
+fn resolve_slice_docs(
     target_path: &str,
     source: &str,
-    line_index: &LineIndex<A>,
+    line_index: &LineIndex,
     view_range: LineRange,
     use_ranges: &[(usize, usize)],
     imports: &[UseBinding<'_>],
     defs: &[DefRecord<'_>],
-    out_inline: &mut SharedVec<InlineDoc, A>,
-    out_symbols: &mut SharedVec<SymbolDoc<A>, A>,
-    alloc: A,
+    out_inline: &mut Vec<InlineDoc>,
+    out_symbols: &mut Vec<SymbolDoc>,
+    alloc: std::alloc::Global,
 ) {
     if defs.is_empty() {
         return;
@@ -1010,39 +1000,38 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     // - `by_qualified`: exact `"Type::method"` or `"Enum::Variant"` or top-level name -> def index
     // - `by_short`: non-method top-level item name -> best def index (local beats external)
     // - `method_by_name`: method name -> Some(idx) if unambiguous across indexed defs, None if ambiguous
-    let erased = Erased::new(alloc);
-    let scratch = erased.handle();
-    let mut by_qualified = guard(Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
-    let mut by_short = guard(Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
-    let mut method_by_name = guard(Map::<&str, Option<usize>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let scratch = std::alloc::Global;
+    let mut by_qualified = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut by_short = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut method_by_name = Map::<&str, Option<usize>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
 
     for (idx, def) in defs.iter().enumerate() {
         let q = def.qualified_name.as_str();
-        match by_qualified.0.get(q).and_then(|&idx| defs.get(idx)) {
+        match by_qualified.get(q).and_then(|&idx| defs.get(idx)) {
             Some(prev) if !should_prefer_def(def, prev) => {}
             Some(_) | None => {
-                { by_qualified.0.insert(q, idx) };
+                { by_qualified.insert(q, idx) };
             }
         }
         if !def.is_method && def.kind != "variant" {
             let s = def.short_name.as_str();
-            match by_short.0.get(s).and_then(|&idx| defs.get(idx)) {
+            match by_short.get(s).and_then(|&idx| defs.get(idx)) {
                 Some(prev) if !should_prefer_def(def, prev) => {}
                 Some(_) | None => {
-                    { by_short.0.insert(s, idx) };
+                    { by_short.insert(s, idx) };
                 }
             }
         } else if def.is_method {
             let m = def.short_name.as_str();
-            match method_by_name.0.get(m).copied() {
+            match method_by_name.get(m).copied() {
                 None => {
-                    { method_by_name.0.insert(m, Some(idx)) };
+                    { method_by_name.insert(m, Some(idx)) };
                 }
                 Some(Some(prev)) => {
                     // Two methods with the same name: prefer local if only one is local, else mark ambiguous.
                     let Some(prev_def) = defs.get(prev) else { return };
                     if def.is_local && !prev_def.is_local {
-                        { method_by_name.0.insert(m, Some(idx)) };
+                        { method_by_name.insert(m, Some(idx)) };
                     } else if !def.is_local && prev_def.is_local {
                         // keep local
                     } else if def.defined_file == prev_def.defined_file
@@ -1050,7 +1039,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                     {
                         // same definition
                     } else {
-                        { method_by_name.0.insert(m, None) };
+                        { method_by_name.insert(m, None) };
                     }
                 }
                 Some(None) => {}
@@ -1059,7 +1048,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     }
 
     // Map explicit `use ... as Alias` bindings to their resolved `DefRecord` index.
-    let mut import_alias = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let mut import_alias = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for imp in imports {
         let Some(&last) = imp.path.last() else { continue };
         let candidate = imp
@@ -1068,16 +1057,16 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             .checked_sub(2)
             .and_then(|i| imp.path.as_slice().get(i))
             .and_then(|prev| { let _alloc = scratch;
-                qualified_index(&by_qualified.0, prev, last)
+                qualified_index(&by_qualified, prev, last)
             })
-            .or_else(|| by_short.0.get(last).copied());
+            .or_else(|| by_short.get(last).copied());
         if let Some(def_idx) = candidate {
-            { import_alias.0.insert(imp.alias, def_idx) };
+            { import_alias.insert(imp.alias, def_idx) };
         }
     }
 
     // Track `def_idx -> output symbol_index` so each symbol is deduplicated.
-    let mut emitted_map = guard(Map::<usize, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let mut emitted_map = Map::<usize, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
 
     let Some((slice_start, _)) = line_index.line_bounds(source, view_range.start) else { return };
     let Some((_, slice_end)) = line_index.line_bounds(source, view_range.end) else { return };
@@ -1171,10 +1160,10 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                         segs.as_slice(),
                         prev_was_dot,
                         followed_by_paren,
-                        &import_alias.0,
-                        &by_qualified.0,
-                        &by_short.0,
-                        &method_by_name.0,
+                        &import_alias,
+                        &by_qualified,
+                        &by_short,
+                        &method_by_name,
                         alloc,
                     )
                 };
@@ -1184,31 +1173,31 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                     let is_self_def = def.defined_file == target_path
                         && tok_start >= def.def_byte_start
                         && tok_start < def.def_byte_end;
-                    if !is_self_def && (out_symbols.len() < MAX_REFERENCED_SYMBOLS || emitted_map.0.contains_key(&def_idx)) {
+                    if !is_self_def && (out_symbols.len() < MAX_REFERENCED_SYMBOLS || emitted_map.contains_key(&def_idx)) {
                         let (line_num, _) = line_index.line_col(source, tok_start);
-                        if let Some(&sym_idx) = emitted_map.0.get(&def_idx) {
+                        if let Some(&sym_idx) = emitted_map.get(&def_idx) {
                             if let Some(sym) = out_symbols.as_mut_slice().get_mut(sym_idx) {
                                 let ref_lines = &mut (*sym).ref_lines;
                                 if ref_lines.last().copied() != Some(line_num) {
-                                    ref_lines.push_in(line_num);
+                                    ref_lines.push(line_num);
                                 }
                             }
                         } else {
                             let sym_idx = out_symbols.len();
-                            { emitted_map.0.insert(def_idx, sym_idx) };
-                            let mut ref_lines = SharedVec::new_in(alloc);
-                            ref_lines.push_in(line_num);
-                            out_symbols.push_in(SymbolDoc {
-                                name: OwnString::from_str_in(def.qualified_name.as_str(), alloc),
+                            { emitted_map.insert(def_idx, sym_idx) };
+                            let mut ref_lines = Vec::new();
+                            ref_lines.push(line_num);
+                            out_symbols.push(SymbolDoc {
+                                name: (def.qualified_name.as_str()).to_owned(),
                                 kind: def.kind,
-                                signature: OwnString::from_str_in(def.signature.as_str(), alloc),
-                                doc: OwnString::from_str_in(def.doc.as_str(), alloc),
-                                summary: OwnString::from_str_in(def.summary.as_str(), alloc),
-                                defined_file: OwnString::from_str_in(def.defined_file, alloc),
+                                signature: (def.signature.as_str()).to_owned(),
+                                doc: (def.doc.as_str()).to_owned(),
+                                summary: (def.summary.as_str()).to_owned(),
+                                defined_file: (def.defined_file).to_owned(),
                                 defined_line: def.defined_line,
                                 ref_lines,
                             });
-                            out_inline.push_in(InlineDoc { line: line_num, symbol_index: sym_idx });
+                            out_inline.push(InlineDoc { line: line_num, symbol_index: sym_idx });
                         }
                     }
                 }
@@ -1238,7 +1227,7 @@ fn resolve_token_path(
     by_qualified: &Map<&str, usize, foldhash::fast::FixedState>,
     by_short: &Map<&str, usize, foldhash::fast::FixedState>,
     method_by_name: &Map<&str, Option<usize>, foldhash::fast::FixedState>,
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Option<usize> {
     let first_pair = *segs.first()?;
     let first = source.get(first_pair.0..first_pair.1)?;
@@ -1324,7 +1313,7 @@ fn extract_clean_signature<'mem>(
     source: &str,
     item: &Item,
     attrs: &[Attr],
-    _alloc: Alloc<'mem>,
+    _alloc: std::alloc::Global,
 ) -> String {
     let sig_file = item.in_file(item.signature);
     let sig_start = usize::try_from(sig_file.start).unwrap_or(0).min(source.len());
@@ -1387,7 +1376,7 @@ fn extract_doc_from_slice<'mem>(
     item: Option<&Item>,
     attrs: &[Attr],
     max_chars: usize,
-    _alloc: Alloc<'mem>,
+    _alloc: std::alloc::Global,
 ) -> Option<String> {
     let mut out = String::new();
     let mut chars = 0usize;
@@ -1511,7 +1500,7 @@ struct UseTreeEntry<'src> {
 fn expand_use_tree<'src, 'mem>(
     tree: &'src str,
     out: &mut Vec<UseBinding<'src>>,
-    scratch: Alloc<'mem>,
+    scratch: std::alloc::Global,
 ) {
     let mut stack = Vec::new();
     { let _alloc = scratch;
@@ -1671,10 +1660,10 @@ fn unquote_basic_str(raw: &str) -> &str {
     raw
 }
 
-fn shorten_reason<A: Allocator>(msg: &str, alloc: A) -> OwnString<A> {
+fn shorten_reason(msg: &str, alloc: std::alloc::Global) -> OwnString {
     let first_line = msg.lines().next().unwrap_or(msg).trim();
     let trimmed = first_line.strip_prefix("inspect: ").unwrap_or(first_line);
-    let mut out = OwnString::new_in(alloc);
+    let mut out = String::new();
     for (n, ch) in trimmed.chars().enumerate() {
         if n >= 140 {
             out.push_str("...");
@@ -1829,14 +1818,11 @@ fn is_generic_method_name(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Alloc, ContextFile, InspectTarget, LineRange, OwnString, SemanticStatus, Vec, ViewOpts,
-        collect_import_hints, expand_use_tree, inspect_file_view, render_llm_json, render_llm_view,
-    };
+    use super::{ContextFile, InspectTarget, LineRange, OwnString, SemanticStatus, Vec, ViewOpts, collect_import_hints, expand_use_tree, inspect_file_view, render_llm_json, render_llm_view};
     use crate::front2::inspect::RUST_2024;
 
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
+    fn test_alloc() -> std::alloc::Global {
+        std::alloc::Global
     }
 
     #[test]

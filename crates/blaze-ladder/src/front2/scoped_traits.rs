@@ -1,9 +1,7 @@
 //! Trait discipline and lexical witness selection for impl buckets.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
-use crate::guarded::Covariant;
 
 use super::{ItemKey, LibKey, Name, Shape, Want};
 
@@ -16,14 +14,8 @@ pub(crate) enum WitnessResolution {
     Ambiguous(LibKey, LibKey),
 }
 
-struct Scope(Covariant<'static, Map<(ItemKey, Shape, Option<Name>), WitnessResolution, foldhash::fast::FixedState>>);
-
-impl Clone for Scope {
-    fn clone(&self) -> Self {
-        let (bindings, owner) = self.0.get();
-        Self(Covariant::new(bindings.clone(), *owner))
-    }
-}
+#[derive(Clone)]
+struct Scope(Map<(ItemKey, Shape, Option<Name>), WitnessResolution, foldhash::fast::FixedState>);
 
 /// A named binding participates in both implicit and explicit lookup. Each
 /// scope records its own result so leaving it restores both lookups together.
@@ -35,23 +27,23 @@ pub(crate) struct ScopedWitnessTable {
 
 impl Default for ScopedWitnessTable {
     fn default() -> Self {
-        Self::new_in(Alloc::global())
+        Self::new_in(std::alloc::Global)
     }
 }
 
 impl ScopedWitnessTable {
-    pub(crate) fn new_in(alloc: Alloc<'static>) -> Self {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
         Self {
-            root: Scope(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            root: Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             scopes: Vec::new(),
         }
     }
 
     #[cfg(test)]
     pub(crate) fn push_scope(&mut self) {
-        let owner = self.root.0.get().1;
+        let owner = std::alloc::Global;
         { 
-            self.scopes.push(Scope(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), owner)));
+            self.scopes.push(Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
         }
     }
 
@@ -66,7 +58,7 @@ impl ScopedWitnessTable {
     /// not introduce a second candidate for implicit lookup.
     pub(crate) fn register(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
-        { let _alloc = scope.0.get().1;
+        { let _alloc = std::alloc::Global;
             for selector in core::iter::once(None).chain(name.map(Some)) {
                 let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {
@@ -97,7 +89,7 @@ impl ScopedWitnessTable {
     fn lookup(&self, trait_: ItemKey, shape: Shape, name: Option<Name>) -> WitnessResolution {
         self.scopes.iter().rev()
             .chain(core::iter::once(&self.root))
-            .find_map(|scope| scope.0.get().0.get(&(trait_, shape, name)).copied())
+            .find_map(|scope| scope.0.get(&(trait_, shape, name)).copied())
             .unwrap_or(WitnessResolution::Missing)
     }
 }

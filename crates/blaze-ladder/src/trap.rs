@@ -71,13 +71,8 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicPtr, AtomicU8, AtomicUsize, Ordering};
 
 use blaze_launch::{Frame, FrameKind};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::SharedAlloc;
 use std::string::String;
 
-use crate::guarded::format_into;
 
 /// The status a run that trapped ends with: the PROGRAM's own failure, never blaze's
 /// (decision D86: "the program's own status passes through unchanged (Rust's 101 stays the
@@ -473,7 +468,7 @@ pub(crate) fn locate(driver: &blaze_launch_rt::Driver, caught: &Caught) -> Resul
     let base = driver.base();
     let at = |address: usize, kind: FrameKind| -> Located {
         let Some(offset) = address.checked_sub(base) else { return Located::NoBody { area_offset: 0 } };
-        let offset = blaze_own::Int::widen_to::<u64>(offset);
+        let offset = ((offset) as u64);
         match driver.placed(Frame { at: offset, kind }) {
             Some(body) => Located::Body { slot: body.slot.0, offset: offset - body.range.at },
             None => Located::NoBody { area_offset: offset },
@@ -506,9 +501,9 @@ pub struct Trap {
 }
 
 // A trap can be passed across threads with the allocator that owns its diagnostic strings.
-type TrapText = (String, SharedAlloc<'static>);
+type TrapText = (String, std::alloc::Global);
 
-fn trap_text(alloc: SharedAlloc<'static>) -> TrapText {
+fn trap_text(alloc: std::alloc::Global) -> TrapText {
 
     (String::new(), alloc)
 }
@@ -516,22 +511,22 @@ fn trap_text(alloc: SharedAlloc<'static>) -> TrapText {
 impl Trap {
     /// The trap `code` at `offset` in the body of `slot`, called from `callers`; `paths` is each
     /// slot's function path, by slot (run.rs `Built::paths`).
-    pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>], alloc: SharedAlloc<'static>) -> Trap {
+    pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>], alloc: std::alloc::Global) -> Trap {
         let mut function = trap_text(alloc);
         let mut line = trap_text(alloc);
-        { let alloc = Alloc::from(alloc);
+        { let alloc = alloc;
             name_slot(&mut function.0, paths, slot, alloc);
-            format_into(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str()), alloc);
+            std::fmt::write(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str())).expect("formatting into a String");
             for (n, frame) in callers.frames().iter().enumerate() {
                 line.0.push_str(if n == 0 { ", called from " } else { ", " });
                 match *frame {
                     Located::Body { slot, offset } => {
                         line.0.push('`');
                         name_slot(&mut line.0, paths, slot, alloc);
-                        format_into(&mut line.0, format_args!("` +{offset:#x}"), alloc);
+                        std::fmt::write(&mut line.0, format_args!("` +{offset:#x}")).expect("formatting into a String");
                     }
                     Located::NoBody { area_offset } => {
-                        format_into(&mut line.0, format_args!("an address of the code area with no placed body (+{area_offset:#x})"), alloc);
+                        std::fmt::write(&mut line.0, format_args!("an address of the code area with no placed body (+{area_offset:#x})")).expect("formatting into a String");
                     }
                 }
             }
@@ -539,16 +534,16 @@ impl Trap {
                 WalkEnd::Entered => {}
                 WalkEnd::Null => line.0.push_str("; the frame chain ended at a null frame pointer inside the placed code"),
                 WalkEnd::Outside { fp } => {
-                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is outside the thread's stack and was not read"), alloc);
+                    std::fmt::write(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is outside the thread's stack and was not read")).expect("formatting into a String");
                 }
                 WalkEnd::Misaligned { fp } => {
-                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not 16-byte aligned and was not read"), alloc);
+                    std::fmt::write(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not 16-byte aligned and was not read")).expect("formatting into a String");
                 }
                 WalkEnd::NotRising { fp } => {
-                    format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not above the frame before it and was not read"), alloc);
+                    std::fmt::write(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not above the frame before it and was not read")).expect("formatting into a String");
                 }
                 WalkEnd::Cap => {
-                    format_into(&mut line.0, format_args!("; callers past the {MOST_CALLERS}th were not read"), alloc);
+                    std::fmt::write(&mut line.0, format_args!("; callers past the {MOST_CALLERS}th were not read")).expect("formatting into a String");
                 }
             }
         }
@@ -584,11 +579,11 @@ impl core::fmt::Debug for Trap {
 
 /// `slot`'s path, or the slot by number when `paths` has none for it (a placement with more
 /// slots than the build named: said as such, never guessed).
-fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: Alloc<'_>) {
+fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: std::alloc::Global) {
     match paths.get((slot as usize)) {
         Some(path) => out.push_str(path),
         None => {
-            format_into(out, format_args!("slot {slot}, which the build gave no path"), alloc);
+            std::fmt::write(out, format_args!("slot {slot}, which the build gave no path")).expect("formatting into a String");
         }
     }
 }
@@ -741,9 +736,9 @@ unsafe fn regs(context: *mut c_void) -> Regs {
     // kernel saved for this signal (`__darwin_mcontext64`), valid as long as the context.
     let ss = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
     Regs {
-        pc: blaze_own::Int::truncate_to::<usize>(ss.__pc),
-        fp: blaze_own::Int::truncate_to::<usize>(ss.__fp),
-        sp: blaze_own::Int::truncate_to::<usize>(ss.__sp),
+        pc: ((ss.__pc) as usize),
+        fp: ((ss.__fp) as usize),
+        sp: ((ss.__sp) as usize),
     }
 }
 
@@ -755,9 +750,9 @@ unsafe fn regs(context: *mut c_void) -> Regs {
     let mc = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext };
     let [.., fp, _] = &mc.regs;
     Regs {
-        pc: blaze_own::Int::truncate_to::<usize>(mc.pc),
-        fp: blaze_own::Int::truncate_to::<usize>(*fp),
-        sp: blaze_own::Int::truncate_to::<usize>(mc.sp),
+        pc: ((mc.pc) as usize),
+        fp: ((*fp) as usize),
+        sp: ((mc.sp) as usize),
     }
 }
 
@@ -771,9 +766,9 @@ unsafe fn resume_at(context: *mut c_void, pc: usize, x0: usize, x1: usize) {
     // SAFETY: the caller's contract; sigreturn loads the thread state from this context.
     let ss = unsafe { &mut (*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
     let [arg0, arg1, ..] = &mut ss.__x;
-    *arg0 = blaze_own::Int::widen_to::<u64>(x0);
-    *arg1 = blaze_own::Int::widen_to::<u64>(x1);
-    ss.__pc = blaze_own::Int::widen_to::<u64>(pc);
+    *arg0 = ((x0) as u64);
+    *arg1 = ((x1) as u64);
+    ss.__pc = ((pc) as u64);
 }
 
 /// # Safety
@@ -784,9 +779,9 @@ unsafe fn resume_at(context: *mut c_void, pc: usize, x0: usize, x1: usize) {
     // SAFETY: the caller's contract; rt_sigreturn loads the registers from this context.
     let mc = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext };
     let [arg0, arg1, ..] = &mut mc.regs;
-    *arg0 = blaze_own::Int::widen_to::<u64>(x0);
-    *arg1 = blaze_own::Int::widen_to::<u64>(x1);
-    mc.pc = blaze_own::Int::widen_to::<u64>(pc);
+    *arg0 = ((x0) as u64);
+    *arg1 = ((x1) as u64);
+    mc.pc = ((pc) as u64);
 }
 
 /// The SIGTRAP handler (the module doc says what it may do and why).
@@ -832,7 +827,7 @@ extern "C" fn on_trap(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut
         // as `Watch::catch` says).
         let word = unsafe { (regs.pc as *const u32).read_volatile() };
         if let Some(brk) = brk_code(word) {
-            say_other_thread(TrapCode::of(brk), blaze_own::Int::widen_to::<u64>(regs.pc - lo));
+            say_other_thread(TrapCode::of(brk), ((regs.pc - lo) as u64));
             // SAFETY: the process's end, as stub.rs `stopped` ends it from another thread:
             // other threads may hold any lock, so nothing is flushed or unwound.
             unsafe { libc::_exit(c_int::from(PROGRAM_TRAPPED)) }
@@ -878,7 +873,7 @@ fn hex(value: u64, out: &mut [u8; 16]) -> &[u8] {
     let mut rest = value;
     let mut start = 0;
     for (at, byte) in out.iter_mut().enumerate().rev() {
-        let digit = blaze_own::Int::truncate_to::<u8>(rest & 0xf);
+        let digit = ((rest & 0xf) as u8);
         *byte = if digit < 10 { b'0' + digit } else { b'a' + (digit - 10) };
         rest >>= 4;
         if rest == 0 {
@@ -970,7 +965,7 @@ mod tests {
         assert_eq!(TrapCode::of(7), TrapCode::Lir(7));
         let paths: [Box<str>; 2] = [Box::from("main"), Box::from("boom")];
         let callers = Callers::new(&[Located::Body { slot: 0, offset: 0x24 }], WalkEnd::Entered);
-        let trap = Trap::new(TrapCode::Unreachable, 1, 0x18, &callers, &paths, blaze_own::testing::heap().shared());
+        let trap = Trap::new(TrapCode::Unreachable, 1, 0x18, &callers, &paths, std::alloc::Global);
         assert_eq!(trap.line(), "the program trapped (`brk #0xff02`, unreachable) in `boom` +0x18, called from `main` +0x24");
         assert_eq!(trap.function(), "boom");
         println!("LINE: {trap}");

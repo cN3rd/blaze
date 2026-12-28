@@ -8,7 +8,7 @@
 
 use blaze_id::{ContentId, ItemKey};
 use std::vec::Vec;
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::names_cells::CellSink as _;
 use blaze_surface::Namespace;

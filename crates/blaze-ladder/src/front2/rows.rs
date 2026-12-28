@@ -6,12 +6,11 @@
 //! to make a head it meets on the spot instead of ending the round (a round re-runs the body's
 //! whole inference), a row filed during the check must not move a row an earlier answer still
 //! points into. A hash map moves its values when it grows; these tables keep each value
-//! in a [`SharedSegs`] (doubling segments, a new one allocated as it grows, none ever moved)
+//! in a [`FrozenVec`] of boxed rows
 //! and the map holds only the row's index.
 //!
 //! What makes the rows sound, with no `unsafe` for them here: every value is a published
-//! element of the `SharedSegs`, which is written once, never written again through `&self`, and
-//! dropped only when the table is (blaze-own segs.rs states that). A reader's `&V` is to that
+//! element of the `FrozenVec`, which is never removed through `&self`. A reader's `&V` is to that
 //! element, never to the index map's buckets, so neither a later insert (which may grow the
 //! map), a replacement (a new row; the index moves to it) nor a removal (the key leaves the
 //! index; the row stays) can move or free what an answer holds. The index map is behind a
@@ -19,25 +18,13 @@
 //!
 //! Iteration is in the order the live rows were filed: every caller sorts (rule 25), as it
 //! did over the map's order.
-//!
-//! Whose memory (lane RP3, 2026-11-17): the caller's allocator, handed in (`new_in`), for the
-//! rows and the index alike, freed when the table drops. Before, each table and each type
-//! column reserved its own `blaze_mem` region (an `mmap` at the first row, an `munmap` at the
-//! drop), and a heads store (`Store`, `Lives`, `PortableTys`) is made per head and per body:
-//! tempo's `engine-check` paid two kernel calls per table per body. Now a store's tables are
-//! in the allocator its maker hands `Store::new` (blaze-cli engine_bodies.rs: the request's
-//! heap), which maps nothing per table; the rows stay where they were filed because
-//! [`SharedSegs`] grows by new segments, never by moving one.
 
 use core::alloc::{Allocator, Layout};
 use core::cell::{Cell, RefCell};
 use core::hash::Hash;
 use core::ptr::NonNull;
-use std::alloc::Global;
-
+use elsa::FrozenVec;
 use hashbrown::HashMap as Map;
-use blaze_own::Erased;
-use blaze_own::SharedSegs;
 
 /// Maximum number of published rows, including replacements.
 const MOST_ROWS: usize = 1 << 22;
@@ -57,24 +44,18 @@ impl core::fmt::Display for RowsError {
     }
 }
 
-type RowIndex<K, A> = (Map<K, u32, foldhash::fast::FixedState>, A);
-
-/// Keyed rows, filed through `&self`, each at an address that holds until the table drops; in
-/// the allocator `A` the table was made with (the module docs say whose).
-pub struct Rows<K, V, A: Allocator + Copy = Global> {
-    /// Every row ever filed, with its key, in segments that never move.
-    rows: SharedSegs<(K, V), A>,
+/// Keyed rows, filed through `&self`, each at an address that holds until the table drops.
+pub struct Rows<K, V> {
+    rows: FrozenVec<Box<(K, V)>>,
     /// Each live key's row.
-    at: RefCell<RowIndex<K, A>>,
+    at: RefCell<Map<K, u32, foldhash::fast::FixedState>>,
 }
 
-impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
-    /// An empty table in `alloc` (its rows and its index): nothing is allocated until a row is
-    /// filed.
-    pub fn new_in(alloc: A) -> Rows<K, V, A> {
+impl<K: Copy + Eq + Hash, V> Rows<K, V> {
+    pub fn new() -> Self {
         Rows {
-            rows: SharedSegs::new_in(alloc),
-            at: RefCell::new((Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            rows: FrozenVec::new(),
+            at: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
         }
     }
 
@@ -84,12 +65,12 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
 
     /// The live row of `k`.
     pub fn get(&self, k: &K) -> Option<&V> {
-        let i = *self.at.borrow().0.get(k)?;
+        let i = *self.at.borrow().get(k)?;
         self.row(i).map(|(_, v)| v)
     }
 
     pub fn contains_key(&self, k: &K) -> bool {
-        self.at.borrow().0.contains_key(k)
+        self.at.borrow().contains_key(k)
     }
 
     /// Files `v` as `k`'s row: a new row, so every reference to the row it replaces (returned)
@@ -102,12 +83,8 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
             Ok(i) if filed < MOST_ROWS => i,
             Ok(_) | Err(_) => return Err(RowsError::Full { max: MOST_ROWS }),
         };
-        let mut appender = self.rows.appender().ok_or(RowsError::ReentrantInsert)?;
-        appender.push((k, v));
-        drop(appender);
-        let (at, storage) = &mut *index;
-        let erased = Erased::new(&*storage);
-        let old = { at.insert(k, i) };
+        self.rows.push(Box::new((k, v)));
+        let old = index.insert(k, i);
         Ok(old.and_then(|old| self.row(old)).map(|(_, v)| v))
     }
 
@@ -123,13 +100,13 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
 
     fn live_index(&self, k: &K) -> Result<Option<u32>, RowsError> {
         let index = self.at.try_borrow().map_err(|_| RowsError::ReentrantInsert)?;
-        Ok(index.0.get(k).copied())
+        Ok(index.get(k).copied())
     }
 
     /// Takes `k` out of the index: its row stays where it is (an answer may hold it), and is
     /// returned.
     pub(crate) fn remove(&self, k: &K) -> Option<&V> {
-        let old = self.at.borrow_mut().0.remove(k)?;
+        let old = self.at.borrow_mut().remove(k)?;
         self.row(old).map(|(_, v)| v)
     }
 
@@ -145,21 +122,16 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
     pub(crate) fn restore_override(&self, k: K, prev: Option<u32>) {
         match prev {
             Some(i) => {
-                let mut index = self.at.borrow_mut();
-                let (at, storage) = &mut *index;
-                let erased = Erased::new(&*storage);
-                { let alloc = erased.handle();
-                    let _ = at.insert(k, i);
-                }
+                self.at.borrow_mut().insert(k, i);
             }
             None => {
-                let _ = self.at.borrow_mut().0.remove(&k);
+                self.at.borrow_mut().remove(&k);
             }
         }
     }
 
     pub fn len(&self) -> usize {
-        self.at.borrow().0.len()
+        self.at.borrow().len()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -171,7 +143,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         let filed = self.rows.len();
         (0..filed).filter_map(move |i| {
             let (k, v) = self.rows.get(i)?;
-            let &live = self.at.borrow().0.get(k)?;
+            let &live = self.at.borrow().get(k)?;
             (usize::try_from(live) == Ok(i)).then_some((k, v))
         })
     }
@@ -181,21 +153,22 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
     }
 
     /// Drops all filed rows and resets the table to empty (`&mut self`: no live references),
-    /// retaining the first segment and bounded index capacity for reuse.
+    /// retaining bounded capacity for reuse.
     pub(crate) fn clear(&mut self) {
-        self.rows.clear_keep_first();
-        let (at, storage) = &mut *self.at.get_mut();
+        let rows = self.rows.as_mut();
+        rows.clear();
+        if rows.capacity() > 256 {
+            rows.shrink_to(64);
+        }
+        let at = self.at.get_mut();
         at.clear();
         if at.capacity() > 256 {
-            let erased = Erased::new(&*storage);
-            { let alloc = erased.handle();
-                at.shrink_to(64);
-            }
+            at.shrink_to(64);
         }
     }
 }
 
-impl<K: Copy + Eq + Hash + core::fmt::Debug, V: core::fmt::Debug, A: Allocator + Copy> core::fmt::Debug for Rows<K, V, A> {
+impl<K: Copy + Eq + Hash + core::fmt::Debug, V: core::fmt::Debug> core::fmt::Debug for Rows<K, V> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_map().entries(self.iter()).finish()
     }
@@ -349,7 +322,7 @@ impl<T: Copy, A: Allocator> Drop for StableColumn<T, A> {
 
 /// A type table over [`StableColumn`]s in `alloc` (blaze-typeck `PortableTys::new_stable`):
 /// interned through `&self` too, its columns in `alloc` (the module docs say whose).
-pub fn stable_tys(alloc: blaze_own::Alloc<'_>) -> Result<blaze_typeck::PortableTys<'_>, blaze_typeck::CheckError> {
+pub fn stable_tys(alloc: std::alloc::Global) -> Result<blaze_typeck::PortableTys<'static>, blaze_typeck::CheckError> {
     let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> = std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
     let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> = std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
     let record_schemas: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>> =
@@ -358,17 +331,18 @@ pub fn stable_tys(alloc: blaze_own::Alloc<'_>) -> Result<blaze_typeck::PortableT
         std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
     let record_defaults: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::PTy, u64)>> =
         std::boxed::Box::new_in(StableColumn::new_in(alloc), alloc);
-    blaze_typeck::PortableTys::new_stable(alloc, nodes, lists, record_schemas, record_names, record_defaults)
+    blaze_typeck::PortableTys::new_stable(nodes, lists, record_schemas, record_names, record_defaults)
 }
 
 #[cfg(test)]
 mod tests {
 
-use std::vec::Vec;
+    use std::alloc::Global;
+    use std::vec::Vec;
     use blaze_typeck::{CheckError, List, Malformed, OwnTys, PNode, PTy, PTys, PortableTys};
 
 
-    use super::{Global, Rows, RowsError, StableColumn, stable_tys};
+    use super::{Rows, RowsError, StableColumn, stable_tys};
 
     #[test]
     fn clear_reuses_only_the_small_live_column_buffer() {
@@ -397,9 +371,9 @@ use std::vec::Vec;
     /// `Vec` moves its nodes when it grows.
     #[test]
     fn a_stable_type_table_interns_alike_through_a_shared_borrow() {
-        let g = blaze_own::testing::heap().alloc();
+        let g = std::alloc::Global;
         let stable = crate::must_ok(stable_tys(g), "the stable table");
-        let mut owned = PortableTys::new_in(g);
+        let mut owned = PortableTys::new_in();
         let unit = PNode::Tuple(blaze_typeck::List::EMPTY);
         let first = crate::must_ok(stable.intern_shared(unit), "interned");
         assert_eq!(crate::must_ok(owned.intern(unit), "interned"), first);
@@ -432,15 +406,15 @@ use std::vec::Vec;
     /// late id by type of error (`Malformed::TypeOrder`; a late list: `Malformed::List`).
     #[test]
     fn a_view_taken_before_an_import_reads_it() {
-        let g = blaze_own::testing::heap().alloc();
+        let g = std::alloc::Global;
         let stable = crate::must_ok(stable_tys(g), "the stable table");
-        let mut owned = PortableTys::new_in(g);
+        let mut owned = PortableTys::new_in();
         let unit = PNode::Tuple(List::EMPTY);
         let first = crate::must_ok(stable.intern_shared(unit), "interned");
         assert_eq!(crate::must_ok(owned.intern(unit), "interned"), first);
         let old = stable.view();
         let old_len = old.len();
-        let seeded = OwnTys::in_base(g);
+        let seeded = OwnTys::in_base();
         let body_view = crate::must_ok(seeded.view(&stable), "a seeded body's view");
         let mut made = Vec::new();
         let mut last = first;
@@ -488,12 +462,12 @@ use std::vec::Vec;
 
     #[test]
     fn reentrant_insert_preserves_live_row() {
-        let rows = Rows::new_in(blaze_own::testing::heap().alloc());
+        let rows = Rows::new();
         assert_eq!(rows.insert(1, 10), Ok(None));
-        let appender = crate::must_some(rows.rows.appender(), "exclusive appender");
+        let index = rows.at.borrow_mut();
         assert_eq!(rows.push_override(1, 20), Err(RowsError::ReentrantInsert));
         assert_eq!(rows.insert_absent(2, 30), Err(RowsError::ReentrantInsert));
-        drop(appender);
+        drop(index);
         assert_eq!(rows.get(&1), Some(&10));
         assert_eq!(rows.len(), 1);
     }
@@ -504,8 +478,8 @@ use std::vec::Vec;
     /// or may not move its allocation.
     #[test]
     fn a_row_never_moves() {
-        let g = blaze_own::testing::heap().alloc();
-        let rows = Rows::new_in(g);
+        let g = std::alloc::Global;
+        let rows = Rows::new();
         { let alloc = g;
             crate::must_ok(rows.insert(1u64, <[_]>::to_vec(&[7u64, 8, 9])), "file row");
         }

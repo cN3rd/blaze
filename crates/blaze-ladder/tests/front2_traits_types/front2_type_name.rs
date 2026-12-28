@@ -67,7 +67,6 @@ fn note(s: &str) {
 
 #[test]
 fn type_name_prints_item_paths_from_the_records() {
-    let heap = blaze_own::testing::heap();
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -76,16 +75,16 @@ fn type_name_prints_item_paths_from_the_records() {
     let user = UserCrate { name: "type_names", dir: "/type_names/", root: "/type_names/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let mut buckets = None;
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, heap.alloc())
+        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -105,7 +104,7 @@ fn type_name_prints_item_paths_from_the_records() {
         keys.push(front.keys.item(k).unwrap_or_else(|_| panic!("{name}'s key")));
     }
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut consts = Consts::new_in(std::alloc::Global);
     let mut lines = Vec::new();
     for ((name, _), key) in cases.iter().zip(keys) {
         let line = match consts.value(&mut records, prepared, key) {
@@ -181,7 +180,7 @@ const unsafe fn transmute<Src, Dst>(src: Src) -> Dst;
 fn run_local_no_core(body: &str) -> Result<u8, String> {
     let text = [LOCAL_HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: LOCAL_PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, LOCAL_NEW, blaze_own::testing::heap().shared())
+    blaze_ladder::run::run(&files, "src/main.rs", None, LOCAL_NEW, std::alloc::Global)
         .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
@@ -450,8 +449,7 @@ fn real_core_any_type_name_and_type_name_of_val_for_local_and_impl_items() {
     use blaze_ladder::front2::program::Front2Program;
     use blaze_ladder::seam::FrontEnd;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let main = r#"
@@ -567,20 +565,20 @@ pub extern "C" fn main() -> i32 {
     };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: main }];
 
     // 1. Evaluate `const` items using real `core::any::type_name` and `core::any::type_name_of_val`
     //    via `ConstsWorld`.
     {
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
         let mut buckets = None;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let root = names.root(0);
         let lib = |name: &'static str| {
-            names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+            names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
                 .ok()
                 .and_then(|f| f.whole(1))
                 .map(|d| d.key)
@@ -595,7 +593,7 @@ pub extern "C" fn main() -> i32 {
         ];
         let keys = cases.map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
         let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-        let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+        let mut consts = Consts::new_in(std::alloc::Global);
         for ((name, want), &key) in cases.iter().zip(keys.iter()) {
             let rec = consts.value(&mut records, prepared, key).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
             let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);
@@ -614,7 +612,7 @@ pub extern "C" fn main() -> i32 {
     // 2. Verify `Front2Program::type_names()` (used by `FrontAdts` and `code_reads::Recorded`)
     //    returns the same paths and builds + runs the full program with real `core::any`.
     {
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut program = Front2Program::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("Front2Program: {e}"));
         let tn = program.type_names().must("Front2Program implements TypeNames");
         let mut main_path = std::string::String::new();
@@ -629,7 +627,7 @@ pub extern "C" fn main() -> i32 {
 
         let built = blaze_ladder::run::build_with(&mut program, blaze_build::OverflowChecks::On, alloc)
             .unwrap_or_else(|e| panic!("build_with failed: {e}"));
-        let status = blaze_ladder::run::run_built(built, None, heap.shared()).unwrap_or_else(|e| panic!("run_built failed: {e}"));
+        let status = blaze_ladder::run::run_built(built, None, std::alloc::Global).unwrap_or_else(|e| panic!("run_built failed: {e}"));
         assert_eq!(status, 0, "real core::any::type_name and type_name_of_val must pass at runtime");
     }
 }
@@ -638,8 +636,7 @@ pub extern "C" fn main() -> i32 {
 fn dyn_associated_type_names_consteval_and_runtime() {
     use blaze_ladder::front2::program::Front2Program;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let main = r#"
@@ -715,19 +712,19 @@ pub extern "C" fn main() -> i32 {
     };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: main }];
 
     // 1. Consteval via `ConstsWorld`.
     {
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
         let mut buckets = None;
-        let prepared = Prepares::new_in(blaze_own::testing::bump());
+        let prepared = &Prepares::new();
         let root = names.root(0);
         let lib = |name: &'static str| {
-            names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+            names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
                 .ok()
                 .and_then(|f| f.whole(1))
                 .map(|d| d.key)
@@ -741,7 +738,7 @@ pub extern "C" fn main() -> i32 {
         ];
         let keys = cases.map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
         let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-        let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
+        let mut consts = Consts::new_in(std::alloc::Global);
         for ((name, want), &key) in cases.iter().zip(keys.iter()) {
             let rec = consts.value(&mut records, prepared, key).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
             let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);
@@ -760,11 +757,11 @@ pub extern "C" fn main() -> i32 {
 
     // 2. Runtime via `Front2Program` + `build_with` + `run_built`.
     {
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut program = Front2Program::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("Front2Program: {e}"));
         let built = blaze_ladder::run::build_with(&mut program, blaze_build::OverflowChecks::On, alloc)
             .unwrap_or_else(|e| panic!("build_with failed: {e}"));
-        let status = blaze_ladder::run::run_built(built, None, heap.shared()).unwrap_or_else(|e| panic!("run_built failed: {e}"));
+        let status = blaze_ladder::run::run_built(built, None, std::alloc::Global).unwrap_or_else(|e| panic!("run_built failed: {e}"));
         assert_eq!(status, 0, "runtime dyn associated type_name checks must match consteval");
     }
 }

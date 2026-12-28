@@ -26,8 +26,6 @@ use blaze_ladder::front2::reads::FactKind;
 use blaze_ladder::front2::shared_keys::{ByPlace, Look, Relative, SharedReads, SharedRecords, UnitBase, atom_digest, cfg_reads, relative_reads, shared_key};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::seam::FrontEnd;
-use blaze_ladder::Covariant;
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_scope::resolve::{Names, aligned};
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, encode};
@@ -128,7 +126,7 @@ fn with_unit<R>(tc: &Toolchain, text: &str, test: bool, f: impl FnOnce(&Names<'_
     if test {
         crates[0].key = CrateItemKey(ContentId::of("blaze program crate test", SOURCE_NAME));
     }
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/lib.rs", text }];
     f(&names, &cfg, &sources)
 }
@@ -172,10 +170,10 @@ fn show(suite: &Suite<'_, '_>) -> Vec<Shown> {
 /// The suite of `text`'s test unit, made in `f`'s hands.
 fn with_suite<R>(tc: &Toolchain, text: &str, f: impl FnOnce(&Names<'_>, &mut Suite<'_, '_>) -> R) -> R {
     with_unit(tc, text, true, |names, _cfg, sources| {
-        let g = Alloc::global();
-        let bytes = encode(names.krate(0), g).unwrap_or_else(|e| panic!("the tests record: {e}")).bytes;
-        let record = TestsRecord::open(aligned(&bytes, blaze_own::testing::bump())).unwrap_or_else(|e| panic!("the tests record does not open: {e}"));
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
+        let g = std::alloc::Global;
+        let bytes = encode(names.krate(0)).unwrap_or_else(|e| panic!("the tests record: {e}")).bytes;
+        let record = TestsRecord::open(aligned(&bytes, std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())))).unwrap_or_else(|e| panic!("the tests record does not open: {e}"));
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left: Vec<(Box<str>, blaze_ladder::front2::program::LeftOut)> = Vec::new();
         let mut suite = Front2Program::suite(names, &frame, sources, &record, Some(&mut left), g).unwrap_or_else(|e| panic!("the suite: {e}"));
         for (what, why) in &left {
@@ -226,7 +224,7 @@ fn suite_is_one_program_with_three_entries() {
 /// whether it is clean.
 type Verdict = (Vec<&'static str>, bool);
 
-fn verdict_of(v: &BodyVerdict<'_>) -> Verdict {
+fn verdict_of(v: &BodyVerdict) -> Verdict {
     let mut codes: Vec<&'static str> = v.diagnostics.iter().map(|d| d.code).collect();
     codes.sort_unstable();
     (codes, v.is_clean())
@@ -246,8 +244,8 @@ struct Body {
 const ITEMS: [&str; 3] = ["add", "width", "bump"];
 
 fn check_items(names: &Names<'_>, cfg: &[(&str, Option<&str>)], sources: &[SourceFile<'_>]) -> Vec<Body> {
-    let g = Alloc::global();
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
+    let g = std::alloc::Global;
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(names, &frame, sources, g).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies(g);
     let base = UnitBase { source: source(), relative: ByPlace::of_names(names, 0, g).must("root crate"), cfg, edition: Edition::E2024 };
@@ -309,7 +307,7 @@ fn check_items(names: &Names<'_>, cfg: &[(&str, Option<&str>)], sources: &[Sourc
 fn lib_and_test_units_share_what_reads_no_test() {
     let tc = toolchain();
     let lib = with_unit(&tc, LIB, false, check_items);
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     let mut records: SharedRecords<Verdict> = SharedRecords::new_in(g);
     let mut planted: SharedRecords<Verdict> = SharedRecords::new_in(g);
     let add_lib = lib.iter().find(|b| b.name == "add").must("add").checker;
@@ -318,7 +316,7 @@ fn lib_and_test_units_share_what_reads_no_test() {
         records.file(b.key, b.reads, b.verdict);
     }
     with_unit(&tc, LIB, true, |names, cfg, sources| {
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command's frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut world = ProjectWorld::new(names, &frame, sources, g).unwrap_or_else(|e| panic!("front2: {e}"));
         let bodies = world.bodies(g);
         let base = UnitBase { source: source(), relative: ByPlace::of_names(names, 0, g).must("root crate"), cfg, edition: Edition::E2024 };
@@ -421,8 +419,8 @@ fn reaches(tc: &Toolchain, text: &str) -> Vec<(String, Vec<String>, usize, Conte
         let own = checker_of(names.root(0)).0 >> 64;
         let mut out = Vec::new();
         for (i, r) in suite.rows.iter().enumerate() {
-            let reach = suite.reach_of(i, Alloc::global()).unwrap_or_else(|| panic!("row {i}'s reach"));
-            let again = suite.reach_of(i, Alloc::global()).must("again");
+            let reach = suite.reach_of(i, std::alloc::Global).unwrap_or_else(|| panic!("row {i}'s reach"));
+            let again = suite.reach_of(i, std::alloc::Global).must("again");
             assert_eq!(reach, again, "{}'s reach is not deterministic", r.path);
             let (names_, outside) = own_part(suite, own, &reach);
             out.push((r.path.to_string(), names_, outside, reach.digest));
@@ -528,7 +526,7 @@ mod tests {
 ";
     let tc = toolchain();
     with_suite(&tc, SUITE_LIB, |_names, suite| {
-        let alloc = blaze_own::testing::heap().shared();
+        let alloc = std::alloc::Global;
         let cases = [
             ("tests::unit_ok", 0u8),
             ("tests::result_string_ok", 0u8),

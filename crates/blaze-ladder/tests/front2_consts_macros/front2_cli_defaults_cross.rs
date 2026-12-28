@@ -153,7 +153,7 @@ const MISMATCH: [(&str, &str); 1] = [("bad_defaults_inherent", "`Cli::parse_args
 /// The texts of the two-crate layout: the dependency's file for crate `dep`, the rest as
 /// [`Inputs`] reads them (the program's files, the toolchain's packs).
 struct WithDep<'t> {
-    base: &'t Texts<'t>,
+    base: Texts<'t>,
     dep: usize,
     files: &'t [(String, String)],
 }
@@ -169,18 +169,17 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 
 /// Every listed body of crate 0 lowered and checked; the bodies that did not check as they
 /// must, and one note per body.
-fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &str) -> (Vec<String>, Vec<String>) {
+fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_ladder::front2::locals::LocalSources, user: &str) -> (Vec<String>, Vec<String>) {
     let sources = [SourceFile { path: "src/main.rs", text: user }];
-    let mut front = Front2::new(names, frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
-    let heap = blaze_own::testing::heap();
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let mut front = Front2::new(names, frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let prepared = &Prepares::new();
     let mut buckets = None;
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
     for (name, proves, clean) in CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false))) {
-        let key = names::path(names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] }, heap.alloc())
+        let key = names::path(names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -232,6 +231,7 @@ fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &str) -
 /// must be`, then `test cross_crate_value_path_args_are_inferred_not_defaulted ... ok`.
 #[test]
 fn cross_crate_value_path_args_are_inferred_not_defaulted() {
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -244,8 +244,8 @@ fn cross_crate_value_path_args_are_inferred_not_defaulted() {
     let one_user = UserCrate { name: "zone", dir: "/zone/", root: "/zone/src/main.rs", files: &one_files, edition, panic: blaze_build::Panic::Unwind };
     let one_inputs = Inputs::new(&one_user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let one_crates = one_inputs.crates();
-    let one_names = one_inputs.resolve(&one_crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates (one crate): {e}"));
-    let one_frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
+    let one_names = one_inputs.resolve(&one_crates).unwrap_or_else(|e| panic!("resolve_crates (one crate): {e}"));
+    let one_frame = blaze_ladder::front2::locals::LocalSources::default();
     let (one_failed, one_notes) = outcomes(&one_names, &one_frame, &one);
     assert!(one_failed.is_empty(), "CONTROL one crate: bodies did not check as they must: {one_failed:?}\n{}", one_notes.join("\n"));
     println!("CONTROL one crate: {total} bodies as they must be");
@@ -278,9 +278,9 @@ fn cross_crate_value_path_args_are_inferred_not_defaulted() {
         cfg,
         script: None,
     });
-    let texts = WithDep { base: &inputs.texts, dep, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
+    let texts = WithDep { base: inputs.texts(), dep, files: &dep_files };
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let (failed, notes) = outcomes(&names, &frame, USER);
     assert!(
         failed.is_empty(),

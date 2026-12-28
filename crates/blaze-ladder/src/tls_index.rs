@@ -34,12 +34,10 @@ use blaze_build::tls::index;
 use blaze_build::tls::{SelfPointer, TlsError};
 use blaze_code::record::Symbol;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
 use blaze_typeck::ItemKey;
 
 use crate::code_records::{Callee, CodeRecordError, EncodedRecord, InstanceNames, KeyParts, RecordRun, make_entry};
-use crate::guarded::OwnedVec;
 use crate::place::PlaceError;
 use crate::run::RunError;
 use crate::seam::FrontEnd;
@@ -105,8 +103,8 @@ impl TlsVars {
         &self,
         program: &P,
         values: &[(ItemKey, DataRecord<Global>)],
-    ) -> Result<(DataRecord<Global>, OwnedVec<'static, (ItemKey, DataRecord<Global>)>), RunError> {
-        let _alloc = Alloc::global();
+    ) -> Result<(DataRecord<Global>, Vec<(ItemKey, DataRecord<Global>)>), RunError> {
+        let _alloc = std::alloc::Global;
         let mut found = CapVec::new();
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
@@ -127,7 +125,7 @@ impl TlsVars {
     fn parts_of(
         &self,
         found: &[(ItemKey, &DataRecord<Global>)],
-    ) -> Result<(DataRecord<Global>, OwnedVec<'static, (ItemKey, DataRecord<Global>)>), RunError> {
+    ) -> Result<(DataRecord<Global>, Vec<(ItemKey, DataRecord<Global>)>), RunError> {
         let count = u64::from(self.len());
         // index_of caps the table at 65,536 rows of 32 bytes, including the final init word.
         let row_bytes = index::ROW_BYTES;
@@ -313,7 +311,7 @@ pub(crate) fn ender_parts() -> KeyParts {
 /// The ender's entry: its LIR emitted with its calls named as the C functions they are,
 /// declaring no instance. Keep the buffer written by `blaze_tier::record::encode`
 /// intact for the CLI emission window.
-pub fn make_ender_entry<'a>(isa: blaze_emit::Isa, alloc: Alloc<'a>) -> Result<EncodedRecord<'a>, CodeRecordError> {
+pub fn make_ender_entry<'a>(isa: blaze_emit::Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
     let func = index::ender(alloc).map_err(CodeRecordError::Ender)?;
     let funcs = index::ENDER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
@@ -326,7 +324,7 @@ impl RecordRun<'_> {
     /// met as [`ENDER_NAME`]. Nothing calls it by a site: the run's key names it as its
     /// destructor ([`create_key`]). `alloc` is the caller's scratch for the entry until it is
     /// put.
-    pub fn ender(&mut self, alloc: Alloc<'_>) -> Result<(), CodeRecordError> {
+    pub fn ender(&mut self, alloc: std::alloc::Global) -> Result<(), CodeRecordError> {
         // The one find-or-make of the run's special records (run/special.rs).
         self.special(crate::run::special::Special::Ender, alloc)
     }

@@ -49,9 +49,7 @@ use blaze_build::layout::{IntRepr, ReprAttrs};
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, ItemKey as LibKey};
 use blaze_zir::body::form as lf;
-use crate::guarded::OwnedVec;
-use blaze_own::Alloc;
-use blaze_own::cap::Box as CapBox;
+use std::boxed::Box as CapBox;
 use std::vec::Vec as CapVec;
 use blaze_surface::RecordBytes;
 use blaze_ty::effect_ty::{CallableCapture, EffectRowSet, EffectVar, MAX_ROW_VARS};
@@ -64,8 +62,7 @@ use blaze_typeck::region_facts::{
 use blaze_typeck::regions::{Arity, Count, LifetimeParams, Region as RRegion, RegionCol, RegionError, each_slot_node};
 use blaze_typeck::{FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PClause, PNode, PTy, PTys, PortableTys, UintTy};
 
-use crate::guarded::{Covariant, Guarded, dedup_sorted, guard};
-
+use crate::sorted::dedup_sorted;
 use super::gat::{AssocWhere, Outlived, Outlives};
 use blaze_driver::world_hooks::{FnAuthority, UsingParams};
 use super::heads::{AdtRow, CoherenceMarks, CtorSig, FnHead, ImplHead, MemberFrame, MemberVis, Store, TraitExtra, TraitHead, Want};
@@ -77,7 +74,7 @@ use super::type_miss::{HeadMiss, MissOf};
 use super::types::{AliasRegions, AliasSlot, NotLaidWhy, ParamBound, SelfTy, SigPart, SuperLifetime, SuperLifetimes, TraitAliasHead};
 
 /// The allocator a decoded head's own lists and lifetime parts are kept in: the store's.
-type Mem = Alloc<'static>;
+type Mem = std::alloc::Global;
 
 const MAGIC: [u8; 4] = *b"BZHD";
 /// Raised on any change of the form: an old record is then [`HeadRecordError::Version`].
@@ -596,7 +593,7 @@ pub(crate) struct AssocSide {
     /// Its outlives where clauses (`Maps::assoc_where`).
     pub(crate) where_: Option<AssocWhere>,
     /// Its own const parameters (`Maps::assoc_consts`).
-    pub(crate) consts: Option<OwnedVec<'static, (u32, PTy)>>,
+    pub(crate) consts: Option<Vec<(u32, PTy)>>,
     /// Its item bounds (form 11: `type A: B;` and the implied `Sized`, `Self` the alias), filed
     /// by the trait's members under the associated type's own key (`Store::preds`); none until
     /// the members are made.
@@ -712,13 +709,13 @@ const _: () = assert!(size_of::<Option<HeadPreds>>() <= 16);
 
 /// One head, decoded: the store's own head types, so it is usable where a lowered one is.
 pub enum Head<'n> {
-    Fn { key: ItemKey, head: std::boxed::Box<FnHead<'n>, Mem>, preds: Option<HeadPreds>, static_: Option<tc::Mutbl>, regions: Option<FiledRegions>, misses: OwnedVec<'static, HeadMiss> },
+    Fn { key: ItemKey, head: std::boxed::Box<FnHead<'n>, Mem>, preds: Option<HeadPreds>, static_: Option<tc::Mutbl>, regions: Option<FiledRegions>, misses: Vec<HeadMiss> },
     Adt {
         key: LibKey,
         row: AdtRow,
-        defaults: OwnedVec<'static, Option<PTy>>,
-        const_params: OwnedVec<'static, (u32, PTy)>,
-        field_defaults: OwnedVec<'static, Option<ItemKey>>,
+        defaults: Vec<Option<PTy>>,
+        const_params: Vec<(u32, PTy)>,
+        field_defaults: Vec<Option<ItemKey>>,
         preds: Option<HeadPreds>,
         life: Option<Result<AdtLife, LifeRefusal>>,
         fieldless: Option<u32>,
@@ -729,11 +726,11 @@ pub enum Head<'n> {
         key: LibKey,
         head: TraitHead,
         extra: Option<TraitExtra>,
-        supers: OwnedVec<'static, (LibKey, List)>,
+        supers: Vec<(LibKey, List)>,
         super_lifetimes: Option<SuperLifetimes>,
-        const_params: OwnedVec<'static, (u32, PTy)>,
+        const_params: Vec<(u32, PTy)>,
         preds: Option<HeadPreds>,
-        assoc_side: OwnedVec<'static, AssocSide>,
+        assoc_side: Vec<AssocSide>,
         life: Option<Result<ContainerLife, LifeRefusal>>,
         regions: Option<FiledRegions>,
     },
@@ -745,11 +742,11 @@ pub enum Head<'n> {
         life: Option<Result<ContainerLife, LifeRefusal>>,
         regions: Option<FiledRegions>,
     },
-    Alias { key: LibKey, generics: u32, ty: PTy, defaults: OwnedVec<'static, Option<PTy>>, const_params: OwnedVec<'static, (u32, PTy)>, slots: Option<AliasRegions>, bound: Option<blaze_effects::EffectSet> },
+    Alias { key: LibKey, generics: u32, ty: PTy, defaults: Vec<Option<PTy>>, const_params: Vec<(u32, PTy)>, slots: Option<AliasRegions>, bound: Option<blaze_effects::EffectSet> },
     /// Its why's text ([`HeadRef::AliasRefused`]).
-    AliasRefused { key: LibKey, why: OwnedVec<'static, u8> },
+    AliasRefused { key: LibKey, why: Vec<u8> },
     /// Its why's text ([`HeadRef::FnRefused`]).
-    FnRefused { key: ItemKey, why: OwnedVec<'static, u8> },
+    FnRefused { key: ItemKey, why: Vec<u8> },
     TraitAlias { key: LibKey, head: TraitAliasHead },
     Opaque { key: ItemKey, fn_: ItemKey, index: u32, preds: Option<HeadPreds>, regions: Option<FiledRegions> },
 }
@@ -838,9 +835,9 @@ pub(crate) enum GapWhy<'h> {
 impl GapWhy<'_> {
     /// Its text, written directly into `out` with zero `Global` allocation (a `Why` by its
     /// `Debug`, a record's as held).
-    fn write_into(self, out: &mut RecordBytes<'_>) -> core::fmt::Result {
-        struct BytesWrite<'a, 'b: 'a>(&'a mut RecordBytes<'b>);
-        impl core::fmt::Write for BytesWrite<'_, '_> {
+    fn write_into(self, out: &mut RecordBytes) -> core::fmt::Result {
+        struct BytesWrite<'a>(&'a mut RecordBytes);
+        impl core::fmt::Write for BytesWrite<'_> {
             fn write_str(&mut self, s: &str) -> core::fmt::Result {
                 self.0.extend_from_slice(s.as_bytes());
                 Ok(())
@@ -880,11 +877,11 @@ impl GapWhy<'_> {
         };
         match (self, other) {
             (GapWhy::Text(a), GapWhy::Text(b)) => a == b,
-            (GapWhy::Made(a), GapWhy::Made(b)) => blaze_mem::frame::task(blaze_mem::Tag::Parse, |frame| {
-                let mut buf = blaze_own::String::new_in(frame);
+            (GapWhy::Made(a), GapWhy::Made(b)) => (|| {
+                let mut buf = String::new();
                 core::fmt::Write::write_fmt(&mut buf, format_args!("{a:?}")).is_ok()
                     && matches_text(b, buf.as_bytes())
-            }),
+            })(),
             (GapWhy::Made(why), GapWhy::Text(text)) | (GapWhy::Text(text), GapWhy::Made(why)) => matches_text(why, text),
         }
     }
@@ -896,7 +893,7 @@ fn life_ref<T>(l: &Option<Result<T, LifeRefusal>>) -> Option<Result<&T, LifeRefu
 }
 
 /// Every head the store has made, by where it is filed, sorted (no map order leaves here).
-pub fn heads_in<'a>(store: &Store<'_>, _alloc: Alloc<'a>) -> OwnedVec<'a, HeadAt> {
+pub fn heads_in<'a>(store: &Store<'_>, _alloc: std::alloc::Global) -> Vec<HeadAt> {
     let mut out = Vec::new();
     for &k in store.fns.keys() {
         out.push(HeadAt::Fn(k));
@@ -1049,7 +1046,7 @@ fn self_same(a: SelfTy, b: SelfTy, l: &impl Fn(List, List) -> bool) -> bool {
 
 /// A head with no opaque references as a record. To encode the terms of a stored head
 /// together with their defining cells, use [`encode_with_origins`].
-pub fn encode<'b>(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, HeadRecordError> {
+pub fn encode<'b>(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<RecordBytes, HeadRecordError> {
     encode_with_origins(head, tys, alloc, &missing_origin)
 }
 
@@ -1059,9 +1056,9 @@ fn missing_origin(key: ItemKey) -> Result<OpaqueOrigin, E> {
 
 /// Encode a stored head, resolving only opaque terms reached by its type walk.
 pub fn encode_with_origins<'b>(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'b>,
+    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
-) -> Result<RecordBytes<'b>, HeadRecordError> {
+) -> Result<RecordBytes, HeadRecordError> {
     encode_with(head, tys, alloc, Text::Kept, Parts::WithRegions, origin)
 }
 
@@ -1078,13 +1075,13 @@ pub fn encode_with_origins<'b>(
 /// The ERASED digest (form 22): the regions section is left out too, so a lifetime-only edit of
 /// a signature (`-> &'a u8` to `-> &'b u8`) moves no reader that checks types; the borrow
 /// verdict reads [`regions_digest`] beside it.
-pub fn reader_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>) -> Result<ContentId, HeadRecordError> {
+pub fn reader_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<ContentId, HeadRecordError> {
     reader_digest_with_origins(head, tys, alloc, &missing_origin)
 }
 
 /// The semantic digest over the same types and defining cells as the record writer.
 pub(crate) fn reader_digest_with_origins(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>,
+    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<ContentId, HeadRecordError> {
     let bytes = encode_with(head, tys, alloc, Text::Zeroed, Parts::Erased, origin)?;
@@ -1096,13 +1093,13 @@ pub(crate) fn reader_digest_with_origins(
 /// any edit that moves the erased digest moves it too (it holds every byte that one does), so
 /// a reader keyed by it alone never misses a type change. Read by the borrow verdict; type
 /// checks read the erased digest. Never decoded.
-pub fn regions_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>) -> Result<ContentId, HeadRecordError> {
+pub fn regions_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<ContentId, HeadRecordError> {
     regions_digest_with_origins(head, tys, alloc, &missing_origin)
 }
 
 /// [`regions_digest`] over the same types and defining cells as the record writer.
 pub(crate) fn regions_digest_with_origins(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>,
+    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<ContentId, HeadRecordError> {
     let bytes = encode_with(head, tys, alloc, Text::Zeroed, Parts::WithRegions, origin)?;
@@ -1150,22 +1147,22 @@ fn fn_record_text(text: &str, prefix: Option<u32>) -> Option<&[u8]> {
 }
 
 /// Reusable scratch buffers for encoding one or more heads with [`encode_with_digests_into`].
-pub struct EncodeScratch<'b> {
-    terms: RecordBytes<'b>,
-    body: RecordBytes<'b>,
-    seen: Guarded<'b, Map<PTy, u32, foldhash::fast::FixedState>>,
+pub struct EncodeScratch {
+    terms: RecordBytes,
+    body: RecordBytes,
+    seen: Map<PTy, u32, foldhash::fast::FixedState>,
     stack: CapVec<(PTy, bool)>,
     kids: CapVec<PTy>,
     zero_ranges: CapVec<(usize, usize)>,
     erased_skip_ranges: CapVec<(usize, usize)>,
 }
 
-impl<'b> EncodeScratch<'b> {
-    pub(crate) fn new_in(alloc: Alloc<'b>) -> EncodeScratch<'b> {
+impl<'b> EncodeScratch {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> EncodeScratch {
         EncodeScratch {
             terms: RecordBytes::new_in(alloc),
             body: RecordBytes::new_in(alloc),
-            seen: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            seen: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             stack: CapVec::new(),
             kids: CapVec::new(),
             zero_ranges: CapVec::new(),
@@ -1176,7 +1173,7 @@ impl<'b> EncodeScratch<'b> {
     fn clear(&mut self) {
         self.terms.clear();
         self.body.clear();
-        self.seen.0.clear();
+        self.seen.clear();
         self.stack.clear();
         self.kids.clear();
         self.zero_ranges.clear();
@@ -1239,8 +1236,8 @@ pub fn encode_with_digests_into<'b>(
     head: HeadRef<'_, '_>,
     tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
-    scratch: &mut EncodeScratch<'b>,
-    out: &mut RecordBytes<'_>,
+    scratch: &mut EncodeScratch,
+    out: &mut RecordBytes,
 ) -> Result<(ContentId, ContentId), HeadRecordError> {
     if let Some(r) = head.regions() {
         regions_fit_head(head, r.regions(), tys)?;
@@ -1295,8 +1292,8 @@ pub(crate) fn encode_in_process_into<'b>(
     head: HeadRef<'_, '_>,
     tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
-    scratch: &mut EncodeScratch<'b>,
-    out: &mut RecordBytes<'_>,
+    scratch: &mut EncodeScratch,
+    out: &mut RecordBytes,
 ) -> Result<(), HeadRecordError> {
     let meta = encode_into_scratch(head, tys, Text::InProcess, Parts::WithRegions, origin, scratch)?;
     let [m0, m1, m2, m3] = MAGIC;
@@ -1322,8 +1319,8 @@ struct EncodedMeta {
 }
 
 fn encode_with<'b>(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'b>, slot: Text, parts: Parts, origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
-) -> Result<RecordBytes<'b>, HeadRecordError> {
+    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global, slot: Text, parts: Parts, origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
+) -> Result<RecordBytes, HeadRecordError> {
     // A section that does not lie over its head is the producer's bug, refused before any
     // byte is written (the reader checks the same at open).
     if let Some(r) = head.regions() {
@@ -1347,7 +1344,7 @@ fn encode_into_scratch<'b>(
     slot: Text,
     parts: Parts,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
-    scratch: &mut EncodeScratch<'b>,
+    scratch: &mut EncodeScratch,
 ) -> Result<EncodedMeta, HeadRecordError> {
     scratch.clear();
     let alloc = *scratch.body.allocator();
@@ -1358,7 +1355,7 @@ fn encode_into_scratch<'b>(
         terms: &mut scratch.terms,
         body: &mut scratch.body,
         alloc,
-        seen: &mut scratch.seen.0,
+        seen: &mut scratch.seen,
         count: 0,
         stack: &mut scratch.stack,
         kids: &mut scratch.kids,
@@ -1372,7 +1369,7 @@ fn encode_into_scratch<'b>(
             o.tkey(key);
             o.terms.extend_from_slice(&head.authority.effects().to_bytes());
             let using_params = head.authority.using_params();
-            let count = blaze_own::blaze_int::len32(using_params.len())
+            let count = u32::try_from(using_params.len())
                 .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Narrowed(cause))))?;
             o.t32(count);
             for up in using_params {
@@ -2047,16 +2044,16 @@ fn validate_signature_columns(head: &FnHead<'_>, tys: PTys<'_>) -> Result<(), E>
 }
 
 /// The writer: the record's term table (first-use order) and the head's fields after it.
-struct Out<'s, 'b: 's, 't, 'o> {
+struct Out<'s, 't, 'o> {
     tys: PTys<'t>,
     /// Whether region bytes are written (the record, the regions digest) or left out (the
     /// erased digest): the regions section and an outlives clause's regions alike.
     parts: Parts,
     origin: &'o dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
-    terms: &'s mut RecordBytes<'b>,
-    body: &'s mut RecordBytes<'b>,
+    terms: &'s mut RecordBytes,
+    body: &'s mut RecordBytes,
     /// Each term written, by its index in `tys`, to its index in the record's table.
-    alloc: Alloc<'b>,
+    alloc: std::alloc::Global,
     seen: &'s mut Map<PTy, u32, foldhash::fast::FixedState>,
     count: u32,
     /// The walk's work list: a term, and whether its children are already pushed.
@@ -2066,7 +2063,7 @@ struct Out<'s, 'b: 's, 't, 'o> {
     erased_skip_ranges: &'s mut CapVec<(usize, usize)>,
 }
 
-impl Out<'_, '_, '_, '_> {
+impl Out<'_, '_, '_> {
     fn zero_range(&mut self, start: usize) {
         { 
             self.zero_ranges.push((start, self.body.len()));
@@ -3095,7 +3092,7 @@ impl<'n> DecodedHead<'n> {
         (*self.head).as_ref()
     }
 
-    pub fn encode<'b>(&self, tys: PTys<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, HeadRecordError> {
+    pub fn encode<'b>(&self, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<RecordBytes, HeadRecordError> {
         encode_with_origins(self.as_ref(), tys, alloc, &|key| {
             let at = self.origins.binary_search_by_key(&key, |&(k, _)| k).map_err(|_| E::MissingOpaqueOrigin { key })?;
             self.origins.get(at).map(|entry| entry.1).ok_or(E::MissingOpaqueOrigin { key })
@@ -3150,7 +3147,7 @@ impl<'s, const N: usize> SmallPTys<N> {
         }
     }
 
-    fn reserve(&mut self, additional: usize, _alloc: Alloc<'s>) {
+    fn reserve(&mut self, additional: usize, _alloc: std::alloc::Global) {
         match self {
             Self::Inline { len, buf } => {
                 let needed = len.saturating_add(additional);
@@ -3168,7 +3165,7 @@ impl<'s, const N: usize> SmallPTys<N> {
         }
     }
 
-    fn push(&mut self, value: PTy, _alloc: Alloc<'s>) {
+    fn push(&mut self, value: PTy, _alloc: std::alloc::Global) {
         match self {
             Self::Inline { len, buf } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -3203,7 +3200,7 @@ fn decode_retaining_body<'n, 's>(
     text: ReadText<'n>,
     tys: &PortableTys<'_>,
     alloc: Mem,
-    scratch_alloc: Alloc<'s>,
+    scratch_alloc: std::alloc::Global,
     keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
     verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
 ) -> Result<DecodedHead<'n>, HeadRecordError> {
@@ -3243,10 +3240,9 @@ fn decode_retaining_with<'n>(
     if small_terms {
         decode_retaining_body(bytes, text, tys, alloc, alloc, keep_text, verify_text)
     } else {
-        blaze_mem::frame::task(blaze_mem::Tag::Parse, |decode_frame| {
-            let erased = blaze_own::Erased::new(decode_frame);
-            decode_retaining_body(bytes, text, tys, alloc, erased.handle(), keep_text, verify_text)
-        })
+        (|| {
+            decode_retaining_body(bytes, text, tys, alloc, std::alloc::Global, keep_text, verify_text)
+        })()
     }
 }
 
@@ -3309,7 +3305,7 @@ fn read_prefix(bytes: &[u8], mut visit: impl FnMut(tc::UsingParam)) -> Result<He
 }
 
 /// The reader: the bytes, where it is, and the record's terms as interned so far.
-struct In<'r, 't, 'a, 's> {
+struct In<'r, 't, 'a> {
     bytes: &'r [u8],
     at: usize,
     // Every failed read stores its diagnostic here before propagating None.
@@ -3321,10 +3317,10 @@ struct In<'r, 't, 'a, 's> {
     scratch: SmallPTys<INLINE_DECODE_SCRATCH>,
     origins: CapVec<(ItemKey, OpaqueOrigin)>,
     alloc: Mem,
-    scratch_alloc: Alloc<'s>,
+    scratch_alloc: std::alloc::Global,
 }
 
-impl<'r> In<'r, '_, '_, '_> {
+impl<'r> In<'r, '_, '_> {
     #[cold]
     #[inline(never)]
     fn take_err(&mut self) -> E {
@@ -3645,7 +3641,7 @@ impl<'r> In<'r, '_, '_, '_> {
         if self.flag(what)? { Some(Some(one(self)?)) } else { Some(None) }
     }
     /// `n` entries into a list in the reader's allocator.
-    fn own<T>(&mut self, what: &'static str, mut one: impl FnMut(&mut Self) -> Option<T>) -> Option<OwnedVec<'static, T>> {
+    fn own<T>(&mut self, what: &'static str, mut one: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
         let n = self.count(what)?;
         let mut v = Vec::with_capacity(n.min(INITIAL_ROWS));
         for _ in 0..n {
@@ -3862,16 +3858,16 @@ impl<'r> In<'r, '_, '_, '_> {
         Some(())
     }
 
-    fn named_tys_own(&mut self, what: &'static str) -> Option<OwnedVec<'static, (Name, PTy)>> {
+    fn named_tys_own(&mut self, what: &'static str) -> Option<Vec<(Name, PTy)>> {
         self.own(what, |r| Some((r.name(what)?, r.ty(what)?)))
     }
-    fn named_keys_own(&mut self, what: &'static str) -> Option<OwnedVec<'static, (Name, ItemKey)>> {
+    fn named_keys_own(&mut self, what: &'static str) -> Option<Vec<(Name, ItemKey)>> {
         self.own(what, |r| Some((r.name(what)?, r.key(what)?)))
     }
-    fn defaults(&mut self) -> Option<OwnedVec<'static, Option<PTy>>> {
+    fn defaults(&mut self) -> Option<Vec<Option<PTy>>> {
         self.own("parameter defaults", |r| r.opt("a parameter default", |r| r.ty("a parameter default")))
     }
-    fn const_params_own(&mut self) -> Option<OwnedVec<'static, (u32, PTy)>> {
+    fn const_params_own(&mut self) -> Option<Vec<(u32, PTy)>> {
         self.own("const parameters", |r| Some((r.u32("a const parameter")?, r.ty("a const parameter's type")?)))
     }
     fn self_ty(&mut self) -> Option<SelfTy> {
@@ -3887,7 +3883,7 @@ impl<'r> In<'r, '_, '_, '_> {
         }
     }
     /// `Out::scope`'s fields, into the reader's allocator (`FnHead`, `MemberFrame`).
-    fn scope_own(&mut self) -> Option<(OwnedVec<'static, (Name, u32)>, OwnedVec<'static, (u32, PTy)>, OwnedVec<'static, ParamBound>, SelfTy)> {
+    fn scope_own(&mut self) -> Option<(Vec<(Name, u32)>, Vec<(u32, PTy)>, Vec<ParamBound>, SelfTy)> {
         let params = self.own("a fn's parameters in scope", |r| Some((r.name("a parameter's name")?, r.u32("a parameter's index")?)))?;
         let consts = self.own("const parameters", |r| Some((r.u32("a const parameter")?, r.ty("a const parameter's type")?)))?;
         let bounds = self.own("a fn's parameter bounds", |r| {
@@ -4028,7 +4024,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn regions_clauses(&mut self, arity: &ArityTable, regions: &mut HeadRegions<Mem>) -> Option<()> {
+    fn regions_clauses(&mut self, arity: &ArityTable, regions: &mut HeadRegions) -> Option<()> {
         regions.sig = self.opt("a head's signature column", |r| r.rcol(arity, "a head's signature column"))?;
         regions.written_output = self.opt("a head's written output column", |r| r.rcol(arity, "a head's written output column"))?;
         let clauses = self.count("a head's clause columns")?;
@@ -4051,7 +4047,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn regions_members(&mut self, arity: &ArityTable, regions: &mut HeadRegions<Mem>) -> Option<()> {
+    fn regions_members(&mut self, arity: &ArityTable, regions: &mut HeadRegions) -> Option<()> {
         let fields = self.count("a head's field columns")?;
         for _ in 0..fields {
             let variant = self.u32("a field column's variant")?;
@@ -4078,17 +4074,17 @@ impl<'r> In<'r, '_, '_, '_> {
     fn regions_section(&mut self) -> Option<FiledRegions> {
         let arity = self.regions_arity()?;
         let params = self.rparams()?;
-        let mut regions = HeadRegions::new_in(params, self.alloc);
+        let mut regions = HeadRegions::new_in(params);
         self.regions_clauses(&arity, &mut regions)?;
         self.regions_members(&arity, &mut regions)?;
         self.accept(check_parts(&regions))?;
         Some(FiledRegions::of(regions, arity, self.alloc))
     }
     /// [`Out::rparams`] read back: late indices strictly ascending and inside the count.
-    fn rparams(&mut self) -> Option<LifetimeParams<Mem>> {
+    fn rparams(&mut self) -> Option<LifetimeParams> {
         let what = "a head's lifetime parameters";
         let count = self.u32("a head's lifetime parameter count")?;
-        let mut params = LifetimeParams::new_in(count, self.alloc);
+        let mut params = LifetimeParams::new_in(count);
         let late = self.count("a head's late-bound lifetimes")?;
         let mut last: Option<u32> = None;
         for _ in 0..late {
@@ -4108,7 +4104,7 @@ impl<'r> In<'r, '_, '_, '_> {
         Some(params)
     }
     /// [`Out::rcol`] read back and laid over its type with the record's own counts.
-    fn rcol(&mut self, arity: &ArityTable, what: &'static str) -> Option<RegionCol<Mem>> {
+    fn rcol(&mut self, arity: &ArityTable, what: &'static str) -> Option<RegionCol> {
         let ty = self.ty(what)?;
         let n = self.count(what)?;
         let mut inline = [RRegion::Static; 16];
@@ -4116,7 +4112,7 @@ impl<'r> In<'r, '_, '_, '_> {
             for slot in slice.iter_mut() {
                 *slot = self.rregion()?;
             }
-            self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slice, self.alloc).map_err(|error| E::regions(what, error)))
+            self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slice).map_err(|error| E::regions(what, error)))
         } else {
             let alloc = self.alloc;
             {
@@ -4124,7 +4120,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 for _ in 0..n {
                     slots.push(self.rregion()?);
                 }
-                self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slots.as_slice(), alloc).map_err(|error| E::regions(what, error)))
+                self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slots.as_slice()).map_err(|error| E::regions(what, error)))
             }
         }
     }
@@ -4374,7 +4370,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn fn_head_misses(&mut self, text_len: usize) -> Option<OwnedVec<'static, HeadMiss>> {
+    fn fn_head_misses(&mut self, text_len: usize) -> Option<Vec<HeadMiss>> {
         self.own("a fn's signature misses", |r| {
             let at = blaze_surface::Range::new(r.u32("a signature miss's start")?, r.u32("a signature miss's end")?);
             if at.start > at.end || usize::try_from(at.end).map_or(true, |end| end > text_len) {
@@ -5097,12 +5093,12 @@ fn regions_same(a: Option<&FiledRegions>, b: Option<&FiledRegions>) -> bool {
 /// `a_future_that_stops_being_send_reaches_its_caller` overflowed a 2 MiB test stack through
 /// `decode_retaining` and `file_frozen`). [`FILED_REGIONS_MOST`] holds the size down.
 pub struct FiledRegions {
-    parts: Covariant<'static, CapBox<FiledParts>>,
+    parts: CapBox<FiledParts>,
 }
 
 /// What a [`FiledRegions`] holds.
 struct FiledParts {
-    regions: HeadRegions<Mem>,
+    regions: HeadRegions,
     arity: ArityTable,
 }
 
@@ -5120,7 +5116,7 @@ impl FiledRegions {
     /// [`Arity`] its `RegionCol::lay` calls read: only the nodes under its columns are asked).
     /// Refused by name: a `Param` past the head's count, clauses not in `nth` order, fields not
     /// in (variant, field) order, a node `facts` does not know, one item given two counts.
-    pub(crate) fn new<F: Arity + ?Sized>(regions: HeadRegions<Mem>, facts: &F, tys: PTys<'_>, alloc: Mem) -> Result<FiledRegions, HeadRecordError> {
+    pub(crate) fn new<F: Arity + ?Sized>(regions: HeadRegions, facts: &F, tys: PTys<'_>, alloc: Mem) -> Result<FiledRegions, HeadRecordError> {
         check_parts(&regions)?;
         let mut arity = ArityTable {
             adts: CapVec::new(),
@@ -5130,7 +5126,7 @@ impl FiledRegions {
         };
         let mut clash = false;
         each_col(&regions, &mut |col, what| {
-            each_slot_node(tys, col.ty(), facts, alloc, &mut |_, node, own| {
+            each_slot_node(tys, col.ty(), facts, &mut |_, node, own| {
                 clash |= {
                     match node {
                         PNode::Adt(k, _) => note(&mut arity.adts, k, own),
@@ -5158,12 +5154,12 @@ impl FiledRegions {
 
     /// The one constructor of the box (the producer's [`FiledRegions::new`] and the record's
     /// reader both check every part before it).
-    fn of(regions: HeadRegions<Mem>, arity: ArityTable, alloc: Mem) -> FiledRegions {
-        FiledRegions { parts: Covariant::new(CapBox::new(FiledParts { regions, arity }, alloc), alloc) }
+    fn of(regions: HeadRegions, arity: ArityTable, alloc: Mem) -> FiledRegions {
+        FiledRegions { parts: CapBox::new(FiledParts { regions, arity }) }
     }
 
     /// The regions the producer made.
-    pub fn regions(&self) -> &HeadRegions<Mem> {
+    pub fn regions(&self) -> &HeadRegions {
         &self.parts.regions
     }
 
@@ -5261,7 +5257,7 @@ impl Arity for ArityTable {
 }
 
 /// Every column of `r`, with what it is, in `HeadRegions`' field order.
-fn each_col(r: &HeadRegions<Mem>, f: &mut dyn FnMut(&RegionCol<Mem>, &'static str) -> Result<(), E>) -> Result<(), E> {
+fn each_col(r: &HeadRegions, f: &mut dyn FnMut(&RegionCol, &'static str) -> Result<(), E>) -> Result<(), E> {
     if let Some(c) = &r.sig {
         f(c, "a head's signature column")?;
     }
@@ -5289,7 +5285,7 @@ fn each_col(r: &HeadRegions<Mem>, f: &mut dyn FnMut(&RegionCol<Mem>, &'static st
 /// The parts' own checks, once, where regions are filed and where a record is opened: every
 /// `Param` inside the head's count, clauses by `nth` and fields by (variant, field) strictly
 /// ascending.
-fn check_parts(r: &HeadRegions<Mem>) -> Result<(), E> {
+fn check_parts(r: &HeadRegions) -> Result<(), E> {
     let count = r.params.count();
     let inside = |what: &'static str, x: RRegion| match x {
         RRegion::Param(index) if index >= count => Err(E::regions(what, RegionError::LifetimePast { index, count })),
@@ -5322,7 +5318,7 @@ fn check_parts(r: &HeadRegions<Mem>) -> Result<(), E> {
 /// over `FnPtr(inputs.., output)`, an ADT's field columns over those fields' types, an impl's
 /// self column over its self type. Checked at encode (the producer's bug) and at open (the
 /// record's), with both in one table.
-fn regions_fit_head(head: HeadRef<'_, '_>, r: &HeadRegions<Mem>, tys: PTys<'_>) -> Result<(), E> {
+fn regions_fit_head(head: HeadRef<'_, '_>, r: &HeadRegions, tys: PTys<'_>) -> Result<(), E> {
     let sig_over = |inputs: &[PTy], output: PTy, what: &'static str| -> Result<(), E> {
         let Some(sig) = r.sig.as_ref() else { return Ok(()) };
         let Ok(PNode::FnPtr(l, _)) = tys.node(sig.ty()) else { return Err(E::Shape { what }) };
@@ -5390,11 +5386,11 @@ pub(crate) fn form_of(e: &HeadRecordError) -> Option<u32> {
 /// says so; each head whose record was of another form, while it is rebuilt. Filed through
 /// `&self` as the store's other rows are, at addresses that hold until it drops.
 pub struct RegionTable {
-    made: Rows<ItemKey, FiledRegions, Mem>,
-    refused: Rows<ItemKey, (), Mem>,
-    forms: Rows<ItemKey, u32, Mem>,
+    made: Rows<ItemKey, FiledRegions>,
+    refused: Rows<ItemKey, ()>,
+    forms: Rows<ItemKey, u32>,
     /// Heads filed whole whose regions were refused by name ([`RegionTable::file_unlaid`]).
-    unlaid: Rows<ItemKey, (Unlaid, &'static str), Mem>,
+    unlaid: Rows<ItemKey, (Unlaid, &'static str)>,
 }
 
 impl RegionTable {
@@ -5556,7 +5552,7 @@ impl Unlaid {
 
 impl RegionTable {
     pub fn new_in(alloc: Mem) -> RegionTable {
-        RegionTable { made: Rows::new_in(alloc), refused: Rows::new_in(alloc), forms: Rows::new_in(alloc), unlaid: Rows::new_in(alloc) }
+        RegionTable { made: Rows::new(), refused: Rows::new(), forms: Rows::new(), unlaid: Rows::new() }
     }
 
     /// Files `item`'s regions; a refusal or old form filed before is taken back (it is made now).
@@ -5622,27 +5618,27 @@ impl RegionTable {
     }
 
     /// The reader over this table; `alloc` holds the clause views it hands out.
-    pub fn reader<'a>(&self, alloc: Alloc<'a>) -> RegionReader<'_, 'a> {
-        RegionReader { table: self, views: Rows::new_in(alloc), alloc }
+    pub fn reader<'a>(&self, alloc: std::alloc::Global) -> RegionReader<'_> {
+        RegionReader { table: self, views: Rows::new(), alloc }
     }
 }
 
 /// [`RegionFacts`] over a [`RegionTable`]: what the flow lowering's `Facts` hands its readers
 /// (pieces L3, L4, L5). Each item's clause views are made once, when first asked, and kept.
-pub struct RegionReader<'s, 'a> {
+pub struct RegionReader<'s> {
     table: &'s RegionTable,
-    views: Rows<ItemKey, OwnedVec<'a, ClauseView<'s>>, Alloc<'a>>,
-    alloc: Alloc<'a>,
+    views: Rows<ItemKey, Vec<ClauseView<'s>>>,
+    alloc: std::alloc::Global,
 }
 
-impl<'s> RegionReader<'s, '_> {
+impl<'s> RegionReader<'s> {
     fn made(&self, item: ItemKey) -> Result<&'s FiledRegions, RegionsUnread> {
         let table: &'s RegionTable = self.table;
         table.made(item).ok_or_else(|| table.unread(item))
     }
 }
 
-impl RegionFacts for RegionReader<'_, '_> {
+impl RegionFacts for RegionReader<'_> {
     fn sig(&self, item: ItemKey) -> Result<SigRegions<'_>, RegionsUnread> {
         self.made(item)?.regions().sig_view().ok_or(RegionsUnread { item, why: UnreadWhy::NoHead })
     }
@@ -5747,7 +5743,7 @@ fn split_array<const N: usize>(bytes: &[u8]) -> Option<([u8; N], &[u8])> {
 impl<'m> DefOrigin<'m> {
     #[cfg(test)]
     /// Encodes this origin deterministically in little-endian bytes into `out`.
-    pub(crate) fn encode_into(&self, out: &mut RecordBytes<'_>) -> Result<(), HeadRecordError> {
+    pub(crate) fn encode_into(&self, out: &mut RecordBytes) -> Result<(), HeadRecordError> {
         match *self {
             DefOrigin::Item(lib) => {
                 out.push(0);
@@ -6419,7 +6415,7 @@ impl<'m> HeadView<'m> {
 /// Use the full reader even without a summary. The source digest of an external
 /// item is checked separately when that source is supplied to the store.
 fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Option<FnRowFacts>) -> Result<(), E> {
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let tys = super::rows::stable_tys(alloc).map_err(E::table)?;
     let decoded = decode_retaining_with(bytes, ReadText::Embedded, &tys, alloc, None, None)?;
     if bytes.get(8).copied() != Some(bzhd_kind_of_view(kind)) {
@@ -6437,7 +6433,7 @@ fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Op
 
 #[cfg(test)]
 /// Encodes one extended zero-copy `BZHV` head record into `alloc`.
-pub(crate) fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, HeadRecordError> {
+pub(crate) fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>, alloc: std::alloc::Global) -> Result<RecordBytes, HeadRecordError> {
     check_embedded_head(input.raw_bzhd, input.key, input.kind, input.fn_facts)?;
     let mut out = RecordBytes::new_in(alloc);
     let mut flags: u8 = 0;
@@ -6535,7 +6531,7 @@ fn bzhd_kind_of_view(kind: HeadViewKind) -> u8 {
 }
 
 #[cfg(test)]
-fn write_utf8_slice(out: &mut RecordBytes<'_>, s: &str, what: &'static str) -> Result<(), HeadRecordError> {
+fn write_utf8_slice(out: &mut RecordBytes, s: &str, what: &'static str) -> Result<(), HeadRecordError> {
     let len = u32::try_from(s.len()).map_err(|_| E::TooBig { what })?;
     out.extend_from_slice(&len.to_le_bytes());
     out.extend_from_slice(s.as_bytes());
@@ -6593,7 +6589,7 @@ fn decode_object_trait_view<'m>(bytes: &'m [u8]) -> Result<(ObjectTraitView<'m>,
 }
 
 #[cfg(test)]
-fn encode_adt_head_input(out: &mut RecordBytes<'_>, owner: ItemKey, adt: &AdtHeadInput<'_>) -> Result<(), HeadRecordError> {
+fn encode_adt_head_input(out: &mut RecordBytes, owner: ItemKey, adt: &AdtHeadInput<'_>) -> Result<(), HeadRecordError> {
     crate::front_words::check_repr(adt.repr).map_err(|what| E::Shape { what })?;
     AdtRow::validate_variants(owner, adt.kind, adt.variants, adt.variant_non_exhaustive, adt.fields.len(), *out.allocator())
         .map_err(|what| E::Shape { what })?;
@@ -6969,18 +6965,14 @@ fn decode_adt_head_view<'m>(bytes: &'m [u8], owner: ItemKey) -> Result<(AdtHeadV
     let has_duplicate = if let Some(keys) = inline.get_mut(..vc) {
         duplicate(keys)?
     } else {
-        blaze_mem::frame::task(blaze_mem::Tag::Parse, |frame| {
+        (|| {
             let rows = variants_raw.chunks_exact(36).len();
-            let alloc = blaze_own::Erased::new(frame);
-            let _alloc = alloc.handle();
-            let mut keys = {
-                let keys = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows)
-                    .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(blaze_own::AllocFailure::from(cause)))))?;
-                keys
-            };
+            let mut keys = Vec::new();
+            keys.try_reserve_exact(rows)
+                .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(cause.into()))))?;
             keys.resize(rows, [0u8; 16]);
             duplicate(&mut keys)
-        })?
+        })()?
     };
     if has_duplicate {
         return Err(E::Shape { what: "duplicate AdtHeadView variant key" });
@@ -7008,7 +7000,6 @@ mod region_tests {
     //! the regions digest and not the erased one; an old form, a refused head and no head are
     //! each named by the reader.
 
-    use blaze_own::cap::VecInCompat;
 use super::{
         AdtHeadInput, AdtRow, Arity, AssocSides, CapVec, ClauseRegions, CoherenceMarks, ContentId,
         Count, CtorSig, DefOrigin, E, EncodeScratch, ExtendedHeadInput, FiledRegions,
@@ -7030,7 +7021,7 @@ use super::{
     const ASSOC_B: Name = Name(2);
 
     fn a() -> Mem {
-        blaze_own::testing::heap().alloc()
+        std::alloc::Global
     }
 
     #[test]
@@ -7138,8 +7129,8 @@ use super::{
         Tys { tys, r, s, f }
     }
 
-    fn lay(t: &Tys, ty: PTy, slots: &[RRegion]) -> RegionCol<Mem> {
-        RegionCol::lay(&t.tys.view(), ty, &Toy, slots, a()).unwrap_or_else(|e| panic!("lay: {e}"))
+    fn lay(t: &Tys, ty: PTy, slots: &[RRegion]) -> RegionCol {
+        RegionCol::lay(&t.tys.view(), ty, &Toy, slots).unwrap_or_else(|e| panic!("lay: {e}"))
     }
 
     /// A head with every part: two parameters (`'b` late, `'a: 'static`), the signature, a
@@ -7148,10 +7139,10 @@ use super::{
     /// lifetime-only edit is `Param(0)` against `Param(1)`.
     fn every_part(t: &Tys, out: RRegion) -> FiledRegions {
         let (p0, p1) = (RRegion::Param(0), RRegion::Param(1));
-        let mut params = LifetimeParams::new_in(2, a());
+        let mut params = LifetimeParams::new_in(2);
         crate::must_ok(params.set_late(1), "set late");
         crate::must_ok(params.add_outlives(p0, RRegion::Static), "add outlives");
-        let mut r = HeadRegions::new_in(params, a());
+        let mut r = HeadRegions::new_in(params);
         r.sig = Some(lay(t, t.f, &[p0, out]));
         r.written_output = Some(lay(t, t.s, &[p1]));
         r.clauses.push(ClauseRegions { nth: 0, binders: 1, col: lay(t, t.r, &[RRegion::Late { binder: 0, var: 0 }]) });
@@ -7287,9 +7278,9 @@ use super::{
         // (u32), its two slots (a tag and a u32 each), then the empty parts: written output (1),
         // clauses (4), outlives (4), fields (4), impl header (1), associated types (4),
         // captures (1).
-        let mut params = LifetimeParams::new_in(1, a());
+        let mut params = LifetimeParams::new_in(1);
         crate::must_ok(params.add_outlives(p0, RRegion::Static), "add outlives");
-        let mut r = HeadRegions::new_in(params, a());
+        let mut r = HeadRegions::new_in(params);
         r.sig = Some(lay(&t, t.f, &[p0, p0]));
         let filed = FiledRegions::new(r, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
         let bytes = record(&t, &sig, Some(&filed));
@@ -7342,7 +7333,7 @@ use super::{
         let mut sig2_inputs = Vec::with_capacity(1);
         sig2_inputs.push(t.r);
         let sig2 = CtorSig { adt: S, generics: 0, inputs: sig2_inputs, output: t.r };
-        let mut r2 = HeadRegions::new_in(LifetimeParams::new_in(2, a()), a());
+        let mut r2 = HeadRegions::new_in(LifetimeParams::new_in(2));
         r2.sig = Some(lay(&t, f2, &[RRegion::Param(0), RRegion::Param(0)]));
         let z = FiledRegions::new(r2, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
         let hz = HeadRef::Ctor { key: CTOR, sig: &sig2, regions: Some(&z) };
@@ -7382,7 +7373,7 @@ use super::{
     fn a_column_over_another_type_is_refused() {
         let t = tys();
         let sig = ctor(&t);
-        let mut r = HeadRegions::new_in(LifetimeParams::new_in(1, a()), a());
+        let mut r = HeadRegions::new_in(LifetimeParams::new_in(1));
         r.sig = Some(lay(&t, t.s, &[RRegion::Param(0)]));
         let filed = FiledRegions::new(r, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
         let head = HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&filed) };
@@ -7398,7 +7389,7 @@ use super::{
         let t = tys();
         let p0 = RRegion::Param(0);
         let filed = |names: [Name; 2], count: u32| {
-            let mut r = HeadRegions::new_in(LifetimeParams::new_in(count, a()), a());
+            let mut r = HeadRegions::new_in(LifetimeParams::new_in(count));
             r.impl_assoc.push((names[0], lay(&t, t.r, &[p0])));
             r.impl_assoc.push((names[1], lay(&t, t.s, &[RRegion::Static])));
             FiledRegions::new(r, &Toy, t.tys.view(), a()).map(|_| ())
@@ -7693,9 +7684,9 @@ use super::{
             authority: super::FnAuthority::from_head(
                 blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::NET)),
                 Some(blaze_effects::EffectSet::DIVERGE),
-                super::UsingParams::from_slice_in(&[
+                (&[
                     tc::UsingParam { name: Name::of("fs"), mutbl: tc::Mutbl::Not, param_index: 5 },
-                ], a()),
+                ]).to_vec(),
                 false,
             ),
             linear_type_params: 0b01,
@@ -7835,7 +7826,7 @@ use super::{
             HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&r1) },
         ];
         let mut scratch = EncodeScratch::new_in(a());
-        let mut payload: RecordBytes<'_> = RecordBytes::new_in(a());
+        let mut payload: RecordBytes = RecordBytes::new_in(a());
         for head in cases {
             let start = payload.len();
             let (erased, regions) = encode_with_digests_into(head, t.tys.view(), &missing_origin, &mut scratch, &mut payload)
@@ -7912,7 +7903,7 @@ use super::{
         assert_ne!(regions(a_ref), regions(b_super), "supertrait lifetime edit must move regions digest");
 
         let mut scratch = EncodeScratch::new_in(a());
-        let mut payload: RecordBytes<'_> = RecordBytes::new_in(a());
+        let mut payload: RecordBytes = RecordBytes::new_in(a());
         for hr in [a_ref, b_self, b_super] {
             let start = payload.len();
             let (e1, r1) = encode_with_digests_into(hr, t.tys.view(), &missing_origin, &mut scratch, &mut payload)

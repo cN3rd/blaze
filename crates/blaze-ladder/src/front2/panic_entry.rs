@@ -53,7 +53,6 @@
 //! is not placed by the statics' image yet (statics.rs).
 
 use blaze_zir::body::head;
-use blaze_own::Alloc;
 use super::source::NamesSource;
 use blaze_typeck::ItemKey;
 
@@ -126,8 +125,8 @@ pub(crate) fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&
         return Ok(None);
     }
     let local = store.locals.head(key).ok_or(Refused::NoHead)?;
-    let rows = store.locals.body(local.enclosing).ok_or(Refused::NoHead)?.rows;
-    let row = rows.iter().find(|r| r.key == local.lib).ok_or(Refused::NoHead)?;
+    let body = store.locals.body(local.enclosing).ok_or(Refused::NoHead)?;
+    let row = body.rows.iter().find(|r| r.key == local.lib).ok_or(Refused::NoHead)?;
     Ok(Some(row.name))
 }
 
@@ -135,7 +134,7 @@ pub(crate) fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&
 /// body: read from its own text's attribute rows, as its `#[link_name]` is. `Ok(false)` for
 /// every item no such block declares and for a declaration with no `#[lang]`. `alloc` holds
 /// the signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: Alloc<'_>) -> Result<bool, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: std::alloc::Global) -> Result<bool, Refused> {
     let Some(f) = store.locals.foreign(key) else { return Ok(false) };
     if f.kind != ForeignKind::Fn {
         return Ok(false);
@@ -145,7 +144,7 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
     // Over records an unanswered fact is in the source's log; the crate is refused here.
     let atoms = names.cfg_atoms(krate).ok_or(Refused::NoCrate)?;
     let edition = names.edition_of(krate).ok_or(Refused::NoCrate)?;
-    let sig = blaze_zir::body::lower_signature(local.text, edition, &mut CrateCfg::of(names, krate, atoms), alloc).map_err(|_| Refused::Attrs)?;
+    let sig = blaze_zir::body::lower_signature(local.text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| Refused::Attrs)?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| Refused::Attrs)? {
         let a = v.attr(n).map_err(|_| Refused::Attrs)?;
@@ -162,7 +161,7 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
 /// has its handler: the program's `#[panic_handler]` fn (not generic: no arguments). `None`
 /// for every other item, and for a declaration [`reached`] refused (it is then in no table,
 /// and its caller is refused with that cause).
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: Alloc<'_>) -> Option<ItemKey> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: std::alloc::Global) -> Option<ItemKey> {
     match declares(names, store, item, alloc) {
         Ok(true) => index.lang(HANDLER_ROW).map(checker_of),
         Ok(false) | Err(_) => None,
@@ -177,7 +176,7 @@ fn failed(why: Refused) -> Reached {
 /// its callee: for the `panic_impl` declaration, [`Reached::NoBody`] and the program's
 /// `#[panic_handler]` fn (its key filed), or the refusal naming why there is none; for every
 /// other fn `(Reached::NoBody, None)`: what calls it is the table's to say.
-pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> (Reached, Option<ItemKey>) {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: std::alloc::Global) -> (Reached, Option<ItemKey>) {
     match declares(r.names, r.store, k, alloc) {
         Ok(false) => (Reached::NoBody, None),
         Err(why) => (failed(why), None),

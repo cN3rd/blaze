@@ -10,10 +10,8 @@ use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{TextAt, ZirBodyView};
 use blaze_zir::body::form::NameIdx;
-use blaze_own::Alloc;
 use blaze_typeck::Name;
 
-use crate::guarded::Covariant;
 
 use super::source::NamesSource;
 use super::types::Why;
@@ -41,7 +39,7 @@ enum Entries<'b> {
         entries: [(Name, &'b str); INLINE_CAP],
         len: usize,
     },
-    Map(Covariant<'static, Map<Name, &'b str, foldhash::fast::FixedState>>),
+    Map(Map<Name, &'b str, foldhash::fast::FixedState>),
 }
 
 /// Each name of one body by its hash.
@@ -53,26 +51,26 @@ impl<'b> Spelling<'b> {
     /// The names `view`'s lowering interned with a range (a synthetic name has an empty one
     /// and is one of [`FIXED`] or no path segment).
     pub fn of(view: &ZirBodyView<'b>) -> Result<Spelling<'b>, Why> {
-        Self::of_in(view, Alloc::global())
+        Self::of_in(view, std::alloc::Global)
     }
 
     /// Attach the library key before a malformed lowering reaches a refusal cache.
     pub(super) fn of_body(body: &'b super::body::Body<'_>) -> Result<Spelling<'b>, Why> {
-        Self::of_in_typed(&body.lowered.view(), Alloc::global(), body.item)
+        Self::of_in_typed(&body.lowered.view(), std::alloc::Global, body.item)
     }
 
     /// Like [`Spelling::of`], allocating any overflow table in `alloc`.
-    pub(crate) fn of_in(view: &ZirBodyView<'b>, alloc: Alloc<'static>) -> Result<Spelling<'b>, Why> {
+    pub(crate) fn of_in(view: &ZirBodyView<'b>, alloc: std::alloc::Global) -> Result<Spelling<'b>, Why> {
         Self::read(view, alloc, Why::from)
     }
 
-    pub(super) fn of_in_typed(view: &ZirBodyView<'b>, alloc: Alloc<'static>, item: LibKey) -> Result<Spelling<'b>, Why> {
+    pub(super) fn of_in_typed(view: &ZirBodyView<'b>, alloc: std::alloc::Global, item: LibKey) -> Result<Spelling<'b>, Why> {
         Self::read(view, alloc, |cause| Why::body_source(item, cause))
     }
 
-    fn read(view: &ZirBodyView<'b>, alloc: Alloc<'static>, source: impl Fn(TextAt) -> Why) -> Result<Spelling<'b>, Why> {
+    fn read(view: &ZirBodyView<'b>, alloc: std::alloc::Global, source: impl Fn(TextAt) -> Why) -> Result<Spelling<'b>, Why> {
         let written = |i: usize| -> Result<Option<&'b str>, Why> {
-            let idx = blaze_own::blaze_int::len32(i)?;
+            let idx = u32::try_from(i)?;
             let range = view.name_range(NameIdx(idx)).map_err(|row| source(TextAt::Row(row)))?;
             let text = view.text_at(range).map_err(&source)?;
             Ok((!text.is_empty()).then(|| text.strip_prefix("r#").unwrap_or(text)))
@@ -90,7 +88,7 @@ impl<'b> Spelling<'b> {
             return Ok(Spelling { entries: Entries::Inline { entries, len } });
         }
         let mut by_name = {
-            Covariant::new(Map::with_capacity_and_hasher(view.names.len(), foldhash::fast::FixedState::default()), alloc)
+            Map::with_capacity_and_hasher(view.names.len(), foldhash::fast::FixedState::default())
         };
         for (i, &hash) in view.names.iter().enumerate() {
             let Some(text) = written(i)? else { continue };
@@ -109,7 +107,7 @@ impl<'b> Spelling<'b> {
     pub fn get(&self, n: Name) -> Result<&'b str, Unspelled> {
         let found = match &self.entries {
             Entries::Inline { entries, len } => entries.get(..*len).unwrap_or(&[]).iter().rev().find(|(k, _)| *k == n).map(|&(_, s)| s),
-            Entries::Map(by_name) => by_name.get().0.get(&n).copied(),
+            Entries::Map(by_name) => by_name.get(&n).copied(),
         };
         if let Some(s) = found {
             return Ok(s);
@@ -135,7 +133,7 @@ pub(crate) enum ItemUnspelled {
 /// carries that the body never wrote (E0063's unwritten field, named by the ADT's head). The
 /// item's head is lowered again from its text and read as a body's is ([`Spelling::of_in`]),
 /// its table in `alloc` (scratch: gone when this returns).
-pub(crate) fn spell_in_item<'n, S: NamesSource<'n>>(names: S, item: LibKey, n: Name, alloc: Alloc<'static>) -> Result<Box<str>, ItemUnspelled> {
+pub(crate) fn spell_in_item<'n, S: NamesSource<'n>>(names: S, item: LibKey, n: Name, alloc: std::alloc::Global) -> Result<Box<str>, ItemUnspelled> {
     let text = names.text_of(item).ok_or(ItemUnspelled::NoText(item))?.text;
     super::heads::with_lowered(names, item, text, |view| {
         let spell = Spelling::of_in_typed(view, alloc, item).map_err(ItemUnspelled::Names)?;

@@ -6,7 +6,7 @@ use crate::front2::keys::checker_of;
 use crate::front2::receiver::Pointers;
 use crate::front2::source::NamesSource;
 
-fn freeze_f(app: &'static str) -> (Frozen<'static>, HeadAt, &'static str) {
+fn freeze_f(app: &'static str) -> (Frozen, HeadAt, &'static str) {
     let (names, sized, frame) = world_of(app);
     let mut found = None;
     NamesSource::each_item(names, 0, &mut |key, _| {

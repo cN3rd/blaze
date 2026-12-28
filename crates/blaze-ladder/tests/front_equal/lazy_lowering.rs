@@ -6,14 +6,13 @@ use std::collections::HashSet;
 
 use blaze_build::{OverflowChecks, Panic, UbChecks};
 use blaze_emit::{Isa, Os};
-use blaze_mem::{Frame, tag::Tag};
-use blaze_own::Alloc;
 use blaze_scope::resolve::Names;
 use blaze_typeck::{ItemKey, LangItem, List, PNode, PTy, PTys, PortableTys, Stmt, UintTy};
 
 use crate::code_records::EntryView;
 use crate::crates::{Inputs, Toolchain};
 use crate::front2::keys::checker_of;
+use crate::front2::locals::LocalSources;
 use crate::front2::program::{lazy::LazyProgram, run_entry::root_main};
 use crate::program_texts::ProgramTexts;
 use crate::refusal::SourceFile;
@@ -70,12 +69,12 @@ struct Side<'n> {
 }
 
 impl<'n> Side<'n> {
-    fn new(program: LazyProgram<'n>, entry: ItemKey, alloc: Alloc<'static>) -> Self {
+    fn new(program: LazyProgram<'n>, entry: ItemKey, alloc: std::alloc::Global) -> Self {
         let state = must_ok(MakerState::new(&program, entry, Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs }, OverflowChecks::Off, UbChecks::Off, Panic::Abort, alloc), "maker state");
         Self { program, state, checks: CheckCount::default() }
     }
 
-    fn make(&mut self, item: ItemKey, name: &[u8], _alloc: Alloc<'static>) -> EntryBuffer<'static> {
+    fn make(&mut self, item: ItemKey, name: &[u8], _alloc: std::alloc::Global) -> EntryBuffer<'static> {
         let mut bytes = EntryBuffer::new();
         make_instance(&mut self.program, &mut SecondCheck, &mut self.state, &mut self.checks, item, name, &mut bytes)
             .unwrap_or_else(|e| panic!("make instance {item:?}: {e}"));
@@ -83,19 +82,18 @@ impl<'n> Side<'n> {
     }
 }
 
-fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>, Alloc<'static>)) {
-    let alloc = blaze_own::testing::heap().alloc();
+fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>, std::alloc::Global)) {
+    let alloc = std::alloc::Global;
     let tc = Toolchain::none(alloc);
     let opts = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
     let texts = must_ok(ProgramTexts::new(files, "src/main.rs", opts, &tc, Panic::Abort), "fixture texts");
     let user = texts.user();
-    let frame = must_ok(Frame::new(Tag::Infer), "lazy frame");
-    let erased = blaze_own::Erased::new(&frame);
+    let frame = LocalSources::default();
     let inputs = must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
-    let names = must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+    let names = must_ok(inputs.resolve(&crates), "fixture names");
     let entry = checker_of(must_ok(root_main(&names), "fixture entry"));
-    let old_frame = must_ok(Frame::new(Tag::Infer), "oracle frame");
+    let old_frame = LocalSources::default();
     let program = must_ok(LazyProgram::new(&names, &frame, files, Some(entry), alloc), "lazy program");
     let new = Side::new(program, entry, alloc);
     let mut old_program = must_ok(LazyProgram::new(&names, &old_frame, files, Some(entry), alloc), "oracle program");
@@ -103,7 +101,7 @@ fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Name
     compare(&names, entry, new, Side::new(old_program, entry, alloc), alloc);
 }
 
-fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize, alloc: Alloc<'static>) -> HashSet<(ItemKey, Vec<u8>)> {
+fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize, alloc: std::alloc::Global) -> HashSet<(ItemKey, Vec<u8>)> {
     let mut main_name = EntryBuffer::new();
     must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name, alloc), "encode entry");
     let mut todo = vec![(entry, main_name.to_vec())];
@@ -133,7 +131,7 @@ fn compare(shape: Shape, n: usize) {
     });
 }
 
-fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>, old: &mut Side<'_>, alloc: Alloc<'static>) {
+fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>, old: &mut Side<'_>, alloc: std::alloc::Global) {
     let seen = walk_equal(new, old, entry, n + 1, alloc);
     assert_eq!(seen.len(), n + 1, "main and every helper must have a code record");
     // Rebuild the oldest body after every later head was made. Its written tuple still
@@ -278,7 +276,7 @@ pub extern "C" fn main() -> u32 {
         let seen = walk_equal(&mut new, &mut old, entry, 128, alloc);
         let call_once = must_some(new.program.lang_trait_fn(LangItem::FnOnce, "call_once"), "FnOnce::call_once");
         let poll = must_some(must_ok(new.program.lang_item(LangItem::FuturePoll), "resolve poll"), "future poll");
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let mut args_seen = Vec::new();
         let mut functions = HashSet::new();
         for (owner, name) in seen {

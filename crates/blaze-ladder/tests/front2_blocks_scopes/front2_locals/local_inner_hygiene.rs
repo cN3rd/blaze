@@ -28,9 +28,8 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
 use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts};
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Make, MakeRefused, SaidWhat, check_body};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
-use blaze_ladder::{Covariant, format_covariant};
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
+use std::string::String;
+use std::vec::Vec;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
 use blaze_scope::task::Serial;
@@ -270,8 +269,8 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn a() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
@@ -326,12 +325,9 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
         input("core", "/core/lib.rs", &[]),
     ];
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "crate index"))), alloc: None, std: None, proc_macro: None };
-    let bump = blaze_own::testing::bump();
-    let names: &'static Names<'static> = bump.alloc_val(
-        resolve_crates(&crates, sysroot, &Texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}")),
-    );
+    let bump = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let names: &'static Names<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(resolve_crates(&crates, sysroot, &Texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
     let g = a();
-    // Only borrowed record data goes in the bump. The scratch owners stay on the stack.
     let mut kept = Vec::new();
     let mut keys = Vec::new();
     let mut crate_names = Vec::new();
@@ -339,49 +335,48 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
         for c in names.crates() {
             let mut files = Vec::new();
             for f in c.files.iter() {
-                files.push((&*bump.alloc_str(f.package.as_str()), f.text));
+                files.push((f.package.as_str(), f.text));
             }
             let mut expansions = Vec::new();
             for (call, e) in c.expansions.iter() {
                 if let Some(m) = e.made {
-                    let text: &'static str = bump.alloc_str(m.text);
-                    let origins = m.origins.ok().map(|b| &*bump.alloc_slice_copy(b));
+                    let text = m.text;
+                    let origins = m.origins.ok();
                     expansions.push((*call, (text, origins)));
                 }
             }
             kept.push(CrateRecords {
-                names: aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("names record of `{}`: {e:?}", c.name)), bump),
-                items: aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("items record of `{}`: {e:?}", c.name)), bump),
-                files: bump.alloc_slice_copy(&files),
-                expansions: bump.alloc_slice_copy(&expansions),
+                names: aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("names record of `{}`: {e:?}", c.name)), bump),
+                items: aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("items record of `{}`: {e:?}", c.name)), bump),
+                files: Vec::leak(files),
+                expansions: Vec::leak(expansions),
             });
             keys.push(c.key);
             crate_names.push(c.name);
         }
     }
-    let crate_names: &'static [&'static str] = bump.alloc_slice_copy(&crate_names);
-    let keys: &'static [CrateItemKey] = bump.alloc_slice_copy(&keys);
-    let kept: &'static Kept = bump.alloc_val(Kept(bump.alloc_slice_copy(&kept)));
-    let frame: &'static blaze_mem::Frame = bump.alloc_val(crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame"));
-    let log: &'static Log<'static> = bump.alloc_val(Log::new(crate_names, g));
-    let records: &'static Records<'static> = bump.alloc_val(Records::new(keys, kept, log, frame, g));
+    let crate_names: &'static [&'static str] = &*std::vec::Vec::leak((&crate_names).to_vec());
+    let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&keys).to_vec());
+    let kept: &'static Kept = &*std::boxed::Box::leak(std::boxed::Box::new(Kept(Vec::leak(kept))));
+    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(crate_names, g)));
+    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(keys, kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
     (names, records)
 }
 
 struct NoEdit;
 
 impl<'a> Make<'a> for NoEdit {
-    fn make(&self, want: &CellId, _made: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
-        let text = format_covariant(a(), format_args!("{want:?}"));
+    fn make(&self, want: &CellId, _made: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
+        let text = std::fmt::format(format_args!("{want:?}"));
         Ok(ContentId::of("blaze-ladder local_inner cell", text.as_bytes()))
     }
 }
 
-fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut<'static> {
+fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     let g = a();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
-    let frame: &'static blaze_mem::Frame = blaze_own::testing::bump().alloc_val(crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "body frame"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let body = BodyFrame {
         frame,
         alloc: a(),
@@ -399,7 +394,7 @@ fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut<'static
         planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
         key: Key(ABSENT),
     };
-    check_body(tables, &task, &body, &NoEdit, blaze_own::testing::heap().shared()).unwrap_or_else(|e| panic!("body task {key:x}: {e}"))
+    check_body(tables, &task, &body, &NoEdit, std::alloc::Global).unwrap_or_else(|e| panic!("body task {key:x}: {e}"))
 }
 
 fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, name: &str) -> ItemKey {
@@ -413,12 +408,12 @@ fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, na
     panic!("function `{name}` not found in app");
 }
 
-fn issues(out: &BodyOut<'_>) -> Vec<String> {
+fn issues(out: &BodyOut) -> Vec<String> {
     let g = a();
     let mut rows = Vec::new();
     { 
         for s in out.said.iter() {
-            rows.push(format_covariant(g, format_args!("{:?}: {}", s.what, s.words.as_str())));
+            rows.push(std::fmt::format(format_args!("{:?}: {}", s.what, s.words.as_str())));
         }
     }
     rows
@@ -443,7 +438,7 @@ impl blaze_expand::ExpandCx for NoHost {
     fn env(&self, _: &str) -> Result<Option<&str>, blaze_expand::HostError> {
         Ok(None)
     }
-    fn cfg(&self, _: &blaze_expand::TokenStream<'_>) -> Result<bool, blaze_expand::HostError> {
+    fn cfg(&self, _: &blaze_expand::TokenStream) -> Result<bool, blaze_expand::HostError> {
         Ok(false)
     }
     fn include(&self, _: &str, _: blaze_expand::IncludeAs) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> {
@@ -452,12 +447,11 @@ impl blaze_expand::ExpandCx for NoHost {
     fn place(&self, _: blaze_expand::PlaceOf) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> {
         Ok(blaze_expand::Place::Number(1))
     }
-    fn run_proc_macro<'a>(
+    fn run_proc_macro(
         &self,
-        _: &blaze_expand::MacroDefinition<'_>,
+        _: &blaze_expand::MacroDefinition,
         _: blaze_expand::ProcCall<'_>,
-        _: Alloc<'a>,
-    ) -> Result<blaze_expand::Produced<'a>, blaze_expand::HostError> {
+    ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
     }
 }
@@ -500,8 +494,8 @@ fn local_inner_macros_token_hygiene_positives_and_negative_controls() {
         let alloc = a();
         let item = crate::must_some(names.item_text(neg2a_key), "neg2_stringify item text");
         let scoped = blaze_ladder::front2::scoped::ScopedBy { names: records, module: item.module, prepared: None, blocks: None };
-        let mut expand = blaze_zir::body::by_name::ByName::with_names(&scoped, NoHost, alloc);
-        let lowered = blaze_zir::body::lower_body_expanding(item.text, Edition::E2021, &mut NoCfg, &mut NoVals, &mut expand, alloc)
+        let mut expand = blaze_zir::body::by_name::ByName::with_names(&scoped, NoHost);
+        let lowered = blaze_zir::body::lower_body_expanding(item.text, Edition::E2021, &mut NoCfg, &mut NoVals, &mut expand)
             .unwrap_or_else(|e| panic!("neg2_stringify lower: {e:?}"));
         assert!(expand.findings().is_empty(), "neg2_stringify findings: {:?}", expand.findings());
         let view = lowered.view();

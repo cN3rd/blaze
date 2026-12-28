@@ -297,8 +297,7 @@ fn fail_class(e: &CheckFail, text: &str, names: &Names<'_>) -> (String, String) 
         | CheckFail::Rounds { .. }
         | CheckFail::Const { .. }
         | CheckFail::ReadsDiffer { .. }
-        | CheckFail::InlineFor { .. }
-        | CheckFail::Frame { .. } => (format!("check {}", cls(&format!("{e:?}"))), short(&format!("{e}"), 300)),
+        | CheckFail::InlineFor { .. } => (format!("check {}", cls(&format!("{e:?}"))), short(&format!("{e}"), 300)),
     }
 }
 
@@ -325,7 +324,7 @@ fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 
 /// Lowers (a length naming a constant evaluated and the body lowered again, as reach.rs does),
 /// spells and checks one body; `Ok(None)` when it has no body.
-fn take<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, t: Target<'_>) -> Result<Option<()>, (String, String)> {
+fn take<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, t: Target<'_>) -> Result<Option<()>, (String, String)> {
     let mut lens = 0;
     let lowered = loop {
         let lowered = match t {
@@ -415,12 +414,12 @@ fn census_with_the_world() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names: Names<'_> = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let crate_names: Vec<&str> = crates.iter().map(|c| c.name).collect();
     let mut out = format!("census with the world: names resolved in {:?}; crates {crate_names:?}\n", start.elapsed());
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
     // A comma-separated list of crates, each its own census and table, in the order given.
     let list = want.unwrap_or_else(|| if crate_names.contains(&"bstd") { "bstd".to_string() } else { "blaze_std".to_string() });
     for w in list.split(',') {
@@ -564,11 +563,11 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
     let mut resets = 0usize;
     let mut suspects: BTreeMap<String, usize> = BTreeMap::new();
     let mut ex_idx: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
-    let mut shared_store = Store::new(sized, front.frame, blaze_own::Alloc::global());
+    let mut shared_store = Store::new(sized, front.frame, std::alloc::Global);
     let mut shared_buckets = None;
-    let mut shared_consts = Consts::new_in(blaze_own::testing::heap().alloc());
+    let mut shared_consts = Consts::new_in(std::alloc::Global);
     let mut heads: BTreeMap<String, Result<(), (String, String)>> = BTreeMap::new();
     // class -> (count, examples)
     let mut classes: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
@@ -585,7 +584,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         }
         let got = if fresh {
             heads.clear();
-            let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+            let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
             one(names, front, &mut fs, &mut fb, &mut fc, prepared, &mut heads, e.target)
         } else {
             one(names, front, &mut shared_store, &mut shared_buckets, &mut shared_consts, prepared, &mut heads, e.target)
@@ -626,7 +625,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
             let mut other = Vec::new();
             for &i in idx {
                 heads.clear();
-                let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame, blaze_own::Alloc::global()), None, Consts::new_in(blaze_own::testing::heap().alloc()));
+                let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
                 match one(names, front, &mut fs, &mut fb, &mut fc, prepared, &mut heads, entries[i].target) {
                     Err((c, _)) if &c == class => same += 1,
                     Err((c, _)) => other.push(c),
@@ -706,7 +705,7 @@ fn one<'n>(
     store: &mut Store<'n>,
     buckets: &mut Option<Buckets>,
     consts: &mut Consts<'n>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     heads: &mut BTreeMap<String, Result<(), (String, String)>>,
     t: Target<'_>,
 ) -> Result<Option<()>, (String, String)> {

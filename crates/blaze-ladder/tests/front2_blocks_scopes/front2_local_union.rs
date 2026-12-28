@@ -148,7 +148,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
 fn run(tail: &str) -> Result<u8, String> {
     let text = [HEAD, tail].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()).map_err(|e| {
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(600).map_or(said.clone(), |(i, _)| said[..i].to_string())
     })

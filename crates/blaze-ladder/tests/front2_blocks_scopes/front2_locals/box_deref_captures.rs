@@ -22,13 +22,12 @@
 //!   - Unsized `MyBox<[i32]>` (`CoerceUnsized`) captured by ref/mut ref and indexed/read in closure.
 //!   - `move ||` and non-`Copy` field move out of `MyBox` with drop/free accounting.
 
-use blaze_own::cap::VecCompat;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
-use blaze_ladder::{Covariant, format_covariant};
-use blaze_own::cap::{String, Vec};
+use std::string::String;
+use std::vec::Vec;
 
 const BORROW_SOURCE: &str = r#"
 pub struct Channel {
@@ -144,7 +143,7 @@ struct Verdict {
 }
 
 fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/boxcap/src/main.rs";
@@ -159,9 +158,9 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "fixture names");
+    let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: BORROW_SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
     let mut out = Vec::new();
     for &name in wanted {
@@ -328,15 +327,15 @@ fn poll_once<F: future::Future>(mut f: F) -> F::Output {
 "#;
 
 fn run(body: &str) -> Result<u8, String> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let text = format_covariant(alloc, format_args!("{RUN_HEAD}{body}"));
+    let alloc = std::alloc::Global;
+    let text = std::fmt::format(format_args!("{RUN_HEAD}{body}"));
     let files = [
         SourceFile { path: "src/main.rs", text: &text },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
         SourceFile { path: "src/future.rs", text: FUTURE },
     ];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared())
-        .map_err(|e| format_covariant(alloc, format_args!("{e}")))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+        .map_err(|e| std::fmt::format(format_args!("{e}")))
 }
 
 /// Codegen + run: closure and async block capture `&(*p).a` and `&mut (*p).a` through `Box` deref

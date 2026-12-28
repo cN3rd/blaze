@@ -25,8 +25,6 @@ use std::alloc::Global;
 
 use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
-use crate::guarded::SharedVec;
 use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, ReadList};
@@ -34,19 +32,18 @@ use blaze_typeck::{ItemKey, ReadList};
 use super::body::Body;
 use super::check::{BodyScope, CheckFail, Records};
 use super::source::NamesSource;
-use crate::guarded::{Covariant, ExtendScratch};
 
 const READS_DOMAIN: &str = "blaze-ladder checked body read list 1";
 
 /// The checker's filed read rows.
 pub struct Filed {
-    pub reads: ReadList<'static>,
-    pub(crate) needs: tc::Needs<'static>,
+    pub reads: ReadList,
+    pub(crate) needs: tc::Needs,
     live_bytes: usize,
 }
 
 impl Filed {
-    fn new(raw: tc::Filed<'static>) -> Self {
+    fn new(raw: tc::Filed) -> Self {
         let live_bytes = raw.live_bytes();
         Self { reads: raw.reads, needs: raw.needs, live_bytes }
     }
@@ -64,14 +61,14 @@ pub struct ReadsDigest(pub ContentId);
 
 impl ReadsDigest {
     /// The digest of `list`; `scratch` holds one question's bytes at a time.
-    pub fn of(list: &ReadList<'_>, scratch: Alloc<'_>) -> ReadsDigest {
+    pub fn of(list: &ReadList, scratch: std::alloc::Global) -> ReadsDigest {
         digest_rows(list, scratch, None)
     }
 }
 
 /// The digest of `list` ([`ReadsDigest::of`]); with `keep`, also each row's [`KeptRow`]
 /// pushed there, in the list's (sorted) order.
-fn digest_rows(list: &ReadList<'_>, _scratch: Alloc<'_>, mut keep: Option<&mut CapVec<KeptRow>>) -> ReadsDigest {
+fn digest_rows(list: &ReadList, _scratch: std::alloc::Global, mut keep: Option<&mut CapVec<KeptRow>>) -> ReadsDigest {
     let mut h = Hasher::new(READS_DOMAIN);
     let questions = list.questions();
     let answers = list.rows.column::<1>();
@@ -138,14 +135,14 @@ pub(crate) struct ReadsDiff {
     /// Each second-check row not in the first, in question order: the question, its answer
     /// now, and the first check's answer to the same question (`None`: not asked then). At
     /// most [`MOST_DIFF_ROWS`].
-    pub(crate) second_only: SharedVec<(tc::Question, u64, Option<u64>), Global>,
+    pub(crate) second_only: Vec<(tc::Question, u64, Option<u64>)>,
     /// How many rows of the second check differ in all (`second_only` holds the first ones).
     pub(crate) second_differ: u32,
     /// How many of the first check's questions the second did not ask.
     pub(crate) first_only: u32,
     /// The checked body, by path, and each `second_only` row's item, by path (rule 19): filled
     /// where the store is at hand ([`check_body_asked`]), else empty.
-    pub(crate) shown: SharedVec<Box<str, Global>, Global>,
+    pub(crate) shown: Vec<Box<str, Global>>,
 }
 
 /// The most differing rows a [`ReadsDiff`] names.
@@ -168,9 +165,9 @@ impl ReadsDiff {
     /// Names the body `owner` and each differing row's item by path, as [`super::check::key_shown`] does.
     fn name<'n, S: NamesSource<'n>>(&mut self, r: &Records<'_, 'n, S>, owner: ItemKey) {
         self.shown.clear();
-        self.shown.push_in(super::check::key_shown(r, owner));
+        self.shown.push(super::check::key_shown(r, owner));
         for (q, _, _) in self.second_only.iter() {
-            self.shown.push_in(match question_item(q) {
+            self.shown.push(match question_item(q) {
                 Some(k) => super::check::key_shown(r, k),
                 None => Box::from("-"),
             });
@@ -205,13 +202,13 @@ impl core::fmt::Display for ReadsDiff {
 /// read, kept in the store ([`super::heads::Store::reads`]). About 50 bytes a body, and 16 a
 /// row for a list of at most [`MOST_KEPT_ROWS`] rows (the refusal's evidence).
 pub struct Digests {
-    by_owner: Covariant<'static, Map<ItemKey, FiledReads, foldhash::fast::FixedState>>,
+    by_owner: Map<ItemKey, FiledReads, foldhash::fast::FixedState>,
     rows: CapVec<KeptRow>,
 }
 
 impl Digests {
-    pub(crate) fn new_in(alloc: Alloc<'static>) -> Digests {
-        Digests { by_owner: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), rows: CapVec::new() }
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Digests {
+        Digests { by_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), rows: CapVec::new() }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -224,9 +221,9 @@ impl Digests {
     /// a list of at most [`MOST_KEPT_ROWS`]); `scratch` holds one question's bytes at a time.
     /// A digest already filed for `owner` must be the same: another is
     /// [`CheckFail::ReadsDiffer`], naming the rows that differ, and the first stays.
-    pub(crate) fn file(&mut self, owner: ItemKey, list: &ReadList<'_>, scratch: Alloc<'_>) -> Result<(), CheckFail> {
+    pub(crate) fn file(&mut self, owner: ItemKey, list: &ReadList, scratch: std::alloc::Global) -> Result<(), CheckFail> {
         let count = list.questions().len();
-        if let Some(had) = self.by_owner.get().0.get(&owner).copied() {
+        if let Some(had) = self.by_owner.get(&owner).copied() {
             if had.digest == ReadsDigest::of(list, scratch) {
                 return Ok(());
             }
@@ -244,9 +241,9 @@ impl Digests {
     }
 
     /// How `list` differs from the first check's rows `had`.
-    fn diff(&self, had: FiledReads, list: &ReadList<'_>, scratch: Alloc<'_>) -> ReadsDiff {
+    fn diff(&self, had: FiledReads, list: &ReadList, scratch: std::alloc::Global) -> ReadsDiff {
         let questions = list.questions();
-        let mut diff = ReadsDiff { first_rows: had.count, second_rows: u32::try_from(questions.len()).unwrap_or(u32::MAX), first_kept: false, second_only: SharedVec::new_in(Global), second_differ: 0, first_only: 0, shown: SharedVec::new_in(Global) };
+        let mut diff = ReadsDiff { first_rows: had.count, second_rows: u32::try_from(questions.len()).unwrap_or(u32::MAX), first_kept: false, second_only: Vec::new(), second_differ: 0, first_only: 0, shown: Vec::new() };
         let Some(first) = had.kept.and_then(|(start, end)| self.rows.as_slice().get(start..end)) else { return diff };
         diff.first_kept = true;
         let mut now = Vec::with_capacity(questions.len());
@@ -258,7 +255,7 @@ impl Digests {
             }
             diff.second_differ = diff.second_differ.saturating_add(1);
             if diff.second_only.len() < MOST_DIFF_ROWS {
-                diff.second_only.push_in((question, row.answer, then.map(|t| t.answer)));
+                diff.second_only.push((question, row.answer, then.map(|t| t.answer)));
             }
         }
         diff.first_only = u32::try_from(first.iter().filter(|t| !now.iter().any(|r| r.question == t.question)).count()).unwrap_or(u32::MAX);
@@ -267,7 +264,7 @@ impl Digests {
 
     /// The digest filed for `owner`'s body, if it was checked clean in this run.
     pub fn get(&self, owner: ItemKey) -> Option<ReadsDigest> {
-        self.by_owner.get().0.get(&owner).map(|f| f.digest)
+        self.by_owner.get(&owner).map(|f| f.digest)
     }
 
     /// How many bodies filed one.
@@ -306,7 +303,7 @@ fn provisional_pending_assoc_cycle(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     used: &[ItemKey],
-    _alloc: Alloc<'_>,
+    _alloc: std::alloc::Global,
 ) -> Option<blaze_id::ItemKey> {
     const MOST_WALK: u32 = 1 << 16;
     let matches_pending = |trait_: ItemKey, name: tc::Name| -> Option<blaze_id::ItemKey> {
@@ -489,7 +486,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     if !done.stalled.is_empty() {
         let mut decision_reads = CapVec::new();
         let at = body.typeck.expr_ranges.get(body.typeck.root.ix()).copied().unwrap_or(tc::Range { start: 0, end: 0 });
-        match super::borrows::witness_and_decide(r, body, &done, &mut ExtendScratch(&mut decision_reads, scratch), scratch) {
+        match super::borrows::witness_and_decide(r, body, &done, &mut decision_reads, scratch) {
             super::stalled_goals::Decision::Nothing | super::stalled_goals::Decision::Proved => {
                 done.stalled.clear();
             }
@@ -588,32 +585,31 @@ pub(super) fn check_body_filed_with_report<'n, S: NamesSource<'n>>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Soa;
     use blaze_typeck::{ItemKey, LangItem, Question, ReadList};
 
     use super::{CheckFail, Digests};
 
-    fn list<'a>(rows: &[(Question, u64)], alloc: blaze_own::Alloc<'a>) -> ReadList<'a> {
-        let mut out = Soa::new_in(alloc);
+    fn list(rows: &[(Question, u64)]) -> ReadList {
+        let mut out = ReadList { rows: Default::default() };
         for &row in rows {
-            out.push(row);
+            out.rows.push(row);
         }
-        ReadList { rows: out }
+        out
     }
 
     /// One owner filed twice: the same list is one digest; a list that answers one question
     /// otherwise and asks one more is refused, naming both rows and the first's answer.
     #[test]
     fn reads_differ_names_the_rows() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let owner = ItemKey(7);
         let (sig, sized, copy) = (Question::FnSig(ItemKey(9)), Question::Lang(LangItem::Sized), Question::Lang(LangItem::Copy));
-        let mut digests = Digests::new_in(blaze_own::testing::heap().alloc());
-        crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)], alloc), alloc), "first filing");
-        crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)], alloc), alloc), "the same list again is the same digest");
+        let mut digests = Digests::new_in(std::alloc::Global);
+        crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)]), alloc), "first filing");
+        crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)]), alloc), "the same list again is the same digest");
         let mut rows = [(sig, 1), (sized, 3), (copy, 4)];
         rows.sort_unstable();
-        let Err(CheckFail::ReadsDiffer { diff, .. }) = digests.file(owner, &list(&rows, alloc), alloc) else { panic!("another list under one owner was filed") };
+        let Err(CheckFail::ReadsDiffer { diff, .. }) = digests.file(owner, &list(&rows), alloc) else { panic!("another list under one owner was filed") };
         assert_eq!((diff.first_rows, diff.second_rows, diff.second_differ, diff.first_only), (2, 3, 2, 0));
         assert!(diff.second_only.contains(&(sized, 3, Some(2))), "{diff}");
         assert!(diff.second_only.contains(&(copy, 4, None)), "{diff}");

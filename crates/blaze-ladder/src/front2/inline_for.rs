@@ -16,16 +16,14 @@ use hashbrown::HashSet as Set;
 use blaze_ids::Hasher;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::zir::{InlineForKind, InlineForSite};
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec;
 use std::rc::Rc;
-use crate::guarded::OwnedVec;
 use blaze_typeck::{
     self as tc, Checked, ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys,
 };
 use blaze_zir::body::Pat;
 
-use crate::guarded::{Covariant, format_into};
 
 use super::body::{Body, BodyError, lower_body_with_text};
 use super::check::{CheckFail, Records, check_body, check_rounds_probe, check_rounds_strict, resolve_instance_full};
@@ -49,14 +47,14 @@ pub(super) const MAX_TY_WALK: usize = 4096;
 /// One tabled specialization of a generic `inline for` function on `Front2Program`.
 pub(crate) struct SpecRow {
     pub(crate) orig: ItemKey,
-    pub(crate) args: OwnedVec<'static, PTy>,
+    pub(crate) args: Vec<PTy>,
     pub(crate) row: usize,
 }
 
 /// One specialized generic `inline for` body before it is tabled on `Front2Program`.
 pub(crate) struct SpecializedBody<'n> {
     pub(crate) orig: ItemKey,
-    pub(crate) args: OwnedVec<'static, PTy>,
+    pub(crate) args: Vec<PTy>,
     pub(crate) spec_key: ItemKey,
     pub(crate) body: Body<'n>,
     pub(crate) checked: Checked<'static>,
@@ -68,7 +66,7 @@ pub(crate) fn args_equal(
     a_args: &[PTy],
     b_tys: PTys<'_>,
     b_args: &[PTy],
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> bool {
     if a_args.len() != b_args.len() {
         return false;
@@ -210,7 +208,7 @@ pub(crate) fn args_equal(
 }
 
 /// Checks whether `root` in `tys` contains no generic parameters, inference holes, or errors.
-pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
+pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy, alloc: std::alloc::Global) -> bool {
     {
         let mut stack = Vec::with_capacity(16);
         let mut kids = Vec::new();
@@ -240,12 +238,12 @@ pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
     }
 }
 
-struct TypeChildren<'s, 'a> {
+struct TypeChildren<'s> {
     out: &'s mut Vec<PTy>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
-impl Extend<PTy> for TypeChildren<'_, '_> {
+impl Extend<PTy> for TypeChildren<'_> {
     fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
         { 
             self.out.extend(iter);
@@ -260,7 +258,7 @@ pub(crate) fn copy_ty_into(
     root: PTy,
     into: &mut PortableTys<'static>,
     subst: Option<&[PTy]>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Option<PTy> {
     {
         let total = from.len();
@@ -418,7 +416,7 @@ impl NeedMeta {
         ty: Option<PTy>,
         args: &mut MetaArgsView<'_, 'a>,
         spelling: Option<&dyn Fn(tc::Name) -> Option<&'s str>>,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Result<(String, u64, u64, &'static str), &'static str> {
         {
             let mut ty_name = String::new();
@@ -490,7 +488,7 @@ enum AdtReadError {
 
 pub(in crate::front2) struct InlineForSpellings {
     // The first lookup binds the cache to the head store's long-lived allocator.
-    by_head: Option<Covariant<'static, SpellingsByHead>>,
+    by_head: Option<SpellingsByHead>,
 }
 
 impl InlineForSpellings {
@@ -606,14 +604,14 @@ fn write_rust_ident(out: &mut String, ident: &str) {
 }
 
 impl EnumPrefix {
-    fn write_variant(&self, out: &mut String, variant: &str, alloc: Alloc<'_>) {
+    fn write_variant(&self, out: &mut String, variant: &str, alloc: std::alloc::Global) {
         match self {
             EnumPrefix::Anchored(ty) => {
-                format_into(out, format_args!("<{}>::", ty.as_str()), alloc);
+                std::fmt::write(out, format_args!("<{}>::", ty.as_str())).expect("formatting into a String");
                 write_rust_ident(out, variant);
             }
             EnumPrefix::Path(path) => {
-                format_into(out, format_args!("{}::", path.as_str()), alloc);
+                std::fmt::write(out, format_args!("{}::", path.as_str())).expect("formatting into a String");
                 write_rust_ident(out, variant);
             }
         }
@@ -720,7 +718,7 @@ fn write_rust_str_escaped(out: &mut String, s: &str) {
 }
 
 /// Extracts the string literal argument of `#[blaze::tag("...")]` or `#[blaze::tag = "..."]`.
-fn parse_tag_attr_str<'a>(args: &str, alloc: Alloc<'a>) -> Option<String> {
+fn parse_tag_attr_str<'a>(args: &str, alloc: std::alloc::Global) -> Option<String> {
     {
         let mut inner = args.trim();
         if let Some(stripped) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
@@ -827,7 +825,7 @@ fn adt_spelling<'n, S: NamesSource<'n>>(
 ) -> Result<SharedSpelling, AdtReadError> {
     let lib = r.keys.library_in(r.names, adt_key).ok_or(AdtReadError::Render("ADT has no library key for spellings"))?;
     let text = r.names.text_of(lib).ok_or(AdtReadError::Head(HeadError::NoText(lib)))?.text;
-    head_spelling(r, local, adt_key, lib, text, is_enum, r.store.tys.alloc()).map_err(AdtReadError::Head)
+    head_spelling(r, local, adt_key, lib, text, is_enum, std::alloc::Global).map_err(AdtReadError::Head)
 }
 
 fn head_spelling<'n, S: NamesSource<'n>>(
@@ -837,14 +835,14 @@ fn head_spelling<'n, S: NamesSource<'n>>(
     lib: blaze_id::ItemKey,
     text: &'n str,
     is_enum: bool,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<SharedSpelling, HeadError> {
     let mut scoped = ACTIVE_SPELLINGS.borrow_mut();
     let cache = scoped.as_mut().unwrap_or(local);
     let by_head = cache.by_head.get_or_insert_with(|| {
-        Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)
+        Map::with_hasher(foldhash::fast::FixedState::with_seed(0))
     });
-    let alloc = by_head.get().1;
+    let alloc = std::alloc::Global;
     match by_head.entry(item) {
         hashbrown::hash_map::Entry::Occupied(entry) => {
             // Replay the crate-wide reads made by signature lowering for this body.
@@ -908,7 +906,7 @@ fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     spellings: &mut InlineForSpellings,
     adt_key: ItemKey,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Vec<EnumVariantSpec>, AdtReadError> {
     {
         if !r.store.adts.contains_key(&adt_key) {
@@ -944,7 +942,7 @@ fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
                 tc::CtorKind::Tuple => {
                     for idx in 0..adt_fields.len() {
                         let mut f_name = String::new();
-                        format_into(&mut f_name, format_args!("{idx}"), alloc);
+                        std::fmt::write(&mut f_name, format_args!("{idx}")).expect("formatting into a String");
                         fields.push(f_name);
                     }
                 }
@@ -974,7 +972,7 @@ fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     probe_tys: PTys<'_>,
     inner_ty: PTy,
     adt_key: ItemKey,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<EnumPrefix>, HeadError> {
     {
         // 1. Inside a monomorphized generic body, prefer the in-scope type parameter name (or `Self`)
@@ -1027,7 +1025,7 @@ fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
                     return Ok(Some(EnumPrefix::Anchored(s)));
                 }
                 if let Some((lib, text)) = orig_lib_text {
-                    let head = head_spelling(r, spellings, *orig_key, lib, text, false, r.store.tys.alloc())?;
+                    let head = head_spelling(r, spellings, *orig_key, lib, text, false, std::alloc::Global)?;
                     if let Some(p_text) = head.get(param_name) {
                         let s = String::from(p_text);
                         return Ok(Some(EnumPrefix::Anchored(s)));
@@ -1043,7 +1041,7 @@ fn concrete_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     body: &Body<'n>,
     adt_key: ItemKey,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Option<EnumPrefix> {
     {
         // 2. Concrete enum: use bare name if block-local, else `crate::...::Enum` (same crate)
@@ -1132,7 +1130,7 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
     param_names: &[String],
     spell: Option<&dyn Fn(tc::Name) -> Option<&'s str>>,
     out: &mut String,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) {
     #[cfg(test)]
     tests::count(tests::Work::Name);
@@ -1164,7 +1162,7 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     tc::IntTy::I64 => out.push_str("i64"),
                     tc::IntTy::I128 => out.push_str("i128"),
                     tc::IntTy::Bits(w) => {
-                        format_into(out, format_args!("i{}", w.get()), alloc);
+                        std::fmt::write(out, format_args!("i{}", w.get())).expect("formatting into a String");
                     }
                 },
                 Some(PNode::Uint(u)) => match u {
@@ -1175,7 +1173,7 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     tc::UintTy::U64 => out.push_str("u64"),
                     tc::UintTy::U128 => out.push_str("u128"),
                     tc::UintTy::Bits(w) => {
-                        format_into(out, format_args!("u{}", w.get()), alloc);
+                        std::fmt::write(out, format_args!("u{}", w.get())).expect("formatting into a String");
                     }
                 },
                 Some(PNode::Float(f)) => out.push_str(match f {
@@ -1213,7 +1211,7 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     stack.push(FmtOp::Ty(*elem));
                 }
                 Some(PNode::ConstValue { bits, .. }) => {
-                    format_into(out, format_args!("{bits}"), alloc);
+                    std::fmt::write(out, format_args!("{bits}")).expect("formatting into a String");
                 }
                 Some(PNode::Tuple(l)) => {
                     let elems = tys.list(*l).unwrap_or(&[]);
@@ -1292,7 +1290,7 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     if let Some(p) = usize::try_from(*i).ok().and_then(|ix| param_names.get(ix)) {
                         out.push_str(p.as_str());
                     } else {
-                        format_into(out, format_args!("T{i}"), alloc);
+                        std::fmt::write(out, format_args!("T{i}")).expect("formatting into a String");
                     }
                 }
                 Some(
@@ -1425,21 +1423,21 @@ impl LayoutFacts for ReflectionFacts<'_, '_> {
 /// only their sizes would lose array lengths and nested enum payload types.
 struct FieldLayouts<'a> {
     ground: PortableTys<'a>,
-    args: OwnedVec<'a, PTy>,
-    layouts: Layouts<Alloc<'a>>,
+    args: Vec<PTy>,
+    layouts: Layouts<std::alloc::Global>,
     target: blaze_ty::TargetLayout,
     checked_nodes: usize,
 }
 
 impl<'a> FieldLayouts<'a> {
-    fn new(atoms: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Self, &'static str> {
+    fn new(atoms: &[(&str, Option<&str>)], alloc: std::alloc::Global) -> Result<Self, &'static str> {
         let (target, arch) = super::types::layout_target_from_cfg(atoms)?;
         let ptr_bytes = match target.ptr_bytes {
             blaze_ty::PtrBytes::B4 => 4,
             blaze_ty::PtrBytes::B8 => 8,
         };
         Ok(Self {
-            ground: PortableTys::new_in(alloc),
+            ground: PortableTys::new_in(),
             args: Vec::new(),
             layouts: Layouts::with_target_in(ptr_bytes, arch, alloc),
             target,
@@ -1454,7 +1452,7 @@ impl<'a> FieldLayouts<'a> {
         r: &mut Records<'_, 'n, S>,
         root: PTy,
     ) -> Result<(), &'static str> {
-        let scratch = self.ground.alloc();
+        let scratch = std::alloc::Global;
         loop {
             let facts = ReflectionFacts(r.store);
             let mut cx = LayoutCx { ground: &mut self.ground, facts: &facts, scratch };
@@ -1488,7 +1486,7 @@ impl<'a> FieldLayouts<'a> {
             .map_err(|_| "field type or array length could not be substituted")?;
         // Layouts::of checks every nested array length via PTys::value_u64
         // and lays out every enum variant, including its repr-specific padding.
-        let scratch = self.ground.alloc();
+        let scratch = std::alloc::Global;
         let mut cx = LayoutCx { ground: &mut self.ground, facts, scratch };
         let id = self.layouts.of(root, &mut cx)
             .map_err(|_| "field layout requires a known definition and concrete field types and lengths")?;
@@ -1543,7 +1541,7 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
     body_spell: &Spelling<'_>,
     need: NeedMeta,
     prepared: Option<FieldLayouts<'a>>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> FieldStep<'a> {
     {
         let (ref_mutbl, inner) = match tys.get(ty) {
@@ -1610,9 +1608,9 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                 let mut fields: Vec<FieldSpec> = Vec::with_capacity(count);
                 for idx in 0..count {
                     let mut name = String::new();
-                    format_into(&mut name, format_args!("{idx}"), alloc);
+                    std::fmt::write(&mut name, format_args!("{idx}")).expect("formatting into a String");
                     let mut access = String::new();
-                    format_into(&mut access, format_args!("{idx}"), alloc);
+                    std::fmt::write(&mut access, format_args!("{idx}")).expect("formatting into a String");
                     let (ty_name, size, align, type_tag) = match need.describe(
                         r, tys, elem_tys.get(idx).copied(), &mut args,
                         Some(&|name| body_spell.get(name).ok()), alloc,
@@ -1675,7 +1673,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
     adt_key: tc::ItemKey,
     mut args: MetaArgsView<'_, 'a>,
     need: NeedMeta,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> IterKind {
     {
         if !r.store.adts.contains_key(&adt_key) {
@@ -1733,9 +1731,9 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
                     Vec::with_capacity(adt_fields.len());
                 for (idx, f) in adt_fields.iter().enumerate() {
                     let mut name = String::new();
-                    format_into(&mut name, format_args!("{idx}"), alloc);
+                    std::fmt::write(&mut name, format_args!("{idx}")).expect("formatting into a String");
                     let mut access = String::new();
-                    format_into(&mut access, format_args!("{idx}"), alloc);
+                    std::fmt::write(&mut access, format_args!("{idx}")).expect("formatting into a String");
                     let (ty_name, size, align, type_tag) = match need.describe(r, store_tys, Some(f.ty), &mut args, None, alloc) {
                         Ok(meta) => meta,
                         Err(why) => return IterKind::NotIterable(why),
@@ -1779,7 +1777,7 @@ fn extract_fields<'n, 'a, S: NamesSource<'n>>(
     tys: PTys<'_>,
     ty: PTy,
     body_spell: &Spelling<'_>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> IterKind {
     let need = NeedMeta::default();
     match extract_fields_step(r, tys, ty, body_spell, need, None, alloc) {
@@ -1824,17 +1822,17 @@ fn write_field_access(
     site_idx: usize,
     ref_mutbl: Option<Mutbl>,
     access: &str,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) {
     match ref_mutbl {
         None => {
-            format_into(out, format_args!("{binding}_{round}_{site_idx}.{access}"), alloc);
+            std::fmt::write(out, format_args!("{binding}_{round}_{site_idx}.{access}")).expect("formatting into a String");
         }
         Some(Mutbl::Not) => {
-            format_into(out, format_args!("&(*{binding}_{round}_{site_idx}).{access}"), alloc);
+            std::fmt::write(out, format_args!("&(*{binding}_{round}_{site_idx}).{access}")).expect("formatting into a String");
         }
         Some(Mutbl::Mut) => {
-            format_into(out, format_args!("&mut (*{binding}_{round}_{site_idx}).{access}"), alloc);
+            std::fmt::write(out, format_args!("&mut (*{binding}_{round}_{site_idx}).{access}")).expect("formatting into a String");
         }
     }
 }
@@ -1847,14 +1845,14 @@ fn render_unrolled<'a>(
     fields: &[FieldSpec],
     round: usize,
     site_idx: usize,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Option<String> {
     {
         let iter_src = view.text_at(view.expr_range(site.iter).ok()?).ok()?;
         let body_src = view.text_at(view.expr_range(site.body).ok()?).ok()?;
         let mut out = String::new();
         if fields.is_empty() {
-            format_into(&mut out, format_args!("{{ let _ = ({iter_src}); }}"), alloc);
+            std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); }}")).expect("formatting into a String");
             return Some(out);
         }
         let two_tuple = match view.pat(site.pat).ok()? {
@@ -1873,21 +1871,17 @@ fn render_unrolled<'a>(
             | Pat::InferredVariant { .. } | Pat::Regex { .. } => None,
         };
         let pat_src = view.text_at(view.pat_range(site.pat).ok()?).ok()?;
-        format_into(&mut out, format_args!("{{ let __blaze_inline_iter_{round}_{site_idx} = ({iter_src});"), alloc);
+        std::fmt::write(&mut out, format_args!("{{ let __blaze_inline_iter_{round}_{site_idx} = ({iter_src});")).expect("formatting into a String");
         for field in fields {
             match two_tuple {
                 Some((k_src, v_src)) => {
-                    format_into(
-                        &mut out,
-                        format_args!(
+                    std::fmt::write(&mut out, format_args!(
                             " {{ let {k_src}: &'static str = \"{}\"; let {v_src} = ",
                             field.name.as_str()
-                        ),
-                        alloc,
-                    );
+                        )).expect("formatting into a String");
                 }
                 None => {
-                    format_into(&mut out, format_args!(" {{ let {pat_src} = "), alloc);
+                    std::fmt::write(&mut out, format_args!(" {{ let {pat_src} = ")).expect("formatting into a String");
                 }
             }
             write_field_access(
@@ -1899,7 +1893,7 @@ fn render_unrolled<'a>(
                 field.access.as_str(),
                 alloc,
             );
-            format_into(&mut out, format_args!("; {body_src} }}"), alloc);
+            std::fmt::write(&mut out, format_args!("; {body_src} }}")).expect("formatting into a String");
         }
         out.push_str(" }");
         Some(out)
@@ -2054,7 +2048,7 @@ fn parse_enum_record_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     fields: blaze_zir::body::List,
     allow_payload: bool,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Vec<EnumRecordBind<'v>>, EnumRenderError> {
     {
         let rows = view.rows(fields).map_err(|_| EnumRenderError::ReadRecordPat)?;
@@ -2100,7 +2094,7 @@ fn parse_enum_tuple_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     ids: &[u32],
     last_kind: EnumFieldKind,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<Vec<EnumRecordBind<'v>>>, EnumRenderError> {
     {
         let spec: &[EnumFieldKind] = match ids.len() {
@@ -2131,7 +2125,7 @@ fn parse_enum_tuple_pat<'v, 'a>(
 fn parse_enum_value_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<EnumValuePat<'v>, EnumRenderError> {
     match view.pat(pat).map_err(|_| EnumRenderError::ReadEnumPat)? {
         blaze_zir::body::Pat::Wild => Ok(EnumValuePat::Wild),
@@ -2169,7 +2163,7 @@ fn parse_enum_value_pat<'v, 'a>(
 fn parse_variants_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<VariantsPat<'v>, EnumRenderError> {
     match view.pat(pat).map_err(|_| EnumRenderError::ReadEnumPat)? {
         blaze_zir::body::Pat::Wild => Ok(VariantsPat::Wild),
@@ -2212,40 +2206,40 @@ fn write_enum_meta_binding(
     raw_variant_name: &str,
     tag: Option<&str>,
     idx: usize,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) {
     let disp = display_variant_name(raw_variant_name);
     match kind {
         EnumFieldKind::Name => {
-            format_into(out, format_args!("let {pat_src}: &'static str = \"{disp}\"; "), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"{disp}\"; ")).expect("formatting into a String");
         }
         EnumFieldKind::Lower => {
-            format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
             write_ascii_lower(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Snake => {
-            format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
             write_snake_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Kebab => {
-            format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
             write_kebab_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Screaming => {
-            format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
             write_screaming_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Tag => {
-            format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
             write_rust_str_escaped(out, tag.unwrap_or(disp));
             out.push_str("\"; ");
         }
         EnumFieldKind::Index => {
-            format_into(out, format_args!("let {pat_src}: usize = {idx}usize; "), alloc);
+            std::fmt::write(out, format_args!("let {pat_src}: usize = {idx}usize; ")).expect("formatting into a String");
         }
         EnumFieldKind::Payload | EnumFieldKind::Value => {}
     }
@@ -2258,10 +2252,10 @@ fn write_descriptor_meta_fields(
     raw_variant_name: &str,
     tag: Option<&str>,
     idx: usize,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) {
     let disp = display_variant_name(raw_variant_name);
-    format_into(out, format_args!("name: \"{disp}\", lower: \""), alloc);
+    std::fmt::write(out, format_args!("name: \"{disp}\", lower: \"")).expect("formatting into a String");
     write_ascii_lower(out, disp);
     out.push_str("\", snake: \"");
     write_snake_case(out, disp);
@@ -2271,7 +2265,7 @@ fn write_descriptor_meta_fields(
     write_screaming_case(out, disp);
     out.push_str("\", tag: \"");
     write_rust_str_escaped(out, tag.unwrap_or(disp));
-    format_into(out, format_args!("\", index: {idx}usize"), alloc);
+    std::fmt::write(out, format_args!("\", index: {idx}usize")).expect("formatting into a String");
 }
 
 /// Emits the payload aggregate expression for `variant` whose destructured fields are bound as
@@ -2281,14 +2275,14 @@ fn write_enum_payload_expr(
     variant: &EnumVariantSpec,
     round: usize,
     site_idx: usize,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) {
     match variant.ctor {
         tc::CtorKind::Unit => out.push_str("()"),
         tc::CtorKind::Tuple => match variant.fields.len() {
             0 => out.push_str("()"),
             1 => {
-                format_into(out, format_args!("(__blaze_ef_{round}_{site_idx}_0,)"), alloc);
+                std::fmt::write(out, format_args!("(__blaze_ef_{round}_{site_idx}_0,)")).expect("formatting into a String");
             }
             n => {
                 out.push('(');
@@ -2296,7 +2290,7 @@ fn write_enum_payload_expr(
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    format_into(out, format_args!("__blaze_ef_{round}_{site_idx}_{i}"), alloc);
+                    std::fmt::write(out, format_args!("__blaze_ef_{round}_{site_idx}_{i}")).expect("formatting into a String");
                 }
                 out.push(')');
             }
@@ -2310,7 +2304,7 @@ fn write_enum_payload_expr(
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    format_into(out, format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str()), alloc);
+                    std::fmt::write(out, format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str())).expect("formatting into a String");
                 }
                 out.push_str(" }");
             }
@@ -2326,7 +2320,7 @@ fn render_enum_unrolled<'a>(
     variants: &[EnumVariantSpec],
     round: usize,
     site_idx: usize,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<String, EnumRenderError> {
     {
         let pat = parse_enum_value_pat(view, site.pat, alloc)?;
@@ -2346,13 +2340,9 @@ fn render_enum_unrolled<'a>(
             EnumValuePat::Fields(binds) => binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Payload)),
         };
         let mut out = String::new();
-        format_into(
-            &mut out,
-            format_args!(
+        std::fmt::write(&mut out, format_args!(
                 "{{ let __blaze_inline_iter_{round}_{site_idx} = ({iter_src}); match __blaze_inline_iter_{round}_{site_idx} {{"
-            ),
-            alloc,
-        );
+            )).expect("formatting into a String");
         for (v_idx, variant) in variants.iter().enumerate() {
             out.push(' ');
             prefix.write_variant(&mut out, variant.name.as_str(), alloc);
@@ -2367,7 +2357,7 @@ fn render_enum_unrolled<'a>(
                             if i > 0 {
                                 out.push_str(", ");
                             }
-                            format_into(&mut out, format_args!("__blaze_ef_{round}_{site_idx}_{i}"), alloc);
+                            std::fmt::write(&mut out, format_args!("__blaze_ef_{round}_{site_idx}_{i}")).expect("formatting into a String");
                         }
                         out.push(')');
                     }
@@ -2381,7 +2371,7 @@ fn render_enum_unrolled<'a>(
                             if i > 0 {
                                 out.push_str(", ");
                             }
-                            format_into(&mut out, format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str()), alloc);
+                            std::fmt::write(&mut out, format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str())).expect("formatting into a String");
                         }
                         out.push_str(" }");
                     }
@@ -2391,7 +2381,7 @@ fn render_enum_unrolled<'a>(
             match &pat {
                 EnumValuePat::Wild => {}
                 EnumValuePat::Descriptor(pat_src) => {
-                    format_into(&mut out, format_args!("let {pat_src} = {{ "), alloc);
+                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
                     write_descriptor_meta_fields(&mut out, variant.name.as_str(), variant.tag.as_ref().map(|tag| tag.as_str()), v_idx, alloc);
                     if needs_payload {
                         out.push_str(", payload: ");
@@ -2402,7 +2392,7 @@ fn render_enum_unrolled<'a>(
                 EnumValuePat::Fields(binds) => {
                     for b in binds.iter() {
                         if matches!(b.kind, EnumFieldKind::Payload) {
-                            format_into(&mut out, format_args!("let {} = ", b.pat_src), alloc);
+                            std::fmt::write(&mut out, format_args!("let {} = ", b.pat_src)).expect("formatting into a String");
                             write_enum_payload_expr(&mut out, variant, round, site_idx, alloc);
                             out.push_str("; ");
                         } else {
@@ -2419,7 +2409,7 @@ fn render_enum_unrolled<'a>(
                     }
                 }
             }
-            format_into(&mut out, format_args!("{body_src} }}"), alloc);
+            std::fmt::write(&mut out, format_args!("{body_src} }}")).expect("formatting into a String");
         }
         out.push_str(" } }");
         Ok(out)
@@ -2432,7 +2422,7 @@ fn render_variants_unrolled<'a>(
     site: InlineForSite,
     ty_arg: blaze_zir::body::TypeId,
     variants: &[EnumVariantSpec],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<String, EnumRenderError> {
     {
         let pat = parse_variants_pat(view, site.pat, alloc)?;
@@ -2466,10 +2456,10 @@ fn render_variants_unrolled<'a>(
             match &pat {
                 VariantsPat::Wild => {}
                 VariantsPat::Descriptor(pat_src) => {
-                    format_into(&mut out, format_args!("let {pat_src} = {{ "), alloc);
+                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
                     write_descriptor_meta_fields(&mut out, variant.name.as_str(), variant.tag.as_ref().map(|tag| tag.as_str()), v_idx, alloc);
                     if is_unit {
-                        format_into(&mut out, format_args!(", value: <{ty_src}>::"), alloc);
+                        std::fmt::write(&mut out, format_args!(", value: <{ty_src}>::")).expect("formatting into a String");
                         write_rust_ident(&mut out, variant.name.as_str());
                     }
                     out.push_str(" }; ");
@@ -2477,7 +2467,7 @@ fn render_variants_unrolled<'a>(
                 VariantsPat::Fields(binds) => {
                     for b in binds.iter() {
                         if matches!(b.kind, EnumFieldKind::Value) {
-                            format_into(&mut out, format_args!("let {} = <{ty_src}>::", b.pat_src), alloc);
+                            std::fmt::write(&mut out, format_args!("let {} = <{ty_src}>::", b.pat_src)).expect("formatting into a String");
                             write_rust_ident(&mut out, variant.name.as_str());
                             out.push_str("; ");
                         } else {
@@ -2494,7 +2484,7 @@ fn render_variants_unrolled<'a>(
                     }
                 }
             }
-            format_into(&mut out, format_args!("{body_src} }}"), alloc);
+            std::fmt::write(&mut out, format_args!("{body_src} }}")).expect("formatting into a String");
         }
         out.push_str(" }");
         Ok(out)
@@ -2585,7 +2575,7 @@ impl FieldsMetaError {
 fn parse_fields_meta_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<FieldsMetaPat<'v>, FieldsMetaError> {
     {
         let pattern_text = || {
@@ -2671,7 +2661,7 @@ fn descriptor_uses<'a>(
     view: &blaze_zir::body::ZirBodyView<'_>,
     body_sr: blaze_zir::body::Range,
     bound_pat: tc::PatId,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> (NeedMeta, Vec<(usize, usize)>) {
     {
         let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -2778,7 +2768,7 @@ fn push_u64_decimal(out: &mut String, mut n: u64) {
     let mut digits = [0u8; 20];
     let mut len = 0usize;
     while n != 0 {
-        let d = blaze_own::blaze_int::Cast::<u64, u8>::truncate(n % 10);
+        let d = (n % 10) as u8;
         if let Some(slot) = digits.get_mut(len) {
             *slot = b'0' + d;
             len += 1;
@@ -2809,7 +2799,7 @@ struct FieldsMetaSite<'v> {
 fn fields_meta_site<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     site: InlineForSite,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<FieldsMetaSite<'v>, FieldsMetaError> {
     let pat = parse_fields_meta_pat(view, site.pat, alloc)?;
     let body_br = view.expr_range(site.body)
@@ -2846,7 +2836,7 @@ fn render_fields_unrolled<'a>(
     meta: &FieldsMetaSite<'_>,
     ty_arg: blaze_zir::body::TypeId,
     fields: &[FieldSpec],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<String, &'static str> {
     {
         let ty_src = view
@@ -2865,11 +2855,11 @@ fn render_fields_unrolled<'a>(
             match &meta.pat {
                 FieldsMetaPat::Wild => {}
                 FieldsMetaPat::Descriptor { pat_src, .. } => {
-                    format_into(&mut out, format_args!("let {pat_src} = {{ name: \""), alloc);
+                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ name: \"")).expect("formatting into a String");
                     write_str_lit_escaped(&mut out, field.name.as_str());
-                    format_into(&mut out, format_args!("\", index: {idx}usize, offset: "), alloc);
+                    std::fmt::write(&mut out, format_args!("\", index: {idx}usize, offset: ")).expect("formatting into a String");
                     if meta.need.offset {
-                        format_into(&mut out, format_args!("builtin # offset_of({ty_src}, "), alloc);
+                        std::fmt::write(&mut out, format_args!("builtin # offset_of({ty_src}, ")).expect("formatting into a String");
                         write_field_accessor(&mut out, field.access.as_str());
                         out.push(')');
                     } else {
@@ -2889,15 +2879,15 @@ fn render_fields_unrolled<'a>(
                     for b in binds.iter() {
                         match b.kind {
                             TypeFieldKind::Name => {
-                                format_into(&mut out, format_args!("let {}: &'static str = \"", b.pat_src), alloc);
+                                std::fmt::write(&mut out, format_args!("let {}: &'static str = \"", b.pat_src)).expect("formatting into a String");
                                 write_str_lit_escaped(&mut out, field.name.as_str());
                                 out.push_str("\"; ");
                             }
                             TypeFieldKind::Index => {
-                                format_into(&mut out, format_args!("let {}: usize = {idx}usize; ", b.pat_src), alloc);
+                                std::fmt::write(&mut out, format_args!("let {}: usize = {idx}usize; ", b.pat_src)).expect("formatting into a String");
                             }
                             TypeFieldKind::Offset => {
-                                format_into(&mut out, format_args!("let {}: usize = builtin # offset_of({ty_src}, ", b.pat_src), alloc);
+                                std::fmt::write(&mut out, format_args!("let {}: usize = builtin # offset_of({ty_src}, ", b.pat_src)).expect("formatting into a String");
                                 write_field_accessor(&mut out, field.access.as_str());
                                 out.push_str("); ");
                             }
@@ -2916,7 +2906,7 @@ fn render_fields_unrolled<'a>(
                                 out.push_str("usize; ");
                             }
                             TypeFieldKind::TyName => {
-                                format_into(&mut out, format_args!("let {}: &'static str = \"", b.pat_src), alloc);
+                                std::fmt::write(&mut out, format_args!("let {}: &'static str = \"", b.pat_src)).expect("formatting into a String");
                                 write_str_lit_escaped(&mut out, field.ty_name.as_str());
                                 out.push_str("\"; ");
                             }
@@ -2950,7 +2940,7 @@ fn render_zip_unrolled<'a>(
     fields: &[FieldSpec],
     round: usize,
     site_idx: usize,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<String, ZipRenderError> {
     {
         let zip_pat = parse_zip_pat(view, site.pat)?;
@@ -2971,20 +2961,16 @@ fn render_zip_unrolled<'a>(
             .ok_or(ZipRenderError::SliceBody)?;
         let mut out = String::new();
         if fields.is_empty() {
-            format_into(&mut out, format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); }}"), alloc);
+            std::fmt::write(&mut out, format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); }}")).expect("formatting into a String");
             return Ok(out);
         }
-        format_into(
-            &mut out,
-            format_args!(
+        std::fmt::write(&mut out, format_args!(
                 "{{ let __blaze_inline_lhs_{round}_{site_idx} = ({lhs_src}); let __blaze_inline_rhs_{round}_{site_idx} = ({rhs_src});"
-            ),
-            alloc,
-        );
+            )).expect("formatting into a String");
         for field in fields {
             match zip_pat {
                 ZipPat::Pair(a_src, b_src) => {
-                    format_into(&mut out, format_args!(" {{ let {a_src} = "), alloc);
+                    std::fmt::write(&mut out, format_args!(" {{ let {a_src} = ")).expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_lhs",
@@ -2994,7 +2980,7 @@ fn render_zip_unrolled<'a>(
                         field.access.as_str(),
                         alloc,
                     );
-                    format_into(&mut out, format_args!("; let {b_src} = "), alloc);
+                    std::fmt::write(&mut out, format_args!("; let {b_src} = ")).expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_rhs",
@@ -3004,17 +2990,13 @@ fn render_zip_unrolled<'a>(
                         field.access.as_str(),
                         alloc,
                     );
-                    format_into(&mut out, format_args!("; {body_src} }}"), alloc);
+                    std::fmt::write(&mut out, format_args!("; {body_src} }}")).expect("formatting into a String");
                 }
                 ZipPat::Named(name_src, a_src, b_src) => {
-                    format_into(
-                        &mut out,
-                        format_args!(
+                    std::fmt::write(&mut out, format_args!(
                             " {{ let {name_src}: &'static str = \"{}\"; let {a_src} = ",
                             field.name.as_str()
-                        ),
-                        alloc,
-                    );
+                        )).expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_lhs",
@@ -3024,7 +3006,7 @@ fn render_zip_unrolled<'a>(
                         field.access.as_str(),
                         alloc,
                     );
-                    format_into(&mut out, format_args!("; let {b_src} = "), alloc);
+                    std::fmt::write(&mut out, format_args!("; let {b_src} = ")).expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_rhs",
@@ -3034,7 +3016,7 @@ fn render_zip_unrolled<'a>(
                         field.access.as_str(),
                         alloc,
                     );
-                    format_into(&mut out, format_args!("; {body_src} }}"), alloc);
+                    std::fmt::write(&mut out, format_args!("; {body_src} }}")).expect("formatting into a String");
                 }
             }
         }
@@ -3044,7 +3026,7 @@ fn render_zip_unrolled<'a>(
 }
 
 /// Keeps maximal intervals in their original site order.
-fn retain_outermost_sites<T: Copy>(sites: &mut Vec<(T, usize, usize)>, alloc: Alloc<'_>) {
+fn retain_outermost_sites<T: Copy>(sites: &mut Vec<(T, usize, usize)>, alloc: std::alloc::Global) {
     let mut order = Vec::with_capacity(sites.len());
     let mut keep = Vec::with_capacity(sites.len());
     for (index, &(_, start, end)) in sites.iter().enumerate() {
@@ -3097,7 +3079,7 @@ fn expanded_body_preserves_infrastructure_failures() {
 /// Iteratively unrolls concrete loops in place. Generic loops remain for specialization.
 pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     body: &mut Body<'n>,
 ) -> Result<(), CheckFail> {
     let alloc = r.store.work_alloc();
@@ -3474,7 +3456,7 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
 /// the body as-is so generic specialization can expand each concrete call site later.
 pub(crate) fn unroll_concrete_body<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     body: &mut Body<'n>,
 ) -> Result<Checked<'static>, CheckFail> {
     expand_concrete_body(r, prepared, body)?;
@@ -3508,7 +3490,7 @@ fn render_for_fields_single<'a>(
     site: InlineForSite,
     ref_mutbl: Option<Mutbl>,
     synth_idx: usize,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Option<String> {
     {
         let iter_src = view.text_at(view.expr_range(site.iter).ok()?).ok()?;
@@ -3531,28 +3513,20 @@ fn render_for_fields_single<'a>(
         let pat_src = view.text_at(view.pat_range(site.pat).ok()?).ok()?;
         let prefix = ref_prefix(ref_mutbl);
         let mut out = String::new();
-        format_into(&mut out, format_args!("{{ let _ = ({iter_src}); while false {{ "), alloc);
+        std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); while false {{ ")).expect("formatting into a String");
         match two_tuple {
             Some((k_src, v_src)) => {
-                format_into(
-                    &mut out,
-                    format_args!(
+                std::fmt::write(&mut out, format_args!(
                         "let {k_src}: &'static str = \"\"; let {v_src}: {prefix}__BlazeForField{synth_idx} = loop {{}}; "
-                    ),
-                    alloc,
-                );
+                    )).expect("formatting into a String");
             }
             None => {
-                format_into(
-                    &mut out,
-                    format_args!(
+                std::fmt::write(&mut out, format_args!(
                         "let {pat_src}: {prefix}__BlazeForField{synth_idx} = loop {{}}; "
-                    ),
-                    alloc,
-                );
+                    )).expect("formatting into a String");
             }
         }
-        format_into(&mut out, format_args!("{body_src} }} }}"), alloc);
+        std::fmt::write(&mut out, format_args!("{body_src} }} }}")).expect("formatting into a String");
         Some(out)
     }
 }
@@ -3569,7 +3543,7 @@ fn render_for_fields_zip<'a>(
     lhs_mutbl: Option<Mutbl>,
     rhs_mutbl: Option<Mutbl>,
     synth_idx: usize,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<String, ZipRenderError> {
     {
         let zip_pat = parse_zip_pat(view, site.pat)?;
@@ -3591,28 +3565,20 @@ fn render_for_fields_zip<'a>(
         let lpre = ref_prefix(lhs_mutbl);
         let rpre = ref_prefix(rhs_mutbl);
         let mut out = String::new();
-        format_into(&mut out, format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); while false {{ "), alloc);
+        std::fmt::write(&mut out, format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); while false {{ ")).expect("formatting into a String");
         match zip_pat {
             ZipPat::Pair(a_src, b_src) => {
-                format_into(
-                    &mut out,
-                    format_args!(
+                std::fmt::write(&mut out, format_args!(
                         "let {a_src}: {lpre}__BlazeForField{synth_idx} = loop {{}}; let {b_src}: {rpre}__BlazeForField{synth_idx} = loop {{}}; "
-                    ),
-                    alloc,
-                );
+                    )).expect("formatting into a String");
             }
             ZipPat::Named(name_src, a_src, b_src) => {
-                format_into(
-                    &mut out,
-                    format_args!(
+                std::fmt::write(&mut out, format_args!(
                         "let {name_src}: &'static str = \"\"; let {a_src}: {lpre}__BlazeForField{synth_idx} = loop {{}}; let {b_src}: {rpre}__BlazeForField{synth_idx} = loop {{}}; "
-                    ),
-                    alloc,
-                );
+                    )).expect("formatting into a String");
             }
         }
-        format_into(&mut out, format_args!("{body_src} }} }}"), alloc);
+        std::fmt::write(&mut out, format_args!("{body_src} }} }}")).expect("formatting into a String");
         Ok(out)
     }
 }
@@ -3642,7 +3608,7 @@ fn marker_trait_key<'n, S: NamesSource<'n>>(
 /// behavior is preserved.
 fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     body: &Body<'n>,
     probe: &Checked<'static>,
     top_sites: &[(InlineForSite, usize, usize)],
@@ -3791,7 +3757,7 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             let Some(orig_head) = r.store.fns.get(&owner) else {
                 return Ok(());
             };
-            let head_alloc = r.store.tys.alloc();
+            let head_alloc = std::alloc::Global;
             let lib = orig_head.lib;
             let mut head = FnHead {
                 lib,
@@ -3847,7 +3813,7 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             let mut name_buf = String::new();
             for (idx, sf) in synth_fields.iter().enumerate() {
                 name_buf.clear();
-                format_into(&mut name_buf, format_args!("__BlazeForField{idx}"), alloc);
+                std::fmt::write(&mut name_buf, format_args!("__BlazeForField{idx}")).expect("formatting into a String");
                 head.params.push((tc::Name::of(name_buf.as_str()), sf.param_idx));
             }
             (lib, head)
@@ -3949,7 +3915,7 @@ fn enum_bound_of_param<'n, S: NamesSource<'n>>(
     target_ty: PTy,
     enum_trait: Option<ItemKey>,
     unit_enum_trait: Option<ItemKey>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> EnumBound {
     if enum_trait.is_none() && unit_enum_trait.is_none() {
         return EnumBound::None;
@@ -4002,7 +3968,7 @@ fn enum_bound_of_param<'n, S: NamesSource<'n>>(
 ///   `variants::<E>()` loops are type-checked against typed descriptor records with zero callers.
 fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     body: &Body<'n>,
     probe: &Checked<'static>,
     top_sites: &[(InlineForSite, usize, usize)],
@@ -4073,24 +4039,24 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                     match &pat {
                         VariantsPat::Wild => {}
                         VariantsPat::Descriptor(pat_src) => {
-                            format_into(&mut out, format_args!("let {pat_src} = {{ "), alloc);
+                            std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
                             write_descriptor_meta_fields(&mut out, "", None, 0, alloc);
                             if bound == EnumBound::UnitEnum {
-                                format_into(&mut out, format_args!(", value: {{ let __blaze_v: {ty_src} = loop {{}}; __blaze_v }}"), alloc);
+                                std::fmt::write(&mut out, format_args!(", value: {{ let __blaze_v: {ty_src} = loop {{}}; __blaze_v }}")).expect("formatting into a String");
                             }
                             out.push_str(" }; ");
                         }
                         VariantsPat::Fields(binds) => {
                             for b in binds.iter() {
                                 if matches!(b.kind, EnumFieldKind::Value) {
-                                    format_into(&mut out, format_args!("let {}: {ty_src} = loop {{}}; ", b.pat_src), alloc);
+                                    std::fmt::write(&mut out, format_args!("let {}: {ty_src} = loop {{}}; ", b.pat_src)).expect("formatting into a String");
                                 } else {
                                     write_enum_meta_binding(&mut out, b.kind, b.pat_src, "", None, 0, alloc);
                                 }
                             }
                         }
                     }
-                    format_into(&mut out, format_args!("{body_src} }} }}"), alloc);
+                    std::fmt::write(&mut out, format_args!("{body_src} }} }}")).expect("formatting into a String");
                     rewrites.push(Rewrite { start, end, replacement: out });
                 }
                 InlineForKind::Single { iter } => {
@@ -4127,11 +4093,11 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                         continue;
                     }
                     let mut out = String::new();
-                    format_into(&mut out, format_args!("{{ let _ = ({iter_src}); "), alloc);
+                    std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); ")).expect("formatting into a String");
                     match &pat {
                         EnumValuePat::Wild => {}
                         EnumValuePat::Descriptor(pat_src) => {
-                            format_into(&mut out, format_args!("let {pat_src} = {{ "), alloc);
+                            std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
                             write_descriptor_meta_fields(&mut out, "", None, 0, alloc);
                             out.push_str(" }; ");
                         }
@@ -4141,7 +4107,7 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                             }
                         }
                     }
-                    format_into(&mut out, format_args!("{body_src} }}"), alloc);
+                    std::fmt::write(&mut out, format_args!("{body_src} }}")).expect("formatting into a String");
                     rewrites.push(Rewrite { start, end, replacement: out });
                 }
                 InlineForKind::Zip { .. } | InlineForKind::Fields { .. } => {}
@@ -4203,7 +4169,7 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
 /// Deterministic synthetic checker key for a monomorphized `inline for` specialization.
 /// Fails closed if any type node/list is missing or the walk exceeds [`MAX_TY_WALK`], so
 /// truncated traversals can never collide on a valid `ItemKey`.
-fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>, alloc: Alloc<'_>) -> Result<ItemKey, CheckFail> {
+fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>, alloc: std::alloc::Global) -> Result<ItemKey, CheckFail> {
     let fail = |why: &'static str| CheckFail::InlineFor {
         owner: orig,
         at: tc::Range { start: 0, end: 0 },
@@ -4389,7 +4355,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
     override_text: Option<&'n str>,
 ) -> Result<blaze_id::ItemKey, CheckFail> {
     r.store.inline_for_ran = true;
-    let alloc = r.store.tys.alloc();
+    let alloc = std::alloc::Global;
     if override_text.is_none() && r.store.fns.contains_key(&spec_key) {
         let lib = r
             .store
@@ -4549,7 +4515,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
 /// `args` (interned in `r.store.tys`), unrolling and checking its monomorphized body.
 fn specialize_one_imported<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     orig_key: ItemKey,
     args: &[PTy],
 ) -> Result<SpecializedBody<'n>, CheckFail> {
@@ -4606,7 +4572,7 @@ fn specialize_one_imported<'n, S: NamesSource<'n>>(
 /// or contains a non-ground type.
 pub(crate) fn specialize_one_generic_inline_for<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     orig_key: ItemKey,
     ground_tys: PTys<'_>,
     ground_args: &[PTy],
@@ -4638,14 +4604,14 @@ type ConcreteCall = (ItemKey, Vec<PTy>);
 /// discovered callees into `census`.
 pub(crate) fn specialize_generic_inline_fors<'n>(
     r: &mut Records<'_, 'n>,
-    prepared: &Prepares<'n>,
+    prepared: &Prepares,
     mains: &[Body<'n>],
     main_checked: &[Option<Checked<'static>>],
     census: &mut Census<'n>,
-) -> Result<OwnedVec<'static, SpecializedBody<'n>>, CheckFail> {
+) -> Result<Vec<SpecializedBody<'n>>, CheckFail> {
     let alloc = r.store.work_alloc();
     {
-        let mut generic_inline = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut generic_inline = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for m in mains.iter() {
             if !m.typeck.inline_fors.is_empty() {
                 generic_inline.insert(m.owner);
@@ -4656,14 +4622,14 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
                 generic_inline.insert(b.owner);
             }
         }
-        let mut out: OwnedVec<'static, SpecializedBody<'n>> = Vec::new();
+        let mut out: Vec<SpecializedBody<'n>> = Vec::new();
         if generic_inline.is_empty() {
             return Ok(out);
         }
 
         // Track already-seen reached fns & bodies so merging sub-censuses never duplicates rows.
-        let mut seen_fns = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut seen_bodies = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut seen_fns = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut seen_bodies = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for m in mains.iter() {
             seen_fns.insert(m.owner);
             seen_bodies.insert(m.owner);
@@ -4840,12 +4806,7 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
 #[cfg(test)]
 mod tests {
 
-use super::{
-        AggShape, Alloc, FieldLayouts, FieldSpec, InlineForKind,
-        ItemKey, Mutbl, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, fields_meta_site, parse_tag_attr_str, render_fields_unrolled, render_zip_unrolled,
-        retain_outermost_sites, synth_spec_key, tc, write_ascii_lower,
-        write_kebab_case, write_screaming_case, write_snake_case, zip_fields_match,
-    };
+use super::{AggShape, FieldLayouts, FieldSpec, InlineForKind, ItemKey, Mutbl, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, fields_meta_site, parse_tag_attr_str, render_fields_unrolled, render_zip_unrolled, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower, write_kebab_case, write_screaming_case, write_snake_case, zip_fields_match};
     use crate::refusal::SourceFile;
     use crate::run::{NewFront, RunError, run};
     use blaze_typeck::zir::{Refused, Types, no_const_arg, to_typeck};
@@ -4901,7 +4862,7 @@ use super::{
         }
     }
 
-    fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec {
+    fn make_field<'a>(name: &str, alloc: std::alloc::Global) -> FieldSpec {
         FieldSpec {
             name: str::to_owned(name),
             access: str::to_owned(name),
@@ -4943,8 +4904,7 @@ impl Copy for bool {}
 ";
 
     fn run_zip(body: &str) -> Result<u8, RunError> {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = {
             let mut out = String::with_capacity(ZIP_HEAD.len() + body.len());
             out.push_str(ZIP_HEAD);
@@ -4952,7 +4912,7 @@ impl Copy for bool {}
             out
         };
         let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
-        run(&files, "src/main.rs", None, NEW_FRONT, heap.shared())
+        run(&files, "src/main.rs", None, NEW_FRONT, std::alloc::Global)
     }
 
     #[test]
@@ -4998,19 +4958,18 @@ pub extern "C" fn main() -> i32 {
             ("f.align", [1, 0, 0, 1, 0]),
             ("f.type_tag", [1, 0, 0, 0, 2]),
         ];
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         for (expr, expected) in cases {
             let src = {
                 let mut src = String::new();
-                format_into(&mut src, format_args!(
+                std::fmt::write(&mut src, format_args!(
                     "struct Point<T> {{ x: T }}
                     #[unsafe(no_mangle)]
                     pub extern \"C\" fn main() -> i32 {{
                         inline for f in fields::<Point<u32>>() {{ let _ = {expr}; }}
                         0
                     }}"
-                ),
-                alloc);
+                )).expect("formatting into a String");
                 src
             };
             WORK.set([0; 5]);
@@ -5022,7 +4981,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn inline_for_outermost_preserves_strict_containment_and_site_order() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         {
             let spans = [
                 (0, 8, 11),   // Crosses the end of the interval starting at 2.
@@ -5050,8 +5009,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn zip_fields_lowers_and_renders_all_forms() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let text = "fn f(lhs: i32, rhs: i32) {
     inline for (a, b) in zip_fields(lhs, rhs) { a; b; }
     inline for (name, x, y) in zip_fields(&mut lhs, &rhs) { name; x; y; }
@@ -5059,14 +5017,14 @@ pub extern "C" fn main() -> i32 {
 }";
         let mut cfg = NoCfg;
         let mut values = NoModule;
-        let Ok(lowered) = lower_body(text, Edition::E2024, &mut cfg, &mut values, alloc) else {
+        let Ok(lowered) = lower_body(text, Edition::E2024, &mut cfg, &mut values) else {
             assert!(false, "lower_body failed");
             return;
         };
         let view = lowered.view();
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let mut dt = DummyTypes;
-        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt, alloc) }) else {
+        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
             assert!(false, "to_typeck failed");
             return;
         };
@@ -5376,8 +5334,7 @@ pub extern \"C\" fn main() -> i32 {
 
     #[test]
     fn enum_case_helpers_format_lower_snake_kebab_and_screaming() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let lower_of = |s: &str| {
             let mut out = String::new();
             write_ascii_lower(&mut out, s);
@@ -5511,8 +5468,7 @@ pub extern \"C\" fn main() -> i32 {
 
     #[test]
     fn variants_lowers_all_pattern_forms() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = "fn f<E>() {
     inline for v in variants::<E>() { let _ = v; }
     inline for (name, v) in variants::<E>() { let _ = name; let _ = v; }
@@ -5528,15 +5484,14 @@ pub extern \"C\" fn main() -> i32 {
             parser::Extensions::RECORDS,
             &mut cfg,
             &mut values,
-            alloc,
         ) else {
             assert!(false, "lower_body_with_extensions failed");
             return;
         };
         let view = lowered.view();
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let mut types = DummyTypes;
-        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut types, alloc) }) else {
+        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut types) }) else {
             assert!(false, "to_typeck failed");
             return;
         };
@@ -5952,8 +5907,7 @@ pub extern \"C\" fn main() -> i32 {
 
     #[test]
     fn fields_of_lowers_and_renders_with_reflected_field_rewrites() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let alloc = std::alloc::Global;
         let src = "fn demo<T>(x: &mut T, p: &(T, u32), arr: &[u32; 2]) {
     for const f in fields_of::<T>() {
         let _ = (f.name, f.index, f.offset, f.ty_name);
@@ -5974,15 +5928,14 @@ pub extern \"C\" fn main() -> i32 {
             parser::Extensions::RECORDS,
             &mut cfg,
             &mut values,
-            alloc,
         ) else {
             assert!(false, "lower_body_with_extensions failed");
             return;
         };
         let view = lowered.view();
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let mut dt = DummyTypes;
-        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt, alloc) }) else {
+        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
             assert!(false, "to_typeck failed");
             return;
         };
@@ -6332,11 +6285,11 @@ pub extern \"C\" fn main() -> i32 {
 
     #[test]
     fn reflection_array_requires_a_concrete_usize_length() {
-        let alloc = Alloc::global();
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
+        let alloc = std::alloc::Global;
+        let frame = crate::front2::locals::LocalSources::default();
         let store = super::super::heads::Store::new(None, &frame, alloc);
         let facts = ReflectionFacts(&store);
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let byte = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::U8)), "u8");
         let n = crate::must_ok(tys.intern(PNode::ConstParam(0)), "N");
         let array = crate::must_ok(tys.intern(PNode::Array(byte, n)), "[u8; N]");
@@ -6539,8 +6492,8 @@ pub extern \"C\" fn main() -> i32 {
 
     #[test]
     fn synth_spec_key_distinguishes_fn_ptr_headers_and_fails_closed_on_walk_cap() {
-        let alloc = Alloc::global();
-        let mut tys = tc::PortableTys::new_in(alloc);
+        let alloc = std::alloc::Global;
+        let mut tys = tc::PortableTys::new_in();
         let u8_ty = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::U8)), "u8");
         let bool_ty = crate::must_ok(tys.intern(PNode::Bool), "bool");
         let unit_list = crate::must_ok(tys.intern_list(&[]), "unit list");

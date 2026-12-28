@@ -19,7 +19,6 @@
 //! is shared is bytes, never a mutable table (parallel.md point 4).
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 use blaze_scope::items_record::{IncompleteReason, Inventory};
 use blaze_scope::names::{PathError, Resolved, Written};
 use blaze_scope::names_cells::{NameCell, Section};
@@ -204,7 +203,7 @@ impl<'t, 'n> Tables<'t, 'n> {
 impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// Record the whole inventory and each current file, including files
     /// without item rows. Their contents can change independently of Items.
-    fn code_unit<'a>(self, krate: usize, alloc: Alloc<'a>) -> Inventory<'a>
+    fn code_unit<'a>(self, krate: usize, alloc: std::alloc::Global) -> Inventory<'a>
     where
         'n: 'a,
     {
@@ -221,7 +220,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.code_unit(krate, alloc)
     }
 
-    fn code_host_alloc(self) -> Option<Alloc<'n>> {
+    fn code_host_alloc(self) -> Option<std::alloc::Global> {
         self.records.code_host_alloc()
     }
 
@@ -314,7 +313,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// Each crate whose link facts (`proc_macro`, extern prelude, `Origin::ExternCrate` bindings)
     /// are inspected by the link closure gets one [`NameCell::Links`] read, instead of recording
     /// every crate's names and items sections whole.
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: std::alloc::Global) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
         self.records.linked_logged(roots, alloc, |krate| {
             if let Some(prefix) = self.prefix(krate) {
                 self.cell(NameCell::Links { krate: prefix });
@@ -359,11 +358,11 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.module_origin(module)
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey, alloc: Alloc<'b>) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope<'b>(self, module: ItemKey, alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         self.records.traits_in_scope_logged(&NamesInto(self.reads), module, alloc)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<blaze_scope::GuardedVec<'b, ItemKey>, PathError> {
+    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError> {
         self.records.traits_exported_for_logged(&NamesInto(self.reads), target, caller, alloc)
     }
 
@@ -647,10 +646,9 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
 
     fn body_macro_at(self, module: ItemKey, cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self.records, log: &NamesInto(self.reads) };
-        let found = blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
-            let scratch = blaze_own::Erased::new(frame);
-            blaze_scope::names::body_macro_path(&logged, module, cut, written, scratch.handle())
-        })?;
+        let found = (|| {
+            blaze_scope::names::body_macro_path(&logged, module, cut, written)
+        })()?;
         self.resolved_macro(module, written.segments.len(), found)
     }
 
@@ -661,12 +659,12 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     }
 
     /// WHOLE: the names record's failed-call rows have no cell (read only on an error's path).
-    fn failed_call<'b>(self, call: ItemKey, bump: blaze_own::Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>
+    fn failed_call<'b>(self, call: ItemKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
     where
         'n: 'b,
     {
         self.whole_of(call, Section::Names);
-        self.records.failed_call(call, bump)
+        self.records.failed_call(call)
     }
 
     /// WHOLE: every item of the crate (a whole-crate walk, never one body's).
@@ -675,7 +673,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.each_item(krate, each)
     }
 
-    fn each_export_candidate(self, krate: usize, alloc: Alloc<'_>, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(self, krate: usize, alloc: std::alloc::Global, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
         if let Some(prefix) = self.prefix(krate) {
             self.cell(NameCell::Exports { krate: prefix });
         }
@@ -743,7 +741,7 @@ impl<'n> BodySource<'n> for Tables<'_, 'n> {
     }
 
     /// WHOLE, as [`BodySource::own_file`].
-    fn with_outline(self, file: u32, alloc: Alloc<'_>, each: &mut dyn FnMut(&str, &blaze_zir::file_items::Outline)) -> bool {
+    fn with_outline(self, file: u32, alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &blaze_zir::file_items::Outline)) -> bool {
         self.whole(0, Section::Items);
         BodySource::with_outline(self.records, file, alloc, each)
     }

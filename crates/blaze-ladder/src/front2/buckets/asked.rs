@@ -31,12 +31,7 @@
 use blaze_id::ContentId;
 use blaze_scope::items_record::buckets::{BucketKey, Head, NOT_FILED, NotFiled};
 
-use super::{
-    AdmitError, BucketIndex, CapVec, Covariant, Filed, Global, HashMap, Home, Homes,
-    ImplQuestionError, ImplRow, IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource,
-    OwnedVec, PathSelf, PrimShape, Shape, ShapeHead, TableOnlyShape, TablesReadError,
-    UintTy, Vec, arbitrary_widths, classify_shape_head, prim_shape,
-};
+use super::{AdmitError, BucketIndex, CapVec, Filed, Global, HashMap, Home, Homes, ImplQuestionError, ImplRow, IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, PathSelf, PrimShape, Shape, ShapeHead, TableOnlyShape, TablesReadError, UintTy, Vec, arbitrary_widths, classify_shape_head, prim_shape};
 
 /// The domain of a bucket key's 64-bit name in a [`BucketRead`].
 const KEY_DOMAIN: &str = "blaze-ladder front2 bucket key 1";
@@ -85,7 +80,7 @@ pub(super) struct ImplsCellReplay {
 }
 
 impl ImplsCellReplay {
-    pub(super) fn empty_in(_alloc: blaze_own::Alloc<'static>) -> Self {
+    pub(super) fn empty_in(_alloc: std::alloc::Global) -> Self {
         Self {
             cells: CapVec::new(),
             root_crates: CapVec::new(),
@@ -116,15 +111,15 @@ pub(super) struct InherentReads {
 
 /// What [`Buckets::admit_asked`] keeps: which buckets are filed, and what each question read.
 pub(super) struct Indexed {
-    pub(super) alloc: blaze_own::Alloc<'static>,
+    pub(super) alloc: std::alloc::Global,
     /// Each (crate, bucket) filed, with its digest.
-    filed: Covariant<'static, Map<(usize, BucketKey), u64, foldhash::fast::FixedState>>,
+    filed: Map<(usize, BucketKey), u64, foldhash::fast::FixedState>,
     /// Each crate whose unfiled list is filed, with the list's digest.
-    pub(super) unfiled: HashMap<usize, u64, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
+    pub(super) unfiled: HashMap<usize, u64, foldhash::fast::FixedState, std::alloc::Global>,
     /// The incoherent fact's digest, once `BucketIndex::crate_state` holds it.
     pub(super) incoherent: Option<u64>,
-    pub(super) trait_reads: HashMap<(ItemKey, Shape), TraitReads, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
-    pub(super) inherent_reads: HashMap<Shape, InherentReads, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
+    pub(super) trait_reads: HashMap<(ItemKey, Shape), TraitReads, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(super) inherent_reads: HashMap<Shape, InherentReads, foldhash::fast::FixedState, std::alloc::Global>,
     /// How many impls were filed from a bucket: no impl row decoded, no text opened.
     pub(super) from_index: u32,
     /// How many (crate, bucket) were looked up in a crate's record ([`Buckets::bucket_lookups`]).
@@ -136,10 +131,10 @@ pub(super) struct Indexed {
 }
 
 impl Indexed {
-    pub(super) fn new(alloc: blaze_own::Alloc<'static>) -> Indexed {
+    pub(super) fn new(alloc: std::alloc::Global) -> Indexed {
         Indexed {
             alloc,
-            filed: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            filed: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             unfiled: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             incoherent: None,
             trait_reads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
@@ -192,7 +187,7 @@ fn int_bits_head(signed: bool, width: core::num::NonZeroU8) -> Result<(Head, Sha
 pub(super) fn heads_of_with_lib(
     shape: Shape,
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
-    _alloc: blaze_own::Alloc<'static>,
+    _alloc: std::alloc::Global,
 ) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     let mut out = CapVec::new();
     match classify_shape_head(&shape) {
@@ -240,7 +235,7 @@ pub(super) fn heads_of_with_lib(
     Ok(out)
 }
 
-fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: blaze_own::Alloc<'static>) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
+fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: std::alloc::Global) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     heads_of_with_lib(shape, &|k| keys.library_in(names, k), alloc)
 }
 
@@ -334,7 +329,7 @@ impl BucketIndex {
             };
             reads.push(BucketRead { krate: krate_id, bucket: UNFILED_LIST, answer: unfiled });
             for (key, under, any_head) in wanted.iter() {
-                let digest = match self.indexed.filed.get().0.get(&(krate, *key)).copied() {
+                let digest = match self.indexed.filed.get(&(krate, *key)).copied() {
                     Some(digest) => digest,
                     None => {
                         let mut got = CapVec::new();
@@ -371,7 +366,7 @@ impl BucketIndex {
         // (crates asked x buckets), never the job's.
         self.indexed.asks += 1;
         reads.sort_unstable();
-        crate::guarded::dedup_sorted(&mut reads);
+        crate::sorted::dedup_sorted(&mut reads);
         match ask {
             Ask::Trait(t, shape) => {
                 self.indexed.trait_reads.insert(
@@ -439,8 +434,8 @@ impl BucketIndex {
 
     /// What the answered trait question read, sorted: each (crate, bucket) with its digest
     /// (module docs). Empty before the question is asked, and where no bucket index is read.
-    pub(crate) fn trait_reads(&self, trait_: ItemKey, shape: Shape) -> OwnedVec<'static, BucketRead> {
-        let mut out: OwnedVec<'static, BucketRead> = Vec::new();
+    pub(crate) fn trait_reads(&self, trait_: ItemKey, shape: Shape) -> Vec<BucketRead> {
+        let mut out: Vec<BucketRead> = Vec::new();
         self.with_trait_reads(trait_, shape, |own, shared| {
             let extra = shared.map_or(0, |(u, t)| u.len() + t.len());
             out.reserve(own.len() + extra);
@@ -494,7 +489,7 @@ impl BucketIndex {
     }
 
     /// The crates asked by bucket, by index, sorted (what [`Self::crates_asked`] counts).
-    pub(crate) fn crates_asked_sorted(&self) -> OwnedVec<'static, usize> {
+    pub(crate) fn crates_asked_sorted(&self) -> Vec<usize> {
         let mut out = Vec::new();
         out.extend(self.indexed.unfiled.keys().copied());
         out.sort_unstable();

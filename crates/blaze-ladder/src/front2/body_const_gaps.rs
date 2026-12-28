@@ -15,7 +15,6 @@
 //! of the body's `type_lists` and `OwnTys` overlay with the resulting `ConstValue`, and lets
 //! `check_body` re-check the body with the real constant value.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::zir::{ConstGapWhy, ConstSite};
@@ -31,7 +30,7 @@ use super::types::Heads as _;
 /// Local patched copies of `body.tys` and `body.typeck.type_lists` held across rounds of
 /// `check_body` when one or more deferred `BodyConst` gaps have been evaluated.
 pub(super) struct PatchedConsts {
-    pub(super) tys: tc::OwnTys<'static>,
+    pub(super) tys: tc::OwnTys,
     pub(super) type_lists: Vec<PTy>,
     resolved: Vec<bool>,
 }
@@ -59,7 +58,7 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     patched: &mut Option<PatchedConsts>,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<bool, CheckFail> {
     if !has_resolvable_gap(body, patched.as_ref()) {
         return Ok(false);
@@ -98,7 +97,7 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
             continue;
         };
         let Ok(source) = lowered.text_at(at) else { continue };
-        let Ok(marks) = ({ lowered.marks_in(at, alloc) }) else { continue };
+        let Ok(marks) = ({ lowered.marks_in(at) }) else { continue };
         let text = source.trim();
         let inner = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map_or(text, str::trim);
 

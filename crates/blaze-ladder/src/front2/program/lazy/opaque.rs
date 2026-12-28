@@ -7,9 +7,6 @@ use std::sync::{Arc, OnceLock};
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
-use crate::guarded::SharedVec;
 use blaze_typeck::ItemKey;
 
 use super::{LazyProgram, LazyRefusal, PositionSource};
@@ -25,7 +22,7 @@ pub(super) enum Owner {
 }
 
 struct Reverse<A: Allocator + Copy> {
-    rows: SharedVec<Owner, A>,
+    rows: Vec<Owner>,
     // The high 64 bits selected this crate. Both opaque_key and default_key
     // preserve that prefix, so all remaining identity bits fit in one word.
     by_key: HashMap<u64, usize, foldhash::fast::FixedState, A>,
@@ -37,7 +34,7 @@ fn low_word(key: ItemKey) -> u64 {
 }
 
 impl<A: Allocator + Copy> Reverse<A> {
-    fn new_in(rows: SharedVec<Owner, A>, alloc: A) -> Self {
+    fn new_in(rows: Vec<Owner>, alloc: A) -> Self {
         // Four ordinals per owner, including a separate row for each twin. The
         // allocated rows already occupy at least four bytes per Owner (ItemKey
         // alone is 128 bits), so this count fits in the slice's byte length.
@@ -61,14 +58,14 @@ impl<A: Allocator + Copy> Reverse<A> {
     }
 
     fn members(alloc: A, list: impl FnOnce(&mut dyn FnMut(ItemKey))) -> Self {
-        let mut keys = SharedVec::new_in(alloc);
-        list(&mut |key| keys.push_in(key));
+        let mut keys = Vec::new();
+        list(&mut |key| keys.push(key));
         // Collisions use the first owner, independently of the member map's order.
         keys.sort_unstable();
-        let mut rows = SharedVec::new_in(alloc);
-        for key in keys.into_items() {
-            rows.push_in(Owner::Member(key));
-            rows.push_in(Owner::Twin(key));
+        let mut rows = Vec::new();
+        for key in keys.into_iter() {
+            rows.push(Owner::Member(key));
+            rows.push(Owner::Twin(key));
         }
         Self::new_in(rows, alloc)
     }
@@ -97,12 +94,12 @@ impl<A: Allocator + Copy> Catalog<A> {
         let free = if let Some(free) = self.free.get() {
             free
         } else {
-            let mut rows = SharedVec::new_in(alloc);
+            let mut rows = Vec::new();
             let complete = program.front.names.each_item_kind(krate, &mut |lib, kind, _ctor| {
                 if kind == blaze_surface::ItemKind::Function {
-                    rows.push_in(Owner::Free(lib));
+                    rows.push(Owner::Free(lib));
                 } else if kind == blaze_surface::ItemKind::TypeAlias {
-                    rows.push_in(Owner::Alias(lib));
+                    rows.push(Owner::Alias(lib));
                 }
             });
             if !complete || program.names_failed() {
@@ -143,21 +140,21 @@ impl<A: Allocator + Copy> Catalog<A> {
     }
 }
 
-pub(super) type SharedCatalog = Arc<Catalog<SharedAlloc<'static>>>;
+pub(super) type SharedCatalog = Arc<Catalog<std::alloc::Global>>;
 
-enum Index<'n> {
-    Local(Catalog<Alloc<'n>>),
+enum Index {
+    Local(Catalog<std::alloc::Global>),
     Shared(SharedCatalog),
 }
 
-pub(super) struct Owners<'n> {
-    crates: HashMap<usize, Index<'n>, foldhash::fast::FixedState, Alloc<'n>>,
-    seen: HashMap<ItemKey, (), foldhash::fast::FixedState, Alloc<'n>>,
-    twins: HashMap<ItemKey, ItemKey, foldhash::fast::FixedState, Alloc<'n>>,
+pub(super) struct Owners {
+    crates: HashMap<usize, Index, foldhash::fast::FixedState, std::alloc::Global>,
+    seen: HashMap<ItemKey, (), foldhash::fast::FixedState, std::alloc::Global>,
+    twins: HashMap<ItemKey, ItemKey, foldhash::fast::FixedState, std::alloc::Global>,
 }
 
-impl<'n> Owners<'n> {
-    pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
+impl<'n> Owners {
+    pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
         Self { crates: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), twins: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
     }
 
@@ -204,7 +201,7 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
 
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     let shared = super::SharedLazyFront::new_in(alloc);
     let krate = CrateItemKey(ContentId([0x42; 32]));
     let first = shared.opaque_catalog(krate);
@@ -214,9 +211,9 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
     let function = LibKey(ContentId([0x42; 32]));
     let mut alias = function;
     alias.0.0[15] = 3;
-    let mut rows = SharedVec::new_in(alloc);
-    rows.push_in(Owner::Free(function));
-    rows.push_in(Owner::Alias(alias));
+    let mut rows = Vec::new();
+    rows.push(Owner::Free(function));
+    rows.push(Owner::Alias(alias));
     let free = first.free.get_or_init(|| Reverse::new_in(rows, alloc));
     let reused = second.free.get_or_init(|| panic!("rebuilt the free item index"));
     assert!(core::ptr::eq(free, reused));

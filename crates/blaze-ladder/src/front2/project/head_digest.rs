@@ -24,9 +24,8 @@
 
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use std::vec::Vec;
-use crate::guarded::dedup_sorted;
+use crate::sorted::dedup_sorted;
 use blaze_scope::resolve::At;
 use blaze_surface::{ItemIndex, ItemKind};
 use blaze_typeck::ItemKey;
@@ -160,7 +159,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// The digest of every head `want` makes (see the module docs), made first when the store
     /// has not made it. `alloc` holds one head record's bytes at a time.
-    pub fn want_digest(&mut self, want: Want, alloc: Alloc<'_>) -> Result<ContentId, HeadDigestError> {
+    pub fn want_digest(&mut self, want: Want, alloc: std::alloc::Global) -> Result<ContentId, HeadDigestError> {
         if !self.store.made(want) {
             self.store.ensure(self.front.names, &mut self.front.keys, want).map_err(|error| HeadDigestError::Ensure { want, error })?;
         }
@@ -173,7 +172,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 /// count, then each head's [`head_record::reader_digest`] in that order. `want` must be made.
 /// Each head's lifetime part is made first (lifetimes.rs `Store::make_lives`): it is in what
 /// the head means (head_record.rs form 10), so an edit of a lifetime bound alone moves it.
-pub(crate) fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, keys: &crate::front2::keys::Keys, store: &mut crate::front2::heads::Store<'n>, want: Want, alloc: Alloc<'_>) -> Result<ContentId, HeadDigestError> {
+pub(crate) fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, keys: &crate::front2::keys::Keys, store: &mut crate::front2::heads::Store<'n>, want: Want, alloc: std::alloc::Global) -> Result<ContentId, HeadDigestError> {
     let heads = want_heads(store, want, alloc);
     store.make_lives(names, keys, &heads)
         .map_err(|error| HeadDigestError::Ensure { want, error: HeadError::rows(want, error) })?;
@@ -194,7 +193,7 @@ pub(crate) fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(name
 /// formula a `Signature`'s out and a frozen head's meaning (front2/tables/head.rs) share.
 pub(crate) fn digest_of_heads(count: usize, digests: impl IntoIterator<Item = ContentId>) -> ContentId {
     let mut h = Hasher::new(WANT_DOMAIN);
-    h.update(&blaze_own::blaze_int::Cast::<usize, u64>::widen(count).to_le_bytes());
+    h.update(&(count as u64).to_le_bytes());
     for d in digests {
         h.update(&d.0);
     }
@@ -254,7 +253,7 @@ fn register_owner<'n, N: NamesSource<'n>>(names: N, keys: &Keys, key: ItemKey, o
 /// References point at a definition. Only the defining cell supplies predicates.
 pub(crate) fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
-    text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
+    text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: std::alloc::Global, out: std::alloc::Global,
 ) -> Result<Vec<(HeadAt, Head<'n>)>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
     { 
@@ -270,7 +269,7 @@ pub(crate) fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 /// a frozen head uses minimal stack space.
 pub(crate) fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
-    text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
+    text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: std::alloc::Global, out: std::alloc::Global,
 ) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>>)>, FreezeError> {
     import_with_opaque_origins_boxed_verified(
         names,
@@ -291,7 +290,7 @@ pub(crate) fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
-    alloc: Alloc<'static>, _out: Alloc<'a>,
+    alloc: std::alloc::Global, _out: std::alloc::Global,
 ) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>>)>, FreezeError> {
     let want = frozen.want();
     let entries = frozen.heads();
@@ -421,7 +420,7 @@ fn verify_opaque_origins<'n, N: NamesSource<'n>>(
 ///
 /// A trait's associated types' item bounds (filed in `Store::preds` under each type's key) are
 /// no head of their own kind yet (`HeadAt`), so not listed.
-pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, _alloc: Alloc<'a>) -> Vec<HeadAt> {
+pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, _alloc: std::alloc::Global) -> Vec<HeadAt> {
     {
         let mut out = Vec::new();
         // The owner keys are sorted (singletons or the sorted trait members below).

@@ -18,7 +18,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
-use blaze_own::Alloc;
 use blaze_scope::body_scope::merged::{SurfaceBody, body_rows, impl_rows_digest, merged_key};
 use blaze_scope::body_scope::{BodyScope, body_scope};
 use blaze_scope::graph::{CrateId, Sysroot};
@@ -43,7 +42,7 @@ pub fn main() {}
 struct Bodies;
 
 impl Par for Bodies {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         Serial.map(n, f, out);
     }
 
@@ -53,7 +52,7 @@ impl Par for Bodies {
 }
 
 /// `up`'s one surface body `f`, solved under `Bodies` from `text`: its record.
-fn f_scope(text: &'static str, alloc: Alloc<'static>) -> &'static BodyScope<'static> {
+fn f_scope(text: &'static str, alloc: std::alloc::Global) -> &'static BodyScope<'static> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))));
@@ -64,35 +63,35 @@ fn f_scope(text: &'static str, alloc: Alloc<'static>) -> &'static BodyScope<'sta
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
     let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")));
     let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
-    let bump = blaze_own::testing::bump();
-    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, &inputs.texts, &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
+    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, &inputs.texts(), &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
     let c = names.crates()[0];
-    let deps = BodyDeps::of_names(names, 0, alloc);
-    let prepares = Prepares::new_in(bump);
+    let deps = BodyDeps::of_names(names, 0);
+    let prepares = &Prepares::new();
     let held = c.bodies.iter().find(|h| h.src.text.contains("impl Tr for X")).unwrap_or_else(|| panic!("`f` is held under Bodies: {} held", c.bodies.len()));
-    let scope = body_scope(c, &deps, &crates[0], 0, *held, &inputs.texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope of `f`: {e}"));
+    let scope = body_scope(c, &deps, &crates[0], 0, *held, &inputs.texts(), prepares, bump).unwrap_or_else(|e| panic!("body_scope of `f`: {e}"));
     // The digest the record holds is the one its rows give (one function, merged.rs).
-    let rows = body_rows(c, &scope, alloc).unwrap_or_else(|e| panic!("f's rows: {e:?}"));
+    let rows = body_rows(c, &scope).unwrap_or_else(|e| panic!("f's rows: {e:?}"));
     assert_eq!(scope.impl_rows, impl_rows_digest(&scope, &rows), "the record's impl rows digest is its rows'");
     assert!(!rows.is_empty(), "`f`'s impl of `Tr` is a row of its record");
     Box::leak(Box::new(scope))
 }
 
 /// What `down` reads `up`'s merged table by. `planted`: each record's whole bytes instead.
-fn key_of(scope: &BodyScope<'_>, planted: bool, alloc: Alloc<'_>) -> ContentId {
+fn key_of(scope: &BodyScope<'_>, planted: bool, alloc: std::alloc::Global) -> ContentId {
     // The module-level names of `up` are the same text in every edit (only `f`'s body moves):
     // one names key stands for them here.
     let names_key = ContentId::of("blaze-ladder merged world test: up's names", b"up");
     let impl_rows = match planted {
         false => scope.impl_rows,
-        true => ContentId::of("blaze-ladder merged world test: planted whole record", &scope.write(alloc).unwrap_or_else(|e| panic!("write: {e:?}"))),
+        true => ContentId::of("blaze-ladder merged world test: planted whole record", &scope.write().unwrap_or_else(|e| panic!("write: {e:?}"))),
     };
     merged_key(names_key, &[SurfaceBody { file: 0, ordinal: 0, impl_rows }])
 }
 
 #[test]
 fn a_statement_edit_in_a_surface_body_rechecks_nothing_downstream() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let statement: &'static str = Box::leak(BASE.replace("let a = 1;", "let a = 2;").into_boxed_str());
     let member: &'static str = Box::leak(BASE.replace("{ 3 }", "{ 4 }").into_boxed_str());
     let local: &'static str = Box::leak(BASE.replace("struct Local;", "struct Local(u8);").into_boxed_str());

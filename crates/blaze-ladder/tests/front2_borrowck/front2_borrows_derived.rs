@@ -91,7 +91,6 @@ fn findings(printed: &str) -> usize {
 
 #[test]
 fn derived_and_fmt_bodies_printed() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -100,12 +99,12 @@ fn derived_and_fmt_bodies_printed() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies(std::alloc::Global);
     let listed: Vec<(BodyRef<'_>, String, String)> = bodies
         .iter()
         .map(|(b, _)| {
@@ -127,7 +126,7 @@ fn derived_and_fmt_bodies_printed() {
     // any lifetime and the world's `print_borrows` could not keep it.
     let mut print = |label: &str, body| -> usize {
         let mut out = String::new();
-        let r: Result<(), NotPrinted> = world.print_borrows(body, heap.alloc(), &mut out);
+        let r: Result<(), NotPrinted> = world.print_borrows(body, std::alloc::Global, &mut out);
         println!("== {label}\n{out}");
         if let Err(why) = r {
             panic!("{label}: not printed: {why:?}");

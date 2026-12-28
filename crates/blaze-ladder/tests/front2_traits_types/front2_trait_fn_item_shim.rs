@@ -89,7 +89,7 @@ fn own(x: &u8) -> u8 {
 fn run(main: &str) -> String {
     let text = format!("{PRELUDE}\n{main}\n");
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    match blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared()) {
+    match blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
         Err(e) => format!("{e}"),
         Ok(status) => format!("ran to status {status}"),
     }

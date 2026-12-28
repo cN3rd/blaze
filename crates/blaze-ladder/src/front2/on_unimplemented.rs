@@ -412,7 +412,7 @@ fn ident_end(b: &[u8], i: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::fixed::FixedString;
+    use arrayvec::ArrayString;
 
     use super::{Lit, ReadError, Words, find, write_value};
 
@@ -420,8 +420,8 @@ mod tests {
     /// attribute, a `\` line continuation inside the note.
     const GRANT: &str = "/// A type `main` may take after `cx`.\n/// `Io` is not one.\n#[diagnostic::on_unimplemented(\n    message = \"`main` cannot take a `{Self}`\",\n    label = \"not a capability `main` may take\",\n    note = \"a whole world (`Io`) cannot be asked for. Write \\\n            `out: Out`, `args: Args` ({{as named}})\"\n)]\npub trait Grant: Sized {}\n";
 
-    fn shown(lit: Lit<'_>) -> FixedString<256> {
-        let mut out = FixedString::new();
+    fn shown(lit: Lit<'_>) -> ArrayString<256> {
+        let mut out = ArrayString::new();
         let fill = |name: &str| (name == "Self").then_some("Io");
         let read = crate::must_ok(write_value(lit, 0, &fill, &mut out), "256 bytes hold the words");
         crate::must_ok(read, "the literal reads");

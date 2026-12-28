@@ -46,8 +46,6 @@ use std::format;
 use blaze_borrow::lower::InteriorPart;
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{Checked, CoroutineFacts, Hidden, ItemKey, List, PNode, PTy, PTys, PortableTys};
@@ -59,8 +57,7 @@ use super::exact_interior::{BlockInterior, Exacts, exact_interiors};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::world_items::Gap;
-use crate::guarded::{Covariant, dedup_sorted};
-
+use crate::sorted::dedup_sorted;
 /// The most defining bodies one work list checks (rule 18).
 pub(crate) const MOST_DEFINES: u32 = 256;
 
@@ -120,17 +117,17 @@ impl CoroutineAnswer<'_> {
 /// The hidden types of the opaques defined by the bodies checked clean in this command, and the
 /// running check's leak list. Held in the store (`Store::hidden`).
 pub(crate) struct HiddenTable<'a> {
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     /// Every filed type, copied out of its defining record's table (only what the rows reach).
     tys: PortableTys<'a>,
     /// By the defining fn's checker key.
-    rows: Covariant<'a, Map<ItemKey, Row, foldhash::fast::FixedState>>,
+    rows: Map<ItemKey, Row, foldhash::fast::FixedState>,
     /// Reverse index from each filed opaque's key to the defining fn's checker key in `rows`
     /// (needed for TAIT opaques whose owner in `Store::opaques` is the type alias, not the
     /// `#[define_opaque(..)]` defining fn).
-    opaque_owner: Covariant<'a, Map<ItemKey, ItemKey, foldhash::fast::FixedState>>,
+    opaque_owner: Map<ItemKey, ItemKey, foldhash::fast::FixedState>,
     /// Memo of each crate's `#[define_opaque(..)]` defining fns for TAIT reveal.
-    pub(super) definers: super::tait::Definers<'a>,
+    pub(super) definers: super::tait::Definers,
     /// The opaques the running check reads the hidden type of (its own leak list, sorted).
     leaking: CapVec<ItemKey>,
     /// The defining fns on the work list while [`define`] runs.
@@ -167,12 +164,12 @@ pub(crate) enum HiddenAnswer<'t> {
 }
 
 impl<'a> HiddenTable<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> HiddenTable<'a> {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> HiddenTable<'a> {
         HiddenTable {
             alloc,
-            tys: PortableTys::new_in(alloc),
-            rows: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-            opaque_owner: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            tys: PortableTys::new_in(),
+            rows: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            opaque_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             definers: super::tait::Definers::new_in(alloc),
             leaking: CapVec::new(),
             defining: CapVec::new(),
@@ -194,7 +191,7 @@ impl<'a> HiddenTable<'a> {
     }
 
     /// An empty leak list for one check, in the table's allocator.
-    pub(crate) fn new_leaks(&self) -> OwnedVec<'a, ItemKey> {
+    pub(crate) fn new_leaks(&self) -> Vec<ItemKey> {
         Vec::new()
     }
 
@@ -230,7 +227,7 @@ impl<'a> HiddenTable<'a> {
         if !seen {
             return HiddenAnswer::Opaque;
         }
-        let row = (*self.rows).get(&owner).or_else(|| (*self.opaque_owner).get(&filed).and_then(|definer| (*self.rows).get(definer)));
+        let row = self.rows.get(&owner).or_else(|| self.opaque_owner.get(&filed).and_then(|definer| self.rows.get(definer)));
         match row.and_then(|row| row.hidden.iter().find(|h| h.0 == filed)) {
             Some(&(_, ty)) => HiddenAnswer::Known(Hidden { ty, types: self.tys.view() }),
             None => HiddenAnswer::NoneGiven,
@@ -241,7 +238,7 @@ impl<'a> HiddenTable<'a> {
     /// or the candidate tuple marked [`tc::InteriorIs::Superset`] where flow was refused.
     /// Structural auto-trait selection requires the exact row.
     pub(crate) fn coroutine(&self, owner: ItemKey, ordinal: u32) -> CoroutineAnswer<'_> {
-        let Some(row) = (*self.rows).get(&owner) else { return CoroutineAnswer::Unfiled };
+        let Some(row) = self.rows.get(&owner) else { return CoroutineAnswer::Unfiled };
         let Some(&(_, output, interior)) = row.coroutines.iter().find(|c| c.0 == ordinal) else { return CoroutineAnswer::NoOrdinal };
         let (interior, is) = match interior {
             FiledInterior::Exact(t) => (t, tc::InteriorIs::Exact),
@@ -256,12 +253,12 @@ impl<'a> HiddenTable<'a> {
     }
 
     fn gives(&self, owner: ItemKey, opaque: ItemKey) -> bool {
-        (*self.rows).get(&owner).is_some_and(|row| row.hidden.iter().any(|h| h.0 == opaque))
+        self.rows.get(&owner).is_some_and(|row| row.hidden.iter().any(|h| h.0 == opaque))
     }
 
     /// Other bodies may read a coroutine even when its owner defines no opaque.
     fn wants(&self, owner: ItemKey, exprs: &[tc::Expr], done: &Checked<'_>) -> bool {
-        if let Some(row) = (*self.rows).get(&owner) {
+        if let Some(row) = self.rows.get(&owner) {
             // Only a newly checked producer can supply more precise facts. A read of its
             // existing row does no flow work.
             return row.coroutines.iter().any(|&(_, _, interior)| !interior.is_exact());
@@ -277,7 +274,7 @@ impl<'a> HiddenTable<'a> {
     /// flow was refused: exact_interior.rs's module doc).
     fn file_row(
         &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts>,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Result<(), HiddenFail> {
         #[derive(Clone, Copy)]
         enum InteriorRoots<'r> {
@@ -341,7 +338,7 @@ impl<'a> HiddenTable<'a> {
         }
         // A later flow result may complete an earlier check. Its owner, output and opaque
         // definitions still belong to the same snapshot. An exact witness never regresses.
-        if let Some(prior) = (*self.rows).get(&owner) {
+        if let Some(prior) = self.rows.get(&owner) {
             let changed = HiddenFail::Copy { owner, why: "two checks of the same owner gave different coroutine or opaque facts" };
             if prior.hidden.as_slice() != hidden.as_slice() || prior.coroutines.len() != coroutines.len() {
                 return Err(changed);
@@ -373,7 +370,7 @@ impl<'a> HiddenTable<'a> {
 
     /// The exact interior is a set for structural auto traits. Two callers file that
     /// set in the same order even when their tables interned its elements differently.
-    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], _alloc: Alloc<'_>) -> Result<PTy, HiddenFail> {
+    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], _alloc: std::alloc::Global) -> Result<PTy, HiddenFail> {
         let full = || HiddenFail::Copy { owner, why: "the hidden types' table is full" };
         let mut elems = CapVec::with_capacity(parts.len());
         let elems = &mut elems;
@@ -388,7 +385,7 @@ impl<'a> HiddenTable<'a> {
             let mut ordered = CapVec::with_capacity(elems.len());
             let ordered = &mut ordered;
             for &ty in elems.iter() {
-                let digest = Hidden { ty, types }.answer_digest(self.alloc).map_err(HiddenFail::Coroutine)?;
+                let digest = Hidden { ty, types }.answer_digest().map_err(HiddenFail::Coroutine)?;
                 ordered.push((digest, ty));
             }
             ordered.sort_unstable();
@@ -511,7 +508,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
     // The witness, its type roots and its ordinal must use the same executable
     // numbering. This hook can run before the front end publishes the record.
     let source = body.verification_body(tc::PTys::EMPTY, done);
-    let projected = { tc::project_exec(&source.body, source.checked, alloc) };
+    let projected = { tc::project_exec(&source.body, source.checked) };
     let Some(exec) = projected.map_err(|error| CheckFail::Check { owner, error })? else {
         return Ok(());
     };
@@ -550,7 +547,7 @@ pub(crate) fn after_auto_gap<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: ItemKey,
     error: &tc::CheckError,
-    leaks: &mut OwnedVec<'static, ItemKey>,
+    leaks: &mut Vec<ItemKey>,
 ) -> Result<bool, CheckFail> {
     let tc::CheckError::OpaqueHiddenUnknown { opaque, .. } = *error else { return Ok(false) };
     // Already read and still unknown: the error stands (the world answered its gap instead).
@@ -809,7 +806,7 @@ fn check_defining<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: It
 fn copy_reached<'a>(
     from: PTys<'_>, roots: &[PTy], out: &mut PortableTys<'a>,
     body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<CapVec<PTy>, &'static str> {
     const PAST: &str = "a type past its record's table";
     const FULL: &str = "the hidden types' table is full";
@@ -970,18 +967,17 @@ fn reads_send_bad() { require_send(spawns_local_holds_rc()); }
 fn reads_send_of_bad() { require_send(spawns_local_bad()); }
 fn main() {}
 "#;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/spawned/src/main.rs".to_owned(), SOURCE.to_owned())];
         let user = UserCrate {
             name: "spawned", dir: "/spawned/", root: "/spawned/src/main.rs", files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
         let bodies = world.bodies(alloc);
@@ -1058,18 +1054,17 @@ fn main() {}
     /// flow, both a sendable candidate tuple and one containing `Rc` leave the obligation open.
     #[test]
     fn an_async_fns_send_bound_waits_for_its_exact_interior() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/witness/src/main.rs".to_owned(), EXACT_INTERIOR_SOURCE.to_owned())];
         let user = UserCrate {
             name: "witness", dir: "/witness/", root: "/witness/src/main.rs", files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: EXACT_INTERIOR_SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
         let bodies = world.bodies(alloc);
@@ -1183,18 +1178,17 @@ async fn make_val() -> u8 { 7 }
 fn caller() { let _ = make_val(); }
 fn main() {}
 "#;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/prepared_const_at/src/main.rs".into(), SOURCE.into())];
         let user = UserCrate {
             name: "prepared_const_at", dir: "/prepared_const_at/", root: "/prepared_const_at/src/main.rs", files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
         let make_val_lib = crate::must_some(
@@ -1257,18 +1251,17 @@ async fn make_val() -> u8 {
 fn caller() { let _ = make_val(); }
 fn main() {}
 "#;
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/nested_const_opaque/src/main.rs".into(), SOURCE.into())];
         let user = UserCrate {
             name: "nested_const_opaque", dir: "/nested_const_opaque/", root: "/nested_const_opaque/src/main.rs", files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
         };
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "fixture frame");
-        let erased = blaze_own::Erased::new(&frame);
+        let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates, erased.bump()), "fixture names");
+        let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
         let make_val_lib = crate::must_some(

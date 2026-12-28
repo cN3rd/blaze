@@ -391,9 +391,7 @@ fn variant_attributes_and_indexed_field_visibility_across_crates() {
         pub struct Packet { pub first: u32, hidden: u32, pub last: u32 }
     "#);
     let foreign = crate::must_some(names.crate_of(crate::must_some(sized, "fixture Sized")), "core crate");
-    let shared: &'static IndexIn = frame.alloc(
-        crate::must_ok(IndexIn::from_source_in(names, &[0, foreign], blaze_own::testing::heap().shared()), "fixture index"),
-    );
+    let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(names, &[0, foreign], std::alloc::Global), "fixture index")));
     let index = shared.borrow();
     names.name_lang_crates(index.scope());
     let mut keys = Keys::new_in(a());
@@ -424,7 +422,7 @@ fn variant_attributes_and_indexed_field_visibility_across_crates() {
         let (packet, row) = crate::must_some(store.adts.iter().find(|(_, row)| row.kind == tc::AdtKind::Struct), "Packet");
         for (at, name) in ["first", "hidden", "last"].iter().enumerate() {
             let field = Name::of(name);
-            assert_eq!(row.field_index.0.get(&field), Some(&at));
+            assert_eq!(row.field_index.get(&field), Some(&at));
             assert_eq!(world.member_visible_once(*packet, field), Ok(at != 1 || krate == 0));
         }
         assert_eq!(world.member_visible_once(*packet, Name::of("missing")), Ok(true));
@@ -494,10 +492,8 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
     let initial = world_of(WITH_IMPL);
     let (base, sized_key, owner) = initial;
     let core_at = crate::must_some(base.crate_of(crate::must_some(sized_key, "fixture Sized")), "core crate");
-    let shared: &'static IndexIn = owner.alloc(
-        crate::must_ok(IndexIn::from_source_in(base, &[0, core_at], blaze_own::testing::heap().shared()), "fixture index"),
-    );
-    let scopes = |(names, sized, frame): (Src, Option<LibKey>, &'static blaze_mem::Frame)| {
+    let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(base, &[0, core_at], std::alloc::Global), "fixture index")));
+    let scopes = |(names, sized, frame): (Src, Option<LibKey>, &'static crate::front2::locals::LocalSources)| {
         assert_eq!(names.crate_key(0), base.crate_key(0));
         assert_eq!(names.crate_key(core_at), base.crate_key(core_at));
         assert_eq!(sized, sized_key);
@@ -540,7 +536,7 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
 }
 
 impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
-    fn body_proofs(&self) -> Option<(&tc::SharedObligationCache<'static>, u128)> {
+    fn body_proofs(&self) -> Option<(&tc::SharedObligationCache, u128)> {
         // Whole-program revelation, local definitions and provisional rounds
         // are outside the immutable crate snapshot used for body checking.
         let Seen::From(krate) = self.seen().ok()? else { return None };
@@ -597,7 +593,7 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
     ///   is `w`'s need asked once on the store's board ([`super::asks::ask_seed`]); made, the
     ///   question is asked again at once; failed, the round's fill; refused, a gap naming it.
     pub(super) fn store_want<T>(&self, w: Want) -> Fetch<T> {
-        if let Some(seeds) = self.store.seeds {
+        if let Some(seeds) = self.store.seeds.as_deref() {
             if self.store.asks.once() {
                 use super::asks::Imported;
                 return match super::asks::ask_seed(self.store, self.keys, seeds, w) {
@@ -610,7 +606,7 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
                 };
             }
         }
-        if let Some(seeds) = self.store.seeds {
+        if let Some(seeds) = self.store.seeds.as_deref() {
             let _cost = super::tables::cost::Cost::enter_want(self.store.cost, w);
             let filed = seeds.seed(self.store, self.keys, w, self.store.work_alloc());
             if matches!(filed, Ok(Seeded::Filed)) && self.store.made(w) {
@@ -639,7 +635,7 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
     ///   which meets the same seed or refusal and names it there (rule 3: nothing is dropped;
     ///   the fill repeats the work through `&mut`, where the refusal is kept).
     fn impl_question<T>(&self, fill: Fill) -> Fetch<T> {
-        let (Some(seeds), Some(b)) = (self.store.seeds, self.buckets) else { return self.fill(fill) };
+        let (Some(seeds), Some(b)) = (self.store.seeds.as_deref(), self.buckets) else { return self.fill(fill) };
         use super::check::{BuildOrder, Importing, Made, inherent_question, trait_question};
         let mut heads = Importing { keys: self.keys, store: self.store, seeds };
         // The order a question's candidate headers are imported in: an answer depends on none
@@ -832,7 +828,7 @@ impl<W: World> World for Counted<'_, W> {
         }
     }
 
-    fn obligation_cache(&self) -> Option<&tc::SharedObligationCache<'_>> { self.world.obligation_cache() }
+    fn obligation_cache(&self) -> Option<&tc::SharedObligationCache> { self.world.obligation_cache() }
     fn impl_scope_fingerprint(&self) -> Option<u128> { self.world.impl_scope_fingerprint() }
     fn goal_share(&self) -> Option<&dyn blaze_solve::share::GoalShare> { self.world.goal_share() }
     fn stops_at_holes(&self) -> bool { self.world.stops_at_holes() }
@@ -893,7 +889,7 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
     // recorder all see the queries in this body. ProjectWorld::check_then expands the
     // resulting ReadList with this body's sight. No TableRead from the body
     // that populated the cache can be substituted for those local effects.
-    fn obligation_cache(&self) -> Option<&tc::SharedObligationCache<'_>> {
+    fn obligation_cache(&self) -> Option<&tc::SharedObligationCache> {
         Some(self.body_proofs()?.0)
     }
 
@@ -1268,7 +1264,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
             (vis, frame.module, false)
         } else if let Some(adt) = self.store.adts.get(&container) {
             let gap = |why: &'static str| self.gap(Gap::FieldVisibility { adt: container, name, why });
-            let Some(&at) = adt.field_index.0.get(&name) else { return Ok(true) };
+            let Some(&at) = adt.field_index.get(&name) else { return Ok(true) };
             // One visibility per field (head_record.rs refuses a row whose counts differ).
             let Some(&vis) = adt.field_vis.as_slice().get(at) else {
                 return gap("its head row holds no visibility for it");
@@ -1891,7 +1887,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         }
         let alloc = self.store.work_alloc();
-        let mut req_tys = blaze_typeck::PortableTys::new_in(alloc);
+        let mut req_tys = blaze_typeck::PortableTys::new_in();
         let Ok(list) = super::const_at::copy_ground(types, args, &mut req_tys, alloc) else {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         };

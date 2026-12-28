@@ -23,7 +23,6 @@ use blaze_ladder::front2::keys::{Keys, MemberKind, checker_of};
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
@@ -50,7 +49,7 @@ fn concrete() -> <Legacy>::Counter { 0 }
 
 #[test]
 fn qualified_path_with_no_trait_is_type_relative() {
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -59,14 +58,14 @@ fn qualified_path_with_no_trait_is_type_relative() {
     let user = UserCrate { name: "qnt", dir: "/qnt/", root: "/qnt/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the command\x27s frame");
-    let mut front = Front2::new(&names, &frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, blaze_own::Alloc::global());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
     let root = names.root(0);
     let item = |ns: Namespace, name: &'static str| {
-        names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[name] }, alloc)
+        names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[name] })
             .ok()
             .and_then(|f| f.whole(1))
             .map(|d| d.key)
@@ -113,7 +112,7 @@ fn qualified_path_with_no_trait_is_type_relative() {
 
     // The bodies: the macro-written form (the real site), the form written out, and the control
     // `V::Counter` (the shorthand that already checked): all three check clean.
-    let prepared = Prepares::new_in(blaze_own::testing::bump());
+    let prepared = &Prepares::new();
     let mut buckets = None;
     for name in ["width", "direct", "shorthand"] {
         let mk = member(&front.keys, name);

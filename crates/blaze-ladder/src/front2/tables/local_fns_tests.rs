@@ -26,7 +26,7 @@ pub fn outer() {
 struct Unchanged;
 
 impl<'a> Make<'a> for Unchanged {
-    fn make(&self, _: &CellId, _: &mut SVec<'a, Made<'a>>) -> Result<ContentId, MakeRefused> {
+    fn make(&self, _: &CellId, _: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
         Ok(ABSENT)
     }
 }
@@ -35,14 +35,14 @@ fn function(records: Src, name: &str) -> Want {
     cells(records).iter().copied().find(|w| matches!(w, Want::Fn(_)) && NamesSource::name_of(records, w.key()) == Some(name)).unwrap_or_else(|| panic!("missing fixture fn {name}"))
 }
 
-fn run(records: Src, frame: &'static blaze_mem::Frame, coverage: Coverage) -> BodyOut<'static> {
+fn run(records: Src, frame: &'static crate::front2::locals::LocalSources, coverage: Coverage) -> BodyOut {
     let key = function(records, "outer").key();
     let planned = Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) };
     let task = Task { planned, key: Key(ABSENT) };
     let recorder = Recorder::new(RecorderOpts { alloc: a() });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
     let body = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-    let shared = blaze_own::testing::heap().shared();
+    let shared = std::alloc::Global;
     match coverage {
         Coverage::WithLocals => check_body(tables, &task, &body, &Unchanged, shared),
         Coverage::RootOnly => check_body_in(tables, &task, &body, &Unchanged, shared, Coverage::RootOnly),
@@ -50,9 +50,9 @@ fn run(records: Src, frame: &'static blaze_mem::Frame, coverage: Coverage) -> Bo
     .unwrap_or_else(|e| panic!("checking outer: {e}"))
 }
 
-fn type_errors(out: &BodyOut<'_>, paths: &[Option<&str>]) {
+fn type_errors(out: &BodyOut, paths: &[Option<&str>]) {
     assert!(!out.done.failed, "checking stopped: {:?}", out.said);
-    assert_eq!(blaze_own::blaze_int::idx(out.done.findings), paths.len(), "{:?}", out.said);
+    assert_eq!((out.done.findings as usize), paths.len(), "{:?}", out.said);
     assert_eq!(out.said.len(), paths.len(), "{:?}", out.said);
     for (line, path) in out.said.iter().zip(paths) {
         assert!(matches!(line.what, SaidWhat::Type { code: "E0308" }), "{line:?}");

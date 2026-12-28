@@ -32,7 +32,6 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
 use blaze_ladder::front2::start::linked_lang_start;
 use blaze_ladder::run::special::{EntryForm, EntryLine, RootRow, Roots, Shim, Special, make_special, roots, shim_symbol, special_of};
 use blaze_ladder::symbols::{encode_instance_into, fn_symbol_of_name};
-use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::{Names, aligned};
 use blaze_scope::{items_record, names_record};
@@ -42,8 +41,8 @@ use blaze_typeck::{ItemKey, List, PortableTys};
 
 const HELLO: &str = "fn main() {\n    println!(\"hi\");\n}\n";
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 fn shelf() -> Toolchain {
@@ -55,7 +54,7 @@ fn shelf() -> Toolchain {
 /// The crate root's `fn main`, by path.
 fn main_of(names: &Names<'_>) -> blaze_id::ItemKey {
     let written = Written { kind: PathKind::Plain, segments: &["main"] };
-    let found = names::path(names, names.root(0), Namespace::Values, written, alloc()).ok();
+    let found = names::path(names, names.root(0), Namespace::Values, written).ok();
     found.and_then(|f| f.whole(1)).must("the crate root's `fn main` resolves").key
 }
 
@@ -79,7 +78,7 @@ fn with_hello(each: impl FnOnce(&Names<'_>, &Inputs<'_>)) {
     let user = UserCrate { name: "hello", dir: "/hello/", root: "/hello/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names: Names<'_> = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     each(&names, &inputs);
 }
 
@@ -88,7 +87,7 @@ fn with_hello(each: impl FnOnce(&Names<'_>, &Inputs<'_>)) {
 #[test]
 fn a_std_hello_starts_at_the_shim() {
     with_hello(|names, _| {
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let got: Roots = roots(names, &frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the roots: {e}"));
         let lang_start = linked_lang_start(names, alloc()).unwrap_or_else(|e| panic!("the start rule: {e}")).must("std links `#[lang = \"start\"]`");
         let main = main_of(names);
@@ -123,7 +122,7 @@ fn a_std_hello_starts_at_the_shim() {
 
 /// A root row of a non-generic fn `key`, as `roots` makes one.
 fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
-    let tys = PortableTys::new_in(alloc());
+    let tys = PortableTys::new_in();
     let a = alloc();
     let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
@@ -201,26 +200,26 @@ fn leak(s: &str) -> &'static str {
 /// `start_of` and `roots` over the names records equal them over the solved names.
 #[test]
 fn the_start_rule_agrees_over_records() {
-    with_hello(|names, inputs| {
+    with_hello(|names, _| {
         let g = alloc();
         let solved = start_of(names, g).unwrap_or_else(|e| panic!("the start rule over the solved names: {e}"));
-        let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
+        let frame = blaze_ladder::front2::locals::LocalSources::default();
         let solved_roots = roots(names, &frame, g, g).unwrap_or_else(|e| panic!("the roots over the solved names: {e}"));
         // The records written from the solve.
-        let crates = inputs.crates();
+        let crates = names.crates();
         let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
         let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new() };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(blaze_own::testing::arena(), c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
-            kept.items.push(aligned(&items_record::encode(c, g).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), blaze_own::testing::bump()));
+            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
             kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
             kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         }
-        let reader_frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the records reader's frame")));
+        let reader_frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
         let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
         let load: &'static Kept = Box::leak(Box::new(kept));
-        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, reader_frame, g)));
+        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
         let over_records = start_of(records, g).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "the records filed {errors:?}");

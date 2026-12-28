@@ -74,7 +74,6 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 
 #[test]
 fn own_bodies_move_and_borrow_checked() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -83,12 +82,12 @@ fn own_bodies_move_and_borrow_checked() {
     let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -106,7 +105,7 @@ fn own_bodies_move_and_borrow_checked() {
 
     // A use after a move: one E0382 at the second `a`.
     let moved = find("moved");
-    let (types, v) = world.check_borrows(moved, heap.alloc());
+    let (types, v) = world.check_borrows(moved, std::alloc::Global);
     let item = text_of(moved);
     println!("borrows moved: {}", shown(item, &v));
     assert!(types.is_clean(), "moved's types: {types:?}");
@@ -119,7 +118,7 @@ fn own_bodies_move_and_borrow_checked() {
 
     // A mutable borrow while a shared one is live: one E0502 at `&mut c`.
     let both = find("both");
-    let (types, v) = world.check_borrows(both, heap.alloc());
+    let (types, v) = world.check_borrows(both, std::alloc::Global);
     let item = text_of(both);
     println!("borrows both: {}", shown(item, &v));
     assert!(types.is_clean(), "both's types: {types:?}");
@@ -132,14 +131,14 @@ fn own_bodies_move_and_borrow_checked() {
 
     // A clean body: checked to its end, no finding.
     let clean = find("clean");
-    let (types, v) = world.check_borrows(clean, heap.alloc());
+    let (types, v) = world.check_borrows(clean, std::alloc::Global);
     println!("borrows clean: {}", shown(text_of(clean), &v));
     assert!(types.is_clean(), "clean's types: {types:?}");
     assert!(v.is_clean(), "clean: {v:?}");
 
     // A body with a closure: the closure's body checked on its own; clean.
     let closure = find("with_closure");
-    let (types, v) = world.check_borrows(closure, heap.alloc());
+    let (types, v) = world.check_borrows(closure, std::alloc::Global);
     println!("borrows with_closure: {}", shown(text_of(closure), &v));
     assert!(types.is_clean(), "with_closure's types: {types:?}");
     assert!(v.is_clean(), "with_closure: {v:?}");
@@ -372,7 +371,6 @@ where
 
 #[test]
 fn async_implied_bounds_and_concrete_type_outlives() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -381,12 +379,12 @@ fn async_implied_bounds_and_concrete_type_outlives() {
     let user = UserCrate { name: "async_outlives", dir: "/async-outlives/", root: "/async-outlives/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: ASYNC_AND_TYPE_OUTLIVES_MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -421,7 +419,7 @@ fn async_implied_bounds_and_concrete_type_outlives() {
         "wide_tuple_late_proj_yields_param",
     ] {
         let b = find(name);
-        let (types, v) = world.check_borrows(b, heap.alloc());
+        let (types, v) = world.check_borrows(b, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows {name}: {line}");
         assert!(types.is_clean(), "{name}'s types: {types:?}");
@@ -431,7 +429,7 @@ fn async_implied_bounds_and_concrete_type_outlives() {
     // Negative control: unbounded `T` in an `async fn` passed to `T: 'static` must produce E0310 (not generic "outlives").
     {
         let b = find("async_bad_param");
-        let (types, v) = world.check_borrows(b, heap.alloc());
+        let (types, v) = world.check_borrows(b, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows async_bad_param: {line}");
         assert!(types.is_clean(), "async_bad_param's types: {types:?}");
@@ -451,7 +449,7 @@ fn async_implied_bounds_and_concrete_type_outlives() {
         "wide_tuple_late_proj_does_not_yield_proj_region",
     ] {
         let b = find(name);
-        let (types, v) = world.check_borrows(b, heap.alloc());
+        let (types, v) = world.check_borrows(b, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows {name}: {line}");
         assert!(types.is_clean(), "{name}'s types: {types:?}");
@@ -571,7 +569,6 @@ fn needs_static_output_captures_local_ref() -> i32 {
 
 #[test]
 fn async_block_future_output_slots() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -587,12 +584,12 @@ fn async_block_future_output_slots() {
     };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: FUTURE_OUTPUT_SLOTS_MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -614,7 +611,7 @@ fn async_block_future_output_slots() {
         "needs_static_output_local_borrow",
     ] {
         let b = find(name);
-        let (types, v) = world.check_borrows(b, heap.alloc());
+        let (types, v) = world.check_borrows(b, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows {name}: {line}");
         assert!(types.is_clean(), "{name}'s types: {types:?}");
@@ -627,7 +624,7 @@ fn async_block_future_output_slots() {
         "needs_static_output_captures_local_ref",
     ] {
         let b = find(name);
-        let (types, v) = world.check_borrows(b, heap.alloc());
+        let (types, v) = world.check_borrows(b, std::alloc::Global);
         let line = shown(text_of(b), &v);
         println!("borrows {name}: {line}");
         assert!(types.is_clean(), "{name}'s types: {types:?}");
@@ -1785,7 +1782,6 @@ fn main() {}
 
 #[test]
 fn dyn_closure_expectation_and_conditional_copy_projection() {
-    let heap = blaze_own::testing::heap();
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -1801,12 +1797,12 @@ fn dyn_closure_expectation_and_conditional_copy_projection() {
     };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: DYN_AND_COPY_MAIN }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the command's frame");
-    let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, heap.alloc());
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
+    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers, std::alloc::Global);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -1881,7 +1877,7 @@ fn dyn_closure_expectation_and_conditional_copy_projection() {
         "PROMOTED_OUTLIVES",
     ] {
         let body = find(ok_fn);
-        let (types, v) = world.check_borrows(body, heap.alloc());
+        let (types, v) = world.check_borrows(body, std::alloc::Global);
         assert!(types.is_clean(), "{ok_fn} types: {types:?}");
         assert!(v.is_clean(), "{ok_fn} borrows: {}", shown(text_of(body), &v));
     }
@@ -1911,7 +1907,7 @@ fn dyn_closure_expectation_and_conditional_copy_projection() {
         "dyn_expect_deferred_closure_alias_called_err",
     ] {
         let body = find(err_fn);
-        let (types, v) = world.check_borrows(body, heap.alloc());
+        let (types, v) = world.check_borrows(body, std::alloc::Global);
         assert!(types.is_clean(), "{err_fn} types: {types:?}");
         let stricter_unread = matches!(
             v.refused,
@@ -1929,7 +1925,7 @@ fn dyn_closure_expectation_and_conditional_copy_projection() {
     // must still fail borrowck.
     for err_fn in ["dyn_expect_match_err_short_err", "NON_FREEZE_CELL"] {
         let body = find(err_fn);
-        let (types, v) = world.check_borrows(body, heap.alloc());
+        let (types, v) = world.check_borrows(body, std::alloc::Global);
         assert!(types.is_clean(), "{err_fn} types: {types:?}");
         assert!(v.refused.is_none(), "{err_fn} refused: {:?}", v.refused);
         assert!(
@@ -1978,7 +1974,7 @@ fn dyn_closure_expectation_and_conditional_copy_projection() {
         "copy_outlives_fn_ptr_param_err",
     ] {
         let body = find(err_fn);
-        let (types, v) = world.check_borrows(body, heap.alloc());
+        let (types, v) = world.check_borrows(body, std::alloc::Global);
         assert!(types.is_clean(), "{err_fn} types: {types:?}");
         assert!(v.refused.is_none(), "{err_fn} refused: {:?}", v.refused);
         assert!(

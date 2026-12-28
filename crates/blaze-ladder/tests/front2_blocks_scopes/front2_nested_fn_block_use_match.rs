@@ -59,7 +59,7 @@ enum Component<'a> {
 fn run(main: &str) -> Result<u8, String> {
     let text = format!("{PRELUDE}\n{main}\n");
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared())
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
         .map_err(|e| format!("{e}"))
 }
 

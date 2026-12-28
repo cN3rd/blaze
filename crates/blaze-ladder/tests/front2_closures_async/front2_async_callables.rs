@@ -46,8 +46,7 @@ fn generic_async_calls_return_the_call_future_for_the_receiver() {
 }
 
 fn check_bodies(cases: &[&str]) {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let files = [("/callables/src/main.rs".to_string(), SOURCE.to_string())];
@@ -55,9 +54,9 @@ fn check_bodies(cases: &[&str]) {
     let user = UserCrate { name: "callables", dir: "/callables/", root: "/callables/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "user crate and library");
     let crates = inputs.crates();
-    let names = crate::must_ok(inputs.resolve(&crates, blaze_own::testing::bump()), "resolve crates");
+    let names = crate::must_ok(inputs.resolve(&crates), "resolve crates");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "command frame");
+    let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "production body checker");
     let bodies = world.bodies(alloc);
     for &name in cases {
