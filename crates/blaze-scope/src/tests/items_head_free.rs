@@ -165,16 +165,16 @@ struct Today {
     text: &'static str,
 }
 
-impl LoadItems<'static> for Today {
-    fn load(&self, krate: usize) -> Option<&'static [u8]> {
+impl<'a> LoadItems<'a> for Today {
+    fn load(&self, krate: usize) -> Option<&'a [u8]> {
         (krate == 0).then_some(self.record)
     }
 
-    fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'a str> {
         (krate == 0 && path.in_package("/").as_deref() == Some(PATH)).then_some(self.text)
     }
 
-    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
+    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'a str> {
         None
     }
 }
@@ -186,7 +186,8 @@ fn a_type_only_edit_is_fresh_through_the_old_record() {
     static BASE_TEXTS: Texts = Texts(&BASE_CRATES);
     let (base, bytes, krate) = record_of(&BASE_TEXTS);
     for (what, _, text, touched) in VARIANTS.iter() {
-        let read = RecordItems::new(&[krate], Today { record: bytes, text }, crate::tests::retained());
+        let file_source_189 = Today { record: bytes, text };
+        let read = RecordItems::new(&[krate], &file_source_189, crate::tests::retained());
         for name in touched.iter() {
             let key = (0..base.items())
                 .find_map(|i| base.item_at(i).expect("read item row").filter(|row| row.name == Some(*name)).map(|row| row.key))

@@ -20,7 +20,7 @@
 use blaze_id::ItemKey;
 use blaze_surface::RecordBytes;
 
-use super::{ItemsRecord, ItemsRecordError, LoadItems, RecordItems, T_MEMBERS, T_OWNERS, key_at, le32, pad, put32, u32_of};
+use super::{ItemsRecord, ItemsRecordError, RecordItems, T_MEMBERS, T_OWNERS, key_at, le32, pad, put32, u32_of};
 
 /// The header field holding how many rows the section has.
 pub(crate) const F_OWNED_COUNT: usize = 35;
@@ -128,7 +128,7 @@ impl<'a> ItemsRecord<'a> {
     }
 }
 
-impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
+impl<'a> RecordItems<'a> {
     /// The owner and name of the named member `member`: [`ItemsRecord::member_owner`] of its
     /// crate (found by the key's first eight bytes; opened on first ask). `Ok(None)`: a key of
     /// no crate given, a crate with no record kept, or no named member under that key.

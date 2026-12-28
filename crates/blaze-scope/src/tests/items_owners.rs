@@ -41,17 +41,17 @@ struct Kept {
     record: &'static [u8],
 }
 
-impl LoadItems<'static> for Kept {
-    fn load(&self, krate: usize) -> Option<&'static [u8]> {
+impl<'a> LoadItems<'a> for Kept {
+    fn load(&self, krate: usize) -> Option<&'a [u8]> {
         (krate == 0).then_some(self.record)
     }
 
-    fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'a str> {
         // The crate's package is at `/` (entry.rs `input`): its record holds `k0/lib.rs`.
         (krate == 0 && path.in_package("/").as_deref() == Some(PATH)).then_some(TEXT)
     }
 
-    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
+    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'a str> {
         None
     }
 }
@@ -113,7 +113,8 @@ fn a_member_finds_its_owner_in_one_search() {
     assert!(matches!(record.member_owner(s), Ok(None)), "a struct's key is no member's: {:?}", record.member_owner(s));
 
     // The reader over a set of crates answers the same.
-    let read = RecordItems::new(&[names.key], Kept { record: bytes }, bump);
+    let file_source_116 = Kept { record: bytes };
+    let read = RecordItems::new(&[names.key], &file_source_116, crate::tests::retained());
     for (member, owner, name) in members.iter() {
         assert!(matches!(read.member_owner(*member), Ok(Some(got)) if got == (*owner, *name)), "`{name}` through the crates' reader: {:?}", read.member_owner(*member));
     }

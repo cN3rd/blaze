@@ -1250,17 +1250,17 @@ fn owned_whole_copies_only_to_an_exact_destination() -> Result<(), CellsError> {
 }
 
 fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str, new_text: &'static str) -> Result<(), CellsError> {
-    let bump = crate::tests::retained();
+    let storage = crate::resolve::ScopeStorage::default();
     let old = VerifiedNames::open(before.bytes[k])?;
     let new = VerifiedNames::open(after.bytes[k])?;
-    let open = |bytes: &'static [u8], text: &'static str| {
-        VerifiedItems::open_with_files(bytes, move |index, _, _, edition| {
-            assert_eq!(index, 0);
-            crate::items_record::CurrentFile::from_text(index, text, edition, bump).map(Some)
-        })
+    let file = |index, text, edition| {
+        assert_eq!(index, 0);
+        crate::items_record::CurrentFile::from_text(index, text, edition, &storage).map(Some)
     };
-    let old_items = open(before.items[k], old_text)?;
-    let new_items = open(after.items[k], new_text)?;
+    let old_source = |index, _, _, edition| file(index, old_text, edition);
+    let new_source = |index, _, _, edition| file(index, new_text, edition);
+    let old_items = VerifiedItems::open_with_files(before.items[k], &old_source)?;
+    let new_items = VerifiedItems::open_with_files(after.items[k], &new_source)?;
     let read_old = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(old_text);
     let read_new = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(new_text);
     let wholes = [(Section::Items, before.items[k]), (Section::Names, before.bytes[k])];
@@ -1337,10 +1337,12 @@ fn dirty_snapshot_rechecks_pinned_expansion_text() -> Result<(), CellsError> {
     let names = encode(solved).map_err(CellsError::Names)?;
     let items = items_encode(solved).map_err(CellsError::Items)?;
     let names = VerifiedNames::open(aligned(&names, bump))?;
-    let items = VerifiedItems::open_with_files(aligned(&items, bump), move |index, _, _, edition| {
+    let file_storage = crate::resolve::ScopeStorage::default();
+    let file_source = |index, _, _, edition| {
         assert_eq!(index, 0);
-        crate::items_record::CurrentFile::from_text(index, SOURCE, edition, bump).map(Some)
-    })?;
+        crate::items_record::CurrentFile::from_text(index, SOURCE, edition, &file_storage).map(Some)
+    };
+    let items = VerifiedItems::open_with_files(aligned(&items, bump), &file_source)?;
     assert_eq!(items.record().expansions(), 1);
     let row = items.record().expansion_at(0).ok_or(CellsError::MissingExpansionDirectory)?;
     let made = solved.expansions.get(&row.call).and_then(|e| e.made).ok_or(CellsError::MissingExpansionDirectory)?;
@@ -1366,9 +1368,11 @@ fn changed_root_text_invalidates_internal_symbols_with_identical_records() -> Re
     let bump = crate::tests::retained();
     let side = Side::solve(&BEFORE);
     let names = VerifiedNames::open(side.bytes[0])?;
-    let items = VerifiedItems::open_with_files(side.items[0], move |index, _, _, edition| {
-        crate::items_record::CurrentFile::from_text(index, K0, edition, bump).map(Some)
-    })?;
+    let file_storage = crate::resolve::ScopeStorage::default();
+    let file_source = |index, _, _, edition| {
+        crate::items_record::CurrentFile::from_text(index, K0, edition, &file_storage).map(Some)
+    };
+    let items = VerifiedItems::open_with_files(side.items[0], &file_source)?;
     let changed: &'static str = bump.texts.push_get(alloc::string::String::from(&format!("{K0}// panic_runtime\n")));
     let before = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(K0);
     let after = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(changed);

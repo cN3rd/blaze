@@ -62,7 +62,6 @@ use crate::package_path::{NotPackagePath, PackagePath};
 use crate::resolve::{At, CrateNames, SourceFile};
 use crate::task::{MacroBody, MacroSrc};
 use alloc::collections::BTreeMap;
-use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 const MAGIC: [u8; 4] = *b"BZIT";
@@ -2991,7 +2990,14 @@ enum Seen<'a> {
     Stale { saw: ContentId, found: ContentId },
 }
 
-type FileSource<'a> = dyn Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a;
+pub type FileLookup<'a> = dyn Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a;
+
+enum FileSource<'a> {
+    Callback(&'a FileLookup<'a>),
+    Loader { krate: usize, load: &'a dyn LoadItems<'a>, storage: &'a ScopeStorage<'a> },
+    #[cfg(test)]
+    Single { text: &'a str, storage: &'a ScopeStorage<'a> },
+}
 
 /// Result of looking up item rows by their 16-byte checker prefix (`key.0.0[..16]`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -3417,7 +3423,7 @@ pub struct ItemsRecord<'a> {
     // Different calls can share one expansion record. Retain the verified bytes
     // so a loader serving different text for the same expected id is still checked.
     verified_expansions: RefCell<Map<ContentId, &'a str, foldhash::fast::FixedState>>,
-    source: Option<Box<FileSource<'a>>>,
+    source: Option<FileSource<'a>>,
     current: RefCell<FileMemo<'a>>,
     decoded: Cell<ItemsDecoded>,
 }
@@ -3431,10 +3437,10 @@ impl<'a> ItemsRecord<'a> {
     /// Open a reader with a file snapshot callback over an already-verified proof in O(1).
     pub fn from_verified_with_files(
         proof: VerifiedItems<'a>,
-        source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a,
+        source: &'a FileLookup<'a>,
     ) -> ItemsRecord<'a> {
         let mut record = Self::from_parts(proof, 0);
-        record.source = Some(Box::new(source));
+        record.source = Some(FileSource::Callback(source));
         record
     }
 
@@ -3465,9 +3471,16 @@ impl<'a> ItemsRecord<'a> {
     }
 
     /// Open a reader that can answer file positions and text from the caller's snapshot.
-    pub fn open_with_files(bytes: &'a [u8], source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a) -> Result<Self, ItemsRecordError> {
+    pub fn open_with_files(bytes: &'a [u8], source: &'a FileLookup<'a>) -> Result<Self, ItemsRecordError> {
         let mut record = Self::open(bytes)?;
-        record.source = Some(Box::new(source));
+        record.source = Some(FileSource::Callback(source));
+        Ok(record)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_single_file(bytes: &'a [u8], text: &'a str, storage: &'a ScopeStorage<'a>) -> Result<Self, ItemsRecordError> {
+        let mut record = Self::open(bytes)?;
+        record.source = Some(FileSource::Single { text, storage });
         Ok(record)
     }
 
@@ -3864,7 +3877,17 @@ impl<'a> ItemsRecord<'a> {
         let row = self.file_surface(index)?.ok_or(ItemsRecordError::Short { what: "a file row", at: (index as usize) })?;
         let gone = || ItemsRecordError::Gone { krate: self.key, file: Some(index), call: None };
         let source = self.source.as_ref().ok_or_else(gone)?;
-        let current = source(index, row.path, row.surface, self.edition())?.ok_or_else(gone)?;
+        let current = match source {
+            FileSource::Callback(load) => load(index, row.path, row.surface, self.edition()),
+            FileSource::Loader { krate, load, storage } => {
+                load.file_items(*krate, index, row.path, row.surface, self.edition(), storage)
+            }
+            #[cfg(test)]
+            FileSource::Single { text, storage } => {
+                assert_eq!(index, 0);
+                CurrentFile::from_text(index, text, self.edition(), storage).map(Some)
+            }
+        }?.ok_or_else(gone)?;
         let mut decoded = self.decoded.get();
         decoded.texts = decoded.texts.saturating_add(1);
         decoded.text_bytes = decoded.text_bytes.saturating_add(current.text.len());
@@ -4448,20 +4471,20 @@ pub trait LoadItems<'a>: 'a {
 /// tables. A question about a key of no crate given, or of a crate with no record kept, is
 /// answered `Ok(None)`; a record that does not read, a text that is gone and a text that
 /// changed are typed errors.
-pub struct RecordItems<'a, L> {
+pub struct RecordItems<'a> {
     crates: crate::names_record::RecordCrates,
     open: Vec<OnceCell<Option<Result<ItemsRecord<'a>, ItemsRecordError>>>>,
-    load: Arc<L>,
+    load: &'a dyn LoadItems<'a>,
     bump: &'a ScopeStorage<'a>,
 }
 
-impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
+impl<'a> RecordItems<'a> {
     /// `keys`: each crate by index, as `load` knows them. Nothing is read here.
-    pub fn new(keys: &[CrateItemKey], load: L, bump: &'a ScopeStorage<'a>) -> RecordItems<'a, L> {
+    pub fn new(keys: &[CrateItemKey], load: &'a dyn LoadItems<'a>, bump: &'a ScopeStorage<'a>) -> RecordItems<'a> {
         let crates = { crate::names_record::RecordCrates::new(keys) };
         let mut open = Vec::with_capacity(keys.len());
         open.extend((0..keys.len()).map(|_| OnceCell::new()));
-        RecordItems { crates, open, load: Arc::new(load), bump }
+        RecordItems { crates, open, load, bump }
     }
 
     /// The unique crate whose key `key` begins with (question 4). No record is opened.
@@ -4477,19 +4500,17 @@ impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
             .get_or_init(|| {
                 let verified = self.load.load_verified(krate);
                 let bytes = if verified.is_some() { None } else { Some(self.load.load(krate)?) };
-                let load = self.load.clone();
-                let bump = self.bump;
-                let source = move |index, path, surface, edition| load.file_items(krate, index, path, surface, edition, bump);
                 let expected = self.crates.key(krate);
-                let record = if let Some(proof) = verified {
-                    ItemsRecord::from_verified_with_files(proof, source)
+                let mut record = if let Some(proof) = verified {
+                    ItemsRecord::from_verified(proof)
                 } else {
-                    match ItemsRecord::open_with_files(bytes?, source) {
+                    match ItemsRecord::open(bytes?) {
                         Ok(record) => record,
                         Err(error) => return Some(Err(error)),
                     }
                 };
                 if record.key() == expected {
+                    record.source = Some(FileSource::Loader { krate, load: self.load, storage: self.bump });
                     Some(Ok(record))
                 } else {
                     Some(Err(ItemsRecordError::WrongCrateKey))
@@ -4645,7 +4666,7 @@ mod twins {
             fn expansion(&self, _: usize, _: ItemKey) -> Option<&'a str> { None }
         }
         let id = ContentId::of("blaze-scope malformed items test", b"crate");
-        let items = super::RecordItems::new(&[blaze_id::CrateItemKey(id)], Truncated, crate::tests::retained());
+        let items = super::RecordItems::new(&[blaze_id::CrateItemKey(id)], &Truncated, crate::tests::retained());
         assert!(matches!(items.checked_record(1), Ok(None)));
         assert!(matches!(items.checked_record(0), Err(super::ItemsRecordError::Unaligned | super::ItemsRecordError::NotThisRecord)));
         assert!(matches!(items.item(ItemKey(id)), Err(super::ItemsRecordError::Unaligned | super::ItemsRecordError::NotThisRecord)));
@@ -5085,7 +5106,7 @@ extern "system" { pub fn host_call(); }
         let ready = record.current_file(0)?;
         let first = core::cell::Cell::new(true);
         let missing = core::cell::Cell::new(false);
-        let reader = super::ItemsRecord::open_with_files(aligned_bytes, move |file, _, _, _| {
+        let file_source_5109 = |file, _, _, _| {
             if first.replace(false) {
                 return Err(super::ItemsRecordError::FileItemsUnavailable {
                     file, what: "payload released", why: super::OpenRefusal::Released { bytes: 1 },
@@ -5096,7 +5117,8 @@ extern "system" { pub fn host_call(); }
                 return Ok(None);
             }
             Ok(Some(ready))
-        })?;
+        };
+        let reader = super::ItemsRecord::open_with_files(aligned_bytes, &file_source_5109)?;
         assert!(matches!(reader.current_file(0), Err(super::ItemsRecordError::FileItemsUnavailable { .. })));
         reader.current_file(0)?;
         for _ in 0..2 {

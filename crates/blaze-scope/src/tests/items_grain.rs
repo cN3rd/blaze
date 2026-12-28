@@ -49,24 +49,24 @@ struct Now {
     text: &'static str,
 }
 
-impl LoadItems<'static> for Now {
-    fn load(&self, krate: usize) -> Option<&'static [u8]> {
+impl<'a> LoadItems<'a> for Now {
+    fn load(&self, krate: usize) -> Option<&'a [u8]> {
         (krate == 0).then_some(self.record)
     }
 
-    fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(&self, krate: usize, path: crate::package_path::PackagePath<'_>) -> Option<&'a str> {
         // The crate's package is at `/` (entry.rs `input`): its record holds `k0/lib.rs`.
         (krate == 0 && path.in_package("/").as_deref() == Some(PATH)).then_some(self.text)
     }
 
-    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
+    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'a str> {
         None
     }
 }
 
 /// `key`'s row against `text`, through a reader that has checked nothing yet.
 fn now(before: &ItemsRecord<'_>, record: &'static [u8], krate: CrateItemKey, text: &'static str, key: ItemKey) -> ItemNow<'static> {
-    let read = RecordItems::new(&[krate], Now { record, text }, crate::tests::retained());
+    let read = RecordItems::new(&[krate], std::boxed::Box::leak(std::boxed::Box::new(Now { record, text })), crate::tests::retained());
     read.item_now_since(key, before).unwrap_or_else(|e| panic!("item {key:?} against today's text: {e:?}")).unwrap_or_else(|| panic!("no row for item {key:?}"))
 }
 
@@ -88,7 +88,7 @@ fn text_of<'t>(text: &'t str, row: &ItemRow<'_>) -> &'t str {
 }
 
 /// A fresh row read at today's place: its text is `want` and its body changed as `body`.
-fn fresh(what: &str, got: ItemNow<'static>, was: &ItemRow<'static>, want: &str, body: bool) -> ItemRow<'static> {
+fn fresh(what: &str, got: ItemNow<'static>, was: &ItemRow<'_>, want: &str, body: bool) -> ItemRow<'static> {
     let ItemNow::Fresh { row, text, body_changed } = got else { panic!("{what}: not fresh at item grain: {got:?}") };
     assert!(body_changed == body, "{what}: body changed {body_changed}, want {body}");
     assert!(row.key == was.key && row.kind == was.kind && row.name == was.name && row.module == was.module, "{what}: the row's facts moved: {row:?} against {was:?}");
@@ -107,7 +107,9 @@ fn an_edit_voids_only_the_items_it_touches() {
     let b = encode(names).unwrap_or_else(|e| panic!("encode again: {e:?}"));
     assert!(a == b, "the record encodes to different bytes twice");
     let bytes = aligned(&a, bump);
-    let original = RecordItems::new(&[names.key], Now { record: bytes, text: BEFORE }, bump);
+    let source = Now { record: bytes, text: BEFORE };
+    let storage = crate::resolve::ScopeStorage::default();
+    let original = RecordItems::new(&[names.key], &source, &storage);
     let Some(record) = original.checked_record(0).unwrap_or_else(|e| panic!("open original items record: {e:?}")) else {
         panic!("missing original items record");
     };

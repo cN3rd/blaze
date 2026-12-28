@@ -1495,8 +1495,7 @@ impl<'a> VerifiedItems<'a> {
 
     pub fn open_with_files(
         bytes: &'a [u8],
-        source: impl Fn(u32, crate::package_path::PackagePath<'a>, ContentId, blaze_surface::Edition)
-            -> Result<Option<crate::items_record::CurrentFile<'a>>, ItemsRecordError> + 'a,
+        source: &'a crate::items_record::FileLookup<'a>,
     ) -> Result<Self, CellsError> {
         let record = ItemsRecord::open_with_files(bytes, source).map_err(CellsError::Items)?;
         Ok(Self { record, whole: VerifiedWhole::compute(Section::Items, bytes) })

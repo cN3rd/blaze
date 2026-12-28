@@ -141,7 +141,7 @@ pub enum ItemNow<'a> {
     Fresh { row: super::ItemRow<'a>, text: &'a str, body_changed: bool },
 }
 
-impl<'a, L: super::LoadItems<'a>> super::RecordItems<'a, L> {
+impl<'a> super::RecordItems<'a> {
     /// Compare two snapshots of the same surface. Only the FileItems records carry the
     /// before and after body digests. Trivia can move a span without changing either digest.
     pub fn item_now_since(&self, key: ItemKey, before: &ItemsRecord<'_>) -> Result<Option<ItemNow<'a>>, ItemsRecordError> {

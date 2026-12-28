@@ -120,12 +120,12 @@ struct Loaded {
     changed: Option<(usize, &'static str, &'static str)>,
 }
 
-impl LoadItems<'static> for Loaded {
-    fn load(&self, krate: usize) -> Option<&'static [u8]> {
+impl<'a> LoadItems<'a> for Loaded {
+    fn load(&self, krate: usize) -> Option<&'a [u8]> {
         self.records.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: PackagePath<'_>) -> Option<&'static str> {
+    fn file(&self, krate: usize, path: PackagePath<'_>) -> Option<&'a str> {
         let file = self.names.get(krate)?.files.iter().find(|f| f.package == path)?;
         match self.changed {
             Some((k, p, now)) if k == krate && p == file.path => Some(now),
@@ -133,7 +133,7 @@ impl LoadItems<'static> for Loaded {
         }
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _: blaze_id::ContentId, edition: blaze_surface::Edition, alloc: &'static crate::resolve::ScopeStorage<'static>) -> Result<Option<CurrentFile<'static>>, ItemsRecordError> {
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _: blaze_id::ContentId, edition: blaze_surface::Edition, alloc: &'a crate::resolve::ScopeStorage<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
         let Some(file) = self.names.get(krate).and_then(|names| names.files.get(index as usize)) else { return Ok(None) };
         assert_eq!(file.package, path);
         if let Some((k, p, text)) = self.changed {
@@ -144,7 +144,7 @@ impl LoadItems<'static> for Loaded {
         CurrentFile::from_outline(index, file.text, &file.outline, alloc).map(Some)
     }
 
-    fn expansion(&self, krate: usize, call: ItemKey) -> Option<&'static str> {
+    fn expansion(&self, krate: usize, call: ItemKey) -> Option<&'a str> {
         self.names.get(krate)?.expansions.get(&call).and_then(|e| e.made).map(|m| m.text)
     }
 }
@@ -163,7 +163,7 @@ fn same<T: PartialEq + core::fmt::Debug>(fresh: T, record: T, what: &str) -> Res
 }
 
 /// Every question of part 1's table that the items record answers, asked of both.
-fn ask(fresh: &Names<'static>, read: &RecordItems<'static, Loaded>, all: &[&'static CrateNames<'static>]) -> Result<(), Broke> {
+fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateNames<'static>]) -> Result<(), Broke> {
     let g = crate::tests::retained();
     for (k, n) in all.iter().enumerate() {
         let c = n.name;
@@ -349,7 +349,8 @@ fn stale(tape: &Tape, records: &[&'static [u8]], all: &[&'static CrateNames<'sta
     let file = u32::try_from(file).expect("fixture file index");
     // A new outline entry changes the file's surface and must refuse the old names record.
     let now = leak(format!("{}\nfn added_after_solve() {{}}\n", f.text));
-    let read = RecordItems::new(keys, Loaded { records: records.to_vec(), names: all.to_vec(), changed: Some((k, f.path, now)) }, bump);
+    let file_source_352 = Loaded { records: records.to_vec(), names: all.to_vec(), changed: Some((k, f.path, now)) };
+    let read = RecordItems::new(keys, &file_source_352, crate::tests::retained());
     let mut items: Vec<ItemKey> = n.tables.texts.iter().filter(|(_, t)| t.1 == At::File(file)).map(|(key, _)| *key).collect();
     items.sort_unstable();
     let Some(&item) = items.first() else { return Ok(()) };
@@ -390,7 +391,8 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             records.push(aligned(&a, bump));
         }
         let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-        let read = RecordItems::new(&keys, Loaded { records: records.clone(), names: all.clone(), changed: None }, bump);
+        let file_source_393 = Loaded { records: records.clone(), names: all.clone(), changed: None };
+        let read = RecordItems::new(&keys, &file_source_393, crate::tests::retained());
         ask(&fresh, &read, &all)?;
         stale(tape, &records, &all, &keys)
     })();
@@ -450,10 +452,7 @@ fn a_body_only_edit_keeps_the_items_record_bytes() {
 
 /// Open a single-file fixture with the same indexed join used by a multi-file loader.
 pub(super) fn one_file<'a>(bytes: &'a [u8], text: &'a str, alloc: &'a crate::resolve::ScopeStorage<'a>) -> ItemsRecord<'a> {
-    ItemsRecord::open_with_files(bytes, move |index, _, _, edition| {
-        assert_eq!(index, 0);
-        CurrentFile::from_text(index, text, edition, alloc).map(Some)
-    }).expect("open the single-file fixture")
+    ItemsRecord::open_single_file(bytes, text, alloc).expect("open the single-file fixture")
 }
 
 pub(super) fn solve_one(text: &'static str, sub: Option<&'static str>) -> &'static CrateNames<'static> {
@@ -509,7 +508,8 @@ impl<'i> Tr<'i> for Z { type Gat<'g, 'h> = u8; type Plain = u8; fn f(&self) {} }
     let bump = crate::tests::retained();
     let n = solve_one(TEXT, None);
     let bytes = aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
-    let read = RecordItems::new(&[n.key], Loaded { records: std::vec![bytes], names: std::vec![n], changed: None }, bump);
+    let file_source_509 = Loaded { records: std::vec![bytes], names: std::vec![n], changed: None };
+    let read = RecordItems::new(&[n.key], &file_source_509, crate::tests::retained());
     let Some(r) = read.checked_record(0).unwrap_or_else(|e| panic!("open items record: {e:?}")) else {
         panic!("no record");
     };
@@ -594,7 +594,8 @@ unsafe impl<T> Gen<[T; 2]> for m::Other<T> {}
     let bump = crate::tests::retained();
     let n = solve_one(TEXT, None);
     let bytes = aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
-    let read = RecordItems::new(&[n.key], Loaded { records: std::vec![bytes], names: std::vec![n], changed: None }, bump);
+    let file_source_594 = Loaded { records: std::vec![bytes], names: std::vec![n], changed: None };
+    let read = RecordItems::new(&[n.key], &file_source_594, crate::tests::retained());
     let Some(r) = read.checked_record(0).unwrap_or_else(|e| panic!("open items record: {e:?}")) else {
         panic!("no record");
     };
@@ -864,10 +865,12 @@ write_body!();
     let names_bytes = encode_names(c).expect("encode NamesRecord");
     let names_rec = NamesRecord::open(VerifiedNames::check(aligned(&names_bytes, bump)).expect("check NamesRecord"));
     let items_bytes = encode(c).expect("encode ItemsRecord");
-    let items_rec = ItemsRecord::open_with_files(aligned(&items_bytes, bump), move |index, _, _, _| {
+    let file_storage = crate::resolve::ScopeStorage::default();
+    let file_source = |index, _, _, _| {
         let Some(file) = c.files.get(index as usize) else { return Ok(None) };
-        CurrentFile::from_outline(index, file.text, &file.outline, bump).map(Some)
-    }).expect("open ItemsRecord");
+        CurrentFile::from_outline(index, file.text, &file.outline, &file_storage).map(Some)
+    };
+    let items_rec = ItemsRecord::open_with_files(aligned(&items_bytes, bump), &file_source).expect("open ItemsRecord");
     let Inventory::Complete(inventory) = c.code_unit() else { panic!("held file and expansion bodies") };
     assert!(!inventory.expansions.is_empty());
     assert!(inventory.bodies.iter().any(|body| body.text.contains("from_expansion")));
@@ -1013,7 +1016,7 @@ fn checked_record_rejects_another_crates_items() -> Result<(), ItemsRecordError>
     let expected = CrateItemKey(blaze_id::ContentId::of("blaze-scope wrong owner test", b"other"));
     assert_ne!(names.key, expected);
     let load = Loaded { records: std::vec![bytes], names: std::vec![names], changed: None };
-    let read = RecordItems::new(&[expected], load, bump);
+    let read = RecordItems::new(&[expected], &load, crate::tests::retained());
     assert!(matches!(read.checked_record(0), Err(ItemsRecordError::WrongCrateKey)));
     Ok(())
 }
