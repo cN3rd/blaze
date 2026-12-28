@@ -55,9 +55,6 @@
 //!
 //! Sans-IO, no allocation, no dependency: below every crate that asks or answers.
 
-#![no_std]
-#![feature(try_trait_v2)]
-#![forbid(unsafe_code)]
 // #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 

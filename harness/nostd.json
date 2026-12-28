@@ -287,10 +287,6 @@
       "why": "S3: the crate moves onto bstd's capabilities, then names no banned path"
     },
     {
-      "path": "crates/blaze-query",
-      "why": "S3: the crate moves onto bstd's capabilities, then names no banned path"
-    },
-    {
       "path": "crates/blaze-registry",
       "why": "S3: the crate moves onto bstd's capabilities, then names no banned path"
     },

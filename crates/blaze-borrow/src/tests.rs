@@ -36,13 +36,13 @@ fn column_reads_keep_the_bad_node_and_list_coordinates() {
 }
 
 /// Each test table explicitly answers the facts it does not model.
-fn absent<T>() -> Result<blaze_query::Answer<T, HeadNeed>, FactRefused> {
-    Ok(blaze_query::Answer::absent())
+fn absent<T>() -> Result<crate::query::Answer<T, HeadNeed>, FactRefused> {
+    Ok(crate::query::Answer::absent())
 }
 
 /// A clause fact a test table models: have when `hit`, else absent.
 fn clauses_if<'s>(hit: bool, lifetimes: u32, views: &'s [blaze_typeck::region_facts::ClauseView<'s>]) -> Clauses<'s> {
-    Ok(if hit { blaze_query::Answer::have((lifetimes, views)) } else { blaze_query::Answer::absent() })
+    Ok(if hit { crate::query::Answer::have((lifetimes, views)) } else { crate::query::Answer::absent() })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1734,8 +1734,8 @@ fn assoc_item_bounds_prove_alias_trait_clauses() {
         }
         fn assoc_clauses(&self, trait_: ItemKey, name: Name) -> Clauses<'_> {
             Ok(match &self.bound {
-                Some((n, c)) if trait_ == T_PAT && name == SEARCHER => blaze_query::Answer::have((*n, &c[..])),
-                Some(_) | None => blaze_query::Answer::absent(),
+                Some((n, c)) if trait_ == T_PAT && name == SEARCHER => crate::query::Answer::have((*n, &c[..])),
+                Some(_) | None => crate::query::Answer::absent(),
             })
         }
         fn trait_clauses(&self, _: ItemKey) -> Clauses<'_> { absent() }
@@ -2294,7 +2294,7 @@ fn opaque_ancestor_clause_elaborates_for_alias_subject() {
         }
         fn opaque_clauses(&self, opaque: ItemKey) -> Clauses<'_> {
             if self.op_unmade && opaque == K_OP {
-                return Ok(blaze_query::Answer::need(crate::inst::HeadNeed { item: K_OP }));
+                return Ok(crate::query::Answer::need(crate::inst::HeadNeed { item: K_OP }));
             }
             clauses_if(opaque == K_OP, 1, self.op_views)
         }
@@ -2445,11 +2445,11 @@ fn opaque_supertrait_static_outlives_does_not_constrain_captures() {
         }
         fn trait_clauses(&self, trait_: ItemKey) -> Clauses<'_> {
             Ok(if trait_ == T_SUB {
-                blaze_query::Answer::have((0, self.sub_views))
+                crate::query::Answer::have((0, self.sub_views))
             } else if trait_ == T_BASE {
-                blaze_query::Answer::have((0, self.base_views))
+                crate::query::Answer::have((0, self.base_views))
             } else {
-                blaze_query::Answer::absent()
+                crate::query::Answer::absent()
             })
         }
         fn assoc_clauses(&self, _: ItemKey, _: Name) -> Clauses<'_> { absent() }

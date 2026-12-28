@@ -2,7 +2,7 @@
 //! 2026-11-27 cleanup): a fact of a `#[blaze::query]` trait answered as `Option<_>` or `bool`.
 //! A query against the world has three answers (have, absent, not made yet) and an `Option` or
 //! a `bool` has two, so one of them says "no" for "not computed yet". The answer is
-//! `blaze_query::Answer<T, Need>` (with errors outside: `Result<Answer<T, Need>, E>`), whose
+//! `blaze_borrow::query::Answer<T, Need>` (with errors outside: `Result<Answer<T, Need>, E>`), whose
 //! `?` passes the need up and cannot go into an `Option` or a `bool`.
 //!
 //! The mark is the opt-in: a trait says `#[blaze::query]` once every fact of it answers
@@ -53,23 +53,23 @@ const KINDS: [Kind; 4] = [
     Kind {
         name: "option",
         message: "a query's fact answered as `Option`: `None` is both \"there is none\" and \"not computed yet\"; \
-                  return `blaze_query::Answer<T, Need>` (have / absent / need), errors outside in a `Result` \
+                  return `blaze_borrow::query::Answer<T, Need>` (have / absent / need), errors outside in a `Result` \
                   (query-answers.md)",
     },
     Kind {
         name: "bool",
         message: "a query's fact answered as `bool`: `false` is both \"no\" and \"not computed yet\"; return \
-                  `blaze_query::Answer<(), Need>` (have = yes, absent = no) or a typed answer (query-answers.md)",
+                  `blaze_borrow::query::Answer<(), Need>` (have = yes, absent = no) or a typed answer (query-answers.md)",
     },
     Kind {
         name: "result-option",
         message: "a query's fact answered as `Result<Option<_>, _>`: the need is folded into `None` or the error; \
-                  return `Result<blaze_query::Answer<T, Need>, E>` and read it with `??` (query-answers.md)",
+                  return `Result<blaze_borrow::query::Answer<T, Need>, E>` and read it with `??` (query-answers.md)",
     },
     Kind {
         name: "result-bool",
         message: "a query's fact answered as `Result<bool, _>`: the need is folded into `false` or the error; \
-                  return `Result<blaze_query::Answer<(), Need>, E>` (query-answers.md)",
+                  return `Result<blaze_borrow::query::Answer<(), Need>, E>` (query-answers.md)",
     },
 ];
 

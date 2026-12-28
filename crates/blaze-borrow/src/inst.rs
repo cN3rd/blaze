@@ -28,7 +28,7 @@
 use alloc::vec::Vec;
 use blaze_flow::flow::Origin;
 use arrayvec::ArrayVec;
-use blaze_query::Answer;
+use crate::query::Answer;
 use blaze_typeck::region_facts::{ClauseView, ColView, Outlives, ParamsView, RegionsUnread};
 use blaze_typeck::regions::Region;
 use blaze_typeck::{ItemKey, Name, PTy};
@@ -1422,7 +1422,7 @@ pub enum RpititTarget<'s> {
 
 /// What a fact asked of [`Selected`] needs made first: the head record of `item` (its regions:
 /// clauses, lifetime parameters, header, signature), not filed when the call was related. The
-/// need of a [`blaze_query::Answer`]; passed up as [`Refused::Unmade`], never read as "no
+/// need of a [`crate::query::Answer`]; passed up as [`Refused::Unmade`], never read as "no
 /// clause" (docs/plan/design/query-answers.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadNeed {

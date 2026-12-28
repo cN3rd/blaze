@@ -18,7 +18,6 @@ arrayvec.workspace = true
 hashbrown.workspace = true
 blaze-flow.workspace = true
 blaze-typeck = { path = "../blaze-typeck", default-features = false }
-blaze-query.workspace = true
 
 [dev-dependencies]
 blaze-typeck = { path = "../blaze-typeck", default-features = false, features = ["testing"] }

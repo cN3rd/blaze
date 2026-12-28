@@ -255,7 +255,6 @@ blaze-paths = { path = "crates/blaze-paths" }
 phf = { version = "0.14.0", default-features = false, features = ["macros"] }
 blaze-pins = { path = "crates/blaze-pins" }
 blaze-proc-macro = { path = "crates/blaze-proc-macro", default-features = false }
-blaze-query = { path = "crates/blaze-query" }
 blaze-ra = { path = "crates/blaze-ra" }
 blaze-record = { path = "crates/blaze-record" }
 blaze-report = { path = "crates/blaze-report" }

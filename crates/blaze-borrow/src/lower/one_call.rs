@@ -11,7 +11,7 @@ use crate::{
     Arg, Ask, Bad, Callee, ClauseIn, Columns, Constraints, Cx, FactRefused, GenericArgs, HeadNeed, ImplHead, ImplValue, Kind, NotSelected,
     Owner, Refused, RegionTypes, Selected, Selection, Sig, Slot, SlotCount, SlotRange, Typed, Variances, head_read,
 };
-use blaze_query::Answer;
+use crate::query::Answer;
 use crate::relate::MOST_WALK_STEPS;
 use crate::inst::{AskArgs, ImplWhere, Keyed, SelfHead, Unkeyed};
 use blaze_flow::flow::{FlowBuilder, Origin, Place};

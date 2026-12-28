@@ -271,7 +271,7 @@ become real `core`'s at rung 8), 12 (instances as records), and unwinding.
   every value in a 16-byte frame cell, scratch registers, AAPCS64 (Apple's variant) for calls in
   and out, calls of program functions through the launcher's slot words, outside symbols through
   a literal word. Un-parking blaze-stencil was not taken: it is built on blaze-codegen's
-  `CompiledFunction` and `InstanceKey`, and blaze-codegen on blaze-api, blaze-query (deleted)
+  `CompiledFunction` and `InstanceKey`, and blaze-codegen on blaze-api, blaze-borrow::query
   and blaze-items (deleted 2026-11-20), so bringing it back starts with
   a repair of crates unrelated to LIR. blaze-emit does not replace the stencil backend: it is the first thing
   that runs, the tier the stencils stand in for once they read LIR (backend-next.md).

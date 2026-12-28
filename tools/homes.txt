@@ -24,7 +24,7 @@ memo (claimed, published, shared)	crates/blaze-std	bstd::sync::Memo
 native build-script and C child runner	crates/blaze-std	bstd::procs::hermetic::plain
 native relocatable objects (ELF and Mach-O)	crates/blaze-native	blaze_native
 portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
-query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
+query answer (have / absent / need)	crates/blaze-borrow	blaze_borrow::query::Answer
 typed bodies and AIR records	crates/blaze-air	blaze_air
 verified LIR lowering	crates/blaze-build	blaze_build::lower_lir
 x86-64 instruction encoding	crates/blaze-enc-x64	blaze_enc_x64::enc_x64

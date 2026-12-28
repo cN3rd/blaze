@@ -30,6 +30,7 @@
 //! second drops in unchanged.
 
 #![no_std]
+#![feature(try_trait_v2)]
 #![forbid(unsafe_code)]
 // #![deny(blaze::std_use)]
 extern crate alloc;
@@ -67,6 +68,7 @@ fn must_some<T>(value: Option<T>, msg: &str) -> T {
 pub mod call;
 pub mod inst;
 pub mod lower;
+pub mod query;
 pub mod relate;
 pub mod self_ref;
 pub mod types;
@@ -388,7 +390,7 @@ pub enum Refused {
     /// An input that does not fit its own description.
     Malformed { item: ItemKey, node: PTy, what: Bad },
     /// A fact the call rule asked of the selections is not made: the head record to make
-    /// ([`inst::HeadNeed`]). The need of a [`blaze_query::Answer`], passed up by `?` to the
+    /// ([`inst::HeadNeed`]). The need of a [`query::Answer`], passed up by `?` to the
     /// driver; never read as "no clause".
     Unmade(inst::HeadNeed),
     /// A fact the call rule asked of the selections has no answer: a refused head, a malformed
@@ -396,10 +398,10 @@ pub enum Refused {
     Fact(inst::FactRefused),
 }
 
-/// `?` on a [`blaze_query::Answer`] in the walk: the need is the walk's [`Refused::Unmade`], the
+/// `?` on a [`query::Answer`] in the walk: the need is the walk's [`Refused::Unmade`], the
 /// one place the walk takes a need apart.
-impl From<blaze_query::Needed<inst::HeadNeed>> for Refused {
-    fn from(need: blaze_query::Needed<inst::HeadNeed>) -> Refused {
+impl From<query::Needed<inst::HeadNeed>> for Refused {
+    fn from(need: query::Needed<inst::HeadNeed>) -> Refused {
         Refused::Unmade(need.hand_up())
     }
 }

@@ -618,7 +618,7 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::core_assert_eq", Warn, "detects core's `assert_eq!` / `assert_ne!`, which need `Debug` on both sides, where bstd's `bstd::test::assert_eq!` / `assert_ne!` print both by reflection")
         .externally_loaded(),
-    l("blaze::query_option", Allow, "detects a fact of a `#[blaze::query]` trait answered as `Option`, `bool`, `Result<Option<_>, _>` or `Result<bool, _>`, where `blaze_query::Answer<T, Need>` tells absent from not computed yet")
+    l("blaze::query_option", Allow, "detects a fact of a `#[blaze::query]` trait answered as `Option`, `bool`, `Result<Option<_>, _>` or `Result<bool, _>`, where `blaze_borrow::query::Answer<T, Need>` tells absent from not computed yet")
         .externally_loaded(),
     l("blaze::thread_bound_cache", Warn, "detects a struct field that is a cache or slot behind a thread-bound cell (`RefCell`, `Cell` or `UnsafeCell` around a map, set, vec or option), where a shared `bstd::sync::Memo` belongs")
         .externally_loaded(),

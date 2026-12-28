@@ -11,7 +11,7 @@ blaze-ask	4
 blaze-audit	4
 blaze-base-tools	4
 blaze-blake3	7
-blaze-borrow	9
+blaze-borrow	10
 blaze-build	60
 blaze-build-script	31
 blaze-c	17
@@ -97,7 +97,6 @@ blaze-pins	2
 blaze-pqc	67
 blaze-preview	1
 blaze-proc-macro	63
-blaze-query	1
 blaze-queue	3
 blaze-radix	2
 blaze-reclaim	1
