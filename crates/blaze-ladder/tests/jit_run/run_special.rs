@@ -23,7 +23,7 @@ use std::collections::HashMap;
 
 use blaze_code::record::Symbol;
 use blaze_emit::{Isa, Os};
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_ladder::code_records::{Builder, CodeStore, MemoryStore, Settings, TierName};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::keys::checker_of;
@@ -52,7 +52,7 @@ fn shelf() -> Toolchain {
 }
 
 /// The crate root's `fn main`, by path.
-fn main_of(names: &Names<'_>) -> blaze_id::ItemKey {
+fn main_of(names: &Names<'_>) -> blaze_ids::id::ItemKey {
     let written = Written { kind: PathKind::Plain, segments: &["main"] };
     let found = names::path(names, names.root(0), Namespace::Values, written).ok();
     found.and_then(|f| f.whole(1)).must("the crate root's `fn main` resolves").key
@@ -170,7 +170,7 @@ struct Kept {
     names: Vec<&'static [u8]>,
     items: Vec<&'static [u8]>,
     files: Vec<HashMap<String, &'static str>>,
-    expansions: Vec<HashMap<blaze_id::ItemKey, &'static str>>,
+    expansions: Vec<HashMap<blaze_ids::id::ItemKey, &'static str>>,
 }
 
 impl Load<'static> for Kept {
@@ -187,7 +187,7 @@ impl Load<'static> for Kept {
     }
 
     /// The texts, with no origins kept.
-    fn expansion(&self, krate: usize, call: blaze_id::ItemKey) -> Option<LoadedExpansion<'static>> {
+    fn expansion(&self, krate: usize, call: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'static>> {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         Some(LoadedExpansion { text, origins: None })
     }

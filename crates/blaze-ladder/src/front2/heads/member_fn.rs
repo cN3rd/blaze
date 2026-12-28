@@ -19,7 +19,7 @@
 //! refused by name: the Reference, "Constant evaluation", "Paths to functions and constants.
 //! Recursively defining constants is not allowed."
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::{Edition, ItemDetail, Range};
 use blaze_typeck::{ItemKey, Name, PTy};

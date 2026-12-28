@@ -12,7 +12,7 @@ use std::{boxed::Box, format};
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_sim::{Broke, Config, Tape};
 use blaze_surface::ImplFlags;
 
@@ -133,7 +133,7 @@ impl<'a> LoadItems<'a> for Loaded {
         }
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _: blaze_id::ContentId, edition: blaze_surface::Edition, alloc: &'a crate::resolve::ScopeStorage<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _: blaze_ids::id::ContentId, edition: blaze_surface::Edition, alloc: &'a crate::resolve::ScopeStorage<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
         let Some(file) = self.names.get(krate).and_then(|names| names.files.get(index as usize)) else { return Ok(None) };
         assert_eq!(file.package, path);
         if let Some((k, p, text)) = self.changed {
@@ -186,10 +186,10 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
         for (i, f) in n.files.iter().enumerate() {
             let i = u32::try_from(i).expect("fixture file index");
             let row = rec(r.file_surface(i), "a file row")?.ok_or_else(|| differs(format!("`{c}` file {i}: no row")))?;
-            let digest = blaze_id::ContentId::of("blaze v2 vfs file 1", f.text.as_bytes());
+            let digest = blaze_ids::id::ContentId::of("blaze v2 vfs file 1", f.text.as_bytes());
             same((f.package, f.shown, f.outline.surface()), (row.path, row.shown, row.surface), &format!("`{c}` file {i}'s surface"))?;
             let now = rec(read.whole(k, At::File(i)), "a file's text")?;
-            same((digest, f.text.len()), (blaze_id::ContentId::of("blaze v2 vfs file 1", now.as_bytes()), now.len()), &format!("`{c}` file {i}"))?;
+            same((digest, f.text.len()), (blaze_ids::id::ContentId::of("blaze v2 vfs file 1", now.as_bytes()), now.len()), &format!("`{c}` file {i}"))?;
             same(f.text, rec(read.whole(k, At::File(i)), "a file's text")?, &format!("`{c}` file {i}'s text"))?;
         }
         let mut made = 0;
@@ -1013,7 +1013,7 @@ fn checked_record_rejects_another_crates_items() -> Result<(), ItemsRecordError>
     let bump = crate::tests::retained();
     let names = solve_one(ALWAYS, None);
     let bytes = aligned(&encode(names)?, bump);
-    let expected = CrateItemKey(blaze_id::ContentId::of("blaze-scope wrong owner test", b"other"));
+    let expected = CrateItemKey(blaze_ids::id::ContentId::of("blaze-scope wrong owner test", b"other"));
     assert_ne!(names.key, expected);
     let load = Loaded { records: std::vec![bytes], names: std::vec![names], changed: None };
     let read = RecordItems::new(&[expected], &load, crate::tests::retained());

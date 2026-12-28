@@ -1,7 +1,7 @@
 //! A crate's expansion directory. Expansion text records are opened only when a front2 load
 //! asks for their keyed record, so opening a crate's records never reads every expansion row.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_scope::expansion_origins::CallView;
 use blaze_scope::expansion_records::{Directory, Entry, ExpansionRecordsError};
 

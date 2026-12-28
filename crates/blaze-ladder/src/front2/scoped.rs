@@ -24,7 +24,7 @@
 //! [`Prepares`] holds each by the key of the item that defines it.
 
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use std::vec::Vec;
 use blaze_scope::body_macros::{Prepares, macro_lookup_error};
 use blaze_scope::names::Written;
@@ -65,7 +65,7 @@ pub struct ScopedBy<'d, S> {
 /// blocks, keyed by front2 scope_table.rs `expanded`, the one derivation the body's scope
 /// table uses too. An expansion's blocks are read once, at the first call that needs them.
 pub(crate) struct BodyBlocks {
-    krate: blaze_id::CrateItemKey,
+    krate: blaze_ids::id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
     read: core::cell::RefCell<ReadExpansions>,
@@ -92,7 +92,7 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// of the crate `krate`: the same scan of the same text the library made its block modules
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
-pub(crate) fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str) -> Option<BodyBlocks> {
+pub(crate) fn body_blocks<'a>(krate: blaze_ids::id::CrateItemKey, body: ItemKey, text: &str) -> Option<BodyBlocks> {
     let nested = { blaze_zir::nested::scan(text) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
@@ -104,7 +104,7 @@ pub(crate) fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text
 /// [`body_blocks`] from an already-scanned `nested` and mapped `hand` block modules (used for both
 /// direct library bodies and head-level anonymous constants mapped onto their enclosing item).
 pub(crate) fn body_blocks_from<'a>(
-    krate: blaze_id::CrateItemKey,
+    krate: blaze_ids::id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
 ) -> BodyBlocks {
@@ -458,7 +458,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for ScopedBy<'d, S> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::{ContentId, CrateItemKey, ItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
     use std::string::String;
     use blaze_surface::Range;
 

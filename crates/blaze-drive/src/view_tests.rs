@@ -12,7 +12,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
 use super::{Full, MemberView, UnitView, ViewKey, ViewPlan, at_view};

@@ -34,7 +34,7 @@
 //! elaborate to `T: MetaSized` in other envs. A parameter bounded by a trait is `Sized` or
 //! `?Sized` (`MetaSized`) by its own default, so only `T: PointeeSized + Trait` misses it.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::Range;
 use blaze_typeck::List;
 

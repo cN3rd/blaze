@@ -15,7 +15,7 @@
 //! blaze-scope test a_member_finds_its_owner_in_one_search`:
 //! `test tests::items_owners::a_member_finds_its_owner_in_one_search ... ok`.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::ItemKind;
 
 use super::entry::{Texts, input};

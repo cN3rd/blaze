@@ -18,7 +18,6 @@ blaze-code.workspace = true
 blaze-cli-source = { workspace = true, default-features = false }
 blaze-drive.workspace = true
 blaze-expand.workspace = true
-blaze-id.workspace = true
 blaze-ids.workspace = true
 blaze-ladder.workspace = true
 blaze-scope.workspace = true

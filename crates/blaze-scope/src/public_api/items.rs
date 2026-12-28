@@ -2,7 +2,7 @@
 //! two different types or signatures under the same key.
 
 use hashbrown::HashSet;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 use core::fmt::Write;
 

@@ -974,7 +974,7 @@ pub(crate) struct CommandFront<'h, 'c> {
     watch: &'c dyn Watch,
     /// The Rust fns the program's C calls (engine_native.rs `NativeSend::items`): roots of the
     /// walk (blaze-ladder run/special.rs `run_roots`).
-    exports: &'c [blaze_id::ItemKey],
+    exports: &'c [blaze_ids::id::ItemKey],
     /// What each maker reports its large or slow makes with ([`command_make_watch`]).
     make_watch: MakeWatch<'static>,
     /// Persisted `BZTV` verified-entry cache (moved into [`VerifiedRunMaker`] on first step,
@@ -1014,7 +1014,7 @@ impl<'h, 'c, 'r> CommandFront<'h, 'c> {
         typed: crate::engine_body_record::TypedFrom<'h>,
         builder: Builder,
         watch: &'c dyn Watch,
-        exports: &'c [blaze_id::ItemKey],
+        exports: &'c [blaze_ids::id::ItemKey],
         make_watch: MakeWatch<'static>,
         verified: Option<crate::test_cache::VerifiedCache>,
         backing_heads: Option<blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
@@ -1420,7 +1420,7 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
         let prefix = item.0.to_be_bytes();
         let mut probe = [0u8; 32];
         probe[..16].copy_from_slice(&prefix);
-        let krate = records.crate_of(blaze_id::ItemKey(blaze_ids::ContentId(probe)))?;
+        let krate = records.crate_of(blaze_ids::id::ItemKey(blaze_ids::ContentId(probe)))?;
         let items_rec = records.items_record(krate)?;
         if let ItemPrefix::One(idx) = items_rec.find_item_prefix(&prefix) {
             if let Ok(Some(row)) = items_rec.item_at(idx) {

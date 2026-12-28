@@ -46,7 +46,7 @@ pub(super) const BUILD_TARGET_SHAPE: &str = "blaze build: the code of a program 
 pub(crate) fn build_program_shape(
     picked: &run_package::Program<'_>,
     workspace: Option<blaze_ids::ContentId>,
-    program_crate: blaze_id::CrateItemKey,
+    program_crate: blaze_ids::id::CrateItemKey,
 ) -> blaze_ids::ContentId {
     let mut h = blaze_ids::Hasher::new(BUILD_SHAPE);
     match workspace {
@@ -71,7 +71,7 @@ pub(crate) fn build_program_shape(
 pub(super) fn build_program_shape_for_target(
     picked: &run_package::Program<'_>,
     workspace: Option<blaze_ids::ContentId>,
-    program_crate: blaze_id::CrateItemKey,
+    program_crate: blaze_ids::id::CrateItemKey,
     target: crate::graph::TargetTriple,
 ) -> blaze_ids::ContentId {
     if target.is_host() {

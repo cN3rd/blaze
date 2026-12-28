@@ -33,7 +33,7 @@
 //! (proc_callers.rs): a checkout folder, or a fetched package's record read in place.
 
 use blaze_expand::{Edition, HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced};
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 
 /// What the command gives [`make`]: the lock as read (its packages are what the dependency
 /// closure of a module identity is walked over) and the macro crates' place (the home holding the module

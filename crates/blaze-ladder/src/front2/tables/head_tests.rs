@@ -13,7 +13,7 @@
 //! planted bug (a job-local `PTy` index exported) is caught by the same comparison
 //! (`a_job_local_id_is_caught`), and the two `HeadSource`s answer alike.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use std::string::String;
 use std::vec::Vec;
 use blaze_scope::graph::{CrateId, Sysroot};
@@ -460,7 +460,7 @@ impl Load<'static> for Kept {
     }
 
     /// The texts, with no origins kept.
-    fn expansion(&self, krate: usize, call: blaze_id::ItemKey) -> Option<LoadedExpansion<'static>> {
+    fn expansion(&self, krate: usize, call: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'static>> {
         let text = self.expansions.get(krate)?.iter().find(|(c, _)| *c == call).map(|(_, t)| *t)?;
         Some(LoadedExpansion { text, origins: None })
     }

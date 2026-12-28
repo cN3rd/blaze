@@ -119,7 +119,7 @@ use super::heads::{CrateCfg, Store};
 use super::index::Index;
 use super::keys::checker_of;
 use super::reach::Reached;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 
 /// The lang row the program's `#[global_allocator]` static is filed under.
 pub const OWN_ALLOCATOR_ROW: &str = "global_allocator";

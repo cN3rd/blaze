@@ -713,7 +713,7 @@ pub(crate) fn same_puncts(view: &View<'_>, at: u32, len: u8, def: Def<'_>, tok: 
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
 
     use super::{
         Call, CapVec, Def, Delim, Edition, Engine, ExpandError, Level, PrefixEntryPoint, Raw, SITE,

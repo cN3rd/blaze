@@ -12,7 +12,7 @@ use blaze_expand::{
     ReadAnswer, ReadKind, SourceIndexes, TokenStream, call_key, expand, lex,
 };
 use blaze_format::Aligned;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 
 /// The outside: one environment variable, one enabled cfg name, a line, and the `cfg_version` gate.
@@ -202,7 +202,7 @@ fn every_input_of_a_call_moves_its_key() {
     let def_at = |at: DefAt, body: &str| MacroDefinition::rules(tokens(body), at);
     let fn_like = |def: &MacroDefinition, input: &str, site: CallSite| call_key(def, &Call::fn_like(&tokens(input), site));
     let base = def_at(at(), BODY);
-    let module = blaze_id::ItemKey(ContentId([9; 32]));
+    let module = blaze_ids::id::ItemKey(ContentId([9; 32]));
     let moved = [
         fn_like(&def_at(at(), "() => {};"), "One", site()),
         fn_like(&def_at(DefAt { site: DefSite { krate: krate(2), module: None }, ..at() }, BODY), "One", site()),

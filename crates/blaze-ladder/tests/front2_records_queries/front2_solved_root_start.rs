@@ -21,7 +21,7 @@
 
 
 use crate::test_assert::Must;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::program::run_entry::RootStart;
 use blaze_ladder::front2::program::{Front2Program, Front2Refusal};

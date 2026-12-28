@@ -74,8 +74,8 @@ impl<T: ?Sized + Send> SendP<T> {
 
 #[derive(Clone, Copy)]
 enum Target<'n> {
-    Free(blaze_id::ItemKey),
-    Member { container: blaze_id::ItemKey, name: &'n str },
+    Free(blaze_ids::id::ItemKey),
+    Member { container: blaze_ids::id::ItemKey, name: &'n str },
 }
 
 struct Entry<'n> {
@@ -90,12 +90,12 @@ struct St<'n> {
     store: Store<'n>,
     buckets: Option<Buckets>,
     consts: Consts<'n>,
-    containers: BTreeSet<blaze_id::ItemKey>,
-    failed_containers: BTreeSet<blaze_id::ItemKey>,
+    containers: BTreeSet<blaze_ids::id::ItemKey>,
+    failed_containers: BTreeSet<blaze_ids::id::ItemKey>,
 }
 
 impl<'n> St<'n> {
-    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources) -> St<'n> { St { store: Store::new(sized, frame), buckets: None, consts: Consts::new(), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
+    fn new(sized: Option<blaze_ids::id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources) -> St<'n> { St { store: Store::new(sized, frame), buckets: None, consts: Consts::new(), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -496,7 +496,7 @@ fn main() -> Result<(), String> {
     std::panic::set_hook(Box::new(|_| {}));
 
     // The crate's items, in file order (as the censuses).
-    let pos = |key: blaze_id::ItemKey, text: &str| -> (u32, usize, usize) {
+    let pos = |key: blaze_ids::id::ItemKey, text: &str| -> (u32, usize, usize) {
         let mut k = key;
         let mut inner: Option<usize> = None;
         let mut sub_text = text.as_ptr().addr();
@@ -516,13 +516,13 @@ fn main() -> Result<(), String> {
         }
         (u32::MAX, 0, inner.map_or(0, |i| i + 1))
     };
-    let key_low = |k: blaze_id::ItemKey| -> u64 {
+    let key_low = |k: blaze_ids::id::ItemKey| -> u64 {
         // The last 16 hex digits in ItemKey's display order.
         let bytes = k.0.0;
         u64::from_be_bytes([bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31]])
     };
-    let items: Vec<(blaze_id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
-    let mut member_keys: BTreeSet<blaze_id::ItemKey> = BTreeSet::new();
+    let items: Vec<(blaze_ids::id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
+    let mut member_keys: BTreeSet<blaze_ids::id::ItemKey> = BTreeSet::new();
     for (k, d) in &items {
         if matches!(d, ItemDetail::Impl | ItemDetail::Trait) {
             for m in names.members(*k).unwrap_or(&[]) {
@@ -756,7 +756,7 @@ fn main() -> Result<(), String> {
     // toolchain, resolves names and makes its Front2 itself, then checks its share of the bodies
     // (index mod n) from empty records. The setup is timed apart from the work.
     if threads > 0 {
-        let owned: Vec<(blaze_id::ItemKey, Option<String>)> = entries
+        let owned: Vec<(blaze_ids::id::ItemKey, Option<String>)> = entries
             .iter()
             .map(|e| match e.target {
                 Target::Free(k) => (k, None),

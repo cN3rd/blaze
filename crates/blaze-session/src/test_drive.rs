@@ -47,7 +47,7 @@ use std::path::{Path as StdPath, PathBuf};
 use std::os::fd::AsFd;
 use std::sync::Mutex;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::code_records::Builder;
 use blaze_ladder::run::make_one::NamesRecords;
@@ -5945,13 +5945,13 @@ mod zero_spawn_tests {
         let hit = record(b"keep", false);
         let miss = record(b"skip", true);
         let unit = TestUnit {
-            at: 0, key: blaze_id::CrateItemKey(ContentId([0x11; 32])),
+            at: 0, key: blaze_ids::id::CrateItemKey(ContentId([0x11; 32])),
             package: "pkg", target: "a",
             tests: TestRows::Harness(TestsRecord::open(&hit.0).expect("first record")),
             edition: blaze_surface::Edition::E2024, expose_bins: false,
         };
         let other = TestUnit {
-            at: 1, key: blaze_id::CrateItemKey(ContentId([0x22; 32])), target: "b",
+            at: 1, key: blaze_ids::id::CrateItemKey(ContentId([0x22; 32])), target: "b",
             tests: TestRows::Harness(TestsRecord::open(&miss.0).expect("second record")), ..unit
         };
         let mut plan = Config {

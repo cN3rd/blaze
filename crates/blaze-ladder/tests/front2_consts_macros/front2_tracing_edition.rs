@@ -26,7 +26,7 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
 use crate::test_assert::Must;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;

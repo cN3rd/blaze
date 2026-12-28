@@ -24,7 +24,7 @@
 //! declaration order. A map's order never reaches an answer: the key index is a
 //! lookup only. The memo lives for one call; the scratch holds no answer between calls.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use alloc::vec::Vec;
 

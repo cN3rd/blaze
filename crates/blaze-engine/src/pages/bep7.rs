@@ -23,7 +23,7 @@
 //! same page always emit bit-identical bytes (Rule 25).
 
 use blaze_drive::key::{Key, Name};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 

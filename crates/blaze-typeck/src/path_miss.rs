@@ -76,7 +76,7 @@ pub enum MissWhy {
     /// body_types.rs files the body as not checked under the refused call (`MACRO_REFUSED`).
     /// `call` is the library's key of that call, which the world's words join to the call's
     /// path and reason; `why` is why it was refused.
-    Refused { call: blaze_id::ItemKey, why: Refusal },
+    Refused { call: blaze_ids::id::ItemKey, why: Refusal },
 }
 
 /// Why a macro call was refused (the names library's `RefusedWhy`, mirrored: this crate does

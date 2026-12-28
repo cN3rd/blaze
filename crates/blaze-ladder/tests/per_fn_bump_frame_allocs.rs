@@ -8,7 +8,7 @@ use assertions::{must_ok, must_some};
 use std::collections::HashMap;
 
 use blaze_emit::{Isa, Os};
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::Hasher;
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, EntryBuffer, Fixture as Grant, Make, Read};

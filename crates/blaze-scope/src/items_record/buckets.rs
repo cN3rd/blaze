@@ -40,7 +40,7 @@
 //! unfiled list, 8-byte rows sorted by impl row: impl row u32, why u8, 3 zero bytes. Both are
 //! a function of the impl table and the names: any worker writes equal bytes.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{CrateRootBuilder, DefKind, ItemKind, Namespace, PathKind, RecordBytes, ScopeBuilder};
 
 use super::cols::{BucketCols, OptId, OptInt, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};

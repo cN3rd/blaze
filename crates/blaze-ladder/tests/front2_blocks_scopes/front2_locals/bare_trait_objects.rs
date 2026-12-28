@@ -7,7 +7,7 @@
 //! refused (E0782), and `LazyProgram` surfaces the `fn_gaps` head refusal directly instead of
 //! swallowing it as an opaque `NoHead`.
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{Inputs, Toolchain, syntax_of};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::heads::{Store, Want};
@@ -276,7 +276,7 @@ fn key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static
 }
 
 /// Finds `<impl Error for GlobError>::cause` in crate 0's solved names.
-fn glob_cause_key(names: &blaze_scope::resolve::Names<'_>) -> (blaze_id::ItemKey, blaze_typeck::ItemKey) {
+fn glob_cause_key(names: &blaze_scope::resolve::Names<'_>) -> (blaze_ids::id::ItemKey, blaze_typeck::ItemKey) {
     let mut found = None;
     names.each_item(0, &mut |lib, _module| {
         if names.kind_of_item(lib) == Some(ItemKind::Impl) {

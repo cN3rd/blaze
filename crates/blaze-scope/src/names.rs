@@ -17,7 +17,7 @@
 use core::fmt;
 
 use hashbrown::HashMap as Map;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use alloc::collections::BinaryHeap;
 use core::cmp::Reverse;
 use blaze_surface::{

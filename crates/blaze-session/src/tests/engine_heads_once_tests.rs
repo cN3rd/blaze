@@ -370,7 +370,7 @@ impl HeadRows {
         })
     }
 
-    fn label_member(&mut self, key: blaze_id::CrateItemKey, path: &str, text: &str) {
+    fn label_member(&mut self, key: blaze_ids::id::CrateItemKey, path: &str, text: &str) {
         use blaze_scope::names_cells::{NameCell, Section, first_16};
 
         let scope = blaze_drive::key::crate_scope_name(&key);
@@ -824,7 +824,7 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
 
 /// One cell of the race, and its two freezes' bytes.
 fn cell() -> Want {
-    Want::Head(blaze_id::ItemKey(blaze_id::ContentId::of("blaze-cli heads once race", b"the cell")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of("blaze-cli heads once race", b"the cell")))
 }
 
 const ONE: &[u8] = b"the first freeze's bytes";

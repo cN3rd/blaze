@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{CellId, Made, Phase, Planned, SVec, Stage, Task};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::buckets::{ImplShelf, ImplShelfOpts, ImplTables, ShelfError, ShelfSource, ShelvedTwice, TableSet, check_framed, framed, impl_tables_name, impl_tables_task, write_impl_tables};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};

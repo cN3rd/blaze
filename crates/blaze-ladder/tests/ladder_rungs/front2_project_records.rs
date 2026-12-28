@@ -36,7 +36,7 @@ use super::rungs;
 
 use std::collections::HashMap;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld};

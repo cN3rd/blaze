@@ -14,7 +14,7 @@ use std::string::{String, ToString};
 use alloc::vec::Vec;
 
 #[cfg(feature = "procs-run")]
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
 #[cfg(feature = "procs-run")]
 use blaze_proc_macro::hook::{AddError, ProcMacros};

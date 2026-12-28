@@ -31,7 +31,7 @@ use blaze_cas::plain::{Aligned16, Misaligned, NotInPlace};
 use blaze_drive::{Input, Key, Name};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 
 use crate::front_load::{CrateRecords, LoadError};
 use crate::names::sections;

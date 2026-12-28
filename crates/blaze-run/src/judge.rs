@@ -93,7 +93,7 @@ const SEEDS_AT: usize = 256;
 const TIME_AT: usize = 272;
 
 /// A test's identity across a change: its function's item key as the tests record's row holds
-/// it. Becomes `blaze_id::ItemKey` when this crate depends on blaze-id.
+/// it. The portable form is `blaze_ids::id::ItemKey`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct TestItem(pub [u8; 32]);
 

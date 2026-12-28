@@ -48,7 +48,6 @@ blaze-sim.workspace = true
 # `examples/cost.rs`: each evaluation in a task's frame, as the builder runs it (rule 11).
 # `examples/census.rs`: real trees parsed as ZIR, macros expanded by name.
 blaze-expand.workspace = true
-blaze-id.workspace = true
 blaze-surface.workspace = true
 blaze-zir.workspace = true
 blaze-typeck = { path = "../blaze-typeck", default-features = false }

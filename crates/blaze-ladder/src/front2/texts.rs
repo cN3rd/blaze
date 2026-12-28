@@ -8,7 +8,7 @@
 //!
 //! The table owns its rows and the index, lending the source text held by the resolver.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::resolve::{At, Names};
 use blaze_zir::file_items::Outline;
 

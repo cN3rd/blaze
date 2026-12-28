@@ -20,7 +20,7 @@
 //! texts outside the members and the file set are the ones it was written from.
 
 use blaze_format::cursor::{self, Reader};
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use crate::task::{Variant, WalkRow};
 use alloc::vec::Vec;

@@ -12,7 +12,7 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_build::layout::LayoutArch;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::form as lf;
 use blaze_zir::body::{BodyRange, TextAt, ZirBodyView};
 use blaze_surface::Range;
@@ -8264,7 +8264,7 @@ mod const_tests {
         fn gap(self, _question: &'static str, _key: Option<LibKey>) {}
         fn crate_count(self) -> usize { usize::from(self.krate.is_some()) }
         fn crate_of(self, _key: LibKey) -> Option<usize> { self.krate }
-        fn crate_key(self, _krate: usize) -> Option<blaze_id::CrateItemKey> { None }
+        fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> { None }
         fn root_module(self, _krate: usize) -> Option<LibKey> { None }
         fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> { None }
         fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> { self.atoms }

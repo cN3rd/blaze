@@ -7,7 +7,7 @@
 //! path it was given may be longer than the written one (a local `use` or glob in front of it
 //! stands for its own path): the index is taken back to the written segments here.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::names::{PathError, Why};
 use blaze_typeck::{Def, Fetch, MissWhy, PathAnswer, PathMiss, PathPrefix};
 
@@ -19,7 +19,7 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
     /// The miss for the library's refusal `e` of `rest` (read at `module`, from the crate's
     /// root when `abs`), where `rest[0]` is segment `lead` of the path as read and the written
     /// path's segment `i` is segment `i + shift` of it (`shift` > 0: a `use` or glob in front).
-    pub(super) fn path_miss(&self, module: LibKey, dollar: Option<blaze_id::CrateItemKey>, abs: bool, rest: &[&str], lead: u32, shift: u32, e: PathError) -> Fetch<PathAnswer> {
+    pub(super) fn path_miss(&self, module: LibKey, dollar: Option<blaze_ids::id::CrateItemKey>, abs: bool, rest: &[&str], lead: u32, shift: u32, e: PathError) -> Fetch<PathAnswer> {
         let why = match e.why {
             Why::NotFound => MissWhy::NotFound,
             Why::Private => MissWhy::Private,

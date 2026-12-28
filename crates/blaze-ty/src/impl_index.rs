@@ -2,7 +2,7 @@
 //! each candidate: a 32-bit shape can coarsen distinct nominal keys or arities.
 
 use alloc::vec::Vec;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use crate::ids::ix;
 use crate::index::{Index, Probe};
@@ -663,7 +663,7 @@ mod tests {
     use crate::ids::ix;
     use crate::{FloatTy, IntTy, List, SmallFloat, SubByteInt, Ty, Tys, UintTy};
     use arrayvec::ArrayVec;
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
 
     #[test]
     fn sparse_directory_handles_all_32_branch_levels() -> Result<(), ImplIndexError> {

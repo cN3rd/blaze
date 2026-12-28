@@ -35,7 +35,7 @@ use core::fmt;
 use alloc::collections::TryReserveError;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, Key, Kind, Name};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;

@@ -349,7 +349,7 @@ mod tests {
     fn want_reuses_part_boundaries_even_across_nested_work() {
         let ticks = Ticks(Cell::new(0));
         let cost = Cost::new(&ticks);
-        let want = Want::Head(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
+        let want = Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([1; 32])));
         assert!(Cost::enter_want(None, want).is_none());
         assert_eq!(Cost::step_start(None), 0);
         {
@@ -366,7 +366,7 @@ mod tests {
     fn over_depth_want_times_itself_without_switching_parts() {
         let ticks = Ticks(Cell::new(0));
         let cost = Cost::new(&ticks);
-        let want = Want::Head(blaze_id::ItemKey(blaze_id::ContentId([2; 32])));
+        let want = Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([2; 32])));
         let parts: [_; MOST_DEPTH] = core::array::from_fn(|_| Cost::enter(Some(&cost), Part::Lower));
         drop(Cost::enter_want(Some(&cost), want));
         assert_eq!(cost.take_slowest()[0], Some((1, want)));

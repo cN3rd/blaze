@@ -7,7 +7,7 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::form as lf;
 use blaze_surface::Range;

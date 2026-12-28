@@ -22,6 +22,6 @@ fn engine_builtin_reads_are_no_cell() {
     let mut bytes = [0u8; 32];
     bytes[..8].copy_from_slice(&[0x4e, 0x22, 0x45, 0x37, 0x2e, 0x38, 0x03, 0x90]);
     bytes[8] = 8;
-    assert!(!has_no_text(blaze_id::ItemKey(blaze_id::ContentId(bytes))), "a crate's item has a text");
+    assert!(!has_no_text(blaze_ids::id::ItemKey(blaze_ids::id::ContentId(bytes))), "a crate's item has a text");
     println!("engine builtin reads: {} builtin types have no text cell; a crate's item has one", blaze_scope::BUILTIN_TYPES.len());
 }

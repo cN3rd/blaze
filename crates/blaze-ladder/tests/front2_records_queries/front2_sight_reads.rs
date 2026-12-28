@@ -37,7 +37,7 @@ fn main() {
 ";
 
 /// The first 16 bytes of a crate's key, big-endian: `BucketRead::krate`'s form.
-fn id(key: blaze_id::CrateItemKey) -> u128 {
+fn id(key: blaze_ids::id::CrateItemKey) -> u128 {
     let mut first = [0u8; 16];
     first.copy_from_slice(&key.0.0[..16]);
     u128::from_be_bytes(first)

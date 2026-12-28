@@ -59,7 +59,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
     sources: Option<&dyn super::body_host::BodySources>,
     keys: &super::keys::Keys,
     item: blaze_typeck::ItemKey,
-    owner: blaze_id::ItemKey,
+    owner: blaze_ids::id::ItemKey,
     definition: &str,
     dependencies: &[blaze_typeck::ItemKey],
     inputs: &mut CodeInputs,
@@ -138,8 +138,8 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DigestError {
     Unit(&'static str),
-    At(&'static str, blaze_id::ItemKey),
-    Allocation(&'static str, Option<blaze_id::ItemKey>),
+    At(&'static str, blaze_ids::id::ItemKey),
+    Allocation(&'static str, Option<blaze_ids::id::ItemKey>),
     InvalidDependency(blaze_typeck::ItemKey),
     Roots(super::linked::RootsError),
     Incomplete(blaze_scope::items_record::IncompleteReason),
@@ -183,7 +183,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
     for &(name, dep) in externs.iter() {
         // Item keys start with the crate prefix. Check the full key after
         // the prefix lookup, since graph indices are local to this run.
-        let target = blaze_id::ItemKey(dep.0);
+        let target = blaze_ids::id::ItemKey(dep.0);
         let index = names.crate_of(target).ok_or(At("code_id_of missing dependency crate", target))?;
         if names.crate_key(index) != Some(dep) {
             return Err(At("code_id_of dependency crate key mismatch", target));
@@ -278,7 +278,7 @@ fn macro_inputs<'a>(
     text: &str,
     syntax: parser::Edition,
     environment: Option<blaze_consteval::code_id::HashedEnvironment>,
-    key: blaze_id::ItemKey,
+    key: blaze_ids::id::ItemKey,
     deferred: &mut DeferredReads,
 ) -> Result<blaze_consteval::code_id::MacroInputs, DigestError> {
     use DigestError::At;
@@ -913,7 +913,7 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn source_identity_requires_a_complete_inventory_and_covers_empty_modules() {
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_scope::graph::Sysroot;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_scope::task::Serial;

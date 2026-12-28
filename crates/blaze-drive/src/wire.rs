@@ -4,7 +4,7 @@
 
 use core::fmt;
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::condition::Var;
 use crate::key::{Key, Kind, Name};

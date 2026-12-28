@@ -10,7 +10,7 @@
 //! blocks for A, which proves the stored record is what is read (and not made again).
 
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::body_scopes::{NoSurface, Stored, StoredBodyScopes, Supplied};
 use blaze_ladder::front2::locals::{BodyScopes, NoBodyScope};
@@ -96,7 +96,7 @@ fn records_are_read_from_the_store_or_made_once_and_a_missing_one_is_refused() {
     assert_eq!(modules_of(first), truth(a), "a body that is no surface body is made by body_scope");
     assert!(core::ptr::eq(first, again), "the second ask is the memoised record");
     assert_eq!(made.of(b.src.key).map(|v| modules_of(v)).ok(), Some(truth(b)), "each body its own record");
-    let stray = ItemKey(blaze_id::ContentId::of("front2 body scope supplier test", b"no body"));
+    let stray = ItemKey(blaze_ids::id::ContentId::of("front2 body scope supplier test", b"no body"));
     assert_eq!(made.of(stray).err(), Some(NoBodyScope::NotHeld), "a key no solve held is refused");
     assert_eq!(made.refusals(), 0, "no body of the fixture is refused by body_scope");
 

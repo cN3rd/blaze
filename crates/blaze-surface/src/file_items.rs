@@ -28,7 +28,7 @@ use core::fmt;
 use core::ops::Deref;
 
 use blaze_format::{FormatError, Slice, Writer, WriterOpts};
-use blaze_id::{ContentId, Portable};
+use blaze_ids::id::{ContentId, Portable};
 
 use alloc::vec::Vec;
 

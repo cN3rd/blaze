@@ -208,7 +208,7 @@ fn impls_inside_blocks_through_front2() {
         /// Compared with its control after the run.
         Same,
     }
-    let mut cases: Vec<(String, blaze_id::ItemKey, Option<&str>, &str, Judge)> = Vec::new();
+    let mut cases: Vec<(String, blaze_ids::id::ItemKey, Option<&str>, &str, Judge)> = Vec::new();
     for &(n, p) in CLEAN {
         cases.push((n.to_string(), find(&[n]), None, p, Judge::Clean));
     }

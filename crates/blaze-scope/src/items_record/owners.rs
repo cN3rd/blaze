@@ -17,7 +17,7 @@
 //! the LAST of them (the owner with the greatest key: the owner rows are sorted by key),
 //! which is what a reader filling a map from every owner's list in key order answered.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::RecordBytes;
 
 use super::{ItemsRecord, ItemsRecordError, RecordItems, T_MEMBERS, T_OWNERS, key_at, le32, pad, put32, u32_of};

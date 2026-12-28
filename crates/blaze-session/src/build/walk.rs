@@ -3004,7 +3004,7 @@ pub(super) fn publish_export_walk<D: blaze_core::Driver>(
 #[inline(never)]
 pub(super) fn seed_export_walk_roots(
     roots: &Roots,
-    inits: &[(blaze_id::ItemKey, Option<u32>)],
+    inits: &[(blaze_ids::id::ItemKey, Option<u32>)],
 ) -> Result<(Walk, std::vec::Vec<InitStatic>), CliError> {
     let mut walk = Walk::new();
     let mut root_order = {

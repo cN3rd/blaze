@@ -119,7 +119,7 @@ name = "blaze-answer"
 version = "0.0.0"
 dependencies = [
  "blaze-drive",
- "blaze-id",
+ "blaze-ids",
  "blaze-sim",
 ]
 
@@ -316,7 +316,6 @@ dependencies = [
  "blaze-drive",
  "blaze-engine",
  "blaze-expand",
- "blaze-id",
  "blaze-ids",
  "blaze-ladder",
  "blaze-scope",
@@ -444,7 +443,6 @@ dependencies = [
  "blaze-comptime-sys",
  "blaze-consteval",
  "blaze-expand",
- "blaze-id",
  "blaze-ids",
  "blaze-sim",
  "blaze-surface",
@@ -487,7 +485,6 @@ name = "blaze-drive"
 version = "0.0.0"
 dependencies = [
  "blaze-fetch",
- "blaze-id",
  "blaze-ids",
  "blaze-manifest",
  "blaze-sim",
@@ -563,7 +560,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-answer",
  "blaze-drive",
- "blaze-id",
  "blaze-ids",
  "blaze-sim",
  "foldhash",
@@ -575,7 +571,6 @@ name = "blaze-expand"
 version = "0.0.0"
 dependencies = [
  "blaze-format",
- "blaze-id",
  "blaze-ids",
  "blaze-pins",
  "blaze-sim",
@@ -677,16 +672,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-id"
-version = "0.0.0"
-dependencies = [
- "blaze-ids",
- "blaze-sim",
- "foldhash",
- "hashbrown",
-]
-
-[[package]]
 name = "blaze-ids"
 version = "0.0.0"
 dependencies = [
@@ -745,7 +730,6 @@ dependencies = [
  "blaze-fetch",
  "blaze-flow",
  "blaze-format",
- "blaze-id",
  "blaze-ids",
  "blaze-ladder",
  "blaze-launch",
@@ -986,7 +970,6 @@ dependencies = [
  "blaze-fact-shim",
  "blaze-fetch",
  "blaze-format",
- "blaze-id",
  "blaze-ids",
  "blaze-json-check",
  "blaze-manifest",
@@ -1076,7 +1059,6 @@ dependencies = [
  "blaze-columns",
  "blaze-expand",
  "blaze-format",
- "blaze-id",
  "blaze-ids",
  "blaze-lib-features",
  "blaze-manifest",
@@ -1134,7 +1116,6 @@ dependencies = [
  "blaze-export",
  "blaze-fetch",
  "blaze-format",
- "blaze-id",
  "blaze-ids",
  "blaze-json-check",
  "blaze-keyed",
@@ -1216,7 +1197,7 @@ name = "blaze-surface"
 version = "0.0.0"
 dependencies = [
  "blaze-format",
- "blaze-id",
+ "blaze-ids",
  "blaze-sim",
  "const-hex",
  "foldhash",
@@ -1238,7 +1219,6 @@ name = "blaze-tokens"
 version = "0.0.0"
 dependencies = [
  "blaze-format-core",
- "blaze-id",
  "blaze-ids",
  "blaze-surface",
  "foldhash",
@@ -1276,7 +1256,7 @@ name = "blaze-ty"
 version = "0.0.0"
 dependencies = [
  "arrayvec",
- "blaze-id",
+ "blaze-ids",
  "blaze-sim",
 ]
 
@@ -1290,7 +1270,6 @@ dependencies = [
  "blaze-expand",
  "blaze-flow",
  "blaze-format-core",
- "blaze-id",
  "blaze-ids",
  "blaze-lint-defs",
  "blaze-machine",
@@ -1342,7 +1321,6 @@ dependencies = [
  "blaze-core",
  "blaze-expand",
  "blaze-fetch",
- "blaze-id",
  "blaze-ids",
  "blaze-manifest",
  "blaze-paths",

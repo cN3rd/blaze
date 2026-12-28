@@ -18,7 +18,7 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
 use super::entry::input;

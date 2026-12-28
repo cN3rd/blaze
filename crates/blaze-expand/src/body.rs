@@ -19,7 +19,7 @@
 //! when their text and their local hygiene are equal: the lowering keys its locals and
 //! labels by both, nothing else changes.
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_ids::Hasher;
 
 use alloc::string::String;

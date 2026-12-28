@@ -48,7 +48,7 @@ use hashbrown::HashMap as Map;
 use hashbrown::HashSet as CapSet;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use alloc::vec::Vec;
 use crate::resolve::ScopeStorage;
@@ -3011,7 +3011,7 @@ mod interface_tests {
 use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, diff_module_scope, mod_export_bloom, name_bloom_bits};
     use crate::names_record::NamesRecordError;
     use crate::resolve::aligned;
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use crate::resolve::ScopeStorage;
     use blaze_surface::{Binding, BindingState, Def, DefKind, Namespace, Origin, RefusedWhy, ScopeBuilder, ScopeEntry, ScopeView, Visibility};
 

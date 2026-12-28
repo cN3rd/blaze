@@ -70,7 +70,7 @@ fn note(s: &str) {
 
 /// The library key of `segments` read from the crate root in the value namespace (a static),
 /// or in the type namespace (an ADT or a trait).
-fn path_key(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, segments: &[&str]) -> Option<blaze_id::ItemKey> {
+fn path_key(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, segments: &[&str]) -> Option<blaze_ids::id::ItemKey> {
     names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments })
         .ok()
         .and_then(|f| f.whole(segments.len()))

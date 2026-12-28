@@ -46,7 +46,7 @@
 // #![blaze::sans_io]
 
 use hashbrown::HashMap;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use alloc::vec::Vec;
 
 use super::decide::{Seen, digest};

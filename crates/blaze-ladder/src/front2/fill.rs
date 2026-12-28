@@ -3,7 +3,7 @@
 //! store (`world_*.rs`, next) answers from the store alone; this is the one map from what the
 //! checker asks to what the store makes.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::ItemKind as SurfaceKind;
 use blaze_typeck::{ItemKey, Question};
 

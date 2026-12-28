@@ -52,11 +52,11 @@ struct Modelled {
 
 /// Entry `at`'s library key in `unit`: the unit's prefix, then the entry's index (unique in the
 /// file, so two entries never share a key; the cell must tell them by their text alone).
-fn key_of(unit: [u8; 8], at: ItemIndex) -> blaze_id::ItemKey {
+fn key_of(unit: [u8; 8], at: ItemIndex) -> blaze_ids::id::ItemKey {
     let mut bytes = [0u8; 32];
     bytes[..8].copy_from_slice(&unit);
     bytes[8..12].copy_from_slice(&at.0.to_le_bytes());
-    blaze_id::ItemKey(ContentId(bytes))
+    blaze_ids::id::ItemKey(ContentId(bytes))
 }
 
 /// The name an entry's text gives it ("" for an unnamed one).
@@ -70,11 +70,11 @@ fn index(i: usize) -> ItemIndex {
 }
 
 /// Enclosing module key for `mount` in `unit`: distinct across modules of the same unit.
-fn module_of(unit: [u8; 8], mount: u32) -> blaze_id::ItemKey {
+fn module_of(unit: [u8; 8], mount: u32) -> blaze_ids::id::ItemKey {
     let mut bytes = [0u8; 32];
     bytes[..8].copy_from_slice(&unit);
     bytes[12..16].copy_from_slice(&mount.to_le_bytes());
-    blaze_id::ItemKey(ContentId(bytes))
+    blaze_ids::id::ItemKey(ContentId(bytes))
 }
 
 /// Every head of `TEXT` under `(unit, mount)`, its task named by `name_of` (the rule or the plant).

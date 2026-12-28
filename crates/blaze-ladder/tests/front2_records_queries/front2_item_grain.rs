@@ -39,7 +39,7 @@
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::body::lower_fn;
 use blaze_ladder::front2::check::{self, BuildOrder, CheckFail, check_body};

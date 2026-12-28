@@ -293,7 +293,7 @@ fn a_registry_proc_macro_asked_as_macro_side_is_the_real_refusal() {
 fn shelf_keys_frame_corrections_and_empty_phases() {
     use crate::lib_features_record::{Phase, features_key};
     use blaze_build_script::probe_ask::Needs;
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     let mut w = derive_world(true, true);
     let key = |world: &World<'static>, phases: &[Phase]| {

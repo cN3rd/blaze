@@ -15,7 +15,7 @@
 //! body with no file (its text is a macro's expansion) is placed at the crate: never dropped.
 
 use blaze_expand::Reads;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::call_reads::CallReads;
 use blaze_scope::left_reads::CallAt;
 use blaze_scope::resolve::At;

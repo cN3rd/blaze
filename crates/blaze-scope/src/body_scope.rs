@@ -33,7 +33,7 @@
 
 use core::fmt;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ids::{ContentId, Hasher};
 use alloc::vec::Vec;
 use crate::resolve::ScopeStorage;

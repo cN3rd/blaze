@@ -16,7 +16,7 @@
 //! kept as two rows and [`ItemsRecord::variant_home`] refuses it by name, never answers one.
 
 use hashbrown::HashMap;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::RecordBytes;
 
 use super::cols::{OptId, OptInt, VariantCols, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};

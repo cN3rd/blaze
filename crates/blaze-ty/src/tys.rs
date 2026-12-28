@@ -11,7 +11,7 @@
 //! the marker slot and property planes. Variable-width summaries live with their lists.
 
 use alloc::vec::Vec;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use crate::flags::Flags;
 use crate::hash;
@@ -1401,11 +1401,11 @@ fn raw_integer_rows_must_have_a_nonstandard_width() {
 #[cfg(test)]
 #[test]
 fn item_hash_uses_the_crate_prefix_and_suffix() {
-    let base = item_hash(&ItemKey(blaze_id::ContentId([0; 32])));
+    let base = item_hash(&ItemKey(blaze_ids::id::ContentId([0; 32])));
     for i in 0..32 {
         let mut bytes = [0; 32];
         bytes[i] = 1;
-        assert_ne!(item_hash(&ItemKey(blaze_id::ContentId(bytes))), base);
+        assert_ne!(item_hash(&ItemKey(blaze_ids::id::ContentId(bytes))), base);
     }
 }
 

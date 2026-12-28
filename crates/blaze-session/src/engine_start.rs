@@ -1371,7 +1371,7 @@ impl<'n> crate::run_ids::CrateTable<'n> for LazyDepCrateTable<'_, 'n> {
         crate::run_ids::CrateTable::len(self.list)
     }
 
-    fn key(&self, at: usize) -> blaze_id::CrateItemKey {
+    fn key(&self, at: usize) -> blaze_ids::id::CrateItemKey {
         crate::run_ids::CrateTable::key(self.list, at)
     }
 
@@ -1637,7 +1637,7 @@ enum MemoPkgInput<'a> {
 /// Per-crate memo key input in link order.
 #[derive(Clone, Copy)]
 struct MemoCrateInput<'a> {
-    key: blaze_id::CrateItemKey,
+    key: blaze_ids::id::CrateItemKey,
     name: &'a str,
     scope_at: Key,
     script: Option<(blaze_drive::Name, Key, ContentId)>,
@@ -1736,7 +1736,7 @@ struct DecodedNativeMemo<'w> {
     send: Option<(
         crate::engine_native::NativeLoadMode,
         &'w [blaze_launch::wire::run::Symbol],
-        &'w [blaze_id::ItemKey],
+        &'w [blaze_ids::id::ItemKey],
     )>,
 }
 
@@ -1793,7 +1793,7 @@ fn load_native_image_memo<'w, D: blaze_core::Driver>(
                 let (sym, item) = pair.split_at(32);
                 let (Ok(sym), Ok(item)) = (sym.try_into(), item.try_into()) else { return Ok(None) };
                 words.push(blaze_launch::wire::run::Symbol(sym));
-                items.push(blaze_id::ItemKey(ContentId(item)));
+                items.push(blaze_ids::id::ItemKey(ContentId(item)));
             }
             Ok(Some(DecodedNativeMemo {
                 key: image_key,
@@ -1811,7 +1811,7 @@ fn save_native_image_memo<D: blaze_core::Driver>(
     send: Option<(
         crate::engine_native::NativeLoadMode,
         &[blaze_launch::wire::run::Symbol],
-        &[blaze_id::ItemKey],
+        &[blaze_ids::id::ItemKey],
     )>,
 ) -> Result<(), StartError> {
     match send {
@@ -3622,8 +3622,8 @@ mod tests {
 
         let producer_a = blaze_ids::producer::Producers::for_tests(b"prod-a").get::<blaze_ids::producer::Native>();
         let producer_b = blaze_ids::producer::Producers::for_tests(b"prod-b").get::<blaze_ids::producer::Native>();
-        let k0 = blaze_id::CrateItemKey(ContentId([1; 32]));
-        let k1 = blaze_id::CrateItemKey(ContentId([2; 32]));
+        let k0 = blaze_ids::id::CrateItemKey(ContentId([1; 32]));
+        let k1 = blaze_ids::id::CrateItemKey(ContentId([2; 32]));
         let s0 = Key(ContentId([10; 32]));
         let s1 = Key(ContentId([11; 32]));
         let s1_moved = Key(ContentId([12; 32]));
@@ -3680,7 +3680,7 @@ mod tests {
         // and requires the CAS image record to exist before reporting a hit.
         let c_img_key = Key(ContentId([0x88; 32]));
         let words = [blaze_launch::wire::run::Symbol([0xaa; 32]), blaze_launch::wire::run::Symbol([0xbb; 32])];
-        let items = [blaze_id::ItemKey(ContentId([0xcc; 32])), blaze_id::ItemKey(ContentId([0xdd; 32]))];
+        let items = [blaze_ids::id::ItemKey(ContentId([0xcc; 32])), blaze_ids::id::ItemKey(ContentId([0xdd; 32]))];
         super::save_native_image_memo(&lent1, &with_script_a, c_img_key, Some((NativeLoadMode::Lazy, &words, &items))).expect("the C memo kept");
         assert_eq!(super::load_native_image_memo(&lent1, &with_script_a, false, &replies).expect("C memo without record"), None);
         lent1.put(&blaze_cas::Key(c_img_key.0), Namespace::LOCAL, blaze_keyed::kind::ReservedTag::Drive.tag(), b"c-image").expect("the C image kept");
@@ -3914,7 +3914,7 @@ mod tests {
     #[test]
     fn validate_crate_graph_invariants_fail_fast_causal_and_sub_millisecond() {
         use crate::run_ids::{CrateTable, Place, RunIdsError};
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_ids::ContentId;
 
         struct TestCrate {

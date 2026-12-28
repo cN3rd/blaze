@@ -8,7 +8,7 @@
 //! NEVER COMPILED (lane d114a-inplace, 2026-11-16): inert until `mod seam;` is added to
 //! names.rs by the wiring.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{
     Binding, CrateRootBuilder, CrateRootHead, CrateRootView, DefKind, Globs, MacroShapes, Namespace, RefusedWhy, ScopeBuilder,
     ScopeError, ScopeView, Visibility,

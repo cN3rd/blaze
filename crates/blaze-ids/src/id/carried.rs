@@ -8,11 +8,11 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::hash_map;
 
-use crate::Portable;
+use super::Portable;
 
 /// A table that outlives a snapshot (it is kept across `Memo::next`, or for a session): a map
 /// that can only be keyed by a [`Portable`] key, so it never holds an id of a dead arena. An
-/// item is its [`crate::ItemKey`] here, never its interned id.
+/// item is its [`crate::id::ItemKey`] here, never its interned id.
 ///
 /// It is a single-owner map (`hashbrown::HashMap` on `FixedState`).
 /// Shared between threads, it sits behind a `parking_lot::Mutex`.

@@ -23,7 +23,7 @@
 #![forbid(unsafe_code)]
 
 use blaze_expand::origin_column::{ColumnError, OriginColumn, OriginsRef};
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use alloc::vec::Vec;
 use crate::resolve::ScopeStorage;
 pub use blaze_zir::body::mark_site::{MarkMiss, Root, TextMarks, root_by_mark, root_mark};
@@ -34,7 +34,7 @@ mod tests {
     use super::{Root, root_by_mark, root_mark};
     use blaze_expand::{DefSite, Edition, Transparency};
     use blaze_expand::origin_column::TextMark;
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
 
     #[test]
     fn refuses_overflowing_copy_even_without_marks() {

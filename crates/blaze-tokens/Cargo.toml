@@ -23,11 +23,8 @@ hashbrown.workspace = true
 parser = { path = "../parser", default-features = false }
 # `record!`, `Writer`, `Own`, `Placed`, `Slice`, `open_as`: the record, on `core` alone.
 blaze-format-core.workspace = true
-# `ContentId`, `Hasher`: the token digest, in its own domain. By path: the workspace entry turns
-# on its serde adapter.
+# `ContentId`, `Hasher`, and `id::{CrateItemKey, ItemKey}`: token digests and definition sites.
 blaze-ids = { path = "../blaze-ids", default-features = false }
-# `CrateItemKey`, `ItemKey`: a mark's definition site.
-blaze-id.workspace = true
 # `DefSite`, `Transparency`, `Edition`: a mark's words, defined once there.
 blaze-surface.workspace = true
 # `FixedState` and `hashbrown` back the builder's lexeme and context indexes.

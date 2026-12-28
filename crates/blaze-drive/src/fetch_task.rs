@@ -26,7 +26,7 @@ use alloc::vec::Vec;
 use blaze_fetch::Failed;
 use blaze_fetch::fetch::{Outcome, Why};
 use blaze_fetch::plan::Unit;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use core::fmt::Write as _;
 
 use crate::key::{Kind, Name};

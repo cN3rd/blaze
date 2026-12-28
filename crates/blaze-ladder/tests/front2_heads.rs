@@ -92,10 +92,10 @@ static PANIC_AT: Mutex<String> = Mutex::new(String::new());
 struct Refusal {
     class: String,
     file: String,
-    base: Option<blaze_id::ItemKey>,
+    base: Option<blaze_ids::id::ItemKey>,
     range: Option<Range>,
     /// For a member's refusal: its container (the range is relative to the member's text).
-    owner: Option<blaze_id::ItemKey>,
+    owner: Option<blaze_ids::id::ItemKey>,
 }
 
 fn cls(debug: &str) -> &str {
@@ -137,7 +137,7 @@ fn why_range(why: &Why) -> Option<Range> {
 
 /// The class of a `Why`: its variant and, for a stated form, the form (`Unsupported "a negative
 /// impl"`); the text of a `Program` or `PatternType` cut to 60 characters.
-fn why_refusal(base: blaze_id::ItemKey, why: &Why) -> Refusal {
+fn why_refusal(base: blaze_ids::id::ItemKey, why: &Why) -> Refusal {
     let debug = format!("{why:?}");
     let variant = cls(&debug);
     let (class, file) = match why {
@@ -303,7 +303,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
     let resolver = front.resolver;
     let cn = names.krate(krate);
     // (file index, offset, expansion offset + 1, shown place), as tests/front2_census.rs.
-    let pos = |key: blaze_id::ItemKey, text: &str| -> (u32, u32, u32, String) {
+    let pos = |key: blaze_ids::id::ItemKey, text: &str| -> (u32, u32, u32, String) {
         let mut k = key;
         let mut inner: Option<u32> = None;
         let mut sub_text = text.as_ptr().addr();
@@ -331,8 +331,8 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         }
         (u32::MAX, 0, inner.map_or(0, |i| i + 1), "(no file place)".to_string())
     };
-    let mut items: Vec<(blaze_id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
-    let mut member_keys: BTreeSet<blaze_id::ItemKey> = BTreeSet::new();
+    let mut items: Vec<(blaze_ids::id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
+    let mut member_keys: BTreeSet<blaze_ids::id::ItemKey> = BTreeSet::new();
     for (k, d) in &items {
         if matches!(d, ItemDetail::Impl | ItemDetail::Trait) {
             for m in names.members(*k).unwrap_or(&[]) {
@@ -347,7 +347,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
                 ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::Impl | ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. } | ItemDetail::TypeAlias
             )
     });
-    let mut ordered: Vec<((u32, u32, u32, blaze_id::ItemKey), String, blaze_id::ItemKey, ItemDetail)> = items
+    let mut ordered: Vec<((u32, u32, u32, blaze_ids::id::ItemKey), String, blaze_ids::id::ItemKey, ItemDetail)> = items
         .iter()
         .filter_map(|(k, d)| {
             let it = names.item_text(*k)?;

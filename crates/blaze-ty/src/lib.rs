@@ -82,7 +82,7 @@ pub mod view_ty;
 #[cfg(test)]
 mod tests;
 
-pub use blaze_id::ItemKey;
+pub use blaze_ids::id::ItemKey;
 pub use canonical::TyRemap;
 pub use comptime_arg::{
     ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm,

@@ -40,7 +40,7 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_expand::origin_column::{ColumnError, OriginsRef};
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_zir::body::mark_site::TextMark;
 use std::string::String as CapString;
@@ -434,7 +434,7 @@ fn request_key(key: ItemKey, domain: &'static str) -> LibKey {
     for (dst, src) in bytes.iter_mut().zip(first.iter().chain(rest.0.iter())) {
         *dst = *src;
     }
-    blaze_id::ItemKey(ContentId(bytes))
+    blaze_ids::id::ItemKey(ContentId(bytes))
 }
 
 impl Ask {
@@ -944,7 +944,7 @@ mod tests {
     use super::{Ask, CapVec, ContentId, HeadOwner, HeadSite, ItemKey, LibKey, PNode, TextEdit, compose_edits, orig_offset, tc};
     use blaze_expand::origin_column::TextMark;
     use blaze_expand::{DefSite, Edition, Transparency};
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
 
     #[test]
     fn anonymous_const_key_distinguishes_marked_roots_and_their_positions() {

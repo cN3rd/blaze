@@ -36,7 +36,7 @@ use count::len_f64;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::time::Instant;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_scope::GroupRead;
 use blaze_scope::task::{Par, Serial};

@@ -46,7 +46,7 @@
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::buckets::{Ask, Buckets, Homes};
 use blaze_ladder::front2::keys::{Keys, checker_of};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};

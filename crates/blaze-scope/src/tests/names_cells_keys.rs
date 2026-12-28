@@ -9,7 +9,7 @@
 
 use core::cell::RefCell;
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::Namespace;
 
 use super::names_cells::{BEFORE, Side, family};

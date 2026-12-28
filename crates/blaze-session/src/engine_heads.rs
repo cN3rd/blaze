@@ -171,7 +171,7 @@ struct Worked {
 /// One task's inputs, made on the coordinator.
 struct Job<'r> {
     task: Task,
-    krate: blaze_id::CrateItemKey,
+    krate: blaze_ids::id::CrateItemKey,
     /// The crate's own `CrateScope` name: read whole.
     own: Name,
     /// The crate's own opened records (reader crate 0); every other crate in its check scope is
@@ -187,7 +187,7 @@ struct Job<'r> {
     /// [`ImplTables::delta`].
     prev_framed: Option<SVec<u8>>,
     /// Modules whose impl rows or binding interfaces changed since `prev_framed`.
-    changed_modules: Option<SVec<blaze_id::ItemKey>>,
+    changed_modules: Option<SVec<blaze_ids::id::ItemKey>>,
     /// Carried-forward reads from the prior `ImplBucket` row so Rule 21 reads of untouched rows
     /// skipped by [`ImplTables::delta`] are preserved.
     prev_reads: Option<SVec<CellId>>,
@@ -744,17 +744,17 @@ fn shelf_error_reason(err: ShelfError) -> &'static str {
 
 /// Prior-request inputs for an incremental O(delta) `ImplBucket` rebuild (`ImplTables::delta`).
 struct PrevImplDelta {
-    krate: blaze_id::CrateItemKey,
+    krate: blaze_ids::id::CrateItemKey,
     prev_framed: std::vec::Vec<u8>,
-    changed_modules: std::vec::Vec<blaze_id::ItemKey>,
+    changed_modules: std::vec::Vec<blaze_ids::id::ItemKey>,
     prev_reads: std::vec::Vec<CellId>,
 }
 
 fn take_prev_impl_delta<'p>(
     deltas: &mut std::vec::Vec<PrevImplDelta>,
-    krate: blaze_id::CrateItemKey,
+    krate: blaze_ids::id::CrateItemKey,
     shelf: &ImplShelf,
-) -> (Option<SVec<u8>>, Option<SVec<blaze_id::ItemKey>>, Option<SVec<CellId>>) {
+) -> (Option<SVec<u8>>, Option<SVec<blaze_ids::id::ItemKey>>, Option<SVec<CellId>>) {
     let Some(pos) = deltas.iter().position(|d| d.krate == krate) else {
         return (None, None, None);
     };
@@ -854,9 +854,9 @@ impl HeadsStage {
     #[cfg(test)]
     fn set_prev_impl_delta(
         &mut self,
-        krate: blaze_id::CrateItemKey,
+        krate: blaze_ids::id::CrateItemKey,
         prev_framed: std::vec::Vec<u8>,
-        changed_modules: std::vec::Vec<blaze_id::ItemKey>,
+        changed_modules: std::vec::Vec<blaze_ids::id::ItemKey>,
         prev_reads: std::vec::Vec<CellId>,
     ) {
         if let Some(existing) = self.prev_impl_deltas.iter_mut().find(|d| d.krate == krate) {
@@ -2001,7 +2001,7 @@ pub(crate) fn no_units_out(name: Name) -> ContentId {
 /// `checker_of`), which a head task's freeze under a unit and a reader in that unit both take
 /// from their own records' want, so a reader's want places the cell of ITS unit, by
 /// construction. Nothing of the machine (rule 25): a crate prefix is a hash of the crate's text.
-pub(crate) fn head_cell(want: Want, module: blaze_id::ItemKey, item: &str, member: Option<&str>, part: Cell) -> Cell {
+pub(crate) fn head_cell(want: Want, module: blaze_ids::id::ItemKey, item: &str, member: Option<&str>, part: Cell) -> Cell {
     head_cell_written(want, module, item, member, None, part)
 }
 
@@ -2018,7 +2018,7 @@ fn hash_head_text(h: &mut blaze_ids::Hasher, want: Want, item: &str, member: Opt
     }
 }
 
-fn head_cell_written(want: Want, module: blaze_id::ItemKey, item: &str, member: Option<&str>, written: Option<Written>, part: Cell) -> Cell {
+fn head_cell_written(want: Want, module: blaze_ids::id::ItemKey, item: &str, member: Option<&str>, written: Option<Written>, part: Cell) -> Cell {
     let bytes = want_bytes(want);
     let mut h = blaze_ids::Hasher::new(HEAD_CELL_DOMAIN);
     h.update(&bytes[1..9]).update(&module.0.0);
@@ -2732,7 +2732,7 @@ pub(crate) struct Listing {
     /// (head name, why no head task holds it), sorted, one a head name.
     unlisted: Vec<(Name, std::sync::Arc<str>)>,
     /// (entry, a call whose walk ends under it), sorted: the expansion records its task reads.
-    calls: std::vec::Vec<(Name, blaze_id::ItemKey)>,
+    calls: std::vec::Vec<(Name, blaze_ids::id::ItemKey)>,
     /// Of every row, in order: two makes under one key are compared by it.
     digest: ContentId,
 }
@@ -2748,7 +2748,7 @@ impl Listing {
             }
             // A body's own item: its subject is the checker key's bytes (front2 head.rs
             // `signature_name`), byte 8 its `INNER` mark.
-            Err(_) if id.of.subject.0[8] & blaze_id::ItemKey::INNER != 0 => HeadAt::OfTheBody(scope),
+            Err(_) if id.of.subject.0[8] & blaze_ids::id::ItemKey::INNER != 0 => HeadAt::OfTheBody(scope),
             Err(_) => match self.unlisted.binary_search_by_key(&id.of, |(sig, _)| *sig) {
                 Ok(at) => HeadAt::Unlisted { scope, why: ListingError::Unlisted(self.unlisted[at].1.clone()) },
                 Err(_) => HeadAt::Unlisted { scope, why: ListingError::Said(NO_HEAD_ROW) },
@@ -2765,7 +2765,7 @@ impl Listing {
     }
 
     /// The calls whose walk ends under entry `entry` (`CrateRow::Call`).
-    fn calls_of(&self, entry: Name) -> &[(Name, blaze_id::ItemKey)] {
+    fn calls_of(&self, entry: Name) -> &[(Name, blaze_ids::id::ItemKey)] {
         let calls = self.calls.as_slice();
         let from = calls.partition_point(|(one, _)| *one < entry);
         let len = calls[from..].iter().take_while(|(one, _)| *one == entry).count();
@@ -2987,7 +2987,7 @@ pub(crate) struct Listings {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum HeldKey {
     Record(Key),
-    Scope(blaze_id::CrateItemKey),
+    Scope(blaze_ids::id::CrateItemKey),
 }
 
 /// Value inside [`Listings::held`].
@@ -3101,7 +3101,7 @@ impl Listings {
 
     /// Records crate `key`'s `CrateScope` CAS key (`Input::at`) so [`Self::list_crate`] can
     /// derive `join_key` in O(1) without re-hashing raw `items` and `names` section bytes.
-    fn record_scope_key(&self, key: blaze_id::CrateItemKey, at: Key) -> Result<(), &'static str> {
+    fn record_scope_key(&self, key: blaze_ids::id::CrateItemKey, at: Key) -> Result<(), &'static str> {
         if at == Key::default() {
             return Err("unresolved CrateScope input for a head listing");
         }
@@ -3188,7 +3188,7 @@ impl Listings {
     /// Crate `k` of `records`' listing (`key`: its key there; `over`: its records, whose items,
     /// names and expansion directory the walk reads), from the table, from its join record, or
     /// made now; `Err`: why none (rule 3).
-    fn listing<'n>(&self, records: &'n Records<'n>, over: &crate::front_load::CrateRecords<'n>, k: usize, key: blaze_id::CrateItemKey, subjects: &Subjects) -> Result<std::sync::Arc<Listing>, ListingError> {
+    fn listing<'n>(&self, records: &'n Records<'n>, over: &crate::front_load::CrateRecords<'n>, k: usize, key: blaze_ids::id::CrateItemKey, subjects: &Subjects) -> Result<std::sync::Arc<Listing>, ListingError> {
         let at = ListingKey { krate: key.0.0, subjects: subjects_digest(subjects, key.prefix()).0 };
         self.listing_at(records, over, k, at, subjects)
     }
@@ -3203,7 +3203,7 @@ impl Listings {
         subjects: &Subjects,
     ) -> Result<std::sync::Arc<Listing>, ListingError> {
         self.asks.fetch_add(1, Ordering::Relaxed);
-        let key = blaze_id::CrateItemKey(ContentId(at.krate));
+        let key = blaze_ids::id::CrateItemKey(ContentId(at.krate));
         if self.plant != ListingsPlant::PerAsk {
             if let Some(found) = self.lists.pin().get(&at).cloned() {
                 return Ok(found);
@@ -3248,7 +3248,7 @@ impl Listings {
         records: &'n Records<'n>,
         over: &crate::front_load::CrateRecords<'n>,
         k: usize,
-        key: blaze_id::CrateItemKey,
+        key: blaze_ids::id::CrateItemKey,
         subjects: &Subjects,
     ) -> Result<std::sync::Arc<Listing>, ListingError> {
         let prefix = key.prefix();
@@ -3660,7 +3660,7 @@ enum CrateRow<'n> {
     /// it stands in): the entry's head task reads its expansion record's cell (`heads_of`), so
     /// an edit of what it expands to (a `macro_rules!` body, a derive's output) reruns exactly
     /// the head tasks whose entries hold its calls.
-    Call { entry: Name, call: blaze_id::ItemKey },
+    Call { entry: Name, call: blaze_ids::id::ItemKey },
 }
 
 impl<'n> CrateRow<'n> {
@@ -3768,7 +3768,7 @@ fn holding_entry(outline: &blaze_zir::file_items::Outline, at: ItemIndex) -> Opt
 /// records' log, which voids what is checked over them (never a quiet skip). The second read is
 /// the very row `text_at` just read (the same crate's record: `key` is one of crate `k`'s rows,
 /// `NamesSource::each_item`), so it cannot fail where the first did not.
-fn place_by_row<'n>(records: &'n Records<'n>, k: usize, key: blaze_id::ItemKey) -> Option<blaze_scope::resolve::Place> {
+fn place_by_row<'n>(records: &'n Records<'n>, k: usize, key: blaze_ids::id::ItemKey) -> Option<blaze_scope::resolve::Place> {
     let at = records.text_at(key)?;
     let row = records.items_record(k)?.identity(key).ok()??;
     Some(blaze_scope::resolve::Place { krate: k, at, item: row.outline })
@@ -3797,14 +3797,14 @@ struct Walked<'n> {
 /// is [`file_rows`].
 fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize) -> Walked<'n> {
     let mut unlisted: Vec<(Name, &'static str)> = Vec::new();
-    let mut keys: Vec<(blaze_id::ItemKey, blaze_id::ItemKey)> = Vec::new();
+    let mut keys: Vec<(blaze_ids::id::ItemKey, blaze_ids::id::ItemKey)> = Vec::new();
     NamesSource::each_item(records, k, &mut |key, module| keys.push((key, module)));
     let krate = NamesSource::crate_key(records, k);
     // (its text, its entry there, its enclosing module, want, the item's name, an impl fn's name).
-    let mut wanted: Vec<(At, u32, blaze_id::ItemKey, Want, &'n str, Option<&'n str>)> = Vec::new();
+    let mut wanted: Vec<(At, u32, blaze_ids::id::ItemKey, Want, &'n str, Option<&'n str>)> = Vec::new();
     // Each item's and member's block text key, with where its body is written
     // (body_types/covered.rs `BlockHomes`): a key no block has is never asked.
-    let mut blocks: Vec<(blaze_id::ItemKey, At, ItemIndex)> = Vec::new();
+    let mut blocks: Vec<(blaze_ids::id::ItemKey, At, ItemIndex)> = Vec::new();
     for (key, module) in keys.iter().copied() {
         let Ok(want) = by_origin::kind_of_lib(records, key).and_then(|kind| by_origin::item_want(records, kind)) else { continue };
         let Some(place) = place_by_row(records, k, key) else { continue };
@@ -4143,7 +4143,7 @@ struct HeadFailed {
 /// struct's or union's one constructor (`member_key_of(.., MemberKind::Ctor, "")`, as heads.rs
 /// files it). A braced or unit shape is listed too: no program calls it as a fn, and a key no
 /// program asks names nothing.
-fn ctors_of<'n>(names: &'n Records<'n>, lib: blaze_id::ItemKey, into: &mut SVec<[u8; 16]>) {
+fn ctors_of<'n>(names: &'n Records<'n>, lib: blaze_ids::id::ItemKey, into: &mut SVec<[u8; 16]>) {
     match NamesSource::variants(names, lib) {
         Some(variants) => into.extend(variants.iter().map(|variant| checker_of(variant.key).0.to_be_bytes())),
         None => into.push(member_key_of(checker_of(lib), MemberKind::Ctor, "").0.to_be_bytes()),
@@ -5436,7 +5436,7 @@ pub(crate) fn ready_order(
 /// is one thread's, front2 source.rs `Records`), so a split opens them again over the same bytes
 /// and borrows the setup's lang index. Its reads are included in `pointer_reads`.
 struct CrateSetup {
-    sized: Option<blaze_id::ItemKey>,
+    sized: Option<blaze_ids::id::ItemKey>,
     /// The program's receiver pointer types (`Pointers::find`, once a crate).
     pointers: blaze_ladder::front2::receiver::Pointers,
     /// What finding the pointers and building the lang index read (engine_heads_once.rs `JobCx::pointer_reads`).
@@ -6102,7 +6102,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                     if mine.iter().any(|head| head.body_holds_items) {
                         let mut containers = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                         let mut pushed_any = false;
-                        let mut push_block = |body: blaze_id::ItemKey| {
+                        let mut push_block = |body: blaze_ids::id::ItemKey| {
                             let call = crate::body_types::covered::block_key(crate_key, body);
                             let id = names_read(env.view, CellId { of: scope_name, cell: Cell(blaze_scope::names_cells::NameCell::Expansion { call }.key()) });
                             worked.reads.push(id);
@@ -6553,12 +6553,12 @@ mod nested {
             fn names(&self, _: usize) -> Option<&'n [u8]> { None }
             fn items(&self, _: usize) -> Option<&'n [u8]> { None }
             fn file(&self, _: usize, _: blaze_scope::package_path::PackagePath<'_>) -> Option<&'n str> { None }
-            fn expansion(&self, _: usize, _: blaze_id::ItemKey) -> Option<LoadedExpansion<'n>> { None }
+            fn expansion(&self, _: usize, _: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'n>> { None }
         }
 
-        let leaf = Want::Fn(blaze_id::ItemKey(ContentId([1; 32])));
-        let parent = Want::Fn(blaze_id::ItemKey(ContentId([2; 32])));
-        let sibling = Want::Fn(blaze_id::ItemKey(ContentId([3; 32])));
+        let leaf = Want::Fn(blaze_ids::id::ItemKey(ContentId([1; 32])));
+        let parent = Want::Fn(blaze_ids::id::ItemKey(ContentId([2; 32])));
+        let sibling = Want::Fn(blaze_ids::id::ItemKey(ContentId([3; 32])));
         let frozen = Entry {
             want: parent, member: true, bytes: b"clean", out: ContentId::of("head test", b"clean"),
             reads: &[], blooms: &[], semantic_deps: &[], heads: &[leaf], consts: &[], record: None,
@@ -6570,7 +6570,7 @@ mod nested {
             let dirty = ShardOutcomes::default();
             let storage = blaze_ladder::front2::source::RecordsStorage::default();
             let log = Log::new(&["leaf"]);
-            let keys = [blaze_id::CrateItemKey(leaf.key().0)];
+            let keys = [blaze_ids::id::CrateItemKey(leaf.key().0)];
             let records = &Records::new(&keys, &MissingItems, &log, &storage);
             let refusal = || source_failure(records);
             let why = {
@@ -6658,7 +6658,7 @@ mod nested {
 
     #[test]
     fn listing_scope_identity_rejects_placeholders_and_conflicting_publication_in_either_order() {
-        let krate = blaze_id::CrateItemKey(ContentId([1; 32]));
+        let krate = blaze_ids::id::CrateItemKey(ContentId([1; 32]));
         let a = Key(ContentId([2; 32]));
         let b = Key(ContentId([3; 32]));
         for (first, second) in [(a, b), (b, a)] {
@@ -6709,8 +6709,8 @@ mod nested {
         assert_eq!(blooms[0], (cell_a, reader_a, blaze_engine::ModBloom(0b0111)));
         assert_eq!(blooms[1], (cell_a, reader_b, blaze_engine::ModBloom(0b1000)));
 
-        let krate = blaze_id::CrateItemKey(ContentId([0x44; 32]));
-        let mod_a = blaze_id::ItemKey(ContentId::of("heads-stage-test", b"mod_a"));
+        let krate = blaze_ids::id::CrateItemKey(ContentId([0x44; 32]));
+        let mod_a = blaze_ids::id::ItemKey(ContentId::of("heads-stage-test", b"mod_a"));
         let mut prev_bytes = std::vec::Vec::new();
         prev_bytes.extend_from_slice(b"bzimpl3-payload");
         let mut changed_mods = std::vec::Vec::new();

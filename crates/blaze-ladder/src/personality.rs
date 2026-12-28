@@ -26,7 +26,7 @@
 //! std in that set (bstd's `rt` names it, `extern crate std`), so std's routine is its own;
 //! when bstd declares its own lang item, it is found here unchanged.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 
 use crate::code_records::PanicStrategy;
 use crate::front_words::FnLang;
@@ -107,7 +107,7 @@ pub fn personality_of<'n, S: NamesSource<'n>>(names: S, lang_crates: &[usize], p
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::task::Serial;

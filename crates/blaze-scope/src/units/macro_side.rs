@@ -31,7 +31,7 @@
 
 use blaze_expand::seen::SeenRoot;
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use alloc::vec::Vec;
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind, UnitRow};

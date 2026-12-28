@@ -12,7 +12,7 @@
 use std::boxed::Box;
 
 use blaze_expand::origin_column::{InputShape, Mapped, NotInput, input_places, map_range};
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::expansion_origins::{OriginsError, OriginsView};
 use blaze_scope::resolve::At;
 use blaze_surface::Edition;

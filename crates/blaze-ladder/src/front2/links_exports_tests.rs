@@ -1,10 +1,10 @@
 //! links.rs's exports (native-W9-names): each export carries the item it names (its
-//! `blaze_id::ItemKey`, the key nested_exports.rs's `NestedExport` carries), the list is sorted
+//! `blaze_ids::id::ItemKey`, the key nested_exports.rs's `NestedExport` carries), the list is sorted
 //! by name, and two exports of one name in one crate are refused by name, never deduplicated.
 //!
 //! A child of `links` (its `mod` line is in links.rs, `#[cfg(test)]`), so it reads `Gather`.
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::{Edition, ItemIndex};
 
 use super::{CrateExport, CrateInit, CrateLinks, Entry, Gather, KeyFor, LinksError, TextOf};

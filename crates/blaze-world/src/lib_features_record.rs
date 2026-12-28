@@ -34,7 +34,7 @@
 use core::{cell::Cell, fmt};
 
 use blaze_build_script::probe_ask::Needs;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use alloc::collections::{BTreeMap, btree_map::Entry};
 use alloc::vec::Vec;
 use blaze_scope::resolve::{SourceTexts, Unread};
@@ -536,7 +536,7 @@ mod tests {
     use super::{Cursor, FeatureMemory, FeatureRecordWhy, FeatureRecords, HEADER, PHASE_ROW, PhaseListing, decode, encode};
     use crate::{must_err, must_ok};
     use blaze_build_script::probe_ask::Needs;
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     #[test]
     fn malformed_name_keeps_its_record_offset_and_utf8_cause() {

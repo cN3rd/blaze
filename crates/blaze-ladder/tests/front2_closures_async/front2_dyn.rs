@@ -1373,7 +1373,7 @@ pub extern \"C\" fn main() -> i32 {
     fn walk_lazy_twice(text: &str) {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use blaze_emit::{Isa, Os};
-        use blaze_id::{CrateItemKey, ItemKey as LibKey};
+        use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
         use blaze_ids::Hasher;
         use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
         use blaze_ladder::body_ids::{BodyId, BodyIds, Read};

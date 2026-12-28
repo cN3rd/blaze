@@ -41,7 +41,7 @@ use blaze_format::FormatError;
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
 use elsa::sync::{FrozenMap, FrozenVec};
 use blaze_surface::{

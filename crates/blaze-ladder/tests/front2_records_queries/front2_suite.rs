@@ -16,7 +16,7 @@
 
 
 use crate::test_assert::Must;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::program::Front2Program;
@@ -132,7 +132,7 @@ fn with_unit<R>(tc: &Toolchain, text: &str, test: bool, f: impl FnOnce(&Names<'_
 }
 
 /// The free item of crate 0 named `name`.
-fn item(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
+fn item(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
     names.items(0).find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(name)).map(|(k, _, _)| k).unwrap_or_else(|| panic!("no item `{name}` in crate 0"))
 }
 

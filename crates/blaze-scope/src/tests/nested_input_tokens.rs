@@ -14,7 +14,7 @@ use blaze_expand::{
     IncludeAs, Included, LitKind, LocalInner, MacroDefinition, MarkOf, Place, PlaceOf, ProcCall, Produced, Raw,
     Spacing, TokenKind, TokenStream, call_key, expand, lex, lex_inside,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use core::fmt::Write;
 use blaze_surface::{ItemIndex, Namespace, PathKind};
 use blaze_zir::file_items::{Outline, outline, outline_tokens};

@@ -23,7 +23,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 
 use super::{BodyScope, BodyWorld, ImplRow, LocalHead};

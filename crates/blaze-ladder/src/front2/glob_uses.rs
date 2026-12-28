@@ -40,8 +40,8 @@
 //! block's glob imports ([`TYPE_THROUGH_GLOB`]: the type builder reads at one module).
 
 use blaze_zir::nested::Nested;
-use blaze_id::CrateItemKey;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::CrateItemKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::Range;
 use blaze_zir::body::block_uses::BlockUse;
 use std::vec::Vec;

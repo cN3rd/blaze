@@ -1010,7 +1010,7 @@ mod tests {
         let mut cx = TyCx::new();
         let lattice = RegionLattice::new();
         let args = cx.tys.mk_list(&[Region::STATIC.arg()]);
-        let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
+        let def = cx.tys.def(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([1; 32])));
         let len = cx.tys.const_unevaluated(def, args);
         let array = cx.tys.array(Ty::BOOL, len);
         assert_eq!(

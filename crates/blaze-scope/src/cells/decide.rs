@@ -37,7 +37,7 @@
 
 use core::fmt;
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use super::{CellError, CellId, CellPlant, Cells, Guess, GuessStep, ItemId, Layer, ModId, Node, Step, Value};
 use crate::cell_key::{CellKey, cell_key};
@@ -873,7 +873,7 @@ pub(crate) fn check<'a, 'o, N: crate::Name>(core: &mut Cells<'a, N>, now: &dyn F
 mod tests {
     use std::format;
 
-    use blaze_id::ItemKey;
+    use blaze_ids::id::ItemKey;
     use blaze_sim::{Broke, Config};
 
     use super::{DecideWait, Decided, Decider, Value, WaitBy, check, freeze};

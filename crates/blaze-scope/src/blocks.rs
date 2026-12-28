@@ -50,7 +50,7 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 
 use blaze_zir::nested::Nested;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 
 /// Only a module header emitted by the block renderer creates an anonymous scope.
 /// Walked modules (including the root) and copied or expanded `mod` items are named.
@@ -269,7 +269,7 @@ mod tests {
             made(text).as_str(),
             "mod __blaze_block_0 {\nuse super::*;\nmod __blaze_block_1 {\nuse super::*;\n#[derive(Clone)] enum F { A, B }\n}\nstruct V<'de> { m: P<&'de ()> }\ntype Al = u8;\n}\n"
         );
-        let krate = blaze_id::CrateItemKey(blaze_id::ContentId::of("a test crate", b"a_block_with_a_type_is_a_module"));
+        let krate = blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId::of("a test crate", b"a_block_with_a_type_is_a_module"));
         let body = crate::task::root_key(krate);
         let nested = { scan(text) };
         let keys = super::block_modules(krate, body, &nested);

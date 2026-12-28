@@ -919,7 +919,7 @@ fn export_program_core<'f>(
         .map_err(|why| CliError::RunNames(why.into()))?;
 
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Roots));
-    let export_items: &[blaze_id::ItemKey] = native_export.items.as_slice();
+    let export_items: &[blaze_ids::id::ItemKey] = native_export.items.as_slice();
     let roots = run_roots(
         names.records,
         names.lang_crates,

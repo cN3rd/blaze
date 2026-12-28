@@ -15,7 +15,7 @@ use alloc::vec::Vec as CapVec;
 use crate::def::{BuiltinDerive, BuiltinFn, DefAt, Export, LocalInner, MacroDefinition};
 use crate::tokens::{DefSite, Edition, lex};
 use crate::writes::{AnyWhy, Callee, Callees, CallWrites, MacroWrites, macro_writes};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 #[derive(Clone, Copy, Debug)]
 enum Want {

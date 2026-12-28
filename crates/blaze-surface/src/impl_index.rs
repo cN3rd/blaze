@@ -38,7 +38,7 @@ use core::mem::offset_of;
 
 use alloc::vec::Vec;
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
-use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 use hashbrown::HashSet as Set;
 
 use crate::column::{Layout, RecordBytes, at_of_record, check_increasing};

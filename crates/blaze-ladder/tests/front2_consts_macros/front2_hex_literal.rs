@@ -4,7 +4,7 @@
 
 
 use crate::test_assert::Must;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_drive::{Kind, Name, Tool};
 use blaze_engine::{Answer, Buffer, Cause, CellId, Done, Edit, Engine, Everything, Phase, Planned, Plant, SVec, Stage, Stands, Tools};
 use blaze_ladder::crates::{Toolchain, syntax_of};

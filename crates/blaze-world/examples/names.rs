@@ -658,11 +658,11 @@ mod parts {
     }
 
     /// By (definition, digest of the input text): the calls seen and the input's bytes.
-    static SEEN: Mutex<Option<HashMap<(blaze_id::ItemKey, [u8; 32]), (u64, u64)>>> = Mutex::new(None);
+    static SEEN: Mutex<Option<HashMap<(blaze_ids::id::ItemKey, [u8; 32]), (u64, u64)>>> = Mutex::new(None);
 
-    pub fn seen(def: blaze_id::ItemKey, input: &str) {
+    pub fn seen(def: blaze_ids::id::ItemKey, input: &str) {
         let start = Instant::now();
-        let digest = blaze_id::ContentId::of("names example macro input", input.as_bytes()).0;
+        let digest = blaze_ids::id::ContentId::of("names example macro input", input.as_bytes()).0;
         let mut seen = SEEN.lock().unwrap_or_else(|p| panic!("the seen calls' lock was poisoned: {p}"));
         let row = seen.get_or_insert_with(HashMap::new).entry((def, digest)).or_insert((0, count64(input.len())));
         row.0 += 1;
@@ -789,7 +789,7 @@ impl blaze_scope::task::Par for Threads {
         parts::mark(part, macro_name, size);
     }
 
-    fn expand_call(&self, def: blaze_id::ItemKey, input: &str) {
+    fn expand_call(&self, def: blaze_ids::id::ItemKey, input: &str) {
         parts::seen(def, input);
     }
 
@@ -837,7 +837,7 @@ impl blaze_scope::task::Par for Threads {
 /// crate is registered under (proc-macro crates), its edition and its package for the sandbox.
 struct Procs {
     procs: blaze_proc_macro::hook::ProcMacros<'static>,
-    keys: Vec<Option<blaze_id::CrateItemKey>>,
+    keys: Vec<Option<blaze_ids::id::CrateItemKey>>,
     editions: Vec<blaze_surface::Edition>,
     packages: Vec<std::sync::Arc<blaze_proc_macro::sandbox::Package>>,
     /// Per crate, its module's declared macros; `None` for a crate with no module.
@@ -852,7 +852,7 @@ struct CheckoutReads {
 }
 
 fn data_digest(bytes: &[u8]) -> [u8; 32] {
-    blaze_id::ContentId::of("names example included data", bytes).0
+    blaze_ids::id::ContentId::of("names example included data", bytes).0
 }
 
 struct Timed<'w> {
@@ -921,7 +921,7 @@ impl KeptDir<'_> {
         let key = self.inputs[krate].key.0.0;
         let mut mixed = u64::from_le_bytes([key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7]]);
         for part in parts {
-            let id = blaze_id::ContentId::of("names example record digest", part).0;
+            let id = blaze_ids::id::ContentId::of("names example record digest", part).0;
             let id = u64::from_le_bytes([id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7]]);
             mixed = (mixed.rotate_left(17) ^ id ^ count64(part.len())).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         }
@@ -1213,7 +1213,7 @@ impl SourceTexts<'static> for Timed<'_> {
         Some(text)
     }
 
-    fn proc_macro_key(&self, krate: usize) -> Option<blaze_id::CrateItemKey> {
+    fn proc_macro_key(&self, krate: usize) -> Option<blaze_ids::id::CrateItemKey> {
         self.procs?.keys[krate]
     }
 
@@ -1854,7 +1854,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut bytes = Vec::new();
     world.write(&mut bytes);
-    let digest = blaze_id::ContentId::of("blaze world example inputs", &bytes);
+    let digest = blaze_ids::id::ContentId::of("blaze world example inputs", &bytes);
     let held_units = world.crate_of_unit.iter().filter(|c| c.is_some()).count();
     let missing = world.crates.iter().filter(|c| matches!(c.script, Script::Read { .. }) && given(c).is_none()).count();
     let pms = world.crates.iter().filter(|c| c.proc_macro).count();
@@ -2031,7 +2031,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Some(snapshot(&path).unwrap_or_else(|e| panic!("names record {}: {e}", path.display())))
                     }
                 }
-                let keys: Vec<blaze_id::CrateItemKey> = inputs.iter().map(|c| c.key).collect();
+                let keys: Vec<blaze_ids::id::CrateItemKey> = inputs.iter().map(|c| c.key).collect();
                 let world = blaze_scope::names_record::RecordNames::new(&keys, Snapshot(&kept));
                 for &i in &ten {
                     let Some(input) = inputs.get(i) else { panic!("missing sample crate {i}") };
@@ -2116,7 +2116,7 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .iter()
                     .map(|c| blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(c.names).unwrap_or_else(|e| panic!("encode: {e:?}")), scope))
                     .collect();
-                let keys: Vec<blaze_id::CrateItemKey> = all.iter().map(|c| c.names.key).collect();
+                let keys: Vec<blaze_ids::id::CrateItemKey> = all.iter().map(|c| c.names.key).collect();
                 let read = blaze_scope::names_record::RecordNames::new(&keys, Loaded(bytes));
                 for name in asked.split(',') {
                     let segments = [name];

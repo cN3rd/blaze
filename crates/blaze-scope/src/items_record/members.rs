@@ -3,7 +3,7 @@
 //! read from the bytes when asked. Nothing is decoded ahead or kept; [`Members`] is a `Copy` of
 //! a reference and two numbers.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{ItemIndex, ItemKind};
 
 use super::{

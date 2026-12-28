@@ -164,7 +164,7 @@ use hashbrown::hash_map::Entry;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use alloc::vec::Vec as CapVec;
 
 use crate::cell_table::CellTable;

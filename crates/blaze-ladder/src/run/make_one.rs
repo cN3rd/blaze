@@ -9459,7 +9459,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     /// attribute. Returns the crate index and text on a match, or `None` for other items.
     /// Only inner items require the lazy program. Construction errors propagate to the caller.
     pub(crate) fn local_weak_export_text(&mut self, key: ItemKey) -> Result<Option<(usize, &str)>, RunError> {
-        if key.0.to_be_bytes().get(8).map_or(true, |&b| b & blaze_id::ItemKey::INNER == 0) {
+        if key.0.to_be_bytes().get(8).map_or(true, |&b| b & blaze_ids::id::ItemKey::INNER == 0) {
             return Ok(None);
         }
         self.construct(key)?;

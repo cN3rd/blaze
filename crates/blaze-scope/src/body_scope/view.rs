@@ -12,7 +12,7 @@
 use core::fmt;
 
 use blaze_format::FormatError;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::ContentId;
 use blaze_surface::{Binding, Namespace, ScopeView};
 

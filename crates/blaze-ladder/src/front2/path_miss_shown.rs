@@ -23,7 +23,7 @@ pub const MACRO_REFUSED: &str = "unknown, because a macro call of its module was
 /// ([`NamesSource::failed_call`], blaze-scope call_refusal.rs), else the refusal's own words.
 /// Never the key (rule 19): two units of one package (its library and its test unit) call one
 /// macro at one place under two keys, and say one cause in equal words.
-fn refused_call<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, call: blaze_id::ItemKey, why: tc::Refusal) -> String {
+fn refused_call<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, call: blaze_ids::id::ItemKey, why: tc::Refusal) -> String {
     match why {
         tc::Refusal::UnknownEnv => "an `env!` of a variable this build could not answer".to_string(),
         tc::Refusal::BuildScriptOutputs => "`env!(\"OUT_DIR\")` of a package whose build script's outputs are missing (the build script has not run)".to_string(),

@@ -30,7 +30,7 @@
 //! field holds the block's ABI, did not read) is refused by name: a fn is never taken for a Rust
 //! fn by a missing answer.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_surface::Range;
 use blaze_typeck as tc;

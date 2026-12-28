@@ -3,7 +3,7 @@
 
 use super::{V, World};
 use crate::{DefKind, Edition, ExternTarget, CallShape, Namespace, Rename};
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use std::vec::Vec;
 
 pub(crate) struct Named {

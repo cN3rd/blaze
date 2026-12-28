@@ -9,7 +9,7 @@
 
 use alloc::vec::Vec;
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
-use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 
 use crate::scratch::dedup_prefix;
 

@@ -102,7 +102,7 @@ pub(crate) fn run<'h>(
     root: &'h Path,
     launch: &Launch<'_>,
     picked: &crate::run_package::Program<'_>,
-    program_unit: blaze_id::CrateItemKey,
+    program_unit: blaze_ids::id::CrateItemKey,
     units: blaze_drive::Key,
     native: Option<crate::engine_native::NativeSend<'_>>,
     builder: blaze_ladder::code_records::Builder,

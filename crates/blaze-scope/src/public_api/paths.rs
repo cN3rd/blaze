@@ -3,7 +3,7 @@
 
 use blaze_expand::origin_column::{InputShape, input_places};
 use hashbrown::HashSet as Set;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{BuildError, ItemKind, Range};
 
 use crate::crate_roots::TextMarks;

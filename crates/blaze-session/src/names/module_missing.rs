@@ -120,7 +120,7 @@ pub(crate) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<ModuleMissing> {
 #[cfg(test)]
 mod tests {
     use super::{CFG_VER_GATE_RULE, findings};
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_scope::graph::Sysroot;
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
     use blaze_scope::task::Serial;

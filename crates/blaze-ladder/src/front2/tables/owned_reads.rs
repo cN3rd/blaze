@@ -26,7 +26,7 @@
 
 use core::cell::{Cell, RefCell};
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use std::vec::Vec;
@@ -454,7 +454,7 @@ mod mod_bloom_tests {
         BothOwners, ItemKey, NameCell, Namespace, OwnedError, OwnedRecorder,
         OwnedRecorderOpts, Owning, ReadOwners, ReadSink, TableRead, Vec, Want,
     };
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
     use blaze_scope::names_cells::name_bloom_bits;
 
     fn key(id: u8) -> ItemKey {

@@ -76,7 +76,7 @@ use super::{
         HostError, IncludeAs, Included, ItemAttrs, LocalInner, MacroDefinition, Place, PlaceOf,
         ProcCall, Produced, TokenStream, lex, lex_inside, prepare,
     };
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_sim::{Config, Tape, Verdict, check, search};
 
     struct Cx;

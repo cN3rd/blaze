@@ -1,9 +1,9 @@
 //! [`KeyIndex`]: a page of a crate's index of its items' keys, one per module, so finding an
-//! item from its key ([`crate::Items::place`], blaze-id's `resolve`) is one probe.
+//! item from its key ([`crate::Items::place`], `blaze_ids::id::resolve`) is one probe.
 
 use alloc::vec::Vec;
 use blaze_format::{FormatError, Slice, Writer, WriterOpts};
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use crate::column::{Column, RecordBytes, check_increasing, finish_with, key_of_word, key_word};
 use crate::error::BuildError;

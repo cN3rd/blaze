@@ -57,7 +57,7 @@ fn ten_thousand_offers_of_one_cell_are_recorded_once() {
     for n in 0..10_000u32 {
         let mut bytes = [9; 32];
         bytes[..4].copy_from_slice(&n.to_be_bytes());
-        recorder.read_cell(TableRead::Names(NameCell::Item { key: blaze_id::ItemKey(blaze_id::ContentId(bytes)) }), cell);
+        recorder.read_cell(TableRead::Names(NameCell::Item { key: blaze_ids::id::ItemKey(blaze_ids::id::ContentId(bytes)) }), cell);
     }
     let tally = recorder.tally();
     assert_eq!((tally.offered, tally.kept), (10_000, 1), "repeated offers retain one cell");

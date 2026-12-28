@@ -205,7 +205,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     // `{ let left = ..; }` block `check_eq!` wrote) does not bind it, so the same path written
     // there is not found.
     let ty = blaze_surface::Namespace::Types;
-    let binds = |s: &BodyScope<'_>, m: blaze_id::ItemKey| s.blocks.iter().find(|b| b.module == m).map(|b| b.scope.get(ty, "alloc").is_some());
+    let binds = |s: &BodyScope<'_>, m: blaze_ids::id::ItemKey| s.blocks.iter().find(|b| b.module == m).map(|b| b.scope.get(ty, "alloc").is_some());
     let mut extern_blocks = 0usize;
     let mut twin_found = 0usize;
     for s in scopes.iter() {

@@ -17,7 +17,7 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 use std::{format, vec};
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_sim::{Broke, Config, Tape};
 
 use super::{N, Solved, V, World, solve, solve_planted};

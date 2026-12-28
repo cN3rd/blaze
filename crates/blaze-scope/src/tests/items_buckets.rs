@@ -27,7 +27,7 @@
 //! blaze-scope test an_impl_question_is_one_search`:
 //! `test tests::items_buckets::an_impl_question_is_one_search ... ok`.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::ItemKind;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 

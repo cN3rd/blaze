@@ -45,7 +45,7 @@ use std::io::Write as _;
 
 use blaze_drive::record::Stored;
 use blaze_drive::{Input, Key, Kind, Name};
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ladder::native_links::{self, Asked, LibraryKind, Linked, Platform, ProgramCrate, Source, Table, TableError, TbdError};
@@ -140,7 +140,7 @@ fn check_image_payload_header<'w>(key: Key, payload: &[u8]) -> Result<usize, Nat
 pub(crate) struct NativeReplies {
     pub(crate) text: FrozenVec<String>,
     pub(crate) words: FrozenVec<Vec<blaze_launch::wire::run::Symbol>>,
-    pub(crate) items: FrozenVec<Vec<blaze_id::ItemKey>>,
+    pub(crate) items: FrozenVec<Vec<blaze_ids::id::ItemKey>>,
 }
 
 #[derive(Default)]
@@ -277,7 +277,7 @@ pub(crate) struct NativeSend<'w> {
     pub(crate) words: &'w [blaze_launch::wire::run::Symbol],
     /// Each word's export by its library item, in word order: what the run's roots root
     /// (blaze-ladder run/special.rs `run_roots`'s `exports`), as no Rust record need call it.
-    pub(crate) items: &'w [blaze_id::ItemKey],
+    pub(crate) items: &'w [blaze_ids::id::ItemKey],
     /// Whether this image can be loaded lazily for pure `blaze test` runs (`Lazy`) or must be
     /// loaded eagerly before entry (`Eager`).
     pub(crate) load_mode: NativeLoadMode,
@@ -299,14 +299,14 @@ pub(crate) struct ExportNative<'a> {
     /// Sorted by `name`, for `blaze_export::RecordsProgramIn::exports`.
     pub(crate) exports: CapVec<blaze_export::CExport<'a>>,
     /// The library items of the Rust functions the native image's C words call, for `run_roots`.
-    pub(crate) items: CapVec<blaze_id::ItemKey>,
+    pub(crate) items: CapVec<blaze_ids::id::ItemKey>,
     /// Rust `#[link_section = ".init_array..."]` (Linux) or `"__DATA,__mod_init_func"` (macOS)
     /// initializer statics across all crates in the program closure: `(library item key, priority)`.
-    pub(crate) inits: CapVec<(blaze_id::ItemKey, Option<u32>)>,
+    pub(crate) inits: CapVec<(blaze_ids::id::ItemKey, Option<u32>)>,
 }
 
 /// Keep the first initializer of each adjacent run for the same library item.
-fn sort_inits(inits: &mut CapVec<(blaze_id::ItemKey, Option<u32>)>) {
+fn sort_inits(inits: &mut CapVec<(blaze_ids::id::ItemKey, Option<u32>)>) {
     inits.sort_unstable_by(|a, b| {
         a.1.unwrap_or(u32::MAX)
             .cmp(&b.1.unwrap_or(u32::MAX))
@@ -661,7 +661,7 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
         NativeLoadMode::Lazy
     };
     let mut words: Vec<blaze_launch::wire::run::Symbol> = Vec::with_capacity(names.len());
-    let mut items: Vec<blaze_id::ItemKey> = Vec::with_capacity(names.len());
+    let mut items: Vec<blaze_ids::id::ItemKey> = Vec::with_capacity(names.len());
     if !names.is_empty() {
         // Each word's Rust function: the export of that name among the crates' tables.
         // Index only requested spellings, preserving the first matching export in link order.
@@ -669,7 +669,7 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
             let mut requested = hashbrown::HashMap::with_capacity_and_hasher(names.len(), foldhash::fast::FixedState::default());
             for i in 0..names.len() {
                 let Some(name) = names.get(i) else { return Err(refused("a word's name is past its table")) };
-                requested.insert(name, None::<blaze_id::ItemKey>);
+                requested.insert(name, None::<blaze_ids::id::ItemKey>);
             }
             requested
         };
@@ -1220,7 +1220,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
 fn referenced_exports<'s>(
     linked: &[ProgramCrate<'_, 's>],
     image: blaze_native::image::Image<'s>,
-    inits: CapVec<(blaze_id::ItemKey, Option<u32>)>,
+    inits: CapVec<(blaze_ids::id::ItemKey, Option<u32>)>,
 ) -> Result<ExportNative<'s>, (&'s str, blaze_ladder::symbols::SymbolError)> {
     let mut exports = CapVec::new();
     let mut items = CapVec::new();

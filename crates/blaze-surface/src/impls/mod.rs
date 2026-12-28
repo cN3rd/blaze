@@ -64,7 +64,7 @@ fn checked_closure<'a>(
 #[test]
 fn closure_rejects_an_index_past_the_graph() -> Result<(), GraphError> {
     let input = CrateInput {
-        key: blaze_id::CrateItemKey(blaze_id::ContentId([1; 32])),
+        key: blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId([1; 32])),
         edition: Edition::E2024,
         flags: CrateFlags::NONE,
         deps: &[],

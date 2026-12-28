@@ -53,7 +53,7 @@
 //! ```
 
 use blaze_expand::seen::SeenRoot;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_scope::attr_values::{RowRefusal, ValueRefused, ValueWhy, row};
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;
@@ -377,7 +377,7 @@ fn an_unreached_no_mangle_fn_is_an_export() {
     let c = names.crates()[0];
     let strings = elsa::FrozenVec::new();
     let links = scope_links(c, &strings).unwrap_or_else(|e| panic!("the link table: {e:?}"));
-    let found: std::vec::Vec<(&str, blaze_id::ItemKey)> = links.exports.iter().map(|e| (e.name, e.item)).collect();
+    let found: std::vec::Vec<(&str, blaze_ids::id::ItemKey)> = links.exports.iter().map(|e| (e.name, e.item)).collect();
     assert_eq!(found, [("c_calls_this", text_named(c, "c_calls_this").key), ("renamed_export", text_named(c, "inner").key)], "each export with its item");
     assert!(!links.exports.iter().any(|e| e.ident == "plain_c_abi"), "twin: an `extern \"C\"` fn with no attribute is no export");
     std::println!("ring in body: unreached exports: {:?}", links.exports.iter().map(|e| e.name).collect::<std::vec::Vec<_>>());

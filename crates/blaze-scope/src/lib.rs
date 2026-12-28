@@ -102,9 +102,9 @@ pub use cells::{
 /// to the solver. At the end, `visit` receives each import's and call's answer.
 pub fn cells_count<'a, F: ScopeFacts>(
     facts: &F,
-    root: blaze_id::ItemKey,
+    root: blaze_ids::id::ItemKey,
     now: &dyn Fn() -> u64,
-    expand: &dyn Fn(blaze_id::ItemKey, Def),
+    expand: &dyn Fn(blaze_ids::id::ItemKey, Def),
     visit: &mut dyn FnMut(CellResult<'_, F::Name>),
 ) -> Result<cells::CellRun, cells::CellError> {
     let t0 = now();

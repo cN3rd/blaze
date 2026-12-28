@@ -6,7 +6,7 @@
 use super::{Anchor, LibKey, NamesSource, PositionGap, PositionSource, Start, checker_of, position_at, text_span};
 use blaze_zir::file_items::OutlineScratch;
 use blaze_zir::nested::{NestedEnd, NestedKind};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use std::vec::Vec;
 use blaze_surface::{Edition, Range};
 use blaze_typeck::ItemKey;

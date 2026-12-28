@@ -20,7 +20,7 @@ use core::fmt;
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
 use blaze_unit_graph::record::{self, NotItsCfg, Source};
 use blaze_unit_graph::{

@@ -36,7 +36,7 @@ use core::cell::{Cell, RefCell};
 
 use blaze_format::FormatError;
 use hashbrown::HashMap;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
 use blaze_surface::{Edition, ScopeBuilder, ScopeView};
 

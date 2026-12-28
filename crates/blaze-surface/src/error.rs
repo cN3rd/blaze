@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, NoItem};
 
 /// A question the new layer cannot answer yet (docs/plan/design/bottom.md, "How it is built
 /// and proven"): which method, about which item. The stops a run counts are the work list.

@@ -50,7 +50,7 @@
 use core::marker::PhantomData;
 use core::sync::atomic::AtomicU64;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
 use blaze_surface::{
     Binding, BuildError, CallShape, Edition, GlobEdge, Globs, Namespace, ProcKind, RecordBytes, ScopeBuilder, ScopeEntry, ScopeError, ScopeView, TextualDef,

@@ -11,7 +11,7 @@ use ::alloc::vec::Vec as StdVec;
 
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, Key, Kind, Name, Tool};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::vec::Vec;
 use blaze_sim::{Broke, Config as SimConfig, Tape, check};

@@ -368,7 +368,7 @@ State, each line from a run this session:
   `self`, `super`, `::`; consumed counts them); last segment tried in `ns` then the other;
   `Kind` from the outline entry (`Names::place` + `outline_at`), `Kind::Variant{adt, index}`
   from `tables.enums`; `traits_in_scope(module)`. `lanecheck.sh blaze-ladder`: check ok.
-- Keys: the library's `blaze_id::ItemKey` is 32 bytes, the checker's `ItemKey(u128)` 16. Keep
+- Keys: the library's `blaze_ids::id::ItemKey` is 32 bytes, the checker's `ItemKey(u128)` 16. Keep
   one map checker key -> library key and refuse a second library key under one checker key
   (rule 21), never a silent truncation.
 

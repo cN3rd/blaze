@@ -13,7 +13,7 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_scope::names::PathError;
 use blaze_surface::Range;

@@ -1,6 +1,6 @@
 //! `by_cause` puts each waited task under the failure its chain comes down to.
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use super::{Cause, NotRunError, by_cause};
 use crate::key::{Kind, Name};

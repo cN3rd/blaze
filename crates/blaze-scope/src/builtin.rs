@@ -5,7 +5,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::{Def, DefKind};
 
 /// Their names, in the order of their text.
@@ -136,7 +136,7 @@ mod tests {
     use std::format;
     use alloc::vec::Vec;
 
-    use blaze_id::ItemKey;
+    use blaze_ids::id::ItemKey;
 
     use super::{BUILTIN_TYPES, Builtin, arbitrary_int_type, builtin_of, builtin_type, builtin_type_in};
     use crate::tests::{V, World, solve};

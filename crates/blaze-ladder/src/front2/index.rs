@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use hashbrown::hash_map::Entry;
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::string::String;
 use std::vec::Vec;
 use blaze_scope::resolve::Names;
@@ -468,7 +468,7 @@ impl<'n> Index<'n> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};

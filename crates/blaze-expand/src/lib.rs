@@ -93,7 +93,7 @@ mod extent_tests;
 mod failed;
 mod guarded;
 pub use guarded::GuardedVec;
-pub use blaze_id::CrateItemKey;
+pub use blaze_ids::id::CrateItemKey;
 mod global_allocator;
 mod item;
 pub mod kept;

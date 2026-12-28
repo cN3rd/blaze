@@ -2075,7 +2075,7 @@ mod tests {
             ) -> Option<&'n str> {
                 None
             }
-            fn expansion(&self, _: usize, _: blaze_id::ItemKey) -> Option<LoadedExpansion<'n>> {
+            fn expansion(&self, _: usize, _: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'n>> {
                 None
             }
         }

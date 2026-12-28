@@ -31,7 +31,7 @@
 //!
 //! [`BodyWorld::assoc_item`]: super::world_items::BodyWorld
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::{Edition, ItemDetail, ItemKind};
 use blaze_typeck::Name;
 

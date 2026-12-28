@@ -117,7 +117,7 @@ pub struct Head<'r> {
 pub struct Rows<'r> {
     pub heads: CapVec<Head<'r>>,
     pub unlisted: CapVec<(Name, &'r str)>,
-    pub calls: Vec<(Name, blaze_id::ItemKey)>,
+    pub calls: Vec<(Name, blaze_ids::id::ItemKey)>,
 }
 
 impl<'r> Rows<'r> {
@@ -265,7 +265,7 @@ pub struct JoinKey<'p> {
 #[derive(Clone, Copy)]
 pub struct PlacedHead<'n> {
     pub top: u32,
-    pub module: blaze_id::ItemKey,
+    pub module: blaze_ids::id::ItemKey,
     pub want: Want,
     pub name: &'n str,
     pub member: Option<&'n str>,
@@ -276,7 +276,7 @@ pub struct PlacedHead<'n> {
 #[derive(Clone, Copy)]
 pub struct PlacedCall {
     pub top: u32,
-    pub call: blaze_id::ItemKey,
+    pub call: blaze_ids::id::ItemKey,
     pub row: ContentId,
 }
 
@@ -417,7 +417,7 @@ pub fn entries_of(
 fn want_of(b: &[u8], at: usize) -> Result<Want, ListingRefused> {
     let mut lib = [0u8; 32];
     lib.copy_from_slice(&b[1..33]);
-    let lib = blaze_id::ItemKey(ContentId(lib));
+    let lib = blaze_ids::id::ItemKey(ContentId(lib));
     let mut member = [0u8; 16];
     member.copy_from_slice(&b[33..WANT_BYTES]);
     Ok(match b[0] {
@@ -665,7 +665,7 @@ impl<'r> Cursor<'r> {
         let mut calls = Vec::with_capacity(n);
         for _ in 0..n {
             let entry = self.name("call's entry")?;
-            calls.push((entry, blaze_id::ItemKey(self.id("call's key")?)));
+            calls.push((entry, blaze_ids::id::ItemKey(self.id("call's key")?)));
         }
         Ok(Rows { heads, unlisted, calls })
     }
@@ -762,8 +762,8 @@ mod tests {
         Name::new(kind, ContentId([v; 32]))
     }
 
-    fn lib(v: u8) -> blaze_id::ItemKey {
-        blaze_id::ItemKey(ContentId([v; 32]))
+    fn lib(v: u8) -> blaze_ids::id::ItemKey {
+        blaze_ids::id::ItemKey(ContentId([v; 32]))
     }
 
     /// Every want's form, so each tag round-trips.

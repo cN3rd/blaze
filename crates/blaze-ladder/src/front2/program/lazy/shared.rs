@@ -40,7 +40,7 @@ use parking_lot::{Mutex, RwLock, Condvar};
 use blaze_core::wait::{Clock as _, Monotonic};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::ContentId;
 use String as OwnString;
 use blaze_typeck::ItemKey;

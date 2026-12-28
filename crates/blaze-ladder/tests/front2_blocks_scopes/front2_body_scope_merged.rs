@@ -25,7 +25,7 @@ use blaze_scope::prepares::Prepares;
 use blaze_scope::resolve::{BodyDeps, CrateInput, Names, resolve_crates};
 use blaze_scope::surface::BlockScopes;
 use blaze_scope::task::{Par, Serial};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 const BASE: &str = "pub trait Tr { type A; fn get(&self) -> u8; }
 pub struct X;

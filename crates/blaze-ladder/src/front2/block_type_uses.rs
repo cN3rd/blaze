@@ -31,7 +31,7 @@
 //! glob yet); an import whose path does not resolve where it is written, or stops before its
 //! binding ([`NAMED_TYPE_TARGET`]).
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use std::vec::Vec;
 

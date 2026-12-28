@@ -6,7 +6,7 @@
 //! compares, and `kept` was the tape's length until the dedup). Removing the recorder's
 //! membership check fails the bound on `sort_compares`.
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use std::vec::Vec;
 use crate::sorted::dedup_sorted;
 use blaze_scope::names_cells::NameCell;
@@ -100,7 +100,7 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     assert_eq!(&mine[..], &theirs[..], "byte-equal cells however the key is derived");
     // The owned recorder, through one owner.
     let owned = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
-    let owner = Want::Fn(blaze_id::ItemKey(ContentId([9; 32])));
+    let owner = Want::Fn(blaze_ids::id::ItemKey(ContentId([9; 32])));
     owned.enter(owner);
     let walk = NamesInto(&owned);
     for i in 0..10_000u32 {

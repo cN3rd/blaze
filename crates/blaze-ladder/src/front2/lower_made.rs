@@ -24,7 +24,7 @@
 use std::boxed::Box;
 use std::vec::Vec;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::ItemKey;
 

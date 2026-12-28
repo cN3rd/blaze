@@ -91,7 +91,6 @@ blaze-fetch.workspace = true
 blaze-unit-graph.workspace = true
 edition.workspace = true
 blaze-scope.workspace = true
-blaze-id.workspace = true
 # A body's macro calls are resolved through the names library and expanded by
 # `blaze_zir::body::by_name::ByName` with an `ExpandCx` host.
 blaze-expand.workspace = true

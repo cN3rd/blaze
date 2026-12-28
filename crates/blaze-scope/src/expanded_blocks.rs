@@ -38,7 +38,7 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 
 use blaze_zir::nested::{Nested, NestedEnd, scan};
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use crate::blocks::BLOCK_MODULE;
 
@@ -378,7 +378,7 @@ pub(crate) fn statements_as_items<'a>(
 mod tests {
     use core::fmt::Write as _;
     use super::{EXPANSION_BLOCK, StatementsRefused, String, statements_as_items, tag};
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
 
     fn call() -> ItemKey {
         ItemKey(ContentId::of("a test call", b"expanded_blocks"))

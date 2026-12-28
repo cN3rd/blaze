@@ -3,7 +3,7 @@
 //! scopes, a stored expansion record), and [`expansion_key`], the record's, which adds the
 //! outside reads the work made.
 
-use blaze_id::{ContentId, Portable};
+use blaze_ids::id::{ContentId, Portable};
 use blaze_ids::Hasher;
 use blaze_ids::producer::{Expander, ProducerId};
 use blaze_surface::DefSite;

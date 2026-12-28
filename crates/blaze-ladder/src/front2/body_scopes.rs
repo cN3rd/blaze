@@ -17,7 +17,7 @@
 use core::cell::RefCell;
 
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::vec::Vec;
 use blaze_scope::body_scope::{BodyScopeRefusal, BodyScopeView, body_scope_in};
 use blaze_scope::prepares::Prepares;

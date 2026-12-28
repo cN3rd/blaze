@@ -5,8 +5,8 @@
 //! nothing checked, resolved or read of a body.
 //!
 //! THE GRAIN of a body is its crate's, told by the checker key's first 8 bytes (its crate's
-//! prefix: blaze-id `ItemKey::crate_prefix`, front2 keys.rs `checker_of`; a member's, an opaque
-//! type's and a body-local item's key keep their container's prefix) and the crate list the
+//! prefix: `blaze_ids::id::ItemKey::crate_prefix`, front2 keys.rs `checker_of`; a member's, an
+//! opaque type's and a body-local item's key keep their container's prefix) and the crate list the
 //! `UnitGraph` record holds (blaze-world crate_list.rs: the TOOLCHAIN flag, the root's tree and
 //! the tree table's origin). Three typed cases ([`Grain`], asked by [`RunIds::grain`]; a
 //! workspace body's check as the gate left it by [`RunIds::checked`]):
@@ -102,7 +102,7 @@ use blaze_driver::run_shards::{
     self, CrateDigestRow, RowError, bucket_bit_set, page_masks_intersect,
     prefix_of, set_bucket_bit,
 };
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::CodeClass;
@@ -5788,7 +5788,7 @@ use super::{
         let dep2_item_1 = item_key(dep2_byte, 1);
         let ws_item = item_key(CRATE_A, 1);
         let unknown_item = item_key(0x99, 1);
-        let local_bit = u64::from(blaze_id::ItemKey::INNER) << 56;
+        let local_bit = u64::from(blaze_ids::id::ItemKey::INNER) << 56;
         let tc_local = item_key(CORE_B, 1 | local_bit);
         let dep_local = item_key(DEP_B, 1 | local_bit);
         assert!(blaze_ladder::front2::program::lazy::typed::is_local(tc_local));

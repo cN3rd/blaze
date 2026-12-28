@@ -406,7 +406,7 @@ impl Out<'_> {
 mod edition_policy_tests {
     use core::cell::Cell;
 
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
 
 
 

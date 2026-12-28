@@ -33,7 +33,7 @@
 //! used for tests"), any other opaque return, a return type with no `Termination` impl or with
 //! more than one, an impl with no `report`.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::{ItemKey, PNode, PTy};
 
 use super::check::{Records, answer_impls};

@@ -628,7 +628,7 @@ impl<'a> ReadGrains {
     /// entries, keeping workspace member crates at `ReadGrain::Cell`.
     #[cfg(test)]
     pub(crate) fn for_test_frozen(
-        frozen: &[(blaze_id::CrateItemKey, CellId, bool)],
+        frozen: &[(blaze_ids::id::CrateItemKey, CellId, bool)],
         graph: CellId,
     ) -> Self {
         use blaze_drive::key::crate_scope_name;
@@ -874,7 +874,7 @@ pub(crate) fn project_interface_cell(own_prefix: [u8; 8], cell: blaze_scope::nam
 /// Returns the canonical `InterfaceCell` (`ModNames` for own-crate modules, `ModExports` for
 /// foreign-crate modules) for a module read by a task belonging to `own_prefix`.
 #[inline]
-pub(crate) fn module_interface_cell(own_prefix: [u8; 8], module: blaze_id::ItemKey) -> Cell {
+pub(crate) fn module_interface_cell(own_prefix: [u8; 8], module: blaze_ids::id::ItemKey) -> Cell {
     use blaze_scope::names_cells::InterfaceCell;
     if module.crate_prefix() == own_prefix {
         Cell(InterfaceCell::ModNames { module }.key())
@@ -952,7 +952,7 @@ mod tests {
     use blaze_drive::Key;
     use blaze_drive::key::{ABSENT, crate_scope_name};
     use blaze_engine::{CellDigests, RowFacts};
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_world::crate_list::{CrateList, DEP, HEADER_LEN, NONE, ROW, TREE, VERSION};
 
     struct CrateSpec {

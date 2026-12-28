@@ -326,7 +326,7 @@ fn with_crate(
     f(&names, files);
 }
 
-fn lib_key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static str) -> blaze_id::ItemKey {
+fn lib_key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static str) -> blaze_ids::id::ItemKey {
     let segments: &[&str] = &[name];
     let written = Written { kind: PathKind::Plain, segments };
     let found = names::path(names, names.root(0), ns, written)

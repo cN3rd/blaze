@@ -66,8 +66,7 @@ blaze-hex	2
 blaze-html	1
 blaze-http	24
 blaze-hw-probe	2
-blaze-id	2
-blaze-ids	12
+blaze-ids	14
 blaze-int	3
 blaze-js	8
 blaze-json	4

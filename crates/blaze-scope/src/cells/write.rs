@@ -18,7 +18,7 @@
 //! the expansion that wrote the `extern crate`, as `Ambiguous`.
 
 use hashbrown::HashMap;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{AnonImport, Binding, GlobEdge, Path, ScopeBuilder, ScopeEntry, ScopeError, Site, TextualDef, TextualMark, Unresolved, UseSite};
 
 use super::{CellPlant, Cells, FragId, ItemId, ModId, NAMESPACES, Outcome, Slot, ns_at};

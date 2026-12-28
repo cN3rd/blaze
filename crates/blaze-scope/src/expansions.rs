@@ -27,7 +27,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use parking_lot::Mutex;
 use blaze_expand::{Call, CallKey, Expansion, MacroDefinition, SourceIndexes};
 use blaze_expand::kept::{KeptError, KeptSet, SetEntry, SetSource, write_set};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_ids::producer::{Expander, ProducerId};
 use alloc::vec::Vec;
 

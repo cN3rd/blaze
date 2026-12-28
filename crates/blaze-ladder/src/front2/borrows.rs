@@ -174,7 +174,7 @@ pub enum BorrowRefused {
     /// as no `Drop` would accept a move out of such a type's field): the ADT's checker key and
     /// which trait, the ADT's library item when its key begins one, and why the selection gave
     /// no answer (the refused candidate impl, by key and crate, for a gap).
-    FactUnknown { adt: tc::ItemKey, item: Option<blaze_id::ItemKey>, fact: &'static str, why: ImplsUnknown },
+    FactUnknown { adt: tc::ItemKey, item: Option<blaze_ids::id::ItemKey>, fact: &'static str, why: ImplsUnknown },
     /// A fact the gathering reads could not be read (a head the store could not make, a node of
     /// the type table, a head's region facts, a nested ADT's `Copy` or `Drop` answer, a walk
     /// past its bound): the first such, by what and where ([`FactUnread`]). Never checked under
@@ -228,7 +228,7 @@ pub enum BorrowRefused {
     /// (`[NotLaid/ProjectionBoundElsewhere/Output]`); `None` when the head was not filed whole.
     RegionsUnread {
         callee: tc::ItemKey,
-        item: Option<blaze_id::ItemKey>,
+        item: Option<blaze_ids::id::ItemKey>,
         head: Words,
         why: tc::region_facts::UnreadWhy,
         unlaid: Option<super::head_record::Unlaid>,
@@ -246,7 +246,7 @@ pub enum BorrowRefused {
     /// (rule 19).
     CallUnrelated {
         callee: tc::ItemKey,
-        item: Option<blaze_id::ItemKey>,
+        item: Option<blaze_ids::id::ItemKey>,
         head: Words,
         lacks: CallLacks,
         shape_why: Option<ShapeRefusal>,
@@ -1245,7 +1245,7 @@ fn ensure_fact<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: tc::Ite
 
 /// A container's head (an impl's, or a trait's with its members) made, `item` its checker key;
 /// the store's refusal of either want is the fact's.
-fn container_head<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: tc::ItemKey, lib: blaze_id::ItemKey, is_trait: bool) -> Result<(), FactUnread> {
+fn container_head<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: tc::ItemKey, lib: blaze_ids::id::ItemKey, is_trait: bool) -> Result<(), FactUnread> {
     if is_trait {
         ensure_fact(r, item, Want::Head(lib), "a trait's head")?;
         ensure_fact(r, item, Want::Members(lib), "a trait's members")
@@ -1462,7 +1462,7 @@ pub enum ImplsUnknown {
     /// A candidate impl of the trait at the asked shape was refused, so the answer may miss
     /// it: the least such candidate by key, the crate it is written in when known, and the
     /// candidate's key, header and why it was refused, in words.
-    RefusedCandidate { candidate: blaze_id::ItemKey, krate: Option<usize>, why: Words },
+    RefusedCandidate { candidate: blaze_ids::id::ItemKey, krate: Option<usize>, why: Words },
     /// An impl the selection answered with (checker key `imp`) has no head here, so its
     /// polarity is not known: why its head was not made.
     ImplUnmade { imp: tc::ItemKey, why: AdtUnmade },
@@ -2022,7 +2022,7 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
 type ViewRead = super::tables::recorder::TableRead;
 type Summary = Arc<MethodSummary>;
 type ViewCell = std::sync::OnceLock<Option<Summary>>;
-type ViewKey = (blaze_id::ContentId, blaze_id::ContentId, Option<blaze_id::ContentId>, tc::ItemKey, bool, bool);
+type ViewKey = (blaze_ids::id::ContentId, blaze_ids::id::ContentId, Option<blaze_ids::id::ContentId>, tc::ItemKey, bool, bool);
 
 /// One request's immutable member groups. Only direct facts are caller-independent.
 /// Never put the owner's exclusion or the bounded transitive closure in this table.
@@ -2068,7 +2068,7 @@ impl LocalMethodViews {
 #[derive(Clone, Copy)]
 struct Method {
     key: tc::ItemKey,
-    lib: blaze_id::ItemKey,
+    lib: blaze_ids::id::ItemKey,
     adt: tc::ItemKey,
     whole: tc::FieldView,
 }
@@ -8084,7 +8084,7 @@ fn main() {}
 ///    (desugared `for`-loop tracing `Iterator::next(&mut iter)` -> `IntoIterator::into_iter(paths())`).
 #[cfg(test)]
 mod callee_value_end_to_end_tests {
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_scope::graph::Sysroot;
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
     use blaze_scope::task::Serial;

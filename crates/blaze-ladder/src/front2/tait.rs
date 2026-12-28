@@ -29,7 +29,7 @@
 
 use std::vec::Vec;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf};
 use blaze_surface::Range;
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};

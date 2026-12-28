@@ -303,14 +303,14 @@ pub(crate) fn index_word(index: Option<crate::ItemIndex>) -> u32 {
 
 /// A key that may be absent, as a row holds it: all zeros is none. No item key is zero: its
 /// first 8 bytes are its crate's key's, a BLAKE3 hash.
-pub(crate) fn key_word(key: Option<blaze_id::ItemKey>) -> blaze_id::ContentId {
-    key.map_or(blaze_id::ContentId([0; 32]), |key| key.0)
+pub(crate) fn key_word(key: Option<blaze_ids::id::ItemKey>) -> blaze_ids::id::ContentId {
+    key.map_or(blaze_ids::id::ContentId([0; 32]), |key| key.0)
 }
 
 /// What [`key_word`] wrote.
-pub(crate) fn key_of_word(word: blaze_id::ContentId) -> Option<blaze_id::ItemKey> {
+pub(crate) fn key_of_word(word: blaze_ids::id::ContentId) -> Option<blaze_ids::id::ItemKey> {
     match word.0 == [0; 32] {
         true => None,
-        false => Some(blaze_id::ItemKey(word)),
+        false => Some(blaze_ids::id::ItemKey(word)),
     }
 }

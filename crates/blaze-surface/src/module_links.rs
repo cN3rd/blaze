@@ -53,7 +53,7 @@ use core::cmp::Ordering;
 use core::fmt;
 
 use alloc::vec::Vec;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use hashbrown::HashMap as Map;
 
 use crate::column::RecordBytes;

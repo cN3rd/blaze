@@ -8,7 +8,7 @@
 //! module_scope.rs by the wiring.
 
 use blaze_format::field;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use super::{
     ErrorTag, GlobEdge, GlobRow, ModuleScopeRoot, RefusedWhy, ScopeView, TextualDef, def_of, vis_of,

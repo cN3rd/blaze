@@ -21,7 +21,7 @@
 //! making `Linkage::carried` true for every value fails the second.
 
 use blaze_expand::seen::SeenRoot;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_zir::body::AttrMeta;
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;

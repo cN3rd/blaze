@@ -240,7 +240,7 @@ pub(crate) fn shown_ident<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: 
 /// names and prints keys.
 pub fn fill_error_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &FillError) -> String {
     let key = |k: ItemKey| ItemShown::of(names, keys, k);
-    let lib = |k: blaze_id::ItemKey| ItemShown::of_lib(names, k);
+    let lib = |k: blaze_ids::id::ItemKey| ItemShown::of_lib(names, k);
     match e {
         FillError::UnknownKey(k) => format!("{} is in no row of the front end's key map, and its crate's records hold no item under it (gap Fill/UnknownKey)", key(*k)),
         FillError::NoDetail(k) => format!("the names library holds no detail for item {}", lib(*k)),

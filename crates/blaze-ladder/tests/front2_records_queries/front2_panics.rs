@@ -90,7 +90,7 @@ fn panics_through_front2() {
     let mut why: Vec<String> = Vec::new();
 
     // The free fns of the fixture, then core's `panic_bounds_check` by its path.
-    let mut targets: Vec<(String, blaze_id::ItemKey, &str)> = CLEAN.iter().map(|(n, p)| (n.to_string(), find(0, &[n]), *p)).collect();
+    let mut targets: Vec<(String, blaze_ids::id::ItemKey, &str)> = CLEAN.iter().map(|(n, p)| (n.to_string(), find(0, &[n]), *p)).collect();
     // Private to `core::panicking`: found by its `#[lang = "panic_bounds_check"]`, in core.
     let pbc = front.index.lang("panic_bounds_check").must("core declares `panic_bounds_check`");
     assert_eq!(names.crate_of(pbc), Some(core_ix), "`panic_bounds_check` is core's");

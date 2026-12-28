@@ -3,7 +3,7 @@
 
 use std::vec::Vec;
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{DefKind, Edition, Namespace, PathKind, ScopeError, Unresolved, Visibility};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 

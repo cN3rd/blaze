@@ -13,7 +13,7 @@
 
 use std::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};

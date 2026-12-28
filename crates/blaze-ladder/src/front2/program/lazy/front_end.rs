@@ -28,7 +28,7 @@ use crate::front2::inline_for::{InlineForSpellings, with_adt_spellings};
 /// bits of domain-separated BLAKE3 collision resistance.
 #[inline]
 fn shared_in_body_const_key(key: ItemKey) -> ItemKey {
-    ItemKey(key.0 & !(u128::from(blaze_id::ItemKey::INNER) << 56))
+    ItemKey(key.0 & !(u128::from(blaze_ids::id::ItemKey::INNER) << 56))
 }
 
 /// Program-local function bindings. Internal declarations share the same search graph and
@@ -60,7 +60,7 @@ fn binding_reads<'n, S: NamesSource<'n>>(
     callers: &mut CapSet<ItemKey, foldhash::fast::FixedState>,
     owner: Option<ItemKey>,
     names: S,
-    search: fn(blaze_id::CrateItemKey) -> TableRead,
+    search: fn(blaze_ids::id::CrateItemKey) -> TableRead,
 ) -> Result<(), Front2Refusal> {
     if reads.is_empty() {
         for krate in 0..names.crate_count() {

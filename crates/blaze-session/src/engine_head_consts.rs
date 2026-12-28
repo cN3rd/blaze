@@ -18,7 +18,7 @@
 
 use blaze_drive::key::crate_scope_name;
 use blaze_engine::CellId;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ladder::front2::body_host::BodySources;
 use blaze_ladder::front2::consts::ConstFail;
 use blaze_ladder::front2::heads::{Store, Want};

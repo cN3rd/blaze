@@ -16,7 +16,7 @@ doctest = false
 # Bottom crates only; the workspace entries below enable adapter features not needed here.
 [dependencies]
 # `ItemKey`: what an item is in the arena's item column (`Def` is a row of it).
-blaze-id.workspace = true
+blaze-ids.workspace = true
 
 [dev-dependencies]
 arrayvec.workspace = true

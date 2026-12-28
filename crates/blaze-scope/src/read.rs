@@ -1,6 +1,6 @@
 //! Questions replayed against a dependency's name records.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{Binding, BindingState, Def, Namespace, Origin, Visibility};
 
 /// A read of another module's records.

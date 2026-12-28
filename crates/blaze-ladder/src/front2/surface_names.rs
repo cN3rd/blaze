@@ -12,7 +12,7 @@
 use core::cell::RefCell;
 
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::ContentId;
 use blaze_scope::macro_effect::EffectNames;
 use blaze_scope::names::{PathError, Why, Written};
@@ -154,7 +154,7 @@ pub fn surface_of<'n, 'o, S: NamesSource<'n>>(names: S, krate: usize, text: &'n 
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::names::{self, Written};
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};

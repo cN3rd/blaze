@@ -54,7 +54,7 @@ enum Piece<'a> {
     Ty(PTy),
     Text(&'a str),
     /// A module path with anonymous scopes omitted.
-    ModPath { module: blaze_id::ItemKey, trailing_sep: bool },
+    ModPath { module: blaze_ids::id::ItemKey, trailing_sep: bool },
     /// Fallback impl header text formatted as a single-line `<...>` segment.
     ImplHeader(&'a str),
 }

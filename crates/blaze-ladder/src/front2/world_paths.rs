@@ -494,8 +494,8 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
 pub(super) struct ExpandedLocalUse<'a, 'l, 'r> {
     pub(crate) abs: bool,
     pub(crate) segments: SmallPathBuf<'a>,
-    pub(crate) module: blaze_id::ItemKey,
-    pub(crate) dollar: Option<blaze_id::CrateItemKey>,
+    pub(crate) module: blaze_ids::id::ItemKey,
+    pub(crate) dollar: Option<blaze_ids::id::CrateItemKey>,
     pub(crate) local_type: Option<&'r super::locals::Row<'l>>,
 }
 
@@ -510,7 +510,7 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
     names: S,
     locals: &'r super::locals::Locals<'l>,
     owner: blaze_typeck::ItemKey,
-    default_module: blaze_id::ItemKey,
+    default_module: blaze_ids::id::ItemKey,
     row: &super::locals::Row<'l>,
     tail: &[&'a str],
 ) -> Result<ExpandedLocalUse<'a, 'l, 'r>, LocalGap> {
@@ -524,7 +524,7 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
     let mut module = default_module;
     let mut local_type = None;
     let first_id = (row.key, row.scope, row.range, row.name);
-    let mut visited: Vec<(blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = Vec::new();
+    let mut visited: Vec<(blaze_ids::id::ItemKey, u32, blaze_surface::Range, &'l str)> = Vec::new();
     loop {
         let Some(&head) = prefix.first() else { break };
         if !super::scope_table::invocation_name(abs, head, first_mark) {
@@ -605,7 +605,7 @@ pub(super) fn resolve_body_path<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     resolver: &crate::resolve::Paths<S>,
     locals: &super::locals::Locals<'l>,
     owner: blaze_typeck::ItemKey,
-    module: blaze_id::ItemKey,
+    module: blaze_ids::id::ItemKey,
     params: &[(Name, u32)],
     consts: &[(u32, PTy)],
     scope: Option<u32>,
@@ -635,7 +635,7 @@ fn resolve_body_path_at<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     resolver: &crate::resolve::Paths<S>,
     locals: &super::locals::Locals<'l>,
     owner: blaze_typeck::ItemKey,
-    module: blaze_id::ItemKey,
+    module: blaze_ids::id::ItemKey,
     params: &[(Name, u32)],
     consts: &[(u32, PTy)],
     abs: bool,

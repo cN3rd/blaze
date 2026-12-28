@@ -15,7 +15,7 @@
 use blaze_expand::AttrLiteralError;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_zir::body::{AttrMeta, ZirBody, head};
 use blaze_native::resolve::VERBATIM;
 use std::string::String;
@@ -1759,7 +1759,7 @@ mod tests {
     #[test]
     fn attr_proc_macro_inside_extern_block_collects_foreign_link_name() {
         use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_scope::graph::Sysroot;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_scope::task::Serial;

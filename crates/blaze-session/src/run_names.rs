@@ -79,7 +79,7 @@ pub(crate) struct NamesStorage<'n> {
     records: FrozenVec<Box<Records<'n>>>,
     sources: FrozenVec<Box<Sourced<'n, &'n JobTexts<'n>>>>,
     logs: FrozenVec<Box<Log<'n>>>,
-    keys: FrozenVec<Vec<blaze_id::CrateItemKey>>,
+    keys: FrozenVec<Vec<blaze_ids::id::CrateItemKey>>,
     record_storage: RecordsStorage<'n>,
     pub(crate) loads: FrozenVec<Box<StoreLoad<'n>>>,
     pub(crate) load_storage: StoreLoadStorage<'n>,
@@ -106,7 +106,7 @@ impl<'n> NamesStorage<'n> {
 
     pub(crate) fn records_of(
         &'n self,
-        keys: &'n [blaze_id::CrateItemKey],
+        keys: &'n [blaze_ids::id::CrateItemKey],
         names: &'n [&'n str],
         items: &'n dyn Load<'n>,
     ) -> &'n Records<'n> {
@@ -116,7 +116,7 @@ impl<'n> NamesStorage<'n> {
 
     pub(crate) fn open(
         &'n self,
-        keys: &'n [blaze_id::CrateItemKey],
+        keys: &'n [blaze_ids::id::CrateItemKey],
         names: &'n [&'n str],
         load: &'n StoreLoad<'n>,
         items: &'n dyn Load<'n>,
@@ -424,7 +424,7 @@ impl<'b> TestsDeltaCache<'b> {
     }
 
     /// Looks up the 16-byte-aligned raw `TestsRecord` slice for `(scope_at, crate_key)` in O(log N).
-    pub(crate) fn get(&self, scope_at: Key, crate_key: blaze_id::CrateItemKey) -> Option<&'b [u8]> {
+    pub(crate) fn get(&self, scope_at: Key, crate_key: blaze_ids::id::CrateItemKey) -> Option<&'b [u8]> {
         let target = (scope_at.0.0, crate_key.0.0);
         let mut lo = 0usize;
         let mut hi = self.count;
@@ -441,18 +441,18 @@ impl<'b> TestsDeltaCache<'b> {
     }
 
     /// Iterates `(scope_at, crate_key, raw_tests_record)` in sorted order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (Key, blaze_id::CrateItemKey, &'b [u8])> + '_ {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Key, blaze_ids::id::CrateItemKey, &'b [u8])> + '_ {
         (0..self.count).filter_map(|i| {
             let (scope_at, crate_key) = self.entry_keys(i)?;
             let slice = self.entry_slice(i)?;
-            Some((Key(ContentId(scope_at)), blaze_id::CrateItemKey(ContentId(crate_key)), slice))
+            Some((Key(ContentId(scope_at)), blaze_ids::id::CrateItemKey(ContentId(crate_key)), slice))
         })
     }
 
     /// Deterministically encodes `(scope_at, crate_key, tests_bytes)` entries into a `BZTI` record
     /// with every payload slice padded to a 16-byte boundary (rule 25).
     pub(crate) fn encode<'a>(
-        entries: &[(Key, blaze_id::CrateItemKey, &[u8])],
+        entries: &[(Key, blaze_ids::id::CrateItemKey, &[u8])],
     ) -> Option<Vec<u8>> {
         let mut sorted = {
             let mut sorted = Vec::with_capacity(entries.len());
@@ -861,7 +861,7 @@ pub(crate) enum Owner {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TestUnit<'m> {
     pub(crate) at: usize,
-    pub(crate) key: blaze_id::CrateItemKey,
+    pub(crate) key: blaze_ids::id::CrateItemKey,
     pub(crate) package: &'static str,
     pub(crate) target: &'m str,
     pub(crate) tests: TestRows<'m>,
@@ -878,7 +878,7 @@ pub(crate) struct TestUnit<'m> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum TestRows<'m> {
     Harness(TestsRecord<'m>),
-    Main(blaze_id::ItemKey),
+    Main(blaze_ids::id::ItemKey),
 }
 
 impl<'m> TestRows<'m> {
@@ -906,7 +906,7 @@ impl<'m> TestRows<'m> {
 #[derive(Clone, Copy)]
 pub(crate) struct BinUnit<'m> {
     pub(crate) at: usize,
-    pub(crate) key: blaze_id::CrateItemKey,
+    pub(crate) key: blaze_ids::id::CrateItemKey,
     pub(crate) package: &'m str,
     pub(crate) bin_name: &'m str,
     pub(crate) edition: blaze_surface::Edition,
@@ -1247,7 +1247,7 @@ fn scanned_test_target<'a>(unit: &blaze_unit_graph::record::ScannedUnit<'a>) -> 
 /// function named main is not the program's entry.
 fn main_test(
     records: CrateRecords<'_>, package: &'static str, crate_name: &'static str,
-) -> Result<blaze_id::ItemKey, RunNamesError> {
+) -> Result<blaze_ids::id::ItemKey, RunNamesError> {
     let items_error = |why| RunNamesError::Items { crate_name, why };
     let items = blaze_scope::items_record::ItemsRecord::open(records.items).map_err(items_error)?;
     for row in 0..items.items() {
@@ -1988,7 +1988,7 @@ pub(crate) fn names_in<'n>(
 #[cfg(test)]
 mod delta_tests {
     use blaze_drive::Key;
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
 
     use blaze_scope::tests_record::TestsRecord;

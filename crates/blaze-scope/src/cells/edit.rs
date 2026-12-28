@@ -29,7 +29,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use super::groups::{ABSENT, NameGroup, RecordError, globs_cell, scope_in};
 use alloc::collections::BTreeMap;

@@ -16,7 +16,7 @@
 
 use core::fmt;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{
     BindingState, Globs, ImportsView, LinksView, Node, Passed, ScopeBuilder, Sources, Table, TableRefused, TargetView, Through,
     ThroughScratch, through_in,

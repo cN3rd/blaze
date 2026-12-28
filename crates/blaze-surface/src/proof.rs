@@ -1,6 +1,6 @@
 //! [`HasText`]: the proof that a task holds one crate's text.
 
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 
 /// That the task holding it holds the text of the crate it names: what every [`crate::Source`]
 /// method takes, so a question that reads text cannot be written where only records may be read
@@ -25,7 +25,7 @@ impl HasText {
     /// that holds only records read text: a dependency's question then falls into source, the
     /// class of bug the two traits exist to rule out, and its result is keyed by records it
     /// never read. Nothing memory-unsafe follows; `unsafe` marks the call sites a review and the
-    /// lints look for, as blaze-id's `Portable` does.
+    /// lints look for, as `blaze_ids::id::Portable` does.
     // SAFETY: the caller alone can attest that the task has opened this crate's files.
     pub unsafe fn assume(krate: CrateItemKey) -> HasText {
         HasText { krate }

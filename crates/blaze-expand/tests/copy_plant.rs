@@ -19,7 +19,7 @@ use blaze_expand::{
     ProcCall, Produced, TokenStream, expand, lex, rules_copy_plant, rules_oracle,
     rules_oracle_counts,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 
 /// Nothing outside: the calls below are of `macro_rules!` alone.

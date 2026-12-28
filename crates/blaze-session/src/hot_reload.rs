@@ -865,7 +865,7 @@ impl LiveReloadSession {
         picked: &crate::run_package::Program<'_>,
         builder: blaze_ladder::code_records::Builder,
         shelf: &str,
-        unit: blaze_id::CrateItemKey,
+        unit: blaze_ids::id::CrateItemKey,
     ) -> Result<std::vec::Vec<CompiledCandidate>, std::string::String> {
         use blaze_ladder::code_records::{MemoryStore, RecordRun, entry_of, statics::entry_record};
         use blaze_ladder::refusal::SourceFile;

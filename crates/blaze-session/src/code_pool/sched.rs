@@ -1985,7 +1985,7 @@ mod tests {
             fn names(&self, _krate: usize) -> Option<&'n [u8]> { None }
             fn items(&self, _krate: usize) -> Option<&'n [u8]> { None }
             fn file(&self, _krate: usize, _path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'n str> { None }
-            fn expansion(&self, _krate: usize, _call: blaze_id::ItemKey) -> Option<LoadedExpansion<'n>> { None }
+            fn expansion(&self, _krate: usize, _call: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'n>> { None }
         }
 
         struct StubSource {

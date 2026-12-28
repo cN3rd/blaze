@@ -10,7 +10,7 @@
 use std::format;
 
 use blaze_expand::{DefAt, DefSite, Edition, ExpandError, Export, LocalInner, MacroDefinition, RulesLimit, lex};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::prepares::{Kept, Prepares};
 

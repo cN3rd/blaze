@@ -19,7 +19,7 @@
 //! parameter is then inferred, the checker's fresh variables), more arguments than parameters,
 //! or a parameter left out that has no default.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::Range;
 use blaze_typeck::{PTy, PortableTys};
 

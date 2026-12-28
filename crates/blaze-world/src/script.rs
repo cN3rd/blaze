@@ -38,7 +38,7 @@ pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, storage: &'w 
 /// `CrateScope` job that reads its run all name a run by it, so two units with one crate key
 /// cannot name two runs. `features` as the list holds them (sorted, each once). The bytes
 /// hashed live in `alloc` for the call.
-pub fn script_subject(package: &str, version: &str, side: crate::Side, features: &[&str]) -> blaze_id::ContentId {
+pub fn script_subject(package: &str, version: &str, side: crate::Side, features: &[&str]) -> blaze_ids::id::ContentId {
     let mut bytes = Vec::new();
     let mut put = |part: &[u8]| {
         bytes.extend_from_slice(&crate::len_bytes(part.len()));
@@ -53,7 +53,7 @@ pub fn script_subject(package: &str, version: &str, side: crate::Side, features:
     for feature in features {
         put(feature.as_bytes());
     }
-    blaze_id::ContentId::of("blaze-world script subject 1", &bytes)
+    blaze_ids::id::ContentId::of("blaze-world script subject 1", &bytes)
 }
 
 /// One served unit's record.

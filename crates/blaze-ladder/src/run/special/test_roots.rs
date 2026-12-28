@@ -21,7 +21,7 @@
 
 use core::fmt;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::{self as tc, List};
 
 use super::{EntryForm, MakerStart, RootTable, Roots, RootsError};

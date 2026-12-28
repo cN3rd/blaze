@@ -52,7 +52,7 @@ fn main() {}
 ";
 
 /// `text`'s names, solved, given to `each` with the key of the root's `main` by path.
-fn with_names(text: &'static str, each: impl FnOnce(&blaze_scope::resolve::Names<'_>, blaze_id::ItemKey)) {
+fn with_names(text: &'static str, each: impl FnOnce(&blaze_scope::resolve::Names<'_>, blaze_ids::id::ItemKey)) {
     let files = [SourceFile { path: "src/main.rs", text }];
     let tc = Toolchain::none();
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };

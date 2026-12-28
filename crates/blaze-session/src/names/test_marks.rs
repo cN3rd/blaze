@@ -55,7 +55,7 @@ pub(super) fn findings(c: &CrateNames<'_>, section: &TestsSection) -> std::vec::
 
 /// One finding at function `key`: the place pieces, then `the function `name``, then `why`
 /// when the rule's words take it.
-fn finding(c: &CrateNames<'_>, key: blaze_id::ItemKey, why: Option<&str>) -> Unresolved {
+fn finding(c: &CrateNames<'_>, key: blaze_ids::id::ItemKey, why: Option<&str>) -> Unresolved {
     let mut message = std::vec::Vec::new();
     let mut at = (0u32, 0u32);
     let text = c.tables.texts.get(&key);

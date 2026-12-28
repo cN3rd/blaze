@@ -55,7 +55,7 @@ fn a_dependency_names_read_is_kept_at_its_record_whole() {
 // THE RACE.
 
 fn cell() -> Want {
-    Want::Head(blaze_id::ItemKey(blaze_ids::ContentId::of("blaze-cli heads cover race", b"the cell")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::ContentId::of("blaze-cli heads cover race", b"the cell")))
 }
 
 /// Two workers, each a look then (on a miss) a put of its cover, interleaved as the tape draws;

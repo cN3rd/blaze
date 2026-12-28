@@ -9,7 +9,7 @@
 //! cell read is a [`CellRead`] beside it, in a list of its own sorted by (name, cell), so a
 //! record with no cell reads pays one count.
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::key::{ABSENT, KINDS, Kind, Name};
 use crate::wire::{Reader, WireError, Writer};

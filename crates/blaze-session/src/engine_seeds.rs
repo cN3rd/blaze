@@ -141,7 +141,7 @@ pub(crate) struct CrateAt {
     /// Its key's first 8 bytes: what every item key of it begins with.
     pub(crate) prefix: [u8; 8],
     /// Its key whole: what a worker's names name its crate by (`RequestHeads::publish`).
-    pub(crate) key: blaze_id::CrateItemKey,
+    pub(crate) key: blaze_ids::id::CrateItemKey,
     /// Its names record's key this request (`None`: its names failed).
     pub(crate) names_at: Option<Key>,
     pub(crate) member: bool,
@@ -484,7 +484,7 @@ impl<R: HeadRecords> DependencyFinder<R> {
 }
 
 /// The crate of the request's list whose key is `key` (the one a worker's names gave).
-fn crate_keyed(crates: &[CrateAt], key: blaze_id::CrateItemKey) -> Option<CrateAt> {
+fn crate_keyed(crates: &[CrateAt], key: blaze_ids::id::CrateItemKey) -> Option<CrateAt> {
     let from = crates.partition_point(|one| one.prefix < key.prefix());
     crates[from..].iter().take_while(|one| one.prefix == key.prefix()).find(|one| one.key == key).copied()
 }
@@ -494,7 +494,7 @@ fn crate_keyed(crates: &[CrateAt], key: blaze_id::CrateItemKey) -> Option<CrateA
 struct Fresh {
     cell: Want,
     /// Its crate as the freezing worker's names name it (`None`: they hold its item in none).
-    krate: Option<blaze_id::CrateItemKey>,
+    krate: Option<blaze_ids::id::CrateItemKey>,
     bytes: usize,
 }
 
@@ -1204,7 +1204,7 @@ impl<'p> RequestTable<'p> {
     /// makes the signature's const-parameter facts available beside its on-demand body/value
     /// evaluation.
     /// `None`: no record (or its crate is a member's, or has no names record today).
-    fn dependency(&self, cell: Want, krate: blaze_id::CrateItemKey) -> Option<&[u8]> {
+    fn dependency(&self, cell: Want, krate: blaze_ids::id::CrateItemKey) -> Option<&[u8]> {
         // Only a CLOSED dependency's head is valid by its key (lane H9, [`CrateAt::closed`]): a
         // crate that depends on a member has a head that moves with the member's text.
         let at = crate_keyed(&self.crates, krate).filter(|one| one.closed)?;
@@ -1712,7 +1712,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     }
 
     /// The crate `want`'s item is in, as this stretch's names give it.
-    fn krate(&self, want: Want) -> Option<blaze_id::CrateItemKey> {
+    fn krate(&self, want: Want) -> Option<blaze_ids::id::CrateItemKey> {
         NamesSource::crate_of(self.names, want.key()).and_then(|k| NamesSource::crate_key(self.names, k))
     }
 
@@ -1922,7 +1922,7 @@ impl<'t> KnownHeads for StretchHeads<'t, '_, '_> {
 }
 
 impl<'t> RequestHeads for StretchHeads<'t, '_, '_> {
-    fn publish(&self, cell: Want, krate: Option<blaze_id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError> {
+    fn publish(&self, cell: Want, krate: Option<blaze_ids::id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError> {
         match self.place(cell) {
             // `known` refuses every member head the table lacks before a freeze, so a member's
             // head here is the engine's own fault: said and refused, never kept (rule 3).
@@ -1975,7 +1975,7 @@ pub(crate) enum FirstFailed {
 
 impl RequestTable<'_> {
     /// `bytes`, frozen now for `cell` by one worker (front2 tables/seeds.rs `RequestHeads`).
-    fn publish(&self, cell: Want, krate: Option<blaze_id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError> {
+    fn publish(&self, cell: Want, krate: Option<blaze_ids::id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError> {
         let id = cell_key(cell);
         self.mark_read(id);
         let fresh = self.fresh.pin();
@@ -2021,7 +2021,7 @@ mod renew_tests {
             root,
             Tool(ContentId([1; 32])),
         ).expect("request table");
-        let cell = Want::Fn(blaze_id::ItemKey(ContentId([7; 32])));
+        let cell = Want::Fn(blaze_ids::id::ItemKey(ContentId([7; 32])));
         let id = head_cell_id(cell);
         std::thread::scope(|scope| {
             for _ in 0..12 {

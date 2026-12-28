@@ -32,7 +32,7 @@
 //! `LOCAL_INNER_BIT` as a u32, the edition's byte as a u32, and the local hygiene hash as a u64.
 //! Sans-IO, no recursion; allocated columns are owned.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use alloc::vec::Vec;
 use crate::atoms::wide;

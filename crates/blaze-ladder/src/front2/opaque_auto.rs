@@ -45,7 +45,7 @@ use std::format;
 
 use blaze_borrow::lower::InteriorPart;
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{Checked, CoroutineFacts, Hidden, ItemKey, List, PNode, PTy, PTys, PortableTys};

@@ -19,7 +19,7 @@
 //! - The traits: [`Items`], everything the type checker may ask of any crate, read from records
 //!   only, and [`Source`], the crate a task compiles, whose text is reached only with a
 //!   [`HasText`] proof. Each question by [`ItemKey`] has a form by [`Local`], a task's own
-//!   number for an item from its [`LocalTable`]; a `Local` is not `blaze_id::Portable`.
+//!   number for an item from its [`LocalTable`]; a `Local` is not `blaze_ids::id::Portable`.
 //! - The typed stops: [`NotBuilt`] for a question this layer cannot answer yet, inside
 //!   [`SurfaceError`]; [`BuildError`] for what a builder refuses.
 //!
@@ -89,7 +89,7 @@ mod through;
 mod through_scratch;
 pub mod tool_attrs;
 
-pub use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
+pub use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, NoItem};
 
 pub use crate::column::RecordBytes;
 pub use crate::crate_graph::{

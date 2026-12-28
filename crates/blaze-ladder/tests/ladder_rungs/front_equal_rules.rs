@@ -5,7 +5,7 @@ use crate::test_assert::Must;
 use blaze_build::{Abi, Intrinsic, OverflowChecks, Panic, intrinsics::target::Target};
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{CellId, Made, Phase, Planned, SVec, Stage, Task};
-use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front_words::{At, FnKind};
 use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};

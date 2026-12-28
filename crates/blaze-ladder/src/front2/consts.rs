@@ -34,7 +34,7 @@ use blaze_driver::diag_witness::Witness;
 use blaze_driver::world_hooks::ConstCallDecision;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_scope::body_macros::Prepares;

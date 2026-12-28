@@ -1945,7 +1945,7 @@ pub fn build_records_for_unit(
     root: &str,
     new: NewFront<'_>,
     records: &mut crate::code_records::RecordRun<'_>,
-    unit: Option<blaze_id::CrateItemKey>,
+    unit: Option<blaze_ids::id::CrateItemKey>,
     mut source: impl FnMut([u8; 32], Result<&str, blaze_build::SiteGap>),
 ) -> Result<(), RunError> {
     let key = records.builder.settings.overflow_checks;

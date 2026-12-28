@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 use blaze_format::{FormatError, Slice, Writer, WriterOpts};
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use crate::column::{
     Column, RecordBytes, Strings, Text, check_increasing, check_text, finish_with, index_of,

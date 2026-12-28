@@ -9,7 +9,7 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{Namespace, PathKind, ScopeBuilder};
 
 use super::entry::{Texts, input};

@@ -13,7 +13,7 @@ use blaze_core::sim::{Faults, Sim};
 use blaze_drive::{Input, Key, Name};
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind as PackKind, Limits as PackLimits, PackView};
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts};

@@ -77,11 +77,11 @@ pub(super) const WARM_CAP: usize = 16_384;
 /// Match named components from the item's home back to the crate root. A block
 /// can occur anywhere in the chain, even when its own display path is absent.
 fn audited_module_is<'a>(
-    mut module: blaze_id::ItemKey,
-    root: blaze_id::ItemKey,
+    mut module: blaze_ids::id::ItemKey,
+    root: blaze_ids::id::ItemKey,
     modules: usize,
     want: &[&str],
-    read: impl Fn(blaze_id::ItemKey) -> Result<Option<ModuleRow<'a>>, ItemsRecordError>,
+    read: impl Fn(blaze_ids::id::ItemKey) -> Result<Option<ModuleRow<'a>>, ItemsRecordError>,
 ) -> Result<bool, ParentError> {
     let mut names = want.iter().rev();
     for _ in 0..modules {
@@ -1613,7 +1613,7 @@ impl<'h> SuiteCache<'h> {
         if !self.names.lang_crates.contains(&krate) {
             return Ok(StdPurityGrant::None);
         }
-        let module_is = |item: blaze_id::ItemKey, want: &[&str]| {
+        let module_is = |item: blaze_ids::id::ItemKey, want: &[&str]| {
             let Some(module) = self.names.records.home_of(item) else {
                 return Ok(false);
             };
@@ -2309,7 +2309,7 @@ fn preflight_entry_wire_bytes(
 #[cfg(test)]
 mod purity_module_tests {
     use super::{ModuleOrigin, ModuleRow, ParentError, audited_module_is};
-    use blaze_id::{ContentId, ItemKey as ModuleKey};
+    use blaze_ids::id::{ContentId, ItemKey as ModuleKey};
 
     #[test]
     fn only_anonymous_ancestors_disappear_from_the_audited_path() {

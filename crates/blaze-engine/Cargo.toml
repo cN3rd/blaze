@@ -14,12 +14,11 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+# Content IDs and item identity (`id::ItemKey`).
 blaze-ids.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
 # Vec, BTreeMap, BTreeSet with the allocator always named: the crate's only collections.
-# `ContentId`: every out and cell digest.
-blaze-id.workspace = true
 # Names, kinds, keys, tools and cells (key.rs, cells.rs): kept, not rewritten (end-state.md D157). Depended on until the old machine is deleted, then moved here with their files.
 blaze-drive.workspace = true
 # The answer's stored form: the seam's digest, serial, flags and tree types (last.rs).

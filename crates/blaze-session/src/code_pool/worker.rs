@@ -2566,8 +2566,8 @@ mod tests {
     #[test]
     fn suite_makers_cache_shares_direct_entry_and_evicts_lru() {
         let mut cache = SuiteMakersCache::<FakeMaker>::new(2);
-        let direct_a = MakerStart::Direct(blaze_id::ItemKey(blaze_ids::ContentId([1; 32])));
-        let direct_b = MakerStart::Direct(blaze_id::ItemKey(blaze_ids::ContentId([2; 32])));
+        let direct_a = MakerStart::Direct(blaze_ids::id::ItemKey(blaze_ids::ContentId([1; 32])));
+        let direct_b = MakerStart::Direct(blaze_ids::id::ItemKey(blaze_ids::ContentId([2; 32])));
 
         let mut created = 0usize;
         let m1 = cache

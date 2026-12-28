@@ -17,7 +17,7 @@ use std::{
 };
 
 use blaze_expand::ProcKind;
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 
 use super::{Locked, Macro, Names, Resolve, uses::Uses};
 

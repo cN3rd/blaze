@@ -50,7 +50,7 @@ fn resolved(proc_macro: bool) -> (Names<'static>, [CrateInput<'static>; 2]) {
 }
 
 /// The text of the item keyed `key` in crate `krate`, if it has one.
-fn text_of(names: &Names<'static>, krate: usize, key: blaze_id::ItemKey) -> Option<(Option<&'static str>, &'static str)> {
+fn text_of(names: &Names<'static>, krate: usize, key: blaze_ids::id::ItemKey) -> Option<(Option<&'static str>, &'static str)> {
     names.krate(krate).tables.texts.get(&key).map(|(t, _)| (t.name, t.text))
 }
 

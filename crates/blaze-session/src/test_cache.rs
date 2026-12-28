@@ -169,7 +169,7 @@ pub(crate) fn compute_suite_digests_with_ctx(
 #[expect(clippy::too_many_arguments, reason = "computes closed and full unit closure digests from engine standing state")]
 pub(crate) fn compute_unit_closure_digest(
     unit_at: usize,
-    unit_key: blaze_id::CrateItemKey,
+    unit_key: blaze_ids::id::CrateItemKey,
     builder: &Builder,
     list: &blaze_world::crate_list::CrateList<'_>,
     ids: &RunIds<'_>,
@@ -327,7 +327,7 @@ pub(crate) fn compute_unit_closure_digest(
 /// or engine `Root` is present (used by `test_drive.rs` zero-spawn unit tests).
 #[cfg(test)]
 pub(crate) fn test_suite_digests(
-    unit_key: blaze_id::CrateItemKey,
+    unit_key: blaze_ids::id::CrateItemKey,
     builder: &Builder,
     ids: &RunIds<'_>,
     tools_digest: [u8; 32],
@@ -885,7 +885,7 @@ pub(crate) fn suite_id(unit: TestUnit<'_>, builder: &Builder, grants_digest: [u8
 
 /// Computes the stable suite identity for a workspace `[[bin]]` stub served via `CARGO_BIN_EXE_*`
 /// so its `SuiteCache::verified` (`BZTV`) set persists across runs under today's `Certificate`.
-pub(crate) fn bin_cache_id(package: &str, bin_name: &str, key: blaze_id::CrateItemKey, builder: &Builder) -> ContentId {
+pub(crate) fn bin_cache_id(package: &str, bin_name: &str, key: blaze_ids::id::CrateItemKey, builder: &Builder) -> ContentId {
     let mut h = Hasher::new(SUITE_ID_DOMAIN);
     h.part(package.as_bytes())
         .part(b"bin-exe:")
@@ -5077,10 +5077,10 @@ mod tests {
         let builder = test_builder_for_cache();
         let unit = TestUnit {
             at: 0,
-            key: blaze_id::CrateItemKey(ContentId([0x71; 32])),
+            key: blaze_ids::id::CrateItemKey(ContentId([0x71; 32])),
             package: "fixture_pkg",
             target: "tests",
-            tests: TestRows::Main(blaze_id::ItemKey(ContentId([0x72; 32]))),
+            tests: TestRows::Main(blaze_ids::id::ItemKey(ContentId([0x72; 32]))),
             edition: blaze_surface::Edition::E2024,
             expose_bins: false,
         };
@@ -5278,7 +5278,7 @@ mod tests {
         use blaze_core::FileName;
         use blaze_core::sim::{Faults, Sim};
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
@@ -5415,7 +5415,7 @@ mod tests {
             key: CrateItemKey(ContentId([S0; 32])),
             package: "big_suite",
             target: "lib",
-            tests: TestRows::Main(blaze_id::ItemKey(ContentId([0x88; 32]))),
+            tests: TestRows::Main(blaze_ids::id::ItemKey(ContentId([0x88; 32]))),
             edition: blaze_surface::Edition::E2024,
             expose_bins: false,
         };
@@ -5552,7 +5552,7 @@ mod tests {
         use blaze_core::FileName;
         use blaze_core::sim::{Faults, Sim};
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
@@ -5693,7 +5693,7 @@ mod tests {
             key: CrateItemKey(ContentId([S0; 32])),
             package: "revert_suite",
             target: "lib",
-            tests: TestRows::Main(blaze_id::ItemKey(ContentId([0x89; 32]))),
+            tests: TestRows::Main(blaze_ids::id::ItemKey(ContentId([0x89; 32]))),
             edition: blaze_surface::Edition::E2024,
             expose_bins: false,
         };
@@ -5826,10 +5826,10 @@ mod tests {
         let builder = test_builder_for_cache();
         let unit = TestUnit {
             at: 0,
-            key: blaze_id::CrateItemKey(ContentId([0x73; 32])),
+            key: blaze_ids::id::CrateItemKey(ContentId([0x73; 32])),
             package: "cli_integration",
             target: "tests",
-            tests: TestRows::Main(blaze_id::ItemKey(ContentId([0x74; 32]))),
+            tests: TestRows::Main(blaze_ids::id::ItemKey(ContentId([0x74; 32]))),
             edition: blaze_surface::Edition::E2024,
             expose_bins: true,
         };
@@ -5924,7 +5924,7 @@ mod tests {
         let Ok(record) = blaze_scope::tests_record::TestsRecord::open(&bytes.0) else { panic!("harness test record") };
         let unit = TestUnit {
             at: 0,
-            key: blaze_id::CrateItemKey(ContentId([0x75; 32])),
+            key: blaze_ids::id::CrateItemKey(ContentId([0x75; 32])),
             package: "pkg",
             target: "tests",
             tests: TestRows::Harness(record),
@@ -5932,7 +5932,7 @@ mod tests {
             expose_bins: false,
         };
         let row = TestRow {
-            key: blaze_id::ItemKey(ContentId([0x77; 32])),
+            key: blaze_ids::id::ItemKey(ContentId([0x77; 32])),
             path: "pkg::prints",
             should_panic: ShouldPanic::No,
             ignore: None,
@@ -5970,15 +5970,15 @@ mod tests {
         let builder = test_builder_for_cache();
         let unit = TestUnit {
             at: 0,
-            key: blaze_id::CrateItemKey(ContentId([0x75; 32])),
+            key: blaze_ids::id::CrateItemKey(ContentId([0x75; 32])),
             package: "grant_pkg",
             target: "tests",
-            tests: TestRows::Main(blaze_id::ItemKey(ContentId([0x76; 32]))),
+            tests: TestRows::Main(blaze_ids::id::ItemKey(ContentId([0x76; 32]))),
             edition: blaze_surface::Edition::E2024,
             expose_bins: false,
         };
         let row = TestRow {
-            key: blaze_id::ItemKey(ContentId([0x77; 32])),
+            key: blaze_ids::id::ItemKey(ContentId([0x77; 32])),
             path: "grant_pkg::net_test",
             should_panic: ShouldPanic::No,
             ignore: None,

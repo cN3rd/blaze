@@ -118,7 +118,7 @@ impl<'a> CallBoundsTable {
         clauses: Option<&[tc::PClause]>,
         tys: tc::PTys<'_>,
         regions: &dyn RegionFacts,
-        future: Option<blaze_id::ItemKey>,
+        future: Option<blaze_ids::id::ItemKey>,
         extra_outlives: &[(u32, Region)],
     ) {
         let made = match (head, clauses) {
@@ -164,7 +164,7 @@ fn make<'a>(
     clauses: &[tc::PClause],
     tys: tc::PTys<'_>,
     regions: &dyn RegionFacts,
-    future: Option<blaze_id::ItemKey>,
+    future: Option<blaze_ids::id::ItemKey>,
     extra_outlives: &[(u32, Region)],
 ) -> Result<CallBoundsBuf, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);

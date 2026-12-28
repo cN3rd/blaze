@@ -18,7 +18,7 @@
 //! blaze-scope test an_edit_voids_only_the_items_it_touches`:
 //! `test tests::items_grain::an_edit_voids_only_the_items_it_touches ... ok`.
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};

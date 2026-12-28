@@ -5,7 +5,7 @@
 use crate::{Ty, TyListId, Tys, hash, ids::ix};
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use core::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]

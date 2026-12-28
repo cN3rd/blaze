@@ -1314,7 +1314,7 @@ fn panic(out: &mut Out<'_>, name: &str) -> Result<(), ExpandError> {
 
 #[cfg(test)]
 fn test_builtin(which: BuiltinFn) -> crate::MacroDefinition {
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use crate::{DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition};
 
     let at = DefAt {

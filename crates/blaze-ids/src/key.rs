@@ -420,7 +420,7 @@ pub struct KindTag(u16);
 pub mod kinds {
     use super::KindTag;
 
-    /// blaze-id `ItemKey`: an item's content id.
+    /// `blaze_ids::id::ItemKey`: an item's content id.
     pub const ITEM_KEY: KindTag = KindTag(1);
     /// blaze-typeck `ItemKey`: the front end's 128-bit item key.
     pub const TYPECK_ITEM: KindTag = KindTag(2);

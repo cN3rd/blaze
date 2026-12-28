@@ -72,7 +72,7 @@ const SHAPE: &[(&str, &[&str])] = &[("C", &["own"]), ("Other", &["own"]), ("B", 
 type Text = std::string::String;
 
 fn tool() -> blaze_drive::key::Tool {
-    blaze_drive::key::Tool(blaze_id::ContentId::of("blaze-ladder failed once test", b"head"))
+    blaze_drive::key::Tool(blaze_ids::id::ContentId::of("blaze-ladder failed once test", b"head"))
 }
 
 /// Cell `w` by its item's name.
@@ -88,7 +88,7 @@ struct Run {
 }
 
 /// `order`'s cells, each asked twice through one source and one owned recorder, under `plant`.
-fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], plant: FailPlant) -> Result<Run, Broke> {
+fn asked_in(names: Src, sized: Option<blaze_ids::id::ItemKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], plant: FailPlant) -> Result<Run, Broke> {
     let g = a();
     let rec = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });

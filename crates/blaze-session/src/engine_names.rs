@@ -3324,7 +3324,7 @@ impl Job<'_, '_> {
             exports.push(proof);
         }
         let heads = Vec::from_iter(exports.iter().map(|proof| proof.bytes()));
-        let need = |keys: &[blaze_id::CrateItemKey]| {
+        let need = |keys: &[blaze_ids::id::CrateItemKey]| {
             for key in keys {
                 if !self.crates.iter().any(|krate| krate.input.key == *key) {
                     return Ok(refuse("a needed crate the world does not hold", String::from("the resolution needs a crate's record this command's world does not hold")));
@@ -3833,7 +3833,7 @@ fn diff_names_cell_masks(
 struct ShadowedNames {
     test: bool,
     expr_all: bool,
-    expr_modules: std::vec::Vec<blaze_id::ItemKey>,
+    expr_modules: std::vec::Vec<blaze_ids::id::ItemKey>,
 }
 
 impl ShadowedNames {
@@ -3841,7 +3841,7 @@ impl ShadowedNames {
         self.expr_all || !self.expr_modules.is_empty()
     }
 
-    fn module_expr_shadowed(&self, module: blaze_id::ItemKey) -> bool {
+    fn module_expr_shadowed(&self, module: blaze_ids::id::ItemKey) -> bool {
         self.expr_all || self.expr_modules.binary_search(&module).is_ok()
     }
 
@@ -3956,7 +3956,7 @@ fn shadowed_in_names(pool: NamesPool, names_bytes: &[u8], dep_exports: &[Verifie
     let is_fn_macro = |def: blaze_surface::Def| {
         matches!(def.kind, blaze_surface::DefKind::Macro(shapes) if shapes.accepts(blaze_surface::CallShape::FnLike))
     };
-    let visible_from = |vis: blaze_surface::Visibility, chain: &[blaze_id::ItemKey], krate: blaze_id::CrateItemKey| -> bool {
+    let visible_from = |vis: blaze_surface::Visibility, chain: &[blaze_ids::id::ItemKey], krate: blaze_ids::id::CrateItemKey| -> bool {
         match vis {
             blaze_surface::Visibility::Public => true,
             blaze_surface::Visibility::Crate(k) => k == krate,
@@ -3979,7 +3979,7 @@ fn shadowed_in_names(pool: NamesPool, names_bytes: &[u8], dep_exports: &[Verifie
             break;
         }
     }
-    let is_stdlib_macro = |crates: &[&str], mac: &str, key: blaze_id::ItemKey, shape: blaze_surface::CallShape| -> bool {
+    let is_stdlib_macro = |crates: &[&str], mac: &str, key: blaze_ids::id::ItemKey, shape: blaze_surface::CallShape| -> bool {
         dep_exports.iter().any(|proof| {
             let dep = blaze_scope::scope_record::DepRecord::open(*proof);
             if !crates.contains(&dep.name()) {
@@ -4016,10 +4016,10 @@ fn shadowed_in_names(pool: NamesPool, names_bytes: &[u8], dep_exports: &[Verifie
             v1_scope.view().get(blaze_surface::Namespace::Macros, mac).map_or(false, |b| matches_def(b.def))
         })
     };
-    let is_stdlib_expr_macro = |mac: &str, key: blaze_id::ItemKey| -> bool {
+    let is_stdlib_expr_macro = |mac: &str, key: blaze_ids::id::ItemKey| -> bool {
         is_stdlib_macro(&["core", "alloc", "std"], mac, key, blaze_surface::CallShape::FnLike)
     };
-    let is_stdlib_test_attr = |attr: &str, key: blaze_id::ItemKey| -> bool {
+    let is_stdlib_test_attr = |attr: &str, key: blaze_ids::id::ItemKey| -> bool {
         is_stdlib_macro(&["core", "std"], attr, key, blaze_surface::CallShape::Attr)
     };
 
@@ -4103,7 +4103,7 @@ fn shadowed_in_names(pool: NamesPool, names_bytes: &[u8], dep_exports: &[Verifie
             let mut glob_seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
             const MAX_GLOB_STEPS: usize = 256;
 
-            let mut record_direct_expr = |module: blaze_id::ItemKey, expr_all: &mut bool| {
+            let mut record_direct_expr = |module: blaze_ids::id::ItemKey, expr_all: &mut bool| {
                 // An anonymous block module sits inside an enclosing fn/const/static item owned by its
                 // nearest non-anonymous ancestor module; mark that enclosing module so its body is covered.
                 let owner_mod = if names.anonymous(module) {
@@ -4592,7 +4592,7 @@ pub(crate) mod schedule_test {
     #[test]
     fn lazy_exports_verifies_once_across_concurrent_workers() {
         let storage = ScopeStorage::default();
-        let key = blaze_id::CrateItemKey(ContentId::of("test lazy_exports_once", b"lazy_hub"));
+        let key = blaze_ids::id::CrateItemKey(ContentId::of("test lazy_exports_once", b"lazy_hub"));
         let raw = blaze_scope::crate_scope::error_record(key, "lazy_hub", blaze_surface::Edition::E2024).expect("error_record");
         let aligned = blaze_scope::resolve::aligned(&raw, &storage);
         let lazy = &LazyExports::new(aligned, "lazy_hub_concurrent", None);
@@ -4624,7 +4624,7 @@ pub(crate) mod schedule_test {
 
     #[test]
     fn shadowed_test_proc_macro_records_definition_cell_while_builtin_test_does_not() {
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_surface::Edition;
         use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -4715,7 +4715,7 @@ pub(crate) mod schedule_test {
 
     #[test]
     fn shadowed_std_expr_macro_records_definition_cell_while_normal_crate_does_not() {
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_surface::Edition;
         use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -4821,7 +4821,7 @@ pub(crate) mod schedule_test {
 
     #[test]
     fn stdlib_prelude_test_attr_does_not_trigger_shadowed_definition_reads() {
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::crate_scope::resolve_crate;
         use blaze_scope::prepares::Prepares;
         use blaze_scope::resolve::{CrateInput, SourceTexts};
@@ -4902,7 +4902,7 @@ pub(crate) mod schedule_test {
 
     #[test]
     fn module_local_expr_macro_shadowing_excludes_root_and_includes_descendants() {
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_surface::{Edition, Namespace};
         use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -5344,7 +5344,7 @@ mod proc_macro_reads_tests {
         );
 
         // Proc-macro `CrateScope` source key differs from non-proc-macro source key for the same crate key.
-        let key = blaze_id::CrateItemKey(ContentId([0x11; 32]));
+        let key = blaze_ids::id::CrateItemKey(ContentId([0x11; 32]));
         assert_ne!(
             crate::names::crate_scope_source(key, true),
             crate::names::crate_scope_source(key, false),
@@ -5361,7 +5361,7 @@ mod proc_macro_reads_tests {
     fn proc_module_gate_refuses_unavailable_registered_module_without_text_fallback() {
         use super::{Why, proc_module_gate};
         use blaze_expand::ProcKind;
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_proc_macro::module::{Exported, ModuleError, ModuleRecord};
 
         let env = crate::proc_runner::TestProcEnv::new();
@@ -5418,7 +5418,7 @@ mod proc_macro_reads_tests {
 
         let src = "#![no_core]\npub fn outer() { struct Local; let _ = Local; }\npub mod sub { pub struct S; }\n";
         let storage = ScopeStorage::default();
-        let krate_key = blaze_id::CrateItemKey(ContentId::of("d189-test-crate", b"demo"));
+        let krate_key = blaze_ids::id::CrateItemKey(ContentId::of("d189-test-crate", b"demo"));
         let input = CrateInput {
             key: krate_key,
             name: "demo",
@@ -5604,7 +5604,7 @@ mod proc_macro_reads_tests {
 
     #[test]
     fn diff_names_cell_masks_and_dep_module_reads_emit_bloom_masks() {
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::names_cells::{InterfaceCell, name_bloom_bits};
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_surface::{Edition, Namespace};

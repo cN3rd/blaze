@@ -32,7 +32,7 @@
 
 use std::{boxed::Box, string::String};
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck as tc;
 use blaze_typeck::PTy;
 use blaze_unit_graph::StdIs;

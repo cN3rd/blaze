@@ -325,7 +325,7 @@ pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want) -> &'static 
 /// error does not name (front2 header_written.rs says the same of an impl's member). So the
 /// text is shown for a head lowered over its own text alone, and only when the slice is
 /// spelled as a path: another text's range is never shown as this one's path.
-fn written_path<'n>(records: &'n Records<'n>, item: blaze_id::ItemKey, start: u32, end: u32, at: usize) -> Option<&'n str> {
+fn written_path<'n>(records: &'n Records<'n>, item: blaze_ids::id::ItemKey, start: u32, end: u32, at: usize) -> Option<&'n str> {
     use blaze_surface::ItemDetail;
     if matches!(records.detail_of(item)?, ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::Impl) {
         return None;

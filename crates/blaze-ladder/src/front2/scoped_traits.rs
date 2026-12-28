@@ -96,7 +96,7 @@ impl ScopedWitnessTable {
 #[cfg(test)]
 mod witness_tests {
     use super::{ItemKey, LibKey, Name, ScopedWitnessTable, Shape, WitnessResolution::{Ambiguous, Missing, Resolved}};
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     #[test]
     fn named_siblings_require_selection_and_nested_overrides_restore_ambiguity() {

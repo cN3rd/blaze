@@ -171,7 +171,7 @@ use crate::resolve::Resolver;
 /// declaration must never be mistaken for such a unit.
 pub(crate) fn optional_target_layout<'n>(
     names: impl source::NamesSource<'n>,
-    module: blaze_id::ItemKey,
+    module: blaze_ids::id::ItemKey,
 ) -> Result<Option<blaze_ty::TargetLayout>, &'static str> {
     let atoms = types::module_cfg(names, module)?;
     if atoms.is_empty() { Ok(None) } else { types::layout_from_cfg(atoms).map(Some) }

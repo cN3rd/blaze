@@ -7,7 +7,7 @@
 //! A crate's cfg is the target's atoms as the toolchain record states them, the profile's
 //! (`debug_assertions`), and a `feature` atom per feature on.
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use alloc::vec::Vec;
 use crate::WorldStorage;
 use blaze_scope::units::{toolchain_edition, toolchain_unit_hasher};

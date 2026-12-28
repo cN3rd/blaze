@@ -12,7 +12,7 @@
 use core::fmt;
 
 use blaze_expand::Failed;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use crate::names::{PathError, Why};
 use crate::resolve::{ExpandNote, Names, NamesNote};

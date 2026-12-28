@@ -27,7 +27,7 @@ use blaze_build_script::probe_check::{
 };
 use parking_lot::Mutex;
 use blaze_fetch::{FileBytes, PackView};
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::{Hasher, producer::Producers};
 use blaze_ladder::crates::DirShelf;
 use blaze_ladder::front2::body_host::BodySources;

@@ -418,7 +418,7 @@ mod into_present_tests {
     use crate::test_support::Require;
     use blaze_drive::cells::Cell;
     use blaze_drive::key::{Kind, Name};
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
     use blaze_sim::{Broke, Config, Tape, check};
     use crate::engine::Gen;
     use crate::sim::{broke_oracle, oracle_msg};

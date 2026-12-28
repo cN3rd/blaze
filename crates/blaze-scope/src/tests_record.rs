@@ -35,7 +35,7 @@
 //! order writes equal bytes). A reader checks the header and bounds and finds a test by its
 //! path with a binary search in place.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
 use blaze_surface::{AttrKind, ItemDetail, RecordBytes};
 

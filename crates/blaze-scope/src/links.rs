@@ -30,7 +30,7 @@
 //! (each an [`Unfollowed`] kind the core keeps).
 
 use hashbrown::HashMap;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{
     Asker, BindingState, CellSeen, DECLARED_VIS, ImportsView, LinksView, Passed, RecordBytes, RowVis, Segments, SeenFrom,
     Table, TableRefused, TargetView, imports_part, links_part, mark_cell, merge,

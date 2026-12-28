@@ -41,7 +41,7 @@ use core::fmt::Write as _;
 use blaze_build_script::OutputsRef;
 use blaze_expand::seen::{MemberDirError, SeenRoot};
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use alloc::vec::Vec;
 use blaze_surface::Edition;

@@ -8,7 +8,7 @@ use std::string::String;
 use std::vec::Vec;
 use std::{format, vec};
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
 use blaze_sim::{Broke, Config, Origin, Tape, Verdict};
 use blaze_surface::{NameList, SurfaceError};

@@ -37,7 +37,7 @@
 use alloc::collections::TryReserveError;
 pub use blaze_drive::Key as CodeKey;
 use blaze_drive::table::{Hashed, Table, TableError};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec as CapVec;

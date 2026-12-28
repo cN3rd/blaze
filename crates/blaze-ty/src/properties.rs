@@ -598,7 +598,7 @@ impl Tys {
 mod tests {
     use super::{BitPlane, False, Flags, List, Mutability, Prop, True, Tys, UNKNOWN, Unknown, ix};
     use crate::{Region, Ty};
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
 
     #[test]
     fn packed_properties_cross_word_boundary_without_changing_snapshot_order() {

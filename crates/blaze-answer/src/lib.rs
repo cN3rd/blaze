@@ -180,7 +180,7 @@ pub(crate) fn must_some<T>(value: Option<T>, msg: &str) -> T {
 
 use core::fmt;
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 pub use crate::answer::{AnswerView, Health, RootView, SegmentRef, nothing_changed, summary_of};
 pub use crate::commit::{Commit, Effects, RowIn, Write, compact, has_findings};

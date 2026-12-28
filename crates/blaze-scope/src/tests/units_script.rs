@@ -12,7 +12,7 @@ use std::boxed::Box;
 
 use blaze_build_script::instr::OutputLimits;
 use blaze_build_script::{Outputs, OutputsRef};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs, UnitId};
 

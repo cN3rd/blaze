@@ -128,7 +128,7 @@ fn glob_uses_inside_bodies_through_front2() {
     let mut buckets = None;
     let mut failed = Vec::new();
     let mut report: Vec<String> = Vec::new();
-    let mut cases: Vec<(String, blaze_id::ItemKey, &str, Must)> = Vec::new();
+    let mut cases: Vec<(String, blaze_ids::id::ItemKey, &str, Must)> = Vec::new();
     for &(path, proves) in CLEAN {
         cases.push((path.join("::"), find(path), proves, Must::Clean));
     }

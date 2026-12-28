@@ -88,7 +88,7 @@ use core::fmt;
 
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Kind, Name, content_key};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::collections::BTreeMap;
 

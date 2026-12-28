@@ -2,7 +2,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_zir::{Extensions, file_items::{Bodies, Outline, outline_with_defaults}};
 use alloc::vec::Vec;
 

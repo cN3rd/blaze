@@ -18,7 +18,7 @@
 //! tokens only: equal for any builder (rule 25).
 
 use blaze_expand::origin_column::{ColumnError, InputShape, OriginColumn, OriginsRef, TextMark, input_places};
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use crate::resolve::ScopeStorage;
 use alloc::vec::Vec;
 use blaze_surface::{Edition, ItemIndex};
@@ -204,7 +204,7 @@ pub fn kept<'a>(
 pub fn column_of<'a>(
     call: ItemKey,
     places: &[(u32, u32, u32)],
-    roots: &[(u32, blaze_id::CrateItemKey)],
+    roots: &[(u32, blaze_ids::id::CrateItemKey)],
     origins: &[blaze_zir::Origin],
     input: blaze_expand::origin_column::InputIndex<'_>,
     expansion: (&blaze_expand::TokenStream, ContentId),
@@ -412,7 +412,7 @@ fn origins_reject_inconsistent_places_and_trailing_column_bytes() {
 fn repeated_contexts_match_direct_projection_before_and_after_dollar_crate() {
     use blaze_expand::{Ctx, CtxNode, DefSite, Mark, MarkOf, Spacing, TokenOrigin, TokenStream, Transparency};
     use blaze_expand::origin_column::InputIndex;
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
 
     let call = ItemKey(ContentId([1; 32]));
     let krate = CrateItemKey(ContentId([2; 32]));

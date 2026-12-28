@@ -3,7 +3,7 @@
 
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
@@ -654,7 +654,7 @@ mod tests {
 
 use blaze_drive::cells::Cell;
     use blaze_drive::key::{Key, Kind, Name};
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
     use alloc::vec::Vec;
 
     use super::{Commit, Effects, RowIn, Write};

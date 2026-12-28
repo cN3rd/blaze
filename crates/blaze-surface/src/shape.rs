@@ -37,7 +37,7 @@
 use core::fmt;
 use core::num::NonZeroU8;
 
-use blaze_id::{ContentId, ItemKey, Portable};
+use blaze_ids::id::{ContentId, ItemKey, Portable};
 
 /// A reference's or a raw pointer's mutability.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]

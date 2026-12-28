@@ -58,7 +58,7 @@ fn a_record_not_of_the_form_is_refused() {
 #[test]
 fn harnessless_targets_each_have_one_main() {
     for n in [1u8, 2] {
-        let main = blaze_id::ItemKey(blaze_id::ContentId([n; 32]));
+        let main = blaze_ids::id::ItemKey(blaze_ids::id::ContentId([n; 32]));
         let tests = super::TestRows::Main(main);
         assert_eq!(tests.len(), 1);
         let row = tests.row(0).expect("valid test row").expect("one invocation");
@@ -77,7 +77,7 @@ fn harnessless_targets_each_have_one_main() {
 fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
     use core::sync::atomic::{AtomicUsize, Ordering};
 
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::resolve::{CrateInput, SourceTexts};

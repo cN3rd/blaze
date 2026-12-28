@@ -2893,7 +2893,7 @@ pub(crate) fn tell_public(store: &mut dyn Store<'_>, names: &Names<'_>) {
 /// so proc-macro crates automatically inherit every future `SOURCE_DOMAIN` bump while invalidating
 /// pre-fix cached proc-macro `CrateScope` records computed before `JobTexts::proc_exports` was wired
 /// (without churning non-proc-macro crates).
-pub(crate) fn crate_scope_source(key: blaze_id::CrateItemKey, proc_macro: bool) -> ContentId {
+pub(crate) fn crate_scope_source(key: blaze_ids::id::CrateItemKey, proc_macro: bool) -> ContentId {
     if proc_macro {
         let mut tagged = [0u8; 33];
         tagged[..32].copy_from_slice(&key.0.0);
@@ -2908,7 +2908,7 @@ pub(crate) fn crate_scope_source(key: blaze_id::CrateItemKey, proc_macro: bool) 
 /// toggling `--allow-unsafe` never reuses a cached scope verdict from the opposite policy, while
 /// leaving blessed platform crates and `UnsafePolicy::Allow` byte-identical to [`crate_scope_source`].
 pub(crate) fn crate_scope_source_with_policy(
-    key: blaze_id::CrateItemKey,
+    key: blaze_ids::id::CrateItemKey,
     proc_macro: bool,
     policy: UnsafePolicy,
     is_blessed: bool,
@@ -3031,7 +3031,7 @@ mod unresolved_tests {
 
     #[test]
     fn dollar_crate_without_dependency() {
-        let kind = PathKind::DollarCrate(blaze_id::CrateItemKey(super::ContentId([1; 32])));
+        let kind = PathKind::DollarCrate(blaze_ids::id::CrateItemKey(super::ContentId([1; 32])));
         expect(Unresolved::NoCrate, kind, &["f"], 0, "unresolved-dollar-crate", "the crate named by `$crate` in `$crate::f` is not a dependency");
     }
 
@@ -3084,7 +3084,7 @@ mod unresolved_tests {
     }
     #[test]
     fn parallel_scope_record_is_byte_identical_to_serial() {
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::crate_scope::resolve_crate_verified_with;
         use blaze_scope::graph::Sysroot;
         use blaze_scope::prepares::Prepares;
@@ -3165,7 +3165,7 @@ mod unresolved_tests {
     #[test]
     fn large_crate_parallel_scope_record_matches_serial() {
         use core::fmt::Write as _;
-        use blaze_id::CrateItemKey;
+        use blaze_ids::id::CrateItemKey;
         use blaze_scope::crate_scope::resolve_crate_verified_with;
         use blaze_scope::graph::Sysroot;
         use blaze_scope::prepares::Prepares;

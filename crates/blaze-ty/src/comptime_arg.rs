@@ -149,7 +149,7 @@ impl LinearConstExpr {
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
 
     use super::{ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm};
     use crate::{ArgKind, Const, List, Region, Ty, TyCx, UintTy};

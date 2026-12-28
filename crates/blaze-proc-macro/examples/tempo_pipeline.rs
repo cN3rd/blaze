@@ -45,7 +45,7 @@ use blaze_expand::{
     DefAt, DefSite, Export, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, MacroKind, Place, PlaceOf,
     ProcCall, ProcDiagnostic, ProcKind, ProcLevel, Produced, TokenStream,
 };
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_manifest::lock::{Checksum, Lock, LockSource};
 use blaze_zir::{Bodies as ParseBodies, ItemKind, ZirView, outline_auto_extensions};
 use blaze_zir::body::{

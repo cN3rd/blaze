@@ -38,7 +38,7 @@
 //! only. Sans-IO: the caller puts the records and reads them back.
 // #![blaze::sans_io]
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use alloc::borrow::Cow;
 use alloc::collections::TryReserveError;

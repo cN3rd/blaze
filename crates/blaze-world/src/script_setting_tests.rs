@@ -15,7 +15,7 @@ use blaze_toolchain::Shelf;
 use blaze_unit_graph::{CfgAtom, UnitKind};
 use edition::{Edition as Syntax, PackageEdition};
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::lib_features_record::{FeatureMemory, FeatureRecordWhy, FeatureRecords, decode, encode, features_key, phases};
 use crate::script_setting::{FeatureTableError, feature_table, feature_table_by, pinned_table, probe_table, scan_phases, shipped};

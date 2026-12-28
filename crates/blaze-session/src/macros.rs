@@ -166,7 +166,7 @@ fn elided_subject_out(subject: ContentId) -> ContentId {
     hash.finish()
 }
 
-pub(crate) fn elided_crate_key(name: &str, version: &str) -> blaze_id::CrateItemKey {
+pub(crate) fn elided_crate_key(name: &str, version: &str) -> blaze_ids::id::CrateItemKey {
     blaze_proc_macro::hook::crate_key(&std::format!("{:x}", elided_module_out(name, version)))
 }
 

@@ -32,7 +32,7 @@ use core::fmt::Write as _;
 
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{Phase, Planned, Stage, Task};
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 
 use super::cost::{Cost, Gauge};
 use super::head::{SeededHeads, SeededHeadsOpts};

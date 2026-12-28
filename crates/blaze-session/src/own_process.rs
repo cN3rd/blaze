@@ -1028,7 +1028,7 @@ pub(crate) fn probe_direct_mmap_for_start<D: Driver>(
 pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'h>>>(
     launch: &Launch<'_>,
     picked: &crate::run_package::Program<'_>,
-    program_unit: blaze_id::CrateItemKey,
+    program_unit: blaze_ids::id::CrateItemKey,
     builder: Builder,
     front: F,
     procs: crate::job_texts::Procs<'_>,
@@ -4183,7 +4183,7 @@ fn format_dock_symbol<'r, 'a, F: Front, R: run_parent::Folder>(
 struct LiveDriver<'s> {
     session: &'s mut crate::hot_reload::LiveReloadSession,
     picked: &'s crate::run_package::Program<'s>,
-    program_unit: blaze_id::CrateItemKey,
+    program_unit: blaze_ids::id::CrateItemKey,
     builder: Builder,
     shelf: &'s str,
 }

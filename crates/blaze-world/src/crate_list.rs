@@ -42,7 +42,7 @@
 //! `m > 0` (`n` entries of 4 bytes, module ordinal or [`NONE`]), `u` runs of [`RUN`] bytes,
 //! `q` producers and `p` macros of [`SUBJECT`] bytes, then the string heap.
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use alloc::vec::Vec;
 use blaze_scope::crate_env::{BinNames, EnvFacts, SeenRoot};
 use blaze_scope::resolve::SourceTexts;

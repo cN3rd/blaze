@@ -37,7 +37,7 @@ use core::cell::{Cell, RefCell};
 use hashbrown::HashSet;
 use blaze_zir::body_paths::{InputMark, UseBinding, WrittenPath, call_path, input_mark, item_name, macro_rules_parts, use_bindings};
 use blaze_zir::nested::{MacroEffect, Nested, NestedCall, NestedKind, scan};
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_surface::{Namespace, PathKind, Range};
 
@@ -957,7 +957,7 @@ mod tests {
     use core::cell::Cell;
     use alloc::vec::Vec;
 
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use blaze_surface::{Namespace, PathKind, Range};
 
     use super::{BodyAt, BodyNames, FileSurface, Plant, SurfaceWhy, file_surface, file_surface_placed, surface_key, surface_key_placed};

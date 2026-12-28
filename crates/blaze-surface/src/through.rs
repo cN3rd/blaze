@@ -12,7 +12,7 @@
 //! user's, where the name is used). The merge is commutative, so the result does not depend on
 //! the order of the edges or of the walk.
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 
 use crate::kind::{AmbiguityKind, BindingState, Def, Visibility};
 use crate::module_scope::Globs;

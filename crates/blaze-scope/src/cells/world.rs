@@ -12,7 +12,7 @@ use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_sim::Tape;
 
 use super::{CellPlant, Cells, DepAnswer, DepNames, FragId, Value};

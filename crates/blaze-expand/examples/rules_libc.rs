@@ -29,7 +29,7 @@ use blaze_expand::{
     Prepared, ProcCall, Produced, TokenKind, TokenStream, call_key, expand_prepared, find_calls,
     lex, prepare,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 
 /// The outside of the expansions: nothing a declarative macro reads.

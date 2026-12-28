@@ -24,7 +24,7 @@
 //! ```
 
 use crate::test_assert::Must;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::{Toolchain, syntax_of};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::heads::{HeadError, Store, Want};

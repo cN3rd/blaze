@@ -761,7 +761,7 @@ mod tests {
         let mut cx = TyCx::new();
         let r = cx.tys.re_early_param(0);
         let args = cx.tys.mk_list(&[r.arg()]);
-        let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
+        let def = cx.tys.def(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([1; 32])));
         let len = cx.tys.const_unevaluated(def, args);
         let array = cx.tys.array(Ty::BOOL, len);
         assert_eq!(mentions_region_in_tys(&cx.tys, array, r), Ok(true));

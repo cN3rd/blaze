@@ -3,7 +3,7 @@
 //! Expansion rows refer to a digest stored after this section's chain rows.
 
 use blaze_zir::file_items::Outline;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::{Item, RecordBytes};
 
 use super::{ItemsRecord, ItemsRecordError, NONE, T_ITEMS, id_at, le32, pad, put32, u32_of};

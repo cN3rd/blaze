@@ -126,7 +126,7 @@ fn an_extern_block_in_a_body_declares_its_fns_and_statics() {
     let mut buckets = None;
     let mut failed = Vec::new();
     let mut report: Vec<String> = Vec::new();
-    let mut cases: Vec<(String, blaze_id::ItemKey, &str, Option<&str>)> = Vec::new();
+    let mut cases: Vec<(String, blaze_ids::id::ItemKey, &str, Option<&str>)> = Vec::new();
     for &(n, p) in CLEAN {
         cases.push((n.to_string(), find(0, &[n]), p, None));
     }

@@ -214,7 +214,7 @@ impl crate::engine_check::EarlyJit {
     pub(crate) fn emit_entry<'n>(
         &self,
         item: blaze_typeck::ItemKey,
-        lib: blaze_id::ItemKey,
+        lib: blaze_ids::id::ItemKey,
         mut open: impl FnMut() -> Option<OrderRecords<'n>>,
     ) {
         use crate::engine_check::{EarlyCalls, EarlyEntry};
@@ -578,7 +578,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     super::completeness::audit_jit_runnability(names, found, ids)?;
 
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Roots));
-    let native_export_items: &[blaze_id::ItemKey] = native_send.map_or(&[], |s| s.items);
+    let native_export_items: &[blaze_ids::id::ItemKey] = native_send.map_or(&[], |s| s.items);
     let roots = run_roots(
         names.records,
         names.lang_crates,

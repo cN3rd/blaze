@@ -52,7 +52,7 @@ use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::boxed::Box;
 use crate::resolve::ScopeStorage;
 use alloc::rc::Rc;
@@ -2601,7 +2601,7 @@ pub struct CurrentFile<'a> {
 /// key) whose key is `key`, by the tree's one search of rows sorted by a digest, blaze-format's
 /// `rows::find_row`, which interpolates on the first eight bytes of what it compares.
 ///
-/// An item key's first eight bytes are its crate's (blaze-id's `ItemKey`), so a crate's tables
+/// An item key's first eight bytes are its crate's (`blaze_ids::id::ItemKey`), so a crate's tables
 /// share them, and interpolating on them guesses nothing: the binary search this replaced, word
 /// first, tied on that word at every probe and compared the other 24 bytes each time (sixteen
 /// probes among 50,000 rows, most on pages of their own; it held 285 self samples in the
@@ -4645,7 +4645,7 @@ impl<'a> RecordItems<'a> {
 mod twins {
     use std::vec::Vec as StdVec;
 
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use blaze_sim::{Broke, Config};
 
     use super::FileItemsId;
@@ -4666,7 +4666,7 @@ mod twins {
             fn expansion(&self, _: usize, _: ItemKey) -> Option<&'a str> { None }
         }
         let id = ContentId::of("blaze-scope malformed items test", b"crate");
-        let items = super::RecordItems::new(&[blaze_id::CrateItemKey(id)], &Truncated, crate::tests::retained());
+        let items = super::RecordItems::new(&[blaze_ids::id::CrateItemKey(id)], &Truncated, crate::tests::retained());
         assert!(matches!(items.checked_record(1), Ok(None)));
         assert!(matches!(items.checked_record(0), Err(super::ItemsRecordError::Unaligned | super::ItemsRecordError::NotThisRecord)));
         assert!(matches!(items.item(ItemKey(id)), Err(super::ItemsRecordError::Unaligned | super::ItemsRecordError::NotThisRecord)));
@@ -4678,7 +4678,7 @@ mod twins {
     fn linkage_uses_active_meta_items() {
         use super::{EXPORT_NAME, EXPORT_NO_MANGLE, ItemsRecordError, WASM_IMPORT, linkage_flags};
         let cfg = crate::task::Cfg::from_atoms(&[("on", None)]);
-        let krate = blaze_id::CrateItemKey(ContentId::of("blaze-scope linkage test", b"items"));
+        let krate = blaze_ids::id::CrateItemKey(ContentId::of("blaze-scope linkage test", b"items"));
         for (source, flags) in [
             (r#"#[link(name = "wasm_import_module")] extern "C" {}"#, 0),
             (r##"#[link(name = r#", wasm_import_module = "x""#, /* wasm_import_module = "y" */ kind = "static")] extern {}"##, 0),
@@ -4770,7 +4770,7 @@ extern "system" { pub fn host_call(); }
         let texts = Files(&source);
         let input = CrateInput {
             name: "items",
-            key: blaze_id::CrateItemKey(ContentId::of("blaze-scope item row preparation", b"items")),
+            key: blaze_ids::id::CrateItemKey(ContentId::of("blaze-scope item row preparation", b"items")),
             edition: Edition::E2021,
             implicit: Implicit {
                 std: StdIs::Rust,
@@ -5058,7 +5058,7 @@ extern "system" { pub fn host_call(); }
         let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "k0",
-            key: blaze_id::CrateItemKey(ContentId::of("blaze-scope file_index test", b"k0")),
+            key: blaze_ids::id::CrateItemKey(ContentId::of("blaze-scope file_index test", b"k0")),
             edition: Edition::E2021,
             implicit,
             root: "/k0/lib.rs",
@@ -5217,7 +5217,7 @@ extern "system" { pub fn host_call(); }
         let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "big_items_crate",
-            key: blaze_id::CrateItemKey(ContentId::of("blaze-scope large items test", b"big_items_crate")),
+            key: blaze_ids::id::CrateItemKey(ContentId::of("blaze-scope large items test", b"big_items_crate")),
             edition: Edition::E2021,
             implicit,
             root: "/big/lib.rs",
@@ -5339,7 +5339,7 @@ extern "system" { pub fn host_call(); }
         let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "long_strings_crate",
-            key: blaze_id::CrateItemKey(ContentId::of("blaze-scope long strings test", b"long_strings_crate")),
+            key: blaze_ids::id::CrateItemKey(ContentId::of("blaze-scope long strings test", b"long_strings_crate")),
             edition: Edition::E2021,
             implicit,
             root: "/long_strings/lib.rs",
@@ -5427,7 +5427,7 @@ extern "system" { pub fn host_call(); }
         let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "repeated_strings_crate",
-            key: blaze_id::CrateItemKey(ContentId::of("blaze-scope repeated strings test", b"repeated_strings_crate")),
+            key: blaze_ids::id::CrateItemKey(ContentId::of("blaze-scope repeated strings test", b"repeated_strings_crate")),
             edition: Edition::E2021,
             implicit,
             root: "/rep/lib.rs",

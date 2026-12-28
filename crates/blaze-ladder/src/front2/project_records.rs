@@ -25,7 +25,7 @@
 //! enclosing entries' part and asserts the collision of two members of one name is refused.
 
 use blaze_zir::file_items::Outline;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use std::vec::Vec;
 use blaze_scope::resolve::{At, Names};

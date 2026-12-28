@@ -24,7 +24,7 @@ use core::fmt;
 use core::mem::offset_of;
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::column::{Layout, RecordBytes, Text, at_of_record, field_at, text_in, text_of};
 

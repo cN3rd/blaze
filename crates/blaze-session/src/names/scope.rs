@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use std::string::String;
 
 use blaze_drive::Input;
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_scope::crate_env::EnvLent;
 use blaze_scope::body_scope::BlocksTally;
 use blaze_scope::crate_scope::{CrateScopeError, resolve_crate_verified_with};
@@ -319,7 +319,7 @@ struct Seen {
 }
 
 struct SeenDifference {
-    module: blaze_id::ItemKey,
+    module: blaze_ids::id::ItemKey,
     ns: blaze_surface::Namespace,
     name: String,
     layer: blaze_scope::CellLayer,
@@ -761,7 +761,7 @@ fn oracle_crate(krate: &str, seen: Seen, names: Option<&blaze_scope::resolve::Cr
 
 /// A module, printed by its path (`krate::a::b`) where the crate's names hold it, else its key.
 struct Module<'n, 'a> {
-    key: blaze_id::ItemKey,
+    key: blaze_ids::id::ItemKey,
     names: Option<&'n blaze_scope::resolve::CrateNames<'a>>,
 }
 
@@ -837,8 +837,8 @@ fn item_path<'n, 'a: 'n>(names: &'n blaze_scope::resolve::CrateNames<'a>, def: b
 
 /// The module whose text, or whose call's expansion, holds macro call `call` (expansions
 /// nest at most [`blaze_scope::MAX_EXPANSIONS`] deep: the walk is bounded by it, rule 18).
-fn call_module<'a>(names: &blaze_scope::resolve::CrateNames<'a>, mut call: blaze_id::ItemKey) -> Option<blaze_id::ItemKey> {
-    let holds = |decls: &blaze_surface::DeclsBuilder<&'a str>, call: blaze_id::ItemKey| decls.calls.iter().any(|c| c.call == call);
+fn call_module<'a>(names: &blaze_scope::resolve::CrateNames<'a>, mut call: blaze_ids::id::ItemKey) -> Option<blaze_ids::id::ItemKey> {
+    let holds = |decls: &blaze_surface::DeclsBuilder<&'a str>, call: blaze_ids::id::ItemKey| decls.calls.iter().any(|c| c.call == call);
     for _ in 0..blaze_scope::MAX_EXPANSIONS {
         if let Some((module, _)) = names.decls.iter().find(|(_, (_, decls))| holds(decls, call)) {
             return Some(*module);

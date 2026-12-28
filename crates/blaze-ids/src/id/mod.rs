@@ -1,4 +1,4 @@
-//! An item's identity (docs/plan/design/bottom.md section 3).
+//! An item's identity (docs/plan/design/bottom.md section 3), under `blaze_ids::id`.
 //!
 //! An item is named two ways. An interned id (`FunctionId`, `ImplId`, ...) holds a `Gid`: an
 //! arena, its generation and the slot interning happened to reach the item in. It compares in
@@ -23,7 +23,6 @@
 //! must be verified now cannot depend on it. It moves to bstd when that rule returns to
 //! blaze-only.
 
-#![no_std]
 // #![blaze::trust(
 //     unsafe,
 //     reason = "Portable marks snapshot-independent keys and ItemKey transparently wraps ContentId"
@@ -35,9 +34,9 @@ mod carried;
 
 use core::fmt;
 
-pub use blaze_ids::{ContentId, Fingerprint};
+pub use crate::{ContentId, Fingerprint};
 
-pub use crate::carried::Carried;
+pub use self::carried::Carried;
 
 /// A value that means the same in every process and after any edit elsewhere in the
 /// workspace, so it may be written to a record or key a table that outlives a snapshot
@@ -65,15 +64,15 @@ pub use crate::carried::Carried;
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// struct FunctionId(Gid);
 ///
-/// let traces: blaze_id::Carried<FunctionId, u32> = blaze_id::Carried::new();
+/// let traces: blaze_ids::id::Carried<FunctionId, u32> = blaze_ids::id::Carried::new();
 /// ```
 ///
 /// The control: the same table keyed by the item's key compiles.
 ///
 /// ```
-/// use blaze_id::{ContentId, ItemKey};
+/// use blaze_ids::{ContentId, id::ItemKey};
 ///
-/// let mut traces: blaze_id::Carried<ItemKey, u32> = blaze_id::Carried::new();
+/// let mut traces: blaze_ids::id::Carried<ItemKey, u32> = blaze_ids::id::Carried::new();
 /// traces.insert(ItemKey(ContentId([7; 32])), 1);
 /// assert_eq!(traces.get(&ItemKey(ContentId([7; 32]))), Some(&1));
 /// ```
@@ -89,8 +88,8 @@ pub use crate::carried::Carried;
 /// field by field in a fixed byte order, and encode references by their referents.
 /// Never use this bound alone to justify a raw memory copy or extend a borrow.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not `blaze_id::Portable`: it may not be written to a record or key a table that outlives a snapshot",
-    note = "an interned id is local to its snapshot: write its `blaze_id::ItemKey` (`blaze_id::key_of`) and read it back with `blaze_id::resolve`"
+    message = "`{Self}` is not `blaze_ids::id::Portable`: it may not be written to a record or key a table that outlives a snapshot",
+    note = "an interned id is local to its snapshot: write its `blaze_ids::id::ItemKey` (`blaze_ids::id::key_of`) and read it back with `blaze_ids::id::resolve`"
 )]
 pub unsafe trait Portable {}
 

@@ -20,7 +20,7 @@ use blaze_expand::{
     ProcCall, Produced, RulesLimit, Spacing, TokenKind, TokenOrigin, TokenStream,
     expand_prepared, lex, prepare,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 use compare::{Difference, compare};
 

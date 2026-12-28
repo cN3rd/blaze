@@ -4,7 +4,7 @@
 
 use crate::test_assert::Must;
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, TokenOrigin, TokenStream, Transparency, lex};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::{Body, lower_fn};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};

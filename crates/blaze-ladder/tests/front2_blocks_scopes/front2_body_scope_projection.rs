@@ -13,7 +13,7 @@
 //! `projection: Local modules .. bodies ..: SAME`, `projection: impls equal N`,
 //! `projection: control: ..`.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
 use blaze_scope::body_scope::{BodyScope, BodyWorld, body_scope, bodies_impl_table, impl_diff, modules_impl_table};
 use blaze_scope::graph::{CrateId, Sysroot};

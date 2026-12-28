@@ -8,7 +8,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::testing::{Fact, MemSurface};
 use blaze_surface::{Items, NotBuilt, SurfaceError};
 

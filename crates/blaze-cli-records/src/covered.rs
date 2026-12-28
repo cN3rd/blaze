@@ -42,7 +42,7 @@
 
 use core::fmt;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ids::ContentId;
 use blaze_ladder::front2::program::run_entry::{EntryRefusal, root_main};
 use blaze_ladder::front2::project::every_body::Reached;

@@ -280,11 +280,11 @@ fn a_block_reads_the_macro_rules_of_its_module_first() {
         .and_then(|r| r.scope.textual.iter().find(|d| d.name == "seven").map(|d| d.def))
         .unwrap_or_else(|| panic!("the module's `macro_rules! seven`"));
     // Every block's module of the crate, by its chain; in key order, so the run is one order.
-    let mut blocks: Vec<(blaze_id::ItemKey, usize)> =
+    let mut blocks: Vec<(blaze_ids::id::ItemKey, usize)> =
         krate.chains.iter().filter(|(k, _)| crate::names::World::anonymous(&names, **k)).map(|(k, c)| (*k, c.len())).collect();
     blocks.sort_unstable();
     assert_eq!(blocks.len(), 5, "one block each for by_module, by_block, by_nothing, two for by_nested: {blocks:?}");
-    let read = |module: blaze_id::ItemKey, name: &'static str| {
+    let read = |module: blaze_ids::id::ItemKey, name: &'static str| {
         let segments: &'static [&'static str] = match name {
             "seven" => &["seven"],
             _ => &["nothing_binds"],

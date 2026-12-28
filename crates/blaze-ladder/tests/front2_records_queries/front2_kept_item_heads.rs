@@ -19,7 +19,7 @@
 use crate::test_assert::Must;
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::Written;

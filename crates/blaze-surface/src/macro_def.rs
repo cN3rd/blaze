@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_format::{FormatError, Writer, WriterOpts};
-use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 
 use crate::column::{
     Column, NONE, RecordBytes, Strings, Text, at_of_record, check_text, field_at, finish_with,

@@ -17,7 +17,7 @@ doctest = false
 # Running a module: the native host, the bridge server, the hook and confined native build scripts.
 # Without it: a module's identity and key, the module store's lookup and the expansion records'
 # key and lookup (what a command that expands nothing asks).
-runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-id", "dep:blaze-fact-shim"]
+runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-fact-shim"]
 # On-demand HTTPS fetch of the pinned clang toolchain archive (`clang_shelf.rs`).
 clang-fetch = ["dep:ureq"]
 default = ["runtime", "clang-fetch"]
@@ -42,10 +42,8 @@ blaze-apple-sdk.workspace = true
 # `TokenStream`, `Produced`, `ProcDiagnostic`, `TokenOrigin`, `lex`: the hook's types.
 blaze-expand.workspace = true
 # Capability containers and their teardown guards use the caller's allocator.
-# `ContentId`, `Hasher`: the expansion's base key and the reads' digests.
+# `ContentId`, `Hasher`, and `id::CrateItemKey`: expansion keys and definition identity.
 blaze-ids.workspace = true
-# `CrateItemKey`: the crate a proc macro's definition names (`hook.rs`).
-blaze-id = { workspace = true, optional = true }
 # The module record's key, as the bootstrap builder computes it.
 sha2.workspace = true
 blake3.workspace = true

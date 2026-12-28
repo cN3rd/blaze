@@ -42,7 +42,7 @@ fn toolchain(shelf: bool) -> Toolchain {
 }
 
 /// The crate root's `fn main`.
-fn main_of(names: &Names<'_>) -> blaze_id::ItemKey {
+fn main_of(names: &Names<'_>) -> blaze_ids::id::ItemKey {
     let written = Written { kind: PathKind::Plain, segments: &["main"] };
     let found = names::path(names, names.root(0), Namespace::Values, written).ok();
     found.and_then(|f| f.whole(1)).must("the crate root's `fn main` resolves").key

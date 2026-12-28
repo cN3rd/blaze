@@ -11,7 +11,7 @@
 
 use blaze_expand::origin_column::{InputShape, Mapped, TextOrigin, input_places, map_range};
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallRole, Edition};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 

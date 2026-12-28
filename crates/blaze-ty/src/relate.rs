@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn structural_const_relation_visits_shared_pairs_once() {
         let mut cx = crate::TyCx::new();
-        let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([2; 32])));
+        let def = cx.tys.def(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([2; 32])));
         let v = cx.next_const_var();
         let value = cx.tys.const_value(crate::Ty::BOOL, 1);
         let (mut a, mut b) = (v, value);
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn deferred_projections_cannot_escape_their_binder() {
         let mut cx = crate::TyCx::new();
-        let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
+        let def = cx.tys.def(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([1; 32])));
         let bound = cx.tys.bound(0, 0);
         let args = cx.tys.mk_ty_list(&[bound]);
         let alias = cx.tys.alias(crate::AliasKind::Projection, def, args);

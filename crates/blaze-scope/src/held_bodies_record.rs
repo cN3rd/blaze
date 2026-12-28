@@ -48,7 +48,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use alloc::vec::Vec;
 use blaze_surface::RecordBytes;

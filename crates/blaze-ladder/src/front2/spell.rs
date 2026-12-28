@@ -7,7 +7,7 @@
 use std::boxed::Box;
 
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{TextAt, ZirBodyView};
 use blaze_zir::body::form::NameIdx;
 use blaze_typeck::Name;

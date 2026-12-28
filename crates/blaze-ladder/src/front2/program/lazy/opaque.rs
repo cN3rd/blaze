@@ -5,7 +5,7 @@
 use std::sync::{Arc, OnceLock};
 
 use hashbrown::HashMap;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::ItemKey;
 
 use super::{LazyProgram, LazyRefusal, PositionSource};
@@ -197,7 +197,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
 #[test]
 fn same_crate_opaque_queries_share_one_reverse_index() {
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
 
     let shared = super::SharedLazyFront::new();

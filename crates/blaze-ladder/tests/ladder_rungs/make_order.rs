@@ -260,7 +260,7 @@ fn std_world(text: &str) -> StdWorld {
 /// A `#![no_core]` program solved alone, its records kept (no toolchain).
 struct Alone {
     kept: Kept,
-    keys: &'static [blaze_id::CrateItemKey],
+    keys: &'static [blaze_ids::id::CrateItemKey],
     crate_names: &'static [&'static str],
 }
 
@@ -288,8 +288,8 @@ struct Kept {
     names: Vec<&'static [u8]>,
     items: Vec<&'static [u8]>,
     files: Vec<HashMap<String, &'static str>>,
-    expansions: Vec<HashMap<blaze_id::ItemKey, &'static str>>,
-    origins: Vec<HashMap<blaze_id::ItemKey, &'static [u8]>>,
+    expansions: Vec<HashMap<blaze_ids::id::ItemKey, &'static str>>,
+    origins: Vec<HashMap<blaze_ids::id::ItemKey, &'static [u8]>>,
 }
 
 impl blaze_ladder::front2::source::Load<'static> for Kept {
@@ -305,7 +305,7 @@ impl blaze_ladder::front2::source::Load<'static> for Kept {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
-    fn expansion(&self, krate: usize, call: blaze_id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'static>> {
+    fn expansion(&self, krate: usize, call: blaze_ids::id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'static>> {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // Kept in the joined form (as tests/d106_records.rs): empty, the text keeps none.
         let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
@@ -321,7 +321,7 @@ impl blaze_ladder::front2::source::Load<'static> for Kept {
 
 /// The origin column an expansion's text keeps, as a loader serves it: empty for a text that
 /// keeps none by design (as tests/d106_records.rs `made_origins`).
-fn made_origins(call: blaze_id::ItemKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(call: blaze_ids::id::ItemKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -346,7 +346,7 @@ fn alone(files: &[(String, String)]) -> Alone {
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let keys: &'static [blaze_id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
+    let keys: &'static [blaze_ids::id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the one solve: {e}"));
     let mut kept = Kept::default();
@@ -534,7 +534,7 @@ fn a_dyn_rungs_records_are_the_same_in_every_make_order() {
 }
 
 /// The library key of crate 0's fn named `name`.
-fn lib_fn_named(records: &'static Records<'static>, name: &str) -> blaze_id::ItemKey {
+fn lib_fn_named(records: &'static Records<'static>, name: &str) -> blaze_ids::id::ItemKey {
     let mut found = None;
     assert!(
         records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {

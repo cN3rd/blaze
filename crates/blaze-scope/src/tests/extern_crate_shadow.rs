@@ -2,7 +2,7 @@
 //! name regardless of `ItemKey` sort order (Reference `names.preludes.extern`), while submodule
 //! `extern crate` items stay local to their module.
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 

@@ -10,7 +10,7 @@
 
 use core::fmt;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_ids::Hasher;
 
 use alloc::vec::Vec;

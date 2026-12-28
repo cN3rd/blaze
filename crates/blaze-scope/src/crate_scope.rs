@@ -22,7 +22,7 @@ use blaze_format::FormatError;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::producer::{Expander, ProducerId};
 use alloc::vec::Vec;
 use crate::resolve::ScopeStorage;

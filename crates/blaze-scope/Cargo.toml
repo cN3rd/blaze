@@ -27,8 +27,6 @@ self_cell = "1.3.0"
 papaya.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
-# `ItemKey`, `CrateItemKey`, `ContentId`: every module, item and crate is named by its key.
-blaze-id.workspace = true
 # `enc::{IntView, IdView}`: columnar encoding for `ItemsRecord` tables (rule 30, rule 51).
 blaze-columns = { workspace = true, optional = true }
 # `ZstdEncoder` / `decompress_in`: pure no_std zstd compression for cold `ExpansionRecord` payloads.
@@ -46,7 +44,7 @@ unicode-normalization.workspace = true
 blaze-lib-features = { workspace = true }
 # task/lower.rs: `Outline`, a file's items, which the source lowering reads.
 blaze-zir.workspace = true
-# task/lower.rs: `Hasher`, the keys of the lowered items and the cfg's digest.
+# task/lower.rs: `Hasher` and `id::{ItemKey, CrateItemKey}`: lowered item keys and cfg's digest.
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # resolve.rs: the item macros a crate's names need, expanded as the solver names them.
 blaze-expand = { path = "../blaze-expand", default-features = false }

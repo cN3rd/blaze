@@ -7,7 +7,7 @@
 //! crate_root.rs by the wiring.
 
 use blaze_format::field;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use super::{CrateRootRoot, CrateRootView};
 use crate::column::text_of;

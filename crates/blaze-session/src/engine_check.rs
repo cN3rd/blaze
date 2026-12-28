@@ -12109,7 +12109,7 @@ impl<'p, 'a: 'p, 's> StoredShelfOverlay<'p, 'a, 's> {
 }
 
 impl<'p, 'a: 'p, 's> blaze_ladder::front2::buckets::ShelfSource for StoredShelfOverlay<'p, 'a, 's> {
-    fn framed(&self, krate: blaze_id::CrateItemKey) -> Option<&[u8]> {
+    fn framed(&self, krate: blaze_ids::id::CrateItemKey) -> Option<&[u8]> {
         if !self.superseded.is_empty()
             && self.superseded.binary_search(&blaze_ladder::front2::buckets::impl_tables_name(krate)).is_ok()
         {

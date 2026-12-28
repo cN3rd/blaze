@@ -12,7 +12,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use super::body::Body;
 use blaze_scope::resolve::Names;
 use blaze_typeck as tc;

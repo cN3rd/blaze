@@ -15,7 +15,7 @@
 //! THE CONTROL (rule 23): the planted [`Owning::Outermost`] (every read to the outermost owner,
 //! as one recorder a head task kept) breaks (a) on the same fixture.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::vec::Vec;
 use crate::sorted::dedup_sorted;
 
@@ -77,7 +77,7 @@ const LANG: &[usize] = &[CORE_AT];
 
 /// The tool head tasks are keyed by here.
 fn tool() -> blaze_drive::key::Tool {
-    blaze_drive::key::Tool(blaze_id::ContentId::of("blaze-ladder owned reads test", b"head"))
+    blaze_drive::key::Tool(blaze_ids::id::ContentId::of("blaze-ladder owned reads test", b"head"))
 }
 
 /// An evaluator that counts its asks, by constant: the store path's own (`StoreConsts`), with a

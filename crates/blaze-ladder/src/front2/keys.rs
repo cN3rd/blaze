@@ -1,4 +1,4 @@
-//! The one map between the names library's item keys (`blaze_id::ItemKey`, 32 bytes) and the
+//! The one map between the names library's item keys (`blaze_ids::id::ItemKey`, 32 bytes) and the
 //! checker's (`blaze_typeck::ItemKey`, 16 bytes). A checker key is the first 16 bytes of the
 //! library's: its crate prefix (bytes 0..8) and 64 bits of its hash. Two library keys under
 //! one checker key are refused by name (rule 21), never truncated silently.
@@ -8,7 +8,7 @@
 //! Its source identity is its member-row key ([`Keys::source_member`]).
 
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::ItemKey;
 
 

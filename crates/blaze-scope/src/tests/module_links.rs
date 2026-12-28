@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::format;
 use std::vec::Vec;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{CellSeen, ImportsView, LinksView, Table};
 
 use super::{N, V, World};

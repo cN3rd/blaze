@@ -4,7 +4,7 @@
 //! crate for one name in one namespace at a time; a glob of such a module (`use dep::m::*`) is
 //! the same per-name read through that module, its exported names as one layer.
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 
 use crate::{BindingState, Def, Namespace, Visibility};
 

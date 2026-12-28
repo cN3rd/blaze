@@ -16,7 +16,7 @@ use blaze_expand::{
     spell_token,
 };
 use blaze_format::Aligned;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 use std::string::String as CapString;
 use blaze_tokens::{MarkOf, Origin, Tokens};

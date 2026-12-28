@@ -31,7 +31,7 @@ use std::vec::Vec;
 
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced, ReadAnswer, ReadKind, Reads};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::CallShape;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 

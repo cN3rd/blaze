@@ -7,7 +7,7 @@
 //! - A [`Key`] is H(tool, kind, subject, source): what the record is. It never holds another
 //!   record's key; what a task read of another record is its read list (bottom.md 3).
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_ids::Hasher;
 
 use crate::condition::{Condition, Space};
@@ -389,7 +389,7 @@ const CRATE_SCOPE_DOMAIN: &str = "blaze-cli crate scope 9";
 
 /// A crate's names task: a [`Kind::CrateScope`] whose subject is the digest of the crate's key.
 /// The one home of that name: the names task defines it, a body task's names reads name it.
-pub fn crate_scope_name(key: &blaze_id::CrateItemKey) -> Name {
+pub fn crate_scope_name(key: &blaze_ids::id::CrateItemKey) -> Name {
     Name::new(Kind::CrateScope, ContentId::of(CRATE_SCOPE_DOMAIN, &key.0.0))
 }
 

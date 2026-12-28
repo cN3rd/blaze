@@ -22,7 +22,7 @@
 //! A body's read list (reads.rs) names heads by checker key under the head kinds of
 //! [`FactKind`]; [`ProjectWorld::want_of_fact`] gives each such fact its want.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use std::vec::Vec;
 use crate::sorted::dedup_sorted;

@@ -1583,7 +1583,7 @@ impl<'a> OpenedHeldBodies<'a> {
     }
 
     /// O(log H) lookup of a held body row in `BZHB` v2.
-    pub(crate) fn held_body(&self, body: blaze_id::ItemKey) -> Option<blaze_scope::held_bodies_record::HeldBodyRow<'a>> {
+    pub(crate) fn held_body(&self, body: blaze_ids::id::ItemKey) -> Option<blaze_scope::held_bodies_record::HeldBodyRow<'a>> {
         self.held_bodies.get(body)
     }
 
@@ -1594,7 +1594,7 @@ impl<'a> OpenedHeldBodies<'a> {
     pub(crate) fn solve_body_scope<S: blaze_scope::resolve::SourceTexts<'a>>(
         &self,
         host: &blaze_scope::resolve::RecordHost<'a>,
-        body: blaze_id::ItemKey,
+        body: blaze_ids::id::ItemKey,
         deps: &blaze_scope::resolve::BodyDeps<'_, 'a>,
         input: blaze_scope::resolve::RecordBodyInput<'a>,
         source: usize,
@@ -1772,7 +1772,7 @@ mod tests {
 
         let src = "#![no_core]\npub fn outer() { struct Local; let _ = Local; }\n";
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let krate_key = blaze_id::CrateItemKey(ContentId::of("d189-plan-test", b"demo"));
+        let krate_key = blaze_ids::id::CrateItemKey(ContentId::of("d189-plan-test", b"demo"));
         let input = CrateInput {
             key: krate_key,
             name: "demo",
@@ -1855,7 +1855,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("solve_body_scope: {e:?}"))
             .unwrap_or_else(|| panic!("held body solved"));
         assert!(!solved.blocks.is_empty(), "block scope must be solved from BZHB + BZMT records");
-        let absent = blaze_id::ItemKey(ContentId([0xEE; 32]));
+        let absent = blaze_ids::id::ItemKey(ContentId([0xEE; 32]));
         assert!(
             opened
                 .solve_body_scope(&host, absent, &deps, input.into(), 0, &texts, prepares, bump)

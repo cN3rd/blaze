@@ -24,7 +24,7 @@
 //! type (the Reference, "Generic parameters": "When there is ambiguity if a generic argument
 //! could be resolved as either a type or const argument, it is always resolved as a type").
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf};
 use blaze_surface::Range;
 use blaze_typeck::{List, Name, PNode, PTy, PortableTys};

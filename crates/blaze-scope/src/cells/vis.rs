@@ -14,7 +14,7 @@
 //! no other module is shown a name through a restriction nobody checked, and the scope's error
 //! keeps any program from being built on the choice.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
 use blaze_surface::{ScopeBuilder, ScopeError};
 

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use super::entry::{Texts, input};
 use crate::cells::names_on_demand;

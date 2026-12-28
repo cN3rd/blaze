@@ -19,7 +19,7 @@
 
 use crate::test_assert::Must;
 use blaze_build::{OverflowChecks, Panic};
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::{Front2Program, lazy::LazyProgram};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records, RecordsStorage};
@@ -41,7 +41,7 @@ const NEW: NewFront<'static> =
 
 #[derive(Clone)]
 struct KeptCrate<'a> {
-    key: blaze_id::CrateItemKey,
+    key: blaze_ids::id::CrateItemKey,
     names: &'a [u8],
     items: &'a [u8],
     path: &'a str,

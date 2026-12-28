@@ -157,16 +157,16 @@ impl TermCx {
 }
 
 /// The arena key of a solver def.
-pub fn item_key(d: u128) -> blaze_id::ItemKey {
+pub fn item_key(d: u128) -> blaze_ids::id::ItemKey {
     let mut b = [0u8; 32];
     for (byte, src) in b.iter_mut().zip(d.to_le_bytes()) {
         *byte = src;
     }
-    blaze_id::ItemKey(blaze_ids::ContentId(b))
+    blaze_ids::id::ItemKey(blaze_ids::ContentId(b))
 }
 
 /// The solver def of an arena key (bytes 0..16).
-pub fn def_of(k: blaze_id::ItemKey) -> u128 {
+pub fn def_of(k: blaze_ids::id::ItemKey) -> u128 {
     let mut lo = [0u8; 16];
     for (byte, src) in lo.iter_mut().zip(k.0.0) {
         *byte = src;

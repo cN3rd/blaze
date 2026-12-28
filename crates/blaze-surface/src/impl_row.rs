@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use blaze_id::{ContentId, ItemKey, Portable};
+use blaze_ids::id::{ContentId, ItemKey, Portable};
 
 use crate::column::count;
 use crate::error::BuildError;

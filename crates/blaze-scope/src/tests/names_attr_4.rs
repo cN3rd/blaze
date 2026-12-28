@@ -11,7 +11,7 @@
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
 use super::entry::{Texts, input, resolved};

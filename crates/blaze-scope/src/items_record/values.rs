@@ -25,7 +25,7 @@
 
 use core::fmt::Write as _;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
 use blaze_surface::RecordBytes;
 
@@ -230,7 +230,7 @@ mod tests {
         ({ append(&mut out, &[], 0) }).unwrap_or_else(|e| panic!("append of no rows: {e:?}"));
         assert_eq!(out.as_slice(), before.as_slice(), "no rows, no byte");
 
-        let rows = [ValueRow { item: ItemKey(blaze_id::ContentId([1; 32])), attr: "link_name", value: Ok("sym"), reads: &[] }];
+        let rows = [ValueRow { item: ItemKey(blaze_ids::id::ContentId([1; 32])), attr: "link_name", value: Ok("sym"), reads: &[] }];
         let text_bytes = text_len(&rows).expect("measure one row");
         ({ append(&mut out, &rows, text_bytes) }).unwrap_or_else(|e| panic!("append of one row: {e:?}"));
         assert!(out.len() > before.len(), "twin: one row writes the section");
@@ -249,9 +249,9 @@ mod tests {
         let long_link = "link_symbol_".repeat(24);
         assert!(long_export.len() > 250 && long_link.len() > 250);
         let rows = [
-            ValueRow { item: ItemKey(blaze_id::ContentId([1; 32])), attr: "export_name", value: Ok(long_export.as_str()), reads: &[] },
-            ValueRow { item: ItemKey(blaze_id::ContentId([2; 32])), attr: "link_name", value: Ok(long_link.as_str()), reads: &[] },
-            ValueRow { item: ItemKey(blaze_id::ContentId([3; 32])), attr: "export_name", value: Ok(long_export.as_str()), reads: &[] },
+            ValueRow { item: ItemKey(blaze_ids::id::ContentId([1; 32])), attr: "export_name", value: Ok(long_export.as_str()), reads: &[] },
+            ValueRow { item: ItemKey(blaze_ids::id::ContentId([2; 32])), attr: "link_name", value: Ok(long_link.as_str()), reads: &[] },
+            ValueRow { item: ItemKey(blaze_ids::id::ContentId([3; 32])), attr: "export_name", value: Ok(long_export.as_str()), reads: &[] },
         ];
         let base_len = 8 + 4 * (F_VALUES_AT + 1) + 5; // unaligned tail to exercise pad()
         let text_bytes = text_len(&rows).expect("measure long values");

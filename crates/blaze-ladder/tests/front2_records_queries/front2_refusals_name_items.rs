@@ -1,5 +1,5 @@
 //! A refusal names its item by its PATH (rule 19), never by a key's short form, which is its
-//! CRATE's part (blaze-id lib.rs `impl Display for ItemKey`: the first 12 hex digits, bytes
+//! CRATE's part (`blaze_ids/src/id/mod.rs`, `impl Display for ItemKey`: the first 12 hex digits, bytes
 //! 0..6, are the crate prefix) or a checker key's 38-digit `Debug`. Two fixtures over the
 //! installed toolchain under `$HOME/.blaze/toolchain`, built like
 //! tests/front2_unread_impl_path.rs:

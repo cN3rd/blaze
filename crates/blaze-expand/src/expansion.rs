@@ -6,7 +6,7 @@ use core::fmt;
 
 use alloc::vec::Vec as CapVec;
 
-use blaze_id::{ContentId, Portable};
+use blaze_ids::id::{ContentId, Portable};
 
 use crate::{
     cx::{ExpandCx, HostError, Place, PlaceOf},

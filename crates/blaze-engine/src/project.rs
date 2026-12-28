@@ -16,7 +16,7 @@
 
 use alloc::collections::BTreeMap;
 use blaze_drive::key::{ABSENT, Key, Name};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
@@ -509,7 +509,7 @@ mod tests {
     use alloc::collections::BTreeMap;
     use blaze_drive::cells::Cell;
     use blaze_drive::key::{ABSENT, Key, Kind, Name, Tool, content_key};
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     use alloc::vec::Vec;
 

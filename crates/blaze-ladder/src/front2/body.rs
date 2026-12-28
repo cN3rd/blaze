@@ -19,7 +19,7 @@ use std::vec::Vec;
 
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use hashbrown::HashSet as Set;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::vec::Vec as CapVec;
 use blaze_scope::body_macros::Prepares;
 use blaze_surface::Range;
@@ -3219,7 +3219,7 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
 
 #[cfg(test)]
 mod closure_param_regions_tests {
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_scope::body_macros::Prepares;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};

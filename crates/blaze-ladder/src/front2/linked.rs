@@ -23,7 +23,7 @@
 //! one. The per-crate lang rows stay the names library's per-crate tables (each crate's work
 //! done once, rule 77); a program's table is a join over the closure, a scan of a bitmap.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::graph::CrateId;
 use blaze_scope::resolve::Names;
 use blaze_surface::ExternTarget;

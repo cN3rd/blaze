@@ -15,7 +15,7 @@
 use crate::test_assert::Must;
 use blaze_expand::origin_column::{InputShape, OriginColumn, TextMark, TextOrigin};
 use blaze_expand::{DefSite, Edition, Transparency};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::syntax_of;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_scope::expansion_origins::{CallInText, write};

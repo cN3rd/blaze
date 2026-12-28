@@ -329,7 +329,7 @@ impl blaze_ladder::front2::source::Load<'static> for Kept {
     }
 
     /// The program writes no macro call: no expansion is asked.
-    fn expansion(&self, _krate: usize, _call: blaze_id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'static>> {
+    fn expansion(&self, _krate: usize, _call: blaze_ids::id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'static>> {
         None
     }
 }
@@ -378,7 +378,7 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let keys: &'static [blaze_id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
+    let keys: &'static [blaze_ids::id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let mut kept = Kept::default();
     let main = {

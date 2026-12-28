@@ -22,7 +22,7 @@
 
 use std::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{DefKind, Namespace, PathKind};
 
 use super::entry::{Texts, input, resolved};
@@ -297,7 +297,7 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
     use crate::names::{World, path};
     use crate::names_record::{self, LoadNames, RecordNames};
     use crate::resolve::{At, aligned};
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
 
     const USER: &str = "#![no_core]\nstruct T; dep::make!();";
     const DEP: &str = "#![no_core]\npub struct T;

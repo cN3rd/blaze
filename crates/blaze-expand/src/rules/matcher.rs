@@ -1231,11 +1231,11 @@ mod tests {
         ] {
             let input = crate::ok(lex(source, Edition::E2021));
             let mut first = check(capture, &input, Some(0));
-            first.tokens.seal(blaze_id::ContentId([1; 32]));
+            first.tokens.seal(blaze_ids::id::ContentId([1; 32]));
             let via_tt = check("($t:tt)=>{$t}", &first.tokens, Some(0));
             let mut second = check(rematch, &via_tt.tokens, Some(1));
             assert_eq!(second.tokens.len(), input.len() + 2);
-            second.tokens.seal(blaze_id::ContentId([2; 32]));
+            second.tokens.seal(blaze_ids::id::ContentId([2; 32]));
             check(rematch, &second.tokens, Some(1));
         }
     }

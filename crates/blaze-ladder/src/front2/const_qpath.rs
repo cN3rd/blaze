@@ -42,7 +42,7 @@
 //! is still `TraitConstNoSelf`: the checker's record must hold the path's arguments and the
 //! evaluator must instance the constant at them (blaze-typeck, blaze-consteval).
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_ty::TargetLayout;
 use blaze_typeck as tc;
@@ -415,7 +415,7 @@ pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str) -> LibKey {
     for (dst, src) in bytes.iter_mut().zip(first.iter().chain(rest.0.iter())) {
         *dst = *src;
     }
-    blaze_id::ItemKey(ContentId(bytes))
+    blaze_ids::id::ItemKey(ContentId(bytes))
 }
 
 /// A leaf's bits must be interpreted at the declaration's pointer width.

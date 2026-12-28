@@ -1,5 +1,5 @@
 use blaze_consteval::FnKind;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_typeck::TypeAttrs;
 
 use super::super::head_tests::{a, world_of};

@@ -41,7 +41,7 @@ use crate::test_assert::Must;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::impls::{ImplRead, Probe};
 use blaze_ladder::front2::buckets::{AdmitError, Ask, BucketRead, BucketSource, Buckets, Home, Homes, ImplQuestionError, ItemsIndex, TableSet, cell_read, cells_of, inherent_home, prepare_home, trait_cell, trait_home, write_impl_tables};
 use blaze_ladder::front2::tables::recorder::{ReadSink, TableRead};

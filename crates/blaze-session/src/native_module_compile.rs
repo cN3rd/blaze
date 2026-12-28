@@ -34,7 +34,7 @@ use blaze_fetch::{FileBytes, PackView};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::{CodeBuilder, Producers};
 use blaze_ladder::body_ids::{Begun, BodyId, BodyIds, EntryForm, Make, Pending, Read as BodyRead, RowKind, Scratch as WalkScratch, Stepped, Walk, each_item};
 use blaze_ladder::code_records::{Builder, CodeClass, CodeKey, CodeStore, EntryView, MemoryStore, PolyCanonicalArtifact, StoreError, make_getter_entry, statics};
@@ -7181,7 +7181,7 @@ fn emit_native_from_records<'a, 'p>(
     let mut codes = WaveCodeStore::new(wave, &ids, &entries, );
     let mut walk_scratch = WalkScratch::new();
 
-    let native_export_items: &[blaze_id::ItemKey] =
+    let native_export_items: &[blaze_ids::id::ItemKey] =
         native_export.map_or(&[], |n| n.items.as_slice());
     let (entry, personality, maker_entry, maker_start, shim_override, dylib_exports) = match artifact {
         NativeArtifact::BuildScript => {
@@ -7855,7 +7855,7 @@ use crate::own_process::TestValue;
     };
     use blaze_tier::record::{Emitted, Reloc, RelocKind, encode as encode_record, read as read_record, seal};
     use blaze_emit::{Isa, Os};
-    use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+    use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
     use blaze_ladder::body_ids::BodyIds;
     use blaze_ladder::code_records::{
         Builder, CodeClass, CodeKey, CodeStore, ENTRY_FORM, ENTRY_MAGIC, EntryView, Settings,

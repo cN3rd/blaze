@@ -37,7 +37,7 @@
 //! different values are [`KeptError::TwoValues`] (rule 21).
 
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;

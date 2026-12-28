@@ -36,7 +36,7 @@ use core::cell::{Cell, OnceCell};
 pub use blaze_consteval::code_id::{CrateInputs, HashedEnvironment};
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::string::String;
 use blaze_scope::resolve::{At, SourceTexts};
 use blaze_zir::body::{BodyCall, BodyOut, CallInput, Expand, Expansion};

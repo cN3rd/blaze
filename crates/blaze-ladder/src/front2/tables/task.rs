@@ -37,7 +37,7 @@ use core::fmt::Write as _;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use std::string::String as CapString;
 use std::vec::Vec as CapVec;
 use hashbrown::HashMap as CapMap;
@@ -469,7 +469,7 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
     fn gap(self, _question: &'static str, _key: Option<ItemKey>) {}
     fn crate_count(self) -> usize { 0 }
     fn crate_of(self, _key: ItemKey) -> Option<usize> { None }
-    fn crate_key(self, _krate: usize) -> Option<blaze_id::CrateItemKey> { None }
+    fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> { None }
     fn root_module(self, _krate: usize) -> Option<ItemKey> { None }
     fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> { None }
     fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> { None }

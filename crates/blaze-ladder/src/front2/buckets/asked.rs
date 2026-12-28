@@ -28,7 +28,7 @@
 //! filed for an earlier question is not read again, its digest is kept), so a body's read list
 //! takes the rows of each impl question it asked whatever body asked it first.
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_scope::items_record::buckets::{BucketKey, Head, NOT_FILED, NotFiled};
 
 use super::{AdmitError, BucketIndex, CapVec, Filed, HashMap, Home, Homes, ImplQuestionError, ImplRow, IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, PathSelf, PrimShape, Shape, ShapeHead, TableOnlyShape, TablesReadError, UintTy, Vec, arbitrary_widths, classify_shape_head, prim_shape};

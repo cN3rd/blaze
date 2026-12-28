@@ -6,7 +6,7 @@
 
 use core::fmt;
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::vec::Vec;
 use crate::guarded::GuardedVec;

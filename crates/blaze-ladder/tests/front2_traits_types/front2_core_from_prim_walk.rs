@@ -264,7 +264,7 @@ fn core_from_prim_the_walks_way() {
         };
         store.trace = None;
         // The local items its lowering kept (locals.rs `Locals::keep`).
-        let mut inner: Option<blaze_id::ItemKey> = None;
+        let mut inner: Option<blaze_ids::id::ItemKey> = None;
         match store.locals.body(k) {
             None => println!("1 from_prim: NO local items kept for the body"),
             Some(locals) => {

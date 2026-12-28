@@ -1,7 +1,7 @@
 //! The one printer of an item in a refusal (rule 19: an error names the thing, by its PATH).
 //!
 //! A key carries no name (rules 21 and 25: a key holds no machine data and no text), and its
-//! short `Display` is its CRATE's part (`blaze_id::ItemKey`: the first 12 hex digits are the
+//! short `Display` is its CRATE's part (`blaze_ids::id::ItemKey`: the first 12 hex digits are the
 //! crate prefix), so a refusal that prints a key names the crate, never the item: on the hello
 //! copy users saw "ItemKey(c41ed2ee1fe2)" for a library key and a 38-digit number for a
 //! checker key. So a refusal names its item by the path the printing layer resolves from the
@@ -19,7 +19,7 @@ use std::boxed::Box;
 use std::format;
 use std::string::{String, ToString};
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::items_record::{ItemsRecord, ItemsRecordError};
 use blaze_surface::{ItemKind, Range};
 use blaze_typeck::ItemKey;
@@ -100,7 +100,7 @@ impl FactDefinition {
         for (dst, src) in prefix.iter_mut().zip(key.0.to_be_bytes().iter()) {
             *dst = *src;
         }
-        let krate = names.crate_of(LibKey(blaze_id::ContentId(prefix)));
+        let krate = names.crate_of(LibKey(blaze_ids::id::ContentId(prefix)));
         let mut unresolved_in = None;
         let site = krate.ok_or(DefinitionLost::NoCrate).and_then(|krate| {
             let record = names.items_record(krate).ok_or(DefinitionLost::NoRecord)?;
@@ -1084,7 +1084,7 @@ mod tests {
     fn named_module_key_is_shown_by_module_path() {
         use super::{ItemShown, LibKey};
         use super::super::source::NamesSource;
-        use blaze_id::ContentId;
+        use blaze_ids::id::ContentId;
 
         #[derive(Clone, Copy)]
         struct ModuleOnlySource {
@@ -1104,7 +1104,7 @@ mod tests {
             fn gap(self, _question: &'static str, _key: Option<LibKey>) {}
             fn crate_count(self) -> usize { 1 }
             fn crate_of(self, _key: LibKey) -> Option<usize> { Some(0) }
-            fn crate_key(self, _krate: usize) -> Option<blaze_id::CrateItemKey> { None }
+            fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> { None }
             fn root_module(self, _krate: usize) -> Option<LibKey> { Some(self.root) }
             fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> { None }
             fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> { None }

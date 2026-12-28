@@ -38,8 +38,8 @@ blaze-manifest = { workspace = true, default-features = false }
 blaze-scope.workspace = true
 # `Edition`, the names library's.
 blaze-surface.workspace = true
-# `CrateItemKey`, `ContentId`.
-blaze-id.workspace = true
+# Crate and item identity used by the world records.
+blaze-ids.workspace = true
 # `PackView`: a fetched package's files and a toolchain crate's, read in place.
 blaze-fetch.workspace = true
 # The toolchain's manifest and packs, through the caller's `Shelf`.
@@ -55,8 +55,6 @@ blaze-core = { workspace = true, optional = true }
 # Test unit graphs construct package editions directly.
 edition.workspace = true
 blaze-expand.workspace = true
-# examples/names.rs: every producer's id (D105).
-blaze-ids.workspace = true
 # examples/names.rs `--records`: a checkout file's surface (what a crate's names read of it).
 blaze-zir.workspace = true
 # examples/names.rs: home toolchain shelf path (`blaze_paths::home::TOOLCHAIN`).

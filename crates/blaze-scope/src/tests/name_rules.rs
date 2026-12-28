@@ -15,7 +15,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_sim::{Tail, Tape};
 
 use super::{Solved, V, World, same, solve, solve_with};

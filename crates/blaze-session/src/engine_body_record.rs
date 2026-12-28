@@ -796,13 +796,13 @@ pub(crate) mod tests {
         fn len(&self) -> usize {
             3
         }
-        fn key(&self, at: usize) -> blaze_id::CrateItemKey {
+        fn key(&self, at: usize) -> blaze_ids::id::CrateItemKey {
             let b = match at {
                 0 => 0x11,
                 1 => 0x21,
                 _ => 0x31,
             };
-            blaze_id::CrateItemKey(blaze_ids::ContentId([b; 32]))
+            blaze_ids::id::CrateItemKey(blaze_ids::ContentId([b; 32]))
         }
         fn name(&self, at: usize) -> &'static str {
             match at {
@@ -893,7 +893,7 @@ pub(crate) mod tests {
 
         let tc_item = make_item(0x11, 7);
         let dep_item = make_item(0x21, 9);
-        let dep_local = make_item(0x21, 9 | (u64::from(blaze_id::ItemKey::INNER) << 56));
+        let dep_local = make_item(0x21, 9 | (u64::from(blaze_ids::id::ItemKey::INNER) << 56));
         let (tc_key, tc_class) = lookup.dep_typed_key(tc_item).expect("tc dep_typed_key");
         let (dep_key, dep_class) = lookup.dep_typed_key(dep_item).expect("dep dep_typed_key");
         assert_eq!(tc_class, CodeClass::Toolchain);

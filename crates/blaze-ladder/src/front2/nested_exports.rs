@@ -55,7 +55,7 @@ use std::boxed::Box;
 use std::vec::Vec;
 
 use blaze_zir::nested::{NestedEnd, NestedKind, scan};
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_zir::body::{AttrMeta, head};
 use std::string::String;
 use std::vec::Vec as CapVec;
@@ -821,8 +821,8 @@ mod tests {
 
     #[test]
     fn ordinals_span_foreign_and_local_declarations_of_the_same_kind() {
-        let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"ordinals"));
-        let outer = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
+        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"ordinals"));
+        let outer = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
         let text = r#"fn outer() {
             { fn same() {} }
             { static same: i32 = 0; }
@@ -848,8 +848,8 @@ mod tests {
                     \x20   #[cfg(unix)] extern \"C\" { #[cfg(unix)] fn active_unix_fn(); #[cfg(windows)] type WinOnlyOpaque; }\n\
                     \x20   static LIVE: i32 = 1;\n\
                     }\n";
-        let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"cfg_extern"));
-        let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
+        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"cfg_extern"));
+        let fn_key = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
         let top = Top { text, name: "outer", library: Some((crate_key, fn_key)) };
         let walked = walk_every(top, None, Reading { edition: Edition::E2024, atoms: MAC, cfg_version: false })
             .unwrap_or_else(|e| panic!("cfg-disabled extern blocks must be skipped: {e}"));
@@ -860,8 +860,8 @@ mod tests {
 
     #[test]
     fn macro_call_in_written_block_extern_is_skipped_by_walk_every() {
-        let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"macro_extern"));
-        let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
+        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"macro_extern"));
+        let fn_key = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
 
         // Written block (`struct Helper;` makes the block a module in `block_modules`): a macro
         // call inside `extern "C"` expands into that module's items, so `walk_every` skips it
@@ -900,8 +900,8 @@ mod tests {
 
     #[test]
     fn walk_in_body_exports_preserves_exports_beside_unreadable_extern_block() {
-        let crate_key = CrateItemKey(blaze_id::ContentId::of("nested_exports test crate", b"export_scan"));
-        let fn_key = LibKey(blaze_id::ContentId::of("nested_exports test fn", b"outer"));
+        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"export_scan"));
+        let fn_key = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
         let text = "fn outer() {\n\
                     \x20   extern \"C\" { type Opaque; }\n\
                     \x20   extern \"C\" { unknown_macro!(); }\n\

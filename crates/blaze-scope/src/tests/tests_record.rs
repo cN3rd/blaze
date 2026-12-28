@@ -5,7 +5,7 @@
 
 use std::vec::Vec;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_unit_graph::StdIs;
 
 use super::entry::{Texts, input, resolved};

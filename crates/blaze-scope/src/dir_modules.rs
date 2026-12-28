@@ -4,7 +4,7 @@
 
 use hashbrown::HashMap;
 use hashbrown::HashSet;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
 use blaze_surface::{ChildModDecl, DirModule, DirModuleError, WrittenVis};
 use alloc::string::String;

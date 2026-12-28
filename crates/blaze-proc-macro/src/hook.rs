@@ -31,7 +31,7 @@ use blaze_expand::{
     Edition, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, MacroKind, Place, PlaceOf, ProcCall, ProcKind,
     Produced, TokenStream,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use std::sync::OnceLock as PublishOnce;
 
 use crate::{
@@ -997,7 +997,7 @@ mod exports_tests {
         use std::path::PathBuf;
 
         use blaze_expand::ProcKind;
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
 
         use crate::host::{Limits, Runtime};
         use crate::module::{Exported, ModuleError, ModuleRecord};

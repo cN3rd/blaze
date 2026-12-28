@@ -85,7 +85,7 @@ struct Por {
     lists: u32,
 }
 
-/// Whether checker key `d` (first 16 bytes of `blaze_id::ItemKey`, big-endian) carries the
+/// Whether checker key `d` (first 16 bytes of `blaze_ids::id::ItemKey`, big-endian) carries the
 /// `INNER` bit (`0x80` on byte 8), marking an item declared inside a body. Body-local entries
 /// are never persisted across bodies in a stretch-reused [`FactCache`].
 fn is_inner_def(d: u128) -> bool {

@@ -8,7 +8,7 @@
 //! `to_path_head`, so a path means here what it means to the library.
 
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_scope::names::{PathError, Unheld, Why, Written};
 use blaze_scope::resolve::Names;
 use blaze_scope::task::to_path_head;

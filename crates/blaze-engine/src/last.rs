@@ -38,7 +38,7 @@ use alloc::vec::Vec;
 use blaze_answer::{AnswerError, CellDigest, Flags, LinesKey, Serial, TreeDigest};
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::engine::{CellId, Phase, Planned};
 

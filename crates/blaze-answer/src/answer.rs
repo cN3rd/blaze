@@ -5,7 +5,7 @@
 
 use blaze_drive::cells::Cell;
 use blaze_drive::key::Name;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 

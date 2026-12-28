@@ -31,7 +31,7 @@ use std::boxed::Box;
 use std::format;
 
 use blaze_build::intrinsics::Which;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 
 use super::source::NamesSource;
 

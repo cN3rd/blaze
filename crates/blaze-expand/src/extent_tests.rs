@@ -182,7 +182,7 @@ impl crate::ExpandCx for NoCx {
 
 fn def_at(krate: u8) -> crate::DefAt {
     crate::DefAt {
-        site: crate::DefSite { krate: blaze_id::CrateItemKey(blaze_id::ContentId([krate; 32])), module: None },
+        site: crate::DefSite { krate: blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId([krate; 32])), module: None },
         edition: Edition::E2021,
         export: crate::Export::Local,
         local_inner: crate::LocalInner::No,
@@ -231,7 +231,7 @@ fn args_of(stream: &TokenStream, name: &str) -> TokenStream {
     for (byte, from) in key.iter_mut().zip(name.bytes().cycle()) {
         *byte = from;
     }
-    args.seal(blaze_id::ContentId(key));
+    args.seal(blaze_ids::id::ContentId(key));
     args
 }
 

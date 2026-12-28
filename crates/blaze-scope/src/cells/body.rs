@@ -19,7 +19,7 @@
 use core::cell::RefCell;
 
 use hashbrown::HashMap;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::ScopeBuilder;
 
 use super::edit::MemberRefusal;

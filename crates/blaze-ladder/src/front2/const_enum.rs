@@ -42,7 +42,7 @@
 //! variant's index, and nothing here maps one to the other yet.
 //! OWED: the enum is not checked to implement `ConstParamTy` (the nightly's E0741).
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::{ItemDetail, Range};
 use blaze_typeck::{ItemKey, PNode, PTy, PortableTys};

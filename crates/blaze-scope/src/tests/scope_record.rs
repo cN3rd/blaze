@@ -22,7 +22,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{
     Binding, BindingState, BuildError, CallShape, Def, DefKind, Edition, GlobEdge, Namespace, Origin, ProcKind,
     ScopeBuilder, ScopeEntry, Visibility,

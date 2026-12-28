@@ -9,7 +9,7 @@
 //! `#[macro_use] extern crate` reads the crate root's `macro_exports`.
 
 use hashbrown::HashMap;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
 use blaze_surface::{Binding, BindingState, CrateRootBuilder, Def, DefKind, MacroShapes, Namespace, Origin, ScopeEntry, Visibility};
 

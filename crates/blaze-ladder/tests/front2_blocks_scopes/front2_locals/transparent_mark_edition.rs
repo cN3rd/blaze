@@ -25,7 +25,7 @@
 //! Self-contained `#![no_core]`: needs no toolchain.
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, TokenOrigin, Transparency, lex};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
 use std::string::String;
@@ -316,7 +316,7 @@ fn crate_input(
     }
 }
 
-fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
+fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
     for (key, _, place) in names.items(0) {
         let Some((text, outline)) = names.outline_at(0, place.at) else { continue };
         let item = outline.item(place.item);

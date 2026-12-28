@@ -17,7 +17,7 @@
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 
 use super::entry::{Texts, input};
 use super::names_groups::{CUT_T, CYCLE_EDIT_T, CYCLE_T, Groups, PLAIN_FN_T, PLAIN_T, RECUT_T, RULES_ABOVE_T, RULES_BELOW_T, USE_ADDED_T, USE_T};

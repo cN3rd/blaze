@@ -353,7 +353,7 @@ fn zero_recursion_limit_rejects_macros_but_preserves_lexical_block_depth() {
 
 #[test]
 fn lowering_depth_propagates_u32_past_u16_max() {
-    use blaze_id::{ContentId, CrateItemKey, ItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
     use blaze_surface::Edition;
 
     use crate::task::{AttrOrder, Cfg, Fragment, FragmentTokens, LowerCx, ProcDecls, Tree, Where, lower_in_out};

@@ -17,7 +17,7 @@ use crate::literal::Buf;
 use crate::limit::{check_table, reserve_table};
 use crate::origin_column::InputShape;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 
 use crate::error::{LexError, StreamError, Table};
 

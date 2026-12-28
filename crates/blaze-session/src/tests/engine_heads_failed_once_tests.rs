@@ -109,11 +109,11 @@ fn a_failed_head_is_failed_once_and_never_frozen_alone() {
 // THE TABLE'S RULE FOR FAILURES.
 
 fn cell() -> Want {
-    Want::Head(blaze_id::ItemKey(blaze_id::ContentId::of("blaze-cli heads failed once", b"the cell")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of("blaze-cli heads failed once", b"the cell")))
 }
 
 fn need() -> Want {
-    Want::Head(blaze_id::ItemKey(blaze_id::ContentId::of("blaze-cli heads failed once", b"its need")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of("blaze-cli heads failed once", b"its need")))
 }
 
 fn failed(said: &'static str, needs: Option<Want>) -> FailedEntry<'static> {

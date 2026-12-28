@@ -63,8 +63,8 @@ static PANIC_AT: Mutex<String> = Mutex::new(String::new());
 /// One body to take: a free fn by its library key, or a member fn of a container.
 #[derive(Clone, Copy)]
 enum Target<'n> {
-    Free(blaze_id::ItemKey),
-    Member { container: blaze_id::ItemKey, member: blaze_id::ItemKey, name: &'n str },
+    Free(blaze_ids::id::ItemKey),
+    Member { container: blaze_ids::id::ItemKey, member: blaze_ids::id::ItemKey, name: &'n str },
 }
 
 struct Entry<'n> {
@@ -370,7 +370,7 @@ fn take<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, t: Target<'_>) -> Resu
 
 /// Makes a container's head (an impl's, or a trait's head and members), evaluating a length
 /// naming a constant as needed.
-fn container_head(r: &mut Records<'_, '_>, lib: blaze_id::ItemKey, is_trait: bool) -> Result<(), (String, String)> {
+fn container_head(r: &mut Records<'_, '_>, lib: blaze_ids::id::ItemKey, is_trait: bool) -> Result<(), (String, String)> {
     let wants: &[Want] = if is_trait { &[Want::Head(lib), Want::Members(lib)] } else { &[Want::Impl(lib)] };
     for &w in wants {
         let mut lens = 0;
@@ -443,7 +443,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
     let cn = names.krate(krate);
 
     // The bodies, in the stated order.
-    let pos = |key: blaze_id::ItemKey, text: &str| -> (u32, u32, u32, String) {
+    let pos = |key: blaze_ids::id::ItemKey, text: &str| -> (u32, u32, u32, String) {
         let mut k = key;
         let mut inner: Option<u32> = None;
         let mut sub_text = text.as_ptr().addr();
@@ -471,7 +471,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         }
         (u32::MAX, 0, inner.map_or(0, |i| i + 1), "(no file place)".to_string())
     };
-    let mut items: Vec<(blaze_id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
+    let mut items: Vec<(blaze_ids::id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
     items.sort_by_key(|(k, _)| format!("{k:x}"));
     let mut member_keys: BTreeSet<String> = BTreeSet::new();
     for (k, d) in &items {

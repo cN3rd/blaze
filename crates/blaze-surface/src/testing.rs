@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 use blaze_format::{Aligned, FormatError};
-use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, NoItem};
 
 use crate::crate_graph::CrateGraphView;
 use crate::crate_root::CrateRootView;

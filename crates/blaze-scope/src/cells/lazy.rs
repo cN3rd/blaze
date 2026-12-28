@@ -29,7 +29,7 @@
 // #![blaze::sans_io]
 
 use hashbrown::HashMap;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use super::edit::{GroupRecords, GroupRef, GroupSolver, MemberRefusal, MemberRefusalOf};
 use super::groups::NameGroup;

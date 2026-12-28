@@ -10,7 +10,7 @@
 use core::fmt;
 
 use blaze_format::FormatError;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use crate::{CrateFlags, CrateGraphView, CrateIndex, LangItemsView, LangName};
 
 /// Where a lang item lookup gets each crate's `LangItems` bytes (aligned to

@@ -68,7 +68,7 @@
 use core::fmt;
 
 use blaze_drive::{Input, Key, Name, Tool};
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::front2::project::BodyRef;
 use blaze_ladder::front2::project_records::{Listing, list_with};

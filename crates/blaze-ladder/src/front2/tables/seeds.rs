@@ -134,11 +134,11 @@ pub(crate) struct FetchReads;
 impl super::recorder::ReadSink for FetchReads {
     fn read(&self, _: super::recorder::TableRead) {}
 
-    fn binding(&self, _: blaze_id::ItemKey, _: blaze_surface::Namespace, _: &str) {}
+    fn binding(&self, _: blaze_ids::id::ItemKey, _: blaze_surface::Namespace, _: &str) {}
 }
 
 /// Whether `need` is of an item declared in a body that `store` lowered (module docs, "AN ITEM
-/// DECLARED IN A BODY"): its key says it is inside a body ([`blaze_id::ItemKey::is_inner`]) and
+/// DECLARED IN A BODY"): its key says it is inside a body ([`blaze_ids::id::ItemKey::is_inner`]) and
 /// the store's locals hold its head's row (front2 locals.rs `Locals::head_of`, an unsupported
 /// kind's refusal included: the store's own step raises it, naming the item). The one test every
 /// seed takes, before it turns the need into a cell (`cell_of` reads the names records, which
@@ -310,7 +310,7 @@ pub trait RequestHeads: KnownHeads {
     /// the freezing worker's names hold the cell's item in (`NamesSource::crate_of`, then
     /// `crate_key`), `None` when they hold it in none: what decides whether the head is a
     /// dependency's, kept beyond the request, by the names' own answer, not by a key's bytes.
-    fn publish(&self, cell: Want, krate: Option<blaze_id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError>;
+    fn publish(&self, cell: Want, krate: Option<blaze_ids::id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError>;
 
     /// Cell `cell`'s first freeze failed with `error`, on one worker: handed to the request so
     /// every later ask of it (here [`FreezeFailure::Again`], which carries no reason; another

@@ -115,7 +115,7 @@ pub(crate) enum ArgumentNewFail {
     /// Asking `Argument`'s inherent items of the name refused (an impl header, a gap).
     Fill { name: &'static str, error: super::check::CheckFail },
     /// An inherent impl of `Argument` that may declare the name is refused.
-    RefusedImpl { name: &'static str, impl_: blaze_id::ItemKey, why: Box<str> },
+    RefusedImpl { name: &'static str, impl_: blaze_ids::id::ItemKey, why: Box<str> },
     /// No inherent fn of `Argument` has the name, or two do.
     Count { name: &'static str, found: usize },
 }

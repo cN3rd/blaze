@@ -35,7 +35,7 @@
 use alloc::vec::Vec as CapVec;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{KINDS, Key, Kind, Name, content_key};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::hash_map::Entry;

@@ -21,7 +21,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use blaze_drive::record::Stored as Record;
 use blaze_engine::StoredPages;
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_ladder::front2::buckets::{ShelfError, ShelfSource, check_framed, impl_tables_name};
 
 use crate::engine_answer::Stored;

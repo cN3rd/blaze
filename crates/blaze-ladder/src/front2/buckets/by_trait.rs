@@ -3,7 +3,7 @@
 //! `(trait, shape)` buckets, the shapes holding an impl whose trait path was not read, and the
 //! impls filed under no shape. Read only; nothing here files or answers.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::{ItemKey, Shape};
 
 use super::BucketIndex;

@@ -1,7 +1,7 @@
 //! Drive macro expansion as the cells resolve each call, then write the module scopes.
 
 use hashbrown::HashMap;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use crate::resolve::ScopeStorage;
 
 use blaze_surface::{ScopeBuilder, ScopeView};
@@ -245,7 +245,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         // E4: the groups, over the decided values (after D116's check, which re-decides `c`;
         // `groups` leaves every value as it found it), when the caller asked.
         // A member's own text: its own fragment's `ModuleDecls` record, as the facts hold it.
-        let own = |k: ItemKey| -> Result<blaze_id::ContentId, super::GroupsError> {
+        let own = |k: ItemKey| -> Result<blaze_ids::id::ContentId, super::GroupsError> {
             let fail = |error| super::GroupsError::Own { module: k, error };
             let info = facts.module(k).map_err(|e| fail(super::OwnError::Facts(e)))?;
             let bytes = facts.with_decls(k, |decls| decls.write(k, &info))
@@ -310,7 +310,7 @@ struct OutsideRecords<'r, 'a> {
 }
 
 impl<'a> super::Outside<&'a str> for OutsideRecords<'_, 'a> {
-    fn fill(&self, key: ItemKey, into: &mut super::Filled<&'a str>) -> Result<Option<blaze_id::ContentId>, MemberRefusal> {
+    fn fill(&self, key: ItemKey, into: &mut super::Filled<&'a str>) -> Result<Option<blaze_ids::id::ContentId>, MemberRefusal> {
         let Some(g) = self.o.records.group_of(key) else { return Ok(None) };
         let scope = g.scope_of(key).map_err(|error| MemberRefusal::Record { module: key, error })?;
         let globs = g.globs_of(key).ok_or(MemberRefusal::NoGlobsCell { module: key })?;

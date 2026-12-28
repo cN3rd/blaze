@@ -20,7 +20,7 @@
 
 use blaze_zir::nested::{MacroEffect, effect_through};
 use hashbrown::HashMap;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
 use blaze_surface::{BindingState, Namespace};
 
@@ -310,7 +310,7 @@ fn emit_effects<'a>(
 mod tests {
 
     use blaze_zir::nested::MacroEffect;
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use blaze_surface::Namespace;
 
     use super::{EffectNames, Effects};

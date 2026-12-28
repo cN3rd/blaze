@@ -62,7 +62,7 @@
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, ABSENT, Key, Kind, Name, Tool};
 use blaze_engine::CellId;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use std::vec::Vec as CapVec;
 use hashbrown::HashMap as CapMap;

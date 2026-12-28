@@ -69,7 +69,7 @@
 //! Every walk is a work list with a bound; nothing recurses.
 
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{TextAt, ZirBodyView, form as lf, head};
 use std::vec::Vec as CapVec;

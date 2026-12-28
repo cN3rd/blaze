@@ -3,7 +3,7 @@
 
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{CellId, Made, Phase, Planned, SVec, Stage, Task};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use super::head_tests::{CORE_AT, Src, a, cells, world_of};
 use super::recorder::{Recorder, RecorderOpts};

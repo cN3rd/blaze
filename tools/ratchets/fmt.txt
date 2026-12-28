@@ -75,8 +75,7 @@ blaze-hex	3	1	2	4	14
 blaze-html	0	0	16	0	0
 blaze-http	32	5	80	191	147
 blaze-hw-probe	3	0	16	14	12
-blaze-id	3	1	3	1	27
-blaze-ids	2	8	8	10	39
+blaze-ids	7	10	37	20	80
 blaze-int	2	0	5	4	7
 blaze-js	0	0	21	0	0
 blaze-json	5	2	19	12	27

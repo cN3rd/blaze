@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 use blaze_format::Aligned;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::{file, name, small};

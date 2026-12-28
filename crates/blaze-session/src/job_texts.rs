@@ -725,7 +725,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
     /// identity's key (proc_runner.rs). It does not depend on whether the store has the
     /// module, so a missing module is refused at each call and named by the `MacroModule` task,
     /// never `NoDefinition` (pm-call-expand).
-    fn proc_macro_key(&self, krate: usize) -> Option<blaze_id::CrateItemKey> {
+    fn proc_macro_key(&self, krate: usize) -> Option<blaze_ids::id::CrateItemKey> {
         if self.own != Some(krate) {
             return None;
         }
@@ -946,7 +946,7 @@ mod tests {
     #[test]
     fn proc_exports_maps_loaded_module_exports_and_refuses_missing_module() {
         use blaze_expand::ProcKind;
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_proc_macro::module::{Exported, ModuleError};
         use blaze_scope::resolve::ProcExport;
 
@@ -1042,7 +1042,7 @@ mod tests {
     #[test]
     fn macro_generated_proc_macro_resolves_through_job_texts_proc_exports() {
         use blaze_expand::ProcKind;
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_proc_macro::module::{Exported, ModuleError};
         use blaze_scope::crate_scope::{CrateScopeError, resolve_crate};
         use blaze_scope::graph::Sysroot;

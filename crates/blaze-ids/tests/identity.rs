@@ -1,4 +1,4 @@
-//! blaze-id's interface: what [`NoItem`] says, a key's shape, and [`Carried`] against a model
+//! blaze_ids::id's interface: what [`NoItem`] says, a key's shape, and [`Carried`] against a model
 //! under any operations, with the control its oracle must catch. `Portable`'s refusal of an
 //! interned id is the `compile_fail` doc test on `Portable`, beside the doc test that compiles.
 
@@ -8,7 +8,7 @@ extern crate alloc;
 
 use alloc::{format, string::ToString, vec::Vec};
 
-use blaze_id::{Carried, ContentId, CrateItemKey, ItemKey, NoItem};
+use blaze_ids::id::{Carried, ContentId, CrateItemKey, ItemKey, NoItem};
 use blaze_sim::{Broke, Config, Tape};
 
 /// A key whose 32 bytes are each `byte`.

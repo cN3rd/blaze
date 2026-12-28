@@ -29,7 +29,7 @@
 
 use core::fmt;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::head;
 use std::string::String;
 use std::vec::Vec;
@@ -513,7 +513,7 @@ pub(crate) fn bound_in<'n, 'a, S: NamesSource<'n>>(
 
 /// One covering read for all exported-function facts of this crate (`NameCell::Exports`), absent
 /// for proc-macro crates and crates with no exported functions so ordinary edits wake no callers.
-pub(crate) fn search_read(key: blaze_id::CrateItemKey) -> super::tables::recorder::TableRead {
+pub(crate) fn search_read(key: blaze_ids::id::CrateItemKey) -> super::tables::recorder::TableRead {
     use blaze_scope::names_cells::NameCell;
     super::tables::recorder::TableRead::Names(NameCell::Exports { krate: key.prefix() })
 }

@@ -30,11 +30,11 @@ pub fn share_opts_same_scope() -> ShareOpts {
     ShareOpts { replay: ReplayMode::SameScope, ..ShareOpts::default() }
 }
 
-/// Whether `d` (first 16 bytes of a `blaze_id::ItemKey`, big-endian) carries [`blaze_id::ItemKey::INNER`],
+/// Whether `d` (first 16 bytes of a `blaze_ids::id::ItemKey`, big-endian) carries [`blaze_ids::id::ItemKey::INNER`],
 /// marking an item declared inside a body (front2 locals.rs).
 fn is_inner_def(d: Def) -> bool {
     let [_, _, _, _, _, _, _, _, flags, ..] = d.0.to_be_bytes();
-    flags & blaze_id::ItemKey::INNER != 0
+    flags & blaze_ids::id::ItemKey::INNER != 0
 }
 
 fn shape_is_body_local(shape: Shape) -> bool {

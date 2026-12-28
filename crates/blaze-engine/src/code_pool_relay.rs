@@ -38,7 +38,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec as CapVec;

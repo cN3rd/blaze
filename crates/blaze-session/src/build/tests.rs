@@ -225,7 +225,7 @@ fn parse_build_target_and_shape_separate_all_five_targets() {
         edition: "2024",
     };
     let ws = Some(blaze_ids::ContentId::of("test ws", b"ws"));
-    let crate_key = blaze_id::CrateItemKey(blaze_ids::ContentId::of("test crate", b"app"));
+    let crate_key = blaze_ids::id::CrateItemKey(blaze_ids::ContentId::of("test crate", b"app"));
     let shapes = TargetTriple::ALL
         .map(|target| build_program_shape_for_target(&picked, ws, crate_key, target));
     for i in 0..shapes.len() {
@@ -457,8 +457,8 @@ fn build_program_shape_is_disjoint_from_run_and_across_workspaces() {
     };
     let ws_1 = Some(blaze_ids::ContentId::of("ws test", b"workspace-1"));
     let ws_2 = Some(blaze_ids::ContentId::of("ws test", b"workspace-2"));
-    let crate_1 = blaze_id::CrateItemKey(blaze_ids::ContentId::of("crate test", b"crate-1"));
-    let crate_2 = blaze_id::CrateItemKey(blaze_ids::ContentId::of("crate test", b"crate-2"));
+    let crate_1 = blaze_ids::id::CrateItemKey(blaze_ids::ContentId::of("crate test", b"crate-1"));
+    let crate_2 = blaze_ids::id::CrateItemKey(blaze_ids::ContentId::of("crate test", b"crate-2"));
 
     let run_shape =
         blaze_ids::ContentId::of("blaze run: the start list of a program 1", app_a.root.as_bytes());
@@ -528,7 +528,7 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
         };
         let ws_id = Some(ContentId::of("export gc test ws", b"tieline"));
         let crate_key =
-            blaze_id::CrateItemKey(ContentId::of("export gc test crate", b"tieline-registryd"));
+            blaze_ids::id::CrateItemKey(ContentId::of("export gc test crate", b"tieline-registryd"));
         let ids_table = CasKey(ContentId::of("export gc test run_ids", b"table"));
         let today = crate::start_list::Today {
             certificate: crate::start_list::Certificate::for_tests([0x42; 32]),
@@ -1878,7 +1878,7 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
             edition: "2024",
         };
         let ws_id = Some(ContentId::of("pre-export ws", b"blaze"));
-        let crate_key = blaze_id::CrateItemKey(ContentId::of("pre-export crate", b"blaze-cli"));
+        let crate_key = blaze_ids::id::CrateItemKey(ContentId::of("pre-export crate", b"blaze-cli"));
         let ids_table = CasKey(ContentId::of("pre-export run_ids", b"table"));
         let today = crate::start_list::Today {
             certificate: crate::start_list::Certificate::for_tests([0x77; 32]),
@@ -3001,7 +3001,7 @@ fn jit_root_budget_commits_boot_tables_once() {
             edition: "2024",
         };
         let ws_id = Some(ContentId::of("jit budget test ws", b"demo"));
-        let crate_key = blaze_id::CrateItemKey(ContentId::of("jit budget test crate", b"jit-demo"));
+        let crate_key = blaze_ids::id::CrateItemKey(ContentId::of("jit budget test crate", b"jit-demo"));
         let build_shape = build_program_shape(&picked, ws_id, crate_key);
         let jit_boot_shape = ContentId::of(JIT_BUILD_SHAPE, &build_shape.0);
 

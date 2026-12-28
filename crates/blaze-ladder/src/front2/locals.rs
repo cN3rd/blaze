@@ -18,7 +18,7 @@
 //! - IDENTITY. A local item's library key is the names library's derivation
 //!   (`blaze_scope::task::key_of`) from its ENCLOSING body's key, its kind's tag, its name and
 //!   its ordinal among the rows of the same kind and name of that body, with
-//!   [`ItemKey::INNER`](blaze_id::ItemKey::INNER) set. Rows are in the lowering's order, a
+//!   [`ItemKey::INNER`](blaze_ids::id::ItemKey::INNER) set. Rows are in the lowering's order, a
 //!   function of the body's text alone: no key depends on which body was checked first, and an
 //!   edit of the body re-keys its local items and nothing else.
 //! - LOOKUP. [`Locals::find`]: the block's items, then each enclosing block's, innermost
@@ -28,7 +28,7 @@
 #![forbid(unsafe_code)]
 
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{Range, RowIdx, ScopeId, ZirBodyView};
 use std::vec::Vec;
 use blaze_scope::crate_roots::TextMarks;
@@ -755,7 +755,7 @@ impl<'n> Locals<'n> {
 
     /// The key every local item of `at`'s body is derived under: the body's own, by its
     /// item and its checker key (a member's body is not its container's).
-    fn parent(crate_key: blaze_id::CrateItemKey, at: Enclosing<'_>) -> LibKey {
+    fn parent(crate_key: blaze_ids::id::CrateItemKey, at: Enclosing<'_>) -> LibKey {
         super::nested_exports::body_key(crate_key, at.item, at.owner)
     }
 
@@ -1056,7 +1056,7 @@ impl<'n> Locals<'n> {
         &self,
         names: S,
         keys: &Keys,
-        crate_key: blaze_id::CrateItemKey,
+        crate_key: blaze_ids::id::CrateItemKey,
         item: LibKey,
         owner: ItemKey,
         text: &str,

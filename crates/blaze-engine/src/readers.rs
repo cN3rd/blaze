@@ -1678,7 +1678,7 @@ mod compact_reader_edits_tests {
 
     use super::{CapVec, Cell, CellId, CompactEdge, CompactParts, EDGE_PAGE, EdgeRun, EditsRepr, Kind, MAX_READER_ID, Mapped, Name, NameKey, Paired, Plant, ReaderEdits, ReaderIndex, ReaderIndexOverflow, SMap, TailEdge, canonicalize, cell_index, edge_cell, edge_pages, edge_pair_key, edge_reader, edge_reads, merge_compact_runs, merge_readers, name_index, rank_of, tail_into_compact, tail_pair_key, try_edge_pack, try_tail_pack};
     use crate::test_support::Require;
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     fn mk_name(kind: Kind, n: u32) -> Name {
         Name::new(kind, ContentId::of("compact reader edits name", &n.to_le_bytes()))

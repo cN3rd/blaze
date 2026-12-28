@@ -39,7 +39,7 @@
 //!   requirements than trait") is not checked yet; an impl's value is not checked for
 //!   well-formedness there either, so nothing yet rests on an impl's own clauses.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::Range;
 use blaze_typeck::{List, Name, PClause, PortableTys};

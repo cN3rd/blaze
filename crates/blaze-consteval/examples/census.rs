@@ -27,7 +27,7 @@ use blaze_expand::{
 };
 use hashbrown::HashMap;
 use hashbrown::HashSet;
-use blaze_id::CrateItemKey;
+use blaze_ids::id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_zir::body::by_name::ByName;
 use blaze_zir::body::{

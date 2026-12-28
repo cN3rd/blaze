@@ -18,7 +18,7 @@
 
 use std::format;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::mark_site::{PathSite, SiteRefused, TextMark, site_of};
 use blaze_scope::crate_roots::{RootsLost, TextMarks};

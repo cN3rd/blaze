@@ -43,7 +43,7 @@
 //! unevaluated const term in blaze-typeck's type form, which has none: owed), an absolute path.
 //! More than [`MOST_LEAVES`] leaves in one store is refused by name (rule 18).
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck as tc;
@@ -208,7 +208,7 @@ pub(crate) fn need_key(adt: ItemKey, module: LibKey, impl_trait: Option<LibKey>,
     for (dst, src) in bytes.iter_mut().zip(digest) {
         *dst = *src;
     }
-    blaze_id::ItemKey(ContentId(bytes))
+    blaze_ids::id::ItemKey(ContentId(bytes))
 }
 
 /// The checker key of `Self` where it is an ADT with no generic arguments (a struct's own
@@ -958,7 +958,7 @@ mod tests {
     use crate::front2::source::NamesSource;
     use crate::front2::tables::head::{HeadSource, SeededHeads, SeededHeadsOpts, StoreConsts, file_frozen};
     use crate::front2::tables::head_tests::{a, world_of};
-    use blaze_id::ItemKey as LibKey;
+    use blaze_ids::id::ItemKey as LibKey;
     use blaze_ids::ContentId;
     use blaze_scope::body_macros::Prepares;
     use blaze_surface::ItemDetail;

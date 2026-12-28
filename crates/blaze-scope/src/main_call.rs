@@ -20,7 +20,7 @@
 
 use core::fmt;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{ItemDetail, RefusedWhy, ScopeError, Unresolved};
 
 use crate::resolve::Names;

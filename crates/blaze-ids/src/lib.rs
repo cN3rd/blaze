@@ -42,6 +42,7 @@ pub use each::CountMismatch;
 pub mod extent;
 pub mod fuse;
 pub mod git_oid;
+pub mod id;
 /// [`key::KeyWriter`] and [`key::KeyPart`]: the one way new code feeds a key digest
 /// (docs/plan/design/key-parts.md).
 pub mod key;

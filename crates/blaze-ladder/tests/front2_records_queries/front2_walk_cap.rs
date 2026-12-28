@@ -83,7 +83,7 @@ fn with_names<R>(text: &str, f: impl for<'n> FnOnce(&'n Names<'n>, &[SourceFile<
 }
 
 /// Every free fn of crate 0 by its name, as tempo_build's `--only` takes them.
-fn free_fns(names: &Names<'_>) -> Vec<(String, blaze_id::ItemKey)> {
+fn free_fns(names: &Names<'_>) -> Vec<(String, blaze_ids::id::ItemKey)> {
     let mut out = Vec::new();
     for (key, _, place) in names.items(0) {
         let Some((text, outline)) = names.outline_at(0, place.at) else { continue };
@@ -110,7 +110,7 @@ fn free_fns(names: &Names<'_>) -> Vec<(String, blaze_id::ItemKey)> {
 #[test]
 fn a_walk_over_a_low_cap_stops_and_says_what_it_met() {
     with_names(CHAIN, |names, files| {
-        let roots: Vec<blaze_id::ItemKey> = free_fns(names).into_iter().filter(|(n, _)| n == "main").map(|(_, k)| k).collect();
+        let roots: Vec<blaze_ids::id::ItemKey> = free_fns(names).into_iter().filter(|(n, _)| n == "main").map(|(_, k)| k).collect();
         assert_eq!(roots.len(), 1, "the program has one `main`");
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Vec::new();
@@ -150,7 +150,7 @@ fn a_walk_over_a_low_cap_stops_and_says_what_it_met() {
 fn a_root_that_does_not_lower_is_left_out_under_within() {
     with_names(ONE_BAD_ROOT, |names, files| {
         let fns = free_fns(names);
-        let roots: Vec<blaze_id::ItemKey> = fns.iter().map(|(_, k)| *k).collect();
+        let roots: Vec<blaze_ids::id::ItemKey> = fns.iter().map(|(_, k)| *k).collect();
         assert_eq!(fns.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["bad", "good"], "the fixture's two roots");
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Vec::new();

@@ -42,7 +42,7 @@ use std::sync::{OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}};
 use std::time::Instant;
 
 use blaze_expand::Diagnostic;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::PathError;
 use blaze_scope::resolve::{

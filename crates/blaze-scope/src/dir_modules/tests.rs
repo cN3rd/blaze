@@ -1,4 +1,4 @@
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
 use blaze_surface::{ChildModDecl, DirModuleError, Edition, WrittenVis, discover_dir_modules};
 use blaze_zir::file_items::{Outline, outline};

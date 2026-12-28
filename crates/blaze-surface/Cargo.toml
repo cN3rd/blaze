@@ -10,7 +10,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 
-# Doc tests run here, as in blaze-id: that `Local` is not `Portable` is a `compile_fail` doc
+# Doc tests run here, as in `blaze_ids::id`: that `Local` is not `Portable` is a `compile_fail` doc
 # test, beside its control that compiles.
 
 [features]
@@ -23,7 +23,7 @@ foldhash.workspace = true
 hashbrown.workspace = true
 # `ItemKey`, `CrateItemKey`, `ContentId`, `NoItem`, `Portable`: every item and file is named by
 # its key.
-blaze-id.workspace = true
+blaze-ids.workspace = true
 # `record!`, `Writer`, `open`, `Slice`, `Aligned`: each record is a flat buffer read in place.
 # Writers use the standard Vec-backed buffer; Aligned supports in-place views.
 blaze-format.workspace = true

@@ -12,7 +12,7 @@ extern crate alloc;
 use self::alloc::{vec::Vec};
 use core::cell::{Cell, RefCell};
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::ItemDetail;
 use blaze_typeck as tc;

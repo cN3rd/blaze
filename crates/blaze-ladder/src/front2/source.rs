@@ -30,7 +30,7 @@ use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use std::vec::Vec;
 use elsa::FrozenMap;
 use std::rc::Rc;
@@ -519,14 +519,14 @@ pub trait NamesSource<'n>: Copy {
     /// impl of a trait), and the digest of that answer (what a body's read list holds for the
     /// (crate, bucket) it asked). `None`: no bucket index (the solved names), or no record of
     /// the crate, or a record that did not read (its error is filed).
-    fn bucket(self, _krate: usize, _key: &blaze_scope::items_record::buckets::BucketKey, _each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_id::ContentId> {
+    fn bucket(self, _krate: usize, _key: &blaze_scope::items_record::buckets::BucketKey, _each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_ids::id::ContentId> {
         None
     }
 
     /// Each impl of crate `krate` its record's writer filed under NO bucket, as its impl row
     /// with why, and the digest of the list: candidates of every question the crate is asked,
     /// filed by the reader. `None` as [`NamesSource::bucket`].
-    fn unfiled(self, _krate: usize, _each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_id::ContentId> {
+    fn unfiled(self, _krate: usize, _each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_ids::id::ContentId> {
         None
     }
 
@@ -535,7 +535,7 @@ pub trait NamesSource<'n>: Copy {
     /// fact of the command with its digest, read once and never by opening every crate's
     /// record. `None`: the source was not told which crates to ask (a caller then files a
     /// gap by name).
-    fn incoherent_crates(self) -> Option<(&'n [usize], blaze_id::ContentId)> {
+    fn incoherent_crates(self) -> Option<(&'n [usize], blaze_ids::id::ContentId)> {
         None
     }
 
@@ -1170,7 +1170,7 @@ pub enum SourceError<'n> {
     /// item's row is stale and no text of it is answered (item_grain.rs). A rename or removal
     /// moves the file's `Surface`, so the crate's scope is remade by its own key. (A head edit
     /// is not stale: the record holds no head, D114 ruling.)
-    ItemStale { krate: usize, name: &'n str, key: ItemKey, file: u32, chain: blaze_id::ContentId },
+    ItemStale { krate: usize, name: &'n str, key: ItemKey, file: u32, chain: blaze_ids::id::ContentId },
 }
 
 impl SourceError<'_> {
@@ -1274,7 +1274,7 @@ pub trait Load<'n> {
     /// Identity covering both immutable sections, including private rows. Store
     /// loaders can lend the enclosing record's content key. An exports digest
     /// alone is insufficient. Byte-only loaders delimit the two sections here.
-    fn content_id(&self, krate: usize) -> Option<blaze_id::ContentId> {
+    fn content_id(&self, krate: usize) -> Option<blaze_ids::id::ContentId> {
         let mut h = blaze_ids::Hasher::new("front2 names and items 1");
         h.part(self.names(krate)?).part(self.items(krate)?);
         Some(h.finish())
@@ -1296,7 +1296,7 @@ pub trait Load<'n> {
     }
     /// The current FileItems snapshot. Text-backed sources produce it once per file.
     #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_ids::id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
         self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, storage)).transpose()
     }
     /// Only loaders with a frozen source generation can share lexical starts
@@ -1368,12 +1368,12 @@ pub struct RecordsStorage<'n> {
 #[derive(Default)]
 struct CrateSlot<'n> {
     names: OnceCell<Option<Box<NamesRecord<'n>>>>,
-    content: OnceCell<Option<blaze_id::ContentId>>,
+    content: OnceCell<Option<blaze_ids::id::ContentId>>,
 }
 
 impl<'n> Records<'n> {
     /// The immutable names and items generation, memoized per reader crate.
-    pub fn content_id(&self, krate: usize) -> Option<blaze_id::ContentId> {
+    pub fn content_id(&self, krate: usize) -> Option<blaze_ids::id::ContentId> {
         *self.slots.get(krate)?.content.get_or_init(|| self.load.content_id(krate))
     }
 
@@ -1506,7 +1506,7 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         Some(read.text)
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_ids::id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
         self.load.file_items(krate, index, path, surface, edition, storage)
     }
 }
@@ -1598,7 +1598,7 @@ pub struct Records<'n> {
     trait_headers: RefCell<HashMap<ItemKey, Option<usize>, foldhash::fast::FixedState>>,
     method_views: Cell<Option<&'n super::borrows::MethodViews>>,
     method_views_active: Cell<bool>,
-    view_langs: OnceCell<(Vec<usize>, blaze_id::ContentId)>,
+    view_langs: OnceCell<(Vec<usize>, blaze_ids::id::ContentId)>,
     slots: Vec<CrateSlot<'n>>,
     scopes: FrozenMap<ItemKey, Box<ScopeView<'n>>, foldhash::fast::FixedState>,
     enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState>>,
@@ -1627,7 +1627,7 @@ pub struct Records<'n> {
     no_bucket_impl: Cell<Option<ItemKey>>,
     /// The crates that may write incoherent impls and the fact's digest
     /// ([`Records::name_lang_crates`]); `None` until the lang crates are named.
-    incoherent: OnceCell<(Vec<usize>, blaze_id::ContentId)>,
+    incoherent: OnceCell<(Vec<usize>, blaze_ids::id::ContentId)>,
     /// Pre-built impl tables (front2 buckets/records.rs, `TableSet::paged`) attached directly to
     /// these records so `LazyProgram` reads `check`'s `ImplBucket` tables in place instead of
     /// scanning crate `ItemsRecord` buckets.
@@ -1665,7 +1665,7 @@ pub struct Records<'n> {
     /// Per-(crate, file) source-domain digest (`blaze_scope::resolve::file_id`) memoized by
     /// borrowed snapshot slice identity so repeated `code_id_of` evaluations over one `Records`
     /// reader hash each linked source file at most once.
-    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState>>,
+    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_ids::id::ContentId), foldhash::fast::FixedState>>,
     }
 
 type LocalStarts<'n> = Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
@@ -1798,11 +1798,11 @@ pub(crate) const MOST_BEGINNINGS: usize = 1 << 20;
 enum SolverSnapshot<'n> {
     Local {
         tables: Option<&'n super::buckets::TableSet<'n>>,
-        digest: Option<blaze_id::ContentId>,
+        digest: Option<blaze_ids::id::ContentId>,
     },
     Shared {
         tables: &'n super::buckets::TableSet<'n>,
-        group: &'n std::sync::OnceLock<Option<blaze_id::ContentId>>,
+        group: &'n std::sync::OnceLock<Option<blaze_ids::id::ContentId>>,
     },
 }
 
@@ -1827,7 +1827,7 @@ impl<'n> Records<'n> {
         &self.method_views_active
     }
 
-    pub(super) fn method_views(&'n self, scope: &[usize]) -> Option<(&'n super::borrows::MethodViews, &'n [usize], blaze_id::ContentId)> {
+    pub(super) fn method_views(&'n self, scope: &[usize]) -> Option<(&'n super::borrows::MethodViews, &'n [usize], blaze_ids::id::ContentId)> {
         let views = self.method_views.get()?;
         let (langs, identity) = match self.view_langs.get() {
             Some((langs, identity)) if langs == scope => (langs.as_slice(), *identity),
@@ -1850,7 +1850,7 @@ impl<'n> Records<'n> {
     /// The group must have a single ordered crate inventory, immutable records,
     /// proc-macro flags and shelf generation. Never keep the slot in a BSF1 front
     /// or reuse it in another request, even for the same member.
-    pub fn share_solver_snapshot(&self, tables: &'n super::buckets::TableSet<'n>, group: &'n std::sync::OnceLock<Option<blaze_id::ContentId>>) {
+    pub fn share_solver_snapshot(&self, tables: &'n super::buckets::TableSet<'n>, group: &'n std::sync::OnceLock<Option<blaze_ids::id::ContentId>>) {
         self.solver_snapshot.set(Some(SolverSnapshot::Shared { tables, group }));
     }
 
@@ -1863,7 +1863,7 @@ impl<'n> Records<'n> {
 
     /// Bind the proof to this reader, even when a BSF1 front survives an edit.
     /// Reference equality only validates the memo. No address enters the key.
-    pub fn solver_snapshot(&self, tables: Option<&'n super::buckets::TableSet<'n>>) -> Option<blaze_id::ContentId> {
+    pub fn solver_snapshot(&self, tables: Option<&'n super::buckets::TableSet<'n>>) -> Option<blaze_ids::id::ContentId> {
         if !self.solver_snapshot_intact() {
             return None;
         }
@@ -2204,7 +2204,7 @@ impl<'n> Records<'n> {
         self.items_of(krate)
     }
 
-    fn code_file_id(&self, krate: usize, file: u32, text: &'n str) -> blaze_id::ContentId {
+    fn code_file_id(&self, krate: usize, file: u32, text: &'n str) -> blaze_ids::id::ContentId {
         if let Some(&(cached_text, id)) = self.code_file_ids.borrow().get(&(krate, file)) {
             if core::ptr::eq(cached_text, text) {
                 return id;
@@ -2274,7 +2274,7 @@ impl<'n> Records<'n> {
     fn find_beginning(&'n self, first: [u8; 16]) -> Result<Option<ItemKey>, Voided> {
         let mut whole = [0u8; 32];
         whole.get_mut(..first.len()).ok_or(Voided)?.copy_from_slice(&first);
-        let Some(krate) = self.items.crate_of(ItemKey(blaze_id::ContentId(whole))) else {
+        let Some(krate) = self.items.crate_of(ItemKey(blaze_ids::id::ContentId(whole))) else {
             return Ok(None);
         };
         let Some(record) = self.items_of(krate) else {
@@ -2338,7 +2338,7 @@ impl<'n> Records<'n> {
                 }
             }
         };
-        let _ = self.incoherent.set((crates, blaze_id::ContentId::of("blaze-ladder front2 incoherent crates 1", &bytes)));
+        let _ = self.incoherent.set((crates, blaze_ids::id::ContentId::of("blaze-ladder front2 incoherent crates 1", &bytes)));
     }
 
     /// PLANTED BUG, for tests/front2_records.rs only: the bucket row of impl `key` is withheld
@@ -3141,7 +3141,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         true
     }
 
-    fn bucket(self, krate: usize, key: &blaze_scope::items_record::buckets::BucketKey, each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_id::ContentId> {
+    fn bucket(self, krate: usize, key: &blaze_scope::items_record::buckets::BucketKey, each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_ids::id::ContentId> {
         // No record: the loader filed `NoRecord` the one time it was asked.
         let record = self.items_of(krate)?;
         if self.no_impls.get() != Some(krate) {
@@ -3155,7 +3155,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.read(krate, record.bucket_digest(key))
     }
 
-    fn unfiled(self, krate: usize, each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_id::ContentId> {
+    fn unfiled(self, krate: usize, each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_ids::id::ContentId> {
         let record = self.items_of(krate)?;
         if self.no_impls.get() != Some(krate) {
             let mut i = 0;
@@ -3168,7 +3168,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.read(krate, record.unfiled_digest())
     }
 
-    fn incoherent_crates(self) -> Option<(&'n [usize], blaze_id::ContentId)> {
+    fn incoherent_crates(self) -> Option<(&'n [usize], blaze_ids::id::ContentId)> {
         self.incoherent.get().map(|(crates, id)| (crates.as_slice(), *id))
     }
 
@@ -3347,7 +3347,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
 mod tests {
     use core::cell::Cell;
 
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_scope::graph::Sysroot;
     use blaze_scope::items_record;
     use blaze_scope::names_record::{self, Verified};

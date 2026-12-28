@@ -30,7 +30,7 @@ use std::vec::Vec;
 
 use blaze_consteval::{Fact, FnKind};
 use blaze_driver::world_hooks::ConstCallDecision;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::ItemDetail;
 use blaze_typeck::{ConstCallStatus, ItemKey, Name};
 
@@ -304,7 +304,7 @@ mod tests {
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::front2::source::NamesSource;
     use crate::front2::tables::head_tests::{a, world_of};
-    use blaze_id::ItemKey as LibKey;
+    use blaze_ids::id::ItemKey as LibKey;
 
     fn find_item(names: crate::front2::tables::head_tests::Src, name: &str) -> LibKey {
         let mut found = None;

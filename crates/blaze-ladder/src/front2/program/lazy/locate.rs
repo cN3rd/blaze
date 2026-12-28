@@ -482,7 +482,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         self.front.names.obligation_records().is_some_and(|records| !records.log().is_empty())
     }
 
-    fn full_index(&self, shared: &SharedLazyFront, krate: usize, crate_key: blaze_id::CrateItemKey) -> Result<SharedIndex, LazyRefusal> {
+    fn full_index(&self, shared: &SharedLazyFront, krate: usize, crate_key: blaze_ids::id::CrateItemKey) -> Result<SharedIndex, LazyRefusal> {
         let names = self.front.names;
         if let Some(ix) = self.shared_members.borrow().get(&krate) {
             return Ok(ix.clone());

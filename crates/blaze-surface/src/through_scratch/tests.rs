@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 use std::format;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use blaze_sim::{Broke, Config, Tape};
 

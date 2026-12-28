@@ -19,9 +19,6 @@ mem = []
 pins = ["dep:blaze-pins"]
 
 [dependencies]
-# `ContentId`, `CrateItemKey`, `ItemKey`, `Portable`: what a record names a crate, a module
-# and a definition's content by.
-blaze-id.workspace = true
 # `Writer`, `Slice`, `open_as`: the expansion's stored record (its columns, read back).
 blaze-format.workspace = true
 # LEB128, the record's and the kept set's column numbers: the one home.
@@ -34,7 +31,7 @@ unicode-normalization.workspace = true
 # `TokensBuilder`, `Tokens`: an expansion's tokens as its token record (drive.md D122), written
 # beside its columns and opened where it is.
 blaze-tokens.workspace = true
-# `Hasher`: the keys and a definition's content hash.
+# `id::{ContentId, CrateItemKey, ItemKey, Portable}` and `Hasher`: the keys and a definition's content hash.
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # `LexedStr`: the lexer's kinds and lengths, which `lex` reads straight into a stream; the
 # fragment entry points the matcher parses `expr`, `ty`, `pat` and the rest with.

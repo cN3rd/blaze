@@ -92,7 +92,7 @@ use blaze_cas::plain::Snapshot;
 use parking_lot::{Mutex, Condvar};
 use blaze_drive::{Key, Name};
 use blaze_engine::{CellId, SVec, Task, View};
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::ContentId;
 use blaze_ladder::front2::buckets::{ImplShelf, ShelfSource, TableSet, check_framed, impl_tables_name, impl_tables_task};
 use blaze_ladder::front2::consts::ConstFail;

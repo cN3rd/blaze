@@ -15,7 +15,7 @@ use core::cell::{Cell, OnceCell, RefCell};
 
 pub use super::dense_reads::BodyReadScratch;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use std::boxed::Box;
 use std::vec::Vec;
 use hashbrown::HashMap as Map;
@@ -62,7 +62,7 @@ const BUCKET_DOMAIN: &str = "blaze-ladder front2 tables bucket cell 1";
 
 /// The cell of an impl bucket by its key's bytes (blaze-scope items_record `BucketKey::bytes`).
 pub(crate) fn bucket_cell(key: &[u8]) -> [u8; 16] {
-    let id = blaze_id::ContentId::of(BUCKET_DOMAIN, key);
+    let id = blaze_ids::id::ContentId::of(BUCKET_DOMAIN, key);
     let mut cell = [0u8; 16];
     for (byte, source) in cell.iter_mut().zip(id.0) {
         *byte = source;
@@ -638,7 +638,7 @@ impl RecorderFilters {
     }
 
     fn new() -> Self {
-        let zero_key = ItemKey(blaze_id::ContentId([0; 32]));
+        let zero_key = ItemKey(blaze_ids::id::ContentId([0; 32]));
         Self {
             head: SeenFilter::new(0),
             root: SeenFilter::new([0; 8]),
@@ -695,7 +695,7 @@ pub struct SharedBindingKeys {
     inner: RefCell<BindingKeys>,
 }
 
-const SHARED_BINDING_MODULE: ItemKey = ItemKey(blaze_id::ContentId([0; 32]));
+const SHARED_BINDING_MODULE: ItemKey = ItemKey(blaze_ids::id::ContentId([0; 32]));
 
 impl SharedBindingKeys {
     pub fn new() -> SharedBindingKeys {
@@ -1559,7 +1559,7 @@ impl CellSink for Recorder<'_> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use blaze_scope::names_cells::NameCell;
 
     use super::{ReadOf, ReadSink, Recorder, RecorderOpts, Repeats, TableRead};

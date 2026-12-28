@@ -27,7 +27,7 @@
 //! [`error_record`]: crate::crate_scope::error_record
 
 use hashbrown::HashMap;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use alloc::vec::Vec;
 use blaze_surface::{CallRole, CallShape, CrateRootBuilder, DefKind, Namespace, Path, PathKind, Rename, ScopeBuilder, ScopeError, Unresolved, UseForm, UseSite};
 

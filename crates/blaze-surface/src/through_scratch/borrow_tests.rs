@@ -84,7 +84,7 @@ fn ring_graph(chain: u32, repeat: u32) -> Vec<Spec> {
                 });
             }
         }
-        let mut modules: Vec<blaze_id::ItemKey> = Vec::new();
+        let mut modules: Vec<blaze_ids::id::ItemKey> = Vec::new();
         modules.push(item(i));
         for j in 1..chain {
             modules.push(item(500_000 + j));

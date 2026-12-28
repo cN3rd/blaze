@@ -29,7 +29,7 @@ use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use std::vec::Vec as CapVec;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_scope::items_record::{ImplRow, SelfHead};
@@ -169,7 +169,7 @@ struct SightRow {
 }
 
 /// The first 16 bytes of a crate's key, big-endian: [`BucketRead::krate`]'s form.
-fn crate_id(key: blaze_id::CrateItemKey) -> u128 {
+fn crate_id(key: blaze_ids::id::CrateItemKey) -> u128 {
     let mut first = [0u8; 16];
     for (byte, src) in first.iter_mut().zip(key.0.0.iter()) {
         *byte = *src;
@@ -966,8 +966,8 @@ struct RowNames<'n, 'm> {
     /// (`None`: not a trait as written: each impl of the run is filed from its header's text,
     /// which says why). `selves` is keyed by the self path's root the same way.
     /// The trait is kept with the crate it is defined in ([`PathSelf::Trait`]).
-    run: Option<(&'n str, LibKey, Option<blaze_id::CrateItemKey>, Result<(ItemKey, Option<usize>), RowMiss>)>,
-    selves: Map<(LibKey, &'n str, Option<blaze_id::CrateItemKey>), SelfAt, foldhash::fast::FixedState>,
+    run: Option<(&'n str, LibKey, Option<blaze_ids::id::CrateItemKey>, Result<(ItemKey, Option<usize>), RowMiss>)>,
+    selves: Map<(LibKey, &'n str, Option<blaze_ids::id::CrateItemKey>), SelfAt, foldhash::fast::FixedState>,
     path_buf: CapVec<&'n str>,
     aliases: Option<&'m mut AliasShapes>,
 
@@ -2937,7 +2937,7 @@ mod trait_crates_tests {
 
     #[test]
     fn classify_shape_head_handles_foreign_and_dynamic_identically_in_asked_and_records() {
-        use blaze_id::{ContentId, ItemKey as LibKey};
+        use blaze_ids::id::{ContentId, ItemKey as LibKey};
         use blaze_scope::items_record::buckets::Head;
         use blaze_surface::{SelfShape, Shape as S};
 
@@ -3003,7 +3003,7 @@ mod discipline_bucket_tests {
         Unfilled, Want, checker_of, fits, prepare_home, shape_of, trait_crates, trait_home,
     };
     use crate::front2::tables::head_tests::{Src, a, world_of};
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     fn item(names: Src, name: &str) -> LibKey {
         let mut found = None;

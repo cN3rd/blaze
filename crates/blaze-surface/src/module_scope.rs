@@ -22,7 +22,7 @@ use core::mem::{align_of, size_of};
 use alloc::vec::Vec;
 use blaze_format::zero_copy::align_up;
 use blaze_format::{ALIGN, FormatError, HEADER_LEN, Record, Slice, Writer};
-use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 
 use crate::column::{
     Column, NONE, RecordBytes, Strings, Text, at_of_record, check_increasing, check_text,
@@ -1601,7 +1601,7 @@ fn textual_of<'a>(
 mod prefix_probe {
     use blaze_format::AlignedIn;
 
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use blaze_sim::{Broke, Config, Tape};
 
     use super::{ScopeBuilder, ScopeView};

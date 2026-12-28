@@ -8,7 +8,7 @@ use alloc::boxed::Box;
 use crate::shards::{SHARDS, ShardedReadMap, shard_of_item_key};
 use blaze_expand::{Call, ExpandCx, ExpandError, Expanded, MacroDefinition, Prepared, expand, expand_prepared, prepare};
 use blaze_zir::nested::TextualEffect;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use elsa::sync::FrozenMap;
 
 /// Cached static textual-transparency classification for one macro definition.
@@ -178,8 +178,8 @@ impl Prepares {
 
     /// Lex and prepare on the resolver's cold path.
     pub(crate) fn keep_source<'m>(
-        &self, item: ItemKey, mac: crate::task::MacroSrc<'m>, krate: blaze_id::CrateItemKey,
-        runner: Option<blaze_id::CrateItemKey>, edition: blaze_surface::Edition, shape: blaze_surface::CallShape,
+        &self, item: ItemKey, mac: crate::task::MacroSrc<'m>, krate: blaze_ids::id::CrateItemKey,
+        runner: Option<blaze_ids::id::CrateItemKey>, edition: blaze_surface::Edition, shape: blaze_surface::CallShape,
         library_macro: bool,
     ) -> Result<Kept<'_>, crate::resolve::ExpandNote<'m>> {
         let def = crate::resolve::definition_of(mac, krate, runner, edition, shape)?
@@ -192,13 +192,13 @@ impl Prepares {
 mod tests {
     use super::{Kept, Prepares, prepare};
     use blaze_expand::{Ctx, DefAt, DefSite, Delim, Edition, Export, LocalInner, MacroDefinition, ProcKind, TokenKind, TokenStream, lex};
-    use blaze_id::{ContentId, ItemKey};
+    use blaze_ids::id::{ContentId, ItemKey};
     use blaze_zir::nested::TextualEffect;
     use std::sync::{Arc, Barrier};
 
     fn def_at() -> DefAt {
         DefAt {
-            site: DefSite { krate: blaze_id::CrateItemKey(ContentId([3; 32])), module: None },
+            site: DefSite { krate: blaze_ids::id::CrateItemKey(ContentId([3; 32])), module: None },
             edition: Edition::E2021,
             export: Export::Exported,
             local_inner: LocalInner::No,

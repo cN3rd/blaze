@@ -58,7 +58,7 @@ use std::time::{Duration, Instant};
 use blaze_cas::Key;
 use blaze_cas::plain::{Driven, Lent, LentError, Namespace, Settings, Tag};
 use parking_lot::Mutex;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::crates::{CratesError, DirShelf, Inputs, Texts, Toolchain, UserCrate};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};

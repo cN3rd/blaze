@@ -1,7 +1,7 @@
 //! Positions of file items and members come from the current FileItems row.
 //! Expansion spans point into the expansion's own checked text.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_scope::items_record::{ItemRow, ItemsRecordError, MemberRow, TextSpan};
 use blaze_scope::resolve::At;
 use blaze_surface::ItemIndex;

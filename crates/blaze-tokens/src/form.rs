@@ -6,7 +6,7 @@
 //! after: [`check_word`], [`needs_lexeme`], [`Ctx::is_in`], [`Origin::from_parts`].
 
 use blaze_format_core::{Part, Record, SchemaHash, Slice};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{DefSite, Edition, Transparency};
 use parser::SyntaxKind;
 

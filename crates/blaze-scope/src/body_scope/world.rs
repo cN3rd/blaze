@@ -9,7 +9,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{CrateRootBuilder, ItemKind, ModuleInfo, Namespace, ScopeBuilder};
 
 use super::BodyScope;

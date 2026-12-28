@@ -220,7 +220,7 @@ fn shared_places_are_one_row_each() {
 fn marks_ride_in_the_same_column() {
     use crate::origin_column::TextMark;
     use crate::{DefSite, Transparency};
-    use blaze_id::{ContentId, CrateItemKey, ItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
     let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: Some(ItemKey(ContentId([9; 32]))) };
     let opaque = TextMark { site, transparency: Transparency::Opaque, edition: Edition::E2021, local_inner: false, hygiene: 0x1111_2222_3333_4445 };

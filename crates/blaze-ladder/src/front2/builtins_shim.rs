@@ -94,7 +94,7 @@ pub struct Builtins {
     found: [Found; COUNT],
     /// Each [`Found::Key`]'s library key: what the eager program reaches the routine from (its
     /// row is made before the build, program.rs `make_from`).
-    libs: [Option<blaze_id::ItemKey>; COUNT],
+    libs: [Option<blaze_ids::id::ItemKey>; COUNT],
 }
 
 impl Builtins {
@@ -104,7 +104,7 @@ impl Builtins {
     }
 
     /// Routine `r`'s exported fn by its library key, when [`Self::found`] is a key.
-    pub(crate) fn lib(&self, r: SoftFloat) -> Option<blaze_id::ItemKey> {
+    pub(crate) fn lib(&self, r: SoftFloat) -> Option<blaze_ids::id::ItemKey> {
         let Found::Key(_) = self.found(r) else { return None };
         self.libs.get(routine_index(r)).copied().flatten()
     }
@@ -224,7 +224,7 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize]) -> Builtins {
 fn no_mangle<'n, S: NamesSource<'n>>(
     names: S,
     krate: usize,
-    key: blaze_id::ItemKey,
+    key: blaze_ids::id::ItemKey,
     atoms: &'n [(&'n str, Option<&'n str>)],
     edition: blaze_surface::Edition,
 ) -> Result<bool, Found> {

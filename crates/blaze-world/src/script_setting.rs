@@ -25,7 +25,7 @@ use core::fmt;
 
 use blaze_build_script::probe::Row;
 use blaze_build_script::probe_ask::{feature_rows, ships_rows};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use alloc::vec::Vec;
 use blaze_scope::lib_features::{LibFeatures, ScanError};
 use blaze_scope::resolve::{SourceTexts, Unread};
@@ -264,7 +264,7 @@ mod setup {
     use blaze_proc_macro::native_setting::{NativeRun, NativeRunError, NativeRunOpts};
     use blaze_proc_macro::spawn_route::SpawnSetting;
 
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     use super::{FeatureTableError, probe_table};
     use crate::lib_features_record::FeatureRecords;

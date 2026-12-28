@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use parking_lot::RwLock;
 use hashbrown::HashMap;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
 
 /// Power of two so selection uses a single mask.
@@ -183,7 +183,7 @@ impl<V: Copy> ShardedReadMap<ItemKey, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     #[test]
     fn first_insert_replacement_and_drain_agree_across_shards() {

@@ -47,7 +47,7 @@
 
 use blaze_build::layout::{IntRepr, ReprAttrs};
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, ItemKey as LibKey};
+use blaze_ids::id::{ContentId, ItemKey as LibKey};
 use blaze_zir::body::form as lf;
 use std::boxed::Box as CapBox;
 use std::vec::Vec as CapVec;

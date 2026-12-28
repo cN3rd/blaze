@@ -44,8 +44,8 @@
 
 
 use blaze_emit::{Isa, Os};
-use blaze_id::CrateItemKey;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::CrateItemKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::Hasher;
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};

@@ -855,7 +855,7 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
     let storage = blaze_scope::resolve::ScopeStorage::default();
     let prepares = blaze_scope::prepares::Prepares::new();
     let input = CrateInput {
-        key: blaze_id::CrateItemKey(ContentId::of("Names shard test", b"demo")),
+        key: blaze_ids::id::CrateItemKey(ContentId::of("Names shard test", b"demo")),
         name: "demo",
         root: "/lib.rs",
         shown_from: "/",
@@ -908,7 +908,7 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
 
 #[cfg(test)]
 fn fixture_crate(id: &[u8], toolchain: bool) -> CrateAt {
-    let key = blaze_id::CrateItemKey(ContentId::of("global shard test crate", id));
+    let key = blaze_ids::id::CrateItemKey(ContentId::of("global shard test crate", id));
     CrateAt {
         prefix: key.0.0[..8].try_into().expect("crate prefix"),
         key, names_at: Some(Key(ContentId::of("global shard test names", id))),

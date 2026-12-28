@@ -63,7 +63,7 @@ use elsa::sync::FrozenVec;
 
 use blaze_fetch::PackView;
 use blaze_fetch::pack::FileBytes;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_scope::resolve::Unread;
 use blaze_scope::crate_env::{CrateEnv, MemberDirError, RepoDirError};

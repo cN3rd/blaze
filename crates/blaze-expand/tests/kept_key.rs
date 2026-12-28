@@ -7,7 +7,7 @@
 
 
 use blaze_expand::{Call, CallSite, Ctx, DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition, TokenStream, call_key, kept_key, lex};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ids::producer::{Expander, Producers, Row};
 
 fn at() -> DefAt {

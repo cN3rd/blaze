@@ -7,7 +7,7 @@ use arrayvec::ArrayString;
 use arrayvec::ArrayVec;
 use std::{format, string::String};
 
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::effect_ty::{

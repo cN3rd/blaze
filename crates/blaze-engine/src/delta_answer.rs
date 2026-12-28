@@ -45,7 +45,7 @@ use alloc::vec::Vec;
 use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Key, Kind, Name, content_key};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::engine::{CellId, Phase, Planned, Stage, read_at};
 use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, ReadOf, Touched, search};

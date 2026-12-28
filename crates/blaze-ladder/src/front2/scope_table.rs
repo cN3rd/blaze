@@ -75,7 +75,7 @@
 //! numbers an expansion's blocks).
 
 use blaze_zir::nested::Nested;
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_zir::body::scope_origin::{CallAt, ScopeOrigin};
 use blaze_zir::body::{ScopeId, TextAt, ZirBodyView};
 use std::vec::Vec;

@@ -17,7 +17,7 @@
 //! prints is no stable form, and the text cost a buffer per question.
 
 use hashbrown::HashMap;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use alloc::vec::Vec;
 use blaze_surface::{Binding, BindingState, Def, DefKind, Edition, Namespace, Visibility};

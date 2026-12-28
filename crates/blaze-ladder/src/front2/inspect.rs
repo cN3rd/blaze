@@ -12,7 +12,7 @@ use core::fmt::{self, Write as _};
 
 use blaze_expand::seen::SeenRoot;
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
 use std::string::String as OwnString;
 use std::vec::Vec;

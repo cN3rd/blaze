@@ -37,7 +37,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_format::FormatError;
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
 use crate::resolve::ScopeStorage;
 use blaze_surface::{BuildError, CrateRootView, RecordBytes, ScopeView};
@@ -1467,7 +1467,7 @@ impl<'m, N: Name> World<N> for NamesRecord<'m> {
 mod sizing_tests {
     use core::fmt::Write as _;
 
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
     use blaze_surface::Edition;
     use blaze_unit_graph::{Implicit, Prelude, StdIs};
 

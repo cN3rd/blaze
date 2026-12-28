@@ -29,7 +29,7 @@
 //! Callers pass the originating crate's [`Edition`] so edition-dependent tokens (such as `c"x"`
 //! in 2015/2018 vs 2021+, or `try!(` in 2015) lex identically to the parser.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::Edition as SurfaceEdition;
 use parser::{Edition, LexedStr, SyntaxKind};
 

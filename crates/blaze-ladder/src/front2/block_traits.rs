@@ -38,7 +38,7 @@
 //! nesting past their bounds ([`CHAIN`], [`NESTING`]). Known difference, not refused: a glob
 //! read at a body whose module is `#![no_implicit_prelude]` brings the glob module's prelude.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use std::vec::Vec;
 use blaze_scope::names::{Why as PathWhy, Written};
 use blaze_scope::task::to_path_head;

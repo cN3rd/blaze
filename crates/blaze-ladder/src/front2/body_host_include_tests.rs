@@ -2,7 +2,7 @@ use core::cell::Cell;
 
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{DefAt, DefSite, ExpandCx, Export, HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, ReadAnswer, ReadKind};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::package_path::PackagePath;

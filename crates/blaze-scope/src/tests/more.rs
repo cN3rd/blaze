@@ -4,7 +4,7 @@
 
 use std::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use super::{N, Solved, V, World, solve};
 use crate::{
     AmbiguityKind, DefKind, Edition, CallShape, Namespace, ScopeError, Unresolved, Visibility,

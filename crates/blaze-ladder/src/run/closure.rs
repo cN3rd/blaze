@@ -597,7 +597,7 @@ mod tests {
         assert!(matches!(ac.source(non_local), Ok(BodySource::Run(RunChecked::Dependency))));
 
         let mut bytes = non_local.0.to_be_bytes();
-        bytes[8] |= blaze_id::ItemKey::INNER;
+        bytes[8] |= blaze_ids::id::ItemKey::INNER;
         let local = ItemKey(u128::from_be_bytes(bytes));
         assert!(is_local(local));
         assert!(matches!(ac.source(local), Ok(BodySource::Run(RunChecked::Local))));

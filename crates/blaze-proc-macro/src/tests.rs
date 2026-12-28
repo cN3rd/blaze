@@ -64,7 +64,7 @@ fn demo_export() -> Exported {
     Exported { index: 0, kind: ProcKind::FnLike, name: "m0".to_owned(), helpers: Vec::new() }
 }
 
-fn proc_def(krate: blaze_id::CrateItemKey, name: &str) -> blaze_expand::MacroDefinition {
+fn proc_def(krate: blaze_ids::id::CrateItemKey, name: &str) -> blaze_expand::MacroDefinition {
     let at = blaze_expand::DefAt {
         site: blaze_expand::DefSite { krate, module: None },
         edition: EDITION,

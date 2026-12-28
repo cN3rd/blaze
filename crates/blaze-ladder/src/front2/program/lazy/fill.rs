@@ -457,7 +457,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// suite without rebuilding the program or any cached heads, bodies, or tables. Refuses
     /// (`false`) if the program was started by rule (`Entry2::Rust`, `Hosted`, `CMain`) or has
     /// no start decided yet.
-    pub(crate) fn set_direct_entry(&mut self, entry: Option<ItemKey>, direct: blaze_id::ItemKey) -> bool {
+    pub(crate) fn set_direct_entry(&mut self, entry: Option<ItemKey>, direct: blaze_ids::id::ItemKey) -> bool {
         if !matches!(self.start, Some(crate::front2::start::Entry2::Direct(_))) {
             return false;
         }

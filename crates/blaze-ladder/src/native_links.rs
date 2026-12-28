@@ -165,7 +165,7 @@ pub fn open_table<'a>(bytes: &'a [u8]) -> Result<Table<'a>, TableError> {
                 let mut key = [0u8; 32];
                 key.copy_from_slice(r.take(32)?);
                 let ident = r.str()?;
-                let item = blaze_id::ItemKey(ContentId(key));
+                let item = blaze_ids::id::ItemKey(ContentId(key));
                 links.exports.push(CrateExport { name, item, ident });
             }
             for _ in 0..ni {
@@ -179,7 +179,7 @@ pub fn open_table<'a>(bytes: &'a [u8]) -> Result<Table<'a>, TableError> {
                     p if p <= 65535 => Some(p),
                     _ => return Err(TableError::Form { at: prio_at, why: "an initializer priority past 65535" }),
                 };
-                let item = blaze_id::ItemKey(ContentId(key));
+                let item = blaze_ids::id::ItemKey(ContentId(key));
                 links.inits.push(CrateInit { section, item, priority });
             }
             Table::Links(links)

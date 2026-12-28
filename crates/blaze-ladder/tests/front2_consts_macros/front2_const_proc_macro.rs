@@ -28,7 +28,7 @@ use crate::test_assert::Must;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_scope::graph::Sysroot;
@@ -112,7 +112,7 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 /// Crate 0's free fn `name`.
-fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
+fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
     for (key, _, place) in names.items(0) {
         let Some((text, outline)) = names.outline_at(0, place.at) else { continue };
         let item = outline.item(place.item);

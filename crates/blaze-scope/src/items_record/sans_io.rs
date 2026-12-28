@@ -2,7 +2,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
 
 use super::{CrateNames, has_leading_inner_sans_io, module_parent, module_sans_io_here};

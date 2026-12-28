@@ -204,7 +204,7 @@ pub enum MakerStart {
     ByRule,
     /// The fn `0` called directly, through no `#[lang = "start"]` (front2 start.rs
     /// `Entry2::Direct`): a test's run ([`test_roots::test_roots`]).
-    Direct(blaze_id::ItemKey),
+    Direct(blaze_ids::id::ItemKey),
 }
 
 /// Which start class a [`crate::run::make_one::Maker`] serves (rule 76):
@@ -323,7 +323,7 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
     panic: crate::code_records::PanicStrategy,
-    exports: &[blaze_id::ItemKey],
+    exports: &[blaze_ids::id::ItemKey],
     frame: &'n crate::front2::locals::LocalSources,
 ) -> Result<Roots, RootsError> {
     roots_with(names, Some((lang_crates, panic)), exports, frame, )
@@ -335,7 +335,7 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
 /// generic), so the row's symbol is the word's (engine_native.rs `send_of`: `fn_symbol` of
 /// `checker_of` the item, no arguments). An item already a row (an exported entry C also
 /// names) is not pushed twice.
-fn push_exports(table: &mut RootTable, exports: &[blaze_id::ItemKey], ground: PTys<'_>) -> Result<(), RootsError> {
+fn push_exports(table: &mut RootTable, exports: &[blaze_ids::id::ItemKey], ground: PTys<'_>) -> Result<(), RootsError> {
     for &export in exports {
         let item = checker_of(export);
         if (0..table.rows.len()).any(|i| table.rows.row(i).0 == item) {
@@ -349,7 +349,7 @@ fn push_exports(table: &mut RootTable, exports: &[blaze_id::ItemKey], ground: PT
 fn roots_with<'n, 'a, S: NamesSource<'n>>(
     names: S,
     unwinding: Option<(&[usize], crate::code_records::PanicStrategy)>,
-    exports: &[blaze_id::ItemKey],
+    exports: &[blaze_ids::id::ItemKey],
     frame: &'n crate::front2::locals::LocalSources,
 ) -> Result<Roots, RootsError> {
     // The entry rule reads the names through its lists (`start_of` takes `Alloc<'n>`): the
@@ -426,7 +426,7 @@ impl<'a> RootTable {
 
     /// The roots of a Rust start: `lang_start::<T>` (row 0) and `main` (row 1), `T` from
     /// `main`'s head, lowered in `store`; the shim's symbol.
-    fn rust<'n, S: NamesSource<'n>>(&mut self, names: S, lang_start: blaze_id::ItemKey, main: blaze_id::ItemKey, store: &mut Store<'n>) -> Result<Symbol, RootsError> {
+    fn rust<'n, S: NamesSource<'n>>(&mut self, names: S, lang_start: blaze_ids::id::ItemKey, main: blaze_ids::id::ItemKey, store: &mut Store<'n>) -> Result<Symbol, RootsError> {
         let mut keys = Keys::new_in();
         let start = rust_start(names, lang_start, main, store, &mut keys).map_err(RootsError::Start)?;
         let args = store.tys.intern_list(&[start.returns]).map_err(RootsError::Types)?;

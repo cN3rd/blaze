@@ -21,7 +21,7 @@ use blaze_expand::{
 };
 use blaze_expand::{DefinitionError, DefinitionRecords, GuardedVec, stream_record_id};
 use blaze_format::Aligned;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use blaze_surface::{BuildError, MacroDefView};
 use blaze_sim::{Broke, Config, Tape};

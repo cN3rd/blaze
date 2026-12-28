@@ -4,7 +4,7 @@
 //! a `.`. Each passing test prints its one line `test tests::<name> ... ok`.
 
 use blaze_format_core::{FormatError, Record, Slice, open_as};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{DefSite, Edition, Transparency};
 use std::{string::String as Text, vec::Vec as List};
 use parser::SyntaxKind;

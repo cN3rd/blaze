@@ -26,7 +26,7 @@ use core::cell::RefCell;
 use blaze_drive::{Input, Key, Name};
 use papaya::HashSet as SharedSet;
 use blaze_core::wait::{Deadline, Monotonic, WaitError, Waited, wait_shared};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::source::{Load, LoadedExpansion};
 use blaze_scope::items_record::{CurrentFile, ItemsRecordError, OpenRefusal, StoreRefusal, VerifiedItems};
 use blaze_scope::names_record::{NamesRecordError, Verified, VerifiedModules};

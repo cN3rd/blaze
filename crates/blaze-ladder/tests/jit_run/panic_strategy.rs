@@ -32,7 +32,7 @@
 use crate::test_assert::Must;
 
 use blaze_build::Panic;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{Inputs, Toolchain, syntax_of};
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::program::Front2Program;

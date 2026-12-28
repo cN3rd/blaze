@@ -831,7 +831,7 @@ fn head_spelling<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     local: &mut InlineForSpellings,
     item: ItemKey,
-    lib: blaze_id::ItemKey,
+    lib: blaze_ids::id::ItemKey,
     text: &'n str,
     is_enum: bool,
 ) -> Result<SharedSpelling, HeadError> {
@@ -977,7 +977,7 @@ fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
         if let Some((orig_key, subst_args)) = &body.param_subst {
             let mut self_matches = false;
             let mut matched_param: Option<tc::Name> = None;
-            let mut orig_lib_text: Option<(blaze_id::ItemKey, &'n str)> = None;
+            let mut orig_lib_text: Option<(blaze_ids::id::ItemKey, &'n str)> = None;
             if let Some(orig_head) = r.store.fns.get(orig_key) {
                 match orig_head.self_ {
                     SelfTy::None => {}
@@ -4312,7 +4312,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
     spec_key: ItemKey,
     concrete_args: &[PTy],
     override_text: Option<&'n str>,
-) -> Result<blaze_id::ItemKey, CheckFail> {
+) -> Result<blaze_ids::id::ItemKey, CheckFail> {
     r.store.inline_for_ran = true;
     if override_text.is_none() && r.store.fns.contains_key(&spec_key) {
         let lib = r

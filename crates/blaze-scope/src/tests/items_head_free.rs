@@ -26,7 +26,7 @@
 //! `test tests::items_head_free::a_type_only_edit_leaves_every_row_fact_equal ... ok` and
 //! `test tests::items_head_free::a_type_only_edit_is_fresh_through_the_old_record ... ok`.
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};
@@ -71,9 +71,9 @@ static VARIANTS: [(&str, Texts, &str, &[&str]); 3] = [
 enum Fact<'a> {
     Item { key: ItemKey, kind: u8, module: ItemKey, outline: u32, name: Option<&'a str>, body_holds_items: bool, ctor: bool, impl_row: Option<u32> },
     Member { owner: ItemKey, key: ItemKey, name: Option<&'a str>, outline: u32, kind: u8, body_holds_items: bool, written_by: Option<ItemKey> },
-    Chain { key: ItemKey, chain: blaze_id::ContentId },
+    Chain { key: ItemKey, chain: blaze_ids::id::ContentId },
     /// The planted bug's fact: an entry's head digest, as the grain row held it.
-    Head { key: ItemKey, head: blaze_id::ContentId },
+    Head { key: ItemKey, head: blaze_ids::id::ContentId },
 }
 
 /// The crate of one file solved over `texts`, its items record encoded and opened.

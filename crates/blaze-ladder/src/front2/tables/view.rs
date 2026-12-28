@@ -18,7 +18,7 @@
 //! `OnceCell`), so each worker holds its own over the same immutable bytes (the loader's): what
 //! is shared is bytes, never a mutable table (parallel.md point 4).
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_scope::items_record::{IncompleteReason, Inventory};
 use blaze_scope::names::{PathError, Resolved, Written};
 use blaze_scope::names_cells::{NameCell, Section};
@@ -584,17 +584,17 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.reads.asking(ask);
     }
 
-    fn bucket(self, krate: usize, key: &blaze_scope::items_record::buckets::BucketKey, each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_id::ContentId> {
+    fn bucket(self, krate: usize, key: &blaze_scope::items_record::buckets::BucketKey, each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_ids::id::ContentId> {
         self.reads.read(TableRead::Impls { krate: self.crate16(krate), bucket: bucket_cell(key.bytes()) });
         self.records.bucket(krate, key, each)
     }
 
-    fn unfiled(self, krate: usize, each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_id::ContentId> {
+    fn unfiled(self, krate: usize, each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_ids::id::ContentId> {
         self.reads.read(TableRead::Impls { krate: self.crate16(krate), bucket: UNFILED });
         self.records.unfiled(krate, each)
     }
 
-    fn incoherent_crates(self) -> Option<(&'n [usize], blaze_id::ContentId)> {
+    fn incoherent_crates(self) -> Option<(&'n [usize], blaze_ids::id::ContentId)> {
         // The fact at cell grain (lane BH1): which crates are asked is the lang set, fixed by
         // the owner's root (its `#![no_core]` and its dependencies: each lang crate's `Root`),
         // and each one's answer is its `Incoherent` cell. The coarse read below stays for the

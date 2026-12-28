@@ -89,7 +89,7 @@ fn mods_and_extern_crates_in_blocks_through_front2() {
     let mut buckets = None;
     let mut failed = Vec::new();
     let mut report: Vec<String> = Vec::new();
-    let mut cases: Vec<(String, blaze_id::ItemKey, &str, Option<&str>)> = Vec::new();
+    let mut cases: Vec<(String, blaze_ids::id::ItemKey, &str, Option<&str>)> = Vec::new();
     for &(n, p) in CLEAN {
         cases.push((n.to_string(), find(0, &[n]), p, None));
     }

@@ -7,7 +7,7 @@ use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use crate::error::SurfaceError;
 
@@ -19,22 +19,22 @@ pub enum AnyItem {}
 
 /// An item inside one task: its place in the task's [`LocalTable`], the order the task first
 /// asked about it in. It compares in one instruction, as an interned id does, and it is not
-/// `blaze_id::Portable`: it means nothing outside the task, so it can never be written to a
+/// `blaze_ids::id::Portable`: it means nothing outside the task, so it can never be written to a
 /// record or key a table that outlives the task. Such a value is written as its key
 /// ([`LocalTable::key`]).
 ///
 /// ```compile_fail,E0277
 /// use blaze_surface::{AnyItem, Local};
 ///
-/// fn written_to_a_record<P: blaze_id::Portable>() {}
+/// fn written_to_a_record<P: blaze_ids::id::Portable>() {}
 /// written_to_a_record::<Local<AnyItem>>();
 /// ```
 ///
 /// The control: its key is `Portable`.
 ///
 /// ```
-/// fn written_to_a_record<P: blaze_id::Portable>() {}
-/// written_to_a_record::<blaze_id::ItemKey>();
+/// fn written_to_a_record<P: blaze_ids::id::Portable>() {}
+/// written_to_a_record::<blaze_ids::id::ItemKey>();
 /// ```
 pub struct Local<T> {
     index: u32,

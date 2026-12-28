@@ -114,7 +114,7 @@ use super::heads::{CrateCfg, Store};
 use super::keys::Keys;
 use super::reach::Reached;
 use super::source::NamesSource;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 
 /// The attribute this file binds by.
 pub(crate) const ATTR: &str = "rustc_std_internal_symbol";
@@ -408,7 +408,7 @@ pub(crate) fn record_search<'n>(
 /// One covering read for all the facts the search can ask of this crate: its `#![panic_runtime]`
 /// flag and any `#[rustc_std_internal_symbol]` function items (`NameCell::InternalSymbols`), which
 /// is absent for every crate with neither so ordinary edits in unrelated crates wake no callers.
-pub(crate) fn search_read(key: blaze_id::CrateItemKey) -> super::tables::recorder::TableRead {
+pub(crate) fn search_read(key: blaze_ids::id::CrateItemKey) -> super::tables::recorder::TableRead {
     use blaze_scope::names_cells::NameCell;
     super::tables::recorder::TableRead::Names(NameCell::InternalSymbols { krate: key.prefix() })
 }

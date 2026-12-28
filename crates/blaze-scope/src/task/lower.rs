@@ -24,7 +24,7 @@ use blaze_zir::{file_items::Outline, syntax_kind};
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use alloc::borrow::Cow;
 use alloc::vec::Vec;

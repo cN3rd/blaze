@@ -4,7 +4,7 @@
 //! every answer type and every variant of it (a variant or field the digest forgot to feed makes
 //! two of these equal); a set held in another order or with a repeat digests the same.
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{
     AmbiguityKind, Binding, BindingState, CallShape, Def, DefKind, Edition, MacroShapes, Origin, ProcKind, Visibility,
 };

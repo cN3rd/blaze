@@ -17,7 +17,7 @@
 
 use core::fmt;
 
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{CallRole, DeclsBuilder, SurfaceError};
 
 use crate::blocks::ModuleOrigin;
@@ -480,7 +480,7 @@ struct CallAt {
 /// bytes (`builtin ` with a space) are no builtin type's (`builtin\0`) and, but by a 2^-64
 /// chance, no item's (an item key starts with its crate's hash).
 const BUILTIN_ATTR: Def = Def {
-    key: ItemKey(blaze_id::ContentId(*b"builtin attribute\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0")),
+    key: ItemKey(blaze_ids::id::ContentId(*b"builtin attribute\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0")),
     kind: DefKind::Other,
 };
 
@@ -490,7 +490,7 @@ const BUILTIN_ATTR: Def = Def {
 /// bound in a module, never written to a record. Its bytes are `BUILTIN_ATTR`'s neither and, but
 /// by a 2^-64 chance, no item's (an item key starts with its crate's hash).
 pub(crate) const KEEP_ITEM: Def = Def {
-    key: ItemKey(blaze_id::ContentId(*b"kept item after its derives\0\0\0\0\0")),
+    key: ItemKey(blaze_ids::id::ContentId(*b"kept item after its derives\0\0\0\0\0")),
     kind: DefKind::Other,
 };
 
@@ -501,7 +501,7 @@ pub(crate) const KEEP_ITEM: Def = Def {
 /// never written to a record; its bytes are no other sentinel's and, but by a 2^-64 chance, no
 /// item's.
 pub(crate) const PROC_MACRO_HARNESS: Def = Def {
-    key: ItemKey(blaze_id::ContentId(*b"proc-macro harness _DECLS\0\0\0\0\0\0\0")),
+    key: ItemKey(blaze_ids::id::ContentId(*b"proc-macro harness _DECLS\0\0\0\0\0\0\0")),
     kind: DefKind::Other,
 };
 
@@ -552,7 +552,7 @@ pub(crate) struct RecTextual<N> {
     /// Where each child enters `defs`, sorted by child key (`ModuleScope`'s `marks`).
     pub(crate) marks: Vec<blaze_surface::TextualMark>,
     /// Its textual cell's digest in the record's `defines` (groups.rs `textual_cell`).
-    pub(crate) digest: blaze_id::ContentId,
+    pub(crate) digest: blaze_ids::id::ContentId,
     /// Its children with `#[macro_use]`, by key (its `ModuleDecls`: the module tree,
     /// read by every group). `None`: a child its marks name is not in its `mod` lines (an
     /// expansion wrote it), so which children a walk enters is not known here.
@@ -645,7 +645,7 @@ enum Answered {
     Pending,
     /// Its group's record: its own bindings and glob edges were filled from its scope there
     /// (no items, no growth); the digest of its globs cell, as that record defines it.
-    Record(blaze_id::ContentId),
+    Record(blaze_ids::id::ContentId),
     /// Outside the group and in no record (a module just added): a read of it is refused
     /// ([`edit::MemberRefusal::NoRecord`]).
     NoRecord,
@@ -667,7 +667,7 @@ pub(crate) struct Filled<N> {
     /// Its scope holds `#[macro_export]` macros an expansion wrote.
     pub(crate) macro_exports: bool,
     /// Its textual cell's digest, when its record defines one; then its sequence and marks.
-    pub(crate) textual: Option<blaze_id::ContentId>,
+    pub(crate) textual: Option<blaze_ids::id::ContentId>,
     pub(crate) defs: Vec<blaze_surface::TextualDef<N>>,
     pub(crate) marks: Vec<blaze_surface::TextualMark>,
 }
@@ -677,7 +677,7 @@ pub(crate) struct Filled<N> {
 pub(crate) trait Outside<N> {
     /// `key`'s scope from its group's record into `into`, and the digest of its globs cell
     /// there; `None` when no record holds it.
-    fn fill(&self, key: ItemKey, into: &mut Filled<N>) -> Result<Option<blaze_id::ContentId>, edit::MemberRefusal>;
+    fn fill(&self, key: ItemKey, into: &mut Filled<N>) -> Result<Option<blaze_ids::id::ContentId>, edit::MemberRefusal>;
 
     /// The chain of `key`, a module of this crate the outside holds (itself first, the root
     /// last): how a module that no text read here names, and that no record filled yet
@@ -6094,7 +6094,7 @@ enum FixpointStep {
 mod textual_transparency_tests {
     use core::cell::RefCell;
 
-    use blaze_id::{CrateItemKey, ItemKey};
+    use blaze_ids::id::{CrateItemKey, ItemKey};
     use blaze_surface::{CrateRootBuilder, DeclsBuilder, ExpandedDecls, ModuleInfo, SurfaceError};
 
     use super::{CellError, Cells, Outcome};

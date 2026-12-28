@@ -12,7 +12,7 @@
 use std::boxed::Box;
 use std::format;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 
 use super::heads::HeadError;
 use super::item_shown::{ItemShown, head_error_shown};

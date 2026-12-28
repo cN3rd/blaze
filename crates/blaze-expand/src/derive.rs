@@ -855,7 +855,7 @@ impl W<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_id::{ContentId, CrateItemKey};
+    use blaze_ids::id::{ContentId, CrateItemKey};
 
     use crate::{
         Call, CallSite, Ctx, DefAt, DefSite, DeriveFacts, Diagnostic, Edition, Export, LocalInner,

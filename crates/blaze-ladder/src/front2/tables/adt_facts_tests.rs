@@ -1,5 +1,5 @@
 use blaze_typeck::borrow_air::FieldRegion::{Arg, Bound, Lifetime, Static};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use super::super::head_tests::{a, world_of};
 use super::{FreezeFailure, FrozenError, FrozenHead, file_frozen, freeze};

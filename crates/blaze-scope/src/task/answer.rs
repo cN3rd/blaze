@@ -2,7 +2,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
 use blaze_surface::{
     BindingState, Def, DefKind, Globs, Namespace, Origin, Visibility,

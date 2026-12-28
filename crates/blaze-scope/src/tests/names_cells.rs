@@ -12,7 +12,7 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{ItemKind, Namespace, PathKind};
 
 use super::entry::{Texts, input};

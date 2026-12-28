@@ -7,7 +7,7 @@ use core::fmt;
 
 use alloc::vec::Vec;
 use blaze_format::FormatError;
-use blaze_id::{ContentId, CrateItemKey, Portable};
+use blaze_ids::id::{ContentId, CrateItemKey, Portable};
 
 use crate::column::{NONE, Strings, Text, at_of_record, check_text, count, text_of};
 use crate::error::BuildError;

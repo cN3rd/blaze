@@ -9,7 +9,7 @@
 use core::fmt;
 
 use alloc::vec::Vec;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::condition::Condition;
 use crate::key::{Key, Name};

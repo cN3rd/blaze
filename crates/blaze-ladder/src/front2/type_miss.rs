@@ -12,7 +12,7 @@
 use std::boxed::Box;
 use std::vec::Vec;
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::names::{PathError, Why};
 use blaze_surface::Range;
 use blaze_typeck as tc;

@@ -7,7 +7,7 @@
 //! difference the task fails with [`Why::Changed`]: it puts nothing, nothing re-reads or
 //! retries (rule 3), and the command's answer is refused naming the file.
 
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::key::Name;
 use crate::task::{TaskFailure, Why};
@@ -74,8 +74,8 @@ mod tests {
 
     const DOMAIN: &str = "blaze-drive verified test";
 
-    fn id(bytes: &[u8]) -> blaze_id::ContentId {
-        blaze_id::ContentId::of(DOMAIN, bytes)
+    fn id(bytes: &[u8]) -> blaze_ids::id::ContentId {
+        blaze_ids::id::ContentId::of(DOMAIN, bytes)
     }
 
     /// A file swept as `swept`, then read as `read` (equal, or edited in one byte, cut short, or

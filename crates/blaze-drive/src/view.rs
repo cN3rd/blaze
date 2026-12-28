@@ -22,7 +22,7 @@
 //!
 //! The one home of a view (rule 30): nothing else spells one.
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ids::Hasher;
 
 use crate::key::Name;

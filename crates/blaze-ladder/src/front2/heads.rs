@@ -18,7 +18,7 @@ use core::fmt;
 use blaze_driver::world_hooks::{FnAuthority, FrontFunction, UsingParams};
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{CfgAnswer, TextAt, ZirBody, ZirBodyView, form as lf, head};
 use super::rows::RowsError;
@@ -10274,7 +10274,7 @@ mod region_tests {
     use crate::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
     use crate::front2::source::NamesSource;
     use crate::front2::tables::head_tests::{a, cells, world_of};
-    use blaze_id::ItemKey as LibKey;
+    use blaze_ids::id::ItemKey as LibKey;
     use blaze_typeck::ItemKey;
     use blaze_typeck::regions::Region;
     use std::format;
@@ -11564,7 +11564,7 @@ pub type AliasUserRefusal = [u8; { non_const_fn() + 1 }];
 
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let frame = crate::front2::locals::LocalSources::default();
-        let crate_key = blaze_id::CrateItemKey(blaze_ids::ContentId::of("blaze-ladder alias no-text test", b"app"));
+        let crate_key = blaze_ids::id::CrateItemKey(blaze_ids::ContentId::of("blaze-ladder alias no-text test", b"app"));
         let input = CrateInput {
             name: "app",
             key: crate_key,
@@ -11583,7 +11583,7 @@ pub type AliasUserRefusal = [u8; { non_const_fn() + 1 }];
         let names_bytes = blaze_scope::resolve::aligned(&crate::must_ok(blaze_scope::names_record::encode(c), "names record"), bump);
         let items_bytes = blaze_scope::resolve::aligned(&crate::must_ok(blaze_scope::items_record::encode(c), "items record"), bump);
         let load: &MissingExpansionsLoad<'_> = &(MissingExpansionsLoad { names: names_bytes, items: items_bytes });
-        let crate_keys: &[blaze_id::CrateItemKey] = &*(&[crate_key]).to_vec();
+        let crate_keys: &[blaze_ids::id::CrateItemKey] = &*(&[crate_key]).to_vec();
         let crate_names: &[&str] = &*(&["app"]).to_vec();
         let log: &Log<'_> = &(Log::new(crate_names));
         let reader_storage = crate::front2::source::RecordsStorage::default();
@@ -11799,7 +11799,7 @@ pub type AliasUserRefusal = [u8; { non_const_fn() + 1 }];
     /// while still resolving `$crate`-hygienic paths/consts inside the expansion via `ExpandedOwner`.
     #[test]
     fn fn_return_type_with_macro_keeps_outer_path_marks_and_expansion_marks() {
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_scope::graph::Sysroot;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_scope::task::Serial;

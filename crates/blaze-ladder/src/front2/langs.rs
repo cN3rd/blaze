@@ -5,7 +5,7 @@
 //! `IntoFuture`: the library marks them `#[rustc_diagnostic_item]`) is found by its path in core
 //! ([`Mark::CorePath`], [`find`]).
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::LangItem;
 
 use super::index::Index;

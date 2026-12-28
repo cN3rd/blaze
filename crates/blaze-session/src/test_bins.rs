@@ -119,7 +119,7 @@ struct LauncherTemplate {
 pub(crate) struct BinSuite<'s, 'h> {
     pub(crate) package: &'s str,
     pub(crate) bin_name: &'s str,
-    pub(crate) key: blaze_id::CrateItemKey,
+    pub(crate) key: blaze_ids::id::CrateItemKey,
     pub(crate) names: NamesRecords<'h>,
     /// Read-only crate handles shared with `code_pool` workers under `Codes::Pooled`.
     pub(crate) crates: crate::run_names::RunCrates<'h>,
@@ -3940,7 +3940,7 @@ mod dst_tests {
         use blaze_engine::SVec;
         use blaze_engine::code_pool::{Affinity, CodeKey as EngineCodeKey, Time};
         use blaze_engine::code_pool::relay::{Options as RelayOptions, Relay as PoolRelay};
-        use blaze_id::ContentId;
+        use blaze_ids::id::ContentId;
 
         const CHILD_BASE: usize = 507;
         const SLOTS: usize = 4;

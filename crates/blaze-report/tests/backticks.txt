@@ -26,7 +26,7 @@ blaze-glob 1
 blaze-graph 8
 blaze-h2 1
 blaze-http 12
-blaze-id 1
+blaze-ids 1
 blaze-json 1
 blaze-keyed 2
 blaze-kit 11

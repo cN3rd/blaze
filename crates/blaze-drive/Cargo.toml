@@ -16,9 +16,7 @@ doctest = false
 [dependencies]
 foldhash.workspace = true
 # Vec, SortedMap, VecDeque with the allocator always named: the crate's only collections.
-# `ItemKey`, `CrateItemKey`, `ContentId`: every item and file is named by its key.
-blaze-id.workspace = true
-# `Hasher`: the BLAKE3 every key is. By path: the workspace entry turns on serde adapters.
+# `ItemKey`, `CrateItemKey` (`id`), `ContentId` and `Hasher`: every item and file is named by its key.
 blaze-ids.workspace = true
 # The UnitGraph task (unit_graph_task.rs): the resolution, the sources reader and the record.
 blaze-unit-graph.workspace = true

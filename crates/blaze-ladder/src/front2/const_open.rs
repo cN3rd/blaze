@@ -47,7 +47,7 @@
 //! reached at a ground `T` inside an evaluation ([`impl_rows`]: `size_of::<usize>()` is
 //! `<usize as SizedTypeProperties>::SIZE` in the pinned core).
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::form as lf;
 use blaze_scope::crate_roots::TextMarks;

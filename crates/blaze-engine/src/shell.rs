@@ -93,7 +93,7 @@
 // #![blaze::sans_io]
 
 use blaze_drive::key::{self, Name};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;

@@ -1179,7 +1179,7 @@ pub(crate) const CRATE_CELLS: blaze_drive::cells::Cell = blaze_drive::cells::Cel
 /// The `UnitGraph` cell of the crate keyed `key`: the first 16 bytes of a hash of the key under
 /// its own domain (never the `WHOLE`, `CRATE_CELLS` or another small constant cell: a hash
 /// prefix of 128 bits).
-pub(crate) fn crate_cell(key: &blaze_id::CrateItemKey) -> blaze_drive::cells::Cell {
+pub(crate) fn crate_cell(key: &blaze_ids::id::CrateItemKey) -> blaze_drive::cells::Cell {
     let digest = ContentId::of("blaze unit graph crate cell 1", &key.0.0);
     let mut cell = [0u8; 16];
     cell.copy_from_slice(&digest.0[..16]);
@@ -1187,7 +1187,7 @@ pub(crate) fn crate_cell(key: &blaze_id::CrateItemKey) -> blaze_drive::cells::Ce
 }
 
 /// The `UnitGraph` cell id of the crate keyed `key` ([`crate_cell`]).
-pub(crate) fn crate_cell_id(key: &blaze_id::CrateItemKey) -> blaze_engine::CellId {
+pub(crate) fn crate_cell_id(key: &blaze_ids::id::CrateItemKey) -> blaze_engine::CellId {
     blaze_engine::CellId { of: Name::unit_graph(), cell: crate_cell(key) }
 }
 

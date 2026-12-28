@@ -13,7 +13,7 @@ use std::vec::Vec;
 use blaze_build::data::DataRecord;
 use blaze_build::layout::ReprAttrs;
 use blaze_build::{Abi, Intrinsic, StaticItem};
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
@@ -3107,7 +3107,7 @@ fn main() {
     fn lazy_resolve_files_unfiled_defaulted_trait_and_drop_member_origins() {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use crate::front2::keys::{MemberKind, Origin, member_key_of};
-        use blaze_id::{ContentId, CrateItemKey};
+        use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_scope::graph::{CrateId, Sysroot};
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
         use blaze_scope::task::Serial;

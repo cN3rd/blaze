@@ -31,7 +31,7 @@
 //! caller's `Shelf`.
 
 use blaze_fetch::PackView;
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::Lock;
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;

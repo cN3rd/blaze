@@ -13,7 +13,7 @@
 use core::fmt;
 
 use blaze_fetch::{FileBytes, Mode, PackView};
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, Names, NamesError, ScopeStorage, SourceTexts, Unread, resolve_crates};
 use blaze_scope::task::{Par, Serial};

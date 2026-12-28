@@ -21,7 +21,7 @@
 //! `store/published.rs` still use `Deref` in the CLI. It panics on refusal.
 
 use alloc::vec::Vec;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use crate::cells::{CELL_BYTES, Cell, CellRead, read_cell, write_cell};
 use crate::condition::Var;

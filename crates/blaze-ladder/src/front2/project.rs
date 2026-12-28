@@ -9,7 +9,7 @@
 //! "Own" is the program's crate, index 0 of `names` ([`super::Front2::new`]'s convention).
 
 use blaze_effects::EffectSet;
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
 use hashbrown::HashMap as Map;
@@ -3869,7 +3869,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
 #[cfg(test)]
 #[test]
 fn allocator_shims_require_a_lang_crate() {
-    let item = |byte: u8| blaze_id::ItemKey(blaze_id::ContentId([byte; 32]));
+    let item = |byte: u8| blaze_ids::id::ItemKey(blaze_ids::id::ContentId([byte; 32]));
     let crates = EffectCrates {
         core: Some(item(1).crate_prefix()),
         alloc: Some(item(2).crate_prefix()),

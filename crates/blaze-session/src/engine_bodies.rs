@@ -51,7 +51,7 @@ use blaze_drive::key::ABSENT;
 use blaze_drive::{Input, Key, Kind, Locate, Name};
 use papaya::HashSet as SharedSet;
 use blaze_engine::{Buffer, CellDigests, CellId, Done, Phase, Planned, SVec, Stage, Stands, Task, View};
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::front2::buckets::{ImplShelf, ImplShelfOpts, TableSet};
 use blaze_ladder::front2::heads::NeedsMet;
@@ -4225,7 +4225,7 @@ impl<'r> GroupCrates<'_, 'r> {
     }
 
     /// Each crate's key in reader order, none opened for it.
-    fn keys(&self) -> impl Iterator<Item = blaze_id::CrateItemKey> + '_ {
+    fn keys(&self) -> impl Iterator<Item = blaze_ids::id::CrateItemKey> + '_ {
         let (opened, own, rest) = match self {
             GroupCrates::Opened(crates) => (&crates[..], None, &[][..]),
             GroupCrates::ByNeed { own, rest } => (&[][..], Some(own.records.key), *rest),
@@ -5884,7 +5884,7 @@ struct ReaderColumns<'r> {
     names: Vec<&'r str>,
     packages: Vec<&'r str>,
     world: Vec<usize>,
-    keys: Vec<blaze_id::CrateItemKey>,
+    keys: Vec<blaze_ids::id::CrateItemKey>,
     ids: Vec<Key>,
     callers: Vec<(usize, usize, blaze_expand::Edition)>,
     opened: Vec<crate::front_load::CrateRecords<'r>>,
@@ -13484,7 +13484,7 @@ use super::{
 
         let scope = blaze_scope::resolve::ScopeStorage::default();
         let bump = &scope;
-        let krate_key = blaze_id::CrateItemKey(ContentId::of("bloom-test-crate", b"demo"));
+        let krate_key = blaze_ids::id::CrateItemKey(ContentId::of("bloom-test-crate", b"demo"));
         let input = CrateInput {
             key: krate_key,
             name: "demo",
@@ -13627,7 +13627,7 @@ use super::{
 
         let storage = blaze_scope::resolve::ScopeStorage::default();
         let bump = &storage;
-        let krate_key = blaze_id::CrateItemKey(ContentId::of("rbs-test-crate", b"demo"));
+        let krate_key = blaze_ids::id::CrateItemKey(ContentId::of("rbs-test-crate", b"demo"));
         let input = CrateInput {
             key: krate_key,
             name: "demo",
@@ -13729,7 +13729,7 @@ use super::{
         }
     }
 
-    fn item_in_crate(crate_key: blaze_id::CrateItemKey, seq: u32) -> ItemKey {
+    fn item_in_crate(crate_key: blaze_ids::id::CrateItemKey, seq: u32) -> ItemKey {
         let mut bytes = [0u8; 32];
         bytes[..8].copy_from_slice(&crate_key.prefix());
         bytes[8..12].copy_from_slice(&seq.to_le_bytes());
@@ -13737,14 +13737,14 @@ use super::{
         ItemKey(ContentId(bytes))
     }
 
-    fn head_in_crate(crate_key: blaze_id::CrateItemKey, seq: u32) -> [u8; 16] {
+    fn head_in_crate(crate_key: blaze_ids::id::CrateItemKey, seq: u32) -> [u8; 16] {
         let mut bytes = [0u8; 16];
         bytes[..8].copy_from_slice(&crate_key.prefix());
         bytes[8..12].copy_from_slice(&seq.to_le_bytes());
         bytes
     }
 
-    fn krate16(crate_key: blaze_id::CrateItemKey) -> [u8; 16] {
+    fn krate16(crate_key: blaze_ids::id::CrateItemKey) -> [u8; 16] {
         let mut bytes = [0u8; 16];
         bytes.copy_from_slice(&crate_key.0.0[..16]);
         bytes
@@ -13780,8 +13780,8 @@ use super::{
         use blaze_scope::cell_key::CellKey;
         use blaze_scope::names_cells::NameCell;
 
-        let frozen_key = blaze_id::CrateItemKey(ContentId([0x11; 32]));
-        let member_key = blaze_id::CrateItemKey(ContentId([0x22; 32]));
+        let frozen_key = blaze_ids::id::CrateItemKey(ContentId([0x11; 32]));
+        let member_key = blaze_ids::id::CrateItemKey(ContentId([0x22; 32]));
         let keys = [member_key, frozen_key];
         let names = ["app", "core"];
         let load = StubLoad;
@@ -13878,9 +13878,9 @@ use super::{
         use blaze_scope::cell_key::CellKey;
         use blaze_scope::names_cells::NameCell;
 
-        let member_key = blaze_id::CrateItemKey(ContentId([0x22; 32]));
-        let frozen_key = blaze_id::CrateItemKey(ContentId([0x11; 32]));
-        let no_tables_key = blaze_id::CrateItemKey(ContentId([0x33; 32]));
+        let member_key = blaze_ids::id::CrateItemKey(ContentId([0x22; 32]));
+        let frozen_key = blaze_ids::id::CrateItemKey(ContentId([0x11; 32]));
+        let no_tables_key = blaze_ids::id::CrateItemKey(ContentId([0x33; 32]));
         let keys = [member_key, frozen_key, no_tables_key];
         let names = ["app", "core", "failed_tables"];
         let load = StubLoad;
@@ -14003,9 +14003,9 @@ use super::{
             }
         }
 
-        let member_key = blaze_id::CrateItemKey(ContentId([0x22; 32]));
-        let dep_a = blaze_id::CrateItemKey(ContentId([0x41; 32]));
-        let dep_b = blaze_id::CrateItemKey(ContentId([0x42; 32]));
+        let member_key = blaze_ids::id::CrateItemKey(ContentId([0x22; 32]));
+        let dep_a = blaze_ids::id::CrateItemKey(ContentId([0x41; 32]));
+        let dep_b = blaze_ids::id::CrateItemKey(ContentId([0x42; 32]));
         let keys = [member_key, dep_a, dep_b];
         let names = ["app", "dep_a", "dep_b"];
         let load = StubLoad;
@@ -14022,7 +14022,7 @@ use super::{
         let frozen_scope = FrozenScope::new(records, &grains, &[]);
         let mut ids = ReadIds::new(tables);
 
-        let record_body_against = |dep: blaze_id::CrateItemKey, expected_cell: CellId, ids: &mut ReadIds<'_, '_>| -> Option<CellId> {
+        let record_body_against = |dep: blaze_ids::id::CrateItemKey, expected_cell: CellId, ids: &mut ReadIds<'_, '_>| -> Option<CellId> {
             let seen = crate::engine_scope_reads::FrozenCrateBitset::new(frozen_scope.len_u32());
             let rec = Recorder::new(RecorderOpts {  });
             let expected_placed = placed_cell_of(expected_cell);
@@ -14068,8 +14068,8 @@ use super::{
         use blaze_scope::names_cells::{InterfaceCell, name_bloom_bits};
         use blaze_surface::Namespace;
 
-        let member_key = blaze_id::CrateItemKey(ContentId([0x22; 32]));
-        let frozen_key = blaze_id::CrateItemKey(ContentId([0x11; 32]));
+        let member_key = blaze_ids::id::CrateItemKey(ContentId([0x22; 32]));
+        let frozen_key = blaze_ids::id::CrateItemKey(ContentId([0x11; 32]));
         let keys = [member_key, frozen_key];
         let names = ["app", "core"];
         let load = StubLoad;
@@ -14105,8 +14105,8 @@ use super::{
         const CRATES: usize = 50;
         const BUCKETS_PER_CRATE: u32 = 200;
 
-        let keys: [blaze_id::CrateItemKey; CRATES] = core::array::from_fn(|i| {
-            blaze_id::CrateItemKey(ContentId::of("non_frozen_workspace_10k_crate", &u32::try_from(i).unwrap_or_else(|e| panic!("test index fits u32: {e:?}")).to_le_bytes()))
+        let keys: [blaze_ids::id::CrateItemKey; CRATES] = core::array::from_fn(|i| {
+            blaze_ids::id::CrateItemKey(ContentId::of("non_frozen_workspace_10k_crate", &u32::try_from(i).unwrap_or_else(|e| panic!("test index fits u32: {e:?}")).to_le_bytes()))
         });
         let names = ["member"; CRATES];
         let load = StubLoad;
@@ -14223,8 +14223,8 @@ use super::{
         const BUCKETS_PER_CRATE: u32 = 100;
 
         let alloc = std::alloc::Global;
-        let keys: [blaze_id::CrateItemKey; CRATES] = core::array::from_fn(|i| {
-            blaze_id::CrateItemKey(ContentId::of("non_frozen_soundness_crate", &u32::try_from(i).unwrap_or_else(|e| panic!("test index fits u32: {e:?}")).to_le_bytes()))
+        let keys: [blaze_ids::id::CrateItemKey; CRATES] = core::array::from_fn(|i| {
+            blaze_ids::id::CrateItemKey(ContentId::of("non_frozen_soundness_crate", &u32::try_from(i).unwrap_or_else(|e| panic!("test index fits u32: {e:?}")).to_le_bytes()))
         });
         let table_names: [Name; CRATES] = core::array::from_fn(|i| blaze_ladder::front2::buckets::impl_tables_name(keys[i]));
         let names = ["member"; CRATES];
@@ -14335,8 +14335,8 @@ use super::{
     #[test]
     fn non_frozen_impl_widening_is_order_independent() {
         let alloc = std::alloc::Global;
-        let keys: [blaze_id::CrateItemKey; 4] = core::array::from_fn(|i| {
-            blaze_id::CrateItemKey(ContentId::of("non_frozen_order_crate", &u32::try_from(i).unwrap_or_else(|e| panic!("test index fits u32: {e:?}")).to_le_bytes()))
+        let keys: [blaze_ids::id::CrateItemKey; 4] = core::array::from_fn(|i| {
+            blaze_ids::id::CrateItemKey(ContentId::of("non_frozen_order_crate", &u32::try_from(i).unwrap_or_else(|e| panic!("test index fits u32: {e:?}")).to_le_bytes()))
         });
         let own_tables = blaze_ladder::front2::buckets::impl_tables_name(keys[0]);
         let names = ["own", "dep_fine", "dep_wide", "dep_whole"];
@@ -14609,7 +14609,7 @@ use super::{
             fn hit(&self, _: Name, _: Key) -> Option<blaze_engine::RowFacts> { None }
         }
 
-        let keys = [0x11, 0x22, 0x33, 0x44].map(|b| blaze_id::CrateItemKey(ContentId([b; 32])));
+        let keys = [0x11, 0x22, 0x33, 0x44].map(|b| blaze_ids::id::CrateItemKey(ContentId([b; 32])));
         let [own, member, outlined, dep] = keys;
         // Empty string heap, no deps or packs. All scopes lack CELLS, including
         // the member. Deliberately omit MEMBER for own and outlined to check
@@ -14677,10 +14677,10 @@ use super::{
 
     #[test]
     fn graph_whole_shares_an_ordinal_only_after_rejecting_ambiguous_and_builtin_prefixes() {
-        let [own, a, b, ambiguous] = [0x11, 0x22, 0x33, 0x44].map(|byte| blaze_id::CrateItemKey(ContentId([byte; 32])));
+        let [own, a, b, ambiguous] = [0x11, 0x22, 0x33, 0x44].map(|byte| blaze_ids::id::CrateItemKey(ContentId([byte; 32])));
         let mut alias = ambiguous;
         alias.0.0[8] ^= 1;
-        let mut builtin = blaze_id::CrateItemKey(ContentId([0; 32]));
+        let mut builtin = blaze_ids::id::CrateItemKey(ContentId([0; 32]));
         builtin.0.0[..8].copy_from_slice(&blaze_scope::BUILTIN_PREFIX);
         let keys = [own, a, b, ambiguous, alias, builtin];
         let names = ["own", "a", "b", "ambiguous", "alias", "builtin"];
@@ -14708,8 +14708,8 @@ use super::{
 
     #[test]
     fn bulk_impl_placement_ignores_entry_history_and_never_contributes_to_it() {
-        let member = blaze_id::CrateItemKey(ContentId([0x11; 32]));
-        let dep = blaze_id::CrateItemKey(ContentId([0x22; 32]));
+        let member = blaze_ids::id::CrateItemKey(ContentId([0x11; 32]));
+        let dep = blaze_ids::id::CrateItemKey(ContentId([0x22; 32]));
         let keys = [member, dep];
         let load = StubLoad;
         let frame = blaze_ladder::front2::source::RecordsStorage::default();

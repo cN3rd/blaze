@@ -5,7 +5,7 @@
 //! family from every module of both crates (globs of globs in them); the floor: a warm pass over
 //! the same walks grows no buffer of the held scratch.
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{Namespace, ThroughScratch};
 
 use super::names_cells::{BEFORE, Side, family};

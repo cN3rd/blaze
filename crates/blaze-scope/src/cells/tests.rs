@@ -5,7 +5,7 @@ use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_surface::ScopeBuilder;
 
@@ -864,7 +864,7 @@ fn the_cells_equal_the_reference_wide_with_calls() {
 /// order: a dependency is decided before its dependents).
 struct SolvedDep {
     cells: core::cell::RefCell<Cells<'static, N>>,
-    krate: blaze_id::CrateItemKey,
+    krate: blaze_ids::id::CrateItemKey,
     root: ItemKey,
 }
 
@@ -882,7 +882,7 @@ impl super::DepNames<N> for SolvedDep {
         }
     }
 
-    fn crate_root(&self, krate: blaze_id::CrateItemKey) -> Option<ItemKey> {
+    fn crate_root(&self, krate: blaze_ids::id::CrateItemKey) -> Option<ItemKey> {
         (krate == self.krate).then_some(self.root)
     }
 
@@ -1525,7 +1525,7 @@ fn u32_depth_does_not_saturate_at_u16_max() {
     assert_eq!(c.frags[(parent as usize)].depth, 65_535);
 
     let mut decls = crate::DeclsBuilder::new();
-    let call_key = ItemKey(blaze_id::ContentId([9; 32]));
+    let call_key = ItemKey(blaze_ids::id::ContentId([9; 32]));
     decls.calls.push(crate::MacroCallDecl {
         call: call_key,
         path: crate::Path::from_segments(crate::PathKind::Plain, ["m"]),
@@ -2323,7 +2323,7 @@ fn macro2_at_dep_root_is_excluded_from_macro_use_prelude() {
                 self.1.name_in(module, ns, name)
             }
         }
-        fn crate_root(&self, krate: blaze_id::CrateItemKey) -> Option<ItemKey> {
+        fn crate_root(&self, krate: blaze_ids::id::CrateItemKey) -> Option<ItemKey> {
             self.0.crate_root(krate).or_else(|| self.1.crate_root(krate))
         }
         fn has_enum(&self, key: ItemKey) -> bool {
@@ -2363,7 +2363,7 @@ fn macro2_at_dep_root_is_excluded_from_macro_use_prelude() {
 fn an_edit_refusal_is_named_never_solved_whole() {
     use super::edit::NotIncremental;
     use super::{Edit, EditError, GroupRecords, GroupSolver, MemberRefusal, MemberRefusalOf, NameGroup, OneGroupRefusal, re_solve};
-    use blaze_id::ContentId;
+    use blaze_ids::id::ContentId;
 
     #[derive(Clone, Debug)]
     enum Fake {
@@ -2513,7 +2513,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
                 self.1.name_in(module, ns, name)
             }
         }
-        fn crate_root(&self, krate: blaze_id::CrateItemKey) -> Option<ItemKey> {
+        fn crate_root(&self, krate: blaze_ids::id::CrateItemKey) -> Option<ItemKey> {
             self.0.crate_root(krate).or_else(|| self.1.crate_root(krate))
         }
         fn has_enum(&self, key: ItemKey) -> bool {

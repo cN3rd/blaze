@@ -16,7 +16,7 @@
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use core::fmt;
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 
 use super::{BodyScope, BodyScopeRefusal};
 use crate::items_record::buckets::{Filing, KEY, OwnNames};
@@ -283,12 +283,12 @@ pub fn inside_only(c: &CrateNames<'_>, row: &ImplRow) -> bool {
     }
     let mut head = [0u8; 32];
     head.copy_from_slice(&bytes[36..68]);
-    if !in_a_block(c, ItemKey(blaze_id::ContentId(head))) {
+    if !in_a_block(c, ItemKey(blaze_ids::id::ContentId(head))) {
         return false;
     }
     let mut trait_key = [0u8; 32];
     trait_key.copy_from_slice(&bytes[1..33]);
-    bytes[0] == 0 || in_a_block(c, ItemKey(blaze_id::ContentId(trait_key)))
+    bytes[0] == 0 || in_a_block(c, ItemKey(blaze_ids::id::ContentId(trait_key)))
 }
 
 /// Whether the impl `row` of crate `c` (solved under `Modules`, the truth) is written inside a
@@ -663,7 +663,7 @@ mod tests {
         assert_eq!(side.rows, expected);
         assert_eq!(side.rows.len(), 3);
         assert_eq!(side.chains.len(), 2);
-        assert_eq!(side.chain(ItemKey(blaze_id::ContentId([0; 32]))), None);
+        assert_eq!(side.chain(ItemKey(blaze_ids::id::ContentId([0; 32]))), None);
         let mut headers = ImplHeaders { rows: Vec::new(), modules: None };
         headers.add_side(&side);
         let mut distinct = Vec::new();

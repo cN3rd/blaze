@@ -39,7 +39,7 @@
 
 
 use crate::test_assert::Must;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::{Body, BodyError, lower_fn, lower_member};

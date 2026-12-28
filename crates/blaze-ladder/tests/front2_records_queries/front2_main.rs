@@ -36,7 +36,7 @@ const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
 }
 ";
 /// `crate::name` of a library key, for the work list.
-fn shown(names: &Names<'_>, crates: &[&str], key: blaze_id::ItemKey) -> String {
+fn shown(names: &Names<'_>, crates: &[&str], key: blaze_ids::id::ItemKey) -> String {
     let krate = names.crate_of(key).and_then(|c| crates.get(c).copied()).unwrap_or("?");
     // An impl has no name: its header as written (`impl<A> AsRef<OsStr> for OsString<A>`).
     let name = match names.item_text(key) {
@@ -93,7 +93,7 @@ fn shared_records_hold_no_body_type() {
     let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
     // Each fn of `order` lowered and checked in turn over one store; the outcomes by fn.
-    let mut run = |order: &[blaze_id::ItemKey]| -> Vec<(blaze_id::ItemKey, String)> {
+    let mut run = |order: &[blaze_ids::id::ItemKey]| -> Vec<(blaze_ids::id::ItemKey, String)> {
         let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new());
         let mut got = Vec::new();
         for &k in order {
@@ -254,9 +254,9 @@ struct HisMain<'n> {
     crate_names: &'n [&'n str],
     frame: &'n blaze_ladder::front2::locals::LocalSources,
     sources: &'n [SourceFile<'n>],
-    main: blaze_id::ItemKey,
+    main: blaze_ids::id::ItemKey,
     /// `Ok`'s key, from his root.
-    ok: Option<blaze_id::ItemKey>,
+    ok: Option<blaze_ids::id::ItemKey>,
 }
 
 impl<'n> WalkHooks<'n> for HisMain<'n> {

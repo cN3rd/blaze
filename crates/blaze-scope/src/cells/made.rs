@@ -16,7 +16,7 @@
 //! the name stands, and an import beside it is the solve's `Duplicate`, not a row; of two imports
 //! of one name each namespace's row is the import that binds it there (`Cells::row_import`).
 
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{BuildError, ImportsBuilder, LinksBuilder, ScopeBuilder, Table, TextualDef};
 
 use super::{Cells, FragId, ItemId, ModId, NAMESPACES, Outcome, ns_at};

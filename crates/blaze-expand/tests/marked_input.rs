@@ -33,7 +33,7 @@ use blaze_expand::{
     Call, CallSite, Ctx, DefAt, DefSite, Diagnostic, Edition, ExpandCx, Expanded, Expansion, Export, HostAsk, HostError,
     HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, MarkOf, Place, PlaceOf, ProcCall, Produced, Raw, TokenKind, TokenOrigin, TokenStream, Transparency, call_key, expand, lex, lex_marked,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 
 /// The crate that defines the macros (tracing's place in the tests).

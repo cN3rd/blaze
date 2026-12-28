@@ -6,7 +6,7 @@
 use crate::test_assert::{Must, MustErr};
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{Phase, Planned, Stage, Task};
-use blaze_id::{ContentId, CrateItemKey, ItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::head_record::{self, HeadAt, HeadRecordError, OpaqueOrigin};
 use blaze_ladder::front2::heads::{NeedsMet, Store, Want};

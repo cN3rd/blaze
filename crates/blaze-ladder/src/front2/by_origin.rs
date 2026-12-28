@@ -20,7 +20,7 @@
 //! answer: what to make, or why not, by name. `BodyWorld` turns an [`Unmade`] into its fill or
 //! gap in one place ([`BodyWorld::unmade`]); a test calls the functions with no world at all.
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::ItemKind as SurfaceKind;
 use blaze_typeck::{Def, ItemKey, Name, PTy, Question};
 

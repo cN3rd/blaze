@@ -30,7 +30,7 @@ use blaze_core::wait::{Clock as WaitClockTrait, Deadline, Parker, Waited};
 use blaze_fetch::{FileBytes, PackView};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::Producers;
 use blaze_ladder::crates::{DirShelf, ShelfFile};
 use blaze_ladder::front2::source::LoadedExpansion;
@@ -2486,7 +2486,7 @@ mod tests {
         encode_stage_names_exp_blob, lookup_mapped_expansion_v2, publish_sysroot_crate_to_disk,
     };
     use blaze_core::Mapping;
-    use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
+    use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
     use std::sync::Arc as OwnArc;
     use blaze_scope::crate_scope::{EXPORTS_DOMAIN, error_record};
     use blaze_scope::scope_record::Verified as VerifiedExports;

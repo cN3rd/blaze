@@ -849,7 +849,7 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
         sources: &'n dyn BodySources,
     }
     impl<'n, S: NamesSource<'n>> ConstValues<'n> for SourcedEval<'_, 'n, S> {
-        fn eval(&mut self, store: &mut Store<'n>, keys: &mut Keys, c: blaze_id::ItemKey) -> Result<(), ConstFail> {
+        fn eval(&mut self, store: &mut Store<'n>, keys: &mut Keys, c: blaze_ids::id::ItemKey) -> Result<(), ConstFail> {
             let prev = store.sources;
             store.sources = Some(self.sources);
             let res = self.inner.eval(store, keys, c);
@@ -1457,7 +1457,7 @@ fn main() {}
 #[test]
 fn exported_macro_field_default_and_where_const_preserve_dollar_crate_hygiene() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_ladder::front2::consts::int_of;
     use blaze_ladder::front2::heads::Want;
@@ -1646,7 +1646,7 @@ fn main() {}
 #[test]
 fn macro_head_const_with_inherent_const_and_dollar_crate_preserves_hygiene() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
@@ -1877,7 +1877,7 @@ fn main() {}
             let want = path.as_str();
             k.files.iter().find(|f| f.path == want || f.path.ends_with(want)).map(|f| f.text)
         }
-        fn expansion(&self, _krate: usize, _call: blaze_id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'n>> {
+        fn expansion(&self, _krate: usize, _call: blaze_ids::id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'n>> {
             None
         }
     }
@@ -2200,7 +2200,7 @@ fn main() {}
 #[test]
 fn nested_inherent_const_inside_qpath_const_preserves_head_owner_and_hygiene() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{SourceTexts, resolve_crates};
@@ -2968,7 +2968,7 @@ fn main() {}
 #[test]
 fn cross_crate_type_macro_in_head_preserves_dollar_crate_hygiene_and_block_owner() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{SourceTexts, resolve_crates};
@@ -3108,7 +3108,7 @@ fn main() {}
 #[test]
 fn outer_path_wrapping_type_macro_does_not_fail_mark_not_in_text_and_keeps_const_marks() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    use blaze_id::CrateItemKey;
+    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{SourceTexts, resolve_crates};

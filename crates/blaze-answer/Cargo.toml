@@ -14,8 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# `ContentId`: keys, outs, sources and segment ids.
-blaze-id.workspace = true
+# `ContentId` and item identity (`id::ItemKey`): keys, outs, sources and segment ids.
+blaze-ids.workspace = true
 # `Name`, `Kind`, `Key` and `Cell`: what the dictionary maps to dense ids, kept as the engine has them.
 blaze-drive.workspace = true
 

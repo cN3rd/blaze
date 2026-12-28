@@ -121,7 +121,7 @@ mod tests {
     /// "test front2::borrows_unmade::tests::head_class_keeps_the_why ... ok".
     #[test]
     fn head_class_keeps_the_why() {
-        let key = blaze_id::ItemKey(blaze_id::ContentId([7; 32]));
+        let key = blaze_ids::id::ItemKey(blaze_ids::id::ContentId([7; 32]));
         let e = HeadError::item(key, Why::Unsupported("a field type", Range::new(3, 9)));
         assert_eq!(HeadClass::of(&e), HeadClass::Item { why: WhyClass::Unsupported("a field type"), at: Some((3, 9)) });
         assert_eq!(HeadClass::of(&HeadError::NoText(key)), HeadClass::NoText);

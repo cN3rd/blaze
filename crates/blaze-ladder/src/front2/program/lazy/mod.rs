@@ -332,7 +332,7 @@ struct LazyConsts<'n, S> {
     bucket_index: RefCell<Option<crate::front2::buckets::BucketIndex>>,
     /// Evaluated constant bit patterns (and primitive types when known) reused across frozen heads
     /// in this program.
-    cached_bits: RefCell<CapMap<blaze_id::ItemKey, (u128, Option<blaze_typeck::PNode>), foldhash::fast::FixedState>>,
+    cached_bits: RefCell<CapMap<blaze_ids::id::ItemKey, (u128, Option<blaze_typeck::PNode>), foldhash::fast::FixedState>>,
     /// Optional shared front-end cache attached to the owning [`LazyProgram`].
     shared: std::sync::Arc<SharedFrontSlot>,
     }
@@ -344,7 +344,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         &mut self,
         store: &mut Store<'n>,
         keys: &mut crate::front2::keys::Keys,
-        c: blaze_id::ItemKey,
+        c: blaze_ids::id::ItemKey,
     ) -> Result<(), crate::front2::consts::ConstFail> {
         let no_body = || {
             let item = checker_of(c);

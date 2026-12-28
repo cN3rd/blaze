@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 use blaze_format::Aligned;
-use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, NoItem};
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::testing::{Fact, MemSurface};

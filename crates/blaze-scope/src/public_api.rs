@@ -5,7 +5,7 @@
 // #![blaze::sans_io]
 
 use hashbrown::HashSet;
-use blaze_id::{ContentId, ItemKey};
+use blaze_ids::id::{ContentId, ItemKey};
 use alloc::vec::Vec;
 use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 

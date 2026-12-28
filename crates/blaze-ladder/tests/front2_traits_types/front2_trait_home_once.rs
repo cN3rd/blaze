@@ -54,7 +54,7 @@ fn with_front(text: &str, check: impl FnOnce(Front2<'_>)) {
     check(front);
 }
 
-fn key<'n>(front: &Front2<'n>, ns: Namespace, path: &[&'n str]) -> blaze_id::ItemKey {
+fn key<'n>(front: &Front2<'n>, ns: Namespace, path: &[&'n str]) -> blaze_ids::id::ItemKey {
     let names = front.names;
     let found = names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments: path })
         .unwrap_or_else(|e| panic!("`{path:?}`: {e}"));

@@ -16,7 +16,7 @@ use core::hash::Hasher as _;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_id::ItemKey;
+use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_surface::Namespace;
 use alloc::vec::Vec;

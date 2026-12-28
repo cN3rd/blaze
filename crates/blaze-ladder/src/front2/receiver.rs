@@ -26,7 +26,7 @@
 //! an impl is not read here (core/src/ops/unsize.rs: "`DispatchFromDyn` is used in the
 //! implementation of dyn-compatibility checks ... This is not intended for general use").
 
-use blaze_id::ItemKey as LibKey;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::form as lf;
 use blaze_typeck::dyn_compat::{Receiver, Unread};

@@ -11,7 +11,7 @@
 
 
 use crate::test_assert::{Must, MustErr};
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::heads::Want;

@@ -8,7 +8,7 @@ use crate::{
     LocalInner, MacroDefinition, Mark, MarkOf, Raw, Spacing, TokenKind, TokenOrigin, TokenStream,
     Transparency, lex,
 };
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 use crate::literal::Buf;
 use core::fmt::Write;

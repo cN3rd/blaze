@@ -37,7 +37,7 @@ use core::hint;
 use core::sync::atomic::{self, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
 use alloc::vec::Vec;
-use blaze_id::ContentId;
+use blaze_ids::id::ContentId;
 
 use alloc::collections::TryReserveError;
 

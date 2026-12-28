@@ -31,7 +31,7 @@ impl List {
     pub const EMPTY: List = List { start: 0, len: 0 };
 }
 
-/// A definition: the first 16 bytes of its `blaze_id::ItemKey` (blaze-typeck's `ItemKey` form):
+/// A definition: the first 16 bytes of its `blaze_ids::id::ItemKey` (blaze-typeck's `ItemKey` form):
 /// portable, so canonical keys built from it are the same on every machine (rule 25).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Def(pub u128);
