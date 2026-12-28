@@ -1,4 +1,4 @@
-//! blaze-impls against a naive model: a world of crates, their dependencies and their impls,
+//! The impl lookups against a naive model: a world of crates, their dependencies and their impls,
 //! drawn from a tape, with every answer of the records compared to a scan of the world.
 //!
 //! - `candidates` and `inherent_candidates` equal a scan of every impl the asking crate loads,
@@ -27,7 +27,7 @@ use core::fmt;
 
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_impls::{
+use blaze_surface::impls::{
     BucketKey, BucketView, CrateFlags, CrateGraphView, CrateImpls, CrateIndex, CrateInput,
     DepInput, DirectoryView, EdgeFlags, Edition, ImplFlags, ImplIndexError, ImplRead,
     ImplRecords, ImplRow,

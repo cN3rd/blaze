@@ -3,8 +3,8 @@
 //! A question about one item reads a few small records keyed from text before the work; a
 //! crate is never resolved whole, and a dependency is only its records. This crate is the one
 //! home of what those records are and what may be asked of them (rule 30); the crates that
-//! build one family of records (blaze-zir, blaze-scope, blaze-impls, blaze-expand) keep
-//! their algorithms and working forms, and re-export the record types from here:
+//! build one family of records (blaze-zir, blaze-scope and blaze-expand) keep their
+//! algorithms and working forms; [`impls`] holds the lookups over the records here:
 //!
 //! - The words: [`ItemKind`], [`Namespace`], [`Edition`], [`CallShape`], [`Visibility`] and its
 //!   [`VisibilityClass`], [`WrittenVis`], [`Origin`], [`BindingState`], [`Binding`], [`Def`],
@@ -67,6 +67,7 @@ mod error;
 mod file_items;
 mod impl_index;
 mod impl_row;
+pub mod impls;
 mod items;
 mod key_index;
 mod kind;

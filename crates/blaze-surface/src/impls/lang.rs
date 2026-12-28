@@ -11,7 +11,7 @@ use core::fmt;
 
 use blaze_format::FormatError;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_surface::{CrateFlags, CrateGraphView, CrateIndex, LangItemsView, LangName};
+use crate::{CrateFlags, CrateGraphView, CrateIndex, LangItemsView, LangName};
 
 /// Where a lang item lookup gets each crate's `LangItems` bytes (aligned to
 /// `blaze_format::ALIGN`), and is told of each read.
@@ -85,7 +85,7 @@ pub fn lang_item<'t, C: LangRecords>(
     cx: &C,
 ) -> Result<Option<LangItem>, LangError<'t, C::Error>> {
     let mut found: Option<LangItem> = None;
-    crate::checked_closure(graph, from)
+    crate::impls::checked_closure(graph, from)
         .map_err(|error| LangError::Graph { from, error })?;
     for at in graph.closure(from) {
         if !graph.flags(at).contains(CrateFlags::LANG_ITEMS) {

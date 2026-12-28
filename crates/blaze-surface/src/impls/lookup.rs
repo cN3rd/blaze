@@ -48,7 +48,7 @@ use core::fmt;
 use blaze_format::FormatError;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 
-use blaze_surface::{
+use crate::{
     BucketHash, BucketKey, BucketView, CrateFlags, CrateGraphView, CrateIndex, DirectoryView, ImplRow,
     NoImplsOfView, SelfShape,
 };
@@ -356,7 +356,7 @@ pub fn candidates<'g, 'c, C: ImplRecords>(
         Some(def) => Some(graph.dependents_row(crate_of(graph, def)?)),
         None => None,
     };
-    let closure = crate::checked_closure(graph, from)
+    let closure = crate::impls::checked_closure(graph, from)
         .map_err(|error| ImplLookupError::Graph { from, error })?;
     let reach = Reach::Rows { closure, trait_row: graph.dependents_row(trait_crate) };
     Ok(Candidates::new(Some(*graph), cx, reach, Some(trait_), trait_wants(trait_, shape), self_row))
@@ -399,7 +399,7 @@ pub fn inherent_candidates<'g, 'c, C: ImplRecords>(
     };
     let wants = inherent_wants(shape);
     let reach = Reach::Inherent {
-        closure: crate::checked_closure(graph, from)
+        closure: crate::impls::checked_closure(graph, from)
             .map_err(|error| ImplLookupError::Graph { from, error })?,
         def,
         from: match def {

@@ -1,6 +1,6 @@
 //! THE IMPL TABLES ON REAL CORE (end-state.md D157, D131): the questions a real check asks, answered
 //! alike by today's index (`ItemsIndex`: the items records' bucket section) and the impl
-//! tables (`write_impl_tables` per crate, read through blaze-impls' lookups: `TableSet`).
+//! tables (`write_impl_tables` per crate, read through `blaze_surface::impls` lookups: `TableSet`).
 //!
 //! The program: a `#![no_std]` root on the installed toolchain's shelf, so its graph is the
 //! shelf's core (and what core links) and the root; its bodies use core's operators, iterators,

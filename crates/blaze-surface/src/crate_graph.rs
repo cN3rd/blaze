@@ -25,8 +25,8 @@
 //! | `closure` | row `i`, `words` words: bit `j` when crate `i` loads crate `j` (`i` loads itself) |
 //! | `dependents` | the transpose: bit `i` of row `j` when crate `i` loads crate `j` |
 //!
-//! The record is built here and read here; the lookups across it (`blaze_impls::candidates`,
-//! `blaze_impls::lang_item`) are blaze-impls'.
+//! The record is built here and read here; the lookups across it
+//! (`impls::candidates`, `impls::lang_item`) are in this crate's `impls` module.
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -116,7 +116,7 @@ impl CrateFlags {
     /// (`#[rustc_has_incoherent_inherent_impls]` types' and primitives').
     pub const LANG: CrateFlags = CrateFlags(1 << 1);
     /// A crate that may define lang items: a crate of the language, or one with
-    /// `#![feature(lang_items)]`, from its roots. `blaze_impls::lang_item` reads these alone.
+    /// `#![feature(lang_items)]`, from its roots. `impls::lang_item` reads these alone.
     pub const LANG_ITEMS: CrateFlags = CrateFlags(1 << 2);
     /// A crate that may write an inherent impl of a type it does not define: its root turns
     /// on `#![feature(rustc_attrs)]` (for `#[rustc_allow_incoherent_impl]`) or writes

@@ -196,7 +196,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
         root_crates: &[
             "blaze-ladder",
             "blaze-surface",
-            "blaze-impls",
             "blaze-ty",
             "blaze-effects",
             "blaze-drive",

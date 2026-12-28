@@ -70,7 +70,6 @@ blaze-hex	25
 blaze-http	48
 blaze-hw-probe	64
 blaze-ids	167
-blaze-impls	4
 blaze-int	41
 blaze-js	45
 blaze-json	32
@@ -126,7 +125,7 @@ blaze-spin	4
 blaze-sqlite	1
 blaze-ssh	14
 blaze-state	13
-blaze-surface	208
+blaze-surface	212
 blaze-swiss	38
 blaze-sys	26
 blaze-sysmon	93

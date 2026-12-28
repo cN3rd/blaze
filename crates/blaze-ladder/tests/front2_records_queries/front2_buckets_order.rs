@@ -24,7 +24,7 @@
 //!
 //! THE IMPL TABLES (end-state.md D157, D131) are held to the same answers: each crate's impls
 //! written once by `write_impl_tables` (equal bytes for its rows in either order), read through
-//! blaze-impls' lookups behind the `BucketSource` seam, asked alone, forward and reversed. The
+//! `blaze_surface::impls` lookups behind the `BucketSource` seam, asked alone, forward and reversed. The
 //! candidates and the unread among them equal the index's; a negative impl is found at its own
 //! shape, so the tables' negatives are the index's that fit the question (the items records
 //! file a trait's negatives with no shape); and one question reads
@@ -42,7 +42,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_impls::{ImplRead, Probe};
+use blaze_surface::impls::{ImplRead, Probe};
 use blaze_ladder::front2::buckets::{AdmitError, Ask, BucketRead, BucketSource, Buckets, Home, Homes, ImplQuestionError, ItemsIndex, TableSet, cell_read, cells_of, inherent_home, prepare_home, trait_cell, trait_home, write_impl_tables};
 use blaze_ladder::front2::tables::recorder::{ReadSink, TableRead};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
@@ -429,8 +429,8 @@ fn a_bodys_distinct_impl_reads_equal_the_physical_lookup_read_set() {
     for (trait_, ty) in goals {
         let shape = SelfShape::new(SurfaceShape::Def(ty)).must("fixture shape");
         let found = match trait_ {
-            Some(t) => blaze_impls::candidates_in(&crate_keys, t, shape, tables),
-            None => blaze_impls::inherent_candidates_in(&crate_keys, shape, tables),
+            Some(t) => blaze_surface::impls::candidates_in(&crate_keys, t, shape, tables),
+            None => blaze_surface::impls::inherent_candidates_in(&crate_keys, shape, tables),
         };
         for row in found {
             row.must("the physical lookup reads a fixture impl row");
@@ -440,7 +440,7 @@ fn a_bodys_distinct_impl_reads_equal_the_physical_lookup_read_set() {
     // Show has a blanket impl, while several of these crates can reject Show outright.
     for width in [blaze_surface::FloatWidth::F16, blaze_surface::FloatWidth::F32, blaze_surface::FloatWidth::F64, blaze_surface::FloatWidth::F128] {
         let shape = SelfShape::new(SurfaceShape::Float(width)).must("a concrete float width");
-        for row in blaze_impls::candidates_in(&crate_keys, show, shape, tables) {
+        for row in blaze_surface::impls::candidates_in(&crate_keys, show, shape, tables) {
             row.must("float lookup");
         }
     }
@@ -578,7 +578,7 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     assert_eq!(forward_index.bucket_lookups(), before, "a question asked again looks a bucket up again");
 
     // THE IMPL TABLES (end-state.md D157): each crate's impls filed once into blaze-surface's
-    // records by `write_impl_tables`, read through blaze-impls' lookups. Equal bytes for the
+    // records by `write_impl_tables`, read through `blaze_surface::impls` lookups. Equal bytes for the
     // rows in either order; then every question answers as the index above answers it.
     let g = a();
     let mut tables = TableSet::new();
@@ -622,7 +622,7 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     for (what, shape) in [("A", blaze_surface::Shape::Def(walk(records, a_mod, "A"))), ("u8", blaze_surface::Shape::Uint(blaze_surface::UintWidth::U8)), ("any", blaze_surface::Shape::Placeholder)] {
         let shape = blaze_surface::SelfShape::new(shape).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         tables.take_notes();
-        let found = blaze_impls::candidates_in(&crate_keys, lib_tr, shape, &tables).count();
+        let found = blaze_surface::impls::candidates_in(&crate_keys, lib_tr, shape, &tables).count();
         let reads = tables.take_notes();
         assert!(!reads.is_empty(), "`{what}: Tr` read nothing");
         for read in reads.iter() {

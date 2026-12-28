@@ -485,7 +485,7 @@ impl ShelfSource for Framed {
 /// comparison sees the tables; a lookup of a crate it lacks is `NoTables`.
 #[test]
 fn a_paged_shelf_answers_as_the_whole_one() {
-    use blaze_impls::ImplRecords;
+    use blaze_surface::impls::ImplRecords;
     let kept = kept();
     let records = reader(kept);
     let list = bodies(records);

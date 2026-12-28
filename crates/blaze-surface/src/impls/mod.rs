@@ -24,12 +24,8 @@
 //! Every record takes its bytes, and the bytes a builder writes are a function of the set
 //! of its inputs, in any order.
 //!
-//! The records, their builders and their views are blaze-surface's; this crate is the lookups
-//! over them, on `core` alone: it allocates nothing.
-
-#![no_std]
-#![forbid(unsafe_code)]
-// #![deny(blaze::std_use)]
+//! The parent crate owns the records, their builders and their views; this module holds the
+//! lookups over them, on `core` alone: it allocates nothing.
 
 mod lang;
 mod lookup;
@@ -84,7 +80,7 @@ fn closure_rejects_an_index_past_the_graph() -> Result<(), GraphError> {
 
 // The records themselves, and their builders and views, are blaze-surface's (one home per
 // record, rule 30): re-exported so a lookup's caller names one crate.
-pub use blaze_surface::{
+pub use crate::{
     BUCKET_SCHEMA, Bucket, BucketHash, BucketKey, BucketView, CrateFlags, CrateGraphView,
     CrateImpls, CrateIndex, CrateInput, DIRECTORY_SCHEMA, DepEdge, DepInput, DirHit, DirectoryView,
     EdgeFlags, Edition, FloatWidth, GRAPH_SCHEMA, GraphError, ImplFlags, ImplIndexError, ImplRow,
@@ -95,8 +91,8 @@ pub use blaze_surface::{
     build_lang_items, trait_mark,
 };
 
-pub use crate::lang::{LangError, LangItem, LangRead, LangRecords, lang_item};
-pub use crate::lookup::{
+pub use crate::impls::lang::{LangError, LangItem, LangRead, LangRecords, lang_item};
+pub use crate::impls::lookup::{
     Candidates, ImplLookupError, ImplRead, ImplRecords, Incoherent, Probe, RecordKind, candidates,
     candidates_in, inherent_candidates, inherent_candidates_in,
 };

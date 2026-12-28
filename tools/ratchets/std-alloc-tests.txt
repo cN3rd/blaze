@@ -68,7 +68,6 @@ blaze-http	59	0	0	60	0	6	0	0	0	0
 blaze-hw-probe	2	0	0	0	0	5	0	0	0	0
 blaze-id	0	1	0	4	0	0	0	0	0	0
 blaze-ids	43	0	0	140	0	0	9	0	0	0
-blaze-impls	3	1	0	51	0	0	0	0	0	0
 blaze-int	4	0	0	1	0	0	0	0	0	0
 blaze-json	3	0	0	0	0	0	1	0	0	0
 blaze-keyed	5	0	1	126	0	0	0	0	0	0
@@ -116,7 +115,7 @@ blaze-spawn	1	0	0	0	0	0	0	0	0	0
 blaze-sql	16	0	0	63	0	0	2	0	0	0
 blaze-sqlite	10	0	0	119	2	0	0	0	0	0
 blaze-ssh	1	0	0	0	0	0	0	0	0	0
-blaze-surface	15	0	0	10	0	0	0	0	0	0
+blaze-surface	18	1	0	61	0	0	0	0	0	0
 blaze-swiss	13	0	0	7	0	0	5	0	0	0
 blaze-sys	153	0	0	26	58	4	7	0	0	0
 blaze-sysmon	1	0	0	0	0	0	0	0	0	0

@@ -1,6 +1,6 @@
 //! E3, the impl tables (docs/plan/design/end-state.md, D157, D131): each crate's impls filed ONCE,
 //! by a pure function of its impl rows and the names, into blaze-surface's records (the
-//! buckets, the directory and `NoImplsOf`), and read through blaze-impls' lookups. They replace
+//! buckets, the directory and `NoImplsOf`), and read through `blaze_surface::impls` lookups. They replace
 //! the per-job [`Buckets`] filing and the items record's bucket section, which go when the
 //! engine runs `check`; until then [`BucketSource`] is the seam both stand behind (rule 78), and
 //! tests/front2_buckets_order.rs holds them equal.
@@ -27,7 +27,7 @@
 //! from ([`row_digest`]), and the tables' key is the digest of all of them: from text, before
 //! the work.
 //!
-//! **The reader** ([`Buckets::admit_tables`]) asks blaze-impls' `candidates_in` /
+//! **The reader** ([`Buckets::admit_tables`]) asks `blaze_surface::impls::candidates_in` /
 //! `inherent_candidates_in` over the crates the question's home admits (the orphan rules, as
 //! [`Buckets::admit_asked`] chose them), at each shape the question's shape stands for, and
 //! files each row found as a [`Filing`] again. Every read a lookup makes is the question's read
@@ -45,7 +45,7 @@ use std::sync::OnceLock;
 use blaze_drive as drive;
 use blaze_format::zero_copy::{ZeroCopySlice, ZeroCopyTable, align_up};
 use blaze_ids::Hasher;
-use blaze_impls::{ImplLookupError, ImplRead, ImplRecords, Probe, RecordKind, candidates_in, inherent_candidates_in};
+use blaze_surface::impls::{ImplLookupError, ImplRead, ImplRecords, Probe, RecordKind, candidates_in, inherent_candidates_in};
 use blaze_scope::items_record::SelfHead;
 use blaze_surface::{self as surface, ContentId, CrateImpls, CrateItemKey, FloatWidth, ImplIndexError, IntWidth, Mutability, SelfShape, UintWidth};
 use blaze_typeck::{FloatTy, IntTy, UintTy};
@@ -633,7 +633,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
         { marks.push(hit.hash.mark()); }
         match key {
             surface::BucketKey::Trait { trait_, .. } | surface::BucketKey::Blanket { trait_ } => {
-                traits.push(blaze_impls::trait_mark(trait_));
+                traits.push(blaze_surface::impls::trait_mark(trait_));
             }
             surface::BucketKey::UnreadTrait { .. } => unread.0 = unread.0.checked_add(hit.rows).ok_or_else(|| invalid("unread count overflow"))?,
             surface::BucketKey::Blind => unread.1 = unread.1.checked_add(hit.rows).ok_or_else(|| invalid("blind count overflow"))?,
@@ -2120,7 +2120,7 @@ struct ProbeKey(Probe);
 impl core::hash::Hash for ProbeKey {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         match self.0 {
-            Probe::Trait(t) => state.write_u64(blaze_impls::trait_mark(t)),
+            Probe::Trait(t) => state.write_u64(blaze_surface::impls::trait_mark(t)),
             Probe::UnreadTrait => state.write(&UNREAD_TRAIT_CELL),
             Probe::Bucket(hash) => state.write_u64(hash.mark()),
         }
@@ -2382,7 +2382,7 @@ impl<'a> TableSet<'a> {
             let need_build = !self.shared_traits.borrow().contains_key(&lib_trait);
             if need_build {
                 let name = self.probe(Probe::Trait(lib_trait));
-                let mark = blaze_impls::trait_mark(lib_trait);
+                let mark = blaze_surface::impls::trait_mark(lib_trait);
                 let mut reads = { CapVec::with_capacity(shared.linked.len()) };
                 for &(krate_id, _) in shared.krate_ids.iter() {
                     reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 });
@@ -2423,7 +2423,7 @@ impl<'a> TableSet<'a> {
         let need_build = self.any_cache.borrow().as_ref().is_some_and(|c| !c.traits.contains_key(&lib_trait));
         if need_build {
             let name = self.probe(Probe::Trait(lib_trait));
-            let mark = blaze_impls::trait_mark(lib_trait);
+            let mark = blaze_surface::impls::trait_mark(lib_trait);
             let mut guard = self.any_cache.borrow_mut();
             if let Some(cache) = guard.as_mut() {
                 let mut reads = { CapVec::with_capacity(cache.linked.len()) };
@@ -3430,7 +3430,7 @@ impl BucketIndex {
 
     /// Files what the question `ask` at `home` can be answered from, from the impl tables
     /// `tables` (module docs): the crates `home` admits, as [`Buckets::admit_asked`] chooses
-    /// them, each asked through blaze-impls' lookups at every shape `ask`'s stands for. A
+    /// them, each asked through `blaze_surface::impls` at every shape `ask`'s stands for. A
     /// question asked before is not asked again; under stretch reuse its exact `Recorder` reads
     /// are replayed in O(K) via [`Self::replay_cached_question`]. Returns how many rows this call
     /// filed.

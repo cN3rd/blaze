@@ -298,7 +298,7 @@ fn impl_header_checks_trait_and_binder_column() -> Result<(), Stop> {
 }
 
 /// The impls of a trait that may apply to a self shape: the shape's bucket, then the blanket
-/// bucket (blaze-impls' `candidates`), with the fingerprint columns (solve.md (d)).
+/// bucket (`blaze_surface::impls::candidates`), with the fingerprint columns (solve.md (d)).
 #[derive(Clone, Copy, Debug)]
 pub struct ImplSet<'w> {
     pub impls: &'w [Def],

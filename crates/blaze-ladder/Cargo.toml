@@ -33,8 +33,7 @@ blaze-manifest = { workspace = true, default-features = false }
 blaze-zir.workspace = true
 blaze-surface.workspace = true
 # The impl tables' lookups (front2/buckets/records.rs, end-state.md D157): `candidates_in` over the
-# records blaze-surface writes.
-blaze-impls.workspace = true
+# records in blaze-surface.
 # The engine's task and result (end-state.md D157, D131): the body task (front2/tables/task.rs) is
 # entered as a `Task` and answers a `Done`.
 blaze-engine.workspace = true

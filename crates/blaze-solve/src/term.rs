@@ -997,8 +997,8 @@ impl Lang {
     }
 }
 
-/// The shape of a self type impls are bucketed by (rustc's `SimplifiedType`, blaze-impls'
-/// `SelfShape`).
+/// The shape of a self type impls are bucketed by (rustc's `SimplifiedType` and the
+/// `impls` module's `SelfShape`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Shape {
     /// A pattern type (`TyKind::Pat`): its impls are its own, not its base's.

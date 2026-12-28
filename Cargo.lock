@@ -703,16 +703,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-impls"
-version = "0.0.0"
-dependencies = [
- "blaze-format",
- "blaze-id",
- "blaze-sim",
- "blaze-surface",
-]
-
-[[package]]
 name = "blaze-json-check"
 version = "0.0.0"
 dependencies = [
@@ -756,7 +746,6 @@ dependencies = [
  "blaze-format",
  "blaze-id",
  "blaze-ids",
- "blaze-impls",
  "blaze-ladder",
  "blaze-launch",
  "blaze-launch-rt",

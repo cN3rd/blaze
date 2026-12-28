@@ -1,5 +1,5 @@
 //! The `LangItems` record: the lang items one crate defines. The lookup across the crates a
-//! crate loads (`blaze_impls::lang_item`) is blaze-impls'.
+//! crate loads (`impls::lang_item`) is in this crate's `impls` module.
 //!
 //! A lang item is named by the text of its `#[lang = ".."]` ([`LangName`], 1 to
 //! [`MAX_LANG_NAME`] bytes), not by an enum of this crate's: the table of lang items is
@@ -12,7 +12,7 @@
 //! 32-byte field, which refused `core`'s `panic_misaligned_pointer_dereference` (36 bytes).
 //!
 //! Across the graph, rustc loads every crate's lang items and refuses a name defined twice
-//! (E0152). `blaze_impls::lang_item` reads, in index order, the crates `from` loads that may
+//! (E0152). `impls::lang_item` reads, in index order, the crates `from` loads that may
 //! define lang items ([`CrateFlags::LANG_ITEMS`](crate::crate_graph::CrateFlags::LANG_ITEMS),
 //! from each crate's roots: the language's crates and those with `#![feature(lang_items)]`),
 //! typically `core`, `alloc` and `std`; every read is noted, and a second definition is a
