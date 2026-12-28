@@ -89,8 +89,7 @@ crates/blaze-machine	0	crates/blaze-fixed
 crates/blaze-manifest	7	crates/blaze-c,crates/blaze-cond,crates/blaze-json-check,crates/blaze-own,crates/edition
 crates/blaze-mem	0	crates/blaze-check,crates/blaze-meter,crates/blaze-own,crates/blaze-reclaim,crates/blaze-sys
 crates/blaze-meter	0	crates/blaze-sys
-crates/blaze-native	0	crates/blaze-ar,crates/blaze-code,crates/blaze-coff,crates/blaze-hash,crates/blaze-native-object,crates/blaze-own,crates/blaze-unwind
-crates/blaze-native-object	0	crates/blaze-ar,crates/blaze-own
+crates/blaze-native	0	crates/blaze-ar,crates/blaze-code,crates/blaze-coff,crates/blaze-hash,crates/blaze-own,crates/blaze-unwind
 crates/blaze-own	1	crates/blaze-check,crates/blaze-fixed,crates/blaze-int
 crates/blaze-pack	3	crates/blaze-ids,crates/blaze-manifest,crates/blaze-own,crates/blaze-text
 crates/blaze-paths	0	-

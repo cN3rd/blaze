@@ -983,17 +983,9 @@ name = "blaze-native"
 version = "0.0.0"
 dependencies = [
  "blaze-code",
- "blaze-native-object",
  "blaze-unwind",
  "foldhash",
  "hashbrown",
- "object",
-]
-
-[[package]]
-name = "blaze-native-object"
-version = "0.0.0"
-dependencies = [
  "object",
 ]
 

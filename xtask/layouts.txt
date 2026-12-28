@@ -256,11 +256,11 @@ crates/blaze-machine/src/durable.rs	JOURNAL_VERSION	none
 crates/blaze-machine/src/durable.rs	REQ_SCHEMA_HASH	none
 crates/blaze-machine/src/durable.rs	SCHEMA_HASH	none
 crates/blaze-mem/src/chunk_bump.rs	SUB_MAGIC	none
-crates/blaze-native-object/src/elf.rs	MAGIC_BYTES	none
-crates/blaze-native-object/src/macho.rs	LC_BUILD_VERSION	none
-crates/blaze-native-object/src/macho.rs	LC_VERSION_MIN_MACOSX	none
-crates/blaze-native-object/src/macho.rs	MAGIC_BYTES	none
-crates/blaze-native-object/src/macho.rs	MH_MAGIC_64	none
+crates/blaze-native/src/elf.rs	MAGIC_BYTES	none
+crates/blaze-native/src/macho.rs	LC_BUILD_VERSION	none
+crates/blaze-native/src/macho.rs	LC_VERSION_MIN_MACOSX	none
+crates/blaze-native/src/macho.rs	MAGIC_BYTES	none
+crates/blaze-native/src/macho.rs	MH_MAGIC_64	none
 crates/blaze-native/src/descriptor.rs	MAGIC	none
 crates/blaze-native/src/descriptor.rs	MAGIC_BNL1	none
 crates/blaze-native/src/descriptor.rs	MH_MAGIC_64	none

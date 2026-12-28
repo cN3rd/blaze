@@ -93,7 +93,6 @@ blaze-dwarf.opt-level = 2
 blaze-export.opt-level = 2
 blaze-icf.opt-level = 2
 blaze-native.opt-level = 2
-blaze-native-object.opt-level = 2
 blaze-unwind.opt-level = 2
 blaze-manifest.opt-level = 2
 blaze-unit-graph.opt-level = 2
@@ -257,7 +256,6 @@ spin = { version = "0.12.3", default-features = false, features = ["once"] }
 blaze-machine = { path = "crates/blaze-machine" }
 blaze-manifest = { path = "crates/blaze-manifest" }
 blaze-native = { path = "crates/blaze-native" }
-blaze-native-object = { path = "crates/blaze-native-object" }
 blaze-pack = { path = "crates/blaze-pack" }
 blaze-paths = { path = "crates/blaze-paths" }
 phf = { version = "0.14.0", default-features = false, features = ["macros"] }

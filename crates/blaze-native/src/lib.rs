@@ -26,7 +26,9 @@
 extern crate alloc;
 
 pub mod ar;
-pub use blaze_native_object::{elf, macho, object};
+pub mod elf;
+pub mod macho;
+pub mod object;
 pub mod descriptor;
 pub mod image;
 pub mod layout;
