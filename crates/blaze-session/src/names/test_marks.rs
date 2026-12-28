@@ -30,7 +30,7 @@ pub(crate) const TEST_DUPLICATED: u16 = 27;
 /// The findings of `section` in crate `c`'s own files, each with its rule, sorted by (rule,
 /// message, range). A function whose place is not found is placed at the crate (an empty file
 /// piece), never dropped.
-pub(super) fn findings(c: &CrateNames<'_>, section: &TestsSection<'_>) -> std::vec::Vec<(u16, Unresolved)> {
+pub(super) fn findings(c: &CrateNames<'_>, section: &TestsSection) -> std::vec::Vec<(u16, Unresolved)> {
     let mut own = std::vec::Vec::new();
     if !c.files.iter().any(|file| file.path.starts_with("/0/")) {
         return own;

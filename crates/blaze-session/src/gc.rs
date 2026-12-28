@@ -60,7 +60,7 @@ fn now_ns() -> u64 {
 /// `<HOME>/.blaze/store/locks/session-<pid>-<nonce>.lease` before opening the store and removes
 /// it on explicit [`SessionLease::release`] (before spawning background GC) or on [`Drop`].
 pub(crate) struct SessionLease {
-    rel_path: blaze_own::String<StoreAlloc>,
+    rel_path: String,
     host_path: std::path::PathBuf,
     released: bool,
 }
@@ -109,7 +109,7 @@ pub(crate) fn acquire_session_lease(
     temp.as_file().sync_all()?;
     let host_path = locks.join(&leaf);
     temp.persist(&host_path).map_err(|e| e.error)?;
-    let mut rel_path = blaze_own::String::new_in(alloc);
+    let mut rel_path = String::new();
     rel_path.push_str(STORE_LOCKS_DIR);
     rel_path.push('/');
     rel_path.push_str(&leaf);
@@ -432,7 +432,7 @@ pub(crate) enum BgGc {
     Detached {
         exe: std::path::PathBuf,
         home_env_key: &'static str,
-        home_env_val: blaze_own::String<StoreAlloc>,
+        home_env_val: String,
         max_store_bytes: Option<u64>,
     },
 }
@@ -456,7 +456,7 @@ impl BgGc {
             crate::store::HomeRoot::BlazeHome(bh) => (blaze_paths::env_vars::BLAZE_HOME, bh),
             crate::store::HomeRoot::UserHome(uh) => (blaze_paths::env_vars::HOME, uh),
         };
-        let mut home_env_val = blaze_own::String::new_in(alloc);
+        let mut home_env_val = String::new();
         home_env_val.push_str(raw_val);
         BgGc::Detached { exe, home_env_key, home_env_val, max_store_bytes }
     }
@@ -547,7 +547,7 @@ pub(crate) fn try_acquire_gc_lock(
 pub(crate) fn run_options(
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
     mut opts: GcOpts,
 ) -> Result<u8, CliError> {
     if opts.max_store_bytes.is_none() {
@@ -562,7 +562,7 @@ pub(crate) fn run_with(
     opts: GcOpts,
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<GcSummary, CliError> {
     let probe = OsPidProbe;
     run_with_probe(opts, &probe, out, err, heap)
@@ -575,7 +575,7 @@ pub(crate) fn run_with_probe(
     probe: &impl PidProbe,
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<GcSummary, CliError> {
     #[cfg(target_os = "macos")]
     let _qos = if opts.background {
@@ -673,7 +673,7 @@ pub(crate) fn run_with_probe(
         // manifest in-place and maps only delta segments from the concurrent writer so all
         // existing segment `mmap`s and `ReachCache` survive across conflict retries.
         let lent =
-            home.open_store_with_liveness(&settings, facts, Liveness::Reached, heap.alloc())?;
+            home.open_store_with_liveness(&settings, facts, Liveness::Reached, std::alloc::Global)?;
         // This process holds `gc.lock` exclusively, so no concurrent GC can unlink segments while
         // it runs multi-slice compaction past `GRACE_NS`.
         lent.set_session_pinned(true);
@@ -869,7 +869,7 @@ fn run_dry(
     all_formats: bool,
     probe: &impl PidProbe,
     out: &mut dyn std::io::Write,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<GcSummary, CliError> {
     let cap_bytes = settings.cap_bytes();
     let budget_label = format_budget(cap_bytes);
@@ -877,7 +877,7 @@ fn run_dry(
 
     if store_exists {
         let lent =
-            home.open_store_with_liveness(settings, facts, Liveness::Reached, heap.alloc())?;
+            home.open_store_with_liveness(settings, facts, Liveness::Reached, std::alloc::Global)?;
         let active_sessions = scan_session_leases(home.dir(), self_pid, probe, true);
         lent.set_external_reader_since(active_sessions.pin_cutoff_ns(now_ns), now_ns);
         let pid_check: &dyn PidCheck = &OsPidCheck;

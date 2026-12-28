@@ -2,7 +2,7 @@
 
 use super::super::{CheckDemand, CheckLints, stats_line};
 use super::{
-    CheckScope, Frame, Fixture, install_test_shelf, run_check_in, run_check_opts,
+    CheckScope, Fixture, install_test_shelf, run_check_in, run_check_opts,
     write_file, write_file_in,
 };
 
@@ -240,8 +240,7 @@ test = false
         bin_checked.bodies_skipped_unreachable, 200,
         "all 200 unused_0..unused_199 functions must be skipped"
     );
-    let stats_frame = Frame::new(blaze_mem::Tag::Query).expect("stats frame");
-    let stats_text = stats_line(&bin_checked, 1_500_000, &stats_frame);
+    let stats_text = stats_line(&bin_checked, 1_500_000);
     assert!(
         stats_text.as_str().contains("bodies_checked=2, bodies_skipped_unreachable=200"),
         "stats_line must emit bodies_checked and bodies_skipped_unreachable: {}",
@@ -440,17 +439,15 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
     use hashbrown::HashSet;
     use blaze_surface::{Edition, FileItemsView, ItemIndex};
 
-    let frame = Frame::new(blaze_mem::Tag::Query).expect("frame");
-    let alloc = blaze_own::testing::heap().alloc();
-    let outline = blaze_zir::file_items::outline(text, Edition::E2024, alloc);
-    let bytes = outline.to_file_items(text, blaze_ids::ContentId::of("foreign callbacks", text.as_bytes()), alloc)
+    let outline = blaze_zir::file_items::outline(text, Edition::E2024);
+    let bytes = outline.to_file_items(text, blaze_ids::ContentId::of("foreign callbacks", text.as_bytes()))
         .expect("serialize outline");
     let view = FileItemsView::read(&bytes).expect("open outline");
     let path = "src/main.rs";
     let name = Name::file(path.as_bytes());
     let items = view.items();
-    let mut parts = blaze_run::guarded::GuardedVec::with_capacity_in(items.len(), frame.arena().alloc());
-    let mut bodies = blaze_run::guarded::GuardedVec::with_capacity_in(items.len(), frame.arena().alloc());
+    let mut parts = blaze_run::guarded::GuardedVec::with_capacity(items.len());
+    let mut bodies = blaze_run::guarded::GuardedVec::with_capacity(items.len());
     for (index, entry) in items.enumerate() {
         if crate::work::checked_body_view(view, &entry.item).is_some()
             || crate::work::expansion_entry_view(view, &entry.item, text)
@@ -463,7 +460,7 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
     }
     parts.sort_unstable();
     let file = ReachableSourceFile { name, path, view, text, body_parts: parts.as_slice() };
-    let plan = compute_reachable_body_names(&[file], path, &["main"], &frame).expect("demand plan");
+    let plan = compute_reachable_body_names(&[file], path, &["main"]).expect("demand plan");
     assert_eq!(plan.mapped_bases.len(), roots.len() + transitive.len() + cold.len());
     let root_names: HashSet<_, foldhash::fast::FixedState> = roots.iter().copied().collect();
     let transitive_names: HashSet<_, foldhash::fast::FixedState> = transitive.iter().copied().collect();
@@ -608,9 +605,7 @@ fn check_chain(observe: Observe) {
 fn chain_names(planned: &[blaze_engine::Planned]) -> [(blaze_drive::Name, blaze_drive::Name); 5] {
     let file = planned.iter().find(|p| p.name.kind == blaze_drive::Kind::BodyCheck).expect("chain body").file;
     let signatures = crate::signature::SignatureFile::new(b"src/main.rs");
-    let frame = Frame::new(blaze_mem::Tag::Query).expect("outline frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let outline = blaze_zir::file_items::outline(CHAIN, blaze_surface::Edition::E2024, erased.handle());
+    let outline = blaze_zir::file_items::outline(CHAIN, blaze_surface::Edition::E2024);
     ["main", "helper", "leaf", "unused", "other"].map(|name| {
         let item = outline.items().iter().find(|item| {
             item.kind() == blaze_surface::ItemKind::Function
@@ -647,7 +642,7 @@ fn reachable_marks_transitive_body_tasks_and_prerequisites() {
 }
 
 pub(in crate::engine_check) fn observe_plan(
-    plan: &super::super::demand::DemandPlan<'_>,
+    plan: &super::super::demand::DemandPlan,
     planned: &[blaze_engine::Planned],
 ) {
     use super::super::demand::{BodySlotState, DeferredReason};
@@ -663,7 +658,7 @@ pub(in crate::engine_check) fn observe_plan(
     assert_eq!(slots.len(), chain.len());
     assert!(plan.reachable.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(slots.windows(2).all(|pair| pair[0].name < pair[1].name));
-    let mut originals = hashbrown::HashMap::with_capacity_and_hasher_in(chain.len(), foldhash::fast::FixedState::default(), *plan.catalog.slots.allocator());
+    let mut originals = hashbrown::HashMap::with_capacity_and_hasher(chain.len(), foldhash::fast::FixedState::default());
     for task in planned.iter().filter(|p| p.name.kind == blaze_drive::Kind::BodyCheck) {
         assert!(originals.insert(task.name, task).is_none(), "duplicate planned body");
     }

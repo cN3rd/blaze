@@ -4,35 +4,35 @@
 use blaze_scope::items_record::{LoadItems, RecordItems};
 use blaze_scope::names::{Written, path};
 use blaze_scope::names_record::{LoadNames, RecordNames, Verified};
-use blaze_scope::resolve::aligned;
+use blaze_scope::resolve::{ScopeStorage, aligned};
 use blaze_surface::{DefKind, ItemKind, ItemKey, Namespace, PathKind};
 
 use super::write;
 use crate::names::sections::{HEAD, Section, SectionsError, WATCHED, sections};
 
 /// The one crate's names record, 16-aligned.
-struct OneNames(&'static [u8]);
+struct OneNames<'a>(&'a [u8]);
 
-impl LoadNames<'static> for OneNames {
-    fn load(&self, krate: usize) -> Option<&'static [u8]> {
+impl<'a> LoadNames<'a> for OneNames<'a> {
+    fn load(&self, krate: usize) -> Option<&'a [u8]> {
         (krate == 0).then_some(self.0)
     }
 }
 
 /// The one crate's items record, 16-aligned; no file's text is asked for (`identity` reads the row
 /// only).
-struct OneItems(&'static [u8]);
+struct OneItems<'a>(&'a [u8]);
 
-impl LoadItems<'static> for OneItems {
-    fn load(&self, krate: usize) -> Option<&'static [u8]> {
+impl<'a> LoadItems<'a> for OneItems<'a> {
+    fn load(&self, krate: usize) -> Option<&'a [u8]> {
         (krate == 0).then_some(self.0)
     }
 
-    fn file(&self, _krate: usize, _path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(&self, _krate: usize, _path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'a str> {
         None
     }
 
-    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'static str> {
+    fn expansion(&self, _krate: usize, _call: ItemKey) -> Option<&'a str> {
         None
     }
 }
@@ -90,23 +90,23 @@ fn a_crate_scope_record_files_its_names_and_items() {
     let parts = sections(&payload).unwrap_or_else(|e| panic!("`filed`'s payload: {e}"));
     assert!(!parts.exports.is_empty() && !parts.names.is_empty() && !parts.items.is_empty(), "an empty section: {parts:?}");
     assert!(parts.tests.is_empty(), "`filed`'s plain library is not compiled with `test`, so it has no tests record: {parts:?}");
-    let g = blaze_own::Alloc::global();
-    let b = blaze_own::testing::bump();
-    let names_bytes = aligned(parts.names, b);
-    let items_bytes = aligned(parts.items, b);
+    let storage = ScopeStorage::default();
+    let names_bytes = aligned(parts.names, &storage);
+    let items_bytes = aligned(parts.items, &storage);
     let key = Verified::check(names_bytes).unwrap_or_else(|e| panic!("the names section does not check: {e:?}")).key();
-    let world = RecordNames::new(&[key], OneNames(names_bytes), g);
+    let world = RecordNames::new(&[key], OneNames(names_bytes));
     let root = world.record(0).unwrap_or_else(|| panic!("no names record of `filed`")).root_module();
     let (m_f, just_m): ([&'static str; 2], [&'static str; 1]) = (["m", "f"], ["m"]);
-    let f = path(&world, root, Namespace::Values, Written { kind: PathKind::Crate, segments: &m_f[..] }, g)
+    let f = path(&world, root, Namespace::Values, Written { kind: PathKind::Crate, segments: &m_f[..] })
         .unwrap_or_else(|e| panic!("`crate::m::f` through the names section: {e:?}"));
     assert_eq!(f.consumed, 2, "`crate::m::f` resolved only in part: {f:?}");
-    let m = path(&world, root, Namespace::Types, Written { kind: PathKind::Crate, segments: &just_m[..] }, g)
+    let m = path(&world, root, Namespace::Types, Written { kind: PathKind::Crate, segments: &just_m[..] })
         .unwrap_or_else(|e| panic!("`crate::m` through the names section: {e:?}"));
     assert_eq!((m.consumed, m.def.kind), (1, DefKind::Module), "`crate::m`: {m:?}");
 
     // 2. The items section gives `f`'s row.
-    let items = RecordItems::new(&[key], OneItems(items_bytes), b);
+    let loader = OneItems(items_bytes);
+    let items = RecordItems::new(&[key], &loader, &storage);
     let row = items
         .identity(f.def.key)
         .unwrap_or_else(|e| panic!("`f`'s row through the items section: {e:?}"))
@@ -199,7 +199,8 @@ fn a_test_units_payload_files_its_tests_record() {
 
     let parts = sections(&payload).unwrap_or_else(|e| panic!("the test unit's payload: {e}"));
     assert!(!parts.tests.is_empty(), "the test unit's tests section is empty: {parts:?}");
-    let record = TestsRecord::open(aligned(parts.tests, blaze_own::testing::bump())).unwrap_or_else(|e| panic!("the tests section does not open: {e}"));
+    let storage = ScopeStorage::default();
+    let record = TestsRecord::open(aligned(parts.tests, &storage)).unwrap_or_else(|e| panic!("the tests section does not open: {e}"));
     let mut rows = std::vec::Vec::new();
     for at in 0..record.len() {
         let row = record.row(at).unwrap_or_else(|e| panic!("row {at}: {e}")).unwrap_or_else(|| panic!("no row {at} below {}", record.len()));

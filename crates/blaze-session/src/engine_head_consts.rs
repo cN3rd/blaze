@@ -25,11 +25,9 @@ use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::index::{Index, LangTwice};
 use blaze_ladder::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::source::{NamesSource, Records};
-use blaze_ladder::front2::tables::head::{ConstValues, FreezeScratch, StoreConsts};
+use blaze_ladder::front2::tables::head::{ConstValues, StoreConsts};
 use blaze_ladder::front2::tables::recorder::{MOST_READS, ReadSink, ReadsFull, TableRead};
 use blaze_ladder::front2::tables::view::Tables;
-use blaze_own::Alloc;
-use blaze_scope::expansion_records::StretchBump;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::prepares::Prepares;
 use blaze_scope::resolve::At;
@@ -38,39 +36,19 @@ use crate::engine_head_notes::leak;
 use crate::engine_heads::Subjects;
 use crate::engine_tasks::WHOLE;
 
-/// The preparation table shared by all constant evaluations in a stretch.
-#[derive(Clone, Copy)]
-pub(crate) struct PreparedStretch<'n>(&'n Prepares<'n>);
-
-impl<'n> PreparedStretch<'n> {
-    pub(crate) fn new(stretch: StretchBump<'n>) -> Self {
-        Self(Prepares::new_in(stretch.retained_bump()))
-    }
-
-    pub(crate) fn as_prepares(self) -> &'n Prepares<'n> {
-        self.0
-    }
-}
-
 /// Each head evaluator has its own names view and borrows the stretch's preparation table.
-/// Reusing the buckets scratch frame avoids reserving and unmapping 512 MiB per constant.
 pub(crate) struct HeadConsts<'r, 'n, S> {
     pub(crate) names: S,
     pub(crate) index: &'r Index<'n>,
-    prepared: PreparedStretch<'n>,
+    prepared: &'r Prepares,
     sources: Option<&'n dyn BodySources>,
-    bucket_scratch: Option<FreezeScratch>,
     /// The constants asked of it.
     pub(crate) asked: u32,
 }
 
 impl<'r, 'n, S> HeadConsts<'r, 'n, S> {
-    pub(crate) fn over_prepared(names: S, index: &'r Index<'n>, prepared: PreparedStretch<'n>) -> Self {
-        Self { names, index, prepared, sources: None, bucket_scratch: None, asked: 0 }
-    }
-
-    fn prepares(&self) -> &'n Prepares<'n> {
-        self.prepared.as_prepares()
+    pub(crate) fn over_prepared(names: S, index: &'r Index<'n>, prepared: &'r Prepares) -> Self {
+        Self { names, index, prepared, sources: None, asked: 0 }
     }
 
     /// Attaches the body expansion sources (`include_str!`, `include_bytes!`, `env!`) used while
@@ -80,70 +58,19 @@ impl<'r, 'n, S> HeadConsts<'r, 'n, S> {
         self
     }
 
-    /// Evaluates constant `c` using caller-owned reusable `bucket_scratch`, avoiding a fresh
-    /// 512 MiB `FreezeScratch` reservation per constant.
-    pub(crate) fn eval_with_scratch(
-        &mut self,
-        store: &mut Store<'n>,
-        keys: &mut Keys,
-        c: LibKey,
-        bucket_scratch: &mut FreezeScratch,
-    ) -> Result<(), ConstFail>
-    where
-        S: NamesSource<'n>,
-    {
-        self.asked = self.asked.saturating_add(1);
-        let prepared = self.prepares();
-        let prev = store.sources;
-        if self.sources.is_some() {
-            store.sources = self.sources;
-        }
-        let res = StoreConsts { names: self.names, index: self.index, prepared }.eval_in_scratch(store, keys, c, bucket_scratch);
-        store.sources = prev;
-        res
-    }
 }
 
 impl<'n, S: NamesSource<'n>> ConstValues<'n> for HeadConsts<'_, 'n, S> {
     fn eval(&mut self, store: &mut Store<'n>, keys: &mut Keys, c: LibKey) -> Result<(), ConstFail> {
         self.asked = self.asked.saturating_add(1);
-        let prepared = self.prepares();
-        let bucket_scratch = match self.bucket_scratch.as_mut() {
-            Some(scratch) => scratch,
-            None => {
-                let scratch = FreezeScratch::new(512 << 20, 0, blaze_mem::Tag::Infer)
-                    .map_err(|_| ConstFail::Eval("could not reserve constant-evaluation buckets scratch frame".into()))?;
-                self.bucket_scratch.insert(scratch)
-            }
-        };
         let prev = store.sources;
         if self.sources.is_some() {
             store.sources = self.sources;
         }
-        let res = StoreConsts { names: self.names, index: self.index, prepared }.eval_in_scratch(store, keys, c, bucket_scratch);
+        let res = StoreConsts { names: self.names, index: self.index, prepared: self.prepared }.eval(store, keys, c);
         store.sources = prev;
         res
     }
-}
-
-#[cfg(test)]
-#[test]
-fn repeated_body_seeds_reuse_the_stretch_preparations() -> Result<(), std::string::String> {
-    let names = crate::front_load::tests::solved();
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Infer).map_err(|why| std::format!("stretch: {why:?}"))?;
-    let erased = blaze_own::Erased::new(&frame);
-    let bump = erased.bump();
-    let index = Index::from_source_in(&names, &[], bump.alloc()).map_err(|why| std::format!("lang index: {why:?}"))?;
-    let before_table = frame.used();
-    let prepared = PreparedStretch::new(StretchBump::from_stretch(bump));
-    let before = frame.used();
-    assert!(before > before_table, "a fresh preparation table consumes frame space");
-    for _ in 0..256 {
-        let seed = HeadConsts::over_prepared(&names, &index, prepared);
-        assert!(core::ptr::eq(seed.prepares(), prepared.as_prepares()));
-    }
-    assert_eq!(frame.used(), before);
-    Ok(())
 }
 
 /// The lang index a freeze's constant evaluator reads (front2 index.rs `Index`), over the view
@@ -160,17 +87,17 @@ pub(crate) fn lang_index<'n>(tables: Tables<'_, 'n>, reads: &dyn ReadSink, lang:
 /// serves every body of it, and its prepared set is the stretch's, so a body takes every read
 /// the evaluator made until then (a superset of its own: never a read missed, rule 21). At
 /// most [`MOST_READS`] reads (rule 18); past it, [`EvalSink::reads`] refuses.
-pub(crate) struct EvalSink<'a> {
+pub(crate) struct EvalSink {
     reads: core::cell::RefCell<std::vec::Vec<TableRead>>,
     full: core::cell::Cell<bool>,
     /// The binding reads' cell keys, each derived once (front2 recorder.rs `ReadSink::binding`).
-    binding_keys: core::cell::RefCell<blaze_scope::cell_key::BindingKeys<'a>>,
+    binding_keys: core::cell::RefCell<blaze_scope::cell_key::BindingKeys>,
 }
 
-impl<'a> EvalSink<'a> {
+impl<'a> EvalSink {
 }
 
-impl ReadSink for EvalSink<'_> {
+impl ReadSink for EvalSink {
     fn read(&self, read: TableRead) {
         let mut reads = self.reads.borrow_mut();
         // The same read again (an evaluation reads one cell many times): kept once in a row.
@@ -369,7 +296,7 @@ fn text_cell_of<'n>(
 /// `krate::m::<impl>::f`), kept for the request in `g`. A head of no path is named by where it
 /// is written (front2 item_shown.rs `ItemShown`), or as an item declared in a body; never by a
 /// bare key (rule 19: the clap and serde projects printed `the item of key e459..`).
-pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want, g: Alloc<'static>) -> &'static str {
+pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want, g: std::alloc::Global) -> &'static str {
     let key = want.key();
     let module = NamesSource::home_of(records, key).and_then(|m| NamesSource::module_path(records, m));
     let name = NamesSource::name_of(records, key);
@@ -388,14 +315,14 @@ pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want, g: Alloc<'sta
         Want::Head(_) | Want::Adt(_) | Want::Impl(_) | Want::Fn(_) | Want::Members(_) => None,
     };
     match (module, name, member) {
-        (Some(module), Some(name), None) => leak(g, format_args!("{module}::{name}")),
-        (Some(module), Some(owner), Some(Some(member))) => leak(g, format_args!("{module}::{owner}::{member}")),
-        (Some(module), None, Some(Some(member))) => leak(g, format_args!("{module}::<impl>::{member}")),
+        (Some(module), Some(name), None) => leak(format_args!("{module}::{name}")),
+        (Some(module), Some(owner), Some(Some(member))) => leak(format_args!("{module}::{owner}::{member}")),
+        (Some(module), None, Some(Some(member))) => leak(format_args!("{module}::<impl>::{member}")),
         // An item declared in a body (its key's `INNER` bit: front2 locals.rs): the names records
         // hold no row of it, so it has no path; said as what it is, never as a bare key (rule 19).
-        _ if key.is_inner() => leak(g, format_args!("an item declared in a body, which the names records hold no row of (its key is its body's lowering's, front2 locals.rs: {})", blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key))),
+        _ if key.is_inner() => leak(format_args!("an item declared in a body, which the names records hold no row of (its key is its body's lowering's, front2 locals.rs: {})", blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key))),
         // A path-less item the names do hold (an impl): where it is written, by front2
         // item_shown.rs (its module, its file or the macro call that wrote it), then its key.
-        (None, _, _) | (Some(_), None, None) | (Some(_), _, Some(None)) => leak(g, format_args!("{}", blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key))),
+        (None, _, _) | (Some(_), None, None) | (Some(_), _, Some(None)) => leak(format_args!("{}", blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key))),
     }
 }

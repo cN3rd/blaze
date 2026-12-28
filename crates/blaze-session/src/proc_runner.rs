@@ -34,24 +34,22 @@
 
 use blaze_expand::{Edition, HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced};
 use blaze_id::CrateItemKey;
-use blaze_own::Alloc;
 
 /// What the command gives [`make`]: the lock as read (its packages are what the dependency
 /// closure of a module identity is walked over) and the macro crates' place (the home holding the module
 /// store, the checkout, the members' folders and their `MacroFiles` rows).
-pub(crate) struct MacroSide<'s, 'p, 'r> {
+#[derive(Clone, Copy)]
+pub(crate) struct MacroSide<'s, 'p> {
     pub(crate) reflect_patches: blaze_proc_macro::hook::ComptimePatch,
     pub(crate) elided_macros: &'s [blaze_ids::ContentId],
     pub(crate) lock: &'s crate::fetch::Lockfile<'s>,
-    pub(crate) place: crate::macros::Place<'p, 'r>,
+    pub(crate) place: crate::macros::Place<'p>,
     /// Shared lazy command-level probe/pin handle so proc-macro module lookup matches
     /// `macros::list` and `native_module_compile` when a proc-macro has dependency build scripts.
     pub(crate) probes: crate::scripts::CommandProbes<'s>,
     /// Producer identity of the `Scripts` compiler pipeline (folded into proc-macro module keys
     /// so upgraded `blaze` builds never reuse an older `blaze`'s shared libraries, Issue #3075).
     pub(crate) scripts_producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Scripts>,
-    /// The process's heap, handed from `main` (`FetchEnv::heap`): the runtime's.
-    pub(crate) heap: &'static blaze_own::Heap,
 }
 
 /// Why the runner could not be made: names what and where (rule 19).
@@ -71,7 +69,7 @@ pub(crate) enum MakeError {
     Probes(crate::scripts::ProbeSetupError),
     /// The lazy caller pack opener could not reserve room on the command heap.
     Trees(&'static str),
-    Allocation(&'static str, blaze_own::AllocFailure),
+    Allocation(&'static str, std::collections::TryReserveError),
 }
 
 impl core::fmt::Display for MakeError {
@@ -120,16 +118,14 @@ pub(crate) use without_sandbox::{ProcRunner, make};
 
 #[cfg(feature = "sandbox")]
 mod with_sandbox {
-use super::{
-        Alloc, CrateItemKey, Edition, HostAsk, HostError, HostWhy, MacroDefinition, MacroSide,
+    use super::{
+        CrateItemKey, Edition, HostAsk, HostError, HostWhy, MacroDefinition, MacroSide,
         MakeError, ProcCall, Produced,
     };
 
     use std::alloc::Global;
     use std::sync::Arc;
 
-    use blaze_own::cap::{String, Vec};
-    use blaze_own::Heap;
     use blaze_proc_macro::hook::{ProcMacros, RunRefused, crate_key};
     use blaze_proc_macro::module::{LockedPackages, ModuleError, module_key, read_module};
     use blaze_proc_macro::sandbox::Package;
@@ -137,19 +133,15 @@ use super::{
     use blaze_world::procs::files::{PackageAt, sandbox_files};
     use blaze_world::procs::{git_folders, identify};
 
-    // The pool shares these owners. Keep the Sync heap grant, deriving its local
-    // allocation handle only on the thread constructing or releasing the buffer.
-    type HeapOwner<T> = (T, &'static Heap);
-
-    fn heap_owner<T>( value: T, heap: &'static Heap) -> HeapOwner<T> {
-        fn release<T>( (value, _heap): (T, &'static Heap)) {
-            drop(value);
+    self_cell::self_cell! {
+        struct CallerList {
+            owner: Vec<u8>,
+            #[covariant]
+            dependent: CrateList,
         }
-        let _cleanup: fn((T, &'static Heap)) = release::<T>;
-        (value, heap)
     }
 
-    struct CallerError(HeapOwner<String>);
+    struct CallerError(String);
 
     enum CallerFailure<'a> {
         Missing,
@@ -163,90 +155,106 @@ use super::{
     /// `CrateEnv`) on first proc-macro invocation in that crate, instead of eagerly building all
     /// 1,200+ crates up front in `proc_runner::make`.
     struct LazyCallers {
-        slots: HeapOwner<Vec<std::sync::OnceLock<Result<CallerPkg, CallerError>>>>,
-        list: CrateList<'static>,
-        placed: HeapOwner<Vec<(blaze_manifest::lock::LockId, blaze_world::Place<'static>)>>,
-        package_of: HeapOwner<Vec<Option<blaze_manifest::lock::LockId>>>,
-        checkout: HeapOwner<String>,
-        heap: &'static blaze_own::Heap,
+        slots: Vec<std::sync::OnceLock<Result<CallerPkg, CallerError>>>,
+        list: CallerList,
+        placed: Vec<(blaze_manifest::lock::LockId, CallerPlace)>,
+        package_of: Vec<Option<blaze_manifest::lock::LockId>>,
+        checkout: String,
+    }
+
+    enum CallerPlace {
+        Checkout { dir: String, member: bool },
+        Pack { record: blaze_core::Mapping, dir: String },
     }
 
     impl LazyCallers {
         fn new(
-            list: CrateList<'static>,
+            bytes: &[u8],
             names: &crate::names::NamesWorld<'_>,
             checkout: &str,
-            heap: &'static blaze_own::Heap,
         ) -> Result<LazyCallers, MakeError> {
+            let list = CallerList::try_new(bytes.to_vec(), |bytes| CrateList::open(bytes))
+                .map_err(|why| MakeError::Store(why.to_string()))?;
             let graph = names.graph();
             let world = names.world();
-            { 
-                let mut slots = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(list.len())
-                    .map_err(|why| MakeError::Allocation("callers table", blaze_own::AllocFailure::from(why)))?, heap);
-                slots.0.extend((0..list.len()).map(|_| std::sync::OnceLock::new()));
-                let mut package_of = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(world.crates.len())
-                    .map_err(|why| MakeError::Allocation("caller packages", blaze_own::AllocFailure::from(why)))?, heap);
-                package_of.0.extend(world.crates.iter().map(|krate| match krate.origin {
-                    blaze_world::Origin::Unit(unit) => graph.units.get(unit.index()).map(|u| u.package),
-                    blaze_world::Origin::Toolchain(_) => None,
-                }));
-                let checkout = heap_owner(blaze_own::cap::try_to_owned(checkout)
-                    .map_err(|why| MakeError::Allocation("checkout path", why))?, heap);
-                let places = names.proc_places(heap.shared());
-                let mut placed = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(places.len())
-                    .map_err(|why| MakeError::Allocation("caller package locations", blaze_own::AllocFailure::from(why)))?, heap);
-                placed.0.extend(places);
-                Ok(LazyCallers { slots, list, placed, package_of, checkout, heap })
+            let mut slots = Vec::new();
+            slots.try_reserve_exact(list.borrow_dependent().len())
+                .map_err(|why| MakeError::Allocation("callers table", why))?;
+            slots.resize_with(list.borrow_dependent().len(), std::sync::OnceLock::new);
+            let mut package_of = Vec::new();
+            package_of.try_reserve_exact(world.crates.len())
+                .map_err(|why| MakeError::Allocation("caller packages", why))?;
+            package_of.extend(world.crates.iter().map(|krate| match krate.origin {
+                blaze_world::Origin::Unit(unit) => graph.units.get(unit.index()).map(|u| u.package),
+                blaze_world::Origin::Toolchain(_) => None,
+            }));
+            let places = names.proc_places();
+            let mut placed = Vec::new();
+            placed.try_reserve_exact(places.len())
+                .map_err(|why| MakeError::Allocation("caller package locations", why))?;
+            for &(id, place) in places {
+                let place = match place {
+                    blaze_world::Place::Checkout { dir } => CallerPlace::Checkout { dir: dir.to_owned(), member: true },
+                    blaze_world::Place::Path { dir } => CallerPlace::Checkout { dir: dir.to_owned(), member: false },
+                    blaze_world::Place::Pack { view, dir } => CallerPlace::Pack {
+                        record: names.pack_mapping(view).ok_or(MakeError::Trees("missing mapped record for a fetched package"))?.clone(),
+                        dir: dir.to_owned(),
+                    },
+                };
+                placed.push((id, place));
             }
-        }
-
-        fn keep_err(&self, words: &str) -> CallerError {
-            { 
-                CallerError(heap_owner(str::to_owned(words), self.heap))
-            }
+            Ok(LazyCallers { slots, list, placed, package_of, checkout: checkout.to_owned() })
         }
 
         fn of(&self, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<&CallerPkg, CallerFailure<'_>> {
-            let slot = self.slots.0.get(krate).ok_or(CallerFailure::Missing)?;
+            let slot = self.slots.get(krate).ok_or(CallerFailure::Missing)?;
             let got = slot.get_or_init(|| self.build(packs, krate));
-            got.as_ref().map_err(|CallerError(words)| CallerFailure::Build(words.0.as_str()))
+            got.as_ref().map_err(|CallerError(words)| CallerFailure::Build(words.as_str()))
         }
 
         fn build(&self, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<CallerPkg, CallerError> {
-            let pkg = self.list.package(krate);
-            let kname = CrateGraph::name(&self.list, krate);
-            let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other)
-                .map_err(|_| self.keep_err("could not reserve scratch frame for proc-macro caller setup"))?;
+            let list = self.list.borrow_dependent();
+            let pkg = list.package(krate);
+            let kname = CrateGraph::name(list, krate);
             let fail = |args: core::fmt::Arguments<'_>| -> CallerError {
-                let words = blaze_own::text::format(&frame, core::format_args!("{pkg} (crate {kname}): {args}"));
-                self.keep_err(words.as_str())
+                CallerError(format!("{pkg} (crate {kname}): {args}"))
             };
-            let checkout = self.checkout.0.as_str();
-            let files = if CrateGraph::toolchain(&self.list, krate) {
+            let checkout = self.checkout.as_str();
+            let files = if CrateGraph::toolchain(list, krate) {
                 sandbox_files(PackageAt::Toolchain).map_err(|e| fail(format_args!("{e}")))?
-            } else if let Some(place) = self.package_of.0.get(krate).copied().flatten().and_then(|pkg_id| blaze_cli_core::proc_callers::placed_of(&self.placed.0, pkg_id)) {
-                blaze_cli_core::proc_callers::shown(place, checkout, self.heap.shared()).map_err(|e| fail(format_args!("{e}")))?
-            } else if self.list.member(krate) {
-                let dir = self.list.shown_from(krate).strip_prefix("/0/").unwrap_or("").trim_end_matches('/');
-                blaze_cli_core::proc_callers::shown(blaze_world::Place::Checkout { dir }, checkout, self.heap.shared())
+            } else if let Some(place) = self.package_of.get(krate).copied().flatten().and_then(|id| {
+                let at = self.placed.partition_point(|(found, _)| *found < id);
+                self.placed.get(at).filter(|(found, _)| *found == id).map(|(_, place)| place)
+            }) {
+                match place {
+                    CallerPlace::Checkout { dir, member } => blaze_cli_core::proc_callers::shown_checkout(dir, checkout, *member)
+                        .map_err(|e| fail(format_args!("{e}")))?,
+                    CallerPlace::Pack { record, dir } => {
+                        let view = blaze_fetch::PackView::open(record.bytes()).map_err(|e| fail(format_args!("{e}")))?;
+                        sandbox_files(PackageAt::MappedPack { view, dir, record }).map_err(|e| fail(format_args!("{e}")))?
+                    }
+                }
+            } else if list.member(krate) {
+                let dir = list.shown_from(krate).strip_prefix("/0/").unwrap_or("").trim_end_matches('/');
+                blaze_cli_core::proc_callers::shown_checkout(dir, checkout, true)
                     .map_err(|e| fail(format_args!("{e}")))?
-            } else if let Some(rest) = self.list.shown_from(krate).strip_prefix("/0/") {
+            } else if let Some(rest) = list.shown_from(krate).strip_prefix("/0/") {
                 let dir = rest.trim_end_matches('/');
-                blaze_cli_core::proc_callers::shown(blaze_world::Place::Path { dir }, checkout, self.heap.shared())
+                blaze_cli_core::proc_callers::shown_checkout(dir, checkout, false)
                     .map_err(|e| fail(format_args!("{e}")))?
             } else {
-                let shown_from = self.list.shown_from(krate);
+                let shown_from = list.shown_from(krate);
                 let rest = shown_from.strip_prefix('/').ok_or_else(|| fail(format_args!("invalid shown_from `{shown_from}`")))?;
                 let (tree_str, dir_rest) = rest.split_once('/').ok_or_else(|| fail(format_args!("invalid shown_from `{shown_from}`")))?;
                 let tree: usize = tree_str.parse().map_err(|_| fail(format_args!("invalid tree index in `{shown_from}`")))?;
                 let dir = dir_rest.trim_end_matches('/');
-                let view = match packs {
-                    crate::job_texts::Packs::SyncLazy(lazy) => lazy.tree(&frame, tree)
+                let pack = match packs {
+                    crate::job_texts::Packs::SyncLazy(lazy) => lazy.mapped_tree(tree)
                         .ok_or_else(|| match lazy.refused() {
                             Some(why) => fail(format_args!("{why}")),
                             None => fail(format_args!("tree {tree} is not in the crate list")),
                         })?,
-                    crate::job_texts::Packs::Shared(shared) => shared.tree(&frame, tree)
+                    crate::job_texts::Packs::Shared(shared) => shared.mapped_tree(tree)
                         .ok_or_else(|| match shared.refused() {
                             Some(why) => fail(format_args!("{why}")),
                             None => fail(format_args!("tree {tree} is not in the crate list")),
@@ -255,11 +263,10 @@ use super::{
                         return Err(fail(format_args!("the names world never placed its package, so a proc macro called in it cannot be shown its files")));
                     }
                 };
-                blaze_cli_core::proc_callers::shown(blaze_world::Place::Pack { view, dir }, checkout, self.heap.shared())
+                sandbox_files(PackageAt::MappedPack { view: pack.view(), dir, record: pack.borrow_owner() })
                     .map_err(|e| fail(format_args!("{e}")))?
             };
-            let erased = blaze_own::Erased::new(&frame);
-            let env = blaze_scope::crate_env::CrateEnv::of(self.list.env_facts(krate), erased.handle())
+            let env = blaze_scope::crate_env::CrateEnv::of(list.env_facts(krate))
                 .map_err(|e| fail(format_args!("{e}")))?;
             let package = blaze_cli_core::proc_env::unit_package(&env, files).map_err(|error| match error {
                 blaze_cli_core::proc_env::UnitPackageError::Env(why) => fail(format_args!("the variables a proc macro called in it is shown: {why}")),
@@ -273,14 +280,14 @@ use super::{
     pub(crate) struct ProcRunner<'r> {
         procs: ProcMacros<'r>,
         /// Each macro crate by its world index: its key. Sorted by index.
-        keys: HeapOwner<Vec<(usize, CrateItemKey)>>,
+        keys: Vec<(usize, CrateItemKey)>,
         /// Each macro crate's package name by its runner key, sorted by key (for live status).
-        crate_names: HeapOwner<Vec<(CrateItemKey, HeapOwner<String>)>>,
+        crate_names: Vec<(CrateItemKey, String)>,
         /// Each crate's package as the macro is shown it, constructed lazily by world index.
         callers: LazyCallers,
     }
 
-    fn sort_crate_names(names: &mut Vec<(CrateItemKey, HeapOwner<String>)>) {
+    fn sort_crate_names(names: &mut Vec<(CrateItemKey, String)>) {
         names.as_mut_slice().sort_unstable_by_key(|(key, _)| *key);
         let mut previous = None;
         names.retain_mut(|(key, _)| previous.replace(*key) != Some(*key));
@@ -291,7 +298,7 @@ use super::{
         /// holds and its definitions carry. `None`: no macro crate at that index (or one with
         /// no module identity, which the `MacroModule` task names).
         pub(crate) fn key_of(&self, krate: usize) -> Option<CrateItemKey> {
-            let keys = self.keys.0.as_slice();
+            let keys = self.keys.as_slice();
             let Ok(at) = keys.binary_search_by_key(&krate, |(k, _)| *k) else { return None };
             keys.get(at).map(|(_, key)| *key)
         }
@@ -311,13 +318,13 @@ use super::{
         }
 
         /// Package name of the proc-macro crate that defines `def` (for live status attribution).
-        pub(crate) fn crate_name(&self, def: &MacroDefinition<'_>) -> Option<&str> {
+        pub(crate) fn crate_name(&self, def: &MacroDefinition) -> Option<&str> {
             let blaze_expand::MacroKind::ProcMacro { krate, .. } = def.kind() else {
                 return None;
             };
-            let names = self.crate_names.0.as_slice();
+            let names = self.crate_names.as_slice();
             let Ok(at) = names.binary_search_by_key(&krate, |(key, _)| *key) else { return None };
-            names.get(at).map(|(_, name)| name.0.as_str())
+            names.get(at).map(|(_, name)| name.as_str())
         }
 
         /// Runs the proc macro `def` on `call`, written in the crate at index `krate` of the
@@ -325,26 +332,25 @@ use super::{
         /// package and variables (a lib's and a bin's of one package are two). A caller with no
         /// package here is refused (the macro is never shown another crate's). A run that
         /// stopped holds its error, naming what stopped it ([`RunRefused`]).
-        pub(crate) fn run<'a>(
+        pub(crate) fn run(
             &self,
             packs: crate::job_texts::Packs<'_>,
             krate: usize,
             edition: Edition,
-            def: &MacroDefinition<'_>,
+            def: &MacroDefinition,
             call: ProcCall<'_>,
-            alloc: Alloc<'a>,
-        ) -> Result<Produced<'a>, RunRefused> {
+        ) -> Result<Produced, RunRefused> {
             let Ok(package) = self.callers.of(packs, krate) else {
                 return Err(RunRefused { host: HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused }, call: None });
             };
-            self.procs.run_why(def, &call, edition, &package.0, alloc)
+            self.procs.run_why(def, &call, edition, &package.0)
         }
 
         /// Why `def` cannot run, called in the crate at index `krate`, in words naming the
         /// macro's crate (blaze-proc-macro `ProcMacros::refusal_of`): a caller with no package
         /// here, or the module the store holds or lacks under the key asked. `None`: nothing
         /// about the module stops it.
-        pub(crate) fn unusable(&self, packs: crate::job_texts::Packs<'_>, krate: usize, def: &MacroDefinition<'_>) -> Option<std::string::String> {
+        pub(crate) fn unusable(&self, packs: crate::job_texts::Packs<'_>, krate: usize, def: &MacroDefinition) -> Option<std::string::String> {
             if let Err(failure) = self.callers.of(packs, krate) {
                 return Some(match failure {
                     CallerFailure::Missing => std::format!("the calling crate (index {krate} of the names world) was given no package, so no proc macro runs for it (proc_env.rs)"),
@@ -383,18 +389,17 @@ use super::{
         runtime: blaze_proc_macro::host::Runtime,
         records: blaze_proc_macro::record::DirStore,
         _home: tempfile::TempDir,
-        heap: &'static blaze_own::Heap,
     }
 
     #[cfg(test)]
     impl TestProcEnv {
-        pub(crate) fn new(heap: &'static blaze_own::Heap) -> Self {
-            let runtime = blaze_proc_macro::host::Runtime::new(heap).expect("test native proc-macro runtime");
+        pub(crate) fn new() -> Self {
+            let runtime = blaze_proc_macro::host::Runtime::new().expect("test native proc-macro runtime");
             let home = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test proc-macro store");
             let records = blaze_proc_macro::record::DirStore::on(blaze_proc_macro::record::OnDir {
                 dir: home.path().join(super::EXPANSIONS),
             });
-            Self { runtime, records, _home: home, heap }
+            Self { runtime, records, _home: home }
         }
 
         pub(crate) fn runner<'r>(
@@ -424,31 +429,29 @@ use super::{
                 }
                 buf
             };
-            let list = CrateList::open(&EMPTY_LIST_BYTES).expect("valid empty BZCL header");
+            let list = CallerList::try_new(EMPTY_LIST_BYTES.to_vec(), |bytes| CrateList::open(bytes))
+                .expect("valid empty BZCL header");
             let mut procs = ProcMacros::new(blaze_proc_macro::hook::ProcMacrosOpts {
                 runtime: &self.runtime,
                 store: &self.records,
                 limits: blaze_proc_macro::host::Limits::STANDARD,
                 comptime_patch: blaze_proc_macro::hook::ComptimePatch::On,
             });
-            let mut keys = heap_owner(Vec::new(), self.heap);
-            let mut crate_names = heap_owner(Vec::new(), self.heap);
+            let mut keys = Vec::new();
+            let mut crate_names = Vec::new();
             for (at, key, name, module) in entries {
                 procs.add_crate(key, name, "0.1.0", module);
-                {  keys.0.push((at, key)); }
-                { 
-                    crate_names.0.push((key, heap_owner(str::to_owned(name), self.heap)));
-                }
+                keys.push((at, key));
+                crate_names.push((key, name.to_owned()));
             }
-            keys.0.as_mut_slice().sort_unstable_by_key(|(at, _)| *at);
-            sort_crate_names(&mut crate_names.0);
+            keys.as_mut_slice().sort_unstable_by_key(|(at, _)| *at);
+            sort_crate_names(&mut crate_names);
             let callers = LazyCallers {
-                slots: heap_owner(Vec::new(), self.heap),
+                slots: Vec::new(),
                 list,
-                placed: heap_owner(Vec::new(), self.heap),
-                package_of: heap_owner(Vec::new(), self.heap),
-                checkout: heap_owner(String::new(), self.heap),
-                heap: self.heap,
+                placed: Vec::new(),
+                package_of: Vec::new(),
+                checkout: String::new(),
             };
             ProcRunner { procs, keys, crate_names, callers }
         }
@@ -458,13 +461,12 @@ use super::{
     /// identity, its module read from `<home>/.blaze` (a missing one kept for its calls),
     /// expansion records kept under `<home>/.blaze/proc-macro/expansions`, and each calling
     /// crate's sandbox package built lazily on first proc-macro call in that crate.
-    pub(crate) fn make(names: &crate::names::NamesWorld<'_>, list: CrateList<'static>, side: &MacroSide<'_, '_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
+    pub(crate) fn make(names: &crate::names::NamesWorld<'_>, list: &[u8], side: &MacroSide<'_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
         let home_root = side.place.home_root.ok_or(MakeError::NoHome)?;
         let modules = home_root.store_dir();
         let locked = LockedPackages::of(side.lock.lock);
         let folders = git_folders(&modules).map_err(|e| MakeError::Store(e.to_string()))?;
-        // The process's heap, handed from `main` through the side (D102, D120).
-        let runtime = blaze_proc_macro::host::Runtime::new(side.heap).map_err(|e| MakeError::Runtime(e.to_string()))?;
+        let runtime = blaze_proc_macro::host::Runtime::new().map_err(|e| MakeError::Runtime(e.to_string()))?;
         let runtime: &'static blaze_proc_macro::host::Runtime = std::boxed::Box::leak(std::boxed::Box::new_in(runtime, Global));
         let records = blaze_proc_macro::record::DirStore::on(blaze_proc_macro::record::OnDir {
             dir: modules.join(super::EXPANSIONS),
@@ -478,20 +480,13 @@ use super::{
         });
         let world = names.world();
         let graph = names.graph();
-        let mut keys = heap_owner(Vec::new(), side.heap);
-        let mut crate_names = heap_owner(Vec::new(), side.heap);
-        let mut register_name = |key, name: &str| -> Result<(), MakeError> {
-            { 
-                let name = blaze_own::cap::try_to_owned(name).map_err(|why| MakeError::Allocation("crate name", why))?;
-                Ok(crate_names.0.push((key, heap_owner(name, side.heap))))
-            }
-        };
-        let callers = LazyCallers::new(list, names, side.place.checkout, side.heap)?;
+        let mut keys = Vec::new();
+        let mut crate_names = Vec::new();
+        let callers = LazyCallers::new(list, names, side.place.checkout)?;
         let compiler_id = crate::producers::proc_macro_compiler_id(side.scripts_producer);
         let check_elision = side.reflect_patches == blaze_proc_macro::hook::ComptimePatch::On
             && !side.elided_macros.is_empty();
-        let alloc = side.heap.alloc();
-        let mut registered = crate::guarded::guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut registered = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for (at, krate) in world.crates.iter().enumerate() {
             let blaze_world::Origin::Unit(unit) = krate.origin else { continue };
             if !krate.proc_macro {
@@ -505,7 +500,7 @@ use super::{
                 let name = unit.name.as_str();
                 let version = unit.version.as_str();
                 let key = crate::macros::elided_crate_key(name, version);
-                let first = { registered.0.insert(key) };
+                let first = registered.insert(key);
                 if first {
                     if !procs.add_elided_crate(key, name, version) {
                         return Err(MakeError::Module {
@@ -513,21 +508,21 @@ use super::{
                             why: "planned reflect patch has no synthetic exports".into(),
                         });
                     }
-                    register_name(key, name)?;
+                    crate_names.push((key, name.to_owned()));
                 }
-                keys.0.push((at, key));
+                keys.push((at, key));
                 continue;
             }
-            let identity = identify(side.lock.lock, &locked, &folders, graph, unit, compiler_id.as_str(), |id| Ok(side.place.member_files(id)), side.heap.alloc()).map_err(|e| MakeError::Store(e.to_string()))?;
+            let identity = identify(side.lock.lock, &locked, &folders, graph, unit, compiler_id.as_str(), |id| Ok(side.place.member_files(id))).map_err(|e| MakeError::Store(e.to_string()))?;
             // No identity: the `MacroModule` task's failure names the crate; it gets no key.
             let Ok(identity) = identity else { continue };
-            let Ok(identity) = identity.with_unit_features(side.lock.lock, graph, unit.package, |dep_id| side.place.member_files(dep_id), side.heap.alloc()) else {
+            let Ok(identity) = identity.with_unit_features(side.lock.lock, graph, unit.package, |dep_id| side.place.member_files(dep_id)) else {
                 continue;
             };
             // Isolate per-macro dependency-probe failures just like `Unidentified` above: a
             // failure on one dependent proc-macro never blocks unrelated proc-macros in this
             // runner; that crate gets no key here and its own `MacroModule` task reports the error.
-            let identity = match crate::native_module_compile::unit_has_dep_build_scripts(graph, unit_id, true, side.heap.shared()) {
+            let identity = match crate::native_module_compile::unit_has_dep_build_scripts(graph, unit_id, true) {
                 Ok(true) => match side.probes.dep_probe_identity_hex() {
                     Ok(hex) => identity.with_dep_probes(hex.as_str()),
                     Err(_) => continue,
@@ -545,12 +540,12 @@ use super::{
             }
             procs.add_crate_from_store(&modules, key, &identity.package, &identity.version, module);
             if check_elision {
-                registered.0.insert(key);
+                registered.insert(key);
             }
-            keys.0.push((at, key));
-            register_name(key, identity.package.as_str())?;
+            keys.push((at, key));
+            crate_names.push((key, identity.package.clone()));
         }
-        sort_crate_names(&mut crate_names.0);
+        sort_crate_names(&mut crate_names);
         let runner = ProcRunner { procs, keys, crate_names, callers };
         Ok(std::boxed::Box::leak(std::boxed::Box::new_in(runner, Global)))
     }
@@ -560,7 +555,7 @@ use super::{
 #[cfg(not(feature = "sandbox"))]
 mod without_sandbox {
     use super::{
-        Alloc, CrateItemKey, Edition, MacroDefinition, MacroSide, MakeError, ProcCall, Produced,
+        CrateItemKey, Edition, MacroDefinition, MacroSide, MakeError, ProcCall, Produced,
     };
 
     /// No sandbox in this binary: never made ([`make`] refuses), so it has no value.
@@ -588,7 +583,7 @@ mod without_sandbox {
             }
         }
 
-        pub(crate) fn run<'a>(&self, _: crate::job_texts::Packs<'_>, _: usize, _: Edition, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, blaze_proc_macro::hook::RunRefused> {
+        pub(crate) fn run(&self, _: crate::job_texts::Packs<'_>, _: usize, _: Edition, _: &MacroDefinition<'_>, _: ProcCall<'_>) -> Result<Produced, blaze_proc_macro::hook::RunRefused> {
             match self {
                 ProcRunner::Never(never, _) => match *never {},
             }
@@ -619,7 +614,7 @@ mod without_sandbox {
         }
     }
 
-    pub(crate) fn make(_: &crate::names::NamesWorld<'_>, _: blaze_world::crate_list::CrateList<'static>, _: &MacroSide<'_, '_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
+    pub(crate) fn make(_: &crate::names::NamesWorld<'_>, _: &[u8], _: &MacroSide<'_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
         Err(MakeError::NoSandbox)
     }
 }

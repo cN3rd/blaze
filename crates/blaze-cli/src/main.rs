@@ -5,8 +5,6 @@ use clap::{CommandFactory, Parser, Subcommand};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 
-mod json_spec;
-
 #[derive(Parser)]
 #[command(name = "blaze", disable_help_subcommand = true, allow_external_subcommands = true)]
 struct CheckCli {
@@ -156,8 +154,6 @@ struct RunArgs {
     #[arg(long)]
     grants: Vec<String>,
     #[arg(long)]
-    pgo_profile: Option<String>,
-    #[arg(long)]
     open: bool,
     #[arg(long, alias = "hot")]
     live: bool,
@@ -203,7 +199,7 @@ struct BuildArgs {
     out_dir: Option<String>,
     #[arg(long, value_parser = ["jit", "precompiled", "bundle", "standalone", "standalone:full", "standalone:incremental"])]
     emit: Option<String>,
-    #[arg(long, num_args = 0..=1, default_missing_value = "hot", require_equals = true, value_parser = ["hot", "all"])]
+    #[arg(long, num_args = 0..=1, default_missing_value = "all", require_equals = true, value_parser = ["all"])]
     bundle: Option<String>,
     #[arg(long, value_parser = ["keep-going", "fail-fast"])]
     on_failure: Option<String>,
@@ -223,8 +219,6 @@ struct BuildArgs {
     opt_all: bool,
     #[arg(long)]
     fast_dev: bool,
-    #[arg(long)]
-    pgo_profile: Option<String>,
     #[arg(long)]
     grant: Vec<String>,
     #[arg(long)]
@@ -270,10 +264,9 @@ fn program_error(
     terminal: bool,
 ) -> String {
     use blaze_report::frame::{self, plain};
-    let alloc = blaze_own::Heap::process().alloc();
     let mut rendered = std::string::String::new();
     match plain::view(view, terminal) {
-        plain::View::Json => plain::json_refused(&mut rendered, words, alloc),
+        plain::View::Json => plain::json_refused(&mut rendered, words),
         mode @ (plain::View::Person | plain::View::Agent) => {
             let vars: std::collections::HashMap<_, _> = std::env::vars().collect();
             let caps = if mode == plain::View::Person
@@ -292,11 +285,10 @@ fn program_error(
                 lines.next().unwrap_or(""),
                 &lines.collect::<Vec<_>>(),
                 caps,
-                alloc,
             );
         }
     }
-    rendered.as_str().to_owned()
+    rendered
 }
 
 fn execute_with_view(
@@ -307,9 +299,7 @@ fn execute_with_view(
     let result = (|| {
         let _signals = blaze_core::interrupt::CommandInterrupt::install()
             .map_err(|error| blaze_session::CliError::Signals(std::io::Error::other(error)))?;
-        let mut session = blaze_session::Session::open(blaze_session::SessionConfig {
-            heap: blaze_own::Heap::process(),
-        });
+        let mut session = blaze_session::Session;
         run(&mut session)
     })();
     match result {
@@ -407,7 +397,6 @@ fn run(args: RunArgs) -> u8 {
         options.grants = args.grant.iter().filter_map(|grant| grant.split_once('=')).collect();
         options.raw_grants = args.grant.iter().map(String::as_str).collect();
         options.grants_specs = args.grants.iter().map(String::as_str).collect();
-        options.pgo_profile = args.pgo_profile.as_deref();
         options.open = args.open;
         options.live = args.live;
         options.quiet = args.common.quiet;
@@ -458,7 +447,6 @@ fn build(args: BuildArgs) -> u8 {
         options.run.check = check_opts(&args.common);
         options.run.package = options.run.check.packages.last().copied();
         options.run.bin = args.bin.as_deref();
-        options.run.pgo_profile = args.pgo_profile.as_deref();
         options.run.grants = args.grant.iter().filter_map(|grant| grant.split_once('=')).collect();
         options.run.raw_grants = args.grant.iter().map(String::as_str).collect();
         options.run.grants_specs = args.grants.iter().map(String::as_str).collect();
@@ -468,19 +456,18 @@ fn build(args: BuildArgs) -> u8 {
             .emit
             .as_deref()
             .map(|emit| {
-                blaze_api::EmitMode::parse_cli_shorthand(
+                blaze_session::EmitMode::parse_cli_shorthand(
                     emit,
                     if args.release {
-                        blaze_api::Profile::Release
+                        blaze_session::Profile::Release
                     } else {
-                        blaze_api::Profile::Dev
+                        blaze_session::Profile::Dev
                     },
                 )
                 .map_err(blaze_session::CliError::Usage)
             })
             .transpose()?;
         options.bundle = match args.bundle.as_deref() {
-            Some("hot") => Some(blaze_session::BuildBundle::Hot),
             Some("all") => Some(blaze_session::BuildBundle::All),
             Some(_) | None => None,
         };
@@ -489,7 +476,7 @@ fn build(args: BuildArgs) -> u8 {
             Some("fail-fast") => Some(blaze_session::TestFailurePolicy::FailFast),
             Some(_) | None => None,
         };
-        options.lto_mode = args.lto.as_deref().and_then(blaze_api::LtoMode::parse);
+        options.lto_mode = args.lto.as_deref().and_then(blaze_session::LtoMode::parse);
         options.jit = args.jit;
         options.aot_experimental = args.aot_experimental;
         options.compile_all = args.compile_all;
@@ -598,29 +585,6 @@ fn main() -> std::process::ExitCode {
 }
 
 fn dispatch_args(words: Vec<String>) -> u8 {
-    let words = match json_spec::expand(&words) {
-        Ok(words) => words,
-        Err((sub, detail)) => {
-            let vars: std::collections::HashMap<_, _> = std::env::vars().collect();
-            let plain = !std::io::stderr().is_terminal()
-                || vars.get("BLAZE_UI").is_some_and(|value| value == "plain")
-                || vars
-                    .get("TF_BUILD")
-                    .is_some_and(|value| !matches!(value.as_str(), "" | "false" | "0"));
-            let caps = if plain {
-                blaze_report::frame::Caps::LINES
-            } else {
-                blaze_report::frame::detect(
-                    &|name| vars.get(name).map(String::as_str),
-                    true,
-                    None,
-                    blaze_report::frame::Choice::Auto,
-                )
-            };
-            eprint!("{}", json_spec::render_error(sub, &detail, caps));
-            return if matches!(sub, "run" | "test") { 125 } else { 1 };
-        }
-    };
     match CheckCli::try_parse_from(words) {
         Ok(cli) => dispatch(cli.command),
         Err(error) => {
@@ -716,7 +680,7 @@ fn external_command(words: &[std::ffi::OsString]) -> u8 {
     };
     let executable_path = match resolve_external_with(
         name, exe.to_str(), blaze_home.as_deref(), home.as_deref(), path.as_deref(),
-        suffix, executable, blaze_own::Heap::process().alloc(),
+        suffix, executable,
     ) {
         Ok(path) => path,
         Err(searched) => {
@@ -845,11 +809,10 @@ mod port_c_tests {
 
         #[test]
         fn external_path_miss_reports_all_candidates_and_rejects_invalid_tokens() {
-            let alloc = blaze_own::Heap::process().alloc();
             for name in ["../escape", "--flag", "", "external-ok"] {
                 let result = blaze_tool_rt::sibling::resolve_external_with(
                     name, Some("/out/blaze"), Some("/home"), None, Some("/bin:/out:/bin::"),
-                    "", |_| false, alloc,
+                    "", |_| false,
                 ).expect_err("no tool exists");
                 if name == "external-ok" {
                     assert_eq!(result.paths.len(), 3);
@@ -869,21 +832,4 @@ mod port_c_tests {
         }
     }
 
-    #[test]
-    fn invalid_inline_specs_respect_plain_terminals_and_program_exit_codes() {
-        for sub in ["run", "test", "build", "check"] {
-            let words = vec!["blaze".into(), sub.into(), "{".into()];
-            let (command, detail) = json_spec::expand(&words).unwrap_err();
-            let text = json_spec::render_error(command, &detail, blaze_report::frame::Caps::LINES);
-            assert!(
-                text.starts_with("error: invalid ")
-                    && !text.contains('\x1b')
-                    && !text.contains('╭'),
-                "{text:?}"
-            );
-            if sub == "run" {
-                assert!(text.contains("blaze run -p demo --bin app -- --help"), "{text:?}");
-            }
-        }
-    }
 }

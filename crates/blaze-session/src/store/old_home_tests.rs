@@ -20,7 +20,7 @@ fn old_home_is_reported_once_and_not_touched() {
     let home = Home::of(Some(HomeRoot::UserHome(user))).expect("home");
     let mut err = std::vec::Vec::new();
     for (nonce, expected) in [(1, 3), (2, 0)] {
-        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, blaze_own::testing::heap().alloc()).expect("store");
+        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, std::alloc::Global).expect("store");
         assert_eq!(old_home(&home, &checkout, "/one", &lent, &mut err).expect("look"), expected);
         after_answer(&lent, 0).expect("commit");
     }
@@ -49,7 +49,7 @@ fn the_old_home_is_reported_by_name_once_and_never_touched() {
         let home = Home::of(Some(HomeRoot::UserHome(user.to_str().expect("user path")))).expect("home");
         let mut err = std::vec::Vec::new();
         for (nonce, expected) in [(1, 3), (2, 0)] {
-            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, blaze_own::testing::heap().alloc()).expect("store");
+            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, std::alloc::Global).expect("store");
             assert_eq!(old_home(&home, &checkout, "/one", &lent, &mut err).expect("look"), expected);
             after_answer(&lent, 0).expect("commit");
         }

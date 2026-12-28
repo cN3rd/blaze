@@ -51,7 +51,7 @@ fn request_with_head_plant(io: &TestWorld, fresh: bool, plant: crate::engine_hea
 /// The edit-rows fixture's toolchain, with the lang items needed to check borrows of its ADTs.
 fn lang_opts<'a>(io: &'a TestWorld, fresh: bool) -> engine_check::Opts<'a> {
     let mut options = opts(io, 2, fresh);
-    let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, options.heap.alloc());
+    let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG);
     for (name, bytes) in files {
         let path = io.home().join(toolchain::SHELF).join(name);
         std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
@@ -550,7 +550,7 @@ fn r5_a_refused_async_method_uses_its_signature_range() {
     const AFTER: &str = "pub trait T { async fn f() { () } }";
     let io = head_body_world(BEFORE);
     let _ = cold(&io, "R5 refused async method");
-    let outline = blaze_zir::file_items::outline(BEFORE, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(BEFORE, blaze_surface::Edition::E2024);
     let name = crate::signature::signature_name(crate::signature::file_subject("src/lib.rs"), &outline, &outline.items()[0], BEFORE);
     let (_, before) = super::engine_heads_once_tests::frozen_runs(&io, name);
     let reason = b"an `async fn` in a program with no `Sized`";
@@ -817,19 +817,19 @@ fn identical_bytes_moved_between_module_forms_equal_fresh() {
         write(&io, path, SOURCE);
         io
     };
-    let outline = blaze_zir::file_items::outline(SOURCE, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(SOURCE, blaze_surface::Edition::E2024);
     let signature = |path| crate::signature::signature_name(crate::signature::file_subject(path), &outline, &outline.items()[0], SOURCE);
     assert_ne!(signature(FLAT), signature(DIR));
 
     // Read the signature part out of the current logical slot's actual stored outline.
     let stored_signature = |io: &TestWorld| super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open pages").expect("read rows");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open pages").expect("read rows");
         let slot = Name::file(FLAT.as_bytes());
         let key = kept.records[&slot];
         let held = store.get(key).expect("open outline").expect("the slot has a record");
-        let record = crate::engine_store::outline_from(slot, key, held.bytes, opts.heap.shared()).expect("decode storage's outline");
+        let record = crate::engine_store::outline_from(slot, key, held.bytes).expect("decode storage's outline");
         let mut heads = record.parts.iter().filter(|part| part.name.kind == Kind::Signature);
         let name = heads.next().expect("value has a signature").name;
         assert!(heads.next().is_none(), "value is the only entry in the module");
@@ -921,11 +921,11 @@ fn edit_rows_fixture_edits_differ() {
 }
 
 /// The persisted caller row. Every observation must agree with its own world's committed cell.
-fn directory_caller_row(io: &TestWorld, caller: blaze_drive::Name) -> blaze_engine::Row<'static> {
+fn directory_caller_row(io: &TestWorld, caller: blaze_drive::Name) -> blaze_engine::Row {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (mut kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open answer").expect("read rows");
+        let (mut kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open answer").expect("read rows");
         let row = kept.answer.rows.remove(&caller).expect("stored caller");
         for (id, digest) in &row.reads {
             assert_eq!(*digest, kept.answer.cell(id), "caller saw {id:?} at {digest:?}");
@@ -939,7 +939,7 @@ fn directory_caller_row(io: &TestWorld, caller: blaze_drive::Name) -> blaze_engi
 }
 
 /// Find the frozen signature the caller imported, and verify it also looked up that function.
-fn directory_value_head(io: &TestWorld, value: blaze_drive::Name, caller: &blaze_engine::Row<'_>) -> blaze_engine::CellId {
+fn directory_value_head(io: &TestWorld, value: blaze_drive::Name, caller: &blaze_engine::Row) -> blaze_engine::CellId {
     use blaze_drive::cells::Cell;
     use blaze_engine::CellId;
     use blaze_ladder::front2::heads::Want;
@@ -964,7 +964,7 @@ fn directory_value_head(io: &TestWorld, value: blaze_drive::Name, caller: &blaze
 
 /// Independent request histories can have different serials. The caller's result and every
 /// dependency it observed must agree.
-fn assert_fresh_directory_caller(warm: &blaze_engine::Row<'_>, fresh: &blaze_engine::Row<'_>) {
+fn assert_fresh_directory_caller(warm: &blaze_engine::Row, fresh: &blaze_engine::Row) {
     assert_eq!((warm.key, warm.phase, warm.file, warm.source), (fresh.key, fresh.phase, fresh.file, fresh.source));
     assert_eq!((warm.out, &warm.defines, warm.findings, warm.failed, warm.inline), (fresh.out, &fresh.defines, fresh.findings, fresh.failed, fresh.inline));
     assert_eq!(warm.reads, fresh.reads, "the caller observes the same digest for every read");
@@ -993,10 +993,10 @@ fn directory_module_head_edit_rechecks_dependents() {
         io
     };
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let outline = blaze_zir::file_items::outline(B_ROOT, blaze_surface::Edition::E2024, alloc);
+    let alloc = std::alloc::Global;
+    let outline = blaze_zir::file_items::outline(B_ROOT, blaze_surface::Edition::E2024);
     let caller = crate::work::body_name(blaze_drive::Name::file(b"b/src/lib.rs"), &outline, &outline.items()[0], B_ROOT);
-    let outline = blaze_zir::file_items::outline(VALUE_U8, blaze_surface::Edition::E2024, alloc);
+    let outline = blaze_zir::file_items::outline(VALUE_U8, blaze_surface::Edition::E2024);
     let value = crate::signature::signature_name(crate::signature::file_subject(STORAGE), &outline, &outline.items()[0], VALUE_U8);
 
     let io = make(VALUE_U8);
@@ -1031,7 +1031,7 @@ fn directory_module_head_edit_rechecks_dependents() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("b/src/lib.rs:2:") && errors[0].contains("error[types]: found `u16`, expected `u8`"), "{errors:?}");
     let edited_row = directory_caller_row(&io, caller);
-    let observed_type = |row: &blaze_engine::Row<'_>| row.read_of(&value_head).0.expect("caller reads the original signature cell");
+    let observed_type = |row: &blaze_engine::Row| row.read_of(&value_head).0.expect("caller reads the original signature cell");
     assert_ne!(observed_type(&edited_row), observed_type(&original), "value's frozen type moved at its original cell");
     let fresh = make(VALUE_U16);
     settle(&fresh, "directory signature edit", &edited, Oracle::Equal);

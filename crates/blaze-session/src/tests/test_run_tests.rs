@@ -24,10 +24,8 @@
 //! `test test_run::tests::on_linux_every_run_is_refused_for_want_of_a_sandbox ... ok`,
 //! `test test_run::tests::unbuilt_bodies_keep_the_not_run_line_per_test ... ok`.
 
-use blaze_own::cap::VecDeque;
-use blaze_own::Alloc;
+use std::collections::VecDeque;
 
-use crate::guarded::{Guarded, Scratch, guard};
 use blaze_run::head::ReadDigest;
 use blaze_run::plan::{Address, Config, Filter, Ignored};
 use blaze_run::postings::{FnName, ReadName};
@@ -36,7 +34,7 @@ use blaze_run::result::AtAddress;
 use blaze_run::wire::{self, Outcome, Report};
 use blaze_run::zygote::{ChildId, Effect as PoolEffect, Finished, GRACE, Pool, Status, Stream};
 use blaze_run::{CheckoutKey, Nanos, TestId};
-use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
+use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
 use super::{Answers, ChildEnd, Heard, Host, RunError, RunPlant, Runner, Start, Unbuilt, Zygotes};
 use crate::test_loop::{Effect, Event, LoopConfig, Status as LoopStatus, SuiteId, TestLoop};
@@ -73,16 +71,16 @@ fn put32(out: &mut std::vec::Vec<u8>, n: u32) {
 /// `n` tests `m::t0`.. in blaze-scope tests_record.rs's form (as test_loop_tests.rs writes it):
 /// a 64-byte header (`BZTS`, version 1, the row count, the strings' place and length, the crate
 /// key at 32), 64-byte rows sorted by path, then the paths.
-fn tests_record(n: usize) -> &'static [u8] {
-    { let alloc = Alloc::global();
-        let mut strings = crate::guarded::Scratch::new(alloc);
-        let mut spans = crate::guarded::Scratch::new(alloc);
+fn tests_record<'a>(n: usize, storage: &'a blaze_scope::resolve::ScopeStorage<'_>) -> &'a [u8] {
+    {
+        let mut strings = std::vec::Vec::new();
+        let mut spans = std::vec::Vec::new();
         for i in 0..n {
             let path = format!("m::t{i}");
             spans.push((u32::try_from(strings.len()).expect("fixture size fits u32"), u32::try_from(path.len()).expect("fixture size fits u32")));
             strings.extend_from_slice(path.as_bytes());
         }
-        let mut out = crate::guarded::Scratch::new(alloc);
+        let mut out = std::vec::Vec::new();
         out.extend_from_slice(b"BZTS");
         put32(&mut out, 1);
         put32(&mut out, u32::try_from(n).expect("fixture size fits u32"));
@@ -97,7 +95,7 @@ fn tests_record(n: usize) -> &'static [u8] {
             }
         }
         out.extend_from_slice(&strings);
-        blaze_scope::resolve::aligned(&out, blaze_own::testing::bump())
+        blaze_scope::resolve::aligned(&out, storage)
     }
 }
 
@@ -126,22 +124,22 @@ struct SimChild {
 struct SimZygote<'t> {
     tape: &'t Tape,
     now: Nanos,
-    scripts: Scratch<Script>,
+    scripts: Vec<Script>,
     /// After how many results it dies.
     dies_after: Option<usize>,
-    pool: Option<Pool<'static>>,
-    children: Scratch<SimChild>,
+    pool: Option<Pool>,
+    children: Vec<SimChild>,
     next_child: u32,
     width: u32,
     placed_at: Option<Nanos>,
     placed: bool,
-    channel: Guarded<'static, VecDeque<(Nanos, Item)>>,
+    channel: VecDeque<(Nanos, Item)>,
     last_sent: Nanos,
     reap: Option<(Nanos, Status)>,
     reaped: bool,
-    heard: Scratch<Item>,
+    heard: Vec<Item>,
     /// How many times each row was asked.
-    asks: Scratch<u32>,
+    asks: Vec<u32>,
     /// Results put on the channel.
     sent: usize,
     /// The second process starts later in the same plan batch (e.g. a cold launch).
@@ -153,17 +151,17 @@ struct SimZygote<'t> {
 
 impl<'t> SimZygote<'t> {
     fn from_scripts(tape: &'t Tape, scripts: &[Script]) -> SimZygote<'t> {
-        { let alloc = Alloc::global();
-            let mut input = Scratch::with_capacity(scripts.len(), alloc);
+        { let alloc = std::alloc::Global;
+            let mut input = Vec::with_capacity(scripts.len());
             input.extend_from_slice(scripts);
             Self::new(tape, input, None)
         }
     }
 
-    fn new(tape: &'t Tape, scripts: Scratch<Script>, dies_after: Option<usize>) -> SimZygote<'t> {
-        let g = Alloc::global();
+    fn new(tape: &'t Tape, scripts: Vec<Script>, dies_after: Option<usize>) -> SimZygote<'t> {
+        let g = std::alloc::Global;
         let asks = { let alloc = g;
-            let mut asks = Scratch::with_capacity(scripts.len(), alloc);
+            let mut asks = Vec::with_capacity(scripts.len());
             asks.resize(scripts.len(), 0);
             asks
         };
@@ -173,16 +171,16 @@ impl<'t> SimZygote<'t> {
             scripts,
             dies_after,
             pool: None,
-            children: { let alloc = g; Scratch::new(alloc) },
+            children: { let alloc = g; Vec::new() },
             next_child: 100,
             width: 1,
             placed_at: None,
             placed: false,
-            channel: guard(VecDeque::new(), g),
+            channel: VecDeque::new(),
             last_sent: Nanos(0),
             reap: None,
             reaped: false,
-            heard: { let alloc = g; Scratch::new(alloc) },
+            heard: { let alloc = g; Vec::new() },
             asks,
             sent: 0,
             stagger: false,
@@ -195,9 +193,7 @@ impl<'t> SimZygote<'t> {
     fn send(&mut self, at: Nanos, item: Item) {
         let when = at.after(Nanos(self.tape.below(5_000_000, "channel latency"))).max(self.last_sent);
         self.last_sent = when;
-        { let alloc = self.channel.1;
-            self.channel.0.push_back((when, item), alloc);
-        }
+        self.channel.push_back((when, item));
     }
 
     /// The process ends at `at` with `status`: its channel's end is sent, its reap drawn.
@@ -243,7 +239,7 @@ impl<'t> SimZygote<'t> {
         if !self.placed {
             return;
         }
-        let g = Alloc::global();
+        let g = std::alloc::Global;
         // Pool's public output parameter requires an allocator-bearing vector.
         let mut effects = std::vec::Vec::new();
         let Some(pool) = self.pool.as_mut() else { return };
@@ -271,7 +267,7 @@ impl<'t> SimZygote<'t> {
                             Script::Pass | Script::Signal | Script::NoReport | Script::Hang => Outcome::Returned,
                         };
                         let report = Report { row: child.row, outcome, keep: Ok(()), entered: &entered, reads: &[] };
-                        let bytes = wire::encode(&report, g).expect("a sim report encodes");
+                        let bytes = wire::encode(&report).expect("a sim report encodes");
                         pool.bytes(child.child, Stream::Report, bytes.as_slice(), t, &mut effects).expect("the sim's report by the pool's protocol");
                         Status::Exited { code: 0 }
                     }
@@ -311,7 +307,7 @@ impl<'t> SimZygote<'t> {
                 break;
             }
         }
-        let mut done = { let alloc = g; Scratch::new(alloc) };
+        let mut done = { let alloc = g; Vec::new() };
         while let Some(finished) = pool.next_finished() {
             {  done.push(finished); }
         }
@@ -336,7 +332,7 @@ impl Zygotes for SimZygote<'_> {
     fn start(&mut self, _suite: SuiteId, width: u32) -> Result<Start, RunError> {
         self.starts += 1;
         self.width = width;
-        self.pool = Some(Pool::new(width, Alloc::global()).expect("a width above zero"));
+        self.pool = Some(Pool::new(width).expect("a width above zero"));
         self.placed_at = Some(self.now.after(Nanos(self.tape.below(3_000_000, "placement"))));
         if self.stagger {
             self.placed_at = Some(self.now);
@@ -380,7 +376,7 @@ impl Zygotes for SimZygote<'_> {
 
     fn wait(&mut self, until: Nanos) -> Result<(), RunError> {
         for _ in 0..100_000 {
-            let message = self.channel.0.front().map(|(at, _)| *at);
+            let message = self.channel.front().map(|(at, _)| *at);
             let reap = self.reap.filter(|_| !self.reaped).map(|(at, _)| at);
             let heard = match (message, reap) {
                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -389,8 +385,8 @@ impl Zygotes for SimZygote<'_> {
             let internal = self.next_internal();
             if let Some(at) = heard.filter(|at| *at <= until && internal.map_or(true, |internal| *at <= internal)) {
                 self.now = self.now.max(at);
-                while self.channel.0.front().is_some_and(|(at, _)| *at <= self.now) {
-                    if let Some((_, item)) = self.channel.0.pop_front() {
+                while self.channel.front().is_some_and(|(at, _)| *at <= self.now) {
+                    if let Some((_, item)) = self.channel.pop_front() {
                         {  self.heard.push(item); }
                     }
                 }
@@ -455,7 +451,7 @@ impl Answers for SimAnswers {
         _entered: &[FnName],
         reads: &[ReadName],
         digests: &mut std::vec::Vec<(ReadName, ReadDigest)>,
-        _alloc: Alloc<'_>,
+        _alloc: std::alloc::Global,
     ) -> Result<(Address, AtAddress<'s>), RunError> {
         for read in reads {
             digests.push((*read, ReadDigest([7; 32])));
@@ -495,17 +491,18 @@ fn config(width: u32) -> LoopConfig<'static> {
 
 /// One `blaze test` request over one suite of `n` tests: the driver's loop, as main.rs's test
 /// arm will run it (the effects that are not runs answered as a store with nothing kept would).
-fn drive<Z: Zygotes>(runner: &mut Runner<'static, Z>, width: u32, n: usize) -> Result<Driven, Broke> {
-    let g = Alloc::global();
-    let record = tests_record(n);
+fn drive<Z: Zygotes>(runner: &mut Runner<Z>, width: u32, n: usize) -> Result<Driven, Broke> {
+    let g = std::alloc::Global;
+    let storage = blaze_scope::resolve::ScopeStorage::default();
+    let record = tests_record(n, &storage);
     let ids: [TestId; MOST_TESTS] = core::array::from_fn(id);
     let mut machine = TestLoop::new(config(width), g).map_err(harness)?;
-    let mut out = { let alloc = g; Scratch::new(alloc) };
+    let mut out = { let alloc = g; Vec::new() };
     machine.begin(&mut out).map_err(harness)?;
     machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).map_err(harness)?;
     let mut driven = Driven { text: String::new(), status: None, stopped: None };
     let mut answers = SimAnswers;
-    let mut effects = { let alloc = g; Scratch::new(alloc) };
+    let mut effects = { let alloc = g; Vec::new() };
     'request: for _ in 0..STEPS {
         core::mem::swap(&mut effects, &mut out);
         effects.reverse();
@@ -550,10 +547,10 @@ fn drive<Z: Zygotes>(runner: &mut Runner<'static, Z>, width: u32, n: usize) -> R
 }
 
 fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     let n = 1 + tape.index(MOST_TESTS, "tests");
     let width = 1 + u32::try_from(tape.index(4, "width")).expect("fixture size fits u32");
-    let mut scripts = { let alloc = g; Scratch::new(alloc) };
+    let mut scripts = { let alloc = g; Vec::new() };
     for _ in 0..n {
         {  scripts.push(draw_script(tape)); }
     }
@@ -562,7 +559,7 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
         false => None,
     };
     let failing = { let alloc = g;
-        let mut rows = Scratch::new(alloc);
+        let mut rows = Vec::new();
         for (i, script) in scripts.iter().enumerate() {
             if *script != Script::Pass {
                 rows.push(i);
@@ -616,20 +613,46 @@ fn every_test_gets_one_verdict_and_a_hang_blocks_none() {
 fn a_siblings_timeout_does_not_cut_a_later_childs_allowance() {
     // Both fly at plan time zero. One hangs from fork time zero; its sibling forks at
     // 0.75 s and returns at 1.5 s, inside its own one-second allowance.
-    control(SimConfig::cases(16), RunPlant::None, RunPlant::TickBeforeSibling, "the later child lost its own allowance", |tape, plant| {
-        let g = Alloc::global();
-        let mut zygote = SimZygote::from_scripts(tape, &[Script::Hang, Script::Pass]);
-        zygote.stagger = true;
-        let mut runner = Runner::new(zygote, &config(2).plan, Host::Macos, g);
-        runner.plant = plant;
-        let driven = drive(&mut runner, 2, 2)?;
-        oracle(driven.stopped.is_none() && driven.text.contains("ran 2: 1 passed, 1 failed"), || format!("the later child lost its own allowance: {:?}\n{}", driven.stopped, driven.text))
-    });
+    {
+        let oracle_config = SimConfig::cases(16);
+        let run = |tape: &blaze_sim::Tape, plant| {
+            let g = std::alloc::Global;
+            let mut zygote = SimZygote::from_scripts(tape, &[Script::Hang, Script::Pass]);
+            zygote.stagger = true;
+            let mut runner = Runner::new(zygote, &config(2).plan, Host::Macos, g);
+            runner.plant = plant;
+            let driven = drive(&mut runner, 2, 2)?;
+            oracle(driven.stopped.is_none() && driven.text.contains("ran 2: 1 passed, 1 failed"), || format!("the later child lost its own allowance: {:?}\n{}", driven.stopped, driven.text))
+        };
+        let expected = "the later child lost its own allowance";
+        blaze_sim::check_given(oracle_config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, RunPlant::None))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(oracle_config, |tape| match run(tape, RunPlant::TickBeforeSibling) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }
 
 #[test]
 fn control_a_runner_that_acts_on_the_exit_first_loses_a_result() {
-    control(SimConfig::cases(4_000), RunPlant::None, RunPlant::ExitBeforeDrain, "lost a result the zygote sent before it died", request);
+    {
+        let config = SimConfig::cases(4_000);
+        let run = request;
+        let expected = "lost a result the zygote sent before it died";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, RunPlant::None))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, RunPlant::ExitBeforeDrain) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }
 
 /// No zygote is started on a host with no test sandbox; each test prints its `NOT RUN` line with
@@ -638,8 +661,8 @@ fn control_a_runner_that_acts_on_the_exit_first_loses_a_result() {
 #[test]
 fn on_unsupported_host_every_run_is_refused_for_want_of_a_sandbox() {
     let tape = Tape::new(&[], blaze_sim::Tail::Calm, 1_000);
-    let g = Alloc::global();
-    let mut scripts = { let alloc = g; Scratch::new(alloc) };
+    let g = std::alloc::Global;
+    let mut scripts = { let alloc = g; Vec::new() };
     {  scripts.resize(3, Script::Pass); }
     let mut runner = Runner::new(SimZygote::new(&tape, scripts, None), &config(2).plan, Host::Other, g);
     let driven = drive(&mut runner, 2, 3).expect("the request ends");
@@ -654,7 +677,7 @@ fn on_unsupported_host_every_run_is_refused_for_want_of_a_sandbox() {
 /// This build's zygote source: every test keeps today's line, and nothing is asked of a zygote.
 #[test]
 fn unbuilt_bodies_keep_the_not_run_line_per_test() {
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     let mut runner = Runner::new(Unbuilt { now: || Nanos(0) }, &config(4).plan, Host::Macos, g);
     let driven = drive(&mut runner, 4, 2).expect("the request ends");
     assert!(driven.stopped.is_none(), "{:?}", driven.stopped);
@@ -680,7 +703,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
         now: Nanos,
         step: u8,
         answer_row_zero_on_drain: bool,
-        batch: Scratch<WaveItem>,
+        batch: Vec<WaveItem>,
         rows: [Option<TestId>; 2],
     }
 
@@ -768,16 +791,16 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
         }
     }
 
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     // Ready completion drained before `watch`: both tests pass with zero `ZygoteSilent`.
-    let drained_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: true, batch: { let alloc = g; Scratch::new(alloc) }, rows: [None, None] };
+    let drained_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: true, batch: { let alloc = g; Vec::new() }, rows: [None, None] };
     let mut runner = Runner::new(drained_zygote, &config(2).plan, Host::Macos, g);
     let driven = drive(&mut runner, 2, 2).expect("request completes");
     assert!(driven.stopped.is_none(), "expected drain before ZygoteSilent, got {:?}", driven.stopped);
     assert!(driven.text.contains("ran 2: 2 passed, 0 failed"), "{}", driven.text);
 
     // Control: genuinely silent row 0 still triggers `RunError::ZygoteSilent`.
-    let silent_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: false, batch: { let alloc = g; Scratch::new(alloc) }, rows: [None, None] };
+    let silent_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: false, batch: { let alloc = g; Vec::new() }, rows: [None, None] };
     let mut runner = Runner::new(silent_zygote, &config(2).plan, Host::Macos, g);
     let driven = drive(&mut runner, 2, 2).expect("request stops cleanly");
     assert!(matches!(driven.stopped, Some(RunError::ZygoteSilent { row: 0, .. })), "expected ZygoteSilent for row 0, got {:?}", driven.stopped);

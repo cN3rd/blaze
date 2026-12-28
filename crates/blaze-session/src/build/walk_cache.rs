@@ -12,10 +12,6 @@ use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::EmitMode;
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use hashbrown::HashSet as Set;
@@ -27,23 +23,6 @@ use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 use super::error::{ExportCliError, box_err, owned_fmt, owned_str};
 
-/// Virtual reservation for the reusable per-row walk scratch frame (`record_verified_made`,
-/// `Walk::record_edges`, and unbuilt stub encoding). Reset before each use and trimmed above
-/// [`WALK_ROW_SCRATCH_TRIM`] so walk-phase transient memory stays O(1) (Rule 18).
-pub(super) const WALK_ROW_SCRATCH_FRAME: usize = 16 << 20;
-pub(super) const WALK_ROW_SCRATCH_TRIM: usize = 4 << 20;
-pub(super) const WALK_ROW_SCRATCH_KEEP: usize = 1 << 20;
-
-/// Resets `scratch` for the next row and trims excess committed pages above
-/// [`WALK_ROW_SCRATCH_TRIM`] back to [`WALK_ROW_SCRATCH_KEEP`] (Rule 18).
-#[inline]
-pub(super) fn reset_row_scratch(scratch: &mut Frame) {
-    scratch.reset();
-    if scratch.committed() > WALK_ROW_SCRATCH_TRIM {
-        scratch.trim(WALK_ROW_SCRATCH_KEEP);
-    }
-}
-
 /// Program root shape domain for `blaze build --release` / `--standalone`
 /// (`start_list::ListName::of` -> `RootName::program`), distinct from `engine_start.rs`'s
 /// `RUN_SHAPE` so `blaze build`'s release-profile code root and `blaze run`'s dev-profile code +
@@ -51,7 +30,7 @@ pub(super) fn reset_row_scratch(scratch: &mut Frame) {
 pub(super) const BUILD_SHAPE: &str = "blaze build: the code of a program 1";
 
 /// Disjoint program root shape domain for default JIT-on-call `blaze build`'s minimal boot tables
-/// (`RunIds`, `NativeImage`, `BPG1` PGO), so default `blaze build` never overwrites or unroots
+/// (`RunIds`, `NativeImage`), so default `blaze build` never overwrites or unroots
 /// either `RUN_SHAPE`'s JIT code/start-list root or `BUILD_SHAPE`'s AOT release code root.
 pub(super) const JIT_BUILD_SHAPE: &str = "blaze build: jit boot tables 1";
 
@@ -87,7 +66,7 @@ pub(crate) fn build_program_shape(
 }
 
 /// Computes the target-scoped program root shape for `blaze build`: preserves [`build_program_shape`]
-/// identically for host builds (sharing persisted host `BPG1` PGO profiles with `blaze run`), and
+/// identically for host builds (sharing host build identities with `blaze run`), and
 /// keys cross-target builds by `target.as_str()` so distinct targets never collide (Rule 21).
 pub(super) fn build_program_shape_for_target(
     picked: &run_package::Program<'_>,
@@ -160,23 +139,19 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
-    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    _frame: &Frame,
-    heap: &'static blaze_own::Heap,
+    dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
+    dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
+    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if batches.is_empty() {
         return Ok(());
     }
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let mut seen_puts = {
-        crate::guarded::guard(
-            Set::with_capacity_and_hasher(
+        Set::with_capacity_and_hasher(
                 batches.len().saturating_mul(8),
                 foldhash::fast::FixedState::default(),
-            ),
-            alloc,
-        )
+            )
     };
     for batch in batches.drain(..) {
         {
@@ -187,7 +162,7 @@ pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
         }
         for put in batch.puts {
             let cas_key = blaze_cas::Key(put.key.0);
-            let first_put = { seen_puts.0.insert(put.key.0.0) };
+            let first_put = { seen_puts.insert(put.key.0.0) };
             if !first_put {
                 match put.class {
                     blaze_ladder::code_records::CodeClass::Program => {
@@ -228,10 +203,9 @@ pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
 pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     puts: &mut Vec<DepBodyIrRecord>,
-    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    _frame: &Frame,
-    heap: &'static blaze_own::Heap,
+    dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
+    dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
+    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if puts.is_empty() {
         return Ok(());
@@ -261,7 +235,7 @@ pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
                     ExportCliError::Decode {
                         symbol: put.key.0.0,
                         what: "dep/toolchain BZAIR01 body",
-                        shown: owned_str("unexpected store tag on body IR record", heap.alloc()),
+                        shown: owned_str("unexpected store tag on body IR record", std::alloc::Global),
                     },
                     heap,
                 ));
@@ -312,7 +286,7 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
     dep_typed_program: &[blaze_cas::Key],
     dep_typed_toolchain: &[blaze_cas::Key],
     extra_program_roots: &[blaze_cas::Key],
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if let Some(why) = typed.persist_error() {
         return Err(box_err(
@@ -394,7 +368,7 @@ pub(super) enum RowOutcome {
     /// after linking.
     Lto {
         record: Vec<u8>,
-        vtable_data: Vec<(CodeSymbol, Vec<u8>), SharedAlloc<'static>>,
+        vtable_data: Vec<(CodeSymbol, Vec<u8>)>,
     },
     /// Whole-program cross-function LTO-optimized `BLZOLT01` record persisted in `Namespace::LOCAL`
     /// and read zero-copy from `lent` at assemble time (Rule 51).
@@ -407,8 +381,6 @@ pub(super) enum RowOutcome {
     /// Non-root, non-address-taken helper completely inlined into every caller during ThinLTO and
     /// dead-stripped before machine-code emission; skipped cleanly at assemble time.
     DeadStripped,
-    /// Cold function intentionally omitted from a hot bundle. Its slot traps on first call.
-    SkippedColdLazy,
     /// Walk row that failed or panicked under `FailurePolicy::KeepGoing`; recorded in
     /// `WalkFailureCollector` and surfaced in the deduplicated post-walk crash report before
     /// exiting non-zero.
@@ -442,7 +414,7 @@ pub(super) fn cold_flight_key(
 /// Builds the [`LirKeyCtx`] for walk `row` when stepping a keyed `RowKind::Instance` under
 /// `EmitMode::LirOnly` (matching `HomeLtoCache::lir_key` and `Walk::key_row`).
 pub(super) fn lir_key_ctx_for<'i>(
-    walk: &Walk<'_>,
+    walk: &Walk,
     row: usize,
     ids: &'i crate::run_ids::RunIds<'_>,
     lto_lir_capture: Option<(ExportLtoMachine, LtoProducerId, EmitMode)>,
@@ -629,7 +601,7 @@ impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore
 pub(super) fn found_outcome<D: blaze_core::Driver>(
     codes: &HomeCodeStore<'_, D>,
     under: CodeKey,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<RowOutcome, CliError> {
     let bytes = entry_of(codes, under)
         .map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?
@@ -776,7 +748,6 @@ pub(super) fn record_verified_any(
 
 /// Records a newly made keyed entry (regular `CodeRecord` or `BLZLRS01` stub) into `VerifiedCache`.
 /// Returns `Some(true)` if classified as closed, `Some(false)` if workspace, or `None` if unkeyed.
-/// Uses `row_scratch` (reset per call) so `body_ids::instance_key` never leaks into `export_frame`.
 #[expect(
     clippy::too_many_arguments,
     reason = "records newly compiled entry or LIR stub into VerifiedCache"
@@ -790,10 +761,7 @@ pub(super) fn record_verified_made(
     under: CodeKey,
     ids: &crate::run_ids::RunIds<'_>,
     builder: &blaze_ladder::code_records::Builder,
-    row_scratch: &mut Frame,
 ) -> Option<bool> {
-    reset_row_scratch(row_scratch);
-    let scratch_erased = Erased::new(&*row_scratch);
     body_ids::instance_key(
         symbol,
         tabled,
@@ -801,7 +769,7 @@ pub(super) fn record_verified_made(
         ids,
         builder,
         &builder.producer,
-        scratch_erased.handle(),
+        std::alloc::Global,
     )
     .map(|ik| record_verified_any(verified, ik, under, tabled, name, entry, None, ids))
 }
@@ -837,7 +805,7 @@ pub(super) fn walk_edge_cache_rec_key(bytes: &[u8]) -> blaze_cas::Key {
 /// Returns `true` iff a completed zero-read row (static or thread-local) touches ONLY settled
 /// `Toolchain`/`Dependency` items across its own `tabled` key and every declared child row.
 pub(super) fn is_zero_read_row_closed(
-    walk: &Walk<'_>,
+    walk: &Walk,
     row: usize,
     ids: &crate::run_ids::RunIds<'_>,
 ) -> bool {
@@ -880,11 +848,10 @@ pub(super) fn is_zero_read_row_closed(
 fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
-    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    frame: &Frame,
-    alloc: Alloc<'a>,
-    heap: &'static blaze_own::Heap,
-) -> Result<Option<WalkEdgeCache<'a>>, CliError> {
+    dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
+    alloc: std::alloc::Global,
+    heap: std::alloc::Global,
+) -> Result<Option<WalkEdgeCache>, CliError> {
     let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
     let rec_key = match lent.pointed(tag, &ptr_key) {
         Ok(Some(key)) => key,
@@ -907,7 +874,7 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
             ExportCliError::Decode {
                 symbol: rec_key.0.0,
                 what: "BLZCEG01 walk edge cache",
-                shown: owned_str("unexpected store tag on walk edge cache record", heap.alloc()),
+                shown: owned_str("unexpected store tag on walk edge cache record", std::alloc::Global),
             },
             heap,
         ));
@@ -919,7 +886,7 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
                 what: "BLZCEG01 walk edge cache",
                 shown: owned_str(
                     "walk edge cache bytes do not match the pointed record key",
-                    heap.alloc(),
+                    std::alloc::Global,
                 ),
             },
             heap,
@@ -930,7 +897,7 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
             ExportCliError::Decode {
                 symbol: rec_key.0.0,
                 what: "BLZCEG01 walk edge cache",
-                shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()),
+                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
             },
             heap,
         )
@@ -949,20 +916,19 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
 fn save_one_walk_edge_cache<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
-    cache: &WalkEdgeCache<'_>,
-    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    frame: &Frame,
-    heap: &'static blaze_own::Heap,
+    cache: &WalkEdgeCache,
+    dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
+    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if cache.is_empty() {
         return Ok(());
     }
-    let encoded = cache.encode(heap.alloc()).map_err(|why| {
+    let encoded = cache.encode(std::alloc::Global).map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: ptr_key.0.0,
                 what: "BLZCEG01 walk edge cache encode",
-                shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()),
+                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
             },
             heap,
         )
@@ -1010,15 +976,15 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
 ///   expand in `O(deg)` while workspace rows re-verify/recompile cleanly (Rule 21).
 /// - Records every completed keyed row's canonical edges via [`Walk::record_edges`] and persists
 ///   both the exact-cert and settled-closed `BLZCEG01` records before closing store commit.
-pub(super) struct WalkEdgeRecorder<'a> {
-    pub(super) prev: WalkEdgeCache<'a>,
+pub(super) struct WalkEdgeRecorder {
+    pub(super) prev: WalkEdgeCache,
     pub(super) prev_closed_only: bool,
-    pub(super) next_full: WalkEdgeCache<'a>,
-    pub(super) next_closed: WalkEdgeCache<'a>,
-    closed_unders: crate::guarded::Guarded<'a, Set<[u8; 32], foldhash::fast::FixedState>>,
+    pub(super) next_full: WalkEdgeCache,
+    pub(super) next_closed: WalkEdgeCache,
+    closed_unders: Set<[u8; 32], foldhash::fast::FixedState>,
 }
 
-impl core::fmt::Debug for WalkEdgeRecorder<'_> {
+impl core::fmt::Debug for WalkEdgeRecorder {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("WalkEdgeRecorder")
             .field("prev_closed_only", &self.prev_closed_only)
@@ -1026,7 +992,7 @@ impl core::fmt::Debug for WalkEdgeRecorder<'_> {
     }
 }
 
-impl<'a> WalkEdgeRecorder<'a> {
+impl<'a> WalkEdgeRecorder {
     #[expect(
         clippy::too_many_arguments,
         reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest"
@@ -1038,35 +1004,31 @@ impl<'a> WalkEdgeRecorder<'a> {
         closed_crates_digest: [u8; 32],
         producer_digest: [u8; 32],
         verified: &crate::test_cache::VerifiedCache,
-        dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
-        frame: &Frame,
-        alloc: Alloc<'a>,
-        heap: &'static blaze_own::Heap,
-    ) -> Result<WalkEdgeRecorder<'a>, CliError> {
+        dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
+        alloc: std::alloc::Global,
+        heap: std::alloc::Global,
+    ) -> Result<WalkEdgeRecorder, CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
         let (prev, prev_closed_only) = if let Some(full) =
-            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, frame, alloc, heap)?
+            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, alloc, heap)?
         {
             (full, false)
         } else {
             let closed_ptr =
                 walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
-            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, frame, alloc, heap)?
+            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, alloc, heap)?
             {
                 Some(closed) => (closed, true),
                 None => (WalkEdgeCache::new_in(alloc), false),
             }
         };
         let closed_unders = {
-            let mut closed_unders = crate::guarded::guard(
-                Set::with_capacity_and_hasher(
+            let mut closed_unders = Set::with_capacity_and_hasher(
                     verified.closed.len(),
                     foldhash::fast::FixedState::default(),
-                ),
-                alloc,
-            );
+                );
             for &(_, under) in verified.closed.iter() {
-                closed_unders.0.insert(under);
+                closed_unders.insert(under);
             }
             closed_unders
         };
@@ -1085,15 +1047,13 @@ impl<'a> WalkEdgeRecorder<'a> {
     )]
     pub(super) fn record_row(
         &mut self,
-        walk: &Walk<'_>,
+        walk: &Walk,
         row: usize,
         under: CodeKey,
         was_edge_hit: bool,
         newly_closed: Option<bool>,
         ids: &crate::run_ids::RunIds<'_>,
-        row_scratch: &mut Frame,
-        frame: &Frame,
-        heap: &'static blaze_own::Heap,
+        heap: std::alloc::Global,
     ) -> Result<(), CliError> {
         let symbol = walk.symbol(row);
         let vtables: &[CodeSymbol] = if was_edge_hit {
@@ -1101,10 +1061,8 @@ impl<'a> WalkEdgeRecorder<'a> {
         } else {
             &[]
         };
-        reset_row_scratch(row_scratch);
         {
-            let scratch_erased = Erased::new(&*row_scratch);
-            walk.record_edges(row, vtables, &mut self.next_full, scratch_erased.handle())
+            walk.record_edges(row, vtables, &mut self.next_full, std::alloc::Global)
         }
         .map_err(|why| {
             box_err(
@@ -1112,8 +1070,7 @@ impl<'a> WalkEdgeRecorder<'a> {
                     symbol: symbol.0,
                     shown: owned_fmt(
                         format_args!("walk edge cache record: {why}"),
-                        frame,
-                        heap.alloc(),
+                        std::alloc::Global,
                     ),
                 },
                 heap,
@@ -1122,21 +1079,21 @@ impl<'a> WalkEdgeRecorder<'a> {
         let is_closed = match newly_closed {
             Some(true) => {
                 {
-                    self.closed_unders.0.insert(under.0.0);
+                    self.closed_unders.insert(under.0.0);
                 }
                 true
             }
             Some(false) => false,
             None => {
                 if (was_edge_hit && self.prev_closed_only)
-                    || self.closed_unders.0.contains(&under.0.0)
+                    || self.closed_unders.contains(&under.0.0)
                 {
                     true
                 } else if walk.kind(row) != RowKind::Instance
                     && is_zero_read_row_closed(walk, row, ids)
                 {
                     {
-                        self.closed_unders.0.insert(under.0.0);
+                        self.closed_unders.insert(under.0.0);
                     }
                     true
                 } else {
@@ -1145,10 +1102,8 @@ impl<'a> WalkEdgeRecorder<'a> {
             }
         };
         if is_closed {
-            reset_row_scratch(row_scratch);
             {
-                let scratch_erased = Erased::new(&*row_scratch);
-                walk.record_edges(row, vtables, &mut self.next_closed, scratch_erased.handle())
+                walk.record_edges(row, vtables, &mut self.next_closed, std::alloc::Global)
             }
             .map_err(|why| {
                 box_err(
@@ -1156,8 +1111,7 @@ impl<'a> WalkEdgeRecorder<'a> {
                         symbol: symbol.0,
                         shown: owned_fmt(
                             format_args!("walk edge cache closed record: {why}"),
-                            frame,
-                            heap.alloc(),
+                            std::alloc::Global,
                         ),
                     },
                     heap,
@@ -1178,12 +1132,11 @@ impl<'a> WalkEdgeRecorder<'a> {
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
         producer_digest: [u8; 32],
-        dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
-        frame: &Frame,
-        heap: &'static blaze_own::Heap,
+        dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
+        heap: std::alloc::Global,
     ) -> Result<(), CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
-        save_one_walk_edge_cache(lent, full_ptr, &self.next_full, dep_typed_program, frame, heap)?;
+        save_one_walk_edge_cache(lent, full_ptr, &self.next_full, dep_typed_program, heap)?;
         let closed_ptr =
             walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
         save_one_walk_edge_cache(
@@ -1191,7 +1144,6 @@ impl<'a> WalkEdgeRecorder<'a> {
             closed_ptr,
             &self.next_closed,
             dep_typed_program,
-            frame,
             heap,
         )?;
         Ok(())
@@ -1354,7 +1306,7 @@ impl blaze_ladder::body_ids::Make for LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_
 pub(crate) struct DeferredVerifyMaker<'v> {
     pub(crate) verified: &'v mut crate::test_cache::VerifiedCache,
     pub(crate) shared: &'v SharedLazyFront,
-    pub(crate) alloc: SharedAlloc<'static>,
+    pub(crate) alloc: std::alloc::Global,
     pub(crate) deferred: Option<VerifyCandidate>,
 }
 
@@ -1513,7 +1465,7 @@ impl blaze_ladder::code_records::CodeStore for VerifiedHitNoopStore {
 /// Records `key` at `row_lir_keys[row]`, growing with `None` as needed.
 #[inline]
 pub(super) fn set_row_lir_key(
-    row_lir_keys: &mut crate::guarded::Scratch<Option<[u8; 32]>>,
+    row_lir_keys: &mut std::vec::Vec<Option<[u8; 32]>>,
     row: usize,
     key: [u8; 32],
 ) {
@@ -1534,7 +1486,7 @@ pub(super) fn set_row_lir_key(
     reason = "steps one walk row serially with WalkEdgeCache, LirOnlyCodeStore write-before-publish, and reusable made buffer"
 )]
 pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
-    walk: &mut Walk<'a>,
+    walk: &mut Walk,
     row: usize,
     ids: &dyn blaze_ladder::body_ids::BodyIds,
     codes: &mut HomeCodeStore<'_, D>,
@@ -1543,11 +1495,11 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     builder: &blaze_ladder::code_records::Builder,
     verify_maker: &mut LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_>,
     proof: &crate::run_ids::Runnable,
-    edge_cache: &WalkEdgeCache<'_>,
+    edge_cache: &WalkEdgeCache,
     most: usize,
     scratch: &mut Scratch,
     made_buf: &mut body_ids::EntryBuffer<'_>,
-    shared_alloc: SharedAlloc<'static>,
+    shared_alloc: std::alloc::Global,
 ) -> Result<
     (Stepped, bool, Option<[u8; 32]>, Option<Vec<u8>>, bool),
     blaze_ladder::body_ids::WalkError<RunError>,

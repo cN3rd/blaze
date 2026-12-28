@@ -74,9 +74,9 @@ fn thousands_of_findings_are_drawn_in_frames_a_fraction_of_their_work() {
 fn a_finding_is_not_drawn_in_text_it_was_not_listed_in() {
     let io = TestWorld::new();
     write(&io, "src/lib.rs", "fn f() {}\n");
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("a frame");
     let out = std::sync::Mutex::new(std::vec::Vec::<u8>::new());
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let listed = |read| fix::Listed {
         path: Some("src/lib.rs"),
         about: blaze_drive::Name::file(b"src/lib.rs"),
@@ -90,11 +90,11 @@ fn a_finding_is_not_drawn_in_text_it_was_not_listed_in() {
         id: fix::Id::of_text("abcde"),
         fix: None,
     };
-    let mut scratch = print::Scratch::new(64 << 20).expect("frames");
+    let mut placing = print::Placing::default();
     shown.listed.push(listed(fix::text_id(b"fn f() {}\n")));
-    print::file_findings(io.root(), Some("src/lib.rs"), 0..1, &mut shown, &mut scratch, &out).expect("drawn in the text it was listed in");
+    print::file_findings(io.root(), Some("src/lib.rs"), 0..1, &mut shown, &mut placing, &out).expect("drawn in the text it was listed in");
     shown.listed.push(listed(fix::text_id(b"fn g() {}\n")));
-    let refused = print::file_findings(io.root(), Some("src/lib.rs"), 1..2, &mut shown, &mut scratch, &out).expect_err("other text");
+    let refused = print::file_findings(io.root(), Some("src/lib.rs"), 1..2, &mut shown, &mut placing, &out).expect_err("other text");
     assert_eq!(refused.to_string(), "`src/lib.rs` was written while blaze drew its findings: their places are the old text's; run the command again");
     match refused {
         crate::CliError::Draw(print::DrawError::Changed { .. }) => {}

@@ -3,7 +3,6 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use blaze_mem::{Frame, Tag};
 use tempfile::TempDir;
 
 use super::{member_hex, read_row};
@@ -52,17 +51,16 @@ enum Step {
 fn check(step: Step) {
     let checkout = TempDir::new().expect("checkout");
     let root = checkout.path();
-    let frame = Frame::new(Tag::Other).expect("frame");
     let mut content = BTreeMap::new();
     for (path, bytes) in FILES {
         write(root, path, bytes);
         content.insert(path.to_owned(), bytes.to_vec());
     }
-    let mut first = Rows::new_in(&frame);
-    read_row(root, &FromMeta::now(), "mac", &mut first, &frame).expect("crate rows");
+    let mut first = Rows::new();
+    read_row(root, &FromMeta::now(), "mac", &mut first).expect("crate rows");
     let before = member_hex(&first, "mac").expect("crate digest");
     assert_eq!(before, oracle(&content));
-    let table = Leaves::bytes_in(&first, &frame).expect("leaf table").to_vec();
+    let table = Leaves::bytes(&first).expect("leaf table").to_vec();
 
     match step {
         Step::Nothing => {}
@@ -87,11 +85,11 @@ fn check(step: Step) {
     let (last, older) = Leaves::of(&table).expect("table");
     assert!(older.is_none());
     let followed = Follow { stamps: FromMeta::now(), plant: Plant::None }
-        .follow(root, None, &last, &frame)
+        .follow(root, None, &last)
         .expect("follow");
     let after = if followed.layout_moved {
-        let mut laid = Rows::new_in(&frame);
-        read_row(root, &FromMeta::now(), "mac", &mut laid, &frame).expect("new rows");
+        let mut laid = Rows::new();
+        read_row(root, &FromMeta::now(), "mac", &mut laid).expect("new rows");
         member_hex(&laid, "mac").expect("new digest")
     } else {
         member_hex(&followed.now, "mac").expect("standing digest")

@@ -192,10 +192,10 @@ fn a_signature_edit_under_ready_is_refused_by_kind() {
     write(&io, &std::format!("c{EDITED}/src/lib.rs"), &moved);
     let mut options = opts(&io, 4, false);
     options.driver = Some(Driver::Ready);
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     match engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err) {
         Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(crate::engine_ready_edit::ReadyRefused::Kind { name }))) => {
             assert!(!crate::engine_ready_edit::READY_KINDS.contains(&name.kind), "the refusal names a kind the ready path does not run: {name:?}");
@@ -216,20 +216,20 @@ fn add_item(io: &TestWorld) {
 fn checked_on(io: &TestWorld, driver: Option<Driver>) -> Result<engine_check::Checked, CliError> {
     let mut options = opts(io, 4, false);
     options.driver = driver;
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
 }
 
 fn checked_with_lines(io: &TestWorld, driver: Option<Driver>, fresh: bool) -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
     let mut options = opts(io, 2, fresh);
     options.driver = driver;
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
     let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines = text.lines().map(str::to_owned).collect::<std::vec::Vec<_>>();
@@ -407,10 +407,10 @@ fn moduled_on(io: &TestWorld, n: u32, driver: Option<Driver>, plant: CommitPlant
     let mut options = opts(io, 4, false);
     options.driver = driver;
     options.ready_plant = plant;
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
     let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
@@ -480,10 +480,10 @@ fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
         let mut options = opts(io, 2, false);
         options.driver = driver;
         options.ready_plant = plant;
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = super::engine_check_tests::boxed(Phases::new);
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+        let render_storage = crate::print::RenderStorage::default();
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
         let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
         let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
         let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
@@ -536,10 +536,10 @@ fn written_on(io: &TestWorld, text: &str, driver: Option<Driver>, plant: CommitP
     let mut options = opts(io, 4, false);
     options.driver = driver;
     options.ready_plant = plant;
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
     let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
@@ -772,8 +772,7 @@ impl crate::engine_scripts::ScriptRunner for StaticScriptReadRunner {
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         use crate::engine_script_reads::{self as reads, ReadKind};
-        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script frame");
-        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "pkg/data/in.txt", None, frame)
+        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "pkg/data/in.txt", None)
             .expect("script read answered");
         let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept: None };
         let (stage_plant, _) = kept.expect("script runner has kept reads");
@@ -781,17 +780,16 @@ impl crate::engine_scripts::ScriptRunner for StaticScriptReadRunner {
         let digest = (answer != reads::NONE).then_some(answer);
         let cells = reads::cells_of(core::iter::once((subject, digest)), stage_plant).expect("cell made");
         let read_rows: std::vec::Vec<_> = cells.iter().map(|read| (read.name(), read.answer)).collect();
-        let erased = blaze_own::Erased::new(blaze_own::testing::heap().alloc());
         let printed = if answer == blaze_proc_macro::script_sandbox::file_answer(b"one\n") {
             &b"cargo::rustc-cfg=pkg_flag\n"[..]
         } else {
             &b""[..]
         };
-        let outputs = blaze_build_script::outputs::Outputs::read(printed, "/out", blaze_build_script::instr::OutputLimits::DEFAULT, erased.handle())
+        let outputs = blaze_build_script::outputs::Outputs::read(printed, "/out", blaze_build_script::instr::OutputLimits::DEFAULT)
             .expect("script output reads");
         match crate::scripts::outputs_record(name, &read_rows[..], crate::scripts::RanAs::Native, &outputs, "pkg") {
             made @ crate::scripts::Ran::Made(_) => pooled(made, cells),
-            failed => pooled(failed, reads::ReadList::new_in(blaze_own::testing::heap().shared())),
+            failed => pooled(failed, reads::ReadList::new_in(std::alloc::Global)),
         }
     }
 }
@@ -1178,8 +1176,7 @@ impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         use crate::engine_script_reads::{self as reads, ReadKind};
-        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script frame");
-        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "p/data/ok.txt", None, frame)
+        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "p/data/ok.txt", None)
             .expect("script read answered");
         let (stage_plant, _) = kept.expect("script runner has kept reads");
         let subject = "file:p/data/ok.txt";
@@ -1199,12 +1196,11 @@ impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
             };
         }
         let read_rows: std::vec::Vec<_> = cells.iter().map(|read| (read.name(), read.answer)).collect();
-        let erased = blaze_own::Erased::new(blaze_own::testing::heap().alloc());
-        let outputs = blaze_build_script::outputs::Outputs::read(b"", "/out", blaze_build_script::instr::OutputLimits::DEFAULT, erased.handle())
+        let outputs = blaze_build_script::outputs::Outputs::read(b"", "/out", blaze_build_script::instr::OutputLimits::DEFAULT)
             .expect("script output reads");
         match crate::scripts::outputs_record(name, &read_rows[..], crate::scripts::RanAs::Native, &outputs, "p") {
             made @ crate::scripts::Ran::Made(_) => crate::scripts::PooledScript { did: Ok(made), used: 0, ns: 0, checkout: cells, unkept: None },
-            failed => crate::scripts::PooledScript { did: Ok(failed), used: 0, ns: 0, checkout: reads::ReadList::new_in(blaze_own::testing::heap().shared()), unkept: None },
+            failed => crate::scripts::PooledScript { did: Ok(failed), used: 0, ns: 0, checkout: reads::ReadList::new_in(std::alloc::Global), unkept: None },
         }
     }
 }
@@ -1370,7 +1366,7 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
         let io = TestWorld::new();
         let tc = install_shelf(
             io.home(),
-            blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG, blaze_own::testing::heap().alloc()),
+            blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG),
         );
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
@@ -1390,10 +1386,10 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
         let mut options = opts(io, 2, false);
         options.toolchain = tc;
         options.driver = driver;
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = super::engine_check_tests::boxed(Phases::new);
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+        let render_storage = crate::print::RenderStorage::default();
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
         let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
             .unwrap_or_else(|e| panic!("{driver:?} failed: {e}"));
         let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
@@ -1453,7 +1449,7 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
         let io = TestWorld::new();
         let tc = install_shelf(
             io.home(),
-            blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG, blaze_own::testing::heap().alloc()),
+            blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG),
         );
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
@@ -1473,10 +1469,10 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
         let mut options = opts(io, 2, false);
         options.toolchain = tc;
         options.driver = driver;
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = super::engine_check_tests::boxed(Phases::new);
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+        let render_storage = crate::print::RenderStorage::default();
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
         let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
         let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
         let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();

@@ -60,13 +60,12 @@ impl crate::engine_scripts::ScriptRunner for Double {
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         self.runs.fetch_add(1, Ordering::SeqCst);
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
         let mut recorded: std::vec::Vec<(std::string::String, Option<blaze_ids::ContentId>)> =
             std::vec::Vec::new();
         let mut flag = self.prints == Prints::Fixed;
         for (kind, path) in READS.iter() {
             let (_, _, answer) =
-                reads::now(root, &NoStamps, Plant::None, *kind, path, None, &frame)
+                reads::now(root, &NoStamps, Plant::None, *kind, path, None)
                     .expect("the double's read is answered");
             let word = match kind {
                 ReadKind::File => "file",
@@ -97,7 +96,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
                     words,
                     hole: true,
                 },
-                reads::ReadList::new_in(blaze_own::testing::heap().shared()),
+                reads::ReadList::new_in(std::alloc::Global),
             );
         };
         let cells = reads::cells_of(
@@ -107,7 +106,6 @@ impl crate::engine_scripts::ScriptRunner for Double {
         .expect("every read has a cell");
         let read_rows: std::vec::Vec<_> =
             cells.iter().map(|read| (read.name(), read.answer)).collect();
-        let erased = blaze_own::Erased::new(std::alloc::Global);
         let mut printed: std::vec::Vec<u8> = std::vec::Vec::new();
         if flag {
             printed.extend_from_slice(b"cargo::rustc-cfg=pkg_flag\n");
@@ -117,7 +115,6 @@ impl crate::engine_scripts::ScriptRunner for Double {
             &printed,
             "/out",
             blaze_build_script::instr::OutputLimits::DEFAULT,
-            erased.handle(),
         )
         .expect("the double's output reads");
         match crate::scripts::outputs_record(
@@ -128,7 +125,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
             "pkg",
         ) {
             made @ crate::scripts::Ran::Made(_) => pooled(made, cells),
-            failed => pooled(failed, reads::ReadList::new_in(blaze_own::testing::heap().shared())),
+            failed => pooled(failed, reads::ReadList::new_in(std::alloc::Global)),
         }
     }
 }
@@ -418,12 +415,10 @@ mod same_wave_given_conflict {
                     .expect("cell");
             let read_rows: std::vec::Vec<_> =
                 cells.iter().map(|read| (read.name(), read.answer)).collect();
-            let erased = blaze_own::Erased::new(std::alloc::Global);
             let outputs = blaze_build_script::outputs::Outputs::read(
                 b"cargo::rustc-cfg=pkg_flag\n",
                 "/out",
                 blaze_build_script::instr::OutputLimits::DEFAULT,
-                erased.handle(),
             )
             .expect("outputs");
             let did = crate::scripts::outputs_record(
@@ -474,8 +469,9 @@ mod same_wave_given_conflict {
             let mut out = std::vec::Vec::new();
             let mut err = std::vec::Vec::new();
             let mut phases = super::super::engine_check_tests::boxed(Phases::new);
+            let render_storage = crate::print::RenderStorage::default();
             let mut shown =
-                print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
+                print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
             engine_check::check(io.root(), opts, &mut shown, &mut phases, &mut out, &mut err)
         })
     }
@@ -520,7 +516,6 @@ mod parallel {
                 "0.1.0",
                 blaze_world::Side::Target,
                 &[],
-                blaze_own::testing::heap().alloc(),
             ),
         )
     }
@@ -560,9 +555,7 @@ mod parallel {
             use crate::engine_script_reads::{ReadKind, ReadList};
             let start = Instant::now();
             self.ran.lock().expect("runs lock").push(name);
-            let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script frame");
-            let erased = blaze_own::Erased::new(std::alloc::Global);
-            let mut checkout = ReadList::new_in(blaze_own::testing::heap().shared());
+            let mut checkout = ReadList::new_in(std::alloc::Global);
             if name == self.a || name == self.b {
                 let path = if name == self.a { "a/input" } else { "b/input" };
                 let (_, _, answer) = reads::now(
@@ -571,8 +564,7 @@ mod parallel {
                     crate::sweep::Plant::None,
                     ReadKind::File,
                     path,
-                    None,
-                    &frame,
+                    None
                 )
                 .expect("read input");
                 if name == self.a
@@ -626,7 +618,7 @@ mod parallel {
                     target: crate::graph::TRIPLE,
                     deps: &deps,
                 };
-                if env(&given, erased.handle()).get("DEP_A_ANSWER") == Some("42") {
+                if env(&given).get("DEP_A_ANSWER") == Some("42") {
                     b"cargo::rustc-cfg=received_42\n"
                 } else {
                     self.missing.fetch_add(1, Ordering::SeqCst);
@@ -639,7 +631,6 @@ mod parallel {
                 printed,
                 "/out",
                 blaze_build_script::instr::OutputLimits::DEFAULT,
-                erased.handle(),
             )
             .expect("script output");
             let mut reads: Vec<_> =
@@ -811,7 +802,6 @@ mod parallel {
                     blaze_world::fixture::STD,
                     super::super::SHELF_CFG,
                     super::super::SHELF_CFG,
-                    blaze_own::testing::heap().alloc(),
                 ),
             );
             let mut opts = super::super::engine_check_tests::opts(io, workers, false);
@@ -863,12 +853,11 @@ mod parallel {
                     "0.1.0",
                     blaze_world::Side::Target,
                     &[],
-                    blaze_own::testing::heap().alloc(),
                 ),
             )
         };
         const SEC: u64 = 1_000_000_000;
-        let mut times = crate::engine_times::Times::new_in(blaze_own::testing::heap().shared());
+        let mut times = crate::engine_times::Times::new_in(std::alloc::Global);
         times.interval(name("a"), 3 * SEC, 5 * SEC);
         times.interval(name("b"), 0, 2 * SEC);
         times.interval(name("c"), 4 * SEC, 6 * SEC);
@@ -960,12 +949,10 @@ mod status_after {
             reads::collect_reads(recorded.into_iter(), plant, view, &mut checkout)
                 .expect("status read");
             let cells: Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
-            let erased = blaze_own::Erased::new(std::alloc::Global);
             let outputs = blaze_build_script::outputs::Outputs::read(
                 b"cargo::rustc-cfg=pkg_flag\n",
                 "/out",
                 blaze_build_script::instr::OutputLimits::DEFAULT,
-                erased.handle(),
             )
             .expect("script output");
             let did = crate::scripts::outputs_record(

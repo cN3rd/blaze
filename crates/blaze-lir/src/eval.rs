@@ -122,7 +122,7 @@ impl<A: Allocator, B: Allocator> PartialEq<Outcome<B>> for Outcome<A> {
 }
 
 /// What the evaluator does not model, or a function it cannot run as given.
-#[derive(Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EvalError {
     /// The root or a resolved callee failed verification in its own body.
     InvalidBody { body: BodyId, error: crate::VerifyError },

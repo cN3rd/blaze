@@ -3,7 +3,6 @@
 use blaze_drive::{Kind, Name};
 use blaze_engine::pages::Kept;
 use blaze_engine::{Cause, CellId};
-use blaze_mem::{Frame, Tag};
 #[cfg(not(test))]
 use std::io::Write as _;
 use std::path::Path;
@@ -21,13 +20,11 @@ pub(crate) fn explain(
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
-    let frame = &Frame::new(Tag::Query).map_err(|_| CliError::Text { what: "cannot reserve why inspection frame" })?;
-    let erased = blaze_own::Erased::new(frame);
     let place = &opts.place;
     let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, erased.handle())?;
-    let answer_root = crate::engine_answer::root_name(place.checkout, frame);
-    let mut text = blaze_own::String::new_in(frame);
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global)?;
+    let answer_root = crate::engine_answer::root_name(place.checkout);
+    let mut text = String::new();
     let status = match crate::engine_answer::load_pointer(&mut store, &answer_root)? {
         None => {
             line(&mut text, format_args!("no stored answer here: run `blaze engine-check` first"));
@@ -37,7 +34,7 @@ pub(crate) fn explain(
             line(&mut text, format_args!("{why}"));
             1
         }
-        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, opts.heap.shared())? {
+        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, std::alloc::Global)? {
             Err(why) => {
                 line(&mut text, format_args!("{why}"));
                 1
@@ -46,13 +43,14 @@ pub(crate) fn explain(
             // D2): a graph that does not read is said where an edition is needed, never an
             // edition chosen in its place.
             Ok((kept, _)) => {
-                let editions = crate::engine_units::stored_editions(&mut store, &kept.records, frame)?;
+                let editions = crate::engine_units::stored_editions(&mut store, &kept.records)?;
                 let mut names = Names {
-                    root, leaves: &pointer.leaves, kept: &kept, editions, frame,
-                    paths: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame), next_leaf: 0,
-                    outlined: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame), chains: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
+                    root, leaves: &pointer.leaves, kept: &kept, editions,
+                    paths: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), next_leaf: 0,
+                    outlined: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()), chains: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
                 };
-                walk(&mut names, target, &mut text, || crate::engine_answer::load_lines(&mut store, pointer.lines, opts.heap.shared()))?
+                let storage = crate::engine_lines::LineStorage::new();
+                walk(&mut names, target, &mut text, || crate::engine_answer::load_lines(&mut store, pointer.lines, &storage))?
             }
         },
     };
@@ -63,8 +61,8 @@ pub(crate) fn explain(
     Ok(status)
 }
 
-/// One line into `text` (a full frame cuts the explanation short where it stood).
-fn line(text: &mut blaze_own::String<&Frame>, args: core::fmt::Arguments<'_>) {
+/// Appends one line to `text`.
+fn line(text: &mut String, args: core::fmt::Arguments<'_>) {
     use core::fmt::Write as _;
     let _ = text.write_fmt(args);
     text.push('\n');
@@ -74,21 +72,20 @@ fn line(text: &mut blaze_own::String<&Frame>, args: core::fmt::Arguments<'_>) {
 struct Names<'n, 'm, 'a> {
     root: &'n Path,
     leaves: &'n Leaves<'m>,
-    paths: hashbrown::HashMap<Name, &'m str, foldhash::fast::FixedState, &'n Frame>,
+    paths: hashbrown::HashMap<Name, &'m str, foldhash::fast::FixedState>,
     next_leaf: usize,
-    outlined: hashbrown::HashSet<Name, foldhash::fast::FixedState, &'n Frame>,
-    chains: hashbrown::HashMap<Name, blaze_own::String<&'n Frame>, foldhash::fast::FixedState, &'n Frame>,
+    outlined: hashbrown::HashSet<Name, foldhash::fast::FixedState>,
+    chains: hashbrown::HashMap<Name, String, foldhash::fast::FixedState>,
     kept: &'n Kept<'a>,
     /// Each member crate's edition, from the stored unit graph, or why that graph did not read.
-    editions: Result<crate::engine_units::Editions<'n>, crate::engine_units::BackRefused>,
-    frame: &'n Frame,
+    editions: Result<crate::engine_units::Editions, crate::engine_units::BackRefused>,
 }
 
 impl<'n, 'm> Names<'n, 'm, '_> {
     /// The edition `path` is outlined under: its crate's, from the stored unit graph. `Err`
     /// says why there is none (rule 3).
-    fn edition_of(&self, path: &str) -> Result<blaze_surface::Edition, blaze_own::String<&'n Frame>> {
-        let mut why = blaze_own::String::new_in(self.frame);
+    fn edition_of(&self, path: &str) -> Result<blaze_surface::Edition, String> {
+        let mut why = String::new();
         match &self.editions {
             Ok(editions) => match editions.of(path) {
                 Some(edition) => return Ok(edition),
@@ -126,14 +123,12 @@ impl<'n, 'm> Names<'n, 'm, '_> {
         let mut bytes = std::vec::Vec::new();
         crate::sweep::read_checkout_file(self.root, path, &mut bytes)?;
         let text = core::str::from_utf8(bytes.as_slice()).map_err(|_| CliError::Text { what: "a source file is not UTF-8" })?;
-        let erased = blaze_own::Erased::new(self.frame);
-        let outline = blaze_zir::file_items::outline(text, edition, erased.handle());
+        let outline = blaze_zir::file_items::outline(text, edition);
         let mut found = None;
         for item in outline.items().iter() {
-            let mut chain = blaze_own::String::new_in(self.frame);
+            let mut chain = String::new();
             let mut at = Some(item);
-            let erased = blaze_own::Erased::new(self.frame);
-            let mut names = { let alloc = erased.handle(); crate::guarded::Scratch::new(alloc) };
+            let mut names = { let alloc = std::alloc::Global; std::vec::Vec::new() };
             while let Some(entry) = at {
                 {  names.push(entry.name.map_or("_", |range| entry.text(text, range))); }
                 at = entry.parent.map(|up| outline.item(up));
@@ -155,8 +150,8 @@ impl<'n, 'm> Names<'n, 'm, '_> {
     }
 
     /// `name` as a path: a file's, a body's `file::item`, or its kind and subject.
-    fn label(&mut self, name: Name) -> Result<blaze_own::String<&'n Frame>, CliError> {
-        let mut shown = blaze_own::String::new_in(self.frame);
+    fn label(&mut self, name: Name) -> Result<String, CliError> {
+        let mut shown = String::new();
         let file = self.kept.answer.rows.get(&name).map_or(name, |row| row.file);
         let path = match name.kind {
             Kind::FileItems | Kind::BodyCheck => self.path_of(if name.kind == Kind::FileItems { name } else { file }),
@@ -188,13 +183,13 @@ impl<'n, 'm> Names<'n, 'm, '_> {
     }
 }
 
-fn line_into(text: &mut blaze_own::String<&Frame>, args: core::fmt::Arguments<'_>) {
+fn line_into(text: &mut String, args: core::fmt::Arguments<'_>) {
     use core::fmt::Write as _;
     let _ = text.write_fmt(args);
 }
 
 /// The cell's words: an outline's whole record or its surface, or its first bytes.
-fn cell_words(id: &CellId, into: &mut blaze_own::String<&Frame>) {
+fn cell_words(id: &CellId, into: &mut String) {
     if id.cell == crate::engine_tasks::WHOLE {
         into.push_str("whole record");
     } else if id.cell == crate::engine_tasks::SURFACE {
@@ -208,11 +203,11 @@ fn cell_words(id: &CellId, into: &mut blaze_own::String<&Frame>) {
 }
 
 /// The task `target` names, then each step of why it was entered, into `text`.
-fn walk<'m, 'a>(
+fn walk<'m>(
     names: &mut Names<'_, '_, '_>,
     target: &str,
-    text: &mut blaze_own::String<&Frame>,
-    load_lines: impl FnOnce() -> Result<Result<crate::engine_lines::Last<'m, 'a>, crate::engine_answer::Unreadable>, CliError>,
+    text: &mut String,
+    load_lines: impl FnOnce() -> Result<Result<crate::engine_lines::Last<'m>, crate::engine_answer::Unreadable>, CliError>,
 ) -> Result<u8, CliError> {
     let target = target.strip_prefix("./").unwrap_or(target);
     let (path, item) = match target.split_once("::") {
@@ -253,7 +248,7 @@ fn walk<'m, 'a>(
         let refusal = load_lines()?.and_then(|lines| lines.body_refusal(start).map_err(crate::engine_answer::Unreadable::Lines));
         match refusal {
             Ok(Some(cause)) => {
-                let mut trigger = blaze_own::String::new_in(names.frame);
+                let mut trigger = String::new();
                 if let Some((id, _)) = row.reads.first() {
                     line_into(&mut trigger, format_args!("{}'s ", names.label(id.of)?));
                     cell_words(id, &mut trigger);
@@ -275,7 +270,7 @@ fn walk<'m, 'a>(
     }
     // One step a task, each task once: the chain ends at the edit, or at a task seen already.
     let mut at = start;
-    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), names.frame);
+    let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     loop {
         let label = names.label(at)?;
         let Some(&(request, cause)) = kept.causes.get(&at) else {
@@ -290,7 +285,7 @@ fn walk<'m, 'a>(
             Cause::Owed => line(text, format_args!("{label}: entered in request {n}{latest}: owed by an earlier request that did not run it")),
             Cause::Inline => line(text, format_args!("{label}: entered in request {n}{latest}: made inline by another task")),
             Cause::ReadMoved { read, was, now } => {
-                let mut cell = blaze_own::String::new_in(names.frame);
+                let mut cell = String::new();
                 cell_words(&read, &mut cell);
                 let definer = names.label(read.of)?;
                 line(text, format_args!("{label}: entered in request {n}{latest}: a read moved: {definer}'s {cell} ({was:x} to {now:x})"));
@@ -316,14 +311,12 @@ pub(crate) fn with_kept<R>(
     err: &mut dyn std::io::Write,
     with: impl FnOnce(&Kept<'_>) -> R,
 ) -> Result<Option<R>, CliError> {
-    let frame = &Frame::new(Tag::Query).map_err(|_| CliError::Text { what: "cannot reserve stored-answer inspection frame" })?;
-    let erased = blaze_own::Erased::new(frame);
     let place = &opts.place;
     let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, erased.handle())?;
-    let answer_root = crate::engine_answer::root_name(place.checkout, frame);
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global)?;
+    let answer_root = crate::engine_answer::root_name(place.checkout);
     let got = match crate::engine_answer::load_pointer(&mut store, &answer_root)? {
-        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, opts.heap.shared())? {
+        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, std::alloc::Global)? {
             Ok((kept, _)) => Some(with(&kept)),
             Err(_) => None,
         },

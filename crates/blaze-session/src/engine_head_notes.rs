@@ -33,8 +33,6 @@ use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{CellFailure, ConstRefused, FreezeError, FreezeFailure, HeadDone, MOST_MAKING, NotTheirs, SeededHeads, want_bytes};
 use blaze_ladder::front2::types::Why;
 use blaze_ladder::resolve::ResolveError;
-use blaze_own::Alloc;
-use blaze_mem::Frame;
 use std::alloc::Global;
 
 use crate::engine_heads::HeadsStage;
@@ -78,7 +76,7 @@ impl Failed {
 
     /// This request's refusals and, for each head task this request did not enter, the head
     /// notes of its block in the last lines record (the row stood, so its block holds).
-    pub(crate) fn of(heads: &HeadsStage, last: Option<&Last<'_, '_>>, g: Alloc<'static>) -> Result<Failed, CliError> {
+    pub(crate) fn of(heads: &HeadsStage, last: Option<&Last<'_>>, g: std::alloc::Global) -> Result<Failed, CliError> {
         let full = CliError::Text { what: "more heads failed than a request keeps (engine_head_notes.rs `MOST_FAILED`)" };
         let mut rows: std::vec::Vec<Refused, Global> = std::vec::Vec::new();
         if heads.refused.len() > MOST_FAILED {
@@ -96,9 +94,9 @@ impl Failed {
             let mut bad = None;
             head_notes(block, &mut |words| match parse(words) {
                 Some((cell, kind, head, words, group)) => {
-                    let words = leak(g, format_args!("{words}"));
-                    let group = group.map_or(words, |why| leak(g, format_args!("{why}")));
-                    stood.push(Refused { name, cell, head: leak(g, format_args!("{head}")), cause: Cause { kind, words, group } });
+                    let words = leak(format_args!("{words}"));
+                    let group = group.map_or(words, |why| leak(format_args!("{why}")));
+                    stood.push(Refused { name, cell, head: leak(format_args!("{head}")), cause: Cause { kind, words, group } });
                 }
                 None => {
                     bad.get_or_insert(());
@@ -132,7 +130,7 @@ impl Failed {
 
     /// The words of a body refused because it reads head `cell` of task `task`, which was not
     /// frozen: the head named, its reason quoted.
-    pub(crate) fn body_words<A: core::alloc::Allocator>(&self, task: Name, cell: Cell, into: &mut blaze_own::String<A>) {
+    pub(crate) fn body_words(&self, task: Name, cell: Cell, into: &mut String) {
         match self.find(task, cell) {
             Some(one) => {
                 into.push_str("the head of `");
@@ -149,13 +147,13 @@ impl Failed {
     /// one a head it could not freeze. A task the Heads stage never ran failed by the engine's
     /// rule, waiting on a task that failed: a [`Class::Waited`] note, as every stage's. One it
     /// ran that kept no reason is said as such (rule 3).
-    pub(crate) fn note(&self, heads: &HeadsStage, name: Name, lines: &mut Lines<'_>, frame: &Frame) {
+    pub(crate) fn note(&self, heads: &HeadsStage, name: Name, lines: &mut Lines<'_>) {
         let from = self.rows.partition_point(|one| one.name < name);
         let mine = self.rows[from..].iter().take_while(|one| one.name == name);
         let mut any = false;
         for one in mine {
             any = true;
-            lines.note(name, Class::Head, words(*one, frame).as_bytes());
+            lines.note(name, Class::Head, words(*one).as_bytes());
         }
         if any {
             return;
@@ -165,7 +163,7 @@ impl Failed {
             return;
         }
         let lost = Refused { name, cell: None, head: "?", cause: Cause::new(RootKind::Engine, "its head task has findings and the Heads stage kept no reason (engine_head_notes.rs `Failed::note`)") };
-        lines.note(name, Class::Head, words(lost, frame).as_bytes());
+        lines.note(name, Class::Head, words(lost).as_bytes());
     }
 }
 
@@ -181,9 +179,9 @@ fn holds_head_notes(name: Name) -> bool {
 }
 
 /// A note's words (module docs), the separator kept out of its parts.
-fn words<'f>(one: Refused, frame: &'f Frame) -> blaze_own::text::String<&'f Frame> {
+fn words(one: Refused) -> String {
     let Cause { kind, words, group } = one.cause;
-    notes::words(one.cell.map(|cell| cell.0), kind, one.head, words, group, frame)
+    notes::words(one.cell.map(|cell| cell.0), kind, one.head, words, group)
 }
 
 fn parse(words: &str) -> Option<(Option<Cell>, RootKind, &str, &str, Option<&str>)> {
@@ -192,9 +190,9 @@ fn parse(words: &str) -> Option<(Option<Cell>, RootKind, &str, &str, Option<&str
 }
 
 /// The closing lines (module docs): every head note of `blocks`, grouped by reason.
-pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, frame: &Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
+pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, out: &impl print::RenderOutput) -> Result<(), CliError> {
     // (why, head) of every note.
-    let mut all: std::vec::Vec<(&'b str, &'b str), &Frame> = std::vec::Vec::new();
+    let mut all: std::vec::Vec<(&'b str, &'b str)> = std::vec::Vec::new();
     for (name, block) in blocks {
         if !holds_head_notes(name) {
             continue;
@@ -215,12 +213,12 @@ pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, 
             return Err(CliError::Text { what: "more head notes than a request prints (engine_head_notes.rs `MOST_FAILED`)" });
         }
     }
-    let groups = notes::groups(&mut all, frame);
+    let groups = notes::groups(&mut all);
     for group in groups.as_slice().iter().take(MOST_GROUPS) {
-        print::note_from(shown, frame, out, || group.digest(), || Ok(group.line(frame)))?;
+        print::note_from(shown, out, || group.digest(), || Ok(group.line()))?;
     }
     if groups.len() > MOST_GROUPS {
-        print::note(blaze_own::text::format(frame, core::format_args!("heads: and {} more reason(s)", groups.len() - MOST_GROUPS)).as_str(), shown, frame, out)?;
+        print::note(std::fmt::format(core::format_args!("heads: and {} more reason(s)", groups.len() - MOST_GROUPS)).as_str(), shown, out)?;
     }
     Ok(())
 }
@@ -258,15 +256,15 @@ impl Cause {
         Self { words, kind, group: words }
     }
 
-    pub(crate) fn own<'n>(error: &FreezeError, records: &'n Records<'n>, g: Alloc<'static>) -> Self {
-        Self::from_reason(error, leak(g, format_args!("{}", Reason(error))), records, g)
+    pub(crate) fn own<'n>(error: &FreezeError, records: &'n Records<'n>, g: std::alloc::Global) -> Self {
+        Self::from_reason(error, leak(format_args!("{}", Reason(error))), records, g)
     }
 
-    pub(crate) fn from_reason<'n>(error: &FreezeError, why: &'static str, records: &'n Records<'n>, g: Alloc<'static>) -> Self {
+    pub(crate) fn from_reason<'n>(error: &FreezeError, why: &'static str, records: &'n Records<'n>, g: std::alloc::Global) -> Self {
         let mut cause = Self::new(RootKind::of(error), why);
         if let Some(FreezeFailure::Const { c, .. }) = error.failure() {
             let constant = cause_label(records, Want::Head(*c), g);
-            cause.words = leak(g, format_args!("{} (constant `{constant}`)", cause.group));
+            cause.words = leak(format_args!("{} (constant `{constant}`)", cause.group));
         }
         // A path that did not resolve: which segment, why, the module it was looked up in and,
         // where it can be read, its text. Words and group both: a group is one unresolved path
@@ -278,8 +276,8 @@ impl Cause {
             let module = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, e.module);
             let module = module.path().unwrap_or("an unnamed module");
             let detail = match written_path(records, *item, r.start, r.end, e.at) {
-                Some(text) => leak(g, format_args!("{why}: `{text}`: {e}; looked up in `{module}`")),
-                None => leak(g, format_args!("{why}: {e}; looked up in `{module}`; its text is not shown: its range {}..{} cuts no path of the item's own text (it is of a member's text or of a type macro's expansion)", r.start, r.end)),
+                Some(text) => leak(format_args!("{why}: `{text}`: {e}; looked up in `{module}`")),
+                None => leak(format_args!("{why}: {e}; looked up in `{module}`; its text is not shown: its range {}..{} cuts no path of the item's own text (it is of a member's text or of a type macro's expansion)", r.start, r.end)),
             };
             cause.group = detail;
             cause.words = detail;
@@ -296,7 +294,7 @@ impl Cause {
 
 /// A label kept in a cause. An unnamed item's identity survives edits above it in
 /// its file, so its cell digest must not include a display location.
-pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want, g: Alloc<'static>) -> &'static str {
+pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want, g: std::alloc::Global) -> &'static str {
     use blaze_ladder::front2::item_shown::ItemShown;
     use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
 
@@ -311,13 +309,13 @@ pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want, g: Alloc<'st
             }
         });
         let Some(item) = found else {
-            return leak(g, format_args!("unlisted member fn {:032x} of {owner:x}", member.0));
+            return leak(format_args!("unlisted member fn {:032x} of {owner:x}", member.0));
         };
         key = item;
     }
     match ItemShown::of_lib(records, key).path() {
-        Some(path) => leak(g, format_args!("{path}")),
-        None => leak(g, format_args!("unnamed item {key:x}")),
+        Some(path) => leak(format_args!("{path}")),
+        None => leak(format_args!("unnamed item {key:x}")),
     }
 }
 
@@ -343,13 +341,16 @@ pub(crate) enum Step {
 }
 
 impl Step {
-    pub(crate) fn retained<'n>(cell: Want, failure: CellFailure<'_>, records: &'n Records<'n>, g: Alloc<'static>) -> Self {
+    pub(crate) fn retained<'n>(cell: Want, failure: CellFailure<'_>, records: &'n Records<'n>, g: std::alloc::Global) -> Self {
         match failure {
             CellFailure::Needs(next) => Self::Needs(next),
             CellFailure::Own(error) => Self::End(cell, Cause::own(error, records, g)),
             CellFailure::Refused { want, why } => {
-                let kind = RootKind::of(&FreezeError::failed(FreezeFailure::NotTheirs { want, why }));
-                Self::End(want, Cause::new(kind, why.said()))
+                let kind = match why {
+                    NotTheirs::Failed { .. } => RootKind::Head,
+                    NotTheirs::NoCell { .. } | NotTheirs::OtherUnits { .. } => RootKind::Engine,
+                };
+                Self::End(want, Cause::new(kind, leak(format_args!("{}", why.said()))))
             }
         }
     }
@@ -357,19 +358,19 @@ impl Step {
 
 /// A failed source read voids the evaluation, including any apparent missing text or
 /// failed dependency. Save its diagnostic before the worker releases the records.
-pub(crate) fn source_failure<'n>(records: &'n Records<'n>, g: Alloc<'static>) -> Option<&'static str> {
-    records.first_failure().map(|why| leak(g, format_args!("{why}")))
+pub(crate) fn source_failure<'n>(records: &'n Records<'n>, g: std::alloc::Global) -> Option<&'static str> {
+    records.first_failure().map(|why| leak(format_args!("{why}")))
 }
 
 /// Publish only the cell's own error (and the constant's name in its records) or its
 /// first failed direct need. Both are fixed by the cell's demand order. The caller's
 /// chain and the order workers reach the cell do not enter the shared row.
-pub(crate) fn published<'n>(want: Want, failure: CellFailure<'_>, records: &'n Records<'n>, g: Alloc<'static>) -> Option<(Cause, Option<Want>)> {
+pub(crate) fn published<'n>(want: Want, failure: CellFailure<'_>, records: &'n Records<'n>, g: std::alloc::Global) -> Option<(Cause, Option<Want>)> {
     match failure {
         CellFailure::Own(error) => Some((Cause::own(error, records, g), None)),
         CellFailure::Needs(next) => {
             let error = FreezeError::failed(FreezeFailure::Again { want, failed: next });
-            Some((Cause::new(RootKind::Head, leak(g, format_args!("{}", Reason(&error)))), Some(next)))
+            Some((Cause::new(RootKind::Head, leak(format_args!("{}", Reason(&error)))), Some(next)))
         }
         CellFailure::Refused { .. } => None,
     }
@@ -382,7 +383,7 @@ pub(crate) fn root_cause(
     mut step: impl FnMut(Want) -> Option<Step>,
     label: impl Fn(Want) -> &'static str,
     scratch: impl core::alloc::Allocator + Copy,
-    g: Alloc<'static>,
+    g: std::alloc::Global,
 ) -> Cause {
     let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), scratch);
     let mut cell = asked;
@@ -390,32 +391,32 @@ pub(crate) fn root_cause(
         match step(cell) {
             Some(Step::End(root, mut cause)) => {
                 if root != asked {
-                    cause.words = leak(g, format_args!("it needs `{}`: {}", label(root), cause.words));
+                    cause.words = leak(format_args!("it needs `{}`: {}", label(root), cause.words));
                 }
                 return cause;
             }
             Some(Step::Needs(next)) => {
                 seen.insert(want_bytes(cell));
                 if seen.contains(&want_bytes(next)) {
-                    return Cause::new(RootKind::Engine, leak(g, format_args!("cycle in failed head needs at `{}`", label(next))));
+                    return Cause::new(RootKind::Engine, leak(format_args!("cycle in failed head needs at `{}`", label(next))));
                 }
                 cell = next;
             }
-            None => return Cause::new(RootKind::Engine, leak(g, format_args!("no retained failure for the head of `{}`", label(cell)))),
+            None => return Cause::new(RootKind::Engine, leak(format_args!("no retained failure for the head of `{}`", label(cell)))),
         }
     }
-    Cause::new(RootKind::Engine, leak(g, format_args!("failed head chain reaches `{}` beyond the limit of {MOST_MAKING} needs", label(cell))))
+    Cause::new(RootKind::Engine, leak(format_args!("failed head chain reaches `{}` beyond the limit of {MOST_MAKING} needs", label(cell))))
 }
 
 /// Resolve a head task's failure while its names and source are still available. A need
 /// another job froze has its entry in the shared table. The resulting note can stand on a
 /// later request where neither source exists.
 pub(crate) fn head_result<'n, N: NamesSource<'n>>(
-    job: &crate::engine_heads_once::JobCx<'_, '_, 'n, '_, '_>,
+    job: &crate::engine_heads_once::JobCx<'_, '_, 'n, '_>,
     source: &SeededHeads<'n, '_, N>,
     asked: Want,
-    made: HeadDone<'static>,
-) -> Result<HeadDone<'static>, Cause> {
+    made: HeadDone,
+) -> Result<HeadDone, Cause> {
     let Some(error) = &made.failed else { return Ok(made) };
     if source.failure(asked).is_none() && !matches!(error.failure(), Some(FreezeFailure::Again { .. } | FreezeFailure::NotTheirs { why: NotTheirs::Failed { .. }, .. })) {
         return Err(Cause::own(error, job.records, job.g));
@@ -429,7 +430,7 @@ pub(crate) fn head_result<'n, N: NamesSource<'n>>(
         }
         let (failure, _) = source.failure(cell)?;
         Some(Step::retained(cell, failure, job.records, job.g))
-    }, |cell| cause_label(job.records, cell, job.g), job.frame, job.g))
+    }, |cell| cause_label(job.records, cell, job.g), job.g, job.g))
 }
 
 /// Why a freeze failed, in words that hold no key: two heads refused for one reason print one

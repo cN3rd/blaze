@@ -18,12 +18,12 @@ fn library(io: &TestWorld, source: &str) {
 
 fn body_reads(io: &TestWorld) -> std::vec::Vec<std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)>> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root)
             .expect("the stored answer reads")
             .expect("the lazy expansion check stores an answer")
             .expect("the stored pointer is readable");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared())
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global)
             .expect("the answer pages read")
             .expect("the answer rows open");
         kept.answer

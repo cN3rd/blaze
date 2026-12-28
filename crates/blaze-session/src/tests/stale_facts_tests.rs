@@ -86,7 +86,7 @@ fn a_future_that_stops_being_send_reaches_its_caller() {
     // Both callers need f's signature. Only g asks whether its future is Send.
     let reader = "fn need<T: core::marker::Send>(_: T) {}\npub fn g() {\n    need(crate::a::f());\n}\npub fn only_calls() { let _ = crate::a::f(); }\n";
     let revisions = three(before, edited, reader, |home| {
-        install_shelf(home, blaze_world::fixture::shelf_with_async_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, blaze_own::testing::heap().alloc()))
+        install_shelf(home, blaze_world::fixture::shelf_with_async_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG))
     });
     std::println!("stale facts, hidden Send: errors {:?}", revisions.errors);
     revisions.assert_reader("src/b.rs:3:", "E0277");

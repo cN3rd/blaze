@@ -2,10 +2,8 @@
 
 use blaze_drive::{Kind, Locate, Name};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 
 use crate::engine_tasks::Outlined;
-use crate::guarded::Scratch;
 pub(crate) use blaze_driver::plan_cfg::{Cut, FileCuts, cuts_of_view, hash_cfg_tokens, test_atom};
 
 /// A planned outline cannot supply its cfg cuts.
@@ -23,7 +21,7 @@ impl From<CutError> for crate::engine_check::EngineCheckError {
 
 /// A data file or failed outline has no parts to plan. A planned file must
 /// supply both a verified items record and a recognized edition.
-pub(crate) fn file_cuts<'g>(one: &Outlined<'_>, g: Alloc<'g>) -> Result<Option<FileCuts>, CutError> {
+pub(crate) fn file_cuts<'g>(one: &Outlined, g: std::alloc::Global) -> Result<Option<FileCuts>, CutError> {
     let Ok(record) = &one.made else { return Ok(None) };
     let planned = record.parts.iter().any(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)) | (_, Locate::File { .. })));
     if !planned {
@@ -35,7 +33,7 @@ pub(crate) fn file_cuts<'g>(one: &Outlined<'_>, g: Alloc<'g>) -> Result<Option<F
         crate::engine_tasks::DataDigestError::Outline { .. } => refused("its outline payload is not a valid FileItems record"),
     })?;
     let edition = crate::work::FileEdition::from_byte(one.edition).ok_or_else(|| refused("unknown outline edition"))?;
-    Ok(Some(cuts_of_view(&view, edition.syntax, g)))
+    Ok(Some(cuts_of_view(&view, edition.syntax)))
 }
 
 /// The cut of the body `part` of the outline whose cuts are `cuts` ([`file_cuts`]):
@@ -54,17 +52,17 @@ pub(crate) fn part_cfg(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part
 /// Each outline's cuts ([`file_cuts`]), computed lazily by index on first ask: made once for a
 /// walk of many module trees over one slice (engine_body_plan.rs `Reach::walk`, engine_bodies.rs
 /// `groups`), so no unvisited file's outline payload is read or lexed (rule 77).
-pub(crate) struct PlanCuts<'o, 'h, 'g> {
-    outlined: &'o [Outlined<'h>],
-    files: Scratch<core::cell::OnceCell<Result<Option<FileCuts>, CutError>>>,
-    alloc: Alloc<'g>,
+pub(crate) struct PlanCuts<'o> {
+    outlined: &'o [Outlined],
+    files: Vec<core::cell::OnceCell<Result<Option<FileCuts>, CutError>>>,
+    alloc: std::alloc::Global,
 }
 
-impl<'o, 'h, 'g> PlanCuts<'o, 'h, 'g> {
+impl<'o, 'h, 'g> PlanCuts<'o> {
     /// A lazy cut table over `outlined`, in `g`: allocates only empty slots until a file is asked.
-    pub(crate) fn of(outlined: &'o [Outlined<'h>], g: Alloc<'g>) -> PlanCuts<'o, 'h, 'g> {
+    pub(crate) fn of(outlined: &'o [Outlined], g: std::alloc::Global) -> PlanCuts<'o> {
         let files = { let alloc = g;
-            let mut files = Scratch::with_capacity(outlined.len(), alloc);
+            let mut files = Vec::with_capacity(outlined.len());
             files.extend((0..outlined.len()).map(|_| core::cell::OnceCell::new()));
             files
         };

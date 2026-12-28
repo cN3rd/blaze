@@ -240,7 +240,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
     use blaze_engine::pages::Kept;
     use blaze_engine::{CellId, Planned};
     use blaze_ids::ContentId;
-    use blaze_own::Alloc;
     use std::vec::Vec as CapVec;
 
     use super::{Key, Name};
@@ -477,40 +476,40 @@ use core::sync::atomic::{AtomicU64, Ordering};
             Some(reads.iter().copied())
         }
 
-        fn readers(&self, cell: CellId, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
-            let mut out = crate::guarded::Scratch::new(alloc);
+        fn readers(&self, cell: CellId) -> Result<CapVec<Name>, LastError> {
+            let mut out = std::vec::Vec::new();
             if let Some(readers) = self.kept.answer.readers.get(&cell) {
                 out.extend(readers.iter().copied());
             }
             Counters::add(&self.counters.readers, len64(out.len()));
-            Ok(out.into_inner())
+            Ok(out)
         }
 
-        fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
-            let mut out = crate::guarded::Scratch::new(alloc);
+        fn file_tasks(&self, file: Name) -> Result<CapVec<Name>, LastError> {
+            let mut out = std::vec::Vec::new();
             if let Some(names) = self.kept.answer.by_file.get(&file) {
                 out.extend(names.iter().copied());
             }
-            Ok(out.into_inner())
+            Ok(out)
         }
 
-        fn owed(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, LastError> {
-            let mut out = crate::guarded::Scratch::new(alloc);
+        fn owed(&self) -> Result<CapVec<Planned>, LastError> {
+            let mut out = std::vec::Vec::new();
             out.extend(self.kept.answer.owed_tasks.values().copied());
-            Ok(out.into_inner())
+            Ok(out)
         }
 
-        fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<(CellId, Serial)>, LastError> {
-            let mut out = crate::guarded::Scratch::new(alloc);
+        fn owed_cells(&self) -> Result<CapVec<(CellId, Serial)>, LastError> {
+            let mut out = std::vec::Vec::new();
             out.extend(self.kept.answer.owed_cells.iter().map(|(id, at)| (*id, Serial(at.0))));
-            Ok(out.into_inner())
+            Ok(out)
         }
 
-        fn with_findings(&self, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
+        fn with_findings(&self) -> Result<CapVec<(Name, u32)>, LastError> {
             let answer = &self.kept.answer;
-            let mut out = crate::guarded::Scratch::new(alloc);
+            let mut out = std::vec::Vec::new();
             out.extend(answer.with_findings.iter().map(|name| (*name, answer.rows.get(name).map_or(0, |row| row.findings))));
-            Ok(out.into_inner())
+            Ok(out)
         }
 
         fn touched(&self) -> Touched {

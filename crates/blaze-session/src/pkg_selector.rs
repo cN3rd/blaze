@@ -8,21 +8,16 @@
 //! the selector includes `changed()`.
 
 use blaze_build_script::git::{self, FileKind, FileStat, GitFiles, LinkUnread, Question, Vcs};
-use blaze_build_script::guarded::GuardedString;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_ladder::Covariant;
-use blaze_own::Alloc;
-use blaze_own::cap::{Box, String, Vec};
 use toml::Value;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path};
-use blaze_mem::Frame;
 use glob::Pattern;
 
 use crate::CliError;
-use crate::guarded::{Guarded, Scratch, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 use crate::source_tree::{Lookup, SourceTree};
 
 /// Maximum workspace member manifests scanned when building the package graph.
@@ -32,15 +27,15 @@ pub(crate) const MAX_WORKSPACE_MEMBERS: usize = 512;
 pub(crate) const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 
 /// Result of expanding `-p <SPEC>` selector arguments.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ExpandedPackages<'f> {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ExpandedPackages {
     /// Every `-p` spec is a plain literal package name (zero-IO fast path; caller keeps its raw
     /// `-p` names verbatim).
     Plain,
     /// At least one `-p` spec used glob or query syntax and was expanded against the workspace
     /// graph into a sorted, deduplicated slice of matching workspace package names.
     Query {
-        packages: &'f [&'f str],
+        packages: Vec<String>,
         total_members: usize,
     },
 }
@@ -56,9 +51,9 @@ type Text = String;
 fn workspace_patterns(
     workspace: Option<&Value>,
     key: &str,
-    alloc: Alloc<'static>,
-) -> Result<Scratch<Text>, CliError> {
-    let mut patterns = Scratch::new(alloc);
+    alloc: std::alloc::Global,
+) -> Result<Vec<Text>, CliError> {
+    let mut patterns = Vec::new();
     if let Some(list) = workspace.and_then(|table| table.get(key)) {
         let invalid = || CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
             "package selector: workspace.{key} must be an array of strings"
@@ -72,13 +67,13 @@ fn workspace_patterns(
     Ok(patterns)
 }
 
-type WorkspacePaths = Scratch<(Text, Text)>;
+type WorkspacePaths = Vec<(Text, Text)>;
 
 fn workspace_paths(
     workspace: Option<&Value>,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> WorkspacePaths {
-    let mut paths = Scratch::new(alloc);
+    let mut paths = Vec::new();
     if let Some(deps) = workspace.and_then(|table| table.get("dependencies")) {
         for (key, dep) in deps.as_table().into_iter().flat_map(|table| table.iter()) {
             if let Some(path) = dep.get("path").and_then(|item| item.as_str()) {
@@ -94,7 +89,7 @@ fn workspace_paths(
 }
 
 /// Resolves a manifest path relative to its directory and refuses paths outside the checkout.
-fn resolve_dir(base: &str, path: &str, _alloc: Alloc<'static>) -> Option<Text> {
+fn resolve_dir(base: &str, path: &str, _alloc: std::alloc::Global) -> Option<Text> {
     if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') || path.contains(['\\', '\0']) {
         return None;
     }
@@ -122,16 +117,16 @@ struct WorkspacePackage {
     name: Text,
     dir: Text,
     // The dependency directories are normalized relative to the workspace root.
-    deps: Scratch<Text>,
+    deps: Vec<Text>,
 }
 
 struct WorkspaceGraph {
     // Sorted by name before selector evaluation.
-    packages: Scratch<WorkspacePackage>,
+    packages: Vec<WorkspacePackage>,
     // Use the same Hash implementation for owned keys and borrowed [u8] probes.
     // FixedState specializes only the latter to a raw byte hash.
-    by_dir: Guarded<'static, Map<Vec<u8>, usize, FixedState>>,
-    dependents: Scratch<Scratch<usize>>,
+    by_dir: Map<Vec<u8>, usize, FixedState>,
+    dependents: Vec<Vec<usize>>,
 }
 
 impl WorkspaceGraph {
@@ -140,7 +135,7 @@ impl WorkspaceGraph {
         dir: &str,
         root: &Value,
         inherited_paths: &WorkspacePaths,
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<(), CliError> {
         let Some(package) = root.get("package") else {
             return Ok(());
@@ -152,7 +147,7 @@ impl WorkspaceGraph {
         else {
             return Err(CliError::Usage("package selector: [package] requires a nonempty string name"));
         };
-        let mut deps = Scratch::new(alloc);
+        let mut deps = Vec::new();
         let mut collect = |parent: &Value| {
             for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
                 if let Some(table) = parent.get(section) {
@@ -197,12 +192,12 @@ impl WorkspaceGraph {
         Ok(())
     }
 
-    fn changed_packages(&self, paths: &[Text], alloc: Alloc<'static>) -> PackageSet {
+    fn changed_packages(&self, paths: &[Text], alloc: std::alloc::Global) -> PackageSet {
         let mut changed = self.empty_set(alloc);
         for path in paths {
             let mut dir = path.as_str().trim_start_matches("./");
             loop {
-                if let Some(&i) = self.by_dir.0.get(dir.as_bytes()) {
+                if let Some(&i) = self.by_dir.get(dir.as_bytes()) {
                     changed[i] = true;
                     break;
                 }
@@ -215,12 +210,12 @@ impl WorkspaceGraph {
         changed
     }
 
-    fn empty_set(&self, _alloc: Alloc<'static>) -> PackageSet {
+    fn empty_set(&self, _alloc: std::alloc::Global) -> PackageSet {
         Vec::from_iter(core::iter::repeat_n(false, self.packages.len()))
     }
 
-    fn traverse(&self, seeds: &[bool], reverse: bool, alloc: Alloc<'static>) -> PackageSet {
-        let mut pending = Scratch::new(alloc);
+    fn traverse(&self, seeds: &[bool], reverse: bool, alloc: std::alloc::Global) -> PackageSet {
+        let mut pending = Vec::new();
         for (i, &selected) in seeds.iter().enumerate() {
             if selected {
                 pending.push(i);
@@ -241,7 +236,7 @@ impl WorkspaceGraph {
                 }
             } else {
                 for dep in self.packages[next].deps.iter() {
-                    if let Some(&i) = self.by_dir.0.get(dep.as_bytes()) {
+                    if let Some(&i) = self.by_dir.get(dep.as_bytes()) {
                         visit(i);
                     }
                 }
@@ -298,9 +293,9 @@ enum Expr<'a> {
     Changed,
     Dependencies {
         reverse: bool,
-        input: Covariant<'static, Box<Expr<'a>>>,
+        input: Box<Expr<'a>>,
     },
-    Set(SetOp, Covariant<'static, Box<Expr<'a>>>, Covariant<'static, Box<Expr<'a>>>),
+    Set(SetOp, Box<Expr<'a>>, Box<Expr<'a>>),
 }
 
 impl Expr<'_> {
@@ -308,7 +303,7 @@ impl Expr<'_> {
         &self,
         graph: &WorkspaceGraph,
         changed: &[bool],
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> PackageSet {
         match self {
             Self::Pattern(pattern) => {
@@ -347,7 +342,7 @@ struct SelectorParser<'a> {
 }
 
 impl<'a> SelectorParser<'a> {
-    fn parse(spec: &'a str, alloc: Alloc<'static>) -> Result<(Expr<'a>, bool), CliError> {
+    fn parse(spec: &'a str, alloc: std::alloc::Global) -> Result<(Expr<'a>, bool), CliError> {
         let mut parser = Self {
             rest: spec,
             input_len: spec.len(),
@@ -396,7 +391,7 @@ impl<'a> SelectorParser<'a> {
 
     /// Intersection binds more tightly than union and difference. Hyphens inside bare names
     /// are literal, so use spaces or call boundaries to separate a difference.
-    fn expression(&mut self, min_precedence: u8, alloc: Alloc<'static>) -> Result<Expr<'a>, CliError> {
+    fn expression(&mut self, min_precedence: u8, alloc: std::alloc::Global) -> Result<Expr<'a>, CliError> {
         let mut left = self.atom(alloc)?;
         loop {
             self.rest = self.rest.trim_start();
@@ -414,14 +409,14 @@ impl<'a> SelectorParser<'a> {
             let right = self.expression(precedence + 1, alloc)?;
             left = Expr::Set(
                 op,
-                Covariant::new(Box::new(left, alloc), alloc),
-                Covariant::new(Box::new(right, alloc), alloc),
+                Box::new(left),
+                Box::new(right),
             );
         }
         Ok(left)
     }
 
-    fn atom(&mut self, alloc: Alloc<'static>) -> Result<Expr<'a>, CliError> {
+    fn atom(&mut self, alloc: std::alloc::Global) -> Result<Expr<'a>, CliError> {
         self.node()?;
         if self.eat('(') {
             let grouped = self.expression(0, alloc)?;
@@ -464,7 +459,7 @@ impl<'a> SelectorParser<'a> {
                 self.close()?;
                 Ok(Expr::Dependencies {
                     reverse: bare == "rdeps",
-                    input: Covariant::new(Box::new(input, alloc), alloc),
+                    input: Box::new(input),
                 })
             }
             "changed" => {
@@ -489,10 +484,10 @@ fn expand_member_patterns(
     raw_members: &[Text],
     excludes: &[MemberPattern],
     indices: &mut Map<Text, usize, foldhash::fast::FixedState>,
-    alloc: Alloc<'static>,
-) -> Result<Scratch<MemberDir>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<MemberDir>, CliError> {
     let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
-    let mut member_dirs = Scratch::new(alloc);
+    let mut member_dirs = Vec::new();
     for raw in raw_members.iter() {
         let pattern = member_pattern(raw.as_str(), alloc)?;
         let explicit = !pattern.parts.iter().any(|part| part.as_str().bytes().any(|b| matches!(b, b'*' | b'?' | b'[')));
@@ -532,7 +527,7 @@ fn virtual_manifest<'a>(
 fn load_workspace_graph(
     root: &Path,
     read_buf: &mut std::vec::Vec<u8>,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<WorkspaceGraph, CliError> {
     let virtual_tree = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing());
     let tree = virtual_tree.as_deref();
@@ -553,9 +548,9 @@ fn load_workspace_graph(
     };
 
     let mut graph = WorkspaceGraph {
-        packages: Scratch::new(alloc),
-        by_dir: guard(Map::with_hasher(FixedState::default()), alloc),
-        dependents: Scratch::new(alloc),
+        packages: Vec::new(),
+        by_dir: Map::with_hasher(FixedState::default()),
+        dependents: Vec::new(),
     };
     let (has_workspace, raw_members, raw_excludes, inherited_paths) = {
         let doc: Value = toml::from_str(root_toml).map_err(|error| invalid_manifest("Cargo.toml", &error))?;
@@ -570,14 +565,14 @@ fn load_workspace_graph(
             )
     };
     if has_workspace {
-        let mut excludes = Scratch::with_capacity(raw_excludes.len(), alloc);
+        let mut excludes = Vec::with_capacity(raw_excludes.len());
         for raw in raw_excludes.iter() {
             excludes.push(member_pattern(raw.as_str(), alloc)?);
         }
         let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
-        let mut indices = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut indices = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut member_dirs = expand_member_patterns(
-            root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices.0,
+            root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices,
             alloc,
         )?;
 
@@ -589,7 +584,7 @@ fn load_workspace_graph(
             for package in &graph.packages[scanned_packages..] {
                 for dir in package.deps.iter() {
                     if !is_excluded(dir.as_str()) {
-                        add_member_dir(&mut member_dirs, &mut indices.0, dir.clone(), true, alloc)?;
+                        add_member_dir(&mut member_dirs, &mut indices, dir.clone(), true, alloc)?;
                     }
                 }
             }
@@ -598,13 +593,13 @@ fn load_workspace_graph(
             if pending.is_empty() {
                 break;
             }
-            let mut manifest_paths = Scratch::with_capacity(pending.len(), alloc);
+            let mut manifest_paths = Vec::with_capacity(pending.len());
             for member in pending.iter() {
                 let mut path = member.dir.clone();
                 path.push_str("/Cargo.toml");
                 manifest_paths.push(path);
             }
-            let mut path_refs = Scratch::with_capacity(pending.len(), alloc);
+            let mut path_refs = Vec::with_capacity(pending.len());
             path_refs.extend(manifest_paths.iter().map(|path| path.as_str()));
             let mut read = Vec::from_iter(core::iter::repeat_n(false, pending.len()));
             let mut on_file = |idx: usize, toml: &str| {
@@ -684,13 +679,13 @@ fn load_workspace_graph(
                 "package selector: duplicate workspace package name {}", pkg.name.as_str()
             ))));
         }
-        let previous = graph.by_dir.0.insert(<[_]>::to_vec(pkg.dir.as_bytes()), i);
+        let previous = graph.by_dir.insert(<[_]>::to_vec(pkg.dir.as_bytes()), i);
         debug_assert!(previous.is_none());
-        graph.dependents.push(Scratch::new(alloc));
+        graph.dependents.push(Vec::new());
     }
     for (i, pkg) in graph.packages.iter().enumerate() {
         for dep in pkg.deps.iter() {
-            if let Some(&owner) = graph.by_dir.0.get(dep.as_bytes()) {
+            if let Some(&owner) = graph.by_dir.get(dep.as_bytes()) {
                 graph.dependents[owner].push(i);
             }
         }
@@ -713,7 +708,7 @@ fn add_member_dir(
     indices: &mut Map<Text, usize, foldhash::fast::FixedState>,
     dir: Text,
     required: bool,
-    _alloc: Alloc<'static>,
+    _alloc: std::alloc::Global,
 ) -> Result<(), CliError> {
     if dir.is_empty() {
         return Ok(());
@@ -738,11 +733,11 @@ fn add_member_dir(
 }
 
 struct MemberPattern {
-    parts: Scratch<Pattern>,
+    parts: Vec<Pattern>,
 }
 
-fn member_pattern(raw: &str, alloc: Alloc<'static>) -> Result<MemberPattern, CliError> {
-    let mut parts = Scratch::new(alloc);
+fn member_pattern(raw: &str, alloc: std::alloc::Global) -> Result<MemberPattern, CliError> {
+    let mut parts = Vec::new();
     if raw.starts_with('/') || raw.as_bytes().get(1) == Some(&b':') || raw.contains(['\\', '\0']) {
         return Err(CliError::Usage("package selector: workspace member patterns must be checkout-relative"));
     }
@@ -770,7 +765,7 @@ impl MemberPattern {
         &self,
         root: &Path,
         tree: Option<&SourceTree>,
-        _alloc: Alloc<'static>,
+        _alloc: std::alloc::Global,
     ) -> Result<Vec<Text>, CliError> {
         let mut dirs = Vec::new();
         dirs.push(String::new());
@@ -857,7 +852,7 @@ impl<'a> CheckoutGitFiles<'a> {
 }
 
 impl GitFiles for CheckoutGitFiles<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
         let Some(path) = Self::plain_path(rel) else {
             return false;
         };
@@ -885,7 +880,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         }
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool {
         let Ok(count) = usize::try_from(len) else {
             return false;
         };
@@ -977,7 +972,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         })
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
+    fn list(&mut self, rel: &str, into: &mut Vec<String>) {
         let trimmed = rel.trim_start_matches("./").trim_end_matches('/');
         let Some(path) = (trimmed.is_empty() || trimmed == ".").then_some(Path::new(""))
             .or_else(|| Self::plain_path(trimmed)) else { return };
@@ -993,7 +988,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         for entry in listed {
             match entry {
                 Ok(entry) => if let Some(name) = entry.file_name().to_str() {
-                    into.push(GuardedString::from_str(name, alloc));
+                    into.push(std::string::String::from(name));
                 },
                 Err(err) => {
                     self.record_error(err);
@@ -1014,13 +1009,13 @@ impl GitFiles for CheckoutGitFiles<'_> {
 ///
 /// Fails with a typed [`CliError`] if `root` is not inside a readable git repository or if git
 /// status cannot be evaluated, including staged changes the status reader cannot prove.
-pub(crate) fn detect_changed_files<'a>(
+pub(crate) fn detect_changed_files(
     root: &Path,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<String>, CliError> {
+    _alloc: std::alloc::Global,
+) -> Result<Vec<String>, CliError> {
     let mut files = CheckoutGitFiles::new(root);
     let answer = {
-        git::answer(Question::Status { untracked: true, all: true }, "", Vcs::Served, &mut files, alloc)
+        git::answer(Question::Status { untracked: true, all: true }, "", Vcs::Served, &mut files)
     };
     if let Some(io_err) = files.io_error {
         return Err(CliError::Fs(io_err));
@@ -1039,11 +1034,11 @@ pub(crate) fn detect_changed_files<'a>(
     // The served status emits one plain path after a three-byte status prefix. A literal
     // " -> " is valid inside that path. The reader refuses paths that need quoting.
     {
-        let mut paths = Scratch::new(alloc);
+        let mut paths = Vec::new();
         paths.extend(answer.stdout.lines().filter_map(|line| line.get(3..)));
         paths.sort_unstable();
         dedup_sorted(&mut paths);
-        let mut out = Scratch::with_capacity(paths.len(), alloc);
+        let mut out = Vec::with_capacity(paths.len());
         for &path in paths.iter() {
             out.push(str::to_owned(path));
         }
@@ -1057,18 +1052,17 @@ pub(crate) fn detect_changed_files<'a>(
 ///
 /// Multiple `-p` specs are combined via set union (`|`). Source predicates are rejected
 /// during parsing, before reading any manifests or git metadata.
-pub(crate) fn expand_package_specs<'f>(
+pub(crate) fn expand_package_specs(
     root: &Path,
     specs: &[&str],
-    frame: &'f Frame,
-    alloc: Alloc<'static>,
-) -> Result<ExpandedPackages<'f>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<ExpandedPackages, CliError> {
     if specs.is_empty() || specs.iter().all(|spec| is_plain_package_name(spec)) {
         return Ok(ExpandedPackages::Plain);
     }
 
     {
-        let mut expressions = Scratch::with_capacity(specs.len(), alloc);
+        let mut expressions = Vec::with_capacity(specs.len());
         let mut uses_changed = false;
         for &spec in specs {
             let (expr, needs_changed) = SelectorParser::parse(spec, alloc)?;
@@ -1092,24 +1086,16 @@ pub(crate) fn expand_package_specs<'f>(
                 *a |= b;
             }
         }
-        let mut names: Scratch<&'f str> = Scratch::new(alloc);
-        for (pkg, &keep) in graph.packages.iter().zip(selected.iter()) {
-            if keep {
-                names.push(frame.alloc_str(pkg.name.as_str()));
-            }
-        }
-
-        Ok(ExpandedPackages::Query {
-            packages: frame.alloc_slice_copy(names.as_slice()),
-            total_members: graph.packages.len(),
-        })
+        let total_members = graph.packages.len();
+        let packages = graph.packages.into_iter().zip(selected)
+            .filter_map(|(pkg, keep)| keep.then_some(pkg.name)).collect();
+        Ok(ExpandedPackages::Query { packages, total_members })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use blaze_mem::{Frame, Tag};
 
     use super::{ExpandedPackages, detect_changed_files, expand_package_specs};
 
@@ -1170,11 +1156,10 @@ blaze-core-pkg = { path = "../core" }
     fn plain_fast_path_skips_manifest_io() {
         let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
         let root = temp.path();
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         // No Cargo.toml exists at all; plain package names must return `Plain` with ZERO IO.
-        let res = expand_package_specs(root, &["blaze-cli", "blaze_core"], &frame, alloc)
+        let res = expand_package_specs(root, &["blaze-cli", "blaze_core"], alloc)
             .expect("plain fast path");
         assert_eq!(res, ExpandedPackages::Plain);
 
@@ -1182,7 +1167,7 @@ blaze-core-pkg = { path = "../core" }
             "sigs(Dir)", "fields(Dir)", "item(read)", "callers(read)", "tests()",
             "search(read)", "context(fs)", "entropy()", "drift()",
         ] {
-            let err = expand_package_specs(root, &[predicate], &frame, alloc)
+            let err = expand_package_specs(root, &[predicate], alloc)
                 .expect_err("source predicate must fail before reading manifests");
             let crate::CliError::UsageText(text) = err else {
                 panic!("expected a selector usage error");
@@ -1195,8 +1180,7 @@ blaze-core-pkg = { path = "../core" }
     fn remote_github_pack_package_queries_use_virtual_manifests_and_globs() {
         let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
         let root = temp.path();
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
         let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(heap));
         for (path, bytes) in [
             ("Cargo.toml", SAMPLE_ROOT_CARGO),
@@ -1207,9 +1191,9 @@ blaze-core-pkg = { path = "../core" }
             tree.apply_workspace_edit(path, bytes, None).expect("virtual file");
         }
         let _guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(tree.clone()));
-        let query = || expand_package_specs(root, &["deps(blaze-cli-pkg)"], &frame, heap.alloc());
+        let query = || expand_package_specs(root, &["deps(blaze-cli-pkg)"], std::alloc::Global);
         assert_eq!(query().expect("virtual deps"), ExpandedPackages::Query {
-            packages: &["blaze-core-pkg"], total_members: 2,
+            packages: vec!["blaze-core-pkg".to_owned()], total_members: 2,
         });
         tree.apply_workspace_edit("crates/extra/Cargo.toml", &[0xff], None).expect("invalid UTF-8");
         assert!((query()).is_err());
@@ -1220,8 +1204,7 @@ blaze-core-pkg = { path = "../core" }
     fn expands_globs_deps_rdeps_diff_and_rejects_source_queries() {
         let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
         let root = temp.path();
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         setup_sample_workspace(root);
         write_file(
@@ -1231,7 +1214,7 @@ blaze-core-pkg = { path = "../core" }
         );
 
         let ExpandedPackages::Query { packages, total_members } =
-            expand_package_specs(root, &["blaze-* - blaze-gui-pkg"], &frame, alloc)
+            expand_package_specs(root, &["blaze-* - blaze-gui-pkg"], alloc)
                 .expect("glob diff")
         else {
             panic!("expected Query");
@@ -1240,7 +1223,7 @@ blaze-core-pkg = { path = "../core" }
         assert_eq!(packages, &["blaze-cli-pkg", "blaze-core-pkg"]);
 
         let ExpandedPackages::Query { packages: rdeps, .. } =
-            expand_package_specs(root, &["rdeps(blaze-core-pkg)"], &frame, alloc)
+            expand_package_specs(root, &["rdeps(blaze-core-pkg)"], alloc)
                 .expect("rdeps")
         else {
             panic!("expected Query");
@@ -1248,7 +1231,7 @@ blaze-core-pkg = { path = "../core" }
         assert_eq!(rdeps, &["blaze-cli-pkg", "blaze-gui-pkg"]);
 
         let ExpandedPackages::Query { packages: deps, .. } =
-            expand_package_specs(root, &["deps(blaze-cli-pkg)"], &frame, alloc)
+            expand_package_specs(root, &["deps(blaze-cli-pkg)"], alloc)
                 .expect("deps")
         else {
             panic!("expected Query");
@@ -1256,10 +1239,7 @@ blaze-core-pkg = { path = "../core" }
         assert_eq!(deps, &["blaze-core-pkg"]);
 
         let ExpandedPackages::Query { packages: composed, .. } = expand_package_specs(
-            root,
-            &["(pkg('blaze-???-pkg') & rdeps(blaze-core-pkg)) - blaze-gui-pkg", "blaze-core-pkg"],
-            &frame,
-            alloc,
+            root, &["(pkg('blaze-???-pkg') & rdeps(blaze-core-pkg)) - blaze-gui-pkg", "blaze-core-pkg"], alloc
         )
         .expect("composed query") else {
             panic!("expected Query");
@@ -1268,29 +1248,28 @@ blaze-core-pkg = { path = "../core" }
 
         // Empty query match returns empty slice (caller turns into `PickError::EmptySelector`).
         let ExpandedPackages::Query { packages: empty, .. } =
-            expand_package_specs(root, &["nonexistent-*"], &frame, alloc).expect("empty glob")
+            expand_package_specs(root, &["nonexistent-*"], alloc).expect("empty glob")
         else {
             panic!("expected Query");
         };
         assert!(empty.is_empty());
 
         // Source-only query must be rejected in `-p`.
-        assert!((expand_package_specs(root, &["sigs(Dir)"], &frame, alloc)).is_err());
-        assert!((expand_package_specs(root, &["tests(pure)"], &frame, alloc)).is_err());
+        assert!(expand_package_specs(root, &["sigs(Dir)"], alloc).is_err());
+        assert!(expand_package_specs(root, &["tests(pure)"], alloc).is_err());
     }
 
     #[test]
     fn changed_errors_outside_git_repo_and_detects_untracked_files_in_sim_git_repo() {
         let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
         let root = temp.path();
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         setup_sample_workspace(root);
 
         // No `.git`: `detect_changed_files` and `changed()` MUST return a typed error (Rule 3).
         assert!((detect_changed_files(root, alloc)).is_err());
-        assert!((expand_package_specs(root, &["changed()"], &frame, alloc)).is_err());
+        assert!(expand_package_specs(root, &["changed()"], alloc).is_err());
 
         // Initialize minimal `.git` repo and add an untracked file under `crates/cli/src/main.rs`.
         init_git_repo(root);
@@ -1304,7 +1283,7 @@ blaze-core-pkg = { path = "../core" }
         );
 
         let ExpandedPackages::Query { packages, .. } =
-            expand_package_specs(root, &["changed()"], &frame, alloc).expect("changed()")
+            expand_package_specs(root, &["changed()"], alloc).expect("changed()")
         else {
             panic!("expected Query");
         };

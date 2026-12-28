@@ -3,7 +3,7 @@
 //! Zero `rustdoc`, zero `rustc`, zero silent skip:
 //! - Pure `#![no_std]`-style extractor (`extract_file`, `wrap_for_check`, `wrap_for_test`,
 //!   `lib_doctest_enabled`, `collect_mod_files`) parses `///`, `//!`, `/** ... */`, `/*! ... */`,
-//!   and `#[doc = "..."]` / `#![doc = "..."]` fenced Rust code blocks using explicit `Alloc<'a>`.
+//!   and `#[doc = "..."]` / `#![doc = "..."]` fenced Rust code blocks.
 //! - Respects `[lib] doctest = false` in `Cargo.toml`, fence attributes (`ignore`, `text` and
 //!   other non-Rust languages, `no_run`, `compile_fail`, `should_panic`, `edition2015`/`2018`/
 //!   `2021`/`2024`), hidden `# ` lines, `##` unescaping, `#![...]` hoisting, and automatic
@@ -24,16 +24,11 @@ use blaze_driver::doctest::{
 pub(crate) use blaze_driver::doctest::{contains_fn_main, is_error_code_token, preprocess_hidden_lines};
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass};
-use blaze_ladder::format_covariant;
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
-use blaze_int::Int as _;
-use crate::guarded::{Scratch, format_scratch, guard};
 use blaze_run::plan::{Filter, Ignored};
 use blaze_run::report::Format;
-use blaze_mem::Frame;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::test_args::TestArgs;
 use crate::{CheckDriver, CheckOpts, CliError, Flags, TestOpts};
@@ -106,10 +101,10 @@ pub(crate) struct Doctest {
     pub(crate) has_main: bool,
 }
 
-impl<'a> Doctest {
+impl Doctest {
     /// Deterministic display name used for filtering and reporting (`<pkg>::<file>:<line>`).
-    pub(crate) fn display_name(&self, package: &str, alloc: Alloc<'a>) -> String {
-        format_scratch(alloc, format_args!("{package}::{}:{}", self.file.as_str(), self.line))
+    pub(crate) fn display_name(&self, package: &str) -> String {
+        std::fmt::format(format_args!("{package}::{}:{}", self.file.as_str(), self.line))
     }
 }
 
@@ -122,7 +117,7 @@ struct DocLine {
 
 /// One logical block of contiguous doc comments/attributes (all outer or all inner).
 struct DocBlock {
-    lines: Scratch<DocLine>,
+    lines: Vec<DocLine>,
 }
 
 /// Counts from running (or listing) extracted doctests.
@@ -146,11 +141,7 @@ impl DoctestSummary {
 #[cfg(test)]
 /// Returns whether `[lib]` doctests are enabled in `manifest_toml` (`doctest = false` opts out).
 pub(crate) fn lib_doctest_enabled(manifest_toml: &str) -> bool {
-    let Ok(frame) = Frame::with_reserve(64 << 10, blaze_mem::Tag::Other) else {
-        return true;
-    };
-    let erased = blaze_own::Erased::new(&frame);
-    let Ok(mut layout) = blaze_manifest::layout::Layout::new("", erased.handle()) else {
+    let Ok(mut layout) = blaze_manifest::layout::Layout::new("") else {
         return true;
     };
     for _ in 0..16 {
@@ -192,28 +183,27 @@ pub(crate) fn lib_doctest_enabled(manifest_toml: &str) -> bool {
 }
 
 /// Extracts all Rust doctests from a single Rust source file `source` at `file_path`.
-pub(crate) fn extract_file<'a>(
+pub(crate) fn extract_file(
     file_path: &str,
     source: &str,
     default_edition: DoctestEdition,
-    alloc: Alloc<'a>,
-) -> Scratch<Doctest> {
-    let blocks = collect_doc_blocks(source, alloc);
-    let mut out = { Scratch::new(alloc) };
+) -> Vec<Doctest> {
+    let blocks = collect_doc_blocks(source);
+    let mut out = { Vec::new() };
     for block in blocks.iter() {
-        extract_fenced_blocks(file_path, block, default_edition, &mut out, alloc);
+        extract_fenced_blocks(file_path, block, default_edition, &mut out);
     }
     out
 }
 
 /// Scans `source` lexically (skipping non-doc comments, strings, raw strings, and char literals)
 /// and collects contiguous doc comment / `#[doc = "..."]` blocks with exact 1-based line numbers.
-fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<DocBlock> {
+fn collect_doc_blocks(source: &str) -> Vec<DocBlock> {
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
     let mut line: u32 = 1;
-    let mut blocks = { Scratch::new(alloc) };
+    let mut blocks = { Vec::new() };
     // Current contiguous doc block and whether it is inner (`//!`, `/*!`, `#![doc = ...]`).
     let mut cur: Option<(bool, DocBlock)> = None;
 
@@ -232,7 +222,7 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<DocBlock> {
         if cur.as_ref().map_or(false, |(cur_inner, _)| *cur_inner != inner) {
             flush(cur, blocks);
         }
-        let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
+        let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Vec::new() }) });
         block.lines.push(DocLine { line: doc_line, source_at, text: str::to_owned(text) });
     };
 
@@ -288,10 +278,10 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<DocBlock> {
             let raw = &source[i..end_idx];
             if raw.len() >= 5 && raw.starts_with("/**") && !raw.starts_with("/***") && raw.ends_with("*/") {
                 let inner_text = &raw[3..raw.len() - 2];
-                push_block_comment_lines(&mut cur, &mut blocks, false, start_line, i, inner_text, alloc);
+                push_block_comment_lines(&mut cur, &mut blocks, false, start_line, i, inner_text);
             } else if raw.len() >= 5 && raw.starts_with("/*!") && raw.ends_with("*/") {
                 let inner_text = &raw[3..raw.len() - 2];
-                push_block_comment_lines(&mut cur, &mut blocks, true, start_line, i, inner_text, alloc);
+                push_block_comment_lines(&mut cur, &mut blocks, true, start_line, i, inner_text);
             } else {
                 flush(&mut cur, &mut blocks);
             }
@@ -301,7 +291,7 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<DocBlock> {
         }
 
         // Doc attribute: `#[doc = "..."]` or `#![doc = "..."]`.
-        let attr = if b == b'#' { try_parse_doc_attr(source, i, line, alloc) } else { None };
+        let attr = if b == b'#' { try_parse_doc_attr(source, i, line) } else { None };
         if let Some((inner, decoded, next_i, next_line)) = attr {
             let mut attr_line = line;
             for piece in decoded.as_str().split('\n') {
@@ -350,21 +340,20 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<DocBlock> {
     blocks
 }
 
-fn push_block_comment_lines<'a>(
+fn push_block_comment_lines(
     cur: &mut Option<(bool, DocBlock)>,
     blocks: &mut Vec<DocBlock>,
     inner: bool,
     start_line: u32,
     source_at: usize,
     text: &str,
-    alloc: Alloc<'a>,
 ) {
     if cur.as_ref().map_or(false, |(cur_inner, _)| *cur_inner != inner) {
         if let Some((_, block)) = cur.take().filter(|(_, block)| !block.lines.is_empty()) {
             blocks.push(block);
         }
     }
-    let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
+    let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Vec::new() }) });
     let mut line_no = start_line;
     for (idx, raw) in text.split('\n').enumerate() {
         let mut s = raw.strip_suffix('\r').unwrap_or(raw);
@@ -383,11 +372,10 @@ fn push_block_comment_lines<'a>(
     }
 }
 
-fn try_parse_doc_attr<'a>(
+fn try_parse_doc_attr(
     source: &str,
     start: usize,
     start_line: u32,
-    alloc: Alloc<'a>,
 ) -> Option<(bool, String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -425,12 +413,12 @@ fn try_parse_doc_attr<'a>(
     skip_ws_lines(bytes, &mut i, &mut line);
 
     let decoded = if i < len && bytes[i] == b'"' {
-        let (text, next_i, next_line) = { parse_quoted_string_literal(source, i, line, alloc)? };
+        let (text, next_i, next_line) = { parse_quoted_string_literal(source, i, line)? };
         i = next_i;
         line = next_line;
         text
     } else if i < len && bytes[i] == b'r' {
-        let (text, next_i, next_line) = parse_raw_string_literal(source, i, line, alloc)?;
+        let (text, next_i, next_line) = parse_raw_string_literal(source, i, line)?;
         i = next_i;
         line = next_line;
         text
@@ -446,11 +434,10 @@ fn try_parse_doc_attr<'a>(
     Some((inner, decoded, i, line))
 }
 
-fn parse_raw_string_literal<'a>(
+fn parse_raw_string_literal(
     source: &str,
     start: usize,
     mut line: u32,
-    _alloc: Alloc<'a>,
 ) -> Option<(String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -484,11 +471,10 @@ fn parse_raw_string_literal<'a>(
     None
 }
 
-fn parse_quoted_string_literal<'a>(
+fn parse_quoted_string_literal(
     source: &str,
     start: usize,
     mut line: u32,
-    _alloc: Alloc<'a>,
 ) -> Option<(String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -569,7 +555,7 @@ struct FenceAttrs {
 }
 
 /// Parses a Markdown fence info string according to Rust doctest rules.
-fn parse_fence_info<'a>(info: &str, _alloc: Alloc<'a>) -> FenceAttrs {
+fn parse_fence_info(info: &str) -> FenceAttrs {
     let trimmed = info.trim();
     if trimmed.is_empty() {
         return FenceAttrs { is_rust: true, kind: DoctestKind::Run, ignore: false, edition: None };
@@ -624,12 +610,11 @@ fn parse_fence_info<'a>(info: &str, _alloc: Alloc<'a>) -> FenceAttrs {
 }
 
 /// Extracts fenced Rust code blocks from a single logical `DocBlock`.
-fn extract_fenced_blocks<'a>(
+fn extract_fenced_blocks(
     file_path: &str,
     block: &DocBlock,
     default_edition: DoctestEdition,
     out: &mut Vec<Doctest>,
-    alloc: Alloc<'a>,
 ) {
     // Strip common leading spaces across non-empty lines of the doc block (CommonMark/rustdoc).
     let common_indent = block
@@ -674,11 +659,11 @@ fn extract_fenced_blocks<'a>(
             if !closed && raw_code.is_empty() {
                 continue;
             }
-            let attrs = parse_fence_info(info, alloc);
+            let attrs = parse_fence_info(info);
             if !attrs.is_rust {
                 continue;
             }
-            let code = { preprocess_hidden_lines(raw_code.as_str(), alloc) };
+            let code = { preprocess_hidden_lines(raw_code.as_str()) };
             let has_main = contains_fn_main(code.as_str());
             out.push(Doctest {
                 file: str::to_owned(file_path),
@@ -699,8 +684,8 @@ fn extract_fenced_blocks<'a>(
 
 /// Wraps `doctest` into a complete standalone Rust `src/main.rs` suitable for `blaze check`
 /// (`compile_fail` and `no_run` doctests), adding `fn main()` unless present or disabled.
-pub(crate) fn wrap_for_check<'a>(doctest: &Doctest, alloc: Alloc<'a>) -> String {
-    let (attrs, body) = split_crate_attrs(doctest.code.as_str(), alloc);
+pub(crate) fn wrap_for_check(doctest: &Doctest) -> String {
+    let (attrs, body) = split_crate_attrs(doctest.code.as_str());
     let mut out = String::new();
     out.push_str(attrs.as_str());
     if doctest.has_main || contains_no_main_attr(attrs.as_str()) {
@@ -721,8 +706,8 @@ pub(crate) fn wrap_for_check<'a>(doctest: &Doctest, alloc: Alloc<'a>) -> String 
 
 /// Wraps `doctest` into a `src/lib.rs` with a single `#[test]` entry suitable for execution under
 /// Blaze's own `blaze test --lib` runner (`run` and `should_panic` doctests).
-pub(crate) fn wrap_for_test<'a>(doctest: &Doctest, alloc: Alloc<'a>) -> String {
-    let (attrs, body) = split_crate_attrs(doctest.code.as_str(), alloc);
+pub(crate) fn wrap_for_test(doctest: &Doctest) -> String {
+    let (attrs, body) = split_crate_attrs(doctest.code.as_str());
     let should_panic = matches!(doctest.kind, DoctestKind::ShouldPanic);
     let mut out = String::new();
     out.push_str(attrs.as_str());
@@ -795,27 +780,25 @@ fn skip_tree<'s>(words: &mut impl Iterator<Item = (&'s str, bool)>) {
 }
 
 #[derive(Debug)]
-struct ExternalMod<'s, 'f> {
+struct ExternalMod<'s> {
     name: &'s str,
-    dir: &'f str,
-    explicit: Option<&'f str>,
+    dir: Arc<str>,
+    explicit: Option<String>,
     conditional: bool,
 }
 
-fn scan_external_mods<'s, 'f, 'a>(
+fn scan_external_mods<'s>(
     source: &'s str,
-    parent_dir: &'f str,
-    child_dir: &'f str,
-    frame: &'f Frame,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<ExternalMod<'s, 'f>>, CliError> {
-    use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+    parent_dir: &str,
+    child_dir: &str,
+) -> Result<Vec<ExternalMod<'s>>, CliError> {
+    use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
     // Keep literals whole and discard trivia, so neither line breaks nor semicolons
     // inside a comment, string or #[path] can split a declaration.
     u32::try_from(source.len()).map_err(|_| CliError::Text { what: "doctest module source exceeds 32-bit offsets" })?;
     let mut end = 0usize;
-    let mut words = tokenize(source, FrontmatterAllowed::No, Cpu::BASELINE)
+    let mut words = tokenize(source, FrontmatterAllowed::No)
         .filter_map(|token| {
             let start = end;
             end += usize::try_from(token.len).unwrap_or(usize::MAX);
@@ -825,10 +808,10 @@ fn scan_external_mods<'s, 'f, 'a>(
             Some((&source[start..end], matches!(token.kind, TokenKind::Ident | TokenKind::RawIdent)))
         })
         .peekable();
-    let mut out = Scratch::new(alloc);
-    let mut scopes = Scratch::new(alloc);
-    let mut dir = child_dir;
-    let mut path_base = parent_dir;
+    let mut out = Vec::new();
+    let mut scopes = Vec::new();
+    let mut dir: Arc<str> = Arc::from(child_dir);
+    let mut path_base: Arc<str> = Arc::from(parent_dir);
     let mut conditional = false;
     let mut cfg_pending = false;
     let mut cfg_test_pending = false;
@@ -891,30 +874,31 @@ fn scan_external_mods<'s, 'f, 'a>(
             } else {
                 let explicit = if let Some(literal) = path_pending {
                     let parsed = if literal.starts_with('r') {
-                        parse_raw_string_literal(literal, 0, 1, alloc)
+                        parse_raw_string_literal(literal, 0, 1)
                     } else {
-                        parse_quoted_string_literal(literal, 0, 1, alloc)
+                        parse_quoted_string_literal(literal, 0, 1)
                     };
                     let (path, _, _) = parsed.filter(|(_, end, _)| *end == literal.len())
                         .ok_or_else(|| CliError::Text { what: "invalid doctest module path literal" })?;
-                    Some(join_rel(path_base, path.as_str(), "", frame)?)
+                    Some(join_rel(&path_base, path.as_str(), "")?)
                 } else {
                     None
                 };
                 if body == ";" {
-                    out.push(ExternalMod { name, dir, explicit, conditional: conditional || cfg_pending });
+                    out.push(ExternalMod { name, dir: Arc::clone(&dir), explicit, conditional: conditional || cfg_pending });
                 } else if body == "{" {
-                    scopes.push((dir, path_base, conditional));
-                    dir = match explicit {
+                    let next = match explicit {
                         Some(path) => path,
-                        None => join_rel(dir, name, "", frame)?,
+                        None => join_rel(&dir, name, "")?,
                     };
-                    path_base = dir;
+                    scopes.push((dir, path_base, conditional));
+                    dir = Arc::from(next);
+                    path_base = Arc::clone(&dir);
                     conditional |= cfg_pending;
                 }
             }
         } else if word == "{" {
-            scopes.push((dir, path_base, conditional));
+            scopes.push((Arc::clone(&dir), Arc::clone(&path_base), conditional));
         } else if word == "}" {
             if let Some(scope) = scopes.pop() {
                 (dir, path_base, conditional) = scope;
@@ -939,20 +923,17 @@ pub(crate) struct LibDoctestTarget {
 }
 
 /// Discovers library targets for `selected_packages` (respecting `[lib] doctest = false`).
-pub(crate) fn discover_lib_targets<'a>(
+pub(crate) fn discover_lib_targets(
     root: &Path,
     selected_packages: &[&str],
     manifest_path: Option<&str>,
-    frame: &Frame,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<LibDoctestTarget>, CliError> {
+) -> Result<Vec<LibDoctestTarget>, CliError> {
     let start = match manifest_path {
-        Some(mp) => crate::units::manifest_start_dir(mp, frame)?,
-        None => "",
+        Some(mp) => crate::units::manifest_start_dir(mp)?,
+        None => String::new(),
     };
-    let refused = |why: &dyn fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
-    let erased = blaze_own::Erased::new(frame);
-    let mut layout = Layout::new(start, erased.handle()).map_err(|e| refused(&e))?;
+    let refused = |why: &dyn fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
+    let mut layout = Layout::new(&start).map_err(|e| refused(&e))?;
     let units = {
         let mut done = None;
         for _ in 0..64 {
@@ -967,19 +948,19 @@ pub(crate) fn discover_lib_targets<'a>(
                             Need::Manifest(path) => {
                                 let mut bytes = std::vec::Vec::new();
                                 let text: Option<&str> = match crate::sweep::read_checkout_file(root, path.as_str(), &mut bytes) {
-                                    Ok(_) => Some(&*frame.alloc_str(
+                                    Ok(_) => Some(
                                         core::str::from_utf8(bytes.as_slice())
                                             .map_err(|_| CliError::Text { what: "a manifest is not UTF-8" })?,
-                                    )),
+                                    ),
                                     Err(crate::work::Unread::Fs(err)) if err.kind() == io::ErrorKind::NotFound => None,
                                     Err(err) => return Err(err.into()),
                                 };
                                 layout.manifest(path.as_str(), text).map_err(|e| refused(&e))?;
                             }
                             Need::Listing(dir) => {
-                                let listing = crate::sweep::list_dir(root, dir.as_str(), frame)?;
-                                let entries = listing.as_ref().map(|listing| { let alloc = erased.handle();
-                                    let mut entries = Scratch::with_capacity(listing.len(), alloc);
+                                let listing = crate::sweep::list_dir(root, dir.as_str())?;
+                                let entries = listing.as_ref().map(|listing| {
+                                    let mut entries = Vec::with_capacity(listing.len());
                                     entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
                                     entries
                                 });
@@ -996,9 +977,9 @@ pub(crate) fn discover_lib_targets<'a>(
         units
     };
 
-    let mut out = { Scratch::new(alloc) };
+    let mut out = { Vec::new() };
     let mut selected = {
-        let mut names = Scratch::with_capacity(selected_packages.len(), alloc);
+        let mut names = Vec::with_capacity(selected_packages.len());
         names.extend_from_slice(selected_packages);
         names
     };
@@ -1033,17 +1014,14 @@ pub(crate) fn discover_lib_targets<'a>(
 
 /// Recursively collects a library crate's source files starting from `lib_root` by following
 /// non-`#[cfg(test)]` `mod <name>;` declarations. Deterministic sorted order, bounded by `MAX_CRATE_FILES`.
-pub(crate) fn collect_crate_sources<'a, 'f>(
+pub(crate) fn collect_crate_sources(
     root: &Path,
-    lib_root: &'f str,
-    frame: &'f Frame,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<(&'f str, String)>, CliError> {
-    // A path is shared by the worklist, visited set and sorted output.
-    let mut visited = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-    let mut results = Scratch::new(alloc);
-    let mut queue = { Scratch::new(alloc) };
-    queue.push((join_rel("", lib_root, "", frame)?, true, false));
+    lib_root: &str,
+) -> Result<Vec<(String, String)>, CliError> {
+    let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut results = Vec::new();
+    let mut queue = { Vec::new() };
+    queue.push((join_rel("", lib_root, "")?, true, false));
 
     // A missing candidate is normal (foo.rs or foo/mod.rs). Once queued,
     // only cfg-gated declarations may refer to absent files.
@@ -1055,21 +1033,19 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
         }
     };
     while let Some((file_rel, is_crate_or_mod_root, conditional)) = queue.pop() {
-        if visited.0.contains(&file_rel) {
+        if visited.contains(&file_rel) {
             continue;
         }
         if results.len() >= MAX_CRATE_FILES {
             return Err(CliError::Text { what: "doctest discovery exceeded 1024 source files in one library crate" });
         }
         let mut bytes = std::vec::Vec::new();
-        match crate::sweep::read_checkout_file(root, file_rel, &mut bytes) {
+        match crate::sweep::read_checkout_file(root, &file_rel, &mut bytes) {
             Ok(_) => {}
             Err(crate::work::Unread::Fs(err)) if conditional && err.kind() == io::ErrorKind::NotFound => continue,
             Err(err) => return Err(err.into()),
         }
-        {
-            let _ = visited.0.insert(file_rel);
-        }
+        visited.insert(file_rel.clone());
         let source = core::str::from_utf8(bytes.as_slice())
             .map_err(|_| CliError::Text { what: "a doctest source file is not UTF-8" })?;
         let parent_dir = match file_rel.rsplit_once('/') {
@@ -1079,47 +1055,47 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
         let file_stem = file_rel
             .rsplit('/')
             .next()
-            .unwrap_or(file_rel)
+            .unwrap_or(&file_rel)
             .strip_suffix(".rs")
             .unwrap_or("");
+        let child;
         let child_dir = if is_crate_or_mod_root || file_stem == "mod" || file_stem == "lib" {
             parent_dir
         } else {
-            join_rel(parent_dir, file_stem, "", frame)?
+            child = join_rel(parent_dir, file_stem, "")?;
+            &child
         };
 
-        let mods = { scan_external_mods(source, parent_dir, child_dir, frame, alloc)? };
-        for module in mods.iter() {
+        let mods = scan_external_mods(source, parent_dir, child_dir)?;
+        for module in mods {
             let child_conditional = conditional || module.conditional;
             if let Some(joined) = module.explicit {
                 let is_mod_rs = joined.ends_with("/mod.rs") || joined == "mod.rs";
                 queue.push((joined, is_mod_rs, child_conditional));
                 continue;
             }
-            let cand_file = join_rel(module.dir, module.name, ".rs", frame)?;
-            if is_file(cand_file)? {
+            let cand_file = join_rel(&module.dir, module.name, ".rs")?;
+            if is_file(&cand_file)? {
                 queue.push((cand_file, false, child_conditional));
                 continue;
             }
-            let cand_mod = join_rel(module.dir, module.name, "/mod.rs", frame)?;
-            if is_file(cand_mod)? {
+            let cand_mod = join_rel(&module.dir, module.name, "/mod.rs")?;
+            if is_file(&cand_mod)? {
                 queue.push((cand_mod, true, child_conditional));
             }
         }
-        {
-            results.push((file_rel, str::to_owned(source)));
-        }
+        results.push((file_rel, str::to_owned(source)));
     }
-    results.sort_unstable_by_key(|row| row.0);
+    results.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(results)
 }
 
 /// The directory capability is rooted at the checkout, so sibling packages are reachable.
-fn join_rel<'f>(dir: &str, child: &str, suffix: &str, frame: &'f Frame) -> Result<&'f str, CliError> {
+fn join_rel(dir: &str, child: &str, suffix: &str) -> Result<String, CliError> {
     if child.starts_with('/') {
         return Err(CliError::Text { what: "absolute doctest module path outside checkout" });
     }
-    let mut path = blaze_own::text::format(frame, core::format_args!("{dir}"));
+    let mut path = dir.to_owned();
     for component in child.split('/') {
         match component {
             "" | "." => {}
@@ -1139,12 +1115,12 @@ fn join_rel<'f>(dir: &str, child: &str, suffix: &str, frame: &'f Frame) -> Resul
         }
     }
     path.push_str(suffix);
-    Ok(path.into_bump_str())
+    Ok(path)
 }
 
 /// Computes the relative path from a nested scratch directory (of depth `depth` segments beneath the
 /// checkout root) back to `pkg_dir` (which is relative to the checkout root; `""` for root pkg).
-fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, _alloc: Alloc<'a>) -> String {
+fn rel_path_to_pkg(depth: usize, pkg_dir: &str) -> String {
     let mut s = String::new();
     for idx in 0..depth {
         if idx > 0 {
@@ -1266,7 +1242,7 @@ fn staged_case_id(
         .part(lib.pkg_dir.as_bytes())
         .part(dt.file.as_bytes())
         .id(&parent)
-        .part(&(dt.source_at - parent_at).widen_to::<u64>().to_le_bytes())
+        .part(&((dt.source_at - parent_at) as u64).to_le_bytes())
         .part(dt.raw_code.as_bytes())
         .part(dt.edition.as_str().as_bytes())
         .part(&toolchain.0)
@@ -1293,10 +1269,9 @@ fn staged_case_id(
 fn doctest_parents(
     outline: &blaze_zir::file_items::Outline,
     source: &str,
-    alloc: Alloc<'_>,
 ) -> impl FnMut(usize) -> (ContentId, usize) {
     let mut items = outline.items().iter().peekable();
-    let mut active: Scratch<&blaze_surface::Item> = { Scratch::new(alloc) };
+    let mut active: Vec<&blaze_surface::Item> = { Vec::new() };
     let mut crate_hash = None;
     move |at| {
         while active.last().is_some_and(|item| usize::try_from(item.range.end).unwrap_or(usize::MAX) <= at) {
@@ -1324,7 +1299,7 @@ pub(crate) fn run_doctests_for_checkout(
     out: &mut (dyn io::Write + Send),
     err: &mut (dyn io::Write + Send),
     phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
     flags: &Flags<'_>,
     selected_packages: &[&str],
     doc_only: bool,
@@ -1339,32 +1314,28 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     out: &mut (dyn io::Write + Send),
     err: &mut (dyn io::Write + Send),
     phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
     flags: &Flags<'_>,
     selected_packages: &[&str],
     doc_only: bool,
     toolchain: blaze_toolchain::ToolchainId,
 ) -> Result<DoctestSummary, CliError> {
-    let frame = crate::engine_check::request_frame()?;
-    let frame = &frame;
-    let erased = blaze_own::Erased::new(frame);
-    let alloc = erased.handle();
-
     let checkout_kind = crate::checkout::checkout(flags.dir).map_err(CliError::Path)?;
-    let located = crate::run_package::locate(&checkout_kind, frame)?;
+    let located = crate::run_package::locate(&checkout_kind)?;
     let root = &located.root;
 
-    let libs = discover_lib_targets(root, selected_packages, located.manifest.or(flags.manifest_path), frame, alloc)?;
-    let mut cases = { Scratch::new(alloc) };
+    let manifest = located.manifest.as_deref().or(flags.manifest_path);
+    let libs = discover_lib_targets(root, selected_packages, manifest)?;
+    let mut cases = { Vec::new() };
     for lib in libs.iter() {
-        let files = collect_crate_sources(root, lib.lib_root.as_str(), frame, alloc)?;
-        for &(file_rel, ref source) in files.iter() {
-            let extracted = extract_file(file_rel, source.as_str(), lib.edition, alloc);
+        let files = collect_crate_sources(root, lib.lib_root.as_str())?;
+        for (file_rel, source) in &files {
+            let extracted = extract_file(file_rel, source.as_str(), lib.edition);
             if extracted.is_empty() {
                 continue;
             }
-            let outline = blaze_zir::file_items::outline(source.as_str(), crate::units::syntax_of(lib.edition.syntax()), alloc);
-            let mut parent_of = doctest_parents(&outline, source.as_str(), alloc);
+            let outline = blaze_zir::file_items::outline(source.as_str(), crate::units::syntax_of(lib.edition.syntax()));
+            let mut parent_of = doctest_parents(&outline, source.as_str());
             for dt in extracted {
                 let (parent, parent_at) = parent_of(dt.source_at);
                 cases.push((lib, dt, parent, parent_at));
@@ -1377,7 +1348,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         return Ok(DoctestSummary::default());
     }
 
-    let test_args = match crate::test_args::parse(flags.program.as_slice(), alloc) {
+    let test_args = match crate::test_args::parse(flags.program.as_slice()) {
         Ok(args) => args,
         Err(error) => {
             writeln!(err, "blaze test: {error}").map_err(CliError::Out)?;
@@ -1389,7 +1360,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
 
     if test_args.list {
         for (lib, dt, _, _) in cases.iter() {
-            let name = dt.display_name(lib.package.as_str(), alloc);
+            let name = dt.display_name(lib.package.as_str());
             if !matches_name_filter(name.as_str(), &test_args) {
                 continue;
             }
@@ -1411,24 +1382,24 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     let mut lock = None;
 
     // Check if the active workspace's Cargo.lock exists so we can copy it into each ephemeral doctest crate.
-    let active_lock = match located.manifest.or(flags.manifest_path) {
+    let active_lock = match manifest {
         Some(mp) => {
-            let start_dir = crate::units::manifest_start_dir(mp, frame)?;
-            crate::units::lock_path_for(start_dir, frame)
+            let start_dir = crate::units::manifest_start_dir(mp)?;
+            crate::units::lock_path_for(&start_dir)
         }
-        None => "Cargo.lock",
+        None => std::borrow::Cow::Borrowed("Cargo.lock"),
     };
     let mut lock_buf = std::vec::Vec::new();
-    let root_lock = match crate::sweep::read_checkout_file(root, active_lock, &mut lock_buf) {
+    let root_lock = match crate::sweep::read_checkout_file(root, &active_lock, &mut lock_buf) {
         Ok(_) => Some(core::str::from_utf8(&lock_buf).map_err(|why| {
-            CliError::Program(crate::ManifestRefused::of(&format_args!("{active_lock}: {why}"), frame))
+            CliError::Program(crate::ManifestRefused::of(&format_args!("{active_lock}: {why}")))
         })?),
         Err(crate::work::Unread::Fs(error)) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
 
     for (lib, dt, parent, parent_at) in cases.iter() {
-        let name = dt.display_name(lib.package.as_str(), alloc);
+        let name = dt.display_name(lib.package.as_str());
         if !matches_name_filter(name.as_str(), &test_args) {
             summary.filtered = summary.filtered.saturating_add(1);
             continue;
@@ -1461,7 +1432,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         }
         let deadline_ms = (test_args.deadline.0 / 1_000_000).max(1);
         let id = staged_case_id(lib, dt, *parent, *parent_at, toolchain, flags, deadline_ms);
-        let case_rel = format_covariant(alloc, format_args!("{STAGED_PREFIX}{id:x}"));
+        let case_rel = std::fmt::format(format_args!("{STAGED_PREFIX}{id:x}"));
         let mut cleanup_error = None;
         let guard = ScratchGuard { root, path: PathBuf::from(case_rel.as_str()), error: &mut cleanup_error };
         let verdict = execute_single_doctest(
@@ -1475,8 +1446,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             dt,
             root_lock,
             &test_args,
-            toolchain,
-            alloc,
+            toolchain
         );
 
         drop(guard);
@@ -1496,7 +1466,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         }
         if let Some(error) = cleanup_error {
             return Err(CliError::Program(crate::ManifestRefused::of(
-                &format_args!("removing doctest stage `{case_rel}`: {error}"), frame,
+                &format_args!("removing doctest stage `{case_rel}`: {error}"),
             )));
         }
     }
@@ -1512,7 +1482,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
 fn execute_single_doctest(
     root: &Path,
     phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
     flags: &Flags<'_>,
     case_rel: &str,
     id: ContentId,
@@ -1521,7 +1491,6 @@ fn execute_single_doctest(
     root_lock: Option<&str>,
     test_args: &TestArgs<'_>,
     toolchain: blaze_toolchain::ToolchainId,
-    alloc: Alloc<'_>,
 ) -> CaseVerdict {
     let publish_file = |rel: &str, bytes: &[u8]| -> Result<(), std::string::String> {
         let p = crate::checkout::checked_path(rel).map_err(|e| format!("invalid doctest path `{rel}`: {e}"))?;
@@ -1549,26 +1518,26 @@ fn execute_single_doctest(
 
     // The full digest names the stage. Its first 128 bits distinguish generated package names
     // without exceeding Cargo's package name length limit.
-    let package = format_covariant(alloc, format_args!("blaze_doctest_{:032x}", id.fingerprint().0));
+    let package = std::fmt::format(format_args!("blaze_doctest_{:032x}", id.fingerprint().0));
 
-    let rel_pkg = { rel_path_to_pkg(2, lib.pkg_dir.as_str(), alloc) };
+    let rel_pkg = { rel_path_to_pkg(2, lib.pkg_dir.as_str()) };
     let mut manifest = String::new();
     // Ephemeral doctest crates always declare the enclosing library as a dependency even when
     // a standalone snippet (e.g. `compile_fail` or self-contained example) does not reference it.
     // Allowing `blaze::unused_dependency` here prevents `compile_fail` doctests that should fail
     // for compiling cleanly from falsely passing due to `error[unused-dependency]`.
-    blaze_own::text::format_into(&mut manifest, format_args!(
+    std::fmt::write(&mut manifest, format_args!(
         "[workspace]\n\n[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"{}\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{} = {{ package = \"{}\", path = \"{}\" }}\n",
         dt.edition.as_str(),
         lib.crate_name.as_str(),
         lib.package.as_str(),
         rel_pkg.as_str(),
-    ));
-    let manifest_rel = format_covariant(alloc, format_args!("{case_rel}/Cargo.toml"));
+    )).expect("formatting into a String");
+    let manifest_rel = std::fmt::format(format_args!("{case_rel}/Cargo.toml"));
     if let Err(why) = publish_file(manifest_rel.as_str(), manifest.as_str().as_bytes()) {
         return CaseVerdict::NotRun(why);
     }
-    let lock_rel = format_covariant(alloc, format_args!("{case_rel}/Cargo.lock"));
+    let lock_rel = std::fmt::format(format_args!("{case_rel}/Cargo.lock"));
     let mut lock_text = String::new();
     match root_lock {
         Some(existing) => {
@@ -1576,18 +1545,18 @@ fn execute_single_doctest(
             if !lock_text.as_str().ends_with('\n') {
                 lock_text.push('\n');
             }
-            blaze_own::text::format_into(&mut lock_text, format_args!(
+            std::fmt::write(&mut lock_text, format_args!(
                 "\n[[package]]\nname = \"{package}\"\nversion = \"0.0.0\"\ndependencies = [\n \"{}\",\n]\n",
                 lib.package.as_str(),
-            ));
+            )).expect("formatting into a String");
         }
         None => {
-            blaze_own::text::format_into(&mut lock_text, format_args!(
+            std::fmt::write(&mut lock_text, format_args!(
                 "version = 4\n\n[[package]]\nname = \"{package}\"\nversion = \"0.0.0\"\ndependencies = [\n \"{}\",\n]\n\n[[package]]\nname = \"{}\"\nversion = \"{}\"\n",
                 lib.package.as_str(),
                 lib.package.as_str(),
                 lib.version.as_str(),
-            ));
+            )).expect("formatting into a String");
         }
     }
     if let Err(why) = publish_file(lock_rel.as_str(), lock_text.as_str().as_bytes()) {
@@ -1612,10 +1581,10 @@ fn execute_single_doctest(
         crate::engine_ready_edit::Driver::Phases => CheckDriver::Phases,
         crate::engine_ready_edit::Driver::Ready => CheckDriver::Ready,
     });
-    let _manifest_guard = crate::units::ActiveManifestGuard::enter(Some(manifest_rel.as_str()), heap.shared());
+    let _manifest_guard = crate::units::ActiveManifestGuard::enter(Some(manifest_rel.as_str()));
     if is_check_only {
-        let src = { wrap_for_check(dt, alloc) };
-        let main_rel = format_covariant(alloc, format_args!("{case_rel}/src/main.rs"));
+        let src = { wrap_for_check(dt) };
+        let main_rel = std::fmt::format(format_args!("{case_rel}/src/main.rs"));
         if let Err(why) = publish_file(main_rel.as_str(), src.as_bytes()) {
             return CaseVerdict::NotRun(why);
         }
@@ -1643,8 +1612,8 @@ fn execute_single_doctest(
             }
         }
     } else {
-        let src = { wrap_for_test(dt, alloc) };
-        let lib_rel = format_covariant(alloc, format_args!("{case_rel}/src/lib.rs"));
+        let src = { wrap_for_test(dt) };
+        let lib_rel = std::fmt::format(format_args!("{case_rel}/src/lib.rs"));
         if let Err(why) = publish_file(lib_rel.as_str(), src.as_bytes()) {
             return CaseVerdict::NotRun(why);
         }
@@ -1785,7 +1754,7 @@ fn json_escape(input: &str) -> std::string::String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if c.is_control() => {
-                blaze_own::text::format_into(&mut out, format_args!("\\u{:04x}", u32::from(c)));
+                std::fmt::write(&mut out, format_args!("\\u{:04x}", u32::from(c))).expect("formatting into a String");
             }
             c => out.push(c),
         }
@@ -1796,22 +1765,18 @@ fn json_escape(input: &str) -> std::string::String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, CaseVerdict, CliError, DoctestEdition, DoctestKind, Frame,
+        CaseVerdict, CliError, DoctestEdition, DoctestKind,
         collect_crate_sources, compile_fail_verdict, doctest_parents, extract_file, join_rel,
         lib_doctest_enabled, parse_fence_info, scan_external_mods, wrap_for_check, wrap_for_test,
     };
 
-    fn heap() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
 
     #[test]
     fn doctest_parents_match_reverse_lookup_across_nested_boundaries() {
         let source = "//! crate docs\nmod m { struct S; impl S { /// method\nfn f() {}  }  }";
-        let alloc = heap();
-        let outline = blaze_zir::file_items::outline(source, crate::units::syntax_of(DoctestEdition::E2024.syntax()), alloc);
+        let outline = blaze_zir::file_items::outline(source, crate::units::syntax_of(DoctestEdition::E2024.syntax()));
         assert!(outline.items().len() >= 4);
-        let mut parent_of = doctest_parents(&outline, source, alloc);
+        let mut parent_of = doctest_parents(&outline, source);
         let fallback = blaze_ids::ContentId::of("blaze doctest crate doc source 1", source.as_bytes());
         for at in 0..=source.len() {
             let expected = outline.items().iter().rev()
@@ -1860,7 +1825,7 @@ pub const S: &str = "/// ```\n/// let inside_string = 1;\n/// ```";
 pub const R: &str = r#"/// ```\n/// let inside_raw = 1;\n/// ```"#;
 "##;
 
-        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024, heap());
+        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024);
         assert_eq!(dts.len(), 5, "expected 5 doctests");
 
         assert_eq!(dts[0].line, 2);
@@ -1912,7 +1877,7 @@ pub const R: &str = r#"/// ```\n/// let inside_raw = 1;\n/// ```"#;
 /// ```
 pub fn attrs() {}
 "#;
-        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2021, heap());
+        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2021);
         assert_eq!(dts.len(), 3, "text and sh blocks must be skipped");
 
         assert!(dts[0].ignore);
@@ -1930,7 +1895,7 @@ pub fn attrs() {}
     #[test]
     fn compile_fail_requires_every_listed_error_code() {
         let verdict = |info: &str, emitted: &[&str]| {
-            let attrs = parse_fence_info(info, heap());
+            let attrs = parse_fence_info(info);
             assert!(attrs.is_rust);
             let DoctestKind::CompileFail { expected_codes } = attrs.kind else {
                 panic!("expected compile_fail for {info}");
@@ -1975,15 +1940,14 @@ pub fn attrs() {}
 /// ```
 pub fn wrap_cases() {}
 "#;
-        let alloc = heap();
-        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024, alloc);
+        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024);
         assert_eq!(dts.len(), 3);
 
         // Case 1: hidden `# ` unhidden, bare `#` becomes blank, `##` unescaped to `#`, `#![...]` hoisted, wrapped in `fn main()`.
         assert!(!dts[0].has_main);
         assert!(dts[0].code.as_str().contains("use core::fmt::Debug;"));
         assert!(dts[0].code.as_str().contains("#[allow(unused_variables)]"));
-        let wrapped_check = { wrap_for_check(&dts[0], alloc) };
+        let wrapped_check = { wrap_for_check(&dts[0]) };
         let wrapped_check = wrapped_check.as_str();
         assert!(wrapped_check.starts_with("#![allow(dead_code)]\n"), "{wrapped_check}");
         assert!(wrapped_check.contains("fn main() {"), "{wrapped_check}");
@@ -1991,17 +1955,17 @@ pub fn wrap_cases() {}
 
         // Case 2: explicit `fn main()` is NOT double-wrapped.
         assert!(dts[1].has_main);
-        let wrapped_main = { wrap_for_check(&dts[1], alloc) };
+        let wrapped_main = { wrap_for_check(&dts[1]) };
         let wrapped_main = wrapped_main.as_str();
         assert_eq!(wrapped_main.matches("fn main(").count(), 1, "{wrapped_main}");
-        let wrapped_main_test = { wrap_for_test(&dts[1], alloc) };
+        let wrapped_main_test = { wrap_for_test(&dts[1]) };
         let wrapped_main_test = wrapped_main_test.as_str();
         assert!(wrapped_main_test.contains("#[test]"), "{wrapped_main_test}");
         assert!(wrapped_main_test.contains("__BlazeTerm::__check(main())"), "{wrapped_main_test}");
 
         // Case 3: snippet ending with `Ok(())` gets Result-returning wrapper for `?`.
         assert!(!dts[2].has_main);
-        let wrapped_res = { wrap_for_check(&dts[2], alloc) };
+        let wrapped_res = { wrap_for_check(&dts[2]) };
         let wrapped_res = wrapped_res.as_str();
         assert!(wrapped_res.contains("fn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>>"), "{wrapped_res}");
     }
@@ -2029,17 +1993,16 @@ pub fn wrap_cases() {}
 /// fn main() {}
 /// ```
 "#;
-        let alloc = heap();
-        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024, alloc);
+        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024);
         assert_eq!(dts.len(), 4);
         assert!(!dts[2].has_main);
         assert!(dts[3].has_main);
-        let conditional = { wrap_for_check(&dts[0], alloc) };
+        let conditional = { wrap_for_check(&dts[0]) };
         assert!(conditional.as_str().contains("fn main() {"));
-        let unconditional = { wrap_for_check(&dts[1], alloc) };
+        let unconditional = { wrap_for_check(&dts[1]) };
         assert_eq!(unconditional.as_str(), "#![no_main]\nfn helper() {}\n");
         for dt in dts.iter() {
-            let run = { wrap_for_test(dt, alloc) };
+            let run = { wrap_for_test(dt) };
             assert!(run.as_str().contains("#[test]"));
             assert!(!run.as_str().contains("__BlazeTerm::__check(main())"));
         }
@@ -2060,14 +2023,13 @@ pub fn wrap_cases() {}
 /// }
 /// ```
 "#;
-        let alloc = heap();
-        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024, alloc);
+        let dts = extract_file("src/lib.rs", src, DoctestEdition::E2024);
         assert_eq!(dts.len(), 2);
         assert!(!dts[0].has_main);
         assert!(dts[1].has_main);
         for dt in dts.iter() {
-            let check = { wrap_for_check(dt, alloc) };
-            let run = { wrap_for_test(dt, alloc) };
+            let check = { wrap_for_check(dt) };
+            let run = { wrap_for_test(dt) };
             assert!(check.as_str().contains(dt.code.as_str()));
             assert!(run.as_str().contains(dt.code.as_str()));
         }
@@ -2087,7 +2049,6 @@ pub fn wrap_cases() {}
     #[test]
     fn invalid_second_module_fails_source_discovery() {
         let root = tempfile::Builder::new().prefix("doctest-source-").tempdir_in(".").expect("tempdir");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         for (path, bytes) in [
             ("lib.rs", b"pub mod a; #[cfg(unix)] pub mod b;".as_slice()),
             ("a.rs", b"// valid".as_slice()),
@@ -2095,7 +2056,7 @@ pub fn wrap_cases() {}
         ] {
             std::fs::write(root.path().join(path), bytes).expect("write");
         }
-        let Err(error) = collect_crate_sources(root.path(), "lib.rs", &frame, heap()) else {
+        let Err(error) = collect_crate_sources(root.path(), "lib.rs") else {
             panic!("discovery accepted non-UTF-8 source");
         };
         assert!(matches!(&error, CliError::Text { what } if what.contains("UTF-8")), "{error}");
@@ -2105,7 +2066,6 @@ pub fn wrap_cases() {}
     #[test]
     fn only_conditional_modules_may_have_missing_explicit_paths() {
         let root = tempfile::Builder::new().prefix("doctest-mod-").tempdir_in(".").expect("tempdir");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let source = r##"
             #[cfg(any(unix, windows))] #[path = "missing.rs"] mod absent;
             #[cfg(feature = "extras")] mod extras { #[path = "missing.rs"] mod absent; }
@@ -2121,11 +2081,11 @@ pub fn wrap_cases() {}
         ] {
             std::fs::write(root.path().join(path), text).expect("write");
         }
-        let files = collect_crate_sources(root.path(), "lib.rs", &frame, heap()).expect("discovery");
+        let files = collect_crate_sources(root.path(), "lib.rs").expect("discovery");
         assert_eq!(files.len(), 3);
         assert_eq!(files[0].0, "ab.rs");
         assert_eq!(files[2].0, "raw.rs");
-        let Err(error) = collect_crate_sources(root.path(), "required.rs", &frame, heap()) else {
+        let Err(error) = collect_crate_sources(root.path(), "required.rs") else {
             panic!("discovery accepted a missing required module");
         };
         assert!(matches!(&error, CliError::Fs(err) if err.kind() == std::io::ErrorKind::NotFound), "{error}");
@@ -2134,12 +2094,6 @@ pub fn wrap_cases() {}
 
     #[test]
     fn scans_external_mod_declarations_and_skips_cfg_test_mods() {
-        { let alloc = heap();
-            assert_external_mod_scan(alloc);
-        }
-    }
-
-    fn assert_external_mod_scan(alloc: Alloc<'_>) {
         let src = r#"
 pub mod alpha; pub mod delta; /* mod nope; */ // mod neither;
 const TEXT: &str = "; mod fake;";
@@ -2158,19 +2112,18 @@ pub(crate) mod gamma {
 #[cfg(test)]
 mod unit_tests; #[path = "a;b.rs"] pub(crate) mod last;
 "#;
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let mods = scan_external_mods(src, "pkg/src", "pkg/src/file", &frame, alloc).expect("scan");
+        let mods = scan_external_mods(src, "pkg/src", "pkg/src/file").expect("scan");
         assert_eq!(mods.len(), 7, "{mods:?}");
         assert_eq!(mods[0].name, "alpha");
         assert_eq!(mods[1].name, "delta");
-        assert_eq!(mods[2].explicit, Some("pkg/src/custom/beta_impl.rs"));
+        assert_eq!(mods[2].explicit.as_deref(), Some("pkg/src/custom/beta_impl.rs"));
         assert_eq!(mods[3].name, "child");
-        assert_eq!(mods[3].dir, "pkg/src/file/gamma/inner");
-        assert_eq!(mods[4].explicit, Some("pkg/src/file/sibling.rs"));
-        assert_eq!(mods[5].dir, "pkg/src/file/gamma");
-        assert_eq!(mods[6].explicit, Some("pkg/src/a;b.rs"));
-        assert_eq!(join_rel("pkg/src", "../../shared.rs", "", &frame).expect("sibling"), "shared.rs");
-        let Err(error) = join_rel("pkg/src", "../../../escape.rs", "", &frame) else {
+        assert_eq!(mods[3].dir.as_ref(), "pkg/src/file/gamma/inner");
+        assert_eq!(mods[4].explicit.as_deref(), Some("pkg/src/file/sibling.rs"));
+        assert_eq!(mods[5].dir.as_ref(), "pkg/src/file/gamma");
+        assert_eq!(mods[6].explicit.as_deref(), Some("pkg/src/a;b.rs"));
+        assert_eq!(join_rel("pkg/src", "../../shared.rs", "").expect("sibling"), "shared.rs");
+        let Err(error) = join_rel("pkg/src", "../../../escape.rs", "") else {
             panic!("module path escaped the checkout");
         };
         assert!(matches!(&error, CliError::Text { what } if what.contains("escapes checkout")), "{error}");

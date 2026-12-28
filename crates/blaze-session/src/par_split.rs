@@ -27,16 +27,6 @@ pub(crate) fn for_each_mut<T, E>(
     Ok(())
 }
 
-pub(crate) fn for_each_mut_with<T, S, E>(
-    items: &mut [T],
-    grain: usize,
-    init: impl FnOnce() -> Result<S, E>,
-    mut work: impl FnMut(usize, &mut [T], &mut S) -> Result<(), E>,
-) -> Result<(), E> {
-    let mut state = init()?;
-    for_each_mut(items, grain, |base, slice| work(base, slice, &mut state))
-}
-
 pub(crate) fn balanced_grain(len: usize, workers: NonZeroU32, min_grain: usize) -> usize {
     let leaves = (workers.get() as usize).saturating_mul(4).min(512).max(1);
     len.div_ceil(leaves).max(min_grain.max(1))

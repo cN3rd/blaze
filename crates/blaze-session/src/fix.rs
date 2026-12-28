@@ -20,11 +20,9 @@
 //! renamed over the old, the directory synced): a crash leaves each file old or new, never a part.
 
 use blaze_drive::Name;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_report::frame::words::{Area, HelpKind};
-use blaze_mem::Frame;
 use std::path::{Component, Path};
 use std::io::Write;
 
@@ -123,8 +121,8 @@ impl core::fmt::Display for Id {
 /// Each id's shown length (D70's growth rule): [`SHORT`], or one past the longest prefix it
 /// shares with another finding's id. Findings with the same whole id are one finding printed
 /// twice (one per configuration): they share their length.
-pub(crate) fn lengths(listed: &mut [Listed<'_>], frame: &Frame) {
-    let mut order: GuardedVec<&mut Id> = GuardedVec::with_capacity_in(listed.len(), frame.arena().alloc());
+pub(crate) fn lengths(listed: &mut [Listed<'_>]) {
+    let mut order: GuardedVec<&mut Id> = GuardedVec::with_capacity(listed.len());
     order.extend(listed.iter_mut().map(|row| &mut row.id).filter(|id| id.is_shown()));
     order.sort_unstable_by_key(|id| id.full);
     // Both neighbours constrain the whole run of identical ids.
@@ -205,9 +203,8 @@ impl Listed<'_> {
 pub(crate) const ITEM_GRAMMAR: blaze_surface::Edition = blaze_surface::Edition::E2024;
 
 #[cfg(test)]
-pub(crate) fn item_of(text: &str, at: u32, edition: Option<blaze_surface::Edition>, frame: &Frame) -> (u32, u32, u64) {
-    let erased = blaze_own::Erased::new(frame);
-    let outline = edition.map(|edition| blaze_zir::file_items::outline(text, edition, erased.handle()));
+pub(crate) fn item_of(text: &str, at: u32, edition: Option<blaze_surface::Edition>) -> (u32, u32, u64) {
+    let outline = edition.map(|edition| blaze_zir::file_items::outline(text, edition));
     item_in(outline.as_ref(), text, at)
 }
 
@@ -347,12 +344,12 @@ pub(crate) struct Applied {
 }
 
 /// The findings `selectors` choose, each with a fix, or the refusal.
-fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame: &'a Frame) -> Result<GuardedVec<&'l Listed<'f>>, Refusal<'s>> {
-    let mut chosen: GuardedVec<&'l Listed<'f>> = GuardedVec::new_in(frame.arena().alloc());
+fn choose<'s, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str]) -> Result<GuardedVec<&'l Listed<'f>>, Refusal<'s>> {
+    let mut chosen: GuardedVec<&'l Listed<'f>> = GuardedVec::new();
     // Each finding contributes at most three labels, and each ID can match at
     // most FULL distinct prefixes. Visit a selector's matching range just once.
-    let mut labels = GuardedVec::with_capacity_in(listed.len().saturating_mul(3), frame.arena().alloc());
-    let mut by_id = GuardedVec::with_capacity_in(listed.len(), frame.arena().alloc());
+    let mut labels = GuardedVec::with_capacity(listed.len().saturating_mul(3));
+    let mut by_id = GuardedVec::with_capacity(listed.len());
     for (at, finding) in listed.iter().enumerate() {
         labels.push(("all", at));
         labels.push((finding.code(), at));
@@ -415,8 +412,8 @@ fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame
 
 /// `blaze check --fix <selector>...` on the findings this command's check listed: every refusal
 /// decided first, then each file replaced through `W`. `Ok(Err(..))` wrote nothing.
-pub(crate) fn apply<'f, 's, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'f>], selectors: &[&'s str], frame: &'f Frame) -> Result<Result<Applied, Refusal<'s>>, CliError> {
-    let mut chosen = match choose(listed, selectors, frame) {
+pub(crate) fn apply<'s, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'_>], selectors: &[&'s str]) -> Result<Result<Applied, Refusal<'s>>, CliError> {
+    let mut chosen = match choose(listed, selectors) {
         Ok(chosen) => chosen,
         Err(refusal) => return Ok(Err(refusal)),
     };
@@ -431,7 +428,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(root: &Path, writer: &W, listed: &[Listed
     }
     // Each file as it is now must be the text the ids were made from: read once, here, and
     // kept for the write below (a finding holds its file's digest, never its text).
-    let mut texts: GuardedVec<&[u8]> = GuardedVec::new_in(frame.arena().alloc());
+    let mut texts = Vec::new();
     let groups = || crate::adjacent_runs(chosen.as_slice(), |a, b| a.path == b.path);
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
@@ -452,15 +449,15 @@ pub(crate) fn apply<'f, 's, W: Writer>(root: &Path, writer: &W, listed: &[Listed
                 return Err(CliError::Text { what: "a fix's range is outside its file or splits a UTF-8 character" });
             }
         }
-        texts.push(frame.alloc_slice_copy(&now));
+        texts.push(now);
     }
-    let mut fixed = GuardedVec::with_capacity_in(chosen.len(), frame.arena().alloc());
+    let mut fixed = GuardedVec::with_capacity(chosen.len());
     let files = u32::try_from(texts.len()).map_err(|_| CliError::Text { what: "too many files to fix" })?;
-    let mut texts = texts.iter().copied();
+    let mut texts = texts.into_iter();
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
         let text = texts.next().ok_or_else(|| CliError::Text { what: "missing validated file for a fix" })?;
-        let mut bytes: GuardedVec<u8> = GuardedVec::with_capacity_in(text.len(), frame.arena().alloc());
+        let mut bytes: GuardedVec<u8> = GuardedVec::with_capacity(text.len());
         let mut from = 0usize;
         for finding in group {
             let Some(change) = finding.fix else { return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() })) };
@@ -489,14 +486,13 @@ pub(crate) fn apply<'f, 's, W: Writer>(root: &Path, writer: &W, listed: &[Listed
 /// yet: see main.rs `request`, where the TYPES stage's records are drawn.
 #[expect(clippy::too_many_arguments, reason = "a body's record and the item's place in today's text, each one fact")]
 pub(crate) fn checker_findings<'f>(
-    suggests: &blaze_typeck::suggest::Suggests<'_>,
+    suggests: &blaze_typeck::suggest::Suggests,
     path: &'f str,
     text: &'f [u8],
     (item, item_end, chain): (u32, u32, u64),
     about: Name,
     type_words: &dyn Fn(blaze_typeck::PTy) -> &'f str,
-    alloc: Alloc<'_>,
-    into: &mut Vec<Listed<'f>, &'f Frame>,
+    into: &mut Vec<Listed<'f>>,
 ) -> Result<(), CliError> {
     use blaze_typeck::suggest::{Pick, PickError, Rules, pick};
     let invalid = || CliError::Text { what: "checker suggestion lies outside its item" };
@@ -510,7 +506,7 @@ pub(crate) fn checker_findings<'f>(
     }
     let names = ItemText(item_text);
     for hole in suggests.holes.iter() {
-        let picked = pick(suggests, hole, &names, Rules::All, alloc)
+        let picked = pick(suggests, hole, &names, Rules::All)
             .map_err(|PickError::NotInText(_)| invalid())?;
         let written = item_text.get(usize::try_from(hole.at.start).unwrap_or(usize::MAX)..usize::try_from(hole.at.end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
         let start = item.checked_add(hole.at.start).ok_or_else(invalid)?;

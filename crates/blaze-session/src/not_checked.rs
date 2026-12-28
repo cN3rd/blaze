@@ -13,7 +13,6 @@
 use blaze_drive::not_run::{Cause, by_cause};
 use blaze_drive::{Kind, Name, TaskFailure};
 #[cfg(test)]
-use blaze_mem::Frame;
 
 #[cfg(test)]
 use crate::CliError;
@@ -52,18 +51,14 @@ impl Behind {
 /// command's names step, `None` when it did not run (then crates are not named, only counted).
 pub(crate) fn lines(
     failures: &[TaskFailure],
-    failed: &Failures<'_>,
+    failed: &Failures,
     names: Option<&Names<'_>>,
-    frame: &Frame,
     each: &mut dyn FnMut(&str) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
-    let erased = blaze_own::Erased::new(frame);
-    let alloc = erased.handle();
-    let groups = by_cause(failures, alloc).map_err(CliError::NotRun)?;
-    let groups = groups;
+    let groups = by_cause(failures).map_err(CliError::NotRun)?;
     for group in groups.iter() {
-        let mut words = blaze_own::text::String::new_in(frame);
-        let write = |words: &mut blaze_own::text::String<_>, args: core::fmt::Arguments<'_>| {
+        let mut words = String::new();
+        let write = |words: &mut String, args: core::fmt::Arguments<'_>| {
             core::fmt::write(words, args)
                 .map_err(|_| CliError::Text { what: "a not-checked line's words" })
         };
@@ -82,7 +77,7 @@ pub(crate) fn lines(
         }
         // The crates: each waited `CrateScope` the names step knows, by name and side, sorted
         // and without repeats; every other waited task counted.
-        let mut crates = { crate::guarded::Scratch::with_capacity(group.waited.len(), alloc) };
+        let mut crates = { std::vec::Vec::with_capacity(group.waited.len()) };
         let mut others = 0usize;
         for &task in group.waited.iter() {
             if let (Kind::CrateScope, Some(label)) = (
@@ -121,9 +116,9 @@ pub(crate) fn lines(
 /// The failed task `cause` named by its item: a crate's scope by its crate, a build script by
 /// its file and the crate that reads it, any other by its kind and file, else the drive's name.
 fn cause_words(
-    words: &mut blaze_own::text::String<impl core::alloc::Allocator>,
+    words: &mut String,
     cause: Name,
-    failed: &Failures<'_>,
+    failed: &Failures,
     names: Option<&Names<'_>>,
 ) -> Result<(), CliError> {
     let text = |_: core::fmt::Error| CliError::Text { what: "a not-checked line's words" };

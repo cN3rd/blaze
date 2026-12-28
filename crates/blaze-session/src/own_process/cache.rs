@@ -1,9 +1,9 @@
 //! Optimized code and lowered IR cache.
 
 use super::{
-    Alloc, BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, Driver, ExportLtoMachine,
-    Frame, Front, Hasher, Isa, Lazy, Lent, LentError, LtoProducerId, Namespace, Needs, OptOverride, Os,
-    ParentError, ReservedTag, Scratch, StoreAlloc, TierName, TierUpFront, VerifiedRecordBytes, export_machine,
+    BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, Driver, ExportLtoMachine,
+    Front, Hasher, Isa, Lazy, Lent, LentError, LtoProducerId, Namespace, Needs, OptOverride, Os,
+    ParentError, ReservedTag, StoreAlloc, TierName, TierUpFront, VerifiedRecordBytes, export_machine,
     read_preverified, read_record, resolve_opt_values_in, run_parent, start_list,
 };
 use blaze_cas::plain::{ExtentError, ExtentFamily, ExtentSpec, SnapshotError};
@@ -90,7 +90,7 @@ pub(super) struct CachedLir<'m> {
 
 impl<'m> CachedLir<'m> {
     pub(super) fn probe<'r, 'a, F: Front, D: Driver>(
-        lazy: &Lazy<'r, 'a, TierUpFront<'a, 'm, F, D>, Chosen<'r, 'a>>,
+        lazy: &Lazy<'r, TierUpFront<'m, F, D>, Chosen<'r>>,
         lent: &'m Lent<D, StoreAlloc>,
         needs: &Needs<'a>,
         symbol: [u8; 32],
@@ -291,14 +291,14 @@ pub(super) struct OptInlinedDep {
     pub(super) callee_lir_digest: [u8; 32],
 }
 
-pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Alloc<'a>) -> Option<Scratch<u8>> {
+pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: std::alloc::Global) -> Option<std::vec::Vec<u8>> {
     if deps.is_empty() || deps.len() > MAX_OPT_INLINED_DEPS {
         return None;
     }
     let count = u32::try_from(deps.len()).ok()?;
     let total = 8usize.checked_add(deps.len().checked_mul(96)?)?;
     {
-        let mut out = Scratch::with_capacity(total, alloc);
+        let mut out = std::vec::Vec::with_capacity(total);
         out.extend_from_slice(&OPT_INLINED_DEPS_MAGIC);
         out.extend_from_slice(&count.to_le_bytes());
         for d in deps {
@@ -310,7 +310,7 @@ pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Allo
     }
 }
 
-pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Scratch<OptInlinedDep>> {
+pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: std::alloc::Global) -> Option<std::vec::Vec<OptInlinedDep>> {
     if bytes.len() < 8 || bytes[0..4] != OPT_INLINED_DEPS_MAGIC {
         return None;
     }
@@ -323,7 +323,7 @@ pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> 
         return None;
     }
     {
-        let mut out = Scratch::with_capacity(count, alloc);
+        let mut out = std::vec::Vec::with_capacity(count);
         for row in bytes[8..].chunks_exact(96) {
             out.push(OptInlinedDep {
                 callee_sym: row[..32].try_into().ok()?,
@@ -350,12 +350,12 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     inlined_callees: &[([u8; 32], [u8; 32])],
     mut base_key_of: impl FnMut(&[u8; 32]) -> Option<[u8; 32]>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<bool, LentError> {
     if inlined_callees.len() > MAX_OPT_INLINED_DEPS {
         return Ok(false);
     }
-    let mut deps = { Scratch::with_capacity(inlined_callees.len(), alloc) };
+    let mut deps = { std::vec::Vec::with_capacity(inlined_callees.len()) };
     for &(callee_sym, callee_lir_digest) in inlined_callees {
         // Never publish inlined code unless every dependency can be checked.
         let Some(callee_base_key) = base_key_of(&callee_sym) else { return Ok(false) };
@@ -399,7 +399,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
     mut base_key_of: impl FnMut(&[u8; 32]) -> Option<[u8; 32]>,
     selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<OptLookup<'m>, LentError> {
     let portable = portable_opt_machine(isa).features;
     let mut miss = OptLookup::Miss;
@@ -418,7 +418,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
                 return Ok(OptLookup::Malformed);
             };
             if deps.iter().all(|d| base_key_of(&d.callee_sym) == Some(d.callee_base_key)) {
-                let mut pairs = { Scratch::with_capacity(deps.len(), alloc) };
+                let mut pairs = { std::vec::Vec::with_capacity(deps.len()) };
                 for d in deps.iter() {
                     pairs.push((d.callee_sym, d.callee_lir_digest));
                 }
@@ -662,51 +662,57 @@ fn save_local_opt_record<D: Driver>(
     Ok((rec, true))
 }
 
-pub(super) struct ImageOptScan<'s, 'f, 'a> {
-    pub(super) frame: &'f Frame,
+#[derive(Default)]
+pub(crate) struct ImageOptStorage {
+    values: elsa::FrozenVec<Vec<u8>>,
+    inlined: elsa::FrozenVec<Vec<([u8; 32], [u8; 32])>>,
+}
+
+pub(super) struct ImageOptScan<'s, 'f> {
+    pub(super) storage: &'f ImageOptStorage,
     pub(super) scratch: &'s mut CapVec<u8>,
     pub(super) roots: &'s mut CapVec<(CasKey, CasKey)>,
-    pub(super) overrides: &'s mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub(super) overrides: &'s mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState, std::alloc::Global>,
 }
 
 /// Start with actual first answers. Resolve the selected optimized records
 /// before freezing the list so it also carries their baseline proofs.
-pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
-    lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, D>, Chosen<'r, 'a>>,
+pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
+    lazy: &mut Lazy<'r, TierUpFront<'m, F, D>, Chosen<'r>>,
     needs: &mut Needs<'_>,
-    frame: &'f Frame,
+    storage: &'f ImageOptStorage,
     roots: &mut CapVec<(CasKey, CasKey)>,
-    overrides: &mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState, Alloc<'s>>,
+    overrides: &mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState, std::alloc::Global>,
 ) -> Result<bool, ParentError> {
-    let alloc = Alloc::global();
+    let alloc = std::alloc::Global;
     let mut rows = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut probes = { Scratch::new(alloc) };
+    let mut probes = { std::vec::Vec::new() };
     for group in needs.first().groups() {
         probes.push(group.code.symbol.0);
         rows.insert(group.code.symbol.0, group.code);
     }
     resolve_image_opt_override(
         lazy, probes.iter().copied(), &mut rows, Some(needs),
-        ImageOptScan { frame, scratch: &mut CapVec::new(), roots, overrides },
+        ImageOptScan { storage, scratch: &mut CapVec::new(), roots, overrides },
     )
 }
 
 /// Malformed opt records prevent checkpointing the scan. Storage errors propagate.
 /// Only resolved overrides contribute code roots.
 pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
-    lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, D>, Chosen<'r, 'a>>,
+    lazy: &mut Lazy<'r, TierUpFront<'m, F, D>, Chosen<'r>>,
     probes: impl Iterator<Item = [u8; 32]>,
-    rows: &mut ByHash<[u8; 32], start_list::Row, foldhash::fast::FixedState, Alloc<'_>>,
+    rows: &mut ByHash<[u8; 32], start_list::Row, foldhash::fast::FixedState, std::alloc::Global>,
     mut live: Option<&mut Needs<'_>>,
-    scan: ImageOptScan<'_, 'f, '_>,
+    scan: ImageOptScan<'_, 'f>,
 ) -> Result<bool, ParentError> {
-    let ImageOptScan { frame, scratch, roots, overrides } = scan;
-    let alloc = Alloc::global();
+    let ImageOptScan { storage, scratch, roots, overrides } = scan;
+    let alloc = std::alloc::Global;
     let mut complete = true;
-    let mut pending = { Scratch::new(alloc) };
+    let mut pending = { std::vec::Vec::new() };
     pending.extend(probes);
     let mut selected = CapVec::new();
-    let mut required = { Scratch::new(alloc) };
+    let mut required = { std::vec::Vec::new() };
     let mut next = 0;
     while next < pending.len() {
         let symbol = pending[next];
@@ -776,12 +782,16 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
         if run_parent::opt_functions_known(&view, |target| {
             rows.contains_key(&target.0) || cold.as_ref().map_or(false, |set| set.contains(&target.0))
         }) && resolve_opt_values_in(lazy, symbol, code_bytes, scratch)? {
-            let values: &'f [u8] = if scratch.is_empty() { &[] } else { frame.alloc_slice_copy(scratch.as_slice()) };
-            {  roots.push((ptr, rec)); }
+            let values: &'f [u8] = if scratch.is_empty() {
+                &[]
+            } else {
+                storage.values.push_get(scratch.to_vec())
+            };
+            roots.push((ptr, rec));
             let inlined: &'f [([u8; 32], [u8; 32])] = if selected.is_empty() {
                 &[]
             } else {
-                frame.alloc_slice_copy(selected.as_slice())
+                storage.inlined.push_get(selected.to_vec())
             };
             overrides.insert(symbol, OptOverride::new(row, inlined, code_bytes, values));
         } else {

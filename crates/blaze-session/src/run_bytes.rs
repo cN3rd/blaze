@@ -27,8 +27,6 @@
 //! the store does not hold (an unkeyed instance's, never put) is not placed ahead: it is
 //! resolved at its first call, as a file the folder does not hold is.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedMap as _;
 use core::fmt;
 
 use foldhash::fast::FixedState as BuildKeyHasher;
@@ -42,9 +40,6 @@ use blaze_tier::record::VerifiedRecordBytes;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::{BYTES_RECORD_MOST, Symbol};
-use blaze_own::Alloc;
-use crate::guarded::{Guarded, Scratch, guard};
-
 use crate::boot_image::BootImageMissReason;
 use crate::run_parent::{Folder, Front, ParentError, RecordsDir};
 use crate::start_list::Row;
@@ -164,8 +159,8 @@ impl<'e> DecodedEntry<'e> {
 /// These are the exact names that Walk::step_placed will reconstruct.
 /// The optimized record's own declarations cannot certify a cold edge.
 fn baseline_functions<'a>(
-    front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>, alloc: Alloc<'a>,
-) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>, ParentError> {
+    front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>, alloc: std::alloc::Global,
+) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>, ParentError> {
     let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in(alloc);
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
     let mut functions = ByHashSet::with_capacity_and_hasher_in(declarations.len(), foldhash::fast::FixedState::default(), alloc);
@@ -178,8 +173,8 @@ fn baseline_functions<'a>(
 /// A staged image keeps just the entry slice and its proof per row. Only a
 /// promoted target with a cold edge needs the full declarations again.
 pub(crate) fn staged_functions<'a>(
-    front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>, alloc: Alloc<'a>,
-) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>, ParentError> {
+    front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>, alloc: std::alloc::Global,
+) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>, ParentError> {
     let view = proof.map(|checked| EntryView::read_pinned(bytes, Some(checked)))
         .transpose().map_err(|why| ParentError::Entry { symbol, why })?;
     baseline_functions(front, symbol, DecodedEntry { bytes, view }, alloc)
@@ -187,8 +182,8 @@ pub(crate) fn staged_functions<'a>(
 
 /// Recover a cold edge only from the entry matching the certified row.
 pub(crate) fn admitted_functions<'a>(
-    row: Row, (front, store): (&impl Front, &dyn CodeStore), alloc: Alloc<'a>,
-) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>>, ParentError> {
+    row: Row, (front, store): (&impl Front, &dyn CodeStore), alloc: std::alloc::Global,
+) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>>, ParentError> {
     let mut declared = None;
     if admit_code(row, front, store, |_, _, entry| {
         declared = Some(baseline_functions(front, row.symbol.0, entry, alloc)?);
@@ -224,22 +219,22 @@ pub(crate) fn admit_code<'s, F: Front>(
     Ok(None)
 }
 
-struct Siblings<'a> {
-    symbols: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>,
-    records: ByHash<[u8; 32], Scratch<u8>, foldhash::fast::FixedState, Alloc<'a>>,
+struct Siblings {
+    symbols: ByHashSet<[u8; 32], BuildKeyHasher>,
+    records: ByHash<[u8; 32], Vec<u8>, BuildKeyHasher>,
 }
 
 /// One decode per containing entry, even when a group names every vtable it carries.
 /// Like VTABLE_OF, index siblings by record digest. Different symbols can share a
 /// datum, and the retained carrier need only name one of them.
-/// The front lends vtable bytes only inside its callback, so keep them in batch scratch.
-pub(crate) struct VtableCache<'a> {
-    entries: ByHash<[u8; 32], Siblings<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+/// The front lends vtable bytes only inside its callback, so the batch cache owns its copies.
+pub(crate) struct VtableCache {
+    entries: ByHash<[u8; 32], Siblings, BuildKeyHasher>,
 }
 
-impl<'a> VtableCache<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Self { entries: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
+impl VtableCache {
+    pub(crate) fn new() -> Self {
+        Self { entries: ByHash::with_hasher(BuildKeyHasher::default()) }
     }
 }
 
@@ -251,7 +246,7 @@ pub(crate) fn admit_record<F: Front>(
     code: Option<CodeKey>,
     front: &F,
     store: &dyn CodeStore,
-    vtables: &mut VtableCache<'_>,
+    vtables: &mut VtableCache,
     mut accept: impl FnMut(&[u8], Kept) -> Result<(), ParentError>,
 ) -> Result<Option<BootImageMissReason>, ParentError> {
     let stored = |why| ParentError::Store { symbol: symbol.0, why };
@@ -273,34 +268,39 @@ pub(crate) fn admit_record<F: Front>(
     let Some(under) = store.pointed(pointer(VTABLE_OF, &record.0)).map_err(stored)? else {
         return Ok(Some(BootImageMissReason::MissingDatum));
     };
-    let alloc = *vtables.entries.allocator();
     let no_room = |len| ParentError::Sent { record: record.0, why: SentWhy::NoRoom { len } };
-    let siblings: &Siblings<'_> = match vtables.entries.get(&under.0.0) {
-        Some(hit) => hit,
-        None => {
-            let Some(entry) = store.get(under).map_err(stored)? else {
-                return Ok(Some(BootImageMissReason::MissingVtable));
-            };
-            let mut siblings = Siblings { symbols: ByHashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc), records: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc) };
-            DecodedEntry::read(front, store, under, entry).map_err(unread)?.each_vtable(front, symbol.0, &mut |name, bytes| {
-                siblings.symbols.try_reserve(1).map_err(|_| no_room(name.0.len()))?;
-                if !siblings.symbols.insert(name.0) {
-                    return Err(unread(EntryError::VtablesOrder));
-                }
-                let digest = *blake3::hash(bytes).as_bytes();
-                let held = siblings.records.reserve_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
-                    .map_err(|_| no_room(bytes.len()))?;
-                if held.is_empty() {
-                    held.try_extend_from_slice(bytes).map_err(|_| no_room(bytes.len()))?;
-                } else if held.as_slice() != bytes {
+    let key = under.0.0;
+    if !vtables.entries.contains_key(&key) {
+        let Some(entry) = store.get(under).map_err(stored)? else {
+            return Ok(Some(BootImageMissReason::MissingVtable));
+        };
+        let mut siblings = Siblings {
+            symbols: ByHashSet::with_hasher(BuildKeyHasher::default()),
+            records: ByHash::with_hasher(BuildKeyHasher::default()),
+        };
+        DecodedEntry::read(front, store, under, entry).map_err(unread)?.each_vtable(front, symbol.0, &mut |name, bytes| {
+            siblings.symbols.try_reserve(1).map_err(|_| no_room(name.0.len()))?;
+            if !siblings.symbols.insert(name.0) {
+                return Err(unread(EntryError::VtablesOrder));
+            }
+            let digest = *blake3::hash(bytes).as_bytes();
+            if let Some(held) = siblings.records.get(&digest) {
+                if held.as_slice() != bytes {
                     return Err(mismatch(under));
                 }
-                Ok(())
-            })?;
-            vtables.entries.reserve_or_insert_with(&under.0.0, |key| (*key, siblings))
-                .map_err(|_| no_room(core::mem::size_of::<([u8; 32], Siblings<'_>)>()))?
-        }
-    };
+            } else {
+                siblings.records.try_reserve(1).map_err(|_| no_room(bytes.len()))?;
+                let mut held = Vec::new();
+                held.try_reserve_exact(bytes.len()).map_err(|_| no_room(bytes.len()))?;
+                held.extend_from_slice(bytes);
+                siblings.records.insert(digest, held);
+            }
+            Ok(())
+        })?;
+        vtables.entries.try_reserve(1).map_err(|_| no_room(core::mem::size_of::<([u8; 32], Siblings)>()))?;
+        vtables.entries.insert(key, siblings);
+    }
+    let siblings = &vtables.entries[&key];
     let Some(bytes) = siblings.records.get(&record.0) else {
         if siblings.symbols.contains(&symbol.0) {
             return Err(mismatch(under));
@@ -389,16 +389,16 @@ pub(crate) enum Delivery {
 
 /// The folder a caller's [`Delivery`] picks: both strategies behind the one `D: Folder`
 /// seam, so the choice is one word at each caller.
-pub(crate) enum Chosen<'r, 'a> {
+pub(crate) enum Chosen<'r> {
     Files(RecordsDir<'r>),
-    Inline(RunBytes<'a>),
+    Inline(RunBytes),
 }
 
-impl<'r, 'a> Chosen<'r, 'a> {
+impl<'r, 'a> Chosen<'r> {
     /// `delivery`'s folder: `files` (the records folder, opened by the caller either way, as
     /// the launcher's `BLAZE_LAUNCH_STORE` holds the program's native library), or the inline
     /// folder in `alloc`.
-    pub(crate) fn of(delivery: Delivery, files: RecordsDir<'r>, alloc: Alloc<'a>) -> Chosen<'r, 'a> {
+    pub(crate) fn of(delivery: Delivery, files: RecordsDir<'r>, alloc: std::alloc::Global) -> Chosen<'r> {
         match delivery {
             Delivery::Files => Chosen::Files(files),
             Delivery::Inline => Chosen::Inline(RunBytes::new(alloc)),
@@ -407,7 +407,7 @@ impl<'r, 'a> Chosen<'r, 'a> {
 
     /// A patch is a new wire answer. Discard untaken speculation before consulting
     /// the child's record history, just as a demand publication does.
-    pub(crate) fn begin_patch(&mut self) -> Result<&mut RunBytes<'a>, &'static str> {
+    pub(crate) fn begin_patch(&mut self) -> Result<&mut RunBytes, &'static str> {
         match self {
             Chosen::Files(_) => Err("live patching requires inline record delivery"),
             Chosen::Inline(inline) => {
@@ -418,7 +418,7 @@ impl<'r, 'a> Chosen<'r, 'a> {
     }
 }
 
-impl Folder for Chosen<'_, '_> {
+impl Folder for Chosen<'_> {
     fn canonical_record(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
         match self {
             Chosen::Files(files) => files.canonical_record(record),
@@ -426,7 +426,7 @@ impl Folder for Chosen<'_, '_> {
         }
     }
 
-    fn admit_datum<F: Front>(&mut self, datum: Datum, front: &F, store: &dyn CodeStore, vtables: &mut VtableCache<'_>) -> Result<bool, ParentError> {
+    fn admit_datum<F: Front>(&mut self, datum: Datum, front: &F, store: &dyn CodeStore, vtables: &mut VtableCache) -> Result<bool, ParentError> {
         match self {
             Chosen::Files(files) => files.admit_datum(datum, front, store, vtables),
             Chosen::Inline(inline) => inline.admit_datum(datum, front, store, vtables),
@@ -506,52 +506,52 @@ impl Folder for Chosen<'_, '_> {
 
 /// THE INLINE FOLDER (the module's doc), in the command's allocator: nothing it holds outlives
 /// the run.
-pub(crate) struct RunBytes<'a> {
-    sent: Guarded<'a, Set<[u8; 32], BuildKeyHasher>>,
+pub(crate) struct RunBytes {
+    sent: Set<[u8; 32], BuildKeyHasher>,
     /// Queued since the last [`Folder::begin`]: each id and the end of its bytes in `bytes`.
-    queued: Scratch<([u8; 32], usize)>,
-    bytes: Scratch<u8>,
+    queued: Vec<([u8; 32], usize)>,
+    bytes: Vec<u8>,
     /// How many of `queued` the one writer took: the rest are dropped as not sent at `begin`.
     taken: usize,
-    codes: Guarded<'a, Map<[u8; 32], CodeKey, BuildKeyHasher>>,
+    codes: Map<[u8; 32], CodeKey, BuildKeyHasher>,
     /// Pure content-addressed memo `CodeKey -> RecordId` (BLAKE3 of the entry's record payload),
     /// seeded from start-list rows, boot images, and prior `file_keyed` calls so CAS hits skip
     /// redundant full-record BLAKE3 hashing.
-    by_key: Guarded<'a, Map<[u8; 32], RecordId, BuildKeyHasher>>,
+    by_key: Map<[u8; 32], RecordId, BuildKeyHasher>,
 }
 
-impl<'a> RunBytes<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> RunBytes<'a> {
+impl<'a> RunBytes {
+    pub(crate) fn new(alloc: std::alloc::Global) -> RunBytes {
         RunBytes {
-            sent: guard(Set::with_hasher(BuildKeyHasher::default()), alloc),
-            queued: { Scratch::new(alloc) },
-            bytes: { Scratch::new(alloc) },
+            sent: Set::with_hasher(BuildKeyHasher::default()),
+            queued: { Vec::new() },
+            bytes: { Vec::new() },
             taken: 0,
-            codes: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
-            by_key: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
+            codes: Map::with_hasher(BuildKeyHasher::default()),
+            by_key: Map::with_hasher(BuildKeyHasher::default()),
         }
     }
 
     pub(crate) fn was_sent(&self, record: RecordId) -> bool {
-        self.sent.0.contains(&record.0)
+        self.sent.contains(&record.0)
     }
 
     /// Bytes precede the patch request on the wire and survive a slot refusal.
     pub(crate) fn note_patch_record(&mut self, record: RecordId) {
-        { let _alloc = self.sent.1;
-            self.sent.0.insert(record.0);
+        { let _alloc = std::alloc::Global;
+            self.sent.insert(record.0);
         }
     }
 
     fn keep_code(&mut self, record: RecordId, key: CodeKey) {
-        let _alloc = self.codes.1;
-        self.codes.0.insert(record.0, key);
+        let _alloc = std::alloc::Global;
+        self.codes.insert(record.0, key);
     }
 
     /// `bytes` queued as record `id`'s, once a run; a record no part can carry is refused by
     /// name before anything is queued (rule 3).
     fn queue(&mut self, id: [u8; 32], bytes: &[u8]) -> Result<(), ParentError> {
-        if self.sent.0.contains(&id) {
+        if self.sent.contains(&id) {
             return Ok(());
         }
         let refused = |why| ParentError::Sent { record: id, why };
@@ -561,24 +561,24 @@ impl<'a> RunBytes<'a> {
         if (bytes.len() as u64) > BYTES_RECORD_MOST {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
-        let _alloc = self.sent.1;
+        let _alloc = std::alloc::Global;
         self.bytes.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.bytes.extend_from_slice(bytes);
         self.queued.push((id, self.bytes.len()));
-        self.sent.0.insert(id);
+        self.sent.insert(id);
         Ok(())
     }
 }
 
-impl Folder for RunBytes<'_> {
+impl Folder for RunBytes {
     fn canonical_record(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
         Ok(RecordId(*blake3::hash(record).as_bytes()))
     }
 
     fn begin(&mut self) {
         for (id, _) in &self.queued[self.taken..] {
-            self.sent.0.remove(id);
+            self.sent.remove(id);
         }
         self.queued.clear();
         self.bytes.clear();
@@ -592,7 +592,7 @@ impl Folder for RunBytes<'_> {
     }
 
     fn file_keyed(&mut self, key: Option<CodeKey>, record: &[u8]) -> Result<RecordId, ParentError> {
-        if let Some(&cached) = key.and_then(|key| self.by_key.0.get(&key.0.0)) {
+        if let Some(&cached) = key.and_then(|key| self.by_key.get(&key.0.0)) {
             self.queue(cached.0, record)?;
             return Ok(cached);
         }
@@ -605,8 +605,8 @@ impl Folder for RunBytes<'_> {
     }
 
     fn seed_key_record(&mut self, key: CodeKey, record: RecordId) {
-        let _alloc = self.by_key.1;
-        self.by_key.0.insert(key.0.0, record);
+        let _alloc = std::alloc::Global;
+        self.by_key.insert(key.0.0, record);
     }
 
     fn note_preloaded(&mut self, record: RecordId, code: Option<CodeKey>) {
@@ -649,11 +649,11 @@ impl Folder for RunBytes<'_> {
             }
             return Ok(true);
         }
-        let mut vtables = VtableCache::new(self.sent.1);
+        let mut vtables = VtableCache::new();
         self.admit_datum(Datum { symbol, record: *record }, front, store, &mut vtables)
     }
 
-    fn admit_datum<F: Front>(&mut self, datum: Datum, front: &F, store: &dyn CodeStore, vtables: &mut VtableCache<'_>) -> Result<bool, ParentError> {
+    fn admit_datum<F: Front>(&mut self, datum: Datum, front: &F, store: &dyn CodeStore, vtables: &mut VtableCache) -> Result<bool, ParentError> {
         let miss = admit_record(datum.symbol, datum.record, None, front, store, vtables, |bytes, kept| {
             if let Kept::Static { under } = kept {
                 self.seed_key_record(under, datum.record);
@@ -680,7 +680,7 @@ impl Folder for RunBytes<'_> {
 
     fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         let refused = |why| ParentError::Sent { record: record.0, why };
-        let Some(&key) = self.codes.0.get(&record.0) else { return Err(refused(SentWhy::NotKept)) };
+        let Some(&key) = self.codes.get(&record.0) else { return Err(refused(SentWhy::NotKept)) };
         let Some((under, entry)) = entry_under(store, key).map_err(|why| refused(SentWhy::Store(why)))? else {
             return Err(refused(SentWhy::NotKept));
         };

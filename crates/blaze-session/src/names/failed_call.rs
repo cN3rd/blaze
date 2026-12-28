@@ -34,20 +34,16 @@ pub(crate) const FAILED_CALL: u16 = 22;
 /// absent, an expansion that does not read as items) said nothing, and what it would have
 /// written was only "no `X` in `m`" further on (tempo: 28 "no `XApiServer`" behind
 /// jsonrpsee's `#[rpc]`, whose `proc-macro-crate` read of `CARGO` was refused).
-pub(super) fn findings<'n, 'b>(c: &CrateNames<'n>, bump: blaze_own::Bump<'b>) -> std::vec::Vec<Unresolved>
-where
-    'n: 'b,
-{
+pub(super) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<Unresolved> {
     let mut own = std::vec::Vec::new();
     if !c.files.iter().any(|file| file.path.starts_with("/0/")) {
         return own;
     }
-    let alloc = bump.alloc();
-    let mut calls = { crate::guarded::Scratch::new(alloc) };
+    let mut calls = std::vec::Vec::new();
     calls.extend(c.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
     calls.sort_unstable();
     for call in calls.iter() {
-        let Some(row) = blaze_scope::names_record::refused_row(c, *call, bump) else { continue };
+        let Some(row) = blaze_scope::names_record::refused_row(c, *call) else { continue };
         let (path, failed) = (row.path, row.why);
         let at = c.tables.calls.get(call).map(|src| src.loc);
         let mut message = std::vec::Vec::new();

@@ -197,9 +197,9 @@ mod tests {
     use blaze_tier::record::{Emitted, Reloc, RelocKind, encoded, seal};
 
     fn check(name: &str, before_disp: &[u8], after_disp: &[u8], kind: RelocKind, pure: bool) {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         {
-            let mut rec = Emitted::new_in(alloc);
+            let mut rec = Emitted::new();
             rec.code.extend_from_slice(before_disp);
             rec.code.extend_from_slice(&[0; 4]);
             rec.code.extend_from_slice(after_disp);
@@ -212,7 +212,7 @@ mod tests {
                 Ok(sealed) => sealed,
                 Err(error) => panic!("invalid x86 call record for {name}: {error}"),
             };
-            let bytes = encoded(&sealed, alloc);
+            let bytes = encoded(&sealed);
             let expected = if pure { Ok(()) } else { Err((NotKept::Foreign, PurityDetail::Symbol(name))) };
             assert_eq!(check_record_purity_with_grant(bytes.as_slice(), StdPurityGrant::None), expected);
         }

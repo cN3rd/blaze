@@ -40,8 +40,6 @@ use blaze_manifest::layout;
 use std::vec::Vec;
 // Layout and decoded members borrow different frames. Their nested vectors
 // must be covariant so collect can borrow either table for the same walk.
-use blaze_build_script::guarded::GuardedVec;
-use blaze_mem::Frame;
 use std::path::Path;
 
 use crate::CliError;
@@ -61,8 +59,6 @@ pub(crate) const fn is_unused_dep_rule(rule: u16) -> bool {
     rule == UNUSED_DEPENDENCY || rule == UNUSED_DEPENDENCY_WARN
 }
 
-/// Scratch frame reserve for reading crate root files when checking `#![allow(...)]` attributes.
-const ROOT_ATTR_FRAME: usize = 8 << 20;
 
 /// BLAKE3 domain for content-addressed `BSD1` semantic dependency-prefix records (v2: keyed by
 /// the encoded `BSD1` bytes themselves, Rule 21 + Rule 25, so two different prefix sets can
@@ -180,17 +176,17 @@ pub(crate) fn member_deps_key(units_key: Key) -> Key {
     Key(h.finish())
 }
 
-fn push_u32(out: &mut GuardedVec<'_, u8>, v: u32) {
+fn push_u32(out: &mut std::vec::Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_str(out: &mut GuardedVec<'_, u8>, s: &str) {
+fn push_str(out: &mut std::vec::Vec<u8>, s: &str) {
     let len = u32::try_from(s.len()).unwrap_or(u32::MAX);
     push_u32(out, len);
     out.extend_from_slice(&s.as_bytes()[..usize::try_from(len).unwrap_or(0)]);
 }
 
-fn push_opt_str(out: &mut GuardedVec<'_, u8>, s: Option<&str>) {
+fn push_opt_str(out: &mut std::vec::Vec<u8>, s: Option<&str>) {
     match s {
         Some(v) => {
             out.push(1);
@@ -212,45 +208,42 @@ fn read_u32<'a>(bytes: &mut &'a [u8]) -> Option<u32> {
     Some(u32::from_le_bytes(head))
 }
 
-fn read_str<'a, 'f>(bytes: &mut &'a [u8], frame: &'f Frame) -> Option<&'f str> {
+fn read_str(bytes: &mut &[u8]) -> Option<String> {
     let len = usize::try_from(read_u32(bytes)?).ok()?;
     let head = bytes.get(..len)?;
     *bytes = bytes.get(len..)?;
     let s = core::str::from_utf8(head).ok()?;
-    Some(frame.alloc_str(s))
+    Some(s.to_owned())
 }
 
-fn read_opt_str<'a, 'f>(bytes: &mut &'a [u8], frame: &'f Frame) -> Option<Option<&'f str>> {
+fn read_opt_str(bytes: &mut &[u8]) -> Option<Option<String>> {
     match read_u8(bytes)? {
         0 => Some(None),
-        1 => Some(Some(read_str(bytes, frame)?)),
+        1 => Some(Some(read_str(bytes)?)),
         _ => None,
     }
 }
 
 /// Encodes `members` into a deterministic `BMD1` CAS record.
-fn encode_member_deps<'f>(
-    members: &[MemberDeps<'_>],
-    frame: &'f Frame,
-) -> GuardedVec<'f, u8> {
-    let mut out = GuardedVec::new_in(frame.arena().alloc());
+fn encode_member_deps(members: &[MemberDeps]) -> std::vec::Vec<u8> {
+    let mut out = std::vec::Vec::new();
     out.extend_from_slice(MEMBER_DEPS_MAGIC);
     push_u32(&mut out, u32::try_from(members.len()).unwrap_or(u32::MAX));
     for m in members.iter() {
-        push_str(&mut out, m.manifest_path);
+        push_str(&mut out, &m.manifest_path);
         out.extend_from_slice(&m.manifest_name.subject.0);
-        push_str(&mut out, m.dir);
-        push_str(&mut out, m.package);
-        push_opt_str(&mut out, m.lib_root);
+        push_str(&mut out, &m.dir);
+        push_str(&mut out, &m.package);
+        push_opt_str(&mut out, m.lib_root.as_deref());
         push_u32(&mut out, u32::try_from(m.bin_roots.len()).unwrap_or(u32::MAX));
-        for &bin in m.bin_roots.iter() {
+        for bin in m.bin_roots.iter() {
             push_str(&mut out, bin);
         }
         out.push(u8::from(m.has_build_script));
-        push_opt_str(&mut out, m.build_script_path);
+        push_opt_str(&mut out, m.build_script_path.as_deref());
         out.push(u8::from(m.has_refused_targets));
         push_u32(&mut out, u32::try_from(m.dev_roots.len()).unwrap_or(u32::MAX));
-        for &dr in m.dev_roots.iter() {
+        for dr in m.dev_roots.iter() {
             push_str(&mut out, dr);
         }
         out.push(match m.manifest_lint_level {
@@ -262,10 +255,10 @@ fn encode_member_deps<'f>(
         });
         push_u32(&mut out, u32::try_from(m.deps.len()).unwrap_or(u32::MAX));
         for d in m.deps.iter() {
-            push_str(&mut out, d.key);
-            push_str(&mut out, d.package);
+            push_str(&mut out, &d.key);
+            push_str(&mut out, &d.package);
             out.push(u8::from(d.renamed));
-            push_str(&mut out, d.key_ident);
+            push_str(&mut out, &d.key_ident);
             out.push(table_tag(d.kind));
             push_u32(&mut out, d.span.0);
             push_u32(&mut out, d.span.1);
@@ -274,11 +267,8 @@ fn encode_member_deps<'f>(
     out
 }
 
-/// Decodes a `BMD1` CAS record into `frame`, rejecting malformed or trailing bytes.
-pub(crate) fn decode_member_deps<'f>(
-    mut bytes: &[u8],
-    frame: &'f Frame,
-) -> Option<GuardedVec<'f, MemberDeps<'f>>> {
+/// Decodes a `BMD1` CAS record, rejecting malformed or trailing bytes.
+pub(crate) fn decode_member_deps(mut bytes: &[u8]) -> Option<std::vec::Vec<MemberDeps>> {
     let magic = bytes.get(..4)?;
     if magic != MEMBER_DEPS_MAGIC {
         return None;
@@ -290,29 +280,29 @@ pub(crate) fn decode_member_deps<'f>(
     if count > bytes.len() / 61 {
         return None;
     }
-    let mut out = GuardedVec::with_capacity_in(count, frame.arena().alloc());
+    let mut out = std::vec::Vec::with_capacity(count);
     for _ in 0..count {
-        let manifest_path = read_str(&mut bytes, frame)?;
+        let manifest_path = read_str(&mut bytes)?;
         let subj = bytes.get(..32)?.try_into().ok()?;
         bytes = bytes.get(32..)?;
         let manifest_name = Name::new(Kind::Units, ContentId(subj));
-        let dir = read_str(&mut bytes, frame)?;
-        let package = read_str(&mut bytes, frame)?;
-        let lib_root = read_opt_str(&mut bytes, frame)?;
+        let dir = read_str(&mut bytes)?;
+        let package = read_str(&mut bytes)?;
+        let lib_root = read_opt_str(&mut bytes)?;
         let bin_len = usize::try_from(read_u32(&mut bytes)?).ok()?;
         if bin_len > bytes.len() / 4 {
             return None;
         }
-        let mut bin_roots = GuardedVec::with_capacity_in(bin_len, frame.arena().alloc());
+        let mut bin_roots = std::vec::Vec::with_capacity(bin_len);
         for _ in 0..bin_len {
-            bin_roots.push(read_str(&mut bytes, frame)?);
+            bin_roots.push(read_str(&mut bytes)?);
         }
         let has_build_script = match read_u8(&mut bytes)? {
             0 => false,
             1 => true,
             _ => return None,
         };
-        let build_script_path = read_opt_str(&mut bytes, frame)?;
+        let build_script_path = read_opt_str(&mut bytes)?;
         let has_refused_targets = match read_u8(&mut bytes)? {
             0 => false,
             1 => true,
@@ -322,9 +312,9 @@ pub(crate) fn decode_member_deps<'f>(
         if dev_len > bytes.len() / 4 {
             return None;
         }
-        let mut dev_roots = GuardedVec::with_capacity_in(dev_len, frame.arena().alloc());
+        let mut dev_roots = std::vec::Vec::with_capacity(dev_len);
         for _ in 0..dev_len {
-            dev_roots.push(read_str(&mut bytes, frame)?);
+            dev_roots.push(read_str(&mut bytes)?);
         }
         let manifest_lint_level = match read_u8(&mut bytes)? {
             0 => None,
@@ -338,16 +328,16 @@ pub(crate) fn decode_member_deps<'f>(
         if dep_len > bytes.len() / 22 {
             return None;
         }
-        let mut deps = GuardedVec::with_capacity_in(dep_len, frame.arena().alloc());
+        let mut deps = std::vec::Vec::with_capacity(dep_len);
         for _ in 0..dep_len {
-            let key = read_str(&mut bytes, frame)?;
-            let package = read_str(&mut bytes, frame)?;
+            let key = read_str(&mut bytes)?;
+            let package = read_str(&mut bytes)?;
             let renamed = match read_u8(&mut bytes)? {
                 0 => false,
                 1 => true,
                 _ => return None,
             };
-            let key_ident = read_str(&mut bytes, frame)?;
+            let key_ident = read_str(&mut bytes)?;
             let kind = match read_u8(&mut bytes)? {
                 0 => layout::DepKind::Normal,
                 1 => layout::DepKind::Dev,
@@ -380,15 +370,15 @@ pub(crate) fn decode_member_deps<'f>(
 }
 
 /// One candidate dependency declared in a workspace member's `Cargo.toml`.
-pub(crate) struct DeclaredDep<'f> {
+pub(crate) struct DeclaredDep {
     /// The TOML key as written (e.g. `"blaze-std"` or `"my_alias"`).
-    pub(crate) key: &'f str,
+    pub(crate) key: String,
     /// The target package's own name (`package = "..."`, else `key`).
-    pub(crate) package: &'f str,
+    pub(crate) package: String,
     /// Whether this dependency was renamed via `package = "..."` (`key != package`).
     pub(crate) renamed: bool,
     /// Normalized Rust crate identifier of `key` (`-` -> `_`), used to match renamed deps.
-    pub(crate) key_ident: &'f str,
+    pub(crate) key_ident: String,
     /// Dependency table kind (`Normal`, `Dev`, `Build`).
     pub(crate) kind: layout::DepKind,
     /// Exact byte span of the dependency entry in `Cargo.toml`.
@@ -404,7 +394,7 @@ fn table_tag(kind: layout::DepKind) -> u8 {
     }
 }
 
-impl DeclaredDep<'_> {
+impl DeclaredDep {
     pub(crate) fn section(&self) -> &'static str {
         match self.kind {
             layout::DepKind::Normal => "[dependencies]",
@@ -416,32 +406,20 @@ impl DeclaredDep<'_> {
 
 /// Summary of one workspace member's declared candidate dependencies, extracted once during
 /// `units::lay`.
-pub(crate) struct MemberDeps<'f> {
-    pub(crate) manifest_path: &'f str,
+pub(crate) struct MemberDeps {
+    pub(crate) manifest_path: String,
     pub(crate) manifest_name: Name,
-    pub(crate) dir: &'f str,
-    pub(crate) package: &'f str,
-    pub(crate) lib_root: Option<&'f str>,
-    pub(crate) bin_roots: GuardedVec<'f, &'f str>,
+    pub(crate) dir: String,
+    pub(crate) package: String,
+    pub(crate) lib_root: Option<String>,
+    pub(crate) bin_roots: std::vec::Vec<String>,
     pub(crate) has_build_script: bool,
-    pub(crate) build_script_path: Option<&'f str>,
+    pub(crate) build_script_path: Option<String>,
     pub(crate) has_refused_targets: bool,
-    pub(crate) dev_roots: GuardedVec<'f, &'f str>,
+    pub(crate) dev_roots: std::vec::Vec<String>,
     /// Lint level configured via `[lints]` (and `[workspace.lints]` when `lints.workspace = true`).
     pub(crate) manifest_lint_level: Option<UnusedDepLevel>,
-    pub(crate) deps: GuardedVec<'f, DeclaredDep<'f>>,
-}
-
-/// Normalize a Cargo dependency key to its Rust crate identifier (`-` -> `_`) in `frame`.
-pub(crate) fn crate_ident_in<'f>(key: &str, frame: &'f Frame) -> &'f str {
-    if !key.as_bytes().contains(&b'-') {
-        return frame.alloc_str(key);
-    }
-    let mut out = blaze_own::String::with_capacity_in(key.len(), frame);
-    for ch in key.chars() {
-        out.push(if ch == '-' { '_' } else { ch });
-    }
-    frame.alloc_str(out.as_str())
+    pub(crate) deps: std::vec::Vec<DeclaredDep>,
 }
 
 /// Reads an unused-dependency lint override from a TOML `[lints]` or `[workspace.lints]` table.
@@ -499,7 +477,7 @@ pub(crate) fn parse_manifest_lint_level(
 }
 
 /// Whether `key` is referenced by any entry of `[features]` in `member`.
-fn is_feature_referenced(member: &layout::Member<'_>, key: &str) -> bool {
+fn is_feature_referenced(member: &layout::Member, key: &str) -> bool {
     for feat in member.features.iter() {
         for item in feat.enables.iter() {
             let s = item.as_str();
@@ -519,7 +497,7 @@ fn is_feature_referenced(member: &layout::Member<'_>, key: &str) -> bool {
 /// Whether `dep` looks like a link-only native sys crate from manifest metadata (`links = ...` or
 /// `*-sys` / `*_sys`). Semantic lang/link checks in [`dep_is_link_or_runtime_provider`] cover
 /// `#[panic_handler]`, `#[global_allocator]`, `#[link]`, `.init_array`, and C exports too.
-fn is_link_only_manifest(dep: &layout::Dependency<'_>, members: &[layout::Member<'_>]) -> bool {
+fn is_link_only_manifest(dep: &layout::Dependency, members: &[layout::Member]) -> bool {
     if let layout::Source::Member(idx) = dep.source {
         if members.get(idx).map_or(false, |m| m.links.is_some()) {
             return true;
@@ -530,38 +508,27 @@ fn is_link_only_manifest(dep: &layout::Dependency<'_>, members: &[layout::Member
 }
 
 /// Extract candidate declared dependencies for every workspace member from `units`.
-pub(crate) fn extract_from_layout<'f>(
-    units: &layout::Units<'_>,
-    paths: &crate::sweep::CapTexts<'_>,
-    texts: &crate::sweep::CapTexts<'_>,
+pub(crate) fn extract_from_layout(
+    units: &layout::Units,
+    paths: &crate::sweep::CapTexts,
+    texts: &crate::sweep::CapTexts,
     root_manifest_text: &str,
-    frame: &'f Frame,
-) -> Result<GuardedVec<'f, MemberDeps<'f>>, CliError> {
-    let mut out = GuardedVec::with_capacity_in(units.members.len(), frame.arena().alloc());
+) -> Result<std::vec::Vec<MemberDeps>, CliError> {
+    let mut out = std::vec::Vec::with_capacity(units.members.len());
     for member in units.members.iter() {
         let id = usize::try_from(member.manifest.0).unwrap_or(usize::MAX);
         let invalid = || CliError::Text { what: "invalid manifest index while checking unused dependencies" };
-        let manifest_path = frame.alloc_str(paths.get(id).ok_or_else(invalid)?);
+        let manifest_path = paths.get(id).ok_or_else(invalid)?.to_owned();
         let manifest_text = texts.get(id).ok_or_else(invalid)?;
         let manifest_name = Name::manifest(manifest_path.as_bytes());
-        let dir = frame.alloc_str(member.dir.as_str());
-        let package = frame.alloc_str(member.name.as_str());
-        let lib_root: Option<&'f str> =
-            member.lib.as_ref().map(|t| &*frame.alloc_str(t.root.as_str()));
-        let mut bin_roots: GuardedVec<'f, &'f str> =
-            GuardedVec::with_capacity_in(member.bins.len(), frame.arena().alloc());
-        for bin in member.bins.iter() {
-            bin_roots.push(&*frame.alloc_str(bin.root.as_str()));
-        }
-        let build_script_path: Option<&'f str> =
-            member.build.as_ref().map(|t| &*frame.alloc_str(t.root.as_str()));
-        let mut dev_roots: GuardedVec<'f, &'f str> =
-            GuardedVec::with_capacity_in(member.extras.len(), frame.arena().alloc());
-        for extra in member.extras.iter() {
-            dev_roots.push(&*frame.alloc_str(extra.root.as_str()));
-        }
+        let dir = member.dir.as_str().to_owned();
+        let package = member.name.as_str().to_owned();
+        let lib_root = member.lib.as_ref().map(|target| target.root.as_str().to_owned());
+        let bin_roots = member.bins.iter().map(|target| target.root.as_str().to_owned()).collect();
+        let build_script_path = member.build.as_ref().map(|target| target.root.as_str().to_owned());
+        let dev_roots = member.extras.iter().map(|target| target.root.as_str().to_owned()).collect();
         let manifest_lint_level = parse_manifest_lint_level(manifest_text, root_manifest_text);
-        let mut deps = GuardedVec::new_in(frame.arena().alloc());
+        let mut deps = std::vec::Vec::new();
         for dep in member.dependencies.iter() {
             // Soundness: skip optional deps, target-specific deps, artifact deps, feature-referenced
             // deps, and manifest-level link-only deps.
@@ -573,10 +540,10 @@ pub(crate) fn extract_from_layout<'f>(
             {
                 continue;
             }
-            let key = frame.alloc_str(dep.name.as_str());
-            let package_name = frame.alloc_str(dep.package.as_str());
+            let key = dep.name.as_str().to_owned();
+            let package_name = dep.package.as_str().to_owned();
             let renamed = dep.name.as_str() != dep.package.as_str();
-            let key_ident = crate_ident_in(key, frame);
+            let key_ident = key.replace('-', "_");
             deps.push(DeclaredDep {
                 key,
                 package: package_name,
@@ -631,7 +598,6 @@ fn dep_is_link_or_runtime_provider(
     names: &NamesStage<'_>,
     records: &crate::engine_check::RecordKeys<'_>,
     dep_row: usize,
-    frame: &Frame,
 ) -> Result<bool, CliError> {
     let Some(world) = names.names.as_ref() else {
         return Ok(true);
@@ -655,10 +621,9 @@ fn dep_is_link_or_runtime_provider(
     let Ok(parts) = crate::names::sections::sections(view.payload) else {
         return Ok(true);
     };
-    let erased = blaze_own::Erased::new(frame);
     // 1. Check `ItemsRecord::langs()` for runtime hooks (`panic_handler`, `global_allocator`, etc.).
     if !parts.items.is_empty() {
-        let Ok(items) = blaze_scope::items_record::ItemsRecord::open(parts.items, erased.handle()) else {
+        let Ok(items) = blaze_scope::items_record::ItemsRecord::open(parts.items) else {
             return Ok(true);
         };
         for i in 0..items.langs() {
@@ -680,7 +645,7 @@ fn dep_is_link_or_runtime_provider(
     // 2. Check `native_links` table for `#[link(...)]`, `.init_array` constructors, or exported C symbols.
     if !parts.links.is_empty() {
         let Ok(blaze_ladder::native_links::Table::Links(links)) =
-            blaze_ladder::native_links::open_table(parts.links, erased.handle())
+            blaze_ladder::native_links::open_table(parts.links, std::alloc::Global)
         else {
             return Ok(true);
         };
@@ -699,7 +664,7 @@ fn check_semantic_deps_by_key(
     key: Key,
     targets: &[[u8; 8]],
     used: &mut [bool],
-    kept_keys: &mut blaze_engine::SVec<'_, Key>,
+    kept_keys: &mut blaze_engine::SVec<Key>,
 ) -> Result<bool, CliError> {
     let Some(held) = store.get(key)? else {
         return Ok(false);
@@ -720,7 +685,7 @@ fn check_bdr4_part_semantic_deps(
     record_key: Key,
     targets: &[[u8; 8]],
     used: &mut [bool],
-    kept_keys: &mut blaze_engine::SVec<'_, Key>,
+    kept_keys: &mut blaze_engine::SVec<Key>,
 ) -> Result<bool, CliError> {
     let bsd1_key = {
         let Some(held) = store.get(record_key)? else {
@@ -745,7 +710,7 @@ fn check_body_facts_semantic_deps(
     facts_record_key: Key,
     targets: &[[u8; 8]],
     used: &mut [bool],
-    kept_keys: &mut blaze_engine::SVec<'_, Key>,
+    kept_keys: &mut blaze_engine::SVec<Key>,
 ) -> Result<bool, CliError> {
     let bsd1_key = {
         let Some(held) = store.get(facts_record_key)? else {
@@ -769,10 +734,10 @@ fn check_body_facts_semantic_deps(
 /// Check whether a member's targets in the engine answer completed cleanly enough to report
 /// unused dependencies without false positives.
 fn member_checked_completely(
-    member: &MemberDeps<'_>,
+    member: &MemberDeps,
     rows: &[(&str, usize)],
     names: &NamesStage<'_>,
-    finished: &blaze_engine::Finished<'_>,
+    finished: &blaze_engine::Finished<blaze_engine::Answer<'_>>,
     scoped: Option<&crate::engine_check::ScopedUnits>,
     eager_bodies: Option<&crate::engine_check::ScopedUnits>,
 ) -> bool {
@@ -803,13 +768,13 @@ fn member_checked_completely(
             saw_test_unit = true;
         }
         if let Some(rel_root) = list.root(r).strip_prefix("/0/") {
-            if !list.test(r) && member.lib_root == Some(rel_root) {
+            if !list.test(r) && member.lib_root.as_deref() == Some(rel_root) {
                 saw_lib_non_test = true;
             }
-            if !list.test(r) && member.bin_roots.iter().any(|&b| b == rel_root) {
+            if !list.test(r) && member.bin_roots.iter().any(|b| b == rel_root) {
                 seen_bins = seen_bins.saturating_add(1);
             }
-            if member.dev_roots.iter().any(|&d| d == rel_root) {
+            if member.dev_roots.iter().any(|d| d == rel_root) {
                 seen_devs = seen_devs.saturating_add(1);
             }
         }
@@ -839,13 +804,13 @@ fn member_checked_completely(
     // Because `[dependencies]` may be referenced exclusively in `#[cfg(test)]` or `tests/*.rs`,
     // only evaluate members whose full target set (including test units) is present in `CrateList`.
     if scoped.is_some() {
-        if member.lib_root.is_some() && !saw_lib_non_test {
+        if member.lib_root.as_deref().is_some() && !saw_lib_non_test {
             return false;
         }
         if seen_bins < member.bin_roots.len() || seen_devs < member.dev_roots.len() {
             return false;
         }
-        if (member.lib_root.is_some() || !member.bin_roots.is_empty()) && !saw_test_unit {
+        if (member.lib_root.as_deref().is_some() || !member.bin_roots.is_empty()) && !saw_test_unit {
             return false;
         }
     }
@@ -855,7 +820,7 @@ fn member_checked_completely(
 /// Checks once across the workspace whether any `Kind::MacroModule` task failed (an unexpanded
 /// proc macro could generate references to declared dependencies). Hoisted out of the per-member
 /// loop so the check is O(F) instead of O(M × F).
-fn any_macro_module_failed(finished: &blaze_engine::Finished<'_>) -> bool {
+fn any_macro_module_failed(finished: &blaze_engine::Finished<blaze_engine::Answer<'_>>) -> bool {
     for &with_f in finished.answer.with_findings.iter() {
         if with_f.kind == Kind::MacroModule {
             if !matches!(finished.answer.row_facts(with_f), Ok(Some(row)) if !row.failed) {
@@ -872,23 +837,9 @@ fn resolve_member_lint_level(
     root: &Path,
     base_level: Option<UnusedDepLevel>,
     root_paths: &[&str],
-    scratch: &mut Option<Frame>,
-) -> Result<UnusedDepLevel, CliError> {
+) -> UnusedDepLevel {
     let mut level = base_level;
     for &path_str in root_paths {
-        let _frame: &Frame = match scratch {
-            Some(f) => {
-                f.reset();
-                f
-            }
-            None => {
-                let made =
-                    Frame::with_reserve(ROOT_ATTR_FRAME, blaze_mem::Tag::Other).map_err(|_| {
-                        CliError::Text { what: "unused_deps: could not reserve root attr frame" }
-                    })?;
-                scratch.insert(made)
-            }
-        };
         let path_obj = Path::new(path_str);
         if !path_obj.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
             continue;
@@ -901,19 +852,18 @@ fn resolve_member_lint_level(
         };
         level = UnusedDepLevel::resolve(level, parse_crate_root_lint_level(text));
     }
-    Ok(level.unwrap_or(UnusedDepLevel::Deny))
+    level.unwrap_or(UnusedDepLevel::Deny)
 }
 
 /// Format the 3-argument finding message for `UNUSED_DEPENDENCY` / `UNUSED_DEPENDENCY_WARN`:
 /// `<key>\x1F<section>\x1F<package>`.
-fn format_finding_words<'f>(
+fn format_finding_words(
     key: &str,
     section: &str,
     package: &str,
-    frame: &'f Frame,
-) -> blaze_own::String<&'f Frame> {
+) -> String {
     let cap = key.len() + section.len() + package.len() + 2;
-    let mut words = blaze_own::String::with_capacity_in(cap, frame);
+    let mut words = String::with_capacity(cap);
     words.push_str(key);
     words.push('\x1f');
     words.push_str(section);
@@ -947,26 +897,25 @@ pub(crate) fn collect<'a>(
     store: &mut dyn crate::store::Store<'_>,
     laid: Option<&crate::units::Laid<'_>>,
     names: Option<&NamesStage<'_>>,
-    finished: &blaze_engine::Finished<'_>,
+    finished: &blaze_engine::Finished<blaze_engine::Answer<'_>>,
     records: &crate::engine_check::RecordKeys<'_>,
-    outlined: &[Outlined<'_>],
+    outlined: &[Outlined],
     skipped_roots: &[&str],
     scoped: Option<&crate::engine_check::ScopedUnits>,
     eager_bodies: Option<&crate::engine_check::ScopedUnits>,
-    last_lines: Option<&crate::engine_lines::Last<'a, '_>>,
+    last_lines: Option<&crate::engine_lines::Last<'a>>,
     lines: &mut Lines<'a>,
-    kept_keys: &mut blaze_engine::SVec<'_, Key>,
-    frame: &Frame,
+    kept_keys: &mut blaze_engine::SVec<Key>,
 ) -> Result<bool, CliError> {
     let units_key = finished.answer.row_facts(Name::units())
         .map_err(blaze_engine::EngineError::from)
         .map_err(crate::engine_check::EngineCheckError::Engine)?
         .map(|r| r.key);
-    let decoded: Option<GuardedVec<'_, MemberDeps<'_>>> = match laid {
+    let decoded: Option<std::vec::Vec<MemberDeps>> = match laid {
         Some(laid) => {
             if let Some(ukey) = units_key {
                 let key = member_deps_key(ukey);
-                let bytes = encode_member_deps(laid.member_deps.as_slice(), frame);
+                let bytes = encode_member_deps(laid.member_deps.as_slice());
                 store.put(key, &bytes)?;
                 kept_keys.push(key);
             }
@@ -980,14 +929,14 @@ pub(crate) fn collect<'a>(
             let Some(held) = store.get(key)? else {
                 return Ok(false);
             };
-            let Some(members) = decode_member_deps(held.bytes, frame) else {
+            let Some(members) = decode_member_deps(held.bytes) else {
                 return Ok(false);
             };
             kept_keys.push(key);
             Some(members)
         }
     };
-    let members: &[MemberDeps<'_>] = match (&laid, &decoded) {
+    let members: &[MemberDeps] = match (&laid, &decoded) {
         (Some(laid), _) => laid.member_deps.as_slice(),
         (None, Some(members)) => members.as_slice(),
         (None, None) => return Ok(false),
@@ -1007,7 +956,6 @@ pub(crate) fn collect<'a>(
 
     let list = world.list();
     let crate_count = blaze_world::crate_list::CrateGraph::len(list);
-    let mut attr_scratch: Option<Frame> = None;
 
     // On standing-layout incremental edits (`laid.is_none()`) where only leaf tasks
     // (`FileItems`/`Lint`/`BodyCheck`/`Signature`/`ImplBucket`) entered, restrict evaluation to
@@ -1020,12 +968,12 @@ pub(crate) fn collect<'a>(
                 Kind::Units | Kind::UnitGraph | Kind::CrateScope | Kind::Script | Kind::MacroModule
             )
         });
-    let mut dirs: GuardedVec<'_, (&str, usize)> = GuardedVec::with_capacity_in(members.len(), frame.arena().alloc());
-    dirs.extend_from_iter(members.iter().enumerate().map(|(i, m)| (m.dir, i)));
+    let mut dirs: std::vec::Vec<(&str, usize)> = std::vec::Vec::with_capacity(members.len());
+    dirs.extend(members.iter().enumerate().map(|(i, m)| (m.dir.as_str(), i)));
     dirs.sort_unstable();
-    let mut dirty_members: Option<GuardedVec<'_, usize>> = None;
+    let mut dirty_members: Option<std::vec::Vec<usize>> = None;
     if leaf_only_incremental {
-        let mut dirty: GuardedVec<'_, usize> = GuardedVec::new_in(frame.arena().alloc());
+        let mut dirty: std::vec::Vec<usize> = std::vec::Vec::new();
         for &name in finished.entered.iter() {
             if name.kind != Kind::FileItems {
                 continue;
@@ -1047,15 +995,15 @@ pub(crate) fn collect<'a>(
 
     // Partition once. Formerly each member scanned every outlined file, and
     // every such lookup in turn scanned every member to find the owner.
-    let mut incomplete: GuardedVec<'_, bool> = GuardedVec::with_capacity_in(members.len(), frame.arena().alloc());
-    incomplete.extend_from_iter(members.iter().map(|m| m.has_refused_targets));
+    let mut incomplete: std::vec::Vec<bool> = std::vec::Vec::with_capacity(members.len());
+    incomplete.extend(members.iter().map(|m| m.has_refused_targets));
     let invalid_owner = || CliError::Text { what: "invalid member index while checking unused dependencies" };
     for &path in skipped_roots {
         if let Some(owner) = owner_member(path, &dirs) {
             *incomplete.get_mut(owner).ok_or_else(invalid_owner)? = true;
         }
     }
-    let mut files = GuardedVec::with_capacity_in(outlined.len(), frame.arena().alloc());
+    let mut files = std::vec::Vec::with_capacity(outlined.len());
     for (i, one) in outlined.iter().enumerate() {
         let Ok(path) = core::str::from_utf8(&one.path) else { return Ok(false) };
         let Some(owner) = owner_member(path, &dirs) else { continue };
@@ -1075,7 +1023,7 @@ pub(crate) fn collect<'a>(
         }
     }
     files.sort_unstable();
-    let mut rows = GuardedVec::with_capacity_in(crate_count, frame.arena().alloc());
+    let mut rows = std::vec::Vec::with_capacity(crate_count);
     for r in 0..crate_count {
         if list.member(r) {
             rows.push((list.package(r), r));
@@ -1109,35 +1057,25 @@ pub(crate) fn collect<'a>(
                 .any(|d| matches!(d.kind, layout::DepKind::Normal | layout::DepKind::Dev));
             let has_build_deps = member.deps.iter().any(|d| d.kind == layout::DepKind::Build);
             let code_allowed = if has_code_deps {
-                let mut code_roots: GuardedVec<'_, &str> = GuardedVec::new_in(frame.arena().alloc());
-                if let Some(lib) = member.lib_root {
+                let mut code_roots: std::vec::Vec<&str> = std::vec::Vec::new();
+                if let Some(lib) = member.lib_root.as_deref() {
                     code_roots.push(lib);
                 }
-                for &bin in member.bin_roots.iter() {
-                    code_roots.push(bin);
+                for bin in member.bin_roots.iter() {
+                    code_roots.push(bin.as_str());
                 }
-                let resolved = resolve_member_lint_level(
-                    root,
-                    member.manifest_lint_level,
-                    &code_roots,
-                    &mut attr_scratch,
-                )?;
+                let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &code_roots);
                 code_level_cache = Some(resolved);
                 resolved == UnusedDepLevel::Allow
             } else {
                 true
             };
             let build_allowed = if has_build_deps {
-                let mut build_roots: GuardedVec<'_, &str> = GuardedVec::new_in(frame.arena().alloc());
-                if let Some(bp) = member.build_script_path {
+                let mut build_roots: std::vec::Vec<&str> = std::vec::Vec::new();
+                if let Some(bp) = member.build_script_path.as_deref() {
                     build_roots.push(bp);
                 }
-                let resolved = resolve_member_lint_level(
-                    root,
-                    member.manifest_lint_level,
-                    &build_roots,
-                    &mut attr_scratch,
-                )?;
+                let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &build_roots);
                 build_level_cache = Some(resolved);
                 resolved == UnusedDepLevel::Allow
             } else {
@@ -1148,8 +1086,8 @@ pub(crate) fn collect<'a>(
             }
         }
 
-        let start = rows.partition_point(|&(pkg, _)| pkg < member.package);
-        let end = rows.partition_point(|&(pkg, _)| pkg <= member.package);
+        let start = rows.partition_point(|&(pkg, _)| pkg < member.package.as_str());
+        let end = rows.partition_point(|&(pkg, _)| pkg <= member.package.as_str());
         let member_rows = rows.get(start..end).ok_or_else(invalid_owner)?;
         if *incomplete.get(member_idx).ok_or_else(invalid_owner)? || !member_checked_completely(
             member,
@@ -1163,17 +1101,17 @@ pub(crate) fn collect<'a>(
         }
 
         // Partition this member's checked crates in `CrateList` into Normal, Dev, and Build units.
-        let mut member_units: GuardedVec<'_, (usize, MemberUnitKind)> = GuardedVec::new_in(frame.arena().alloc());
+        let mut member_units: std::vec::Vec<(usize, MemberUnitKind)> = std::vec::Vec::new();
         let mut has_dev_unit = false;
         let mut has_build_unit = false;
         for &(_, r) in member_rows {
             let rel_root = list.root(r).strip_prefix("/0/");
             let unit_kind =
-                if member.build_script_path.is_some() && rel_root == member.build_script_path {
+                if member.build_script_path.as_deref().is_some() && rel_root == member.build_script_path.as_deref() {
                     has_build_unit = true;
                     MemberUnitKind::Build
                 } else if list.test(r)
-                    || rel_root.map_or(false, |p| member.dev_roots.iter().any(|&dr| dr == p))
+                    || rel_root.map_or(false, |p| member.dev_roots.iter().any(|dr| dr == p))
                 {
                     has_dev_unit = true;
                     MemberUnitKind::Dev
@@ -1189,17 +1127,17 @@ pub(crate) fn collect<'a>(
         // Map each declared dependency to its exact target crate prefix(es) and crate-list rows
         // via `list.deps_named(r)` (deferring `dep_is_link_or_runtime_provider` to Step 3 so used
         // dependencies never trigger extra `CrateScope` header probes).
-        let mut dep_prefixes: GuardedVec<'_, GuardedVec<'_, [u8; 8]>> =
-            GuardedVec::with_capacity_in(member.deps.len(), frame.arena().alloc());
-        let mut dep_rows: GuardedVec<'_, GuardedVec<'_, usize>> =
-            GuardedVec::with_capacity_in(member.deps.len(), frame.arena().alloc());
-        let mut dep_unmapped: GuardedVec<'_, bool> = GuardedVec::with_capacity_in(member.deps.len(), frame.arena().alloc());
+        let mut dep_prefixes: std::vec::Vec<std::vec::Vec<[u8; 8]>> =
+            std::vec::Vec::with_capacity(member.deps.len());
+        let mut dep_rows: std::vec::Vec<std::vec::Vec<usize>> =
+            std::vec::Vec::with_capacity(member.deps.len());
+        let mut dep_unmapped: std::vec::Vec<bool> = std::vec::Vec::with_capacity(member.deps.len());
 
         // Index each edge once per applicable table. An explicit alias claims the
         // edge before the unrenamed dependency in the same package and table.
         let mut renamed = std::collections::BTreeSet::new();
         for dep in member.deps.iter().filter(|dep| dep.renamed) {
-            renamed.insert((table_tag(dep.kind), dep.package, dep.key_ident));
+            renamed.insert((table_tag(dep.kind), dep.package.as_str(), dep.key_ident.as_str()));
         }
         let mut edges = std::collections::BTreeMap::new();
         for &(r, unit_kind) in member_units.iter() {
@@ -1213,19 +1151,19 @@ pub(crate) fn collect<'a>(
                 for &kind in tables {
                     let table = table_tag(kind);
                     let alias = renamed.contains(&(table, package, extern_name)).then_some(extern_name);
-                    edges.entry((table, package, alias)).or_insert_with(|| GuardedVec::new_in(frame.arena().alloc())).push(row);
+                    edges.entry((table, package, alias)).or_insert_with(|| std::vec::Vec::new()).push(row);
                 }
             }
         }
         let mut code_count = 0;
         let mut build_count = 0;
         for dep in member.deps.iter() {
-            let key = (table_tag(dep.kind), dep.package, dep.renamed.then_some(dep.key_ident));
+            let key = (table_tag(dep.kind), dep.package.as_str(), dep.renamed.then_some(dep.key_ident.as_str()));
             let hits = edges.get(&key).map_or(&[][..], |rows| rows.as_slice());
-            let mut rows = GuardedVec::from_slice_in(hits, frame.arena().alloc());
+            let mut rows = (hits).to_vec();
             rows.sort_unstable();
             rows.dedup();
-            let mut prefixes = GuardedVec::with_capacity_in(rows.len(), frame.arena().alloc());
+            let mut prefixes = std::vec::Vec::with_capacity(rows.len());
             for &row in rows.iter() {
                 prefixes.push(list.key(row).prefix());
             }
@@ -1257,8 +1195,8 @@ pub(crate) fn collect<'a>(
         }
 
         // Build deduplicated target prefix lists for code (Normal + Dev) and build (Build) crates.
-        let mut code_targets: GuardedVec<'_, [u8; 8]> = GuardedVec::with_capacity_in(code_count, frame.arena().alloc());
-        let mut build_targets: GuardedVec<'_, [u8; 8]> = GuardedVec::with_capacity_in(build_count, frame.arena().alloc());
+        let mut code_targets: std::vec::Vec<[u8; 8]> = std::vec::Vec::with_capacity(code_count);
+        let mut build_targets: std::vec::Vec<[u8; 8]> = std::vec::Vec::with_capacity(build_count);
         for (dep, (&unmapped, prefixes)) in
             member.deps.iter().zip(dep_unmapped.iter().zip(dep_prefixes.iter()))
         {
@@ -1275,9 +1213,9 @@ pub(crate) fn collect<'a>(
         build_targets.sort_unstable();
         build_targets.dedup();
 
-        let mut code_used: GuardedVec<'_, bool> = GuardedVec::with_capacity_in(code_targets.len(), frame.arena().alloc());
+        let mut code_used: std::vec::Vec<bool> = std::vec::Vec::with_capacity(code_targets.len());
         code_used.resize(code_targets.len(), false);
-        let mut build_used: GuardedVec<'_, bool> = GuardedVec::with_capacity_in(build_targets.len(), frame.arena().alloc());
+        let mut build_used: std::vec::Vec<bool> = std::vec::Vec::with_capacity(build_targets.len());
         build_used.resize(build_targets.len(), false);
 
         // 1. Check `CrateScope` `BSD1` semantic records for every crate unit of this member,
@@ -1285,8 +1223,8 @@ pub(crate) fn collect<'a>(
         //    of standing crates even when `outlined` holds only newly-edited files.
         let mut code_complete = true;
         let mut build_complete = true;
-        let mut member_scope_keys: GuardedVec<'_, (usize, MemberUnitKind, Key)> =
-            GuardedVec::with_capacity_in(member_units.len(), frame.arena().alloc());
+        let mut member_scope_keys: std::vec::Vec<(usize, MemberUnitKind, Key)> =
+            std::vec::Vec::with_capacity(member_units.len());
         for &(r, unit_kind) in member_units.iter() {
             let (targets, used, complete) = match unit_kind {
                 MemberUnitKind::Normal | MemberUnitKind::Dev => {
@@ -1334,8 +1272,7 @@ pub(crate) fn collect<'a>(
         let need_code_tasks = !code_targets.is_empty() && !all_used(&code_used);
         let need_build_tasks = !build_targets.is_empty() && !all_used(&build_used);
         if need_code_tasks || need_build_tasks {
-            let erased = blaze_own::Erased::new(frame);
-            let mut member_files: GuardedVec<'_, (Name, bool)> = GuardedVec::new_in(frame.arena().alloc());
+            let mut member_files: std::vec::Vec<(Name, bool)> = std::vec::Vec::new();
             for &(r, unit_kind, scope_record_key) in member_scope_keys.iter() {
                 let is_build_unit = unit_kind == MemberUnitKind::Build;
                 if is_build_unit {
@@ -1365,7 +1302,7 @@ pub(crate) fn collect<'a>(
                     continue;
                 }
                 let Ok(items) =
-                    blaze_scope::items_record::ItemsRecord::open(parts.items, erased.handle())
+                    blaze_scope::items_record::ItemsRecord::open(parts.items)
                 else {
                     *complete = false;
                     continue;
@@ -1377,7 +1314,7 @@ pub(crate) fn collect<'a>(
                         *complete = false;
                         continue;
                     };
-                    let Some(full_path) = row.path.in_package(shown_from, erased.handle()) else {
+                    let Some(full_path) = row.path.in_package(shown_from) else {
                         continue;
                     };
                     let Some(rel_path) = full_path.strip_prefix("/0/") else {
@@ -1386,7 +1323,7 @@ pub(crate) fn collect<'a>(
                     if !edition::is_source_path(rel_path) {
                         continue;
                     }
-                    let is_build_file = is_build_unit || member.build_script_path == Some(rel_path);
+                    let is_build_file = is_build_unit || member.build_script_path.as_deref() == Some(rel_path);
                     let entry = (Name::file(rel_path.as_bytes()), is_build_file);
                     member_files.push(entry);
                 }
@@ -1395,7 +1332,7 @@ pub(crate) fn collect<'a>(
             let end = files.partition_point(|&(owner, ..)| owner <= member_idx);
             for &(_, i, path) in files.get(start..end).ok_or_else(invalid_owner)? {
                 let one = outlined.get(i).ok_or_else(|| CliError::Text { what: "invalid outline index while checking unused dependencies" })?;
-                let is_build_file = member.build_script_path == Some(path);
+                let is_build_file = member.build_script_path.as_deref() == Some(path);
                 let entry = (one.name, is_build_file);
                 member_files.push(entry);
             }
@@ -1416,8 +1353,8 @@ pub(crate) fn collect<'a>(
                     }
                     (code_targets.as_slice(), code_used.as_mut_slice(), &mut code_complete)
                 };
-                let task_alloc = erased.handle();
-                let result = { let alloc = task_alloc; finished.answer.file_tasks(file_name, alloc) };
+                let task_alloc = std::alloc::Global;
+                let result = { let alloc = task_alloc; finished.answer.file_tasks(file_name) };
                 let Ok(tasks) = result else {
                     *complete = false;
                     continue;
@@ -1521,7 +1458,7 @@ pub(crate) fn collect<'a>(
 
             let mut exempt = false;
             for &dep_row in dep_hit_rows.iter() {
-                if dep_is_link_or_runtime_provider(store, names, records, dep_row, frame)? {
+                if dep_is_link_or_runtime_provider(store, names, records, dep_row)? {
                     exempt = true;
                     break;
                 }
@@ -1535,19 +1472,14 @@ pub(crate) fn collect<'a>(
                     if let Some(cached) = code_level_cache {
                         cached
                     } else {
-                        let mut roots: GuardedVec<'_, &str> = GuardedVec::new_in(frame.arena().alloc());
-                        if let Some(lib) = member.lib_root {
+                        let mut roots: std::vec::Vec<&str> = std::vec::Vec::new();
+                        if let Some(lib) = member.lib_root.as_deref() {
                             roots.push(lib);
                         }
-                        for &bin in member.bin_roots.iter() {
+                        for bin in member.bin_roots.iter() {
                             roots.push(bin);
                         }
-                        let resolved = resolve_member_lint_level(
-                            root,
-                            member.manifest_lint_level,
-                            &roots,
-                            &mut attr_scratch,
-                        )?;
+                        let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &roots);
                         code_level_cache = Some(resolved);
                         resolved
                     }
@@ -1556,16 +1488,11 @@ pub(crate) fn collect<'a>(
                     if let Some(cached) = build_level_cache {
                         cached
                     } else {
-                        let mut roots: GuardedVec<'_, &str> = GuardedVec::new_in(frame.arena().alloc());
-                        if let Some(bp) = member.build_script_path {
+                        let mut roots: std::vec::Vec<&str> = std::vec::Vec::new();
+                        if let Some(bp) = member.build_script_path.as_deref() {
                             roots.push(bp);
                         }
-                        let resolved = resolve_member_lint_level(
-                            root,
-                            member.manifest_lint_level,
-                            &roots,
-                            &mut attr_scratch,
-                        )?;
+                        let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &roots);
                         build_level_cache = Some(resolved);
                         resolved
                     }
@@ -1577,7 +1504,7 @@ pub(crate) fn collect<'a>(
                 UnusedDepLevel::Warn => UNUSED_DEPENDENCY_WARN,
                 UnusedDepLevel::Deny | UnusedDepLevel::Forbid => UNUSED_DEPENDENCY,
             };
-            let words = format_finding_words(dep.key, dep.section(), member.package, frame);
+            let words = format_finding_words(&dep.key, dep.section(), &member.package);
             lines.finding(
                 member.manifest_name,
                 rule,
@@ -1634,12 +1561,13 @@ pub(crate) fn line_deletion_fix<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        CliError, ContentId, DeclaredDep, Frame, GuardedVec, Key, Kind, MemberDeps, Name,
+        CliError, ContentId, DeclaredDep, Key, Kind, MemberDeps, Name,
         SEMANTIC_DEPS_MAGIC, UnusedDepLevel, Vec, check_bdr4_part_semantic_deps,
         check_body_facts_semantic_deps, decode_member_deps, encode_member_deps,
         encode_semantic_deps, layout, line_deletion_fix, match_semantic_deps, member_deps_key,
         owner_member, parse_manifest_lint_level, semantic_deps_key, semantic_deps_part_name,
     };
+    use blaze_run::guarded::GuardedVec;
 
     #[test]
     fn bsd1_semantic_deps_round_trip_and_rejects_corrupt_bytes() {
@@ -1719,55 +1647,52 @@ mod tests {
 
     #[test]
     fn member_deps_bmd1_round_trips_and_rejects_corrupt_bytes() {
-        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).unwrap();
-        let mut bin_roots = GuardedVec::new_in(frame.arena().alloc());
-        bin_roots.push("app/src/main.rs");
-        let mut dev_roots = GuardedVec::new_in(frame.arena().alloc());
-        dev_roots.push("app/tests/it.rs");
-        let mut deps = GuardedVec::new_in(frame.arena().alloc());
+        let bin_roots = vec!["app/src/main.rs".to_owned()];
+        let dev_roots = vec!["app/tests/it.rs".to_owned()];
+        let mut deps = std::vec::Vec::new();
         deps.push(DeclaredDep {
-            key: "blaze-std",
-            package: "blaze-std",
+            key: "blaze-std".to_owned(),
+            package: "blaze-std".to_owned(),
             renamed: false,
-            key_ident: "blaze_std",
+            key_ident: "blaze_std".to_owned(),
             kind: layout::DepKind::Normal,
             span: (42, 64),
         });
         deps.push(DeclaredDep {
-            key: "aliased",
-            package: "real-pkg",
+            key: "aliased".to_owned(),
+            package: "real-pkg".to_owned(),
             renamed: true,
-            key_ident: "aliased",
+            key_ident: "aliased".to_owned(),
             kind: layout::DepKind::Dev,
             span: (70, 110),
         });
-        let mut members = GuardedVec::new_in(frame.arena().alloc());
+        let mut members = std::vec::Vec::new();
         members.push(MemberDeps {
-            manifest_path: "app/Cargo.toml",
+            manifest_path: "app/Cargo.toml".to_owned(),
             manifest_name: Name::new(Kind::Units, ContentId([7u8; 32])),
-            dir: "app",
-            package: "app",
-            lib_root: Some("app/src/lib.rs"),
+            dir: "app".to_owned(),
+            package: "app".to_owned(),
+            lib_root: Some("app/src/lib.rs".to_owned()),
             bin_roots,
             has_build_script: true,
-            build_script_path: Some("app/build.rs"),
+            build_script_path: Some("app/build.rs".to_owned()),
             has_refused_targets: false,
             dev_roots,
             manifest_lint_level: Some(UnusedDepLevel::Warn),
             deps,
         });
-        let bytes = encode_member_deps(members.as_slice(), &frame);
-        let decoded = decode_member_deps(bytes.as_slice(), &frame).expect("valid BMD1 must decode");
+        let bytes = encode_member_deps(members.as_slice());
+        let decoded = decode_member_deps(bytes.as_slice()).expect("valid BMD1 must decode");
         assert_eq!(decoded.len(), 1);
         let m = &decoded[0];
         assert_eq!(m.manifest_path, "app/Cargo.toml");
         assert_eq!(m.manifest_name, Name::new(Kind::Units, ContentId([7u8; 32])));
         assert_eq!(m.dir, "app");
         assert_eq!(m.package, "app");
-        assert_eq!(m.lib_root, Some("app/src/lib.rs"));
+        assert_eq!(m.lib_root.as_deref(), Some("app/src/lib.rs"));
         assert_eq!(m.bin_roots.as_slice(), &["app/src/main.rs"]);
         assert!(m.has_build_script);
-        assert_eq!(m.build_script_path, Some("app/build.rs"));
+        assert_eq!(m.build_script_path.as_deref(), Some("app/build.rs"));
         assert!(!m.has_refused_targets);
         assert_eq!(m.dev_roots.as_slice(), &["app/tests/it.rs"]);
         assert_eq!(m.manifest_lint_level, Some(UnusedDepLevel::Warn));
@@ -1781,11 +1706,12 @@ mod tests {
         assert_eq!(m.deps[1].span, (70, 110));
 
         // Truncated or trailing bytes must fail decode.
-        assert!(decode_member_deps(&bytes[..bytes.len() - 1], &frame).is_none());
-        let mut extra = GuardedVec::new_in(frame.arena().alloc());
+        assert_eq!(encode_member_deps(&decoded), bytes);
+        assert!(decode_member_deps(&bytes[..bytes.len() - 1]).is_none());
+        let mut extra = std::vec::Vec::new();
         extra.extend_from_slice(bytes.as_slice());
         extra.push(0);
-        assert!(decode_member_deps(extra.as_slice(), &frame).is_none());
+        assert!(decode_member_deps(extra.as_slice()).is_none());
     }
 
     /// Rule-21 + Rule-23 regression test: switching targets (`-p scripts` -> `-p scripts-release`,
@@ -1801,11 +1727,9 @@ mod tests {
         let temp = tempfile::Builder::new().tempdir_in(".").map_err(CliError::Fs)?;
         let path = temp.path().canonicalize().map_err(CliError::Fs)?;
         let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(path.to_str().expect("UTF-8 temp path"))))?;
-        let heap = blaze_own::testing::heap();
-        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 41 }, heap.alloc())?;
-        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).map_err(|_| CliError::Text { what: "test frame" })?;
-        let erased = blaze_own::Erased::new(&frame);
-        let mut store = CommandStore::new(&lent, false, 0, erased.handle())?;
+        let heap = std::alloc::Global;
+        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 41 }, std::alloc::Global)?;
+        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global)?;
 
         let mk_prefix = |i: u8| [i, i.wrapping_mul(3), i.wrapping_mul(7), 0, 0, 0, 0, i];
 
@@ -1852,8 +1776,7 @@ mod tests {
                 sig_out,
                 &[],
                 &listed,
-                sig_payload.len(),
-                heap.alloc(),
+                sig_payload.len()
             );
             let rec_key = crate::engine_store::listed_record_key(
                 sig_task_key,
@@ -1870,7 +1793,7 @@ mod tests {
         assert_ne!(head_record_keys[0].0, head_record_keys[2].0);
 
         // Verify each Signature BDR4 record resolves back to its exact BSD1 payload.
-        let mut kept: blaze_engine::SVec<'_, Key> = blaze_engine::SVec::new_in(heap.shared());
+        let mut kept: blaze_engine::SVec<Key> = blaze_engine::SVec::new();
         let mut used_22 = [false; 22];
         assert!(check_bdr4_part_semantic_deps(
             &mut store, sig_name, head_record_keys[2].0, &p22, &mut used_22, &mut kept,
@@ -1920,7 +1843,6 @@ mod tests {
                 clean_verdict_out,
                 &[],
                 brf2.len(),
-                heap.alloc(),
             );
             store.put_parts(rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, brf2.as_slice()])?;
             body_rec_keys.push(rec_key);

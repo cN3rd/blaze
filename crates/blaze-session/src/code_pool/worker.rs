@@ -11,20 +11,19 @@
 //!   `TileTyping` + `reader_persisting`, `BZAIR01` writeback, `BLZLIR03` side-car capture,
 //!   deferred `Maker::verify`, worker-side BLAKE3 hashing, `ActiveWorkerSlots`, and warm-epoch
 //!   panic isolation (Rule 20).
-//! - [`run_tier_up_worker_loop`]: persistent per-epoch Tier-1 opt worker reusing one `L1TileArena` +
+//! - [`run_tier_up_worker_loop`]: persistent per-epoch Tier-1 opt worker reusing a
 //!   `NamesRecords` + `Maker` across all `LowerAndOptimize` jobs within an epoch (fixing the
 //!   58× per-job `Maker` rebuild bug), with lazy initialization so `FromCachedLir`-only runs
 //!   allocate zero front-end state.
 //! - [`run_suite_worker_loop`]: multi-suite worker for `test_drive` and `test_bins`, maintaining
 //!   LRU-bounded `(SuiteId, MakerKind)` resident makers with `MakerStart::Direct` retargeting,
-//!   [`SuiteFront`] sharing, refusal enrichment, adaptive frame resets, and warm-frame panic
+//!   [`SuiteFront`] sharing, refusal enrichment, bounded maker state, and warm-epoch panic
 //!   retry.
 
 #[path = "tile_worker.rs"]
 mod tile_worker;
 
 use core::alloc::Allocator;
-use core::cell::Cell;
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -55,11 +54,7 @@ use blaze_ladder::run::make_one::{
 use blaze_ladder::run::special::{MakerKind, MakerStart};
 use blaze_ladder::run::RunError;
 use blaze_launch::Slot;
-use blaze_mem::{Arena, Frame};
-use blaze_own::Alloc;
-use blaze_own::CachePadded;
-use blaze_own::Heap;
-use blaze_own::SharedAlloc;
+use crossbeam_utils::CachePadded;
 use std::vec::Vec;
 use blaze_run::jit_sched::TierUpWorkerId;
 use blaze_typeck::ItemKey;
@@ -73,28 +68,19 @@ use crate::engine_body_record::{SnapshotTyped, SyncTypedFrom, WorkerTypedBatch};
 use crate::job_texts::Procs;
 use crate::code_pool::progress::ActiveWorkerSlots;
 use crate::run_ids::Runnable;
-use crate::run_names::{RunCrates, names_in};
+use crate::run_names::{NamesStorage, RunCrates, names_in};
 use crate::run_parent::{CodeRefusal, CrossedSite, MOST_REFUSAL_WORDS};
 use crate::test_loop::SuiteId;
 
 use super::permit::PoolGrant;
-use super::procs::{PROCS_WAIT, PoolClock, ProcsSide, WorkerProcsClient, WorkerProcsRelay};
+use super::procs::{PROCS_WAIT, PoolClock, ProcsSide, WorkerProcsRelay};
 use super::body_cache::{
     BlzlirBodyCache, DepBodyIrPool, DepBodyIrRecord, DepBodyIrWriteback, LirKeyCtx, MAX_DEP_AIR_ATTEMPTED,
-    capture_built_lir_in, compile_blzlir_to_opt_with_cache_in,
+    TierStorage, capture_built_lir_in, compile_blzlir_to_opt_with_cache_in,
 };
 
 /// Default per-suite resident maker cap on multi-suite test/bin workers (Rule 18).
 pub(crate) const SUITE_WORKER_MOST_MAKERS: usize = 2;
-
-/// Soft frame reset threshold for multi-suite workers (256 MiB).
-const SUITE_FRAME_RESET_AT: usize = 256 << 20;
-/// Lower frame reset threshold after LRU suite eviction (64 MiB).
-const SUITE_FRAME_EVICT_RESET_AT: usize = 64 << 20;
-/// Adaptive cold-baseline hard ceiling for multi-suite workers (3 GiB).
-const SUITE_FRAME_HARD_RESET_AT: usize = 3 << 30;
-/// Warm bytes kept across multi-suite worker frame resets (16 MiB).
-const SUITE_FRAME_KEEP: usize = 16 << 20;
 
 // ---------------------------------------------------------------------------
 // THE ONE `Maker::of_start` site in `blaze-cli` (sealed via `PoolGrant`)
@@ -116,9 +102,9 @@ pub(in crate::code_pool) fn construct_maker_of_start<'n, G, T>(
     builder: &Builder,
     watch: Option<MakeWatch<'n>>,
     shared_front: Option<SharedLazyFrontHandle>,
-    lto_lir: Option<(ExportLtoMachine, EmitMode, SharedAlloc<'static>)>,
+    lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
     export_override_crates: Option<&[usize]>,
-    tables: Alloc<'static>,
+    tables: std::alloc::Global,
     world: Option<WorldImage<'n>>,
 ) -> Maker<'n, PoolGrant<G>, T>
 where
@@ -181,7 +167,7 @@ where
     pub(crate) fn enable_lto_lir_only(
         &mut self,
         machine: ExportLtoMachine,
-        shared: SharedAlloc<'static>,
+        shared: std::alloc::Global,
     ) {
         self.inner.enable_lto_lir_only(machine, shared);
     }
@@ -272,15 +258,13 @@ where
         tabled: ItemKey,
         name: &[u8],
         machine: ExportLtoMachine,
-        scratch_frame: &mut Frame,
         out: &mut Vec<u8, B>,
     ) -> bool
     where
         G: Copy,
     {
         let sealed = PoolGrant::wrap(*grant);
-        scratch_frame.reset();
-        capture_built_lir_in(&mut self.inner, &sealed, tabled, name, machine, scratch_frame, out)
+        capture_built_lir_in(&mut self.inner, &sealed, tabled, name, machine, out)
     }
 }
 
@@ -362,7 +346,7 @@ where
 
 pub(in crate::code_pool) fn shared_fmt(
     args: fmt::Arguments<'_>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> String {
     let mut s = String::new();
     if write!(s, "{args}").is_err() {
@@ -379,18 +363,21 @@ impl fmt::Write for CappedWords {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let room = MOST_REFUSAL_WORDS.saturating_sub(self.into.len());
         if text.len() <= room {
-            return self.into.try_push_str(text).map_err(|_| fmt::Error);
+            self.into.try_reserve(text.len()).map_err(|_| fmt::Error)?;
+            self.into.push_str(text);
+            return Ok(());
         }
         let mut end = room.min(text.len());
         while !text.is_char_boundary(end) { end -= 1; }
-        self.into.try_push_str(&text[..end]).map_err(|_| fmt::Error)?;
+        self.into.try_reserve(end).map_err(|_| fmt::Error)?;
+        self.into.push_str(&text[..end]);
         Err(fmt::Error)
     }
 }
 
 fn capped_words(
     shown: &dyn fmt::Display,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
     whole: &mut bool,
 ) -> String {
     let mut words = CappedWords { into: String::new() };
@@ -418,7 +405,7 @@ fn refused_byte(why: &RunError) -> u32 {
 /// (`Scope::One` vs `Scope::Suite`) and source-byte attribution.
 pub(crate) fn cross_walk_error(
     why: WalkError<RunError>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> CodeRefusal {
     let mut whole = true;
     let walk = capped_words(&why, alloc, &mut whole);
@@ -460,7 +447,7 @@ pub(crate) fn cross_walk_error(
 pub(crate) fn panicked_refusal(
     tabled: Option<ItemKey>,
     msg: fmt::Arguments<'_>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> CodeRefusal {
     let mut whole = true;
     let walk = capped_words(&msg, alloc, &mut whole);
@@ -494,7 +481,7 @@ fn enrich_refusal_from_maker<'n, G, T>(
 ) where
     T: Typing<RecordsProgram<'n>>,
 {
-    let alloc = *refusal.walk.allocator();
+    let alloc = std::alloc::Global;
     let mut whole = refusal.whole;
     if let Some(shown) = maker.instance_shown(tabled, name) {
         refusal.instance = Some(capped_words(&ShownInstance(&shown), alloc, &mut whole));
@@ -547,18 +534,25 @@ pub(crate) struct WorkerEpochParts<'w, T> {
 /// [`WorkerEpochParts`], and `code_pool::worker` constructs the sealed [`Maker`].
 pub(crate) trait WorkerSource: Sync {
     type Grant: Copy + Send + 'static;
+    type EpochScratch: Default;
+    type EpochStorage<'e> where Self: 'e;
     type Typing<'w>: Typing<RecordsProgram<'w>> + 'w
     where
         Self: 'w;
     type PendingBatch: Send + 'static;
 
-    fn open_epoch<'w>(
+    fn epoch_storage<'e>(&'e self, scratch: &'e Self::EpochScratch) -> Self::EpochStorage<'e>;
+
+    fn open_epoch<'w, 'e: 'w>(
         &'w self,
         worker: usize,
-        frame: &'w Frame,
+        epoch: &'w Self::EpochStorage<'e>,
+        names_storage: &'w NamesStorage<'w>,
         shared_front: &SharedLazyFrontHandle,
         procs: Procs<'w>,
-    ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError>;
+    ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError>
+    where
+        Self: 'e;
 
     fn builder(&self) -> &Builder;
     fn maker_entry(&self) -> Option<ItemKey>;
@@ -584,10 +578,6 @@ pub(crate) trait WorkerSource: Sync {
         None
     }
 
-    fn epoch_budget(&self) -> WorkerEpochBudget {
-        WorkerEpochBudget::EXPORT_DEFAULT
-    }
-
     fn take_pending<'w>(&self, _typing: &Self::Typing<'w>) -> Option<Self::PendingBatch>
     where
         Self: 'w,
@@ -599,7 +589,7 @@ pub(crate) trait WorkerSource: Sync {
         &self,
         _maker: &mut Maker<'w, PoolGrant<Self::Grant>, Self::Typing<'w>>,
         _tabled: ItemKey,
-        _shared: SharedAlloc<'static>,
+        _shared: std::alloc::Global,
     ) -> Option<DepBodyIrRecord>
     where
         Self: 'w,
@@ -787,7 +777,7 @@ impl HitProgramAirLane {
         (chunk, idx - base)
     }
 
-    fn push(&self, key: blaze_cas::Key, alloc: SharedAlloc<'static>) -> bool {
+    fn push(&self, key: blaze_cas::Key, alloc: std::alloc::Global) -> bool {
         // Allocate before reserving an index. A failed allocation must never
         // leave a hole that stops every later drain. PublishOnce::set can lose
         // while the winner is still WRITING, before get can see its value.
@@ -861,11 +851,11 @@ impl HitProgramAirLane {
 struct HitProgramAirLog {
     lanes: Vec<HitProgramAirLane>,
     count: CachePadded<AtomicUsize>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 }
 
 impl HitProgramAirLog {
-    fn new_in(alloc: SharedAlloc<'static>) -> Self {
+    fn new_in(alloc: std::alloc::Global) -> Self {
         let mut lanes = Vec::with_capacity(HIT_AIR_LANES);
         for _ in 0..HIT_AIR_LANES {
             lanes.push(HitProgramAirLane::new());
@@ -923,8 +913,7 @@ pub(crate) struct RunCratesSource<'c, 'f, 't, 'b> {
     make_watch: MakeWatch<'static>,
     lto_lir_mode: Option<(ExportLtoMachine, EmitMode)>,
     persist_typed: bool,
-    epoch_budget: WorkerEpochBudget,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     hit_program_air: HitProgramAirLog,
 }
 
@@ -944,9 +933,9 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         maker_start: MakerStart,
         lto_lir_mode: Option<(ExportLtoMachine, EmitMode)>,
         persist_typed: bool,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Self {
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         Self {
             root,
             crates,
@@ -961,7 +950,6 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
             make_watch: MakeWatch::silent(),
             lto_lir_mode,
             persist_typed,
-            epoch_budget: WorkerEpochBudget::EXPORT_DEFAULT,
             heap,
             hit_program_air: HitProgramAirLog::new_in(shared),
         }
@@ -969,7 +957,7 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
 
     #[inline]
     pub(crate) fn with_world_image(mut self, world: Option<WorldImage<'f>>) -> Self {
-        self.world = world.map(|image| SharedWorld::new(image, self.heap.shared()));
+        self.world = world.map(|image| SharedWorld::new(image, std::alloc::Global));
         self
     }
 
@@ -984,21 +972,30 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
 
 impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
     type Grant = Runnable;
+    type EpochScratch = ();
+    type EpochStorage<'e> = TreesSeen where Self: 'e;
     type Typing<'w> = TileTyping<'w, SnapshotTyped<'w>>
     where
         Self: 'w;
     type PendingBatch = WorkerTypedBatch;
 
-    fn open_epoch<'w>(
+    fn epoch_storage<'e>(&'e self, _: &'e ()) -> TreesSeen {
+        TreesSeen::default()
+    }
+
+    fn open_epoch<'w, 'e: 'w>(
         &'w self,
         _worker: usize,
-        frame: &'w Frame,
+        seen: &'w TreesSeen,
+        names_storage: &'w NamesStorage<'w>,
         shared_front: &SharedLazyFrontHandle,
         procs: Procs<'w>,
-    ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError> {
-        let shared = self.heap.shared();
-        let seen: &'w TreesSeen = frame.alloc(TreesSeen::default());
-        let names = names_in(self.root, self.crates, procs, seen, self.impl_shelf, frame)
+    ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError>
+    where
+        Self: 'e,
+    {
+        let shared = std::alloc::Global;
+        let names = names_in(self.root, self.crates, procs, seen, self.impl_shelf, names_storage)
             .map_err(|why| {
                 WorkerInitError::of(shared_fmt(
                     format_args!("code_pool worker names_in failed: {why}"),
@@ -1006,9 +1003,9 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
                 ))
             })?;
         let reader = if self.persist_typed {
-            self.sync_typed.reader_persisting(self.crates.snapshot(), self.heap.alloc(), shared)
+            self.sync_typed.reader_persisting(self.crates.snapshot(), std::alloc::Global, shared)
         } else {
-            self.sync_typed.reader(self.crates.snapshot(), self.heap.alloc())
+            self.sync_typed.reader(self.crates.snapshot(), std::alloc::Global)
         };
         // Prepare the same per-reader fact as Front2::from_records. This
         // also makes the lang crates' item columns resident before dispatch.
@@ -1031,7 +1028,7 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
                 format_args!("code_pool worker language index failed: {why}"), shared,
             )))
         }).as_ref().map_err(|why| WorkerInitError::of(shared_fmt(format_args!("{why}"), shared)))?;
-        let typing = TileTyping::new(reader, shared_front, self.heap.alloc()).with_index(index);
+        let typing = TileTyping::new(reader, shared_front, std::alloc::Global).with_index(index);
         Ok(WorkerEpochParts { names, typing })
     }
 
@@ -1065,11 +1062,6 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
         self.lto_lir_mode
     }
 
-    #[inline]
-    fn epoch_budget(&self) -> WorkerEpochBudget {
-        self.epoch_budget
-    }
-
     fn take_pending<'w>(&self, typing: &Self::Typing<'w>) -> Option<Self::PendingBatch>
     where
         Self: 'w,
@@ -1081,7 +1073,7 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
         &self,
         maker: &mut Maker<'w, PoolGrant<Self::Grant>, Self::Typing<'w>>,
         tabled: ItemKey,
-        shared: SharedAlloc<'static>,
+        shared: std::alloc::Global,
     ) -> Option<DepBodyIrRecord>
     where
         Self: 'w,
@@ -1105,7 +1097,7 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
 /// The coordinator owns both channels. Returning from the worker therefore
 /// disconnects neither, and JIT polling cannot distinguish Closed from Empty.
 /// Track one accepted identity across epoch resets (including warm retries).
-/// Only a successful handoff retires it. Never borrow an epoch's frame here.
+/// Only a successful handoff retires it.
 struct WorkerInbox<'a, J, K, D> {
     jobs: &'a Channel<J>,
     done: &'a Channel<D>,
@@ -1132,18 +1124,6 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
         debug_assert!(self.active.is_none());
         self.active = Some((self.identify)(&job));
         job
-    }
-
-    fn open_frame(&mut self, heap: &'static Heap) -> Option<Frame> {
-        match Frame::new(blaze_mem::Tag::Other) {
-            Ok(frame) => Some(frame),
-            Err(err) => {
-                self.failure = Some(WorkerInitError::of(shared_fmt(
-                    format_args!("cannot allocate frame for {}: {err}", self.jobs.name()), heap.shared(),
-                )));
-                None
-            }
-        }
     }
 
     fn recv(&mut self, deadline: std::time::Instant) -> Result<J, RecvError> {
@@ -1269,8 +1249,7 @@ fn compile_cached_tier_up<'t>(
     job: CachedLirWork<'t>,
     cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
-    scratch: &mut L1TileArena,
-    out: &blaze_mem::ArenaLocal<'t>,
+    storage: &'t TierStorage,
     is_stopped: &dyn Fn() -> bool,
 ) -> TierUpOutcome<'t> {
     let CachedLirWork { slot, symbol, base_key, blzlir_bytes } = job;
@@ -1279,17 +1258,14 @@ fn compile_cached_tier_up<'t>(
     }
     let opt = crate::work::unwinding(|| {
         compile_blzlir_to_opt_with_cache_in(
-            CodeSymbol(symbol), blzlir_bytes, cache, machine, scratch, out, is_stopped,
+            CodeSymbol(symbol), blzlir_bytes, cache, machine, storage, is_stopped,
         )
     });
     let (compiled, inlined_callees) = match opt {
         Ok(Some(c)) => (Some((c.record_id, c.code_bytes)), c.inlined_callees),
         Ok(None) if is_stopped() => return cancelled_tier_up(worker, (slot, symbol, base_key)),
         Ok(None) => (None, &[][..]),
-        Err(_) => {
-            scratch.reset();
-            return cancelled_tier_up(worker, (slot, symbol, base_key));
-        }
+        Err(_) => return cancelled_tier_up(worker, (slot, symbol, base_key)),
     };
     TierUpOutcome {
         worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees,
@@ -1327,36 +1303,31 @@ impl<C: Fn() -> u64> Drop for WalkPhaseTimer<'_, C> {
     clippy::too_many_arguments,
     reason = "single Tier-0 worker epoch over source, shared front, procs relay, inbox/done channels, slots, and frame"
 )]
-fn run_walk_worker_epoch<'w, S: WorkerSource>(
+fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
     worker: usize,
-    relay_slot: usize,
     clock: PoolClock,
     started_ns: u64,
     _hand_wait: Duration,
     source: &'w S,
     shared_front: &SharedLazyFrontHandle,
-    procs_side: ProcsSide<'w>,
-    procs_relay: &'w WorkerProcsRelay,
+    procs: Procs<'w>,
     jobs: &mut WalkInbox<'_, S::Grant, S::PendingBatch>,
     tile: &mut L1TileArena,
     stop: Option<&AtomicBool>,
     active_slots: Option<&ActiveWorkerSlots>,
-    worker_frame: &'w Frame,
+    epoch: &'w S::EpochStorage<'e>,
+    names_storage: &'w NamesStorage<'w>,
     carry: &mut Option<CompileRequest<S::Grant>>,
-    reset_at: &mut usize,
     collect_sizes: bool,
     enrich_refusals: bool,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> EpochEnd<CompileRequest<S::Grant>> {
     if stop.map_or(false, |flag| flag.load(Ordering::Acquire)) {
         return EpochEnd::Done;
     }
-    let shared = heap.shared();
-    let budget = source.epoch_budget();
-    let worker_procs: &'w WorkerProcsClient<'w, 'w> =
-        worker_frame.alloc(procs_relay.client(relay_slot, clock, PROCS_WAIT, worker_frame));
-    let procs = procs_relay.procs_for(procs_side, worker_procs);
-    let parts = match source.open_epoch(worker, worker_frame, shared_front, procs) {
+    let shared = std::alloc::Global;
+    let budget = WorkerEpochBudget::EXPORT_DEFAULT;
+    let parts = match source.open_epoch(worker, epoch, names_storage, shared_front, procs) {
         Ok(parts) => parts,
         Err(err) => {
             jobs.failure = Some(err);
@@ -1376,7 +1347,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
         Some(SharedLazyFrontHandle::clone(shared_front)),
         lto_lir,
         source.export_override_crates(),
-        heap.alloc(),
+        std::alloc::Global,
         None,
     );
     if let Some(world) = source.shared_world() {
@@ -1548,16 +1519,10 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
         let result = match made {
             Ok(Ok(ExecOk::VerifiedHit { key, under })) => {
                 makes = makes.saturating_add(1);
-                if makes == 1 {
-                    *reset_at = budget.first_make_reset_at(worker_frame.used());
-                }
                 Ok(CompileSuccess::VerifiedHit { key, under })
             }
             Ok(Ok(ExecOk::Made)) => {
                 makes = makes.saturating_add(1);
-                if makes == 1 {
-                    *reset_at = budget.first_make_reset_at(worker_frame.used());
-                }
                 if collect_sizes {
                     sizes = maker.take_last_make();
                 } else {
@@ -1649,13 +1614,13 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
             return EpochEnd::Done;
         }
         // Reset the worker epoch after any caught panic so subsequent KeepGoing jobs never
-        // observe half-mutated maker/frame state left behind by unwinding (Rule 3, Rule 20).
+        // observe half-mutated maker state left behind by unwinding (Rule 3, Rule 20).
         if was_panicked || reset_after_reply {
             return EpochEnd::Reset(None);
         }
 
         let (live_bodies, store_tys) = maker.program().map_or((0, 0), |p| p.worker_epoch_load());
-        match budget.check(worker_frame.used(), *reset_at, live_bodies, store_tys) {
+        match budget.check(live_bodies, store_tys) {
             EpochReset::Continue => {}
             EpochReset::Hard => {
                 return EpochEnd::Reset(None);
@@ -1681,7 +1646,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
     }
 }
 
-/// Top-level entry point for a Tier-0 walk or JIT worker thread across frame-reset epochs.
+/// Top-level entry point for a Tier-0 walk or JIT worker thread across epochs.
 #[expect(
     clippy::too_many_arguments,
     reason = "outer epoch loop for a Tier-0 walk/JIT worker thread"
@@ -1703,7 +1668,7 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
     active_slots: Option<&ActiveWorkerSlots>,
     collect_sizes: bool,
     enrich_refusals: bool,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> Result<(), core::convert::Infallible> {
     let reject = |(row, symbol), why: &str| {
         if let Some(slots) = active_slots {
@@ -1712,41 +1677,36 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
         // This path also runs during unwinding after allocation failure.
         let mut whole = true;
         let message = capped_words(
-            &format_args!("code_pool worker {worker}: {why}"), heap.shared(), &mut whole,
+            &format_args!("code_pool worker {worker}: {why}"), std::alloc::Global, &mut whole,
         );
         failed_walk(worker, row, symbol, message)
     };
     let mut jobs = WorkerInbox::new(jobs, done, wake, |job| (job.row, job.symbol), &reject);
-    let Some(mut worker_frame) = jobs.open_frame(heap) else {
-        return Ok(());
-    };
-    let budget = source.epoch_budget();
     let mut tile = L1TileArena::new();
     let mut carry: Option<CompileRequest<S::Grant>> = None;
-    let mut reset_at = budget.frame_headroom;
     loop {
         if stop.map_or(false, |flag| flag.load(Ordering::Acquire)) {
             return Ok(());
         }
-        worker_frame.reset();
-        worker_frame.trim(budget.frame_keep);
+        let client = procs_relay.client(relay_slot, clock, PROCS_WAIT);
+        let scratch = S::EpochScratch::default();
+        let epoch = source.epoch_storage(&scratch);
+        let names_storage = NamesStorage::default();
         match run_walk_worker_epoch(
             worker,
-            relay_slot,
             clock,
             started_ns,
             hand_wait,
             source,
             shared_front,
-            procs_side,
-            procs_relay,
+            procs_relay.procs_for(procs_side, &client),
             &mut jobs,
             &mut tile,
             stop,
             active_slots,
-            &worker_frame,
+            &epoch,
+            &names_storage,
             &mut carry,
-            &mut reset_at,
             collect_sizes,
             enrich_refusals,
             heap,
@@ -1763,33 +1723,30 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "single persistent Tier-1 opt worker epoch over reusable names_frame and tile"
+    reason = "persistent Tier-1 opt worker epoch over scoped names and completion storage"
 )]
-fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
+fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
     worker: TierUpWorkerId,
-    relay_slot: usize,
     clock: PoolClock,
     source: &'w S,
     shared_front: &SharedLazyFrontHandle,
-    procs_side: ProcsSide<'w>,
-    procs_relay: &'w WorkerProcsRelay,
+    procs: Procs<'w>,
     inbox: &mut WorkerInbox<'_, TierUpWork<'t, S::Grant>, TierTicket, TierUpOutcome<'t>>,
     stop: Option<&AtomicBool>,
-    out_local: &blaze_mem::ArenaLocal<'t>,
+    storage: &'t TierStorage,
     blzlir_cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
-    names_frame: &'w Frame,
-    tile: &mut L1TileArena,
+    epoch: &'w S::EpochStorage<'e>,
+    names_storage: &'w NamesStorage<'w>,
     carry: &mut Option<TierUpWork<'t, S::Grant>>,
-    reset_at: &mut usize,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> EpochEnd<TierUpWork<'t, S::Grant>> {
     let is_stopped = || {
         crate::check_cancelled().is_err()
             || stop.map_or(false, |flag| flag.load(Ordering::Acquire))
     };
-    let budget = source.epoch_budget();
-    let tables = heap.alloc();
+    let budget = WorkerEpochBudget::EXPORT_DEFAULT;
+    let tables = std::alloc::Global;
     // Lazily constructed on the FIRST `LowerAndOptimize` job of this epoch, then reused across
     // all subsequent hot functions until `WorkerEpochBudget` triggers a soft/hard reset (fixing
     // the 58× per-job `Maker` rebuild regression in `own_process.rs`).
@@ -1815,7 +1772,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
             TierUpWork::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => {
                 let mut reply = compile_cached_tier_up(
                     worker, CachedLirWork { slot, symbol, base_key, blzlir_bytes },
-                    blzlir_cache, machine, tile, out_local, &is_stopped,
+                    blzlir_cache, machine, storage, &is_stopped,
                 );
                 reply.cancelled |= reply.compiled.is_none() && is_stopped();
                 if !inbox.complete(reply, is_stopped()) {
@@ -1837,19 +1794,16 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                     if is_stopped() {
                         return EpochEnd::Done;
                     }
-                    let worker_procs: &'w WorkerProcsClient<'w, 'w> = names_frame.alloc(
-                        procs_relay.client(relay_slot, clock, PROCS_WAIT, names_frame),
-                    );
-                    let procs = procs_relay.procs_for(procs_side, worker_procs);
                     let Ok(index) = usize::try_from(worker.0) else {
                         inbox.failure = Some(WorkerInitError::of(shared_fmt(
-                            format_args!("Tier-1 worker index {} exceeds usize", worker.0), heap.shared(),
+                            format_args!("Tier-1 worker index {} exceeds usize", worker.0), std::alloc::Global,
                         )));
                         return EpochEnd::Done;
                     };
                     match source.open_epoch(
                         index,
-                        names_frame,
+                        epoch,
+                        names_storage,
                         shared_front,
                         procs,
                     ) {
@@ -1887,7 +1841,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                 let outcome = {
                     let Some(maker) = maker_opt.as_mut() else {
                         inbox.failure = Some(WorkerInitError::of(shared_fmt(
-                            format_args!("Tier-1 worker epoch opened without a maker"), heap.shared(),
+                            format_args!("Tier-1 worker epoch opened without a maker"), std::alloc::Global,
                         )));
                         return EpochEnd::Done;
                     };
@@ -1907,16 +1861,15 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                             tabled,
                             name.as_slice(),
                             machine,
-                            tile,
                             &mut encoded_buf,
                         ) {
                             return (None, None, &[][..], is_stopped());
                         }
-                        let lir_bytes: &'t [u8] = out_local.alloc_slice_copy(encoded_buf.as_slice());
+                        let lir_bytes = encoded_buf.as_slice();
                         if let Some(cache) = blzlir_cache {
                             cache.insert(CodeSymbol(symbol), lir_bytes);
                         }
-                        let built_lir = lir_cas_key.map(|k| (k, lir_bytes));
+                        let built_lir = lir_cas_key.map(|k| (k, storage.keep_lir(lir_bytes.to_vec())));
                         // If the child already exited while `capture_built_lir_in` was running,
                         // skip opt codegen immediately and still deliver `built_lir` (`BLZLIR03`)
                         // with `cancelled: true` so the next run promotes via fast `FromCachedLir`.
@@ -1928,8 +1881,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                             lir_bytes,
                             blzlir_cache,
                             machine,
-                            tile,
-                            out_local,
+                            storage,
                             &is_stopped,
                         ) {
                             Some(c) => (Some((c.record_id, c.code_bytes)), c.inlined_callees),
@@ -1943,9 +1895,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                 match outcome {
                     Ok((compiled, built_lir, inlined_callees, cancelled)) => {
                         lowers = lowers.saturating_add(1);
-                        if lowers == 1 {
-                            *reset_at = budget.first_make_reset_at(names_frame.used());
-                        }
                         if !inbox.complete(
                             TierUpOutcome {
                                 worker,
@@ -1968,7 +1917,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                             .as_ref()
                             .and_then(|m| m.program())
                             .map_or((0, 0), |p| p.worker_epoch_load());
-                        match budget.check(names_frame.used(), *reset_at, live_bodies, store_tys) {
+                        match budget.check(live_bodies, store_tys) {
                             EpochReset::Continue => {}
                             EpochReset::Hard => return EpochEnd::Reset(None),
                             EpochReset::Soft => match inbox.try_recv() {
@@ -1988,7 +1937,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                         }
                     }
                     Err(_) => {
-                        tile.reset();
                         if was_warm && !is_stopped() {
                             return EpochEnd::Reset(Some(job));
                         }
@@ -2021,47 +1969,39 @@ pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
     done_ch: &Channel<TierUpOutcome<'t>>,
     wake: Option<&WakePipe>,
     stop: Option<&AtomicBool>,
-    tier_arena: &'t Arena,
+    storage: &'t TierStorage,
     blzlir_cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> Result<(), core::convert::Infallible> {
     let reject = |ticket, _: &str| cancelled_tier_up(worker, ticket);
     let mut inbox = WorkerInbox::new(inbox, done_ch, wake, |job| match job {
         TierUpWork::FromCachedLir { slot, symbol, base_key, .. }
         | TierUpWork::LowerAndOptimize { slot, symbol, base_key, .. } => (*slot, *symbol, *base_key),
     }, &reject);
-    let out_local = tier_arena.local();
-    let Ok(mut names_frame) = Frame::new(blaze_mem::Tag::Other) else {
-        return Ok(());
-    };
-    let mut tile = L1TileArena::new();
-    let budget = source.epoch_budget();
     let mut carry: Option<TierUpWork<'t, S::Grant>> = None;
-    let mut reset_at = budget.frame_headroom;
     loop {
         if stop.map_or(false, |flag| flag.load(Ordering::Acquire)) {
             return Ok(());
         }
-        names_frame.reset();
-        names_frame.trim(budget.frame_keep);
+        let client = procs_relay.client(relay_slot, clock, PROCS_WAIT);
+        let scratch = S::EpochScratch::default();
+        let epoch = source.epoch_storage(&scratch);
+        let names_storage = NamesStorage::default();
         match run_tier_up_epoch(
             worker,
-            relay_slot,
             clock,
             source,
             shared_front,
-            procs_side,
-            procs_relay,
+            procs_relay.procs_for(procs_side, &client),
             &mut inbox,
             stop,
-            &out_local,
+            storage,
             blzlir_cache,
             machine,
-            &names_frame,
-            &mut tile,
+            &epoch,
+            &names_storage,
             &mut carry,
-            &mut reset_at,
             heap,
         ) {
             EpochEnd::Done => return Ok(()),
@@ -2076,7 +2016,7 @@ pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
 /// `SharedLazyFrontHandle`, `NamesRecords`, or `Maker`, keeping warm `Held::Today` runs 100% cold.
 #[expect(
     clippy::too_many_arguments,
-    reason = "zero-frontend Tier-1 opt worker loop over channel, wake pipe, stop flag, arena, and cache"
+    reason = "zero-frontend Tier-1 opt worker loop over channels, stop flag, record storage, and cache"
 )]
 pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
     worker: TierUpWorkerId,
@@ -2084,7 +2024,7 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
     done_ch: &Channel<TierUpOutcome<'t>>,
     wake: Option<&WakePipe>,
     stop: &AtomicBool,
-    tier_arena: &'t Arena,
+    storage: &'t TierStorage,
     blzlir_cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
 ) -> Result<(), core::convert::Infallible> {
@@ -2097,12 +2037,10 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
             || stop.load(Ordering::Acquire)
     };
     // A worker first scheduled by join must retire queued tickets through
-    // WorkerInbox::drop without reserving scratch for a cancelled compile.
+    // WorkerInbox::drop without allocating for a cancelled compile.
     if is_stopped() {
         return Ok(());
     }
-    let out_local = tier_arena.local();
-    let mut tile = L1TileArena::new();
     loop {
         if is_stopped() {
             return Ok(());
@@ -2115,7 +2053,7 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
             return Ok(());
         }
         let mut reply = compile_cached_tier_up(
-            worker, job, blzlir_cache, machine, &mut tile, &out_local, &is_stopped,
+            worker, job, blzlir_cache, machine, storage, &is_stopped,
         );
         reply.cancelled |= reply.compiled.is_none() && is_stopped();
         if !inbox.complete(reply, is_stopped()) {
@@ -2132,15 +2070,15 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
 ///
 /// Freed automatically once every worker evicts or drops its makers for that suite (Rule 50).
 pub(crate) struct SuiteFront {
-    live: CachePadded<parking_lot::Mutex<Option<std::sync::Weak<SharedLazyFront, SharedAlloc<'static>>>>>,
-    alloc: SharedAlloc<'static>,
+    live: CachePadded<parking_lot::Mutex<Option<std::sync::Weak<SharedLazyFront>>>>,
+    alloc: std::alloc::Global,
     backing_heads: Option<BackingHeadsHandle>,
     backing_poly_code: Option<BackingPolyCodeHandle>,
 }
 
 impl SuiteFront {
     pub(crate) fn new(
-        alloc: SharedAlloc<'static>,
+        alloc: std::alloc::Global,
         backing_heads: Option<BackingHeadsHandle>,
         backing_poly_code: Option<BackingPolyCodeHandle>,
     ) -> Self {
@@ -2243,22 +2181,11 @@ fn suite_refused(tabled: ItemKey, why: &'static str) -> WalkError<RunError> {
 pub(in crate::code_pool) struct SuiteMakersCache<M> {
     kept: std::vec::Vec<(SuiteId, MakerKind, M)>,
     cap: usize,
-    evicted: bool,
 }
 
 impl<M> SuiteMakersCache<M> {
-    pub(in crate::code_pool) fn new(_alloc: Alloc<'static>, cap: usize) -> Self {
-        Self { kept: std::vec::Vec::new(), cap: cap.max(1), evicted: false }
-    }
-
-    #[inline]
-    pub(in crate::code_pool) fn evicted(&self) -> bool {
-        self.evicted
-    }
-
-    #[inline]
-    pub(in crate::code_pool) fn len(&self) -> usize {
-        self.kept.len()
+    pub(in crate::code_pool) fn new(_alloc: std::alloc::Global, cap: usize) -> Self {
+        Self { kept: std::vec::Vec::new(), cap: cap.max(1) }
     }
 
     pub(in crate::code_pool) fn get_or_insert_with(
@@ -2286,7 +2213,6 @@ impl<M> SuiteMakersCache<M> {
                 let maker = make()?;
                 if self.kept.len() >= self.cap {
                     drop(self.kept.remove(0));
-                    self.evicted = true;
                 }
                 { 
                     self.kept.push((suite, kind, maker));
@@ -2324,32 +2250,9 @@ impl<M> SuiteMakersCache<M> {
     }
 }
 
-const SUITE_FRAME_LEVELS: [(usize, &str); 8] = [
-    (64 << 20, "blaze code_pool: suite worker frame reached 64 MiB"),
-    (128 << 20, "blaze code_pool: suite worker frame reached 128 MiB"),
-    (256 << 20, "blaze code_pool: suite worker frame reached 256 MiB"),
-    (512 << 20, "blaze code_pool: suite worker frame reached 512 MiB"),
-    (1 << 30, "blaze code_pool: suite worker frame reached 1 GiB"),
-    (2 << 30, "blaze code_pool: suite worker frame reached 2 GiB"),
-    (3 << 30, "blaze code_pool: suite worker frame reached 3 GiB"),
-    (4 << 30, "blaze code_pool: suite worker frame reached 4 GiB"),
-];
-
-fn say_suite_frame_levels(frame: &Frame, reached: &Cell<usize>) {
-    let committed = frame.committed();
-    let mut at = reached.get();
-    while let Some(&(bytes, _name)) = SUITE_FRAME_LEVELS.get(at) {
-        if committed < bytes {
-            break;
-        }
-        at += 1;
-    }
-    reached.set(at);
-}
-
 #[expect(
     clippy::too_many_arguments,
-    reason = "single multi-suite worker epoch over shared suites, procs relay, inbox/done channels, and reusable frame"
+    reason = "single multi-suite worker epoch over shared suites, procs relay, inbox/done channels, and names storage"
 )]
 fn run_suite_worker_epoch<'w, 't: 'w>(
     worker: Worker,
@@ -2358,23 +2261,19 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     root: &'w Path,
     suites: &'w [Option<SuiteSource<'w>>],
     typed: SyncTypedFrom<'t>,
-    procs_side: ProcsSide<'w>,
-    procs_relay: &'w WorkerProcsRelay,
+    procs: Procs<'w>,
     inbox: &mut WorkerInbox<'_, SuiteRequest, (), SuiteDone>,
-    worker_frame: &'w Frame,
-    reached: &Cell<usize>,
+    trees: &'w elsa::FrozenVec<Box<TreesSeen>>,
+    names_storage: &'w NamesStorage<'w>,
     tile: &mut L1TileArena,
     carry: &mut Option<SuiteRequest>,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> EpochEnd<SuiteRequest> {
-    let shared = heap.shared();
-    let tables = heap.alloc();
-    let worker_procs: &'w WorkerProcsClient<'w, 'w> =
-        worker_frame.alloc(procs_relay.client(worker.0, clock, PROCS_WAIT, worker_frame));
-    let procs = procs_relay.procs_for(procs_side, worker_procs);
+    let shared = std::alloc::Global;
+    let tables = std::alloc::Global;
 
     let mut names_by_suite = { let alloc = tables;
-        let mut names = crate::guarded::Scratch::with_capacity(suites.len(), alloc);
+        let mut names = std::vec::Vec::with_capacity(suites.len());
         names.resize(suites.len(), None);
         names
     };
@@ -2383,7 +2282,6 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     let mut scratch = EntryBuffer::new();
     let mut makes = 0usize;
     let mut reset_needed = false;
-    let mut reset_at = SUITE_FRAME_RESET_AT;
 
     loop {
         if crate::check_cancelled().is_err() {
@@ -2409,14 +2307,14 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                 let names = match names_by_suite.get(at).copied().flatten() {
                     Some(n) => n,
                     None => {
-                        let seen: &'w TreesSeen = worker_frame.alloc(TreesSeen::default());
+                        let seen = trees.push_get(Box::default());
                         let opened = names_in(
                             root,
                             side.crates,
                             procs,
                             seen,
                             side.impl_shelf,
-                            worker_frame,
+                            names_storage,
                         )
                         .map_err(|_| suite_refused(job.order.tabled, SUITE_NO_NAMES))?;
                         if let Some(slot) = names_by_suite.get_mut(at) {
@@ -2425,7 +2323,6 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                         opened
                     }
                 };
-                let before_makers = makers.len();
                 let maker = makers.get_or_insert_with(
                     job.suite,
                     job.entry,
@@ -2456,14 +2353,8 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                 let sealed = PoolGrant::wrap(job.proof);
                 let res = tile_worker::make(tile, job.order, maker, &sealed, job.name.as_slice(), &mut scratch)
                     .map(|()| maker.take_poly_artifact());
-                say_suite_frame_levels(worker_frame, reached);
-                let cold_resident = makers.len() > before_makers && !makers.evicted();
-                if cold_resident {
-                    let used = worker_frame.used();
-                    if used >= reset_at && used < SUITE_FRAME_HARD_RESET_AT {
-                        reset_at = used.saturating_add(256 << 20).min(SUITE_FRAME_HARD_RESET_AT);
-                    }
-                }
+                let (live_bodies, store_tys) = maker.program().map_or((0, 0), |p| p.worker_epoch_load());
+                reset_needed |= WorkerEpochBudget::EXPORT_DEFAULT.check(live_bodies, store_tys) == EpochReset::Hard;
                 res
             })
         };
@@ -2518,11 +2409,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
             return EpochEnd::Done;
         }
 
-        let used = worker_frame.used();
-        if reset_needed
-            || used >= reset_at
-            || (makers.evicted() && used >= SUITE_FRAME_EVICT_RESET_AT)
-        {
+        if reset_needed {
             return EpochEnd::Reset(None);
         }
     }
@@ -2544,26 +2431,23 @@ pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
     procs_relay: &WorkerProcsRelay,
     inbox: &Channel<SuiteRequest>,
     done: &Channel<SuiteDone>,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> Result<(), core::convert::Infallible> {
     // The relay associates the one outstanding request with its worker.
     // An infrastructure failure must not be attributed to a body.
     let reject = |(), why: &str| {
         let refusal = super::panicked_refusal(
-            None, format_args!("code_pool suite worker {}: {why}", worker.0), heap.shared(),
+            None, format_args!("code_pool suite worker {}: {why}", worker.0), std::alloc::Global,
         );
         (worker, Err(refusal))
     };
     let mut inbox = WorkerInbox::new(inbox, done, None, |_| (), &reject);
-    let Some(mut worker_frame) = inbox.open_frame(heap) else {
-        return Ok(());
-    };
-    let reached = Cell::new(0usize);
     let mut tile = L1TileArena::new();
     let mut carry: Option<SuiteRequest> = None;
     loop {
-        worker_frame.reset();
-        worker_frame.trim(SUITE_FRAME_KEEP);
+        let client = procs_relay.client(worker.0, clock, PROCS_WAIT);
+        let trees = elsa::FrozenVec::new();
+        let names_storage = NamesStorage::default();
         match run_suite_worker_epoch(
             worker,
             clock,
@@ -2571,11 +2455,10 @@ pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
             root,
             suites,
             typed,
-            procs_side,
-            procs_relay,
+            procs_relay.procs_for(procs_side, &client),
             &mut inbox,
-            &worker_frame,
-            &reached,
+            &trees,
+            &names_storage,
             &mut tile,
             &mut carry,
             heap,
@@ -2590,12 +2473,10 @@ pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
 mod tests {
     use blaze_ladder::code_records::{CodeRecordError, StoreError};
     use blaze_ladder::run::Named;
-    use blaze_own::testing::heap;
 
-    use super::super::body_cache::{SCRATCH_TRIM_ABOVE, SCRATCH_TRIM_KEEP, LIR_SCRATCH_FRAME_RESERVE, reset_and_trim_scratch};
     use super::{
-        CodeKey, CompileError, Frame, HitProgramAirLane, HitProgramAirLog, ItemKey, MakerKind,
-        MakerStart, Ordering, PublishOnce, RecvError, RunError, SendError, Slot, String, SuiteId,
+        CodeKey, CompileError, HitProgramAirLane, HitProgramAirLog, ItemKey, MakerKind,
+        MakerStart, Ordering, PublishOnce, RecvError, RunError, SendError, Slot, SuiteId,
         SuiteMakersCache, TierUpWorkerId, WakePipe, WalkError, WorkerInbox, WorkerInitError,
         cancelled_tier_up, cross_walk_error, failed_walk, shared_fmt,
     };
@@ -2604,7 +2485,7 @@ mod tests {
     fn worker_exit_retires_each_accepted_row_and_disconnects_only_its_inbox() {
         use super::super::channel::Channel;
 
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let capacity = 2;
         // Failure before dispatch, during cold init, or with a carried
         // request. Only nonblocking operations: no sleep or timeout oracle.
@@ -2620,15 +2501,11 @@ mod tests {
                     jobs.try_send(row).expect("dispatch");
                 }
                 let result = crate::work::unwinding(|| {
-                    let reject = |row, why: &str| {
-                        let mut message = String::new();
-                        message.try_push_str(why).expect("worker diagnostic");
-                        failed_walk::<()>(3, row, [7; 32], message)
-                    };
+                    let reject = |row, why: &str| failed_walk::<()>(3, row, [7; 32], why.to_owned());
                     let mut inbox = WorkerInbox::new(&jobs, &done, wake.as_ref(), |row| *row, &reject);
                     if accepted == 2 {
                         assert!(matches!(inbox.try_recv(), Ok(0)));
-                        inbox.batch.push(jobs.try_recv().expect("buffer second job")).expect("room");
+                        inbox.batch.push(jobs.try_recv().expect("buffer second job"));
                     }
                     if unwind {
                         panic!("injected worker unwind");
@@ -2720,7 +2597,7 @@ mod tests {
 
     #[test]
     fn suite_makers_cache_shares_direct_entry_and_evicts_lru() {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let mut cache = SuiteMakersCache::<FakeMaker>::new(alloc, 2);
         let direct_a = MakerStart::Direct(blaze_id::ItemKey(blaze_ids::ContentId([1; 32])));
         let direct_b = MakerStart::Direct(blaze_id::ItemKey(blaze_ids::ContentId([2; 32])));
@@ -2761,7 +2638,6 @@ mod tests {
         assert_eq!(created, 1, "same-suite Direct tests must share one maker");
         assert_eq!(m2.entry, Some(ItemKey(11)));
         assert_eq!(m2.retargets, 2);
-        assert!(!cache.evicted());
 
         // Inserting suite 1 fills cap 2; inserting suite 2 evicts LRU suite 0.
         for s in [SuiteId(1), SuiteId(2)] {
@@ -2780,8 +2656,6 @@ mod tests {
                 )
                 .expect("suite maker");
         }
-        assert!(cache.evicted());
-        assert_eq!(cache.len(), 2);
         assert!(cache.kept(SuiteId(0), Some(ItemKey(11)), direct_b).is_none());
         assert!(cache.kept(SuiteId(1), None, MakerStart::ByRule).is_some());
         assert!(cache.kept(SuiteId(2), None, MakerStart::ByRule).is_some());
@@ -2789,7 +2663,7 @@ mod tests {
 
     #[test]
     fn cross_walk_error_preserves_one_vs_suite_scope() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let item = ItemKey(7);
 
         let one_err = WalkError::Make {
@@ -2840,46 +2714,15 @@ mod tests {
     }
 
     #[test]
-    fn worker_scratch_reserves_exceed_trim_and_handle_large_bump_alloc() {
-        assert!(LIR_SCRATCH_FRAME_RESERVE >= (512 << 20));
-        assert!(LIR_SCRATCH_FRAME_RESERVE > SCRATCH_TRIM_ABOVE);
-
-        let mut frame = Frame::with_reserve(LIR_SCRATCH_FRAME_RESERVE, blaze_mem::Tag::Other)
-            .expect("2 GiB virtual reserve");
-        {
-            let erased = blaze_own::Erased::new(&frame);
-            // Single-job allocation >20 MiB (and > SCRATCH_TRIM_ABOVE = 32 MiB) of u32s.
-            let count = (40 << 20) / core::mem::size_of::<u32>();
-            { let alloc = erased.handle();
-                let mut words = Vec::with_capacity(count);
-                words.resize(count, 0xA5A5_5A5A_u32);
-                assert_eq!(words[count - 1], 0xA5A5_5A5A);
-            }
-            assert!(frame.peak() >= (40 << 20));
-            assert!(frame.committed() > SCRATCH_TRIM_ABOVE);
-        }
-        assert!(frame.committed() > SCRATCH_TRIM_ABOVE);
-
-        reset_and_trim_scratch(&mut frame);
-        assert_eq!(frame.used(), 0);
-        assert!(
-            frame.committed() <= SCRATCH_TRIM_KEEP,
-            "expected committed {} <= {} after reset_and_trim_scratch",
-            frame.committed(),
-            SCRATCH_TRIM_KEEP
-        );
-    }
-
-    #[test]
     fn air_drain_stops_at_an_unpublished_ticket_then_resumes_in_order() {
         let lane = HitProgramAirLane::new();
-        let heap = heap();
+        let heap = std::alloc::Global;
         let key = |byte| blaze_cas::Key(blaze_ids::ContentId([byte; 32]));
-        lane.push(key(1), heap.shared());
+        lane.push(key(1), std::alloc::Global);
         // Pause writer two between reserving its index and publishing its key.
         assert_eq!(lane.written.fetch_add(1, Ordering::Relaxed), 1);
-        lane.push(key(3), heap.shared());
-        let mut out = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
+        lane.push(key(3), std::alloc::Global);
+        let mut out = { let alloc = std::alloc::Global; std::vec::Vec::new() };
         {  lane.drain(&mut out); }
         assert_eq!(out.as_slice(), &[key(1)]);
         let chunk = lane.chunks.first().and_then(PublishOnce::get).expect("first chunk");
@@ -2890,9 +2733,9 @@ mod tests {
 
     #[test]
     fn hit_program_air_log_records_and_drains_incrementally_lock_free() {
-        let heap = blaze_own::testing::heap();
-        let shared = heap.shared();
-        let alloc = heap.alloc();
+        let heap = std::alloc::Global;
+        let shared = std::alloc::Global;
+        let alloc = std::alloc::Global;
         let log = HitProgramAirLog::new_in(shared);
 
         let key_of = |i: u32| -> blaze_cas::Key {
@@ -2905,12 +2748,12 @@ mod tests {
         for i in 0..300 {
             log.record(key_of(i));
         }
-        let mut drained = { crate::guarded::Scratch::new(alloc) };
+        let mut drained = { std::vec::Vec::new() };
         log.drain(&mut drained);
         assert_eq!(drained.len(), 300);
 
         // Second drain with no new records yields 0 keys.
-        let mut empty = { crate::guarded::Scratch::new(alloc) };
+        let mut empty = { std::vec::Vec::new() };
         log.drain(&mut empty);
         assert!(empty.is_empty());
 

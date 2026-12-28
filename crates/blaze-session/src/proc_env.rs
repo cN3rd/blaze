@@ -167,7 +167,7 @@ mod tests {
             bin_exes: blaze_scope::crate_env::BinNames::NONE,
             meta: None,
         };
-        CrateEnv::of(facts, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the environment of {crate_name}: {e}"))
+        CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of {crate_name}: {e}"))
     }
 
     /// The member `app` as the runner serves it (D96 (3)): its workspace at `/workspace`, the

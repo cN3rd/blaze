@@ -16,22 +16,17 @@
 //!    its direct dependents decrement `remaining_deps` and wake immediately into the `Heap4`
 //!    worklist — zero fixed-wavefront barriers waiting on slow siblings.
 
-use blaze_own::cap::VecInCompat;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::alloc::Global;
 
 use papaya::HashMap as SharedMap;
 use blaze_fetch::Mode;
-use blaze_own::Alloc;
 use std::sync::Arc;
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
 use blaze_scope::resolve::SharedOutline;
 use blaze_surface::Edition;
 use blaze_zir::Extensions;
 use blaze_zir::file_items::Outline;
 use std::time::Instant as Clock;
-use blaze_mem::{Frame, Tag};
 use std::path::Path;
 
 use crate::engine_tasks::Outlined;
@@ -70,19 +65,16 @@ const _: fn() = || {
 };
 
 impl PreparsedOutlines {
-    pub(crate) fn new(heap: SharedAlloc<'static>) -> Self {
-        Self(Arc::new_in(
-            PreparsedOutlinesInner {
-                entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
-                slots: AtomicUsize::new(0),
-                preparsed_files: AtomicU64::new(0),
-                preparsed_bytes: AtomicU64::new(0),
-                preparse_ns: AtomicU64::new(0),
-                hits: AtomicU64::new(0),
-                misses: AtomicU64::new(0),
-            },
-            heap,
-        ))
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(PreparsedOutlinesInner {
+            entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
+            slots: AtomicUsize::new(0),
+            preparsed_files: AtomicU64::new(0),
+            preparsed_bytes: AtomicU64::new(0),
+            preparse_ns: AtomicU64::new(0),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+        }))
     }
 
     #[inline]
@@ -90,32 +82,22 @@ impl PreparsedOutlines {
         Self(Arc::clone(&self.0))
     }
 
-    /// Lock-free lookup of a pre-parsed outline, copying its immutable columns into `alloc`.
     #[cfg(test)]
-    pub(crate) fn get_into<'a>(
+    pub(crate) fn get_into(
         &self,
         text: &str,
         edition: Edition,
         defaults: Extensions,
-        alloc: Alloc<'a>,
     ) -> Option<Outline> {
-        let key = OutlineCacheKey::of(text, edition, defaults);
-        let pin = self.0.entries.pin();
-        if let Some(cached) = pin.get(&key) {
-            self.0.hits.fetch_add(1, Ordering::Relaxed);
-            Some(cached.copy_into(alloc))
-        } else {
-            self.0.misses.fetch_add(1, Ordering::Relaxed);
-            None
-        }
+        self.get_key_into(&OutlineCacheKey::of(text, edition, defaults))
     }
 
-    /// Lock-free lookup by precomputed [`OutlineCacheKey`], copying into `alloc`.
-    pub(crate) fn get_key_into<'a>(&self, key: &OutlineCacheKey, alloc: Alloc<'a>) -> Option<Outline> {
+    /// Lock-free lookup by precomputed [`OutlineCacheKey`], copying its immutable columns.
+    pub(crate) fn get_key_into(&self, key: &OutlineCacheKey) -> Option<Outline> {
         let pin = self.0.entries.pin();
         if let Some(cached) = pin.get(key) {
             self.0.hits.fetch_add(1, Ordering::Relaxed);
-            Some(cached.copy_into(alloc))
+            Some(cached.copy_into())
         } else {
             self.0.misses.fetch_add(1, Ordering::Relaxed);
             None
@@ -202,25 +184,22 @@ struct CrateTarget<'a> {
 
 struct PreparseWorkItem {
     tree: usize,
-    path: String<SharedAlloc<'static>>,
+    path: String,
     raw_len: u64,
     edition: Edition,
     defaults: Extensions,
 }
 
-#[expect(clippy::too_many_arguments, reason = "pack discovery worker helper")]
 fn discover_one_tree(
     tree: usize,
     packs: SyncPacks<'_>,
     pack_targets_slice: &[CrateTarget<'_>],
-    scratch: &Frame,
-    heap: SharedAlloc<'static>,
-    local_work: &mut Vec<PreparseWorkItem, Global>,
-    local_bytes: &mut Vec<(usize, u64), Global>,
+    local_work: &mut Vec<PreparseWorkItem>,
+    local_bytes: &mut Vec<(usize, u64)>,
 ) {
     let view = match packs {
         SyncPacks::Open(views) => views.get(tree.checked_sub(1).unwrap_or(usize::MAX)).copied(),
-        SyncPacks::SyncLazy(lazy) => lazy.tree(scratch, tree),
+        SyncPacks::SyncLazy(lazy) => lazy.tree(tree),
     };
     let Some(view) = view else { return };
     let lo = pack_targets_slice.partition_point(|t| t.tree < tree);
@@ -238,7 +217,7 @@ fn discover_one_tree(
                 local_bytes.push((target.crate_idx, entry.raw_len));
                 local_work.push(PreparseWorkItem {
                     tree,
-                    path: String::from_str_in(entry.path, heap),
+                    path: entry.path.to_owned(),
                     raw_len: entry.raw_len,
                     edition: target.edition,
                     defaults: target.defaults,
@@ -254,9 +233,7 @@ fn parse_one_work_item(
     packs: SyncPacks<'_>,
     corrected: &[(u32, &str, &str)],
     root: &Path,
-    scratch: &Frame,
     cache: &PreparsedOutlines,
-    heap: SharedAlloc<'static>,
     parsed_files: &AtomicU64,
     parsed_bytes: &AtomicU64,
 ) {
@@ -265,6 +242,8 @@ fn parse_one_work_item(
         .iter()
         .find(|(t, p, _)| usize::try_from(*t).ok() == Some(item.tree) && *p == inner)
         .map(|(_, _, text)| *text);
+    let mut checkout_bytes = Vec::new();
+    let packed;
     let text_opt: Option<&str> = if let Some(text) = corrected_text {
         Some(text)
     } else if item.tree == 0 {
@@ -276,9 +255,8 @@ fn parse_one_work_item(
                 {
                     None
                 } else {
-                    let mut bytes = std::vec::Vec::new();
-                    if crate::sweep::read_checkout_file(root, inner, &mut bytes).is_ok() {
-                        core::str::from_utf8(scratch.alloc_slice_copy(&bytes)).ok()
+                    if crate::sweep::read_checkout_file(root, inner, &mut checkout_bytes).is_ok() {
+                        core::str::from_utf8(&checkout_bytes).ok()
                     } else {
                         None
                     }
@@ -287,10 +265,13 @@ fn parse_one_work_item(
         }
     } else {
         match packs {
-            SyncPacks::SyncLazy(lazy) => lazy.read_str(scratch, item.tree, inner),
-            SyncPacks::Open(views) => views
-                .get(item.tree.checked_sub(1).unwrap_or(usize::MAX))
-                .and_then(|view| view.read_str_slice(inner, scratch).ok().flatten()),
+            SyncPacks::SyncLazy(lazy) => lazy.read_str(item.tree, inner),
+            SyncPacks::Open(views) => {
+                packed = views
+                    .get(item.tree.checked_sub(1).unwrap_or(usize::MAX))
+                    .and_then(|view| view.read(inner).ok().flatten());
+                packed.as_ref().and_then(|file| core::str::from_utf8(&file.bytes).ok())
+            }
         }
     };
     let Some(text) = text_opt else { return };
@@ -313,7 +294,7 @@ fn parse_one_work_item(
         parsed_bytes.fetch_sub(text_len, Ordering::AcqRel);
         return;
     }
-    let outlined = SharedOutline::parse_with_defaults(text, item.edition, item.defaults, heap);
+    let outlined = SharedOutline::parse_with_defaults(text, item.edition, item.defaults);
     if cache.insert_key(key, outlined) {
         parsed_files.fetch_add(1, Ordering::Relaxed);
     } else {
@@ -325,7 +306,7 @@ fn parse_one_work_item(
 /// (feeding Graham/Hu Critical-Path + LPT priority scheduling) plus pre-pass telemetry.
 pub(crate) struct PreparseOutcome {
     /// Total discovered `.rs` source bytes per crate index (`0..crates.len()`).
-    pub(crate) crate_source_bytes: Vec<u64, Global>,
+    pub(crate) crate_source_bytes: Vec<u64>,
     pub(crate) stats: PreparseStats,
 }
 
@@ -341,22 +322,21 @@ pub(crate) fn preparse_world_outlines(
     packs: SyncPacks<'_>,
     corrected: &[(u32, &str, &str)],
     root: &Path,
-    outlined: &[Outlined<'_>],
+    outlined: &[Outlined],
     _workers: core::num::NonZeroU32,
     _clock: &Clock,
     cache: &PreparsedOutlines,
-    heap: SharedAlloc<'static>,
-) -> Result<PreparseOutcome, crate::CliError> {
-    let mut crate_source_bytes = Vec::from_elem_in(0u64, crates.len(), Global);
+) -> PreparseOutcome {
+    let mut crate_source_bytes = vec![0; crates.len()];
     if target_crates.is_empty() || crates.is_empty() {
-        return Ok(PreparseOutcome { crate_source_bytes, stats: cache.stats() });
+        return PreparseOutcome { crate_source_bytes, stats: cache.stats() };
     }
     let started = Clock::now();
 
     // 1. Collect crate targets and group pack trees for parallel pack open + entry discovery.
-    let mut pack_targets: Vec<CrateTarget<'_>, Global> = Vec::with_capacity(target_crates.len());
-    let mut checkout_targets: Vec<CrateTarget<'_>, Global> = Vec::new();
-    let mut unique_trees: Vec<usize, Global> = Vec::new();
+    let mut pack_targets: Vec<CrateTarget<'_>> = Vec::with_capacity(target_crates.len());
+    let mut checkout_targets: Vec<CrateTarget<'_>> = Vec::new();
+    let mut unique_trees: Vec<usize> = Vec::new();
     for &at in target_crates {
         let Some(krate) = crates.get(at) else { continue };
         let Some((tree, root_inner)) = split_tree_path(krate.input.root) else { continue };
@@ -380,14 +360,11 @@ pub(crate) fn preparse_world_outlines(
     pack_targets.sort_unstable_by_key(|t| (t.tree, t.crate_idx));
 
     // 2. Phase 0a: Open packs and discover `.rs` entries.
-    let mut work: Vec<PreparseWorkItem, Global> = Vec::new();
+    let mut work: Vec<PreparseWorkItem> = Vec::new();
     if !unique_trees.is_empty() {
         let mut local_bytes = Vec::new();
-        let mut scratch = Frame::new(Tag::Nameres)
-            .map_err(|_| crate::CliError::Text { what: "names preparse frame could not be reserved" })?;
         for &tree in unique_trees.iter() {
-            discover_one_tree(tree, packs, &pack_targets, &scratch, heap, &mut work, &mut local_bytes);
-            let _ = scratch.reset();
+            discover_one_tree(tree, packs, &pack_targets, &mut work, &mut local_bytes);
         }
         for (crate_idx, bytes) in local_bytes {
             if let Some(slot) = crate_source_bytes.get_mut(crate_idx) {
@@ -400,7 +377,7 @@ pub(crate) fn preparse_world_outlines(
     for target in checkout_targets.iter() {
         work.push(PreparseWorkItem {
             tree: 0,
-            path: String::from_str_in(target.root_inner, heap),
+            path: target.root_inner.to_owned(),
             raw_len: 4096,
             edition: target.edition,
             defaults: target.defaults,
@@ -426,7 +403,7 @@ pub(crate) fn preparse_world_outlines(
                     }
                     work.push(PreparseWorkItem {
                         tree: 0,
-                        path: String::from_str_in(path_str, heap),
+                        path: path_str.to_owned(),
                         raw_len: est,
                         edition: target.edition,
                         defaults: target.defaults,
@@ -474,11 +451,8 @@ pub(crate) fn preparse_world_outlines(
     let parsed_files = AtomicU64::new(0);
     let parsed_bytes = AtomicU64::new(0);
     if !work.is_empty() {
-        let mut scratch = Frame::new(Tag::Nameres)
-            .map_err(|_| crate::CliError::Text { what: "names preparse frame could not be reserved" })?;
         for item in work.iter() {
-            parse_one_work_item(item, packs, corrected, root, &scratch, cache, heap, &parsed_files, &parsed_bytes);
-            let _ = scratch.reset();
+            parse_one_work_item(item, packs, corrected, root, cache, &parsed_files, &parsed_bytes);
         }
     }
 
@@ -488,18 +462,17 @@ pub(crate) fn preparse_world_outlines(
         parsed_bytes.load(Ordering::Relaxed),
         elapsed_ns,
     );
-    Ok(PreparseOutcome { crate_source_bytes, stats: cache.stats() })
+    PreparseOutcome { crate_source_bytes, stats: cache.stats() }
 }
 
 /// Computes exact bottom-up Graham/Hu Critical-Path + LPT weights (`critical_height[u] = work[u] +
 /// max_{v in dependents[u]} critical_height[v]`) over a precomputed [`super::NamesDag`] using
 /// actual discovered per-crate source bytes from Wave-0.
-pub(crate) fn reweight_critical_heights<'mem>(
+pub(crate) fn reweight_critical_heights(
     dag: &super::NamesDag,
     crate_source_bytes: &[u64],
-    alloc: Alloc<'mem>,
 ) -> Vec<u64> {
     blaze_driver::outline_schedule::reweight_critical_heights(
-        dag.len(), dag.topo(), |node| dag.dependents_of(node), crate_source_bytes, alloc,
+        dag.len(), dag.topo(), |node| dag.dependents_of(node), crate_source_bytes,
     )
 }

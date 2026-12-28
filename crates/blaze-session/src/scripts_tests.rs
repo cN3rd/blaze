@@ -1,13 +1,11 @@
 //! A macro-side build-script run is answered from its own side's rows and made with its own
 //! side's cfg (decision D115, ruling (2)).
 
-use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::pinned::TEMPO;
 use blaze_build_script::probe::Table;
 use blaze_build_script::probe_ask::{Ask, By, Verdict, answer, classify};
 use blaze_manifest::lock::LockId;
-use blaze_own::Alloc;
-use blaze_unit_graph::{Resolver, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
+use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 use blaze_world::Side;
 use edition::PackageEdition;
 
@@ -15,25 +13,25 @@ use super::{MACRO_TARGET, links_closure, side_atoms};
 
 /// A side's pinned rows and ships facts as the shared setup makes them (blaze-world
 /// `script_setting::pinned_table`, which `probe_table` sorts with the feature listings), sorted.
-fn pinned_table<'a, 's>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone, alloc: Alloc<'a>) -> GuardedVec<'a, blaze_build_script::probe::Row> {
+fn pinned_table<'a, 's>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone, alloc: std::alloc::Global) -> std::vec::Vec<blaze_build_script::probe::Row> {
     let triple = match side {
         Side::Target => crate::graph::TRIPLE,
         Side::Macro => MACRO_TARGET,
     };
-    let mut rows = blaze_world::script_setting::pinned_table(triple, shipped, alloc);
+    let mut rows = blaze_world::script_setting::pinned_table(triple, shipped);
     rows.sort_by(|a, b| a.key.cmp(&b.key));
     rows
 }
 
-fn t(s: &str) -> Text<'static> {
-    Text::from_str_in(s, blaze_own::testing::heap().alloc())
+fn t(s: &str) -> String {
+    String::from(s)
 }
 
 /// One unit of package `name` (its own lock entry `package`), with `deps` by unit index.
-fn unit(package: u32, name: &str, kind: UnitKind<'static>, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit<'static> {
-    let alloc = blaze_own::testing::heap().alloc();
+fn unit(package: u32, name: &str, kind: UnitKind, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit {
+    let alloc = std::alloc::Global;
     let d = {
-        blaze_unit_graph::Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) }), alloc)
+        Vec::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) }))
     };
     Unit {
         package: LockId(package),
@@ -45,8 +43,8 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, deps: &[u32], build_s
         edition: PackageEdition::of_manifest("2021").expect("an edition"),
         crate_name: t(name),
         root: t("src/lib.rs"),
-        features: blaze_unit_graph::scratch(alloc),
-        cfg: blaze_unit_graph::scratch(alloc),
+        features: Vec::new(),
+        cfg: Vec::new(),
         deps: d,
         build_script: build_script.map(UnitId),
         links: links.map(t),
@@ -58,9 +56,9 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, deps: &[u32], build_s
 /// S1b); `e` has a script (7) but no `links`, so it is no producer. With `a_reaches_c`, `a`
 /// depends on `c` directly as well. Script ids are chosen so the upstream path to `c` is walked
 /// BEFORE the direct one (the work list pops the highest unit first).
-fn links_graph(a_reaches_c: bool) -> UnitGraph<'static> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut units = blaze_unit_graph::scratch(alloc);
+fn links_graph(a_reaches_c: bool) -> UnitGraph {
+    let alloc = std::alloc::Global;
+    let mut units = Vec::new();
     let a_deps: &[u32] = if a_reaches_c { &[4, 5, 6] } else { &[4, 6] };
     units.push(unit(0, "a", UnitKind::BuildScript, &[], None, None)); // 0
     units.push(unit(2, "c", UnitKind::BuildScript, &[], None, None)); // 1
@@ -70,7 +68,7 @@ fn links_graph(a_reaches_c: bool) -> UnitGraph<'static> {
     units.push(unit(2, "c", UnitKind::Lib, &[], Some(1), Some("c"))); // 5
     units.push(unit(3, "e", UnitKind::Lib, &[5], Some(7), None)); // 6
     units.push(unit(3, "e", UnitKind::BuildScript, &[], None, None)); // 7
-    UnitGraph { units, resolver: Resolver::V3, meta: blaze_unit_graph::scratch(alloc), left_out: blaze_unit_graph::scratch(alloc) }
+    UnitGraph { units, resolver: Resolver::V3, meta: Vec::new(), left_out: Vec::new() }
 }
 
 /// D115 piece 3: the `Script` records a run Needs are its `links` closure: each direct `links`
@@ -123,18 +121,16 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
         MACRO_TARGET,
     ];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let Ok(Ask::Compile(compile)) = classify(&line, erased.handle()) else { panic!("proc-macro2's line is not a try-compile") };
+    let Ok(Ask::Compile(compile)) = classify(&line) else { panic!("proc-macro2's line is not a try-compile") };
     let sysroot = ["alloc", "core", "proc_macro", "std"];
-    let macro_rows = pinned_table(Side::Macro, sysroot.iter().copied(), erased.handle());
-    let target_rows = pinned_table(Side::Target, sysroot.iter().copied(), erased.handle());
+    let macro_rows = pinned_table(Side::Macro, sysroot.iter().copied(), std::alloc::Global);
+    let target_rows = pinned_table(Side::Target, sysroot.iter().copied(), std::alloc::Global);
     let on = |rows: &[blaze_build_script::probe::Row]| answer(&compile, crate::graph::TRIPLE, row.snippet.as_bytes(), &Table { rows }).verdict;
     assert_eq!(on(&macro_rows), Verdict::Accepted(By::Table), "the macro side's table does not answer a wasm32-wasip1 probe");
     assert!(matches!(on(&target_rows), Verdict::Unanswered(_)), "the target side's table answers a wasm32-wasip1 probe: a row of another triple answered it");
     assert_eq!(macro_rows.len(), TEMPO.len() + sysroot.len(), "one row a known probe and one a shipped crate");
     // A sysroot of core alone (no std, no proc_macro) gets only the rows that rest on core.
-    let core_only = pinned_table(Side::Macro, ["core"].iter().copied(), erased.handle());
+    let core_only = pinned_table(Side::Macro, ["core"].iter().copied(), std::alloc::Global);
     let resting_on_core = TEMPO.iter().filter(|known| known.needs == ["core"]).count();
     assert_eq!(core_only.len(), resting_on_core + 1, "a row was made for a sysroot that lacks what it needs");
     assert!(matches!(on(&core_only), Verdict::Unanswered(_)), "proc_macro_span answered where proc_macro is not shipped");
@@ -149,9 +145,7 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
 fn scripts_a_side_cfg_atom_list_keeps_the_rows_order_and_values() {
     let row: [(&str, Option<&str>); 4] = [("debug_assertions", None), ("feature", Some("std")), ("target_arch", Some("wasm32")), ("target_os", Some("wasi"))];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let atoms = side_atoms(&row, erased.handle());
+    let atoms = side_atoms(&row, std::alloc::Global);
     assert_eq!(atoms.len(), row.len(), "one atom a row atom");
     for ((name, value), atom) in row.iter().zip(atoms.iter()) {
         assert_eq!(atom.name.as_str(), *name, "the atoms are not in the row's order");
@@ -254,12 +248,13 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
     use crate::fetch::FetchEnv;
     use crate::sdk::{LinuxHostSysroot, ResolvedLinuxHost};
     use blaze_ids::ContentId;
-    use blaze_mem::{Frame, Tag};
 
     let root = tempfile::tempdir_in(".").expect("checkout");
     let absolute = root.path().canonicalize().expect("absolute checkout");
     let checkout = absolute.to_str().expect("utf8 checkout");
+    let locks = crate::fetch::FetchStorage::default();
     let mut env = FetchEnv {
+        locks: &locks,
         checkout,
         served: crate::engine_script_reads::Served::Simulated,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
@@ -277,7 +272,7 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
         target: crate::graph::TargetTriple::host().expect("host"),
         target_given: false,
         target_sysroot_env: None,
-        heap: blaze_own::testing::heap(),
+        heap: std::alloc::Global,
     };
     const LINUX: &str = "aarch64-unknown-linux-gnu";
     let key = |sysroot| parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1;
@@ -311,10 +306,9 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
     std::fs::write(cross.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
     env.target_sysroot_env = Some(cross.to_str().expect("utf8 cross"));
     assert!(matches!(sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu"), Some(NativeSysrootId::Pinned(_))));
-    let frame = Frame::new(Tag::Other).expect("frame");
     assert!(linux_native_setting_for_env(
         Some("/nonexistent-shelf"), "/nonexistent-work", Ok(None), LINUX,
-        blaze_own::testing::heap().alloc(), &frame,
+        std::alloc::Global,
     ).expect_err("deferred sysroot must refuse").contains("Linux host sysroot was not resolved"));
 }
 
@@ -334,15 +328,17 @@ fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe(
     std::fs::write(sdk.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
     std::fs::create_dir_all(&bin).expect("bin");
     std::fs::write(bin.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n").expect("shim");
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let sdk_path = sdk.to_str().expect("sysroot utf8");
+    let sdk_storage = crate::sdk::SdkStorage::new();
     let linux = crate::sdk::linux_host_with_id(
         Ok(Some(LinuxHostSysroot { dir: sdk_path, lib_dir: None, dynamic_linker: None, rpaths: &[] })),
-        heap.alloc(), &frame,
+        &sdk_storage,
     ).expect("resolved Linux sysroot");
     let home_path = home.to_str().expect("home utf8");
+    let locks = crate::fetch::FetchStorage::default();
     let env = FetchEnv {
+        locks: &locks,
         checkout: absolute.to_str().expect("checkout utf8"),
         served: crate::engine_script_reads::Served::Simulated,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),

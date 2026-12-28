@@ -3,8 +3,6 @@
 use core::fmt::{self, Write as _};
 
 use blaze_cas::plain::{self, Entry, PlaceName, ENTRY, FOOTER, HEADER};
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use std::vec::Vec;
 use blaze_paths::home::names::{BINS, BINS_CURRENT, BINS_GENERATIONS, BINS_PREVIOUS};
 use blaze_report::frame::{self, Caps, FixBox, FixOption};
@@ -16,7 +14,6 @@ use std::io::{Read as _, Write as IoWrite};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
-use blaze_mem::{Frame, Tag};
 
 use crate::bin_shelf::{DEFAULT_KEEP_RECENT, doctor_history, is_snapshot_hash_name};
 use crate::store::HomeRoot;
@@ -562,7 +559,7 @@ fn bins_facts(home: &Path) -> Result<BinsFacts, CliError> {
     Ok(facts)
 }
 
-fn toolchain_facts(user_home: Option<&str>, frame: &Frame) -> Looked {
+fn toolchain_facts(user_home: Option<&str>) -> Looked {
     let Some(user_home) = user_home else { return Looked::Missing };
     let Ok(path) = HomeRoot::UserHome(user_home).format_subpath(blaze_paths::home::names::TOOLCHAIN) else {
         return Looked::Invalid;
@@ -572,7 +569,7 @@ fn toolchain_facts(user_home: Option<&str>, frame: &Frame) -> Looked {
         Ok(None) => return Looked::Missing,
         Err(_) => return Looked::Invalid,
     }
-    let Ok(mut home) = toolchain::HomeShelf::open(user_home, frame) else {
+    let Ok(mut home) = toolchain::HomeShelf::open(user_home) else {
         return Looked::Invalid;
     };
     let id = blaze_toolchain::PINNED;
@@ -650,15 +647,12 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
     snapshot.bins_access = access(BINS);
 }
 
-fn collect_doctor_snapshot(
-    verify: bool,
-    frame: &Frame,
-) -> Result<DoctorSnapshot, CliError> {
+fn collect_doctor_snapshot(verify: bool) -> Result<DoctorSnapshot, CliError> {
     let blaze_home = crate::blaze_home()?;
     let user_home = crate::user_home()?;
     let home = HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref());
     let mut snapshot = DoctorSnapshot {
-        pin: toolchain_facts(user_home.as_deref(), frame),
+        pin: toolchain_facts(user_home.as_deref()),
         ..DoctorSnapshot::default()
     };
     if let Some(home) = home {
@@ -681,7 +675,7 @@ fn collect_doctor_snapshot(
     Ok(snapshot)
 }
 
-fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) -> Result<std::string::String, CliError> {
+fn render_doctor_human(report: &DoctorReport, caps: Caps) -> Result<String, CliError> {
     let mut output = std::string::String::new();
     let theme = Theme {
         depth: match caps.colour {
@@ -696,7 +690,7 @@ fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) 
     for check in &report.checks {
         if let Some(command) = check.remedy {
             let option = FixOption { label: "", file_hint: "", command, code_lines: &[] };
-            frame::fix_box(&mut output, &FixBox { title: check.title, options: &[option] }, caps, alloc);
+            frame::fix_box(&mut output, &FixBox { title: check.title, options: &[option] }, caps);
         }
         let (badge, token) = check.status.badge();
         let badge = theme.paint(token, badge);
@@ -706,7 +700,7 @@ fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) 
     Ok(output)
 }
 
-fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<String, CliError> {
+fn render_doctor_json(report: &DoctorReport) -> Result<String, CliError> {
     #[derive(Serialize)]
     struct Summary {
         fail: u64,
@@ -738,7 +732,7 @@ fn render_doctor_json<'a>(report: &DoctorReport, alloc: Alloc<'a>) -> Result<Str
         }).collect(),
         summary: Summary { fail, healthy: fail == 0, pass, warn },
     };
-    serde_json::to_string(&document).map(|json| String::from(&json))
+    serde_json::to_string(&document)
         .map_err(|_| CliError::Text { what: "blaze doctor: could not encode the report" })
 }
 
@@ -752,17 +746,14 @@ pub(crate) fn run_options(
     out: &mut dyn IoWrite,
     opts: DoctorOpts,
 ) -> Result<(u8, [u64; 3]), CliError> {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).map_err(|_| CliError::Text { what: "blaze doctor: could not reserve frame" })?;
-    let erased = Erased::new(&frame);
-    let alloc = erased.handle();
-    let snapshot = collect_doctor_snapshot(opts.verify_store, &frame)?;
+    let snapshot = collect_doctor_snapshot(opts.verify_store)?;
     let report = evaluate_doctor(&snapshot);
     if opts.json {
-        let json = render_doctor_json(&report, alloc)?;
+        let json = render_doctor_json(&report)?;
         writeln!(out, "{json}")?;
     } else {
         let caps = crate::print::report_caps(frame::Choice::Auto)?;
-        let text = render_doctor_human(&report, caps, alloc)?;
+        let text = render_doctor_human(&report, caps)?;
         out.write_all(text.as_bytes())?;
     }
     Ok((report.status(), report.counts()))
@@ -771,8 +762,8 @@ pub(crate) fn run_options(
 #[cfg(test)]
 mod tests {
     use super::{
-        BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot, Erased,
-        Frame, HEADER, Looked, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
+        BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot,
+        HEADER, Looked, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
         StoreFacts, TOOLCHAIN_WARM, Vec, Verification, evaluate_doctor,
         plain, render_doctor_human, render_doctor_json, verify_segment,
     };
@@ -834,8 +825,7 @@ mod tests {
     #[test]
     fn missing_toolchain_inspection_does_not_create_a_home() {
         let root = tempfile::Builder::new().prefix("doctor-").tempdir_in(".").expect("fixture");
-        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
-        assert_eq!(super::toolchain_facts(root.path().to_str(), &frame), Looked::Missing);
+        assert_eq!(super::toolchain_facts(root.path().to_str()), Looked::Missing);
         assert!(!root.path().join(".blaze").exists());
     }
 
@@ -877,7 +867,6 @@ mod tests {
     }
 
     fn corrupt_store(snapshot: &mut DoctorSnapshot) {
-        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
         let record = RecordRef { key: ContentId([5; 32]), tag: plain::Tag(1) };
         let mut segment = std::vec::Vec::new();
         let description = plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment).expect("seal fixture");
@@ -918,12 +907,9 @@ mod tests {
 
     #[test]
     fn json_is_structured_and_contains_no_terminal_chrome() {
-        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
         let mut snapshot = healthy();
         corrupt_store(&mut snapshot);
-        let output = render_doctor_json(&evaluate_doctor(&snapshot), alloc).expect("encode");
+        let output = render_doctor_json(&evaluate_doctor(&snapshot)).expect("encode");
         let text = output.as_str();
         assert!(!text.contains('\x1b') && !text.contains('╭') && !text.contains('│'));
         let root: serde_json::Value = serde_json::from_slice(output.as_bytes()).expect("decode");
@@ -935,15 +921,12 @@ mod tests {
 
     #[test]
     fn warning_renders_fix_box_and_blaze_remedies_parse() {
-        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
         let mut snapshot = healthy();
         snapshot.bins.evictable = 2;
         let report = evaluate_doctor(&snapshot);
-        let human = render_doctor_human(&report, Caps::FRAMES, alloc).expect("render report");
+        let human = render_doctor_human(&report, Caps::FRAMES).expect("render report");
         assert!(human.as_str().contains('╭') && human.as_str().contains(SHELF_GC));
-        let lines = render_doctor_human(&report, Caps::LINES, alloc).expect("render report");
+        let lines = render_doctor_human(&report, Caps::LINES).expect("render report");
         assert!(lines.as_str().contains(SHELF_GC));
         assert!(!lines.as_str().contains('\x1b') && !lines.as_str().contains('╭') && !lines.as_str().contains('│'));
         for remedy in [SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY, TOOLCHAIN_WARM, "blaze gc --dry-run", "blaze doctor --json"] {

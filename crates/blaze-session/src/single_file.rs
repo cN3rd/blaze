@@ -12,7 +12,6 @@
 
 use blaze_ids::Hasher;
 pub(crate) use blaze_driver::single_file::is_script_arg;
-use blaze_mem::Frame;
 use std::path::{Component, Path};
 
 use crate::CliError;
@@ -38,12 +37,11 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
 
 /// Materialize a single `.rs` script into `<home>/.blaze/scripts/<stem>-<hash16>/` and return
 /// its `Located` workspace root so `blaze run`, `blaze check`, and `blaze test` execute it directly.
-pub(crate) fn prepare<'f>(
+pub(crate) fn prepare(
     checkout: &Path,
     home_root: Option<crate::store::HomeRoot<'_>>,
     raw: &str,
-    frame: &'f Frame,
-) -> Result<Located<'f>, CliError> {
+) -> Result<Located, CliError> {
     let path = Path::new(raw);
     let script = if path.is_absolute() {
         path.to_path_buf()
@@ -63,7 +61,7 @@ pub(crate) fn prepare<'f>(
         what: "single-file script is not valid UTF-8",
     })?;
 
-    let synth = blaze_driver::single_file::synthesize(raw, raw_text, blaze_own::Alloc::of(frame));
+    let synth = blaze_driver::single_file::synthesize(raw, raw_text);
 
     // Concurrent invocations may use the same relative path from different checkouts.
     // Only identical workspace contents can share the two independently published files.
@@ -72,9 +70,9 @@ pub(crate) fn prepare<'f>(
         workspace.update(&(field.len() as u64).to_le_bytes()).update(field);
     }
     let id = workspace.finish();
-    let rel_ws = blaze_own::text::format(frame, core::format_args!("scripts/{}-{}", synth.package_name.as_str(), const_hex::display(&id.0[..8])));
-    let manifest_rel = blaze_own::text::format(frame, core::format_args!("{}/Cargo.toml", rel_ws.as_str()));
-    let main_rel = blaze_own::text::format(frame, core::format_args!("{}/src/main.{}", rel_ws.as_str(), synth.extension));
+    let rel_ws = std::fmt::format(core::format_args!("scripts/{}-{}", synth.package_name.as_str(), const_hex::display(&id.0[..8])));
+    let manifest_rel = std::fmt::format(core::format_args!("{}/Cargo.toml", rel_ws.as_str()));
+    let main_rel = std::fmt::format(core::format_args!("{}/src/main.{}", rel_ws.as_str(), synth.extension));
 
     let home = Home::of(home_root)?;
     write_if_changed(&home.dir().join(manifest_rel.as_str()), synth.manifest.as_bytes())?;
@@ -85,6 +83,5 @@ pub(crate) fn prepare<'f>(
         Some(root) => root.format_subpath(rel_ws.as_str()).map_err(CliError::Fs)?.to_string_lossy().into_owned(),
         None => format!(".blaze/{}", rel_ws.as_str()),
     };
-    let at = crate::work::held_str(&abs_at, frame.arena());
-    Ok(Located { root: ws_dir, at, member: "", manifest: None })
+    Ok(Located { root: ws_dir, at: abs_at, member: String::new(), manifest: None })
 }

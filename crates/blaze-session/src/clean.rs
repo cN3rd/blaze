@@ -303,7 +303,7 @@ pub(crate) fn run_options(
     opts: CleanOpts<'_>,
     home: Option<crate::store::HomeRoot<'_>>,
     out: &mut dyn Write,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<u8, crate::CliError> {
     let checkout = match opts.checkout {
         Some(raw) => std::fs::canonicalize(raw).map_err(crate::CliError::Fs)?,
@@ -347,20 +347,17 @@ pub(crate) fn run_options(
                 .unwrap_or_default()
                 .as_nanos()
                 .min(u128::from(u64::MAX)) as u64;
-            home.acquire_session_lease(std::process::id(), nonce, opened_ns, heap.alloc())?;
+            home.acquire_session_lease(std::process::id(), nonce, opened_ns, std::alloc::Global)?;
             let lent = home.open_store(
                 &blaze_cas::plain::Settings { trusted_writer: crate::store::TRUSTED_BUILDER, ..Default::default() },
                 crate::store::Facts { boot, nonce },
-                heap.alloc(),
+                std::alloc::Global,
             )?;
             lent.set_pid(std::process::id());
             lent.set_session_pinned(true);
-            let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other)
-                .map_err(|error| crate::CliError::Fs(io::Error::other(error)))?;
             let removed = crate::engine_answer::unroot_checkout(
                 &lent,
                 checkout.to_str().ok_or(crate::CliError::Text { what: "checkout path is not UTF-8" })?,
-                &frame,
             )?;
             if removed > 0 {
                 writeln!(out, "cleared {removed} cached answer roots for this checkout").map_err(crate::CliError::Out)?;

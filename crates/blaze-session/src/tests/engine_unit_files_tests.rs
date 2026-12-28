@@ -160,7 +160,8 @@ fn said_verbose(io: &TestWorld, fresh: bool) -> (std::vec::Vec<std::string::Stri
     let mut out = std::vec::Vec::new();
     let mut err = std::vec::Vec::new();
     let mut phases = boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     shown.verbose = true;
     let checked = match engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err) {
         Ok(checked) => checked,
@@ -436,7 +437,8 @@ fn check_result(io: &TestWorld, opts: engine_check::Opts<'_>) -> Result<engine_c
     let mut out = std::vec::Vec::new();
     let mut err = std::vec::Vec::new();
     let mut phases = boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     engine_check::check(io.root(), opts, &mut shown, &mut phases, &mut out, &mut err)
 }
 
@@ -670,10 +672,10 @@ fn engine_unit_files_a_file_named_twice_is_checked_by_each_holder() {
 #[test]
 fn engine_unit_files_a_unit_holds_the_outline_it_reaches() {
     use crate::engine_body_plan::outline_at_path;
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     let outline = |name: &[u8]| {
         let file = Name::file(name);
-        let mut path = blaze_engine::SVec::new_in(alloc);
+        let mut path = blaze_engine::SVec::new();
         path.extend_from_slice(b"a/src/config/mod.rs");
         crate::engine_tasks::Outlined {
             name: file,
@@ -681,7 +683,7 @@ fn engine_unit_files_a_unit_holds_the_outline_it_reaches() {
             source: ContentId::of("named twice file", name),
             outline_source: ContentId::of("named twice outline", name),
             edition: 3,
-            made: Ok(crate::work::Record::new_in(file, alloc)),
+            made: Ok(crate::work::Record::new(file)),
         }
     };
     let mut outlined = std::vec![outline(&b"a/src/config.rs"[..]), outline(&b"a/src/config/mod.rs"[..])];

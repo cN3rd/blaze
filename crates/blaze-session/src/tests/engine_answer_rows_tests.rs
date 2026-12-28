@@ -22,13 +22,12 @@ pub(super) type List<T> = std::vec::Vec<T>;
 pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s mut crate::store::CommandStore<'m, 'r, blaze_core::Native>, &engine_check::Opts<'_>, &'m crate::store::CommandLent) -> R) -> R {
     let opts = super::engine_check_tests::opts(io, 2, false);
     let frame = opts.frame;
-    let erased = blaze_own::Erased::new(frame);
     let mut err = std::vec::Vec::new();
     let opened = match crate::store::open_for_command(opts.place.home_root(), opts.place.max_store_bytes, io.root(), opts.place.checkout, &mut err, opts.heap) {
         Ok(v) => v,
         Err(e) => panic!("the store opens: {e:?}"),
     };
-    let mut store = match crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, erased.handle()) {
+    let mut store = match crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global) {
         Ok(v) => v,
         Err(e) => panic!("the command's store: {e:?}"),
     };
@@ -64,7 +63,7 @@ pub(super) struct Asked {
 
 /// Every question of the seam, asked of `form` for each of `names`, `cells` and `files`.
 pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], files: &[Name], tree: &TreeDigest, other: &TreeDigest) -> Asked {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let named = |task: L::Task| form.name(task).expect("every task a form lists has a name");
     let id_of = |cell: L::Cell| form.cell_id(cell).expect("every cell a form lists has an id");
     let mut asked = Asked::default();
@@ -97,7 +96,7 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
         let found = form.cell(cell);
         asked.digests.push((*cell, found.map_or(CellDigest::ABSENT, |c| form.digest(c))));
         let mut readers: List<Name> = match found {
-            Some(c) => { form.readers(c, alloc).expect("the readers read") }.iter().map(|task| named(*task)).collect(),
+            Some(c) => { form.readers(c).expect("the readers read") }.iter().map(|task| named(*task)).collect(),
             None => List::new(),
         };
         readers.sort();
@@ -105,17 +104,17 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
     }
     for file in files {
         let mut tasks: List<Name> = match form.task(file) {
-            Some(t) => { form.file_tasks(t, alloc).expect("a file's tasks read") }.iter().map(|task| named(*task)).collect(),
+            Some(t) => { form.file_tasks(t).expect("a file's tasks read") }.iter().map(|task| named(*task)).collect(),
             None => List::new(),
         };
         tasks.sort();
         asked.file_tasks.push((*file, tasks));
     }
-    asked.owed = { form.owed(alloc).expect("the owed tasks read") }.iter().copied().collect();
+    asked.owed = { form.owed().expect("the owed tasks read") }.iter().copied().collect();
     asked.owed.sort_by_key(|planned| planned.name);
-    asked.owed_cells = { form.owed_cells(alloc).expect("the owed cells read") }.iter().map(|(cell, _)| id_of(*cell)).collect();
+    asked.owed_cells = { form.owed_cells().expect("the owed cells read") }.iter().map(|(cell, _)| id_of(*cell)).collect();
     asked.owed_cells.sort();
-    asked.with_findings = { form.with_findings(alloc).expect("the rows with findings read") }.iter().map(|(task, n)| (named(*task), *n)).collect();
+    asked.with_findings = { form.with_findings().expect("the rows with findings read") }.iter().map(|(task, n)| (named(*task), *n)).collect();
     asked.with_findings.sort();
     asked.certificate = (form.certificate(tree), form.certificate(other));
     asked
@@ -154,7 +153,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
 
     let io = TestWorld::new();
     let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, alloc).expect("store");
     let cas = |key: Key| blaze_cas::Key(key.0);
     let put = |key: Key, bytes: &[u8]| {
@@ -190,7 +189,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
         }
         parts.push(Part { name: effect_items_part_name(krate), locate: Locate::Source(fx.0), place: 0 });
         let listed = record::Listed { parts: parts.as_slice(), paths: &[], findings: &[] };
-        let encoded = record::write_listed_head(krate, krate.subject, ContentId::default(), &[], &listed, payload.len(), alloc);
+        let encoded = record::write_listed_head(krate, krate.subject, ContentId::default(), &[], &listed, payload.len());
         let head = encoded.try_as_slice()?;
         let mut bytes = Vec::with_capacity(head.len() + payload.len());
         bytes.extend_from_slice(head);
@@ -233,37 +232,35 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
 fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let io = TestWorld::new();
     let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.shared();
-    let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("request frame");
-    let erased = blaze_own::Erased::new(frame);
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
     let settings = Settings { durable: true, ..Settings::default() };
     let open = |nonce| {
         let lent = home.open_store_with_liveness(&settings, crate::store::Facts { boot: Some(1), nonce },
-            Liveness::Reached, heap.alloc()).expect("open CAS");
+            Liveness::Reached, std::alloc::Global).expect("open CAS");
         lent.set_commit_durability(CommitDurability::Full);
         lent.release_lease();
         lent
     };
     let tools = Tools([Tool(ContentId([37; 32])); blaze_drive::key::KINDS]);
     let target = crate::graph::TargetTriple::Aarch64AppleDarwin;
-    let rows = crate::sweep::Rows::new_in(frame);
+    let rows = crate::sweep::Rows::new();
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let reach_name = format!("cut.{REACH_ROOT}");
-    let page_index = |root: &pages::Root<'_>, name: Name| {
+    let page_index = |root: &pages::Root, name: Name| {
         let slot = usize::try_from(pages::content_page_of(name, root.bits)).unwrap_or(usize::MAX);
         root.pages.get(slot).map(|page| beside_key(blaze_cas::Key(page.0)))
             .ok_or_else(|| Broke::Oracle(format!("missing page for {name:?}")))
     };
     let save = |lent: &CommandLent, kept: &Kept<'_>, last: Option<&Stored<'_>>, root, replayable| {
-        let mut store = CommandStore::new(lent, false, 0, erased.handle()).expect("writer");
+        let mut store = CommandStore::new(lent, false, 0, std::alloc::Global).expect("writer");
         engine_answer::save_edit(&mut store, lent, "cut", blaze_toolchain::ToolchainId([1; 32]),
             target, &tools, kept, Printed { names: true, bodies_whole: true, replayable, lints_skipped: false },
-            (lines.0, &lines.1), last, &rows, alloc, frame, &[],
+            (lines.0, &lines.1), last, &rows, alloc, &[],
             (root, core::num::NonZeroU32::MIN), SaveBase::Skip).expect("stage answer")
     };
     let append = |lent: &CommandLent, kept: &mut Kept<'_>, revision: u8| {
-        let mut store = CommandStore::new(lent, false, 0, erased.handle()).expect("payload writer");
+        let mut store = CommandStore::new(lent, false, 0, std::alloc::Global).expect("payload writer");
         let source = ContentId::of("page cut file", &[revision]);
         let name = Name::new(Kind::FileItems, source);
         let record = blaze_drive::key::content_key(&source.0);
@@ -282,7 +279,7 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         (name, record)
     };
 
-    let mut kept = Kept::new_in(alloc);
+    let mut kept = Kept::new_in();
     let mut expected = List::new();
     let mut acknowledged = {
         let writer = open(1);
@@ -332,7 +329,7 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     if pointer.key != acknowledged {
         return Err(Broke::Oracle("cut changed the acknowledged pointer".into()));
     }
-    let mut store = CommandStore::new(&reader, false, 0, erased.handle()).expect("reader");
+    let mut store = CommandStore::new(&reader, false, 0, std::alloc::Global).expect("reader");
     let (decoded, root) = engine_answer::load_answer(&mut store, pointer.root, alloc).expect("read")
         .map_err(|why| Broke::Oracle(format!("unreadable pages: {why:?}")))?;
     let reach = reader.get_root(&reach_name).expect("read reach")
@@ -359,5 +356,18 @@ fn every_acknowledged_row_payload_is_reachable_after_a_cut() {
 
 #[test]
 fn the_oracle_catches_an_unpinned_carried_payload() {
-    blaze_sim::control(Config::cases(32), false, true, "lost a carried payload", payload_history);
+    {
+        let config = Config::cases(32);
+        let run = payload_history;
+        let expected = "lost a carried payload";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, false))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, true) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }

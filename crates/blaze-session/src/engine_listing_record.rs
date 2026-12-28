@@ -10,7 +10,7 @@ pub(crate) use blaze_cli_records::engine_listing_record::{
 pub(crate) use crate::guarded::dedup_sorted_by_key;
 
 /// Use the entire outline source when no readable outline is available.
-pub(crate) fn entries_of(one: &crate::engine_tasks::Outlined<'_>) -> ContentId {
+pub(crate) fn entries_of(one: &crate::engine_tasks::Outlined) -> ContentId {
     let view = match &one.made {
         Ok(record) => match record.file_items() {
             Ok(Ok(items)) => Some((items, crate::engine_tasks::surface_of(record))),

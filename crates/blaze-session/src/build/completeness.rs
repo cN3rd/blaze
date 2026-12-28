@@ -7,8 +7,7 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld, Refused};
 use blaze_ladder::front2::project_records::{Listing, list_crate_with};
 use blaze_ladder::front2::source::NamesSource;
 use blaze_ladder::run::make_one::NamesRecords;
-use blaze_mem::Frame;
-use blaze_text::{PutDisplay as _, Show, Writes as _, show_with};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
 
@@ -50,11 +49,10 @@ pub(super) fn audit_jit_runnability(
     names: NamesRecords<'_>,
     found: &crate::run_names::Found<'_>,
     ids: ReadableRunIds<'_>,
-    alloc: blaze_own::Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<JitAuditReport, CliError> {
     let mut report = JitAuditReport::default();
     let program = found.program().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
-    let frame = names.frame;
     let records = names.records;
     for (krate, unit) in program.closure_in(alloc).iter().enumerate() {
         if !unit.member || unit.toolchain {
@@ -66,10 +64,7 @@ pub(super) fn audit_jit_runnability(
         for entry in listed.iter() {
             crate::check_cancelled()?;
             let Some(key) = crate::body_types::covered::body_key(records, entry.body) else {
-                let shown = blaze_own::text::format(
-                    frame,
-                    core::format_args!("JIT audit cannot resolve listed body {:?}", entry.body),
-                );
+                let shown = std::fmt::format(core::format_args!("JIT audit cannot resolve listed body {:?}", entry.body));
                 return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
             };
             let item = blaze_ladder::front2::keys::checker_of(key);
@@ -81,24 +76,18 @@ pub(super) fn audit_jit_runnability(
                 };
                 let module =
                     records.home_of(owner).and_then(|home| records.module_path(home)).unwrap_or("");
-                let shown = blaze_own::text::format(
-                    frame,
-                    core::format_args!(
+                let shown = std::fmt::format(core::format_args!(
                         "JIT audit after {} runnable bodies: fn `{}::{}` ({:#x}): {why}",
                         report.runnable,
                         module,
                         name,
                         item.0,
-                    ),
-                );
+                    ));
                 return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
             }
         }
         if let Some(why) = records.errors().first() {
-            let shown = blaze_own::text::format(
-                frame,
-                core::format_args!("JIT audit could not list workspace functions: {why}"),
-            );
+            let shown = std::fmt::format(core::format_args!("JIT audit could not list workspace functions: {why}"));
             return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
         }
     }
@@ -153,9 +142,7 @@ pub(super) struct Drain<'a> {
     pub(crate) package: &'a str,
     pub(crate) shared: &'a SharedLazyFront,
     pub impl_shelf: Option<&'a dyn blaze_ladder::front2::buckets::ShelfSource>,
-    pub(crate) frame: &'a Frame,
     pub(crate) err: &'a mut (dyn std::io::Write + Send),
-    pub(crate) heap: &'static blaze_own::Heap,
 }
 
 struct Claim<'a> {
@@ -174,23 +161,17 @@ impl<'a> Drain<'a> {
     where
         'a: 'c,
     {
-        let alloc = self.heap.alloc();
-        let frame = self.frame;
-        let seen: &TreesSeen = frame.alloc(TreesSeen::default());
-        let names = match names_in(self.root, self.crates, procs, seen, self.impl_shelf, frame) {
+        let alloc = std::alloc::Global;
+        let seen = TreesSeen::default();
+        let names_storage = crate::run_names::NamesStorage::default();
+        let names = match names_in(self.root, self.crates, procs, &seen, self.impl_shelf, &names_storage) {
             Ok(names) => names,
             Err(why) => {
-                let text = ErrorText::show(
-                    show_with(|out| _ = out.str("opening names: ").put_display(&why)),
-                    frame,
-                    alloc,
-                );
-                drop(why);
-                return Err(text);
+                return Err(ErrorText(format!("opening names: {why}")));
             }
         };
         let target_crates = {
-            let mut targets = crate::guarded::Scratch::new(alloc);
+            let mut targets = std::vec::Vec::new();
             targets.extend(self.crates.package_crates(self.package));
             targets
         };
@@ -198,7 +179,7 @@ impl<'a> Drain<'a> {
             names.records,
             names.lang_crates,
             names.body_sources,
-            frame,
+            names.frame,
             target_crates.as_slice(),
             self.shared,
             self.err,
@@ -206,41 +187,31 @@ impl<'a> Drain<'a> {
         )?;
         let errors = names.records.errors();
         if !errors.is_empty() {
-            let shown = show_with(|out| {
-                out.str("reading the target's body sources:");
-                for error in errors.iter() {
-                    out.str("\n  ").put_display(error);
-                }
-            });
-            return Err(ErrorText::show(shown, frame, alloc));
+            let mut shown = String::from("reading the target's body sources:");
+            for error in errors.iter() {
+                write!(shown, "\n  {error}").expect("writing to String");
+            }
+            return Err(ErrorText(shown));
         }
         Ok(stats)
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "isolates ProjectWorld lifetime from TreesSeen/Procs borrow in Drain::run"
-)]
 fn drain_records<'n>(
     records: &'n blaze_ladder::front2::source::Records<'n>,
     lang_crates: &[usize],
     body_sources: Option<&'n dyn blaze_ladder::front2::body_host::BodySources>,
-    frame: &'n Frame,
+    local_sources: &'n blaze_ladder::front2::locals::LocalSources,
     target_crates: &[usize],
     shared: &SharedLazyFront,
     err: &mut dyn std::io::Write,
-    alloc: blaze_own::Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<Stats, ErrorText> {
     let mut stats = Stats::default();
-    let mut world = match ProjectWorld::from_records(records, frame, lang_crates, alloc) {
+    let mut world = match ProjectWorld::from_records(records, local_sources, lang_crates, alloc) {
         Ok(world) => world,
         Err(why) => {
-            return Err(ErrorText::show(
-                show_with(|out| _ = out.str("opening the body world: ").put_display(&why)),
-                frame,
-                alloc,
-            ));
+            return Err(ErrorText(format!("opening the body world: {why}")));
         }
     };
     if let Some(sources) = body_sources {
@@ -250,10 +221,7 @@ fn drain_records<'n>(
         let roots = list_crate_with(records, krate, Listing::FnsAndInitializers, alloc);
         for root in roots.iter() {
             if let Err(why) = crate::check_cancelled() {
-                let text =
-                    ErrorText::show(show_with(|out| _ = out.put_display(&why)), frame, alloc);
-                drop(why);
-                return Err(text);
+                return Err(ErrorText(why.to_string()));
             }
             let reached = world.each_from(core::slice::from_ref(root), alloc, |world, body| {
                 check_one_body(world, body, shared, alloc, &mut stats)
@@ -265,7 +233,7 @@ fn drain_records<'n>(
                         alloc,
                     )
                 })?;
-                report_verdicts(err, frame, one.listed, types, borrows, alloc, &mut stats)?;
+                report_verdicts(err, one.listed, types, borrows, &mut stats)?;
             }
         }
     }
@@ -276,11 +244,11 @@ fn check_one_body<'n>(
     world: &mut ProjectWorld<'n, &'n blaze_ladder::front2::source::Records<'n>>,
     body: blaze_ladder::front2::project::BodyRef<'n>,
     shared: &SharedLazyFront,
-    alloc: blaze_own::Alloc<'static>,
+    alloc: std::alloc::Global,
     stats: &mut Stats,
 ) -> Result<
     (
-        blaze_ladder::front2::project::BodyVerdict<'static>,
+        blaze_ladder::front2::project::BodyVerdict,
         blaze_ladder::front2::borrows::BorrowVerdict,
     ),
     (blaze_typeck::ItemKey, blaze_typeck::checked_record::CheckedRecordError),
@@ -290,7 +258,7 @@ fn check_one_body<'n>(
     if let Some(key) = key {
         match shared.claim_or_wait_typed(key, TYPED_SINGLEFLIGHT_WAIT) {
             SingleflightClaim::Hit(bytes) | SingleflightClaim::WaitedHit(bytes) => {
-                let checked = blaze_typeck::checked_record::decode(bytes.as_slice(), alloc)
+                let checked = blaze_typeck::checked_record::decode(bytes.as_slice())
                     .map_err(|why| (key, why))?;
                 // A valid record can still require fresh type-driven lowering.
                 if let Some(pair) = world.check_borrows_from_checked(body, &checked, alloc) {
@@ -319,26 +287,16 @@ fn check_one_body<'n>(
 
 fn emit_line(
     err: &mut dyn std::io::Write,
-    frame: &Frame,
-    message: impl Show,
-    alloc: blaze_own::Alloc<'static>,
+    message: impl std::fmt::Display,
 ) -> Result<(), ErrorText> {
-    let rendered = ErrorText::show(message, frame, alloc);
-    if let Err(why) = writeln!(err, "{rendered}") {
-        let text = ErrorText::show(show_with(|out| _ = out.put_display(&why)), frame, alloc);
-        drop(why);
-        return Err(text);
-    }
-    Ok(())
+    writeln!(err, "{message}").map_err(|why| ErrorText(why.to_string()))
 }
 
 fn report_verdicts<'n>(
     err: &mut dyn std::io::Write,
-    frame: &Frame,
     listed: blaze_ladder::front2::project_records::Listed<'n>,
-    types: &blaze_ladder::front2::project::BodyVerdict<'static>,
+    types: &blaze_ladder::front2::project::BodyVerdict,
     borrows: &blaze_ladder::front2::borrows::BorrowVerdict,
-    alloc: blaze_own::Alloc<'static>,
     stats: &mut Stats,
 ) -> Result<(), ErrorText> {
     // The initializer listing also contains declarations such as required trait
@@ -351,95 +309,50 @@ fn report_verdicts<'n>(
         return Ok(());
     }
     stats.errors += 1;
-    let heading = show_with(|out| {
-        out.str("error: target completeness check failed for ");
-        match listed.body {
-            BodyRef::Free(key) => out.put_display(&key),
-            BodyRef::Member { container, name, .. } => {
-                out.put_display(&container).str("::").str(name)
-            }
-        };
-        if let Some(at) = listed.at {
-            out.str(" at file ").int(at.file).str(", byte ").int(at.start);
-        }
-    });
-    emit_line(err, frame, heading, alloc)?;
+    let mut heading = String::from("error: target completeness check failed for ");
+    match listed.body {
+        BodyRef::Free(key) => write!(heading, "{key}"),
+        BodyRef::Member { container, name, .. } => write!(heading, "{container}::{name}"),
+    }
+    .expect("writing to String");
+    if let Some(at) = listed.at {
+        write!(heading, " at file {}, byte {}", at.file, at.start).expect("writing to String");
+    }
+    emit_line(err, heading)?;
     for diag in types.diagnostics.iter() {
         emit_line(
             err,
-            frame,
-            show_with(|out| {
-                _ = out
-                    .str("  ")
-                    .str(diag.code)
-                    .str(" at ")
-                    .int(diag.start)
-                    .str("..")
-                    .int(diag.end)
-                    .str(" ")
-                    .str(diag.text.as_str())
-            }),
-            alloc,
+            format_args!("  {} at {}..{} {}", diag.code, diag.start, diag.end, diag.text.as_str()),
         )?;
     }
     for diag in types.undecided.iter() {
         emit_line(
             err,
-            frame,
-            show_with(|out| {
-                _ = out
-                    .str("  ")
-                    .str(diag.cause)
-                    .str(" at ")
-                    .int(diag.start)
-                    .str("..")
-                    .int(diag.end)
-                    .str(" ")
-                    .str(diag.text.as_str())
-            }),
-            alloc,
+            format_args!("  {} at {}..{} {}", diag.cause, diag.start, diag.end, diag.text.as_str()),
         )?;
     }
     for diag in borrows.findings.iter() {
         emit_line(
             err,
-            frame,
-            show_with(|out| {
-                _ = out
-                    .str("  ")
-                    .str(diag.code)
-                    .str(" at ")
-                    .int(diag.start)
-                    .str("..")
-                    .int(diag.end)
-                    .str(" ")
-                    .str(diag.text)
-            }),
-            alloc,
+            format_args!("  {} at {}..{} {}", diag.code, diag.start, diag.end, diag.text),
         )?;
     }
     if let Some(why) = &types.refused {
         emit_line(
             err,
-            frame,
-            show_with(|out| _ = out.str("  type check refused: ").str(why.text())),
-            alloc,
+            format_args!("  type check refused: {}", why.text()),
         )?;
     }
     for gap in types.gaps.iter() {
         emit_line(
             err,
-            frame,
-            show_with(|out| _ = out.str("  type check gap: ").put_display(gap)),
-            alloc,
+            format_args!("  type check gap: {gap}"),
         )?;
     }
     if let Some(why) = &borrows.refused {
         emit_line(
             err,
-            frame,
-            show_with(|out| _ = out.str("  borrow check refused: ").put_display(why)),
-            alloc,
+            format_args!("  borrow check refused: {why}"),
         )?;
     }
     Ok(())

@@ -538,9 +538,8 @@ fn phases_moved_heads_uses_paged_heads_overlay_and_matches_fresh() {
     use crate::engine_ready_edit::Driver;
     let setup = |_seed: u64| -> TestWorld {
         let io = TestWorld::new();
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("test frame");
-        let mut members = blaze_own::String::from_str_in("\"app\"", &frame);
-        let mut deps = blaze_own::String::new_in(&frame);
+        let mut members = String::from("\"app\"");
+        let mut deps = String::new();
         for i in 0..6 {
             let _ = write!(members, ", \"dep{i}\"");
             let _ = writeln!(deps, "dep{i} = {{ path = \"../dep{i}\" }}");
@@ -619,9 +618,8 @@ fn ready_body_edit_with_impl_lookup_skips_unused_dep_crate_scope_opens() {
     use crate::engine_ready_edit::Driver;
     let setup = |_seed: u64| -> TestWorld {
         let io = TestWorld::new();
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("test frame");
-        let mut members = blaze_own::String::from_str_in("\"app\"", &frame);
-        let mut deps = blaze_own::String::new_in(&frame);
+        let mut members = String::from("\"app\"");
+        let mut deps = String::new();
         for i in 0..6 {
             let _ = write!(members, ", \"dep{i}\"");
             let _ = writeln!(deps, "dep{i} = {{ path = \"../dep{i}\" }}");

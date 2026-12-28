@@ -51,11 +51,11 @@ fn gc_dry_run_and_budget_eviction_reclaims_oldest_roots_and_old_formats() {
     use blaze_keyed::kind::{Namespace, ReservedTag};
     let temp = tempfile::tempdir_in(".").expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let settings = Settings { max_store_bytes: Some(blaze_cas::plain::MIN_MAX_STORE_BYTES), ..Settings::default() };
     let facts = Facts { boot: Some(1), nonce: 1 };
     for i in 0..5u8 {
-        let lent = home.open_store(&settings, Facts { boot: Some(1), nonce: u64::from(i) + 1 }, heap.alloc()).expect("store");
+        let lent = home.open_store(&settings, Facts { boot: Some(1), nonce: u64::from(i) + 1 }, std::alloc::Global).expect("store");
         let data = vec![i; 4000];
         let key = blaze_cas::Key(blaze_ids::ContentId::of("gc budget root", &data));
         lent.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), &data).expect("record");
@@ -75,7 +75,7 @@ fn gc_dry_run_and_budget_eviction_reclaims_oldest_roots_and_old_formats() {
     assert!(report.contains("would remove"), "{report}");
 
     let gc = home.open_store_with_liveness(&settings, Facts { boot: Some(1), nonce: 10 },
-        blaze_cas::plain::Liveness::Reached, heap.alloc()).expect("GC");
+        blaze_cas::plain::Liveness::Reached, std::alloc::Global).expect("GC");
     gc.release_lease();
     gc.set_cap(gc.total_bytes() * 3 / 4);
     let plan = gc.plan_gc().expect("budget plan");
@@ -209,7 +209,7 @@ fn gc_session_lease_pins_live_store_and_aux_records_and_reclaims_after_release()
         std::process::id(),
         77,
         now - 16 * 86_400 * 1_000_000_000,
-        blaze_own::testing::heap().alloc(),
+        std::alloc::Global,
     ).expect("lease");
     assert!(root.path().join(lease.rel_path()).exists());
     assert_eq!(scan_session_leases(root.path(), None, &Alive, false).live_count, 1);
@@ -332,7 +332,7 @@ fn gc_sweeps_native_work_caches_and_superseded_toolchain_packs_preserving_active
         name: "core", version: "0.0.0", edition: "2024", lib: "core", root: "src/lib.rs",
         dir: "core", role: blaze_toolchain::Role::Core, pack_kind: 3, pack_len: 16, pack,
     };
-    let manifest = blaze_toolchain::record::write(&[krate], &[], blaze_own::testing::heap().alloc()).expect("manifest");
+    let manifest = blaze_toolchain::record::write(&[krate], &[]).expect("manifest");
     let pinned = blaze_toolchain::ToolchainView::id_of_bytes(manifest.as_slice());
     let hex = |id| String::from_utf8(crate::fetch::key_hex(&blaze_ids::ContentId(id)).to_vec()).expect("hex");
     let folder = home.join("toolchain");

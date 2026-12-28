@@ -6,9 +6,8 @@
 //! The parts:
 //!
 //! - [`Board`]: what the workers and the driver say as they go, in atomics and small locks
-//!   only: each stage's tasks known, started and done, its wall and its tasks' summed time, its
-//!   memory at its end (engine_memory.rs `AtEnd`), and each running task in a slot (label,
-//!   start, its frame's bytes when it began). A task starts through [`Board::start`], the
+//!   only: each stage's tasks known, started and done, its wall and its tasks' summed time, and
+//!   each running task in a slot (label, start and its frame's bytes). A task starts through [`Board::start`], the
 //!   workers' scheduling point: once a stop is asked it starts no more.
 //! - [`write_status`]: the one printer of the status, the stop and the end profile's rows.
 //! - [`Watch`]: the watcher's sans-IO core (rule 14), a function of the time and the requests.
@@ -26,12 +25,12 @@ use core::time::Duration;
 
 use parking_lot::{Mutex, Condvar};
 use blaze_engine::{STAGES, Stage};
-use blaze_own::FixedString;
+use arrayvec::ArrayString;
 use std::time::Instant as Clock;
 use std::io::Write as _;
 use std::path::Path;
 use blaze_core::run_signals::{By, Requests};
-use blaze_own::CachePadded;
+use crossbeam_utils::CachePadded;
 
 use blaze_driver::phase_memory::Gb;
 use blaze_driver::status::ns;
@@ -39,7 +38,6 @@ use blaze_driver::status::ns;
 pub(crate) use blaze_driver::status::STOP_BOUND;
 pub(crate) use blaze_driver::status::{Act, CoordinatorOp, Label, Watch};
 
-use crate::engine_memory::AtEnd;
 
 /// Running tasks the board names at once: past it a task is counted, never named.
 pub(crate) const SLOTS: usize = 256;
@@ -199,13 +197,6 @@ pub(crate) enum Claim {
     Watcher = 2,
 }
 
-/// Stage-end memory and phase-arena recordings kept under one lock on [`Board`].
-#[derive(Clone, Copy)]
-struct StageStats {
-    at_end: [AtEnd; STAGES],
-    phase_mem: [crate::engine_phase_mem::StageMem; STAGES],
-}
-
 /// Cold-path sliding-window worker-slot duty cycle state held on [`Board`].
 #[derive(Clone, Copy)]
 struct WorkerDutyState {
@@ -244,9 +235,6 @@ pub(crate) struct Board<'r> {
     slowest: Mutex<SlowestRing>,
     /// Sliding-window per-worker-slot busy percentage (cold path only, updated on snapshot ticks).
     worker_duty: Mutex<WorkerDutyState>,
-    /// Each stage's end-of-stage memory (`at_end`) and ended phases' arenas (`phase_mem`,
-    /// engine_phase_mem.rs).
-    stage_stats: Mutex<StageStats>,
     /// What each checked body left past its task and what it took in its scratch, summed and
     /// at its most (engine_bodies.rs `BodyMemLive`, lane BD3): the `bodies memory:` line.
     pub(crate) bodies_mem: crate::engine_bodies::BodyMemLive,
@@ -397,11 +385,6 @@ impl<'r> Board<'r> {
             warnings: CachePadded::new(AtomicU32::new(0)),
             slowest: Mutex::new(SlowestRing::EMPTY),
             worker_duty: Mutex::new(WorkerDutyState::EMPTY),
-            stage_stats: Mutex::new(StageStats {
-                    at_end: [AtEnd::default(); STAGES],
-                    phase_mem: [crate::engine_phase_mem::StageMem::default(); STAGES],
-                },
-            ),
             bodies_mem: crate::engine_bodies::BodyMemLive::new(),
             slots_active: CachePadded::new(AtomicBool::new(true)),
             slots: [const { Mutex::new(None) }; SLOTS],
@@ -522,17 +505,6 @@ impl<'r> Board<'r> {
         let done = counts.done.load(Ordering::Acquire) - mark.done;
         counts.started.fetch_add(entered.saturating_sub(started), Ordering::AcqRel);
         counts.done.fetch_add(entered.saturating_sub(done), Ordering::AcqRel);
-    }
-
-    /// A stage's memory at its end (engine_memory.rs `Memory::merged`'s row), for the status.
-    pub(crate) fn merged(&self, stage: Stage, at: AtEnd) {
-        self.stage_stats.lock().at_end[stage.index()] = at;
-    }
-
-    /// A stage's phases' memory after one of its phases ended (engine_phase_mem.rs
-    /// `PhaseLedger::add`), for the status.
-    pub(crate) fn phase_mem(&self, stage: Stage, at: crate::engine_phase_mem::StageMem) {
-        self.stage_stats.lock().phase_mem[stage.index()] = at;
     }
 
     /// A task of `stage` starts now, its frame at `frame` bytes: the workers' scheduling
@@ -767,7 +739,7 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
         Heading::End => writeln!(into, "stages at the end, {at} s:")?,
     }
     // Diagnose the coordinator before taking any board locks: it may be stalled holding
-    // stage_stats or a worker slot, even after the last stage ended with no running tasks.
+    // a worker slot, even after the last stage ended with no running tasks.
     let (op, since_ns) = board.coordinator();
     if op != CoordinatorOp::Idle {
         writeln!(into, "coordinator: {op:?} ({} s)", Secs(now.saturating_sub(since_ns)))?;
@@ -788,43 +760,12 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
             Secs(c.cpu_ns.load(Ordering::Acquire))
         )?;
     }
-    if let Some(stats) = board.stage_stats.try_lock().map(|stats| *stats) {
-        for stage in Stage::ALL {
-            if stats.at_end[stage.index()].seen {
-                crate::engine_memory::at_end_row(stage, &stats.at_end[stage.index()], into)?;
-                writeln!(into)?;
-            }
-        }
-        for stage in Stage::ALL {
-            if stats.phase_mem[stage.index()].phases > 0 {
-                crate::engine_phase_mem::row(stage, &stats.phase_mem[stage.index()], into)?;
-                writeln!(into)?;
-            }
-        }
-    } else {
-        writeln!(into, "stage memory: snapshot busy")?;
-    }
     // What a checked body leaves past its task, by part, and its scratch (engine_bodies.rs
     // `BodyMemLive`): nothing when no body was checked.
     board.bodies_mem.line(into)?;
-    let s = blaze_mem::tag::snapshot();
-    write!(into, "memory now (bytes): regions {} frames {} heap {}", s.resident_committed(), s.get(blaze_mem::Tag::Frames).live, s.heap_outside.saturating_add(s.heap()))?;
-    let resident = blaze_mem::tag::resident().unwrap_or_else(|| s.resident_committed());
-    match blaze_mem::meter::Process::now().most_resident.got() {
-        Some(most) => writeln!(into, " · footprint {resident} (most {most})")?,
-        None => writeln!(into, " · footprint {resident}")?,
+    if let Some((resident, most)) = blaze_core::own_footprint() {
+        writeln!(into, "memory now (bytes): footprint {resident} (most {most})")?;
     }
-    // Each tag's share (blaze-mem tag.rs `Counters`), which the totals above do not name
-    // (tempo, 2026-11-18, tree 2c98ace5cf: the Bodies stage took 11 GB of regions in 21 s and
-    // the line said only "regions"; rule 16). Every tag holding 64 MiB or more, largest first.
-    let mut tags: [(blaze_mem::Tag, u64); blaze_mem::Tag::COUNT] = blaze_mem::Tag::ALL.map(|tag| (tag, s.get(tag).live));
-    tags.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    write!(into, "memory by tag (bytes):")?;
-    for (tag, live) in tags.iter().filter(|(_, live)| *live >= 64 << 20) {
-        let c = s.get(*tag);
-        write!(into, " · {tag:?} live {live} (most {}, reserved {}, regions {}, heap {})", c.high_water, c.reserved, c.regions, c.heap)?;
-    }
-    writeln!(into)?;
     let (longest, count, busy) = board.longest();
     write!(into, "running: {count} task(s)")?;
     if busy > 0 {
@@ -861,21 +802,8 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
     if op != CoordinatorOp::Idle {
         write!(into, " · coordinator: {op:?} ({} s)", Secs(now.saturating_sub(since_ns)))?;
     }
-    let s = blaze_mem::tag::snapshot();
-    let resident = blaze_mem::tag::resident().unwrap_or_else(|| s.resident_committed());
-    match blaze_mem::meter::Process::now().most_resident.got() {
-        Some(most) => write!(into, " · footprint {} GB (most {})", Gb(resident), Gb(most))?,
-        None => write!(into, " · footprint {} GB", Gb(resident))?,
-    }
-    write!(into, " · frames {} GB · heap {} GB", Gb(s.get(blaze_mem::Tag::Frames).live), Gb(s.heap_outside.saturating_add(s.heap())))?;
-    // The stage whose ended phases kept the most on the heap (engine_phase_mem.rs): the debt
-    // named as it grows; the whole row a stage is the status's.
-    if let Some(phase_mem) = board.stage_stats.try_lock().map(|stats| stats.phase_mem) {
-        let most = Stage::ALL.into_iter().filter(|stage| phase_mem[stage.index()].phases > 0).max_by_key(|stage| phase_mem[stage.index()].kept_on_heap);
-        if let Some(stage) = most {
-            let kept = u64::try_from(phase_mem[stage.index()].kept_on_heap.max(0)).unwrap_or(0);
-            write!(into, " · kept past its phases: {stage:?} {} GB", Gb(kept))?;
-        }
+    if let Some((resident, most)) = blaze_core::own_footprint() {
+        write!(into, " · footprint {} GB (most {})", Gb(resident), Gb(most))?;
     }
     let grouped = board.grouped();
     // Explicitly attribute slow external work (`build.rs`, `fetch`, `proc-macro`) on periodic
@@ -1110,9 +1038,7 @@ pub(crate) fn fill_dashboard_snapshot(
             }
         }
     }
-    out.rss_bytes = blaze_mem::tag::resident()
-        .unwrap_or_else(|| blaze_mem::tag::snapshot().resident_committed());
-    out.peak_rss_bytes = blaze_mem::meter::Process::now().most_resident.got().unwrap_or(0);
+    (out.rss_bytes, out.peak_rss_bytes) = blaze_core::own_footprint().unwrap_or_default();
     out.errors = board.errors.load(Ordering::Relaxed);
     out.warnings = board.warnings.load(Ordering::Relaxed);
 
@@ -1154,7 +1080,7 @@ pub(crate) fn fill_dashboard_snapshot(
 
     // Build concise Blaze sub-stage hint (e.g. `names / bodies`), falling back to the latest
     // phase's stage name between phases so transitions before `Bodies`/`Lints` stay informative.
-    let mut hint_buf = FixedString::<{ blaze_cli_core::status::HINT_BYTES }>::new();
+    let mut hint_buf = ArrayString::<{ blaze_cli_core::status::HINT_BYTES }>::new();
     let mut hint_parts = 0u8;
     for stage in Stage::ALL {
         let bit = u8::try_from(stage.index()).unwrap_or(7);
@@ -1305,7 +1231,7 @@ fn run_watched<R>(
 /// One act's writes. A write that fails is said on stderr once and the check goes on (the
 /// status is a report; the check's own result is the command's).
 fn act_on(root: &Path, err: &mut std::vec::Vec<u8>, board: &Board<'_>, act: Act, now: u64) {
-    let mut text = FixedString::<TEXT>::new();
+    let mut text = ArrayString::<TEXT>::new();
     let heading = match act {
         Act::Nothing => return,
         Act::Line => {
@@ -1321,12 +1247,17 @@ fn act_on(root: &Path, err: &mut std::vec::Vec<u8>, board: &Board<'_>, act: Act,
             Heading::Stopped { by, stuck: true }
         }
     };
-    let _ = write_status(board, heading, now, &mut text);
-    if text.is_refused() {
-        let _ = writeln!(text, "(the status passed {TEXT} bytes: cut here)");
+    if write_status(board, heading, now, &mut text).is_err() {
+        let note = format!("\n(the status passed {TEXT} bytes: cut here)\n");
+        let mut end = text.len().min(TEXT - note.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        let _ = text.try_push_str(&note);
     }
     if let Err(why) = put(root, err, text.as_str().as_bytes()) {
-        let mut said = FixedString::<512>::new();
+        let mut said = ArrayString::<512>::new();
         let _ = writeln!(said, "engine-check: the status was not written: {why}");
         drop(why);
         let _ = err.write_all(said.as_str().as_bytes());
@@ -1350,10 +1281,11 @@ impl fmt::Display for Secs {
 
 #[cfg(test)]
 mod board_fast_path_tests {
+    use arrayvec::ArrayString;
     use core::fmt::Write as _;
 
     use super::{
-        Asking, Board, By, CoordinatorOp, Counts, Duration, FixedString, Heading, Label, Mutex,
+        Asking, Board, By, CoordinatorOp, Counts, Duration, Heading, Label, Mutex,
         Ordering, SLOTS, Slot, SlotHandle, SlotsActiveGuard, Stage, TEXT, check_progress_cap,
         fill_dashboard_snapshot, write_status,
     };
@@ -1376,7 +1308,7 @@ mod board_fast_path_tests {
         assert_eq!(board.coordinator(), (CoordinatorOp::FlushStore, inner_since));
 
         let now = inner_since + 12_300_000_000;
-        let mut text = FixedString::<TEXT>::new();
+        let mut text = ArrayString::<TEXT>::new();
         write_status(&board, Heading::Asked { by: By::Info }, now, &mut text).expect("it fits");
         assert!(text.as_str().contains("coordinator: FlushStore (12.3 s)\n"), "{}", text.as_str());
         assert!(text.as_str().contains("stage Names: tasks 1 done / 1 started / 1 known"), "{}", text.as_str());
@@ -1384,16 +1316,13 @@ mod board_fast_path_tests {
 
         drop(inner);
         assert_eq!(board.coordinator(), (CoordinatorOp::NextPhase, outer_since));
-        let mut restored = FixedString::<TEXT>::new();
-        let held = board.stage_stats.lock();
+        let mut restored = ArrayString::<TEXT>::new();
         write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, now, &mut restored).expect("it fits");
-        drop(held);
         assert!(restored.as_str().contains("coordinator: NextPhase (13.3 s)\n"), "{}", restored.as_str());
-        assert!(restored.as_str().contains("stage memory: snapshot busy\n"), "{}", restored.as_str());
 
         drop(outer);
         assert_eq!(board.coordinator(), (CoordinatorOp::Idle, 0));
-        let mut idle = FixedString::<TEXT>::new();
+        let mut idle = ArrayString::<TEXT>::new();
         write_status(&board, Heading::Asked { by: By::Info }, now, &mut idle).expect("it fits");
         assert!(!idle.as_str().contains("coordinator:"), "{}", idle.as_str());
     }

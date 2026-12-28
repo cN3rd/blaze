@@ -11,8 +11,11 @@ use crate::{engine_store, fetch, home, lints, phases::Phases};
 pub(crate) struct TestWorld {
     dir: tempfile::TempDir,
     checkout: std::path::PathBuf,
+    served: blaze_proc_macro::script_sandbox::RealRoot,
+    locks: fetch::FetchStorage,
+    names_records: crate::engine_names::NamesRecordStorage,
     home: std::path::PathBuf,
-    frame: blaze_mem::Frame,
+    frame: engine_check::RequestStorage,
     output: std::cell::RefCell<std::vec::Vec<u8>>,
 }
 
@@ -44,11 +47,15 @@ impl TestWorld {
         let home = dir.path().join("h");
         std::fs::create_dir_all(&checkout).expect("create checkout");
         std::fs::create_dir_all(&home).expect("create home");
+        let served = crate::engine_script_reads::Served::resolve(&checkout).expect("served checkout");
         Self {
             dir,
             checkout,
+            served,
+            locks: fetch::FetchStorage::default(),
+            names_records: crate::engine_names::NamesRecordStorage::default(),
             home,
-            frame: blaze_mem::Frame::with_reserve(engine_check::REQUEST_FRAME, blaze_mem::Tag::Other).expect("the fixture's frame"),
+            frame: engine_check::RequestStorage::default(),
             output: std::cell::RefCell::new(std::vec::Vec::new()),
         }
     }
@@ -96,7 +103,7 @@ pub(super) fn engine(io: &TestWorld, workers: u32) -> (std::vec::Vec<(std::strin
 
 /// The command's options as the tests' `check` runs (main.rs tests `check_opts`), on the checkout `ws`.
 pub(super) fn opts<'a>(io: &'a TestWorld, workers: u32, fresh: bool) -> engine_check::Opts<'a> {
-    opts_parts(io.root(), io.home(), &io.frame, workers, fresh)
+    opts_parts(io.root(), io.home(), &io.served, &io.locks, &io.names_records, &io.frame, workers, fresh)
 }
 
 pub(super) fn with_opts_at<R>(
@@ -106,12 +113,18 @@ pub(super) fn with_opts_at<R>(
     let dir = root.parent().expect("checkout parent");
     let home = dir.join("h");
     std::fs::create_dir_all(&home).expect("test home");
-    let frame = blaze_mem::Frame::with_reserve(engine_check::REQUEST_FRAME, blaze_mem::Tag::Other).expect("the request's frame");
-    run(opts_parts(root, &home, &frame, workers, fresh))
+    let frame = engine_check::RequestStorage::default();
+    let served = crate::engine_script_reads::Served::resolve(root).expect("served checkout");
+    let locks = fetch::FetchStorage::default();
+    let names_records = crate::engine_names::NamesRecordStorage::default();
+    run(opts_parts(root, &home, &served, &locks, &names_records, &frame, workers, fresh))
 }
 
 fn opts_parts<'a>(
-    root: &'a std::path::Path, home: &'a std::path::Path, frame: &'a blaze_mem::Frame,
+    root: &'a std::path::Path, home: &'a std::path::Path,
+    served: &'a blaze_proc_macro::script_sandbox::RealRoot, locks: &'a fetch::FetchStorage,
+    names_records: &'a crate::engine_names::NamesRecordStorage,
+    frame: &'a engine_check::RequestStorage,
     workers: u32, fresh: bool,
 ) -> engine_check::Opts<'a> {
     let dir = root.parent().expect("checkout parent");
@@ -121,10 +134,11 @@ fn opts_parts<'a>(
         producers,
         workers: core::num::NonZeroU32::new(workers).expect("a worker"),
         toolchain: shelf(home),
-        heap: blaze_own::testing::heap(),
+        heap: std::alloc::Global,
         place: engine_check::Place {
+            locks,
             checkout: root.file_name().expect("checkout name").to_str().expect("UTF-8 checkout"),
-            served: crate::engine_script_reads::Served::at_edge(root, frame).expect("served checkout"),
+            served: crate::engine_script_reads::Served::Root(served),
             rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
             home: home.to_str(),
             blaze_home: None,
@@ -148,6 +162,7 @@ fn opts_parts<'a>(
         head_jobs: crate::engine_heads::HeadJobs::RULE,
         head_sources: crate::engine_heads_once::Sources::Job,
         frame,
+        names_records,
         scope_reads: crate::engine_scope_reads::ScopeReadsAs::DEFAULT,
         unreadable: None,
         body_locals: blaze_ladder::front2::tables::seeds::BodyLocals::Lowered,
@@ -205,7 +220,8 @@ fn try_engine_view(
     let fresh = opts.fresh;
     let frame = opts.frame;
     let mut phases = boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", &render_storage);
     let mut out = std::vec::Vec::new();
     let mut err = std::vec::Vec::new();
     let checked = engine_check::check(io.root(), opts, &mut shown, &mut phases, &mut out, &mut err)?;
@@ -2488,17 +2504,14 @@ fn engine_check_scoped_skips_unrelated_sibling_and_preserves_whole_answer() {
     write(&io, "b/src/lib.rs", "pub fn wrong() -> u8 {\n    true\n}\n");
 
     // Verify scoped_root_name keeps Whole, Test, and Bin root names disjoint.
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-    let whole_root = crate::engine_answer::scoped_root_name("ws", crate::engine_check::CheckScope::Whole, &frame);
+    let whole_root = crate::engine_answer::scoped_root_name("ws", crate::engine_check::CheckScope::Whole);
     let test_root = crate::engine_answer::scoped_root_name(
         "ws",
-        crate::engine_check::CheckScope::Test { packages: &["a"], bin: None, bin_roots: &[] },
-        &frame,
+        crate::engine_check::CheckScope::Test { packages: &["a"], bin: None, bin_roots: &[] }
     );
     let bin_root = crate::engine_answer::scoped_root_name(
         "ws",
-        crate::engine_check::CheckScope::Bin { package: "a", root: "a/src/main.rs" },
-        &frame,
+        crate::engine_check::CheckScope::Bin { package: "a", root: "a/src/main.rs" }
     );
     assert_ne!(whole_root.as_str(), test_root.as_str(), "Whole and Test roots must be disjoint");
     assert_ne!(whole_root.as_str(), bin_root.as_str(), "Whole and Bin roots must be disjoint");
@@ -2544,11 +2557,10 @@ fn a_cleaned_answer_group_is_no_answer() {
     let (first_ids, first) = engine_from(&io, 2, false);
     assert!(first.entered > 0, "cold check must enter tasks");
 
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("request frame");
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let store_home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-    let lent = store_home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 39 }, heap.alloc()).expect("open store");
-    assert!(crate::engine_answer::unroot_checkout(&lent, "ws", &frame).expect("clean checkout") > 0);
+    let lent = store_home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 39 }, std::alloc::Global).expect("open store");
+    assert!(crate::engine_answer::unroot_checkout(&lent, "ws").expect("clean checkout") > 0);
     lent.commit().expect("commit clean of the answer's group");
     drop(lent);
     let (rebuilt_ids, rebuilt) = engine_from(&io, 2, false);
@@ -2898,7 +2910,7 @@ fn scoped_check_and_export_reuse_prior_own_scoped_base() {
 /// Both successful and failing certificates must survive changes in profile output.
 #[test]
 fn stats_toggle_keeps_the_check_answer() {
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let io = TestWorld::new();
     let toolchain = shelf(io.home());
     let run = |stats: bool| {
@@ -2966,7 +2978,7 @@ fn multi_target_check_reuses_outlines_and_preserves_each_cfg_answer() {
         (TargetTriple::X86_64UnknownLinuxGnu, LINUX_X64_CFG),
         (TargetTriple::Aarch64AppleDarwin, DARWIN_ARM64_CFG),
     ];
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let fixture = || {
         let io = TestWorld::new();
         let toolchain = install_shelf(
@@ -2974,7 +2986,6 @@ fn multi_target_check_reuses_outlines_and_preserves_each_cfg_answer() {
             blaze_world::fixture::shelf_with_targets(
                 &TARGETS.map(|(target, cfg)| (target.as_str(), cfg)),
                 blaze_world::fixture::STD,
-                heap.alloc(),
             ),
         );
         write(
@@ -3029,9 +3040,8 @@ pub fn unsupported() -> u32 { "not-a-u32" }
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
         let boot = crate::store::boot_or_said(&mut err).expect("boot fact");
         let facts = crate::store::Facts { boot, nonce: 98 };
-        let lent = home.open_store_par(&blaze_cas::plain::Settings::default(), facts, heap.alloc()).expect("open store");
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("test frame");
-        let root = crate::engine_answer::root_name_for_target("ws", target, &frame);
+        let lent = home.open_store_par(&blaze_cas::plain::Settings::default(), facts, std::alloc::Global).expect("open store");
+        let root = crate::engine_answer::root_name_for_target("ws", target);
         crate::engine_answer::load_pointer_from_lent(&lent, root.as_str())
             .expect("read answer")
             .expect("answer exists")
@@ -3068,14 +3078,13 @@ pub fn unsupported() -> u32 { "not-a-u32" }
 
     // Verify cross-target answer root names are disjoint from the host root name while remaining
     // under `is_checkout_root` so `blaze clean` still sweeps them.
-    let frame = blaze_mem::Frame::with_reserve(256 << 10, blaze_mem::Tag::Other).expect("frame");
-    let host_root = crate::engine_answer::root_name("ws", &frame);
+    let host_root = crate::engine_answer::root_name("ws");
     let cross_target = if TargetTriple::host() == Some(TargetTriple::Aarch64AppleDarwin) {
         TargetTriple::Aarch64UnknownLinuxGnu
     } else {
         TargetTriple::Aarch64AppleDarwin
     };
-    let cross_root = crate::engine_answer::root_name_for_target("ws", cross_target, &frame);
+    let cross_root = crate::engine_answer::root_name_for_target("ws", cross_target);
     assert_ne!(host_root.as_str(), cross_root.as_str(), "cross-target root must be disjoint from host root");
     assert!(
         crate::engine_answer::is_checkout_root(cross_root.as_str(), host_root.as_str()),
@@ -3094,24 +3103,16 @@ fn corrupt_answer(
     use blaze_ids::ContentId;
     use crate::store::Store as _;
 
-    let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("request frame");
-    let erased = blaze_own::Erased::new(frame);
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.shared();
-    let answer_root = crate::engine_answer::scoped_root_name("ws", scope, frame);
-    let reach_root = blaze_own::text::format(
-        frame,
-        core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::REACH_ROOT),
-    );
-    let answer_index_root = blaze_own::text::format(
-        frame,
-        core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::ANSWER_ROOT),
-    );
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
+    let answer_root = crate::engine_answer::scoped_root_name("ws", scope);
+    let reach_root = std::fmt::format(core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::REACH_ROOT));
+    let answer_index_root = std::fmt::format(core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::ANSWER_ROOT));
     let store_home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     {
         let facts = crate::store::Facts { boot: Some(1), nonce: 97 };
-        let lent = store_home.open_store(&Settings::default(), facts, heap.alloc()).expect("open store");
-        let mut store = crate::store::CommandStore::new(&lent, false, 0, erased.handle()).expect("store");
+        let lent = store_home.open_store(&Settings::default(), facts, std::alloc::Global).expect("open store");
+        let mut store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store");
         let ptr = crate::engine_answer::load_pointer(&mut store, answer_root.as_str())
             .expect("load pointer")
             .expect("pointer exists")
@@ -3123,7 +3124,6 @@ fn corrupt_answer(
                 Ok(None) => None,
                 Err(why) => panic!("store error decoding page: {why}"),
             },
-            alloc,
         )
         .expect("decode stored answer");
         change(&mut decoded);
@@ -3132,7 +3132,7 @@ fn corrupt_answer(
         for (k, b) in encoded.puts.iter() {
             store.put_local(*k, b).expect("put poisoned page");
         }
-        let mut page_indexes = blaze_run::guarded::GuardedVec::new_in(heap.alloc());
+        let mut page_indexes = blaze_run::guarded::GuardedVec::new();
         for (page, _) in encoded.page_records() {
             let cas_page = blaze_cas::Key(page.0);
             let beside = lent.index_beside(cas_page, &[cas_page]).expect("index poisoned page");
@@ -3140,7 +3140,7 @@ fn corrupt_answer(
         }
         page_indexes.sort_unstable();
         page_indexes.dedup();
-        let mut direct = blaze_run::guarded::GuardedVec::new_in(heap.alloc());
+        let mut direct = blaze_run::guarded::GuardedVec::new();
         direct.push(blaze_cas::Key(encoded.root.0));
         direct.extend(encoded.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
         direct.push(blaze_cas::Key(ptr.lines.0));
@@ -3148,7 +3148,7 @@ fn corrupt_answer(
 
         // Re-seal pointer pointing at `encoded.root` with `Headers::Absent` so `last.header()`
         // reads directly from the poisoned page.
-        let mut ptr_bytes = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
+        let mut ptr_bytes = blaze_run::guarded::GuardedVec::new();
         ptr_bytes.extend_from_slice(crate::engine_answer::POINTER_MAGIC);
         ptr_bytes.extend_from_slice(&encoded.root.0.0);
         ptr_bytes.extend_from_slice(&ptr.lines.0.0);
@@ -3160,7 +3160,7 @@ fn corrupt_answer(
         ptr_bytes.push(1); // HEADERS_ABSENT
         ptr_bytes.extend_from_slice(&decoded.answer.serial.0.to_le_bytes());
         ptr_bytes.extend_from_slice(&[0u8; 32 * blaze_engine::pages::HeaderPages::COUNT]);
-        let sealed = crate::seal::seal(&ptr_bytes, ptr.leaves_bytes, frame).expect("seal poisoned pointer");
+        let sealed = crate::seal::seal(&ptr_bytes, ptr.leaves_bytes).expect("seal poisoned pointer");
         let new_ptr_key = Key(ContentId::of("blaze-cli engine-check pointer", &sealed));
         store.put_local(new_ptr_key, &sealed).expect("put poisoned pointer");
         lent.root_through(reach_root.as_str(), &page_indexes, ROOT_LIFE_NS).expect("pin poisoned reach");
@@ -3205,11 +3205,11 @@ fn app_prefers_its_dependency_to_a_larger_unrelated_answer() {
 fn scoped_ready_requires_overlap_and_refuses_blocking_debt() {
     use crate::engine_ready_edit::{Chosen, DriverFacts, PhasesWhy, StoredBase, choose_driver};
     use blaze_engine::pages::{self, Kept, Sealed};
-    let alloc = blaze_own::testing::heap().shared();
-    let encoded = try_encode_fixture(&Kept::new_in(alloc), alloc).expect("encode empty answer");
+    let alloc = std::alloc::Global;
+    let encoded = try_encode_fixture(&Kept::new_in(), alloc).expect("encode empty answer");
     let get = |key| encoded.puts.iter().find(|(k, _)| *k == key).map(|(_, bytes)| Sealed::hashed(key, bytes));
-    let mut root = pages::decode_root_with(get(encoded.root).expect("root").expect("seal"), get, alloc).expect("directory");
-    let decide = |root: &pages::Root<'_>, overlap, lines| {
+    let mut root = pages::decode_root_with(get(encoded.root).expect("root").expect("seal"), get).expect("directory");
+    let decide = |root: &pages::Root, overlap, lines| {
         let facts = DriverFacts {
             forced: None, root: Some(root), base: StoredBase::ScopedNarrow { overlap },
             changed: &[], stood: true, lines,

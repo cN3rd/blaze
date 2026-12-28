@@ -46,11 +46,10 @@ fn remove(io: &TestWorld, path: &str) {
 /// What one run of the fake script gives: its read list as cells (through the sandbox's
 /// subjects and `cells_of`, `plant` applied) and its outputs, a digest of everything it saw.
 fn run(io: &TestWorld, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads::ReadList, blaze_ids::ContentId) {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
     let mut recorded: std::vec::Vec<(std::string::String, Option<blaze_ids::ContentId>)> = std::vec::Vec::new();
     let mut saw: std::vec::Vec<CheckoutRead> = std::vec::Vec::new();
     for (kind, path) in script.iter() {
-        let (_, _, answer) = reads::now(io.root(), &NoStamps, Plant::None, *kind, path, None, &frame).expect("the read is answered");
+        let (_, _, answer) = reads::now(io.root(), &NoStamps, Plant::None, *kind, path, None).expect("the read is answered");
         let word = match kind {
             ReadKind::File => "file",
             ReadKind::Listing => "dir",
@@ -59,7 +58,7 @@ fn run(io: &TestWorld, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads
         };
         // The sandbox records no digest for nothing there.
         recorded.push((format!("{word}:{path}"), (answer != reads::NONE).then_some(answer)));
-        saw.push(CheckoutRead { kind: *kind, path: reads::Subject::from_str_in(path, blaze_own::testing::heap().shared()), answer });
+        saw.push(CheckoutRead { kind: *kind, path: reads::Subject::from(*path), answer });
     }
     let cells = reads::cells_of(recorded.iter().map(|(subject, digest)| (subject.as_str(), *digest)), plant).expect("every read has a cell");
     (cells, reads::outputs_of(&saw))
@@ -67,18 +66,16 @@ fn run(io: &TestWorld, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads
 
 /// The leaf table a request saves for `cells`, read back as the next request reads it.
 fn table(_io: &TestWorld, cells: &[CheckoutRead]) -> std::vec::Vec<u8> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
-    let mut rows = Rows::new_in(&frame);
+    let mut rows = Rows::new();
     reads::keep_rows(None, cells.iter().map(|read| (read.kind, read.path.as_str(), read.answer)), |_| true, &mut rows);
-    Leaves::bytes_in(&rows, &frame).expect("the table is written").to_vec()
+    Leaves::bytes(&rows).expect("the table is written").to_vec()
 }
 
 /// The paths whose rows moved since `bytes`, by the real sweep.
 fn moved(io: &TestWorld, bytes: &[u8]) -> std::vec::Vec<(LeafKind, std::string::String)> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
     let (last, older) = Leaves::of(bytes).expect("the table parses");
     assert!(older.is_none(), "the table is of this build's form");
-    let followed = Follow { stamps: NoStamps, plant: Plant::None }.follow(io.root(), None, &last, &frame).expect("the sweep follows");
+    let followed = Follow { stamps: NoStamps, plant: Plant::None }.follow(io.root(), None, &last).expect("the sweep follows");
     assert!(!followed.layout_moved, "a script's read never moves the layout");
     let mut out = std::vec::Vec::new();
     for i in 0..followed.now.rows.len() {
@@ -197,7 +194,7 @@ pub(super) fn status_files(link: bool) -> std::vec::Vec<(std::string::String, st
     index.extend_from_slice(&Oid::parse_hex(tree.as_bytes()).unwrap().0);
     index.extend_from_slice(&Oid::parse_hex(checksum.as_bytes()).unwrap().0);
     let body = format!("tree {tree}\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\n\nfixture\n");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let mut object = std::vec::Vec::new();
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::ZlibEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(format!("commit {}\0{body}", body.len()).as_bytes())?; object.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap();
     vec![
@@ -222,7 +219,6 @@ const TRACKED: &str = "two\nstatus --porcelain --untracked-files=no";
 fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze_sim::Broke> {
     use blaze_proc_macro::script_sandbox::{answer_now, mem_tree};
     let io = world();
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("a frame");
     let base = status_files(false);
     let mut previous: Option<(std::vec::Vec<u8>, u64)> = None;
     let mut previous_all: Option<(std::vec::Vec<u8>, blaze_ids::ContentId)> = None;
@@ -243,7 +239,7 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
             files.push(("new".into(), b"x".to_vec()));
         }
         let tree = mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
-        let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), &frame);
+        let mut sweep = reads::CheckoutSweep::new(tree.clone());
         let mut status_bytes = if contents == b"a\n" { b"".to_vec() } else { b" M f\n".to_vec() };
         if state == 3 {
             status_bytes.extend_from_slice(b"?? new\n");
@@ -257,7 +253,7 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
             assert_eq!(sandbox, wanted, "porcelain answer in state {state}");
             let (folder, command) = ask.split_once('\n').unwrap();
             let binding = format!("git-scope:{folder}");
-            let work = blaze_proc_macro::script_sandbox::status_scope(&tree, folder, blaze_own::testing::heap().alloc());
+            let work = blaze_proc_macro::script_sandbox::status_scope(&tree, folder);
             assert_eq!(work, "");
             let canonical = format!("git:{work}\n{command}");
             if ask == PORCELAIN && let Some((bytes, old_answer)) = previous_all.take() {
@@ -265,7 +261,7 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
                 let moved = (0..last.len()).any(|i| sweep.row(ReadKind::Git, last.path(i)).unwrap().2 != last.row(i).id);
                 assert_eq!(moved, sandbox != Some(old_answer), "an untracked file breaks a clean certificate");
             }
-            let mut cells = reads::ReadList::new_in(blaze_own::testing::heap().shared());
+            let mut cells = reads::ReadList::new_in(std::alloc::Global);
             if sandbox.is_none() {
                 assert_eq!(sweep.answer(ask).unwrap(), reads::NONE);
                 assert!(matches!(reads::collect_reads([(canonical.as_str(), None)].into_iter(), plant, Some(sweep.view()), &mut cells), Err(NoCell::Unobserved { .. })));
@@ -307,15 +303,27 @@ fn status_cells_stand_on_the_served_porcelain_answer() {
 
 #[test]
 fn control_an_always_owed_status_is_caught() {
-    blaze_sim::control(blaze_sim::Config::cases(24), ReadsPlant::None, ReadsPlant::StatusAlwaysOwed, "always owed", status_history);
+    {
+        let config = blaze_sim::Config::cases(24);
+        let run = status_history;
+        let expected = "always owed";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, ReadsPlant::None))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, ReadsPlant::StatusAlwaysOwed) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }
 
 #[test]
 fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
     use blaze_proc_macro::script_sandbox::{answer_now, mem_tree, scope_answer};
     let _io = world();
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("a frame");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let mut files = status_files(false);
     files.iter_mut().find(|(name, _)| name == "f").unwrap().1 = b"b\n".to_vec();
     for nested in [false, true] {
@@ -323,7 +331,7 @@ fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
             files.extend(status_files(false).into_iter().map(|(name, bytes)| (format!("pkg/{name}"), bytes)));
         }
         let tree = mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
-        let mut sweep = reads::CheckoutSweep::new(tree.clone(), alloc, &frame);
+        let mut sweep = reads::CheckoutSweep::new(tree.clone());
         for (folder, work) in [("pkg/sub", if nested { "pkg" } else { "" }), ("other", "")] {
             let binding = format!("git-scope:{folder}");
             assert_eq!(answer_now(&tree, &binding).unwrap(), Some(scope_answer(work)));
@@ -340,7 +348,7 @@ fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
 
 #[test]
 fn a_pinned_tree_covers_only_observations_named_by_its_grant() {
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     let file = Some(blaze_proc_macro::script_sandbox::file_answer(b"private"));
     let valid = [("file:header.h", file), ("stat:missing", None)];
     assert_eq!(reads::pinned_reads(valid.into_iter(), alloc), Ok(()));
@@ -363,8 +371,7 @@ fn file_replay_distinguishes_a_revoked_grant_from_absence() {
     fs::create_dir(&checkout).unwrap();
     fs::write(dir.join("private"), b"private").unwrap();
     let tree = dir_tree(&RealRoot::resolve(&checkout).expect("the fixture's folder resolves"));
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script replay frame");
-    let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), &frame);
+    let mut sweep = reads::CheckoutSweep::new(tree.clone());
     assert_eq!(sweep.row(ReadKind::File, "input").unwrap().2, reads::NONE);
     symlink("../private", checkout.join("input")).unwrap();
     assert!(TreeRead::File.answer(&tree, "input").is_err());
@@ -382,7 +389,6 @@ fn status_replay_observes_index_mode_links_and_root_entries() {
     let dir = tempfile::Builder::new().prefix("blaze-script-status-").tempdir_in(".").expect("a private fixture folder");
     let dir = dir.path();
     let tree = dir_tree(&RealRoot::resolve(&dir).expect("the fixture's folder resolves"));
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script replay frame");
     let install = |link| {
         for (name, bytes) in status_files(link) {
             let path = dir.join(&name);
@@ -397,7 +403,7 @@ fn status_replay_observes_index_mode_links_and_root_entries() {
     let check = |asked: &str, expected| {
         let sandbox = answer_now(&tree, &format!("git:{asked}")).unwrap();
         assert_eq!(sandbox, expected, "{asked}");
-        let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), &frame);
+        let mut sweep = reads::CheckoutSweep::new(tree.clone());
         assert_eq!(sweep.answer(asked).expect("git answer"), sandbox.unwrap_or(reads::NONE));
     };
     install(false);

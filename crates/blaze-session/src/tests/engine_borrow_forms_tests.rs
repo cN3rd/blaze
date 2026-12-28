@@ -47,8 +47,8 @@ const ARGS_WRONG: &str = "pub struct Arguments<'a> {\n    pub parts: &'a [u8],\n
 /// blaze-world's fixture shelf whose core declares the borrow check's lang items
 /// (`fixture::CORE_WITH_LANGS`: `copy`, `drop`, `owned_box`), written on the home `/h` beside
 /// the plain one (main.rs `shelf`), in `alloc`: its id.
-fn shelf_with_langs(io: &TestWorld, alloc: blaze_own::Alloc<'_>) -> blaze_toolchain::ToolchainId {
-    install_shelf(io.home(), blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, alloc))
+fn shelf_with_langs(io: &TestWorld, alloc: std::alloc::Global) -> blaze_toolchain::ToolchainId {
+    install_shelf(io.home(), blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG))
 }
 
 /// Which core the check's toolchain has.
@@ -74,7 +74,7 @@ fn check_text_on(text: &str, core: Core) -> (std::string::String, std::vec::Vec<
     let before = stdout(&io).len();
     let mut o = opts(&io, 2, true);
     if core == Core::Langs {
-        o.toolchain = shelf_with_langs(&io, o.heap.alloc());
+        o.toolchain = shelf_with_langs(&io, o.heap);
     }
     let (ids, checked) = engine_opts(&io, o);
     let said = stdout(&io).split_off(before);
@@ -286,7 +286,7 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
     use blaze_expand::{Delim, Edition, LitKind, ProcCall, ProcKind, Spacing, TokenKind, TokenStream, lex};
     use blaze_proc_macro::comptime_patch::{Route, route};
 
-    fn render_stream(stream: &TokenStream<'_>) -> std::string::String {
+    fn render_stream(stream: &TokenStream) -> std::string::String {
         let tokens = stream.tokens();
         let mut out = std::string::String::new();
         let mut prev_joint = false;
@@ -370,10 +370,10 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
         out
     }
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
     let expand = |src: &str| -> std::string::String {
-        let stream = lex(src, Edition::E2021, alloc).expect("lex derive input");
+        let stream = lex(src, Edition::E2021).expect("lex derive input");
         let call = ProcCall {
             kind: ProcKind::Derive,
             input: &stream,
@@ -381,7 +381,7 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
             file: Ok("/workspace/src/lib.rs"),
             call_path: blaze_expand::CallPath::Written,
         };
-        let Ok(Route::Patch(prod)) = route("thiserror_impl", ProcKind::Derive, "Error", &call, Edition::E2021, alloc) else {
+        let Ok(Route::Patch(prod)) = route("thiserror_impl", ProcKind::Derive, "Error", &call, Edition::E2021) else {
             panic!("expected comptime patch expansion for:\n{src}");
         };
         render_stream(&prod.tokens)

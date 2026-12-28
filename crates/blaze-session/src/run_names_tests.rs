@@ -3,9 +3,8 @@
 
 use blaze_drive::{Input, Key, Kind, Name};
 use blaze_ids::ContentId;
-use blaze_mem::{Frame, Tag};
 
-use super::{Answered, FormError, MAGIC, RunNamesError, Stood, encode};
+use super::{Answered, FormError, MAGIC, Stood, encode};
 
 fn input(n: u8) -> Input {
     Input { name: Name::new(Kind::CrateScope, ContentId([n; 32])), at: Key(ContentId([n.wrapping_add(100); 32])), out: ContentId([n.wrapping_add(200); 32]) }
@@ -20,10 +19,9 @@ fn graph() -> Input {
 #[test]
 fn the_rows_a_walk_writes_a_hit_reads_by_index() {
     let rows = [(5, input(5)), (0, input(0)), (12, input(12))];
-    let frame = Frame::new(Tag::Other).expect("frame");
-    let bytes = encode(graph(), &rows, &frame, blaze_own::testing::heap().alloc()).expect("the rows encode");
+    let bytes = encode(graph(), &rows).expect("the rows encode");
     assert_eq!(&bytes[..16], &MAGIC);
-    let stood = Stood::open(bytes).expect("the record opens");
+    let stood = Stood::open(&bytes).expect("the record opens");
     assert_eq!(stood.graph(), Some(graph()));
     for (at, row) in rows.iter() {
         assert_eq!(stood.crate_input(*at, row.name), Some(*row));
@@ -35,23 +33,21 @@ fn the_rows_a_walk_writes_a_hit_reads_by_index() {
 /// Bytes not of the form are refused whole, by what is wrong: never read as rows.
 #[test]
 fn a_record_not_of_the_form_is_refused() {
-    let frame = Frame::new(Tag::Other).expect("frame");
-    let alloc = blaze_own::testing::heap().alloc();
-    let bytes = encode(graph(), &[(1, input(1)), (2, input(2))], &frame, alloc).expect("the rows encode");
+    let bytes = encode(graph(), &[(1, input(1)), (2, input(2))]).expect("the rows encode");
     assert_eq!(Stood::open(&bytes[..10]).err(), Some(FormError::Short { len: 10 }));
-    let other = frame.alloc_slice_copy(bytes);
+    let mut other = bytes.clone();
     other[0] ^= 1;
-    assert_eq!(Stood::open(other).err(), Some(FormError::Magic));
+    assert_eq!(Stood::open(&other).err(), Some(FormError::Magic));
     let cut = &bytes[..bytes.len() - 1];
     assert!(matches!(Stood::open(cut), Err(FormError::Length { .. })));
     // The second row's index set below the first's.
-    let unsorted = frame.alloc_slice_copy(bytes);
+    let mut unsorted = bytes;
     let second = super::HEAD + super::ROW;
     unsorted[second..second + 4].copy_from_slice(&0u32.to_le_bytes());
-    assert_eq!(Stood::open(unsorted).err(), Some(FormError::Unsorted { row: 1 }));
+    assert_eq!(Stood::open(&unsorted).err(), Some(FormError::Unsorted { row: 1 }));
     // One crate written twice is refused at the write.
-    match encode(graph(), &[(4, input(4)), (4, input(4))], &frame, alloc) {
-        Err(RunNamesError::Form(FormError::Unsorted { row: 1 })) => {}
+    match encode(graph(), &[(4, input(4)), (4, input(4))]) {
+        Err(FormError::Unsorted { row: 1 }) => {}
         Err(other) => panic!("one crate written twice, refused otherwise: {other:?}"),
         Ok(_) => panic!("one crate written twice was taken"),
     }
@@ -83,7 +79,6 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
 
     use blaze_id::CrateItemKey;
     use blaze_ladder::front2::source::NamesSource as _;
-    use blaze_own::Alloc;
     use blaze_scope::graph::Sysroot;
     use blaze_scope::resolve::{CrateInput, SourceTexts};
     use blaze_surface::Edition;
@@ -125,22 +120,23 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         mk_input("dep_b", "/2/dep_b/lib.rs", &[]),
     ];
     let sysroot = Sysroot::default();
-    let solved = blaze_scope::resolve::resolve_crates(&inputs, sysroot, &MemTexts, &blaze_scope::task::Serial, blaze_own::testing::bump())
+    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let solved = blaze_scope::resolve::resolve_crates(&inputs, sysroot, &MemTexts, &blaze_scope::task::Serial, &scope_storage)
         .unwrap_or_else(|e| panic!("resolve test crates: {e:?}"));
 
-    let g = Alloc::global();
+    let g = std::alloc::Global;
     let mut crate_recs = std::vec::Vec::new();
     for (idx, c) in solved.crates().iter().enumerate() {
-        let e = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition, g).expect("exports record");
-        let n = blaze_scope::names_record::encode(blaze_own::testing::arena(), c).expect("names record");
-        let i = blaze_scope::items_record::encode(c, g).expect("items record");
-        let split = blaze_scope::expansion_records::write(c, g).expect("expansions");
+        let e = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition).expect("exports record");
+        let n = blaze_scope::names_record::encode(c).expect("names record");
+        let i = blaze_scope::items_record::encode(c).expect("items record");
+        let split = blaze_scope::expansion_records::write(c).expect("expansions");
         let payload = crate::names::sections::write(0, [&e[..], &[], &n[..], &i[..], &[], &split.directory[..], &[], &[]]);
         let rec = crate::front_load::crate_records(
             blaze_drive::key::crate_scope_name(&inputs[idx].key),
             &payload,
             inputs[idx].key,
-            blaze_own::testing::bump(),
+            &scope_storage,
         )
         .expect("crate records");
         crate_recs.push(rec);
@@ -168,9 +164,6 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
 
     let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
     let root = temp.path();
-    let owned_frame = Frame::new(Tag::Other).expect("frame");
-    let frame = &owned_frame;
-    let heap = blaze_own::testing::heap();
 
     let own = super::Crate { records: crate_recs[0], name: "app", package: "/", world_at: 0 };
     let dep_a_crate = super::Crate { records: crate_recs[1], name: "dep_a", package: "/", world_at: 1 };
@@ -205,6 +198,7 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         rest: &unopened,
         records: &counter,
     });
+    let storage = super::NamesStorage::default();
     let opened_by_need = super::names_records_envs(
         root,
         by_need_scope,
@@ -215,8 +209,7 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         super::Envs { owner: None, rest: None },
         None,
         None,
-        frame,
-        heap.alloc(),
+        &storage,
     )
     .expect("by_need names records");
 
@@ -247,8 +240,7 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         super::Envs { owner: None, rest: None },
         None,
         None,
-        frame,
-        heap.alloc(),
+        &storage,
     )
     .expect("eager names records");
 
@@ -265,14 +257,14 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
 #[test]
 fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
     use blaze_manifest::lock::LockId;
-    use blaze_unit_graph::{CfgAtom, ExtraUnit, Text, Unit, UnitKind, scratch};
+    use blaze_unit_graph::{CfgAtom, ExtraUnit, Unit, UnitKind};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let txt = |s: &str| Text::from_str_in(s, alloc);
-    let mk_unit = |kind: UnitKind<'static>, for_host: bool, crate_name: &str, root: &str, has_test: bool| -> Unit<'static> {
-        let mut cfg = scratch(alloc);
+    let alloc = std::alloc::Global;
+    let txt = |s: &str| s.to_owned();
+    let mk_unit = |kind: UnitKind, for_host: bool, crate_name: &str, root: &str, has_test: bool| -> Unit {
+        let mut cfg = Vec::new();
         if has_test {
-            cfg.push(CfgAtom::flag("test", alloc));
+            cfg.push(CfgAtom::flag("test"));
         }
         Unit {
             package: LockId(0),
@@ -284,9 +276,9 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
             edition: edition::PackageEdition::of_manifest("2024").expect("2024 edition"),
             crate_name: txt(crate_name),
             root: txt(root),
-            features: scratch(alloc),
+            features: Vec::new(),
             cfg,
-            deps: scratch(alloc),
+            deps: Vec::new(),
             build_script: None,
             links: None,
         }
@@ -303,7 +295,7 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
         mk_unit(UnitKind::Test { bin: Some(txt("app")) }, false, "app", "src/main.rs", true),
         // 4: IntegrationTest (tests/it.rs, test=true, test_or_bench=true)
         mk_unit(
-            UnitKind::IntegrationTest(ExtraUnit { name: txt("it"), harness: true, test: true, required_features: scratch(alloc) }),
+            UnitKind::IntegrationTest(ExtraUnit { name: txt("it"), harness: true, test: true, required_features: Vec::new() }),
             false,
             "it",
             "tests/it.rs",

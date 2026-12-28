@@ -33,8 +33,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_drive::Name;
 use blaze_engine::{Phase, STAGES, SVec, Stage};
-use blaze_own::SharedAlloc;
-use blaze_int::Int as _;
 
 use crate::util::{adjacent_runs, metric};
 
@@ -82,8 +80,6 @@ pub(crate) enum Coordinator {
     Phase,
     Merge,
     Put,
-    /// After a phase's put: its arena ended and its memory row taken.
-    Arena,
 }
 
 impl Coordinator {
@@ -94,12 +90,11 @@ impl Coordinator {
             Self::Phase => 2,
             Self::Merge => 3,
             Self::Put => 4,
-            Self::Arena => 5,
         }
     }
 
-    const COUNT: usize = 6;
-    const ALL: [Coordinator; Coordinator::COUNT] = [Coordinator::Planning, Coordinator::Filing, Coordinator::Phase, Coordinator::Merge, Coordinator::Put, Coordinator::Arena];
+    const COUNT: usize = 5;
+    const ALL: [Coordinator; Coordinator::COUNT] = [Coordinator::Planning, Coordinator::Filing, Coordinator::Phase, Coordinator::Merge, Coordinator::Put];
 
     fn words(self) -> &'static str {
         match self {
@@ -108,7 +103,6 @@ impl Coordinator {
             Coordinator::Phase => "a phase run whole",
             Coordinator::Merge => "merge",
             Coordinator::Put => "put",
-            Coordinator::Arena => "ending a phase's arena",
         }
     }
 }
@@ -183,39 +177,39 @@ const BUCKETS: usize = 100;
 /// How many of the critical path's tasks are printed, the longest first.
 const CHAIN_SHOWN: usize = 10;
 
-pub(crate) struct Times<'a> {
+pub(crate) struct Times {
     pub(crate) workers: WorkerBounds,
-    alloc: SharedAlloc<'a>,
-    rows: SVec<'a, (Name, u64)>,
+    alloc: std::alloc::Global,
+    rows: SVec<(Name, u64)>,
     /// This phase's task intervals, by task.
-    intervals: SVec<'a, (Name, Interval)>,
+    intervals: SVec<(Name, Interval)>,
     /// This phase's tasks' waits from their admission to their worker's start ([`Times::queued`]).
-    queued: SVec<'a, (Name, u64)>,
+    queued: SVec<(Name, u64)>,
     /// Every Scripts and Names task interval, with the index of the phase row that filed it.
-    scripts: SVec<'a, (Name, Interval, u32)>,
-    names: SVec<'a, (Name, Interval, u32)>,
-    coordinator: SVec<'a, (Coordinator, Interval)>,
+    scripts: SVec<(Name, Interval, u32)>,
+    names: SVec<(Name, Interval, u32)>,
+    coordinator: SVec<(Coordinator, Interval)>,
     /// Every Names task's admission (ns since the clock's start), by task ([`Times::queued`]).
-    admitted: SVec<'a, (Name, u64)>,
+    admitted: SVec<(Name, u64)>,
     /// Every Names task's producers as it was admitted: (the task, a producer), a producer a
     /// dependency's Names task or its crate's Scripts task ([`Times::depends`]).
-    edges: SVec<'a, (Name, Name)>,
+    edges: SVec<(Name, Name)>,
     /// This phase's jobs on the pool, each a thread's stretch ([`Times::job`]).
-    jobs: SVec<'a, (Step, Interval)>,
+    jobs: SVec<(Step, Interval)>,
     /// Every phase's jobs, with its stage and the index of its phase row.
-    all_jobs: SVec<'a, (Stage, u32, Step, Interval)>,
+    all_jobs: SVec<(Stage, u32, Step, Interval)>,
     /// The most Names tasks the queue lets run at once (engine_names.rs `NamesQueue::dispatch`).
     names_width: u32,
     /// Phase rows folded so far: the next row's index.
     folded: u32,
 }
 
-impl<'a> Times<'a> {
-    pub(crate) fn new_in(alloc: SharedAlloc<'a>) -> Self {
+impl<'a> Times {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
         Self { workers: WorkerBounds { first: AtomicU64::new(u64::MAX), last: AtomicU64::new(0) }, alloc,
-            rows: SVec::new_in(alloc), intervals: SVec::new_in(alloc), queued: SVec::new_in(alloc), scripts: SVec::new_in(alloc),
-            names: SVec::new_in(alloc), coordinator: SVec::new_in(alloc), admitted: SVec::new_in(alloc), edges: SVec::new_in(alloc),
-            jobs: SVec::new_in(alloc), all_jobs: SVec::new_in(alloc), names_width: 0, folded: 0 }
+            rows: SVec::new(), intervals: SVec::new(), queued: SVec::new(), scripts: SVec::new(),
+            names: SVec::new(), coordinator: SVec::new(), admitted: SVec::new(), edges: SVec::new(),
+            jobs: SVec::new(), all_jobs: SVec::new(), names_width: 0, folded: 0 }
     }
 
     /// A job of barrier step `step` ran on a thread from `start` to `end` (ns since the clock's
@@ -310,9 +304,9 @@ impl<'a> Times<'a> {
             *slot = most_at_once(own.iter().map(|one| one.1), self.alloc);
         }
         let beside_scripts = if phases.iter().any(|one| one.phase.stage == Stage::Names) {
-            let mut names: SVec<'_, Interval> = SVec::with_capacity_in(self.names.len(), self.alloc);
+            let mut names: SVec<Interval> = SVec::with_capacity(self.names.len());
             names.extend(self.names.iter().map(|one| one.1));
-            let mut scripts: SVec<'_, Interval> = SVec::with_capacity_in(self.scripts.len(), self.alloc);
+            let mut scripts: SVec<Interval> = SVec::with_capacity(self.scripts.len());
             scripts.extend(self.scripts.iter().map(|one| one.1));
             union(&mut names);
             union(&mut scripts);
@@ -331,7 +325,7 @@ impl<'a> Times<'a> {
     /// Each barrier step's jobs of `stage` ([`Times::job`]) folded into its floor; `None`: the
     /// stage timed no job.
     fn stage_jobs(&self, stage: Stage, workers: NonZeroU32) -> Option<StageJobs> {
-        let mut mine: SVec<'_, (u32, Step, Interval)> = SVec::new_in(self.alloc);
+        let mut mine: SVec<(u32, Step, Interval)> = SVec::new();
         mine.extend(self.all_jobs.iter().filter(|one| one.0 == stage).map(|one| (one.1, one.2, one.3)));
         if mine.is_empty() {
             return None;
@@ -385,13 +379,13 @@ impl<'a> Times<'a> {
     fn names_path(&self) -> Option<NamesPath> {
         let window = self.names.iter().map(|one| one.1).reduce(Interval::cover)?;
         let alloc = self.alloc;
-        let mut admitted: SVec<'_, (Name, u64)> = SVec::with_capacity_in(self.admitted.len(), alloc);
+        let mut admitted: SVec<(Name, u64)> = SVec::with_capacity(self.admitted.len());
         admitted.extend_from_slice(&self.admitted);
         admitted.sort_unstable();
         // The nodes: each Names task, then each Scripts task, a Scripts task's run counted
         // only inside the Names window (its own producers are not followed: the path found is
         // a chain that exists, so never longer than the longest).
-        let mut nodes: SVec<'_, Node> = SVec::with_capacity_in(self.names.len() + self.scripts.len(), alloc);
+        let mut nodes: SVec<Node> = SVec::with_capacity(self.names.len() + self.scripts.len());
         for &(name, run, _) in self.names.iter() {
             let at = admitted.binary_search_by_key(&name, |one| one.0).ok().and_then(|i| admitted.get(i)).map_or(run.start, |one| one.1.min(run.start));
             nodes.push(Node { name, run, names: true, admitted: at.max(window.start) });
@@ -401,11 +395,11 @@ impl<'a> Times<'a> {
             nodes.push(Node { name, run, names: false, admitted: run.start });
         }
         let count = nodes.len();
-        let mut by_name: SVec<'_, (Name, u32)> = SVec::with_capacity_in(count, alloc);
+        let mut by_name: SVec<(Name, u32)> = SVec::with_capacity(count);
         by_name.extend(nodes.iter().enumerate().map(|(at, one)| (one.name, u32::try_from(at).unwrap_or(u32::MAX))));
         by_name.sort_unstable();
         let find = |name: Name| by_name.binary_search_by_key(&name, |one| one.0).ok().and_then(|i| by_name.get(i)).map(|one| one.1);
-        let mut edges: SVec<'_, (u32, u32)> = SVec::with_capacity_in(self.edges.len(), alloc);
+        let mut edges: SVec<(u32, u32)> = SVec::with_capacity(self.edges.len());
         let mut unmatched = 0u32;
         for &(task, producer) in self.edges.iter() {
             match (find(task), find(producer)) {
@@ -415,15 +409,15 @@ impl<'a> Times<'a> {
         }
         edges.sort_unstable();
         edges.dedup();
-        let mut order: SVec<'_, u32> = SVec::with_capacity_in(count, alloc);
+        let mut order: SVec<u32> = SVec::with_capacity(count);
         order.extend(0..u32::try_from(count).unwrap_or(u32::MAX));
         order.sort_unstable_by_key(|at| usize::try_from(*at).ok().and_then(|i| nodes.get(i)).map(|n| (n.run.start, n.name)));
         // Per node: the longest chain of task time ending at it and the producer it came
         // through; its latest-ending producer and that producer's end (when it was ready).
-        let mut cp: SVec<'_, u64> = SVec::with_capacity_in(count, alloc);
-        let mut via: SVec<'_, u32> = SVec::with_capacity_in(count, alloc);
-        let mut last: SVec<'_, u32> = SVec::with_capacity_in(count, alloc);
-        let mut ready: SVec<'_, u64> = SVec::with_capacity_in(count, alloc);
+        let mut cp: SVec<u64> = SVec::with_capacity(count);
+        let mut via: SVec<u32> = SVec::with_capacity(count);
+        let mut last: SVec<u32> = SVec::with_capacity(count);
+        let mut ready: SVec<u64> = SVec::with_capacity(count);
         cp.resize(count, 0);
         via.resize(count, u32::MAX);
         last.resize(count, u32::MAX);
@@ -475,7 +469,7 @@ impl<'a> Times<'a> {
             realized: Chain::default(),
             classes: [0; CLASSES],
             buckets: [[0; LANES]; BUCKETS],
-            bucket: ceil_ns(window.duration(), BUCKETS.widen_to::<u64>()).max(1),
+            bucket: ceil_ns(window.duration(), (BUCKETS as u64)).max(1),
         };
         path.critical = chain(&nodes, &via, &ready, end_at, window, alloc);
         path.critical.length = cp.get(end_at).copied().unwrap_or(0);
@@ -489,7 +483,7 @@ impl<'a> Times<'a> {
         // The timeline: each Names task blocked (a producer not yet ended) from the window's
         // start to `ready`, ready and not admitted to its admission, queued for a slot to its
         // start, running to its end; each Scripts task running.
-        let mut events: SVec<'_, (u64, TimelineEvent)> = SVec::with_capacity_in(count.checked_mul(4)?, alloc);
+        let mut events: SVec<(u64, TimelineEvent)> = SVec::with_capacity(count.checked_mul(4)?);
         for (one, &ready_at) in nodes.iter().zip(ready.iter()) {
             let clip = |at: u64| at.clamp(window.start, window.end);
             if one.names {
@@ -535,7 +529,7 @@ impl<'a> Times<'a> {
     fn account_stage(&self, stage: Stage, own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], phases: &mut [PhaseTime]) -> Option<Account> {
         let window = own.iter().map(|one| one.1).reduce(Interval::cover)?;
         let segments = segments(own, other, &self.coordinator, window, self.alloc);
-        let mut mine: SVec<'_, Interval> = SVec::new_in(self.alloc);
+        let mut mine: SVec<Interval> = SVec::new();
         for (at, row) in phases.iter_mut().enumerate() {
             if row.phase.stage != stage {
                 continue;
@@ -551,7 +545,7 @@ impl<'a> Times<'a> {
 }
 
 /// Replace the worker intervals with disjoint busy periods in time order.
-fn union(intervals: &mut SVec<'_, Interval>) {
+fn union(intervals: &mut SVec<Interval>) {
     intervals.sort_unstable_by_key(|one| one.start);
     let mut kept: usize = 0;
     for at in 0..intervals.len() {
@@ -573,8 +567,8 @@ fn union(intervals: &mut SVec<'_, Interval>) {
 }
 
 /// The most of `spans` that overlap at one instant (an end before a start at one time).
-fn most_at_once(spans: impl Iterator<Item = Interval>, alloc: SharedAlloc<'_>) -> u32 {
-    let mut events: SVec<'_, (u64, bool)> = SVec::new_in(alloc);
+fn most_at_once(spans: impl Iterator<Item = Interval>, alloc: std::alloc::Global) -> u32 {
+    let mut events: SVec<(u64, bool)> = SVec::new();
     for span in spans.filter(|span| span.end > span.start) {
         events.push((span.start, true));
         events.push((span.end, false));
@@ -598,7 +592,7 @@ const JOB_KINDS: [Step; 4] = [Step::BodiesRun, Step::HeadsTables, Step::HeadsSet
 #[cfg(test)]
 #[test]
 fn heads_floor_counts_the_shared_setup_barrier_once() {
-    let mut times = Times::new_in(blaze_own::testing::heap().shared());
+    let mut times = Times::new_in(std::alloc::Global);
     times.job(Step::HeadsSetup, 0, 10);
     times.job(Step::HeadsSetupTables, 0, 8);
     times.job(Step::HeadsSplit, 10, 13);
@@ -662,9 +656,9 @@ struct Chain {
 }
 
 /// The chain ending at node `end`, each node's producer by `link` ([`Times::names_path`]).
-fn chain(nodes: &[Node], link: &[u32], ready: &[u64], end: usize, window: Interval, alloc: SharedAlloc<'_>) -> Chain {
+fn chain(nodes: &[Node], link: &[u32], ready: &[u64], end: usize, window: Interval, alloc: std::alloc::Global) -> Chain {
     let mut out = Chain::default();
-    let mut runs: SVec<'_, (Name, u64)> = SVec::new_in(alloc);
+    let mut runs: SVec<(Name, u64)> = SVec::new();
     let mut at = end;
     // Bounded by the nodes (rule 18): a producer ran before its task, so no node comes twice.
     for _ in 0..nodes.len() {
@@ -774,7 +768,7 @@ impl NamesPath {
         let (from, to) = (span.start - origin, span.end - origin);
         let Ok(mut b) = usize::try_from(from / self.bucket) else { return };
         while b < BUCKETS {
-            let start = b.widen_to::<u64>().saturating_mul(self.bucket);
+            let start = (b as u64).saturating_mul(self.bucket);
             if start >= to {
                 break;
             }
@@ -811,10 +805,10 @@ enum SpanList {
 
 /// `window` cut into disjoint stretches in time order, each one [`Class`], adjacent equal ones
 /// joined. An interval of no length is no stretch of anything.
-fn segments<'a>(own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], coordinator: &[(Coordinator, Interval)], window: Interval, alloc: SharedAlloc<'a>) -> SVec<'a, (Interval, Class)> {
+fn segments<'a>(own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], coordinator: &[(Coordinator, Interval)], window: Interval, alloc: std::alloc::Global) -> SVec<(Interval, Class)> {
     // (time, a start (ends first at one time), which list, its index)
     let capacity = own.len().saturating_add(other.len()).saturating_add(coordinator.len()).saturating_mul(2);
-    let mut events: SVec<'a, (u64, bool, SpanList, usize)> = SVec::with_capacity_in(capacity, alloc);
+    let mut events: SVec<(u64, bool, SpanList, usize)> = SVec::with_capacity(capacity);
     for (list, spans) in [(SpanList::Own, own), (SpanList::Other, other)] {
         for (at, (_, span, _)) in spans.iter().enumerate() {
             if span.end > span.start {
@@ -830,8 +824,8 @@ fn segments<'a>(own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], 
         }
     }
     events.sort_unstable();
-    let mut own_on: SVec<'a, usize> = SVec::new_in(alloc);
-    let mut other_on: SVec<'a, usize> = SVec::new_in(alloc);
+    let mut own_on: SVec<usize> = SVec::new();
+    let mut other_on: SVec<usize> = SVec::new();
     let mut coordinator_on = [0u32; Coordinator::COUNT];
     let class = |own_on: &[usize], other_on: &[usize], coordinator_on: &[u32; Coordinator::COUNT]| -> Class {
         if !own_on.is_empty() {
@@ -845,8 +839,8 @@ fn segments<'a>(own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], 
             None => Class::Idle,
         }
     };
-    let mut out: SVec<'a, (Interval, Class)> = SVec::new_in(alloc);
-    let push = |out: &mut SVec<'a, (Interval, Class)>, span: Interval, class: Class| match out.last_mut() {
+    let mut out: SVec<(Interval, Class)> = SVec::new();
+    let push = |out: &mut SVec<(Interval, Class)>, span: Interval, class: Class| match out.last_mut() {
         Some((last, was)) if *was == class && last.end == span.start => last.end = span.end,
         Some(_) | None => out.push((span, class)),
     };
@@ -886,7 +880,7 @@ fn overlap(span: Interval, busy: &[Interval]) -> u64 {
 }
 
 /// `ns` added to `name`'s row of `into`.
-fn add(into: &mut SVec<'_, (Name, u64)>, name: Name, ns: u64) {
+fn add(into: &mut SVec<(Name, u64)>, name: Name, ns: u64) {
     match into.iter_mut().find(|one| one.0 == name) {
         Some(one) => one.1 = one.1.saturating_add(ns),
         None => into.push((name, ns)),
@@ -894,7 +888,7 @@ fn add(into: &mut SVec<'_, (Name, u64)>, name: Name, ns: u64) {
 }
 
 /// The `keep` largest rows of `rows`, the largest first, ties by name (rule 25).
-fn top(rows: &mut SVec<'_, (Name, u64)>, keep: usize) -> [Option<(Name, u64)>; STAGE_WAITS] {
+fn top(rows: &mut SVec<(Name, u64)>, keep: usize) -> [Option<(Name, u64)>; STAGE_WAITS] {
     rows.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut kept = [None; STAGE_WAITS];
     for (at, row) in rows.iter().take(keep.min(STAGE_WAITS)).enumerate() {
@@ -905,10 +899,10 @@ fn top(rows: &mut SVec<'_, (Name, u64)>, keep: usize) -> [Option<(Name, u64)>; S
 
 /// Stretch `span` of a stage's wall, accounted from its `segments`: `mine` the row's own task
 /// intervals (disjoint, in time order), `None` for the stage's own account.
-fn account(segments: &[(Interval, Class)], span: Interval, mine: Option<&[Interval]>, own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], keep: usize, alloc: SharedAlloc<'_>) -> Account {
+fn account(segments: &[(Interval, Class)], span: Interval, mine: Option<&[Interval]>, own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], keep: usize, alloc: std::alloc::Global) -> Account {
     let mut account = Account { own: 0, same: 0, alone: 0, alone_most: [None; STAGE_WAITS], other: 0, waits: [None; STAGE_WAITS], coordinator: [0; Coordinator::COUNT], unaccounted: 0 };
-    let mut waits: SVec<'_, (Name, u64)> = SVec::new_in(alloc);
-    let mut lone: SVec<'_, (Name, u64)> = SVec::new_in(alloc);
+    let mut waits: SVec<(Name, u64)> = SVec::new();
+    let mut lone: SVec<(Name, u64)> = SVec::new();
     let from = segments.partition_point(|(one, _)| one.end <= span.start);
     for (one, class) in segments.iter().skip(from) {
         if one.start >= span.end {
@@ -1108,7 +1102,7 @@ fn names_path<W: core::fmt::Write>(text: &mut W, label: &Label<'_>, path: &Names
     writeln!(text)?;
     writeln!(text, "Names timeline ({} buckets of {:.1} ms: the mean Names tasks running, queued for a slot, ready but not admitted, blocked on a producer; Scripts tasks running)", BUCKETS, ms(path.bucket))?;
     for (at, lanes) in path.buckets.iter().enumerate() {
-        let start = at.widen_to::<u64>() * path.bucket;
+        let start = (at as u64) * path.bucket;
         if start >= path.wall {
             break;
         }

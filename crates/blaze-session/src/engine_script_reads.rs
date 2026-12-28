@@ -55,16 +55,10 @@
 //! stays while a row reads its cell ([`keep_rows`]).
 
 use blaze_build_script::git::{self, GitFiles};
-use blaze_build_script::guarded::GuardedString;
 use blaze_drive::key::Kind;
 use blaze_drive::{Key, Name, Tool};
 use blaze_engine::{Done, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::ContentId;
-use blaze_mem::Frame;
-use blaze_own::BoxCompat;
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use blaze_proc_macro::script_sandbox;
 use std::path::Path;
 
@@ -72,7 +66,6 @@ use blaze_core::Driver;
 
 use crate::CliError;
 use crate::engine_tasks::WHOLE;
-use crate::guarded::{Guarded, Scratch};
 use crate::store::{CommandStore, Sharing, Store as _};
 use crate::sweep::{LeafKind, Plant, Rows, Stamp, Stamps};
 
@@ -140,8 +133,8 @@ impl ReadKind {
 }
 
 /// The worker's result outlives its frame and is consumed on the coordinator.
-pub(crate) type ReadList = SVec<'static, CheckoutRead>;
-pub(crate) type Subject = blaze_own::String<SharedAlloc<'static>>;
+pub(crate) type ReadList = SVec<CheckoutRead>;
+pub(crate) type Subject = String;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct CheckoutRead {
@@ -267,12 +260,12 @@ pub(crate) enum ReadsPlant {
 fn observed<'s>(
     subject: &'s str,
     digest: Option<ContentId>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<(ReadKind, &'s str), NoCell> {
     if let Some(changed) = subject.strip_prefix("changed-during-run:") {
-        return Err(NoCell::Conflicting { subject: Subject::from_str_in(changed, alloc) });
+        return Err(NoCell::Conflicting { subject: Subject::from(changed) });
     }
-    let owned = || Subject::from_str_in(subject, alloc);
+    let owned = || Subject::from(subject);
     let Some((kind, path)) = subject.split_once(':') else {
         return Err(NoCell::Kind { subject: owned() });
     };
@@ -323,11 +316,11 @@ fn observed<'s>(
 
 #[cfg(test)]
 pub(crate) fn parse(subject: &str, digest: Option<ContentId>) -> Result<CheckoutRead, NoCell> {
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     let (kind, path) = observed(subject, digest, alloc)?;
     Ok(CheckoutRead {
         kind,
-        path: Subject::from_str_in(path, alloc),
+        path: Subject::from(path),
         answer: digest.unwrap_or(NONE),
     })
 }
@@ -365,7 +358,7 @@ pub(crate) fn cells_of<'s>(
     reads: impl Iterator<Item = (&'s str, Option<ContentId>)>,
     plant: ReadsPlant,
 ) -> Result<ReadList, NoCell> {
-    let mut cells = ReadList::new_in(blaze_own::testing::heap().shared());
+    let mut cells = ReadList::new_in(std::alloc::Global);
     collect_reads(reads, plant, None, &mut cells)?;
     Ok(cells)
 }
@@ -387,10 +380,10 @@ pub(crate) fn collect_reads<'s>(
         {
             #[cfg(test)]
             if plant == ReadsPlant::StatusAlwaysOwed && path.contains('\n') {
-                return Err(NoCell::NoStatusView { subject: Subject::from_str_in(subject, alloc) });
+                return Err(NoCell::NoStatusView { subject: Subject::from(subject) });
             }
             if view.is_none() {
-                return Err(NoCell::NoStatusView { subject: Subject::from_str_in(subject, alloc) });
+                return Err(NoCell::NoStatusView { subject: Subject::from(subject) });
             }
         }
         if plant == ReadsPlant::FileDropped && kind == ReadKind::File {
@@ -398,7 +391,7 @@ pub(crate) fn collect_reads<'s>(
         }
         cells.push(CheckoutRead {
             kind,
-            path: Subject::from_str_in(path, alloc),
+            path: Subject::from(path),
             answer: digest.unwrap_or(NONE),
         });
     }
@@ -414,14 +407,11 @@ pub(crate) fn reads_status(command: &str) -> bool {
             && command.split(' ').any(|word| word == "--dirty" || word == "--dirty=-dirty"))
 }
 
-fn check_count(at: usize, subject: &str, alloc: SharedAlloc<'static>) -> Result<(), NoCell> {
+fn check_count(at: usize, subject: &str, alloc: std::alloc::Global) -> Result<(), NoCell> {
     if at == READS_CAP {
         return Err(NoCell::TooMany {
             reads: at + 1,
-            subject: Subject::from_str_in(
-                subject.strip_prefix("read-limit:").unwrap_or(subject),
-                alloc,
-            ),
+            subject: Subject::from(subject.strip_prefix("read-limit:").unwrap_or(subject)),
         });
     }
     Ok(())
@@ -432,7 +422,7 @@ fn check_count(at: usize, subject: &str, alloc: SharedAlloc<'static>) -> Result<
 /// still refuses the run: only validated tree reads are covered by the pin.
 pub(crate) fn pinned_reads<'s>(
     reads: impl Iterator<Item = (&'s str, Option<ContentId>)>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<(), NoCell> {
     for (at, (subject, digest)) in reads.enumerate() {
         check_count(at, subject, alloc)?;
@@ -465,10 +455,10 @@ pub(crate) const PHASE: Phase = Phase::new(Stage::Scripts, 0);
 /// One `Given` task a script-read row of today's leaf rows, each its own file (a row that goes
 /// retires its task, and the cell moves to absent for its readers), with today's answer.
 pub(crate) fn plan<'h>(
-    rows: &Rows<'_>,
-    alloc: SharedAlloc<'h>,
-) -> SVec<'h, (Planned, ContentId, ReadKind)> {
-    let mut planned = SVec::new_in(alloc);
+    rows: &Rows,
+    alloc: std::alloc::Global,
+) -> SVec<(Planned, ContentId, ReadKind)> {
+    let mut planned = SVec::new();
     for leaf in rows.rows.iter() {
         let Some(kind) = ReadKind::of_leaf(leaf.kind) else { continue };
         let path = rows.path(leaf);
@@ -485,15 +475,15 @@ pub(crate) fn plan<'h>(
 }
 
 /// A planned `Given` task's result: it defines its cell whole as today's answer, reading nothing.
-pub(crate) fn given_done<'a>(task: &Task, answer: ContentId, alloc: SharedAlloc<'a>) -> Done<'a> {
-    let mut defines = SVec::new_in(alloc);
+pub(crate) fn given_done<'a>(task: &Task, answer: ContentId, alloc: std::alloc::Global) -> Done {
+    let mut defines = SVec::new();
     defines.push((WHOLE, answer));
     Done {
         name: task.planned.name,
         key: task.key,
         out: answer,
         defines,
-        reads: SVec::new_in(alloc),
+        reads: SVec::new(),
         findings: 0,
         failed: false,
     }
@@ -507,19 +497,19 @@ pub(crate) fn made<'a>(
     answer: ContentId,
     by: Name,
     tool: Tool,
-    alloc: SharedAlloc<'a>,
-) -> Made<'a> {
+    alloc: std::alloc::Global,
+) -> Made {
     let name = cell_name(kind, path);
     let source = source(kind, path, answer);
     let key: Key = blaze_drive::key::task_key(tool, name, &source);
-    let mut defines = SVec::new_in(alloc);
+    let mut defines = SVec::new();
     defines.push((WHOLE, answer));
     let done = Done {
         name,
         key,
         out: answer,
         defines,
-        reads: SVec::new_in(alloc),
+        reads: SVec::new(),
         findings: 0,
         failed: false,
     };
@@ -545,10 +535,10 @@ pub(crate) fn file_read(path: &str, bytes: Option<&[u8]>) -> Option<(Name, Conte
 /// read no row reads any more leaves the table, so its task is no longer planned and is retired
 /// (rule 18: the followed set is bounded by the reads the answer holds).
 pub(crate) fn keep_rows<'r>(
-    followed: Option<&Rows<'_>>,
+    followed: Option<&Rows>,
     fresh: impl Iterator<Item = (ReadKind, &'r str, ContentId)>,
     kept_cells: impl Fn(Name) -> bool,
-    out: &mut Rows<'_>,
+    out: &mut Rows,
 ) {
     keep_rows_with(
         followed,
@@ -573,14 +563,14 @@ pub(crate) fn keep_rows<'r>(
     reason = "the tail's script-row merger takes its inputs by name"
 )]
 pub(crate) fn keep_rows_with<'r>(
-    followed: Option<&Rows<'_>>,
+    followed: Option<&Rows>,
     fresh_scripts: impl Iterator<Item = (ReadKind, &'r str, ContentId)>,
     more: impl Iterator<Item = (ReadKind, &'r str, ContentId)>,
     followed_all_kept: bool,
     kept_cells: impl Fn(Name, bool) -> bool,
     is_direct: impl Fn(ReadKind, &str) -> bool,
     stamp_of: impl Fn(ReadKind, &str, ContentId) -> Option<Stamp>,
-    out: &mut Rows<'_>,
+    out: &mut Rows,
 ) {
     let alloc = *out.rows.allocator();
     let mut fresh_unique: std::collections::BTreeMap<(ReadKind, &'r str), ContentId, _> =
@@ -651,11 +641,10 @@ pub(crate) fn now(
     kind: ReadKind,
     path: &str,
     old: Option<(Option<Stamp>, ContentId)>,
-    frame: &Frame,
 ) -> Result<(u8, Option<Stamp>, ContentId), CliError> {
     // No stamp proves a git answer: a commit moves `.git` files no row of it follows.
     if kind == ReadKind::Git {
-        return Ok((0, None, git_now(root, path, frame)?));
+        return Ok((0, None, git_now(root, path)?));
     }
     let meta = match path.is_empty() {
         true => None,
@@ -681,7 +670,7 @@ pub(crate) fn now(
     };
     match (kind, proven) {
         // Answered above, before any stat of its rest (which is no path).
-        (ReadKind::Git, _) => Ok((0, None, git_now(root, path, frame)?)),
+        (ReadKind::Git, _) => Ok((0, None, git_now(root, path)?)),
         (ReadKind::Stat, _) => Ok((
             0,
             stamp,
@@ -702,7 +691,7 @@ pub(crate) fn now(
                 Err(error) => Err(error.into()),
             }
         }
-        (ReadKind::Listing, None) => Ok((0, stamp, listing(root, path, frame)?)),
+        (ReadKind::Listing, None) => Ok((0, stamp, listing(root, path)?)),
     }
 }
 
@@ -773,26 +762,22 @@ pub(crate) fn settled_meta_stamp(
 /// The `dir:` listing digest of the checkout root `""`, for post-`EV_ADD` verification of root
 /// `ScriptListing` leaves in `daemon_watch`.
 #[cfg(target_os = "macos")]
-pub(crate) fn root_listing_id(root: &Path, frame: &Frame) -> Result<ContentId, CliError> {
-    listing(root, "", frame)
+pub(crate) fn root_listing_id(root: &Path) -> Result<ContentId, CliError> {
+    listing(root, "")
 }
 
 /// The `dir:` answer of the folder at `path` ("" the checkout's root): every entry, in name order
 /// (sorted below), a folder through any link counted a folder and anything else a file, as
 /// the sandbox lists it (script_sandbox.rs `Tree::node`); an entry gone since the listing is left
 /// out, as the sandbox's `read_dir` leaves it out.
-fn listing(root: &Path, path: &str, frame: &Frame) -> Result<ContentId, CliError> {
+fn listing(root: &Path, path: &str) -> Result<ContentId, CliError> {
     let dir = if path.is_empty() { root.to_path_buf() } else { root.join(path) };
     let listed = match std::fs::read_dir(dir) {
         Ok(listed) => listed,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(NONE),
         Err(error) => return Err(CliError::Fs(error)),
     };
-    let erased = blaze_own::Erased::new(frame);
-    let mut entries = {
-        let alloc = erased.handle();
-        Scratch::new(alloc)
-    };
+    let mut entries = Vec::new();
     for item in listed {
         let item = item.map_err(CliError::Fs)?;
         let name = item.file_name();
@@ -800,7 +785,7 @@ fn listing(root: &Path, path: &str, frame: &Frame) -> Result<ContentId, CliError
             .to_str()
             .ok_or(CliError::Text { what: "a checkout listing has a non-UTF-8 entry" })?;
         let is_dir = item.metadata().map_err(CliError::Fs)?.is_dir();
-        entries.push((blaze_own::String::from_str_in(name, frame), is_dir));
+        entries.push((String::from(name), is_dir));
     }
     entries.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     Ok(script_sandbox::listing_answer(
@@ -823,12 +808,10 @@ impl<'f> Served<'f> {
     /// relative to the folder the process was started in, resolved by one `realpath`
     /// ([`script_sandbox::RealRoot::of_start`]). No environment variable is read (`PWD` is
     /// ambient and may be stale or unset, rule 75). `Err` names the path and the OS's error.
-    pub(crate) fn at_edge(
-        checkout: &std::path::Path,
-        frame: &'f Frame,
-    ) -> Result<Served<'f>, script_sandbox::RootUnresolved> {
-        let root = script_sandbox::RealRoot::of_start(checkout, blaze_own::planted::NoPlant)?;
-        Ok(Served::Root(std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(root, frame))))
+    pub(crate) fn resolve(
+        checkout: &Path,
+    ) -> Result<script_sandbox::RealRoot, script_sandbox::RootUnresolved> {
+        script_sandbox::RealRoot::of_start(checkout, script_sandbox::StartPlant::None)
     }
 
     /// The root as text, for what prints it or names a folder from it (engine_check.rs's shown
@@ -840,14 +823,10 @@ impl<'f> Served<'f> {
         }
     }
 
-    /// The same root, held in `frame` (a state that outlives the edge's borrow): a copy of the
-    /// resolved path, never a second resolution.
-    pub(crate) fn within<'g>(self, frame: &'g Frame) -> Served<'g> {
+    pub(crate) fn owned_root(self) -> Option<script_sandbox::RealRoot> {
         match self {
-            Served::Root(root) => Served::Root(std::boxed::Box::into_bump_ref(
-                std::boxed::Box::new_in(root.clone(), frame),
-            )),
-            Served::Simulated => Served::Simulated,
+            Served::Root(root) => Some(root.clone()),
+            Served::Simulated => None,
         }
     }
 }
@@ -890,30 +869,29 @@ impl<'f> Served<'f> {
 /// of the commands (score-c0220wave84 to c0255wave87). A lapsed root, a missing record, or a
 /// record of another form is exactly no previous answer ([`git::WholeWhy::NoPrevious`], the
 /// reason printed: [`NoCoverage`]), never an error.
-pub(crate) struct CheckoutSweep<'t, 'f> {
+pub(crate) struct CheckoutSweep {
     tree: script_sandbox::Tree,
     /// Canonical checkout root path when backed by a real disk tree (`Served::Root`), used to
     /// verify that nonexistent script paths traverse no symlink (`absent_direct`).
-    root_abs: Option<&'f str>,
+    root_abs: Option<String>,
     /// Each status question asked this command, by its key ([`status_key`]): the answer's
     /// digest (the cell's), and the answer.
-    status: std::collections::BTreeMap<ContentId, (ContentId, StatusCell<'t>), &'f Frame>,
+    status: std::collections::BTreeMap<ContentId, (ContentId, StatusCell)>,
     /// The answers the last command kept, by question key (sorted), or why there are none.
-    previous: Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>,
+    previous: Result<Vec<(ContentId, git::StatusAnswer)>, NoCoverage>,
     /// The checkout's journal this command ([`CheckoutSweep::prepare`]); `None`: no place.
-    journal: Option<JournalNow<'t>>,
+    journal: Option<JournalNow>,
     counts: StatusCounts,
     /// The bug a control plants in [`CheckoutSweep::keep`].
     plant: CoveragePlant,
-    scratch: Alloc<'t>,
 }
 
 /// The checkout's journal as a status after a change takes it: this command's place, and the
 /// paths it named since the stored answer's place, from that place (journal_sweep.rs
 /// `checkout_changes`), when its replay was judged a continuation.
-struct JournalNow<'t> {
+struct JournalNow {
     now: git::Gen,
-    covered: Option<(git::Gen, Guarded<'t, ChangedPaths>)>,
+    covered: Option<(git::Gen, ChangedPaths)>,
     /// A folder that ignored every untracked name all through the window (journal_sweep.rs
     /// `CheckoutChanges::ignored_whole`: blaze's own), handed to the proof
     /// (`git::CoveredSince::ignoring`).
@@ -926,17 +904,17 @@ struct ChangedPaths {
 }
 
 /// One status question's answer this command.
-enum StatusCell<'t> {
+enum StatusCell {
     /// Computed at the journal's place this command: kept for the next.
-    Placed(git::StatusAnswer<'t>),
+    Placed(git::StatusAnswer),
     /// Computed with no place of the checkout's journal (none on this OS, the checkout no one
     /// unit, its replay failed): right for this command, never kept.
-    Unplaced(git::Answer<'t>),
+    Unplaced(git::Answer),
     /// Refused by git.rs: the cell is [`NONE`], as the sandbox's run records it.
     Refused,
 }
 
-impl StatusCell<'_> {
+impl StatusCell {
     fn text(&self) -> Option<&str> {
         match self {
             StatusCell::Placed(answer) => Some(answer.text.as_str()),
@@ -964,8 +942,8 @@ const TEXT_AUTO: u8 = 4;
 pub(crate) const MOST_KEPT: usize = 64;
 
 /// The root naming a checkout's status coverage record, alone, beside its answer's root.
-pub(crate) fn status_root<'f>(answer_root: &str, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
-    let mut name = blaze_own::String::new_in(frame);
+pub(crate) fn status_root(answer_root: &str) -> String {
+    let mut name = String::new();
     name.push_str(answer_root);
     name.push_str(".status");
     name
@@ -974,11 +952,8 @@ pub(crate) fn status_root<'f>(answer_root: &str, frame: &'f Frame) -> blaze_own:
 /// The root naming the answer records the coverage under [`status_root`] lists: it keeps them
 /// in the store; it is never read for which record is which (the coverage names each by its
 /// digest).
-pub(crate) fn answers_root<'f>(
-    answer_root: &str,
-    frame: &'f Frame,
-) -> blaze_own::String<&'f Frame> {
-    let mut name = status_root(answer_root, frame);
+pub(crate) fn answers_root(answer_root: &str) -> String {
+    let mut name = status_root(answer_root);
     name.push_str(".answers");
     name
 }
@@ -996,7 +971,7 @@ fn status_answer_key(digest: ContentId) -> Key {
 }
 
 /// A status `text` as the git answer a script observes: exit code 0, the text, no stderr.
-fn status_answer<'a>(text: GuardedString<'a>) -> git::Answer<'a> {
+fn status_answer(text: String) -> git::Answer {
     git::Answer { code: 0, stdout: text, stderr: "" }
 }
 
@@ -1148,7 +1123,7 @@ impl core::fmt::Display for StatusCounts {
     }
 }
 
-/// The bug a control plants in [`CheckoutSweep::keep`] (blaze_own::planted, D165).
+/// The bug a control plants in [`CheckoutSweep::keep`] (D165).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum CoveragePlant {
     None,
@@ -1157,17 +1132,13 @@ pub(crate) enum CoveragePlant {
     Dropped,
 }
 
-impl blaze_own::planted::Plants for CoveragePlant {}
-
-/// The answers the last command kept ([`CheckoutSweep::keep`]), by question key, copied into
-/// `scratch`; or why none is started from (never an error: a store failure alone is one).
-fn read_coverage<'t, D: Driver, S: Sharing>(
+/// The answers the last command kept ([`CheckoutSweep::keep`]), by question key, or why no
+/// answer can be reused. Only a store failure is returned as a command error.
+fn read_coverage<D: Driver, S: Sharing>(
     store: &mut CommandStore<'_, '_, D, S>,
     answer_root: &str,
-    scratch: Alloc<'t>,
-    frame: &Frame,
-) -> Result<Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>, CliError> {
-    let root = status_root(answer_root, frame);
+) -> Result<Result<Vec<(ContentId, git::StatusAnswer)>, NoCoverage>, CliError> {
+    let root = status_root(answer_root);
     let Some(keys) = store.named(root.as_str())? else { return Ok(Err(NoCoverage::NoRoot)) };
     // One key: the coverage alone (the struct's doc). A root of several keys is the form before
     // 2026-11-21 (the coverage beside its answers, sorted): another form, computed whole once.
@@ -1193,10 +1164,7 @@ fn read_coverage<'t, D: Driver, S: Sharing>(
         return Ok(Err(malformed));
     }
     let place = git::Gen { journal, at };
-    let mut kept: Scratch<(ContentId, git::StatusAnswer<'t>)> = {
-        let alloc = scratch;
-        Scratch::with_capacity(count, alloc)
-    };
+    let mut kept: Vec<(ContentId, git::StatusAnswer)> = Vec::with_capacity(count);
     for entry in bytes[COVERAGE_HEADER..].chunks_exact(COVERAGE_ENTRY) {
         let (Ok(question), Ok(digest), Ok(tree)) =
             (entry[..32].try_into(), entry[32..64].try_into(), entry[64..84].try_into())
@@ -1219,10 +1187,7 @@ fn read_coverage<'t, D: Driver, S: Sharing>(
             return Ok(Err(NoCoverage::AnswerDiffers { key: record }));
         };
         let answer = git::StatusAnswer {
-            text: {
-                let alloc = scratch;
-                GuardedString::from_str(text, alloc)
-            },
+            text: text.to_owned(),
             untracked: flags & UNTRACKED != 0,
             all: flags & ALL != 0,
             text_auto: flags & TEXT_AUTO != 0,
@@ -1243,18 +1208,17 @@ fn pin_coverage<D: Driver, S: Sharing>(
     answer_root: &str,
     coverage: Key,
     answers: &[Key],
-    plant: impl blaze_own::planted::Planted<CoveragePlant>,
-    frame: &Frame,
+    plant: CoveragePlant,
 ) -> Result<(), CliError> {
-    if plant.has(CoveragePlant::Dropped) {
+    if plant == CoveragePlant::Dropped {
         return Ok(());
     }
-    store.pin(answers_root(answer_root, frame).as_str(), answers)?;
-    store.pin(status_root(answer_root, frame).as_str(), &[coverage])
+    store.pin(answers_root(answer_root).as_str(), answers)?;
+    store.pin(status_root(answer_root).as_str(), &[coverage])
 }
 
-impl<'t, 'f> CheckoutSweep<'t, 'f> {
-    pub(crate) fn new(tree: script_sandbox::Tree, scratch: Alloc<'t>, frame: &'f Frame) -> Self {
+impl CheckoutSweep {
+    pub(crate) fn new(tree: script_sandbox::Tree) -> Self {
         Self {
             tree,
             root_abs: None,
@@ -1263,28 +1227,23 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             journal: None,
             counts: StatusCounts::NONE,
             plant: CoveragePlant::None,
-            scratch,
         }
     }
 
-    /// The command's served checkout, at the root its edge resolved once ([`Served::at_edge`]);
+    /// The command's served checkout, at the root its edge resolved once ([`Served::resolve`]);
     /// a simulated world has none.
-    pub(crate) fn for_command(
-        served: Served<'_>,
-        scratch: Alloc<'t>,
-        frame: &'f Frame,
-    ) -> Option<Self> {
+    pub(crate) fn for_command(served: Served<'_>) -> Option<Self> {
         #[cfg(test)]
         if let Some(tree) = crate::engine_scripts::runner_tree() {
             return Some(Self {
                 plant: crate::engine_scripts::runner_coverage_plant(),
-                ..Self::new(tree, scratch, frame)
+                ..Self::new(tree)
             });
         }
         match served {
             Served::Root(root) => {
-                let root_abs = root.path().to_str().map(|s| &*frame.alloc_str(s));
-                Some(Self { root_abs, ..Self::new(script_sandbox::dir_tree(root), scratch, frame) })
+                let root_abs = root.path().to_str().map(str::to_owned);
+                Some(Self { root_abs, ..Self::new(script_sandbox::dir_tree(root)) })
             }
             Served::Simulated => None,
         }
@@ -1298,9 +1257,8 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         &mut self,
         store: &mut CommandStore<'_, '_, D, S>,
         answer_root: &str,
-        frame: &Frame,
     ) -> Result<(), CliError> {
-        self.previous = read_coverage(store, answer_root, self.scratch, frame)?;
+        self.previous = read_coverage(store, answer_root)?;
         self.counts.coverage = self
             .previous
             .as_ref()
@@ -1335,12 +1293,9 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         &mut self,
         store: &mut CommandStore<'_, '_, D, S>,
         answer_root: &str,
-        rows: &Rows<'_>,
-        frame: &Frame,
+        rows: &Rows,
     ) -> Result<(), CliError> {
-        let erased = blaze_own::Erased::new(frame);
-        let alloc = erased.handle();
-        let mut asked = { Scratch::new(alloc) };
+        let mut asked = Vec::new();
         for leaf in rows.of(LeafKind::ScriptGit) {
             let path = rows.path(leaf);
             // A discovery row (no newline) asks no status.
@@ -1371,7 +1326,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
                     what: "a kept git row's folder is not relative to the granted tree",
                 });
             }
-            let work = script_sandbox::status_scope(&self.tree, folder, self.scratch);
+            let work = script_sandbox::status_scope(&self.tree, folder);
             let key = self.status(work, untracked, all)?;
             asked.push(key);
         }
@@ -1382,7 +1337,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             return Ok(());
         };
         let now = journal.now;
-        let mut placed = { Scratch::new(alloc) };
+        let mut placed = { Vec::new() };
         for key in asked.iter() {
             if let Some((digest, StatusCell::Placed(answer))) = self.status.get(key) {
                 if answer.place == now {
@@ -1403,18 +1358,15 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         }
         let (mut coverage, mut keys) = {
             let mut coverage =
-                Scratch::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY, alloc);
+                Vec::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY);
             coverage.extend_from_slice(COVERAGE_MAGIC);
             coverage.extend_from_slice(&now.journal);
             coverage.extend_from_slice(&now.at.to_le_bytes());
             coverage
                 .extend_from_slice(&u32::try_from(placed.len()).unwrap_or(u32::MAX).to_le_bytes());
-            (coverage, Scratch::with_capacity(placed.len(), alloc))
+            (coverage, Vec::with_capacity(placed.len()))
         };
-        let mut bytes = {
-            let alloc = self.scratch;
-            Scratch::new(alloc)
-        };
+        let mut bytes = Vec::new();
         for (key, digest, answer) in placed.iter() {
             let flags = (if answer.untracked { UNTRACKED } else { 0 })
                 | (if answer.all { ALL } else { 0 })
@@ -1423,19 +1375,15 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             coverage.extend_from_slice(&digest.0);
             coverage.extend_from_slice(&answer.tree.0);
             coverage.push(flags);
-            {
-                let alloc = self.scratch;
-                bytes.clear();
-                status_answer(GuardedString::from_str(answer.text.as_str(), alloc))
-                    .digest_bytes(&mut bytes);
-            }
+            bytes.clear();
+            status_answer(answer.text.clone()).digest_bytes(&mut bytes);
             let record = status_answer_key(*digest);
             store.put(record, &bytes)?;
             keys.push(record);
         }
         let key = Key(ContentId::of(COVERAGE_DOMAIN, &coverage));
         store.put(key, &coverage)?;
-        pin_coverage(store, answer_root, key, &keys, self.plant, frame)?;
+        pin_coverage(store, answer_root, key, &keys, self.plant)?;
         self.counts.kept = Ok(u32::try_from(placed.len()).unwrap_or(u32::MAX));
         Ok(())
     }
@@ -1452,7 +1400,6 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
                 what: "more than 65536 distinct repository status questions in a script-read sweep",
             });
         }
-        let alloc = self.scratch;
         let previous = match &self.previous {
             Ok(kept) => kept
                 .binary_search_by_key(&key, |(question, _)| *question)
@@ -1462,9 +1409,9 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         };
         let answered = match &self.journal {
             Some(journal) => {
-                let mut paths = { crate::guarded::Scratch::new(alloc) };
+                let mut paths = { std::vec::Vec::new() };
                 let covered = journal.covered.as_ref().map(|(since, changed)| {
-                    paths.extend(changed.0.paths.iter().map(|path| path.as_str()));
+                    paths.extend(changed.paths.iter().map(String::as_str));
                     *since
                 });
                 let proof = covered.map(|since| {
@@ -1482,8 +1429,6 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
                     previous,
                     proof.as_ref(),
                     journal.now,
-                    alloc,
-                    blaze_own::planted::NoPlant,
                 ) {
                     Ok((after, counts)) => {
                         self.counts.asked(counts);
@@ -1514,8 +1459,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             None => match script_sandbox::git_question(
                 &self.tree,
                 work,
-                git::Question::Status { untracked, all },
-                alloc,
+                git::Question::Status { untracked, all }
             ) {
                 Ok((answer, counts)) => {
                     self.counts.asked(counts);
@@ -1540,8 +1484,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         let plain = script_sandbox::git_question(
             &self.tree,
             folder,
-            git::Question::Describe { always, dirty: false },
-            self.scratch,
+            git::Question::Describe { always, dirty: false }
         );
         let Ok((answer, counts)) = plain else { return Ok(NONE) };
         self.counts.asked(counts);
@@ -1549,7 +1492,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         if answer.code != 0 {
             return Ok(script_sandbox::answer_digest(&answer));
         }
-        let work = script_sandbox::status_scope(&self.tree, folder, self.scratch);
+        let work = script_sandbox::status_scope(&self.tree, folder);
         let key = self.status(work, false, false)?;
         match self.status.get(&key).and_then(|(_, cell)| cell.text()) {
             Some(tracked) => Ok(script_sandbox::answer_digest(&git::dirty_marked(answer, tracked))),
@@ -1565,7 +1508,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         if !matches!(kind, ReadKind::File | ReadKind::Stat | ReadKind::Listing) || !relative(path) {
             return false;
         }
-        self.tree.is_direct(path) || self.root_abs.map_or(false, |root| absent_direct(root, path))
+        self.tree.is_direct(path) || self.root_abs.as_deref().is_some_and(|root| absent_direct(root, path))
     }
 
     pub(crate) fn row(
@@ -1605,17 +1548,15 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             }
             return Ok(script_sandbox::scope_answer(script_sandbox::status_scope(
                 &self.tree,
-                asked,
-                self.scratch,
+                asked
             )));
         }
         let mut words = [""; MOST_GIT_WORDS];
         let (folder, count) = git_parts(asked, &mut words)?;
         let words = &words[..count];
-        let alloc = self.scratch;
         match git::question(words) {
             git::Question::Status { untracked, all } => {
-                let work = script_sandbox::status_scope(&self.tree, folder, alloc);
+                let work = script_sandbox::status_scope(&self.tree, folder);
                 let key = self.status(work, untracked, all)?;
                 Ok(self.status.get(&key).map_or(NONE, |(digest, _)| *digest))
             }
@@ -1633,7 +1574,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             | git::Question::Log(_)
             | git::Question::Other
             | git::Question::Describe { dirty: false, .. } => {
-                Ok(script_sandbox::git_answer(&self.tree, folder, words, alloc).unwrap_or(NONE))
+                Ok(script_sandbox::git_answer(&self.tree, folder, words).unwrap_or(NONE))
             }
         }
     }
@@ -1743,7 +1684,7 @@ fn git_parts<'s>(
 
 /// The simulated filesystem's reader for ref/object questions. Status requires
 /// the actual served tree: this adapter cannot observe link text or executable mode.
-fn git_now(root: &Path, asked: &str, frame: &Frame) -> Result<ContentId, CliError> {
+fn git_now(root: &Path, asked: &str) -> Result<ContentId, CliError> {
     let mut words = [""; MOST_GIT_WORDS];
     let (folder, count) = git_parts(asked, &mut words)?;
     let question = git::question(&words[..count]);
@@ -1755,10 +1696,8 @@ fn git_now(root: &Path, asked: &str, frame: &Frame) -> Result<ContentId, CliErro
             what: "git status replay requires the build script's granted tree (engine_script_reads.rs CheckoutSweep)",
         });
     }
-    let erased = blaze_own::Erased::new(frame);
-    let alloc = erased.handle();
     let mut files = DirGit { root, fault: None };
-    let answered = { git::answer(question, folder, git::Vcs::Served, &mut files, alloc) };
+    let answered = git::answer(question, folder, git::Vcs::Served, &mut files);
     // A fault of the file system is the command's error, never an absent file (rule 3).
     if let Some(fault) = files.fault {
         return Err(fault);
@@ -1817,7 +1756,7 @@ impl DirGit<'_> {
 
 // The caller owns these buffers. Their concrete types come from blaze_build_script::git.
 impl GitFiles for DirGit<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>) -> bool {
         let Some((path, meta)) = self.meta(rel) else { return false };
         if meta.dir {
             return false;
@@ -1841,7 +1780,6 @@ impl GitFiles for DirGit<'_> {
         at: u64,
         len: u64,
         into: &mut Vec<u8>,
-        _alloc: Alloc<'_>,
     ) -> bool {
         let Ok(count) = usize::try_from(len) else { return false };
         let Some((path, meta)) = self.meta(rel) else { return false };
@@ -1890,7 +1828,7 @@ impl GitFiles for DirGit<'_> {
         })
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
+    fn list(&mut self, rel: &str, into: &mut Vec<String>) {
         let Some(path) = Self::plain(rel) else { return };
         match std::fs::read_dir(self.root.join(path)) {
             // Sorted by name below, as `GitView` sorts its names by bytes.
@@ -1908,9 +1846,7 @@ impl GitFiles for DirGit<'_> {
                     }
                 }
                 names.sort_unstable();
-                for name in names {
-                    into.push(GuardedString::from_str(&name, alloc));
-                }
+                into.extend(names);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => self.keep(error),

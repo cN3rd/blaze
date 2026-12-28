@@ -24,7 +24,6 @@
 //!   lacks is the [`CANNOT_FETCH`] finding, kept as a record: another build has another tool id
 //!   and so other keys.
 
-use blaze_own::BoxCompat;
 use blaze_drive::fetch_task::{self, Index};
 use blaze_drive::{Name, TaskFailure, Why};
 use blaze_fetch::local::{self, Miss, Try};
@@ -32,14 +31,12 @@ use blaze_fetch::pack::PackView;
 use blaze_fetch::plan::{self, Unit};
 use blaze_ids::ContentId;
 use blaze_manifest::lock::Lock;
-use blaze_own::Alloc;
-use blaze_text::Writes as _;
-use blaze_mem::Frame;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::CliError;
-use crate::work::{Did, Made};
+use crate::work::{Did, Record};
 
 /// The finding number of a `Cargo.lock` the lock reader or the fetch plan refuses. Its one
 /// argument is the refusal.
@@ -113,22 +110,50 @@ impl From<SourcesDirError> for CliError {
 /// The sources store's folder as the machine names it, `<home>/.blaze/sources`, in `frame`:
 /// for the readers that map a record in place (graph.rs `Mapped`) and the reservations' driver.
 /// `None` when no home is set.
-pub(crate) fn sources_native<'f>(env: &FetchEnv<'_>, frame: &'f Frame) -> Option<blaze_own::String<&'f Frame>> {
+pub(crate) fn sources_native(env: &FetchEnv<'_>) -> Option<String> {
     let home_root = env.home_root()?;
     let path = home_root.format_subpath(blaze_paths::home::names::SOURCES).ok()?;
-    Some(blaze_own::text::format(frame, format_args!("{}", path.display())))
+    Some(std::fmt::format(format_args!("{}", path.display())))
 }
 
 const REFUSED_DOMAIN: &str = "blaze-cli fetch refused 1";
 
+#[derive(Default)]
+pub(crate) struct FetchStorage {
+    locks: elsa::sync::FrozenVec<Box<LockInput>>,
+    mappings: elsa::sync::FrozenVec<Box<blaze_core::Mapping>>,
+    run_trees: elsa::sync::FrozenVec<Box<crate::body_types::LazyTreesHeld>>,
+    crate_lists: elsa::sync::FrozenVec<Vec<u8>>,
+}
+
+impl FetchStorage {
+    pub(crate) fn keep_mapping(&self, mapping: blaze_core::Mapping) -> &blaze_core::Mapping {
+        self.mappings.push_get(Box::new(mapping))
+    }
+
+    pub(crate) fn keep_run_trees(&self, trees: crate::body_types::LazyTreesHeld) -> &crate::body_types::LazyTreesHeld {
+        self.run_trees.push_get(Box::new(trees))
+    }
+
+    pub(crate) fn keep_crate_list(&self, bytes: Vec<u8>) -> &[u8] {
+        self.crate_lists.push_get(bytes)
+    }
+}
+
+struct LockInput {
+    text: Vec<u8>,
+    lock: Lock,
+}
+
 /// The lock's units, planned once a command.
 pub(crate) struct Lockfile<'f> {
+    pub(crate) storage: &'f FetchStorage,
     /// The lock's text, as read: the `UnitGraph` task's source reads it (graph.rs).
     pub(crate) text: &'f [u8],
     /// The lock, read once a command; the `UnitGraph` task resolves over it.
-    pub(crate) lock: &'f Lock<'static>,
-    units: &'f [Unit<'f, 'static>],
-    index: Index<'static>,
+    pub(crate) lock: &'f Lock,
+    units: Arc<[Unit<'f>]>,
+    index: Index,
     /// Cargo's archive cache, looked at once a command, at the first unit the sources store
     /// lacks.
     cargo: CargoCache,
@@ -172,30 +197,18 @@ impl<'f> Lockfile<'f> {
     /// The lock's text planned. A refusal is `Err` with its words, which the caller makes a
     /// [`LOCK_UNREAD`] finding.
     ///
-    /// The lock and the plan are kept in the command's frame for the command: the machine
-    /// borrows the units, and both live as long as the request does. Their owners are on the
-    /// process's `heap` (the machine's allocator must be the units'), so they go with the process.
-    pub(crate) fn read(text: &'f [u8], heap: &'static blaze_own::Heap, frame: &'f Frame) -> Result<Lockfile<'f>, blaze_own::String<&'f Frame>> {
-        let lock = match Lock::read(text, heap.alloc()) {
-            Ok(lock) => lock,
-            Err(refused) => return Err(blaze_own::text::format(frame, core::format_args!("{refused}"))),
-        };
-        let lock: &'f Lock<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(lock, frame));
-        let planned = match plan::plan(lock, heap.alloc()) {
-            Ok(planned) => planned,
-            Err(refused) => {
-                let mut words = blaze_own::String::new_in(heap.alloc());
-                blaze_text::Writes::show(&mut words, &refused);
-                return Err(blaze_own::String::from_str_in(words.as_str(), frame));
-            }
-        };
-        let planned: &'f plan::Plan<'f, 'static> = std::boxed::Box::leak(std::boxed::Box::new_in(planned, frame));
-        let units: &'f [Unit<'f, 'static>] = &planned.units;
+    /// Readers retain the parsed lock and original bytes independently of fetch progress.
+    pub(crate) fn read(text: Vec<u8>, storage: &'f FetchStorage) -> Result<Lockfile<'f>, String> {
+        let lock = Lock::read(&text).map_err(|refused| refused.to_string())?;
+        let input = storage.locks.push_get(Box::new(LockInput { text, lock }));
+        let planned = plan::plan(&input.lock).map_err(|refused| refused.to_string())?;
+        let index = fetch_task::index(&planned.units);
         Ok(Lockfile {
-            text,
-            lock,
-            units,
-            index: fetch_task::index(units, heap.alloc()),
+            storage,
+            text: &input.text,
+            lock: &input.lock,
+            units: planned.units.into(),
+            index,
             cargo: CargoCache::new(),
             sources: None,
             #[cfg(feature = "fetch")]
@@ -204,7 +217,7 @@ impl<'f> Lockfile<'f> {
     }
 
     /// Look up one requested lock entry in the command's existing plan.
-    pub(crate) fn unit(&self, name: Name) -> Option<&'f Unit<'f, 'static>> {
+    pub(crate) fn unit(&self, name: Name) -> Option<&Unit<'f>> {
         let at = usize::try_from(fetch_task::unit_of(&self.index, name)?).ok()?;
         self.units.get(at)
     }
@@ -232,8 +245,7 @@ impl<'f> Lockfile<'f> {
             }
             for name in pending {
                 if let Some(at) = fetch_task::unit_of(&self.index, name) {
-                    let units = self.units;
-                    self.net.get_or_insert_with(|| net::Net::new(units, env)).want(at);
+                    self.net.get_or_insert_with(|| net::Net::new(Arc::clone(&self.units), env)).want(at);
                 }
             }
         }
@@ -245,6 +257,7 @@ impl<'f> Lockfile<'f> {
 /// What the fetch needs of the command beyond the plan: its clock, for the machine's
 /// deadlines, and where the checkout is, for the records' driver.
 pub(crate) struct FetchEnv<'f> {
+    pub(crate) locks: &'f FetchStorage,
     /// The checkout, relative to where blaze was started ("" for there).
     pub(crate) checkout: &'f str,
     /// The checkout's absolute root, resolved once at the command's edge
@@ -303,10 +316,7 @@ pub(crate) struct FetchEnv<'f> {
     /// Optional explicit pinned cross-sysroot override read once at the CLI edge from
     /// `BLAZE_SYSROOT_<TARGET_TRIPLE>` (Rule 75).
     pub(crate) target_sysroot_env: Option<&'f str>,
-    /// The process's heap, handed from `main` (D102, D120; never reached for deeper): what the
-    /// command keeps beyond a task's frame (the lock, its plan, the fetch machine) and what a
-    /// task hands to the store is made on it.
-    pub(crate) heap: &'static blaze_own::Heap,
+    pub(crate) heap: std::alloc::Global,
 }
 
 impl<'f> FetchEnv<'f> {
@@ -407,12 +417,11 @@ impl core::fmt::Display for ExeDirWhy {
 
 /// One `Fetch` task: its unit's record held in the machine's sources store (never the
 /// checkout's: [`SOURCES`]), or the finding of why not.
-pub(crate) fn run<'b>(
+pub(crate) fn run(
     lockfile: &mut Lockfile<'_>,
     env: &FetchEnv<'_>,
     name: Name,
-    held: &'b Frame,
-) -> Result<Did<'b>, CliError> {
+) -> Result<Did, CliError> {
     let Some(at) = fetch_task::unit_of(&lockfile.index, name) else {
         return Ok(Did::Failed(TaskFailure { name, why: Why::Refused { what: "a `Fetch` name no unit of the lock has", rule: "fetch_task::unit_of" } }));
     };
@@ -427,23 +436,23 @@ pub(crate) fn run<'b>(
     let made = if env.shelf_mode == blaze_proc_macro::clang_shelf::ShelfMode::Offline {
         local_only(root, &mut lockfile.cargo, env, unit, "; --offline forbids network access")?
     } else {
-        let units = lockfile.units;
+        let units = &lockfile.units;
         let net = match &mut lockfile.net {
             Some(net) => net,
-            none => none.insert(net::Net::new(units, env)),
+            none => none.insert(net::Net::new(Arc::clone(units), env)),
         };
         // The machine's `lookup` tries the places on this machine first (net.rs `Scope::lookup`);
         // what they gave is named beside the network's outcome when no place gave the unit.
         match net.outcome(root, &mut lockfile.cargo, env, units, &lockfile.index, at)? {
             Ok(outcome) => {
-                let mut made = fetch_task::made(unit, &outcome, env.heap.alloc()).ok_or_else(|| CliError::Text { what: "the fetch machine stopped with a unit pending" })?;
+                let mut made = fetch_task::made(unit, &outcome).ok_or_else(|| CliError::Text { what: "the fetch machine stopped with a unit pending" })?;
                 if let fetch_task::Made::Failed { message, .. } = &mut made {
                     if let Some(info) = net.unauthorized(at) {
-                        message.str("; ");
-                        blaze_text::Show::show(info, message);
+                        message.push_str("; ");
+                        _ = core::fmt::Write::write_fmt(message, format_args!("{}", info));
                     }
                     if let Some(tried) = net.tried(at) {
-                        message.str("; before the network: ").str(tried);
+                        _ = core::fmt::Write::write_fmt(message, format_args!("; before the network: {}", tried));
                     }
                     if let Some(off) = net.peer_off() {
                         _ = core::fmt::Write::write_fmt(message, format_args!("; {off}"));
@@ -452,16 +461,16 @@ pub(crate) fn run<'b>(
                 made
             }
             Err(untrusted) => {
-                let mut words = blaze_own::String::new_in(env.heap.alloc());
-                words.show(unit);
+                let mut words = String::new();
+                _ = core::fmt::Write::write_fmt(&mut words, format_args!("{}", unit));
                 if let Some(tried) = net.tried(at) {
-                    words.str(" (before the network: ").str(tried).str(")");
+                    _ = core::fmt::Write::write_fmt(&mut words, format_args!(" (before the network: {})", tried));
                 }
                 if let Some(off) = net.peer_off() {
                     _ = core::fmt::Write::write_fmt(&mut words, format_args!(" ({off})"));
                 }
-                let words = blaze_own::text::format(held, core::format_args!("{}: {untrusted}", words.as_str()));
-                return Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "its sources were not fetched now; the next command asks again", rule: "fetch_task::made" } }, held.alloc_str(words.as_str())));
+                let words = std::fmt::format(core::format_args!("{}: {untrusted}", words.as_str()));
+                return Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "its sources were not fetched now; the next command asks again", rule: "fetch_task::made" } }, words));
             }
         }
     };
@@ -471,7 +480,7 @@ pub(crate) fn run<'b>(
     // key or is refused, and a unit no place gives fails naming every place tried.
     #[cfg(not(feature = "fetch"))]
     let made = local_only(root, &mut lockfile.cargo, env, unit, "; this build cannot fetch (built without `fetch`)")?;
-    let mut record = Made::new_in(name, held);
+    let mut record = Record::new(name);
     match made {
         fetch_task::Made::Held { out, .. } => record.out = out,
         fetch_task::Made::Failed { message, lasting } => {
@@ -486,7 +495,7 @@ pub(crate) fn run<'b>(
             // answer was written with the failure in it and the next command's certificate
             // replayed it, turso's 152 fetches, though the sources were in cargo's cache.)
             if !lasting && cfg!(feature = "fetch") {
-                return Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "its sources were not fetched now (the network's or the store's fault); the next command asks again", rule: "fetch_task::made" } }, held.alloc_str(message.as_str())));
+                return Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "its sources were not fetched now (the network's or the store's fault); the next command asks again", rule: "fetch_task::made" } }, message));
             }
             record.find(rule, (0, 0), &[message.as_str()]);
             record.out = ContentId::of(REFUSED_DOMAIN, &name.subject.0);
@@ -501,28 +510,20 @@ fn local_only(
     root: &Path,
     cargo: &mut CargoCache,
     env: &FetchEnv<'_>,
-    unit: &Unit<'_, '_>,
+    unit: &Unit<'_>,
     reason: &str,
-) -> Result<fetch_task::Made<'static>, CliError> {
-    let mut tries = { let alloc = env.heap.alloc();
-        let mut tries = crate::guarded::Scratch::new(alloc);
+) -> Result<fetch_task::Made, CliError> {
+    let mut tries = {
+        let mut tries = std::vec::Vec::new();
         tries.push(Try { place: STORE_PLACE, miss: Miss::Absent });
         tries
     };
     if held_record(root, unit)? || adopt_local(root, cargo, env, unit, &mut tries)? {
         return Ok(fetch_task::Made::Held { out: fetch_task::source(unit), down: 0 });
     }
-    let mut message = blaze_own::String::new_in(env.heap.alloc());
-    message.show(&local::Tried { unit, tries: tries.as_slice() }).str(reason);
+    let mut message = String::new();
+    _ = core::fmt::Write::write_fmt(&mut message, format_args!("{}{}", &local::Tried { unit, tries: tries.as_slice() }, reason));
     Ok(fetch_task::Made::Failed { message, lasting: false })
-}
-
-/// Holds a mapped fetched source record alive on the process heap for the duration of the command
-/// so both unit-graph discovery (`graph.rs`) and world construction (`names.rs`) read the same
-/// single `mmap` without re-opening or re-mapping the file.
-pub(crate) fn hold_mapping(mapping: blaze_core::Mapping, heap: Alloc<'static>) -> &'static [u8] {
-    let mapping: &'static blaze_core::Mapping = std::boxed::Box::leak_static(std::boxed::Box::new_in(mapping, heap));
-    mapping.bytes()
 }
 
 /// The record file's name at `key`: its 64 hex digits.
@@ -540,7 +541,7 @@ fn record_path(key: &ContentId) -> PathBuf {
 
 /// Whether the sources store `root` ([`sources_dir`]) holds `unit`'s record whole: read and
 /// checked against its BLAKE3. One that fails the check is removed (it is made again).
-fn held_record(root: &Path, unit: &Unit<'_, '_>) -> Result<bool, CliError> {
+fn held_record(root: &Path, unit: &Unit<'_>) -> Result<bool, CliError> {
     let path = root.join(record_path(&unit.key()));
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
@@ -595,12 +596,12 @@ impl CargoCache {
 enum Looked {
     /// No archive can come from it: the one place a finding names, and why (no cargo home, the
     /// home not opened, no cache, or no crates.io folder in it).
-    Closed { shown: blaze_own::String<Alloc<'static>>, miss: Miss },
+    Closed { shown: String, miss: Miss },
     /// The cache's parent folder, read only, and crates.io's folders in the cache
     /// (`local::crates_io_folder`), sorted by the names' bytes so every machine tries them in one
     /// order: each as the person knows it (`<cargo home>/registry/cache/<folder>`) with where its
     /// own name starts.
-    Open { registry: PathBuf, folders: crate::guarded::Scratch<(blaze_own::String<Alloc<'static>>, usize)> },
+    Open { registry: PathBuf, folders: std::vec::Vec<(String, usize)> },
 }
 
 
@@ -617,14 +618,14 @@ impl CargoCache {
 impl Looked {
     fn open(env: &FetchEnv<'_>) -> Result<Looked, CliError> {
         // Kept for the command (the `CargoCache` is the lock's): on the process's heap.
-        let global = env.heap.alloc();
-        let mut shown = blaze_own::String::new_in(global);
+        let global = std::alloc::Global;
+        let mut shown = String::new();
         let Some(home) = env.cargo_home else {
-            shown.str("cargo's archive cache (neither CARGO_HOME nor HOME is set)");
+            shown.push_str("cargo's archive cache (neither CARGO_HOME nor HOME is set)");
             return Ok(Looked::Closed { shown, miss: Miss::Absent });
         };
-        shown.str(home.trim_end_matches('/')).str("/").str(local::CARGO_CACHE);
-        let said = |shown: &mut blaze_own::String<Alloc<'static>>, error: &dyn core::fmt::Display| {
+        _ = core::fmt::Write::write_fmt(&mut shown, format_args!("{}/{}", home.trim_end_matches('/'), local::CARGO_CACHE));
+        let said = |shown: &mut String, error: &dyn core::fmt::Display| {
             core::fmt::Write::write_fmt(shown, format_args!(" ({error})")).map_err(|_| CliError::Text { what: "a place's words could not be written" })
         };
         let registry = Path::new(home).join(CARGO_REGISTRY);
@@ -635,7 +636,7 @@ impl Looked {
                 return Ok(Looked::Closed { shown, miss: if error.kind() == io::ErrorKind::NotFound { Miss::Absent } else { Miss::Unreadable } });
             }
         };
-        let mut folders = { let alloc = global; crate::guarded::Scratch::new(alloc) };
+        let mut folders = { let alloc = global; std::vec::Vec::new() };
         // In the listing's order: sorted by the names' bytes (`Dir::entries`).
         let mut names = entries.filter_map(Result::ok).filter_map(|entry| {
             entry.file_type().ok().filter(|kind| kind.is_dir())?;
@@ -643,14 +644,14 @@ impl Looked {
         }).filter(|name| local::crates_io_folder(name)).collect::<std::vec::Vec<_>>();
         names.sort_unstable();
         for name in names {
-            let mut place = blaze_own::String::new_in(global);
-            place.str(shown.as_str()).str("/");
+            let mut place = String::new();
+            _ = core::fmt::Write::write_fmt(&mut place, format_args!("{}/", shown.as_str()));
             let at = place.as_str().len();
-            place.str(&name);
+            place.push_str(&name);
             {  folders.push((place, at)); }
         }
         if folders.is_empty() {
-            shown.str(" (no crates.io folder in it)");
+            shown.push_str(" (no crates.io folder in it)");
             return Ok(Looked::Closed { shown, miss: Miss::Absent });
         }
         Ok(Looked::Open { registry, folders })
@@ -670,7 +671,7 @@ fn adopt_local<'c>(
     root: &Path,
     cargo: &'c mut CargoCache,
     env: &FetchEnv<'_>,
-    unit: &Unit<'_, '_>,
+    unit: &Unit<'_>,
     tries: &mut std::vec::Vec<Try<'c>>,
 ) -> Result<bool, CliError> {
     match unit {
@@ -683,7 +684,7 @@ fn adopt_local_crate<'c>(
     root: &Path,
     cargo: &'c mut CargoCache,
     env: &FetchEnv<'_>,
-    unit: &Unit<'_, '_>,
+    unit: &Unit<'_>,
     tries: &mut std::vec::Vec<Try<'c>>,
 ) -> Result<bool, CliError> {
     let looked: &'c Looked = cargo.looked(env)?;
@@ -725,7 +726,7 @@ fn adopt_local_crate<'c>(
                 continue;
             }
         };
-        match local::adopt(unit, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack, env.heap.alloc()) {
+        match local::adopt(unit, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack, std::alloc::Global) {
             Ok((record, _)) => {
                 write_record(root, &record_path(&unit.key()), record.as_slice()).map_err(CliError::Fs)?;
                 return Ok(true);
@@ -765,9 +766,8 @@ mod net {
     use blaze_fetch::fetch::{Ask, Outcome};
     use blaze_fetch::plan::Unit;
     use blaze_fetch::{FetchIo, Limits, Machine, Method, NetFailure, Reply, Reserved, StoreFailure, Woke};
-    use std::sync::mpsc;
+    use std::sync::{Arc, mpsc};
     use blaze_ids::ContentId;
-    use blaze_own::Alloc;
 
     use blaze_fetch::local::{Miss, Tried, Try};
 
@@ -814,7 +814,7 @@ mod net {
 
     /// The machine and its IO, made at the command's first `Fetch` task.
     pub(super) struct Net<'f> {
-        machine: Machine<'f, 'f, 'static>,
+        machine: Machine<'f>,
         io: Io,
     }
 
@@ -822,7 +822,7 @@ mod net {
         /// The machine over the lock's plan, wanting nothing yet: a unit is wanted when the
         /// graph reaches it ([`Lockfile::want_ahead`]) or its task asks ([`Net::outcome`]), so
         /// a lock entry nothing reaches is never looked up or fetched.
-        pub(super) fn new(units: &'f [Unit<'f, 'static>], env: &FetchEnv<'_>) -> Net<'f> {
+        pub(super) fn new(units: Arc<[Unit<'f>]>, env: &FetchEnv<'_>) -> Net<'f> {
             let mut lan = env.lan_peer;
             #[cfg(test)]
             if !super::NETWORK.get() {
@@ -830,7 +830,7 @@ mod net {
             }
             let mut limits = Limits::REAL;
             limits.peer_race = lan.enabled;
-            let alloc = env.heap.alloc();
+            let alloc = std::alloc::Global;
             let machine = Machine::wanting(units, limits, alloc);
             let (to, answers) = mpsc::channel::<FetchEvent>();
             // The sources store beneath the home (`sources_native`). Empty with no home: then
@@ -891,7 +891,7 @@ mod net {
             root: &Path,
             cargo: &mut CargoCache,
             env: &FetchEnv<'_>,
-            units: &'f [Unit<'f, 'static>],
+            units: &[Unit<'f>],
             index: &[(ContentId, u32)],
             at: u32,
         ) -> Result<Result<Outcome, Untrusted>, CliError> {
@@ -933,25 +933,25 @@ mod net {
     }
 
     impl StepBudget {
-        pub(super) fn new(machine: &Machine<'_, '_, '_>, limit: u64) -> Self {
+        pub(super) fn new(machine: &Machine<'_>, limit: u64) -> Self {
             Self { stalled_steps: 0, last_settled: machine.settled(), limit }
         }
 
         pub(super) fn check(
             &self,
-            machine: &Machine<'_, '_, '_>,
+            machine: &Machine<'_>,
             at: u32,
-            heap: &'static blaze_own::Heap,
+            heap: std::alloc::Global,
         ) -> Result<(), CliError> {
             if self.stalled_steps >= self.limit {
-                let mut unit = blaze_own::String::new_in(heap.shared());
-                blaze_text::Writes::show(&mut unit, machine.unit(at));
+                let mut unit = String::new();
+                _ = core::fmt::Write::write_fmt(&mut unit, format_args!("{}", machine.unit(at)));
                 return Err(CliError::FetchStalled { unit, steps: self.stalled_steps });
             }
             Ok(())
         }
 
-        pub(super) fn after_step(&mut self, machine: &Machine<'_, '_, '_>) {
+        pub(super) fn after_step(&mut self, machine: &Machine<'_>) {
             let now_settled = machine.settled();
             if now_settled > self.last_settled {
                 self.last_settled = now_settled;
@@ -965,12 +965,12 @@ mod net {
     /// Drives `machine` over `io` until unit `at` settles using [`StepBudget`] (rule 18).
     #[cfg(test)]
     pub(super) fn settle_unit<I: FetchIo + ?Sized>(
-        machine: &mut Machine<'_, '_, '_>,
+        machine: &mut Machine<'_>,
         io: &mut I,
         at: u32,
         wait_most_ns: u64,
         limit: u64,
-        heap: &'static blaze_own::Heap,
+        heap: std::alloc::Global,
     ) -> Result<Outcome, CliError> {
         machine.want(at);
         let mut budget = StepBudget::new(machine, limit);
@@ -1009,7 +1009,7 @@ mod net {
         sources: std::string::String,
         /// For each unit whose `lookup` found it on no place of this machine: the places tried
         /// and what each gave, in words, for its finding if the network does not give it either.
-        tried: HashMap<u32, blaze_own::String<Alloc<'static>>>,
+        tried: HashMap<u32, String>,
         /// Why the LAN peer race is off (it has no driver until it is reimplemented).
         peer_off: Option<PeerOff>,
     }
@@ -1041,7 +1041,7 @@ mod net {
         /// Cargo's archive cache, the second place `lookup` tries.
         cargo: &'s mut CargoCache,
         env: &'s FetchEnv<'s>,
-        units: &'f [Unit<'f, 'static>],
+        units: &'s [Unit<'f>],
         index: &'s [(ContentId, u32)],
         /// The first error the store gave that is the tool's, not the unit's.
         failed: Option<CliError>,
@@ -1085,16 +1085,16 @@ mod net {
                     return false;
                 }
             }
-            let mut tries = { let alloc = self.env.heap.alloc();
-                let mut tries = crate::guarded::Scratch::new(alloc);
+            let mut tries = { let alloc = self.env.heap;
+                let mut tries = std::vec::Vec::new();
                 tries.push(Try { place: STORE_PLACE, miss: Miss::Absent });
                 tries
             };
             match adopt_local(self.root, &mut *self.cargo, self.env, unit, &mut tries) {
                 Ok(true) => true,
                 Ok(false) => {
-                    let mut words = blaze_own::String::new_in(self.env.heap.alloc());
-                    blaze_text::Writes::show(&mut words, &Tried { unit, tries: tries.as_slice() });
+                    let mut words = String::new();
+                    _ = core::fmt::Write::write_fmt(&mut words, format_args!("{}", &Tried { unit, tries: tries.as_slice() }));
                     drop(tries);
                     self.io.tried.insert(at, words);
                     false

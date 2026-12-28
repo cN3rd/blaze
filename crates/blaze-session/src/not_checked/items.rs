@@ -18,7 +18,6 @@
 //! name the one case: the refusal's debug, the record's error). [`keep`] reads it back where
 //! print.rs counts it.
 
-use blaze_mem::Frame;
 use blaze_run::guarded::GuardedVec;
 
 use crate::CliError;
@@ -56,7 +55,7 @@ pub(crate) fn keep<'f>(
         return Err(refused);
     };
     let file = file.unwrap_or("<no file>");
-    into.try_reserve(1).map_err(|_| CliError::Text { what: "the command's frame has no room for one more item not checked (blaze-cli not_checked/items.rs `keep`)" })?;
+    into.try_reserve(1).map_err(|_| CliError::Text { what: "cannot keep another item not checked" })?;
     into.push(Unchecked { cause, file, item });
     Ok(())
 }
@@ -69,27 +68,20 @@ pub(crate) fn keep<'f>(
 pub(crate) fn summary(
     own: u32,
     behind: super::Behind,
-    frame: &Frame,
-) -> Option<blaze_own::text::String<&Frame>> {
+) -> Option<String> {
     let items = |n: u32| if n == 1 { "item" } else { "items" };
     let all = own.saturating_add(behind.items);
     if all == 0 {
         return None;
     }
-    let mut words = blaze_own::text::format(
-        frame,
-        core::format_args!("the check is incomplete: blaze could not check {all} {}", items(all)),
-    );
+    let mut words = std::fmt::format(core::format_args!("the check is incomplete: blaze could not check {all} {}", items(all)));
     if behind.items > 0 {
         let failures = if behind.failures == 1 { "failure" } else { "failures" };
-        let more = blaze_own::text::format(
-            frame,
-            core::format_args!(": {} behind {} {failures}", behind.items, behind.failures),
-        );
+        let more = std::fmt::format(core::format_args!(": {} behind {} {failures}", behind.items, behind.failures));
         words.push_str(more.as_str());
         if own > 0 {
             let more =
-                blaze_own::text::format(frame, core::format_args!(", {own} for the reasons above"));
+                std::fmt::format(core::format_args!(", {own} for the reasons above"));
             words.push_str(more.as_str());
         }
     }

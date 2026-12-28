@@ -102,8 +102,8 @@ fn check_at(io: &TestWorld, checkout: Checkout) -> Checked {
     let root = io.dir().join(checkout.dir);
     let checked = engine_check_tests::with_opts_at(&root, 1, false, |mut opts| {
         opts.toolchain = super::shelf(io.home());
-        opts.place.home = Some(opts.frame.alloc_str(io.home().to_str().expect("fixture home")));
-        opts.place.start = Some(opts.frame.alloc_str(io.dir().to_str().expect("fixture root")));
+        opts.place.home = Some(opts.frame.text(io.home().to_str().expect("fixture home").to_owned()));
+        opts.place.start = Some(opts.frame.text(io.dir().to_str().expect("fixture root").to_owned()));
         opts.place.checkout = checkout.dir;
         super::check_with_opts(&root, opts, View::Person)
     });
@@ -360,8 +360,7 @@ pub fn sum() -> u32 {
 
     let check_widened = |io: &TestWorld, repo: Checkout, manifest: &str| -> Checked {
         let _manifest_guard = crate::units::ActiveManifestGuard::enter(
-            Some(manifest),
-            blaze_own::testing::heap().shared(),
+            Some(manifest)
         );
         check_at(io, repo)
     };

@@ -21,16 +21,12 @@ use std::sync::Arc;
 use blaze_launch::wire::run::{BYTES_PART_MOST, Down, FnSigHash, HotPatchUp, PatchBind, SlotSig};
 use blaze_launch::wire::{List, RecordId, WireError};
 use blaze_launch::{Slot, Txn};
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::Heap;
 use crate::fs_watch::{
     ChangedToken, DebounceOpts, FsWatcher, MAX_WATCHED_FDS, WatchDebouncer, WatchError,
     WatchEvent, WatchToken,
 };
 use blaze_zir::{Bodies, Edition, ItemBodyHash, ItemCutoff, ItemKind, ItemSigHash, ParseError};
 
-use crate::guarded::Scratch;
 use crate::run_parent::{Needs, WireOut};
 use crate::source_tree::{SourceError, SourceTree};
 #[cfg(test)]
@@ -122,7 +118,7 @@ pub(crate) enum DiffOutcome {
 #[must_use = "commit an unchanged edit, defer it, or submit it for acknowledgement"]
 #[derive(Debug)]
 pub(crate) struct PendingEdit {
-    pub(crate) changed_fns: Scratch<(PathBuf, String, bool)>,
+    pub(crate) changed_fns: Vec<(PathBuf, String, bool)>,
     snapshots: std::vec::Vec<(PathBuf, Option<Vec<ParsedFnSnapshot>>)>,
     paths: BTreeSet<PathBuf>,
 }
@@ -161,9 +157,9 @@ pub(crate) struct ParsedFnSnapshot {
 pub(crate) fn inspect_source_functions(
     path: &Path,
     src: &str,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> Result<Vec<ParsedFnSnapshot>, HotReloadError> {
-    let file = blaze_zir::outline_auto_extensions(src, Edition::Edition2024, Bodies::Parsed, alloc)
+    let file = blaze_zir::outline_auto_extensions(src, Edition::Edition2024, Bodies::Parsed)
         .map_err(|why| {
             let (line, diagnostic) = match why {
                 ParseError::Syntax { byte, message } => {
@@ -211,7 +207,7 @@ pub(crate) fn inspect_source_functions(
 /// Stateful parent-side hot-reload coordinator for `blaze run --live` / `--hot`.
 pub(crate) struct LiveReloadSession {
     checkout_dir: PathBuf,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     source_tree: Arc<SourceTree>,
     #[cfg(test)]
     last_delta_items: usize,
@@ -235,7 +231,7 @@ pub(crate) struct LiveReloadSession {
 impl LiveReloadSession {
     /// Starts watching workspace `.rs` sources under `checkout_dir` (skipping `target/`, `.git/`,
     /// `.blaze/`, and `node_modules/`), bounded by [`MAX_WATCHED_FDS`].
-    pub(crate) fn open(checkout_dir: &Path, heap: &'static Heap) -> Result<LiveReloadSession, HotReloadError> {
+    pub(crate) fn open(checkout_dir: &Path, heap: std::alloc::Global) -> Result<LiveReloadSession, HotReloadError> {
         let watcher = FsWatcher::new().map_err(HotReloadError::Watch)?;
         let mut session = LiveReloadSession {
             checkout_dir: checkout_dir.to_path_buf(),
@@ -341,7 +337,7 @@ impl LiveReloadSession {
                     return Err(HotReloadError::WatchCoverage { what: "source watch limit exceeded" });
                 }
                 self.watch_single_path(&file)?;
-                let alloc = self.heap.alloc();
+                let alloc = std::alloc::Global;
                 if let Some(text) = read_source(&file)? {
                     self.index_source(&file, Some(text.as_str()))?;
                     let fns = inspect_source_functions(&file, text.as_str(), alloc)?;
@@ -525,10 +521,10 @@ impl LiveReloadSession {
     /// Synchronizes newly published function slots from `Needs` into `self.slot_state`,
     /// emitting `Down::SlotSig` for any newly observed slots so the child enforces `FnSigHash`
     /// safety on every subsequent `Down::PatchSlot`.
-    pub(crate) fn sync_published_slots<A: core::alloc::Allocator>(
+    pub(crate) fn sync_published_slots(
         &mut self,
         needs: &Needs<'_>,
-        out: &mut std::vec::Vec<u8, A>,
+        out: &mut std::vec::Vec<u8>,
         seq: &mut u64,
     ) -> Result<usize, HotReloadError> {
         let mut new_sigs = std::vec::Vec::new();
@@ -598,7 +594,7 @@ impl LiveReloadSession {
             self.retry_paths.extend(batch.paths.iter().cloned());
             return Err(HotReloadError::PatchInFlight);
         }
-        let mut changed_fns = { let alloc = self.heap.alloc(); Scratch::new(alloc) };
+        let mut changed_fns = { let alloc = std::alloc::Global; Vec::new() };
         let mut first_error = None;
         let paths: BTreeSet<_> = self.retry_paths.iter().chain(&batch.paths).cloned().collect();
         let mut snapshots = std::vec::Vec::with_capacity(paths.len());
@@ -664,7 +660,7 @@ impl LiveReloadSession {
         path: &Path,
         changed_fns: &mut Vec<(PathBuf, String, bool)>,
     ) -> Result<Option<Vec<ParsedFnSnapshot>>, HotReloadError> {
-        let alloc = self.heap.alloc();
+        let alloc = std::alloc::Global;
         let text = read_source(path)?;
         if text.is_some() {
             // Directory notifications can introduce a file without a dedicated
@@ -714,10 +710,10 @@ impl LiveReloadSession {
         &mut self,
         edit: PendingEdit,
         candidates: &[CompiledCandidate],
-        out: &mut WireOut<Alloc<'_>>,
+        out: &mut WireOut,
         seq: &mut u64,
         now_ns: u64,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<DiffOutcome, HotReloadError> {
         if edit.changed_fns.is_empty() {
             self.commit_unchanged(edit);
@@ -729,7 +725,7 @@ impl LiveReloadSession {
             self.defer_edit(edit);
             return Ok(DiffOutcome::Deferred);
         }
-        let mut binds = { Scratch::new(alloc) };
+        let mut binds = { Vec::new() };
         let mut updates = std::vec::Vec::with_capacity(candidates.len().min(1024));
         let mut changed = std::vec::Vec::new();
         let mut symbols = BTreeSet::new();
@@ -874,7 +870,7 @@ impl LiveReloadSession {
         builder: blaze_ladder::code_records::Builder,
         shelf: &str,
         unit: blaze_id::CrateItemKey,
-        alloc: Alloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<std::vec::Vec<CompiledCandidate>, std::string::String> {
         use blaze_ladder::code_records::{MemoryStore, RecordRun, entry_of, statics::entry_record};
         use blaze_ladder::refusal::SourceFile;
@@ -995,13 +991,12 @@ fn read_source(path: &Path) -> Result<Option<std::string::String>, HotReloadErro
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, BTreeSet, CompiledCandidate, DiffOutcome, Down, Duration, FnSigHash, HotPatchUp,
+        BTreeSet, CompiledCandidate, DiffOutcome, Down, Duration, FnSigHash, HotPatchUp,
         HotReloadError, LiveReloadSession, LtHash, Path, PendingEdit, RecordId, ReloadBatch, Slot,
         Txn, fs, inspect_source_functions,
     };
     use blaze_launch::wire::run::HotPatchRefuse;
     use blaze_launch::wire::split;
-    use blaze_own::testing::heap as test_heap;
     use crate::source_tree::file_contribution;
 
     fn dispatch_batch(session: &mut LiveReloadSession, edit: PendingEdit) -> (Txn, u64) {
@@ -1019,8 +1014,8 @@ mod tests {
                 label: name.as_str().to_owned(),
             });
         }
-        let alloc = Alloc::global();
-        let mut out = crate::run_parent::wire_out(alloc);
+        let alloc = std::alloc::Global;
+        let mut out = crate::run_parent::wire_out();
         let mut seq = 0;
         let diff = session.diff_and_emit_patch(edit, &candidates, &mut out, &mut seq, 1, alloc)
             .expect("encode complete patch");
@@ -1046,7 +1041,7 @@ mod tests {
         fs::create_dir_all(&dir).expect("create workspace");
         let path = dir.join("main.rs");
         fs::write(&path, "fn tick() -> u32 { 1 }").expect("seed file");
-        let mut session = LiveReloadSession::open(&dir, test_heap()).expect("open workspace");
+        let mut session = LiveReloadSession::open(&dir, std::alloc::Global).expect("open workspace");
         let original = session.source_snapshots[&path].clone();
         let drained = session.stats_snapshot().delta_items_drained;
         fs::write(&path, "fn tick() -> u32 { 2 }").expect("edit body");
@@ -1099,7 +1094,7 @@ mod tests {
             impl B { fn tick() {} }
             fn λ() {}
         "###;
-        let alloc = test_heap().alloc();
+        let alloc = std::alloc::Global;
         let snapshots = inspect_source_functions(path, source, alloc).expect("valid Rust literals");
         assert_eq!(snapshots.len(), 5);
         let keys: BTreeSet<_> = snapshots.iter().map(|snapshot| snapshot.key).collect();
@@ -1139,7 +1134,7 @@ mod tests {
         let modified = "fn value() -> u32 { 2 }\n";
         fs::write(&a, original).expect("seed a");
         fs::write(&b, original).expect("seed b");
-        let mut session = LiveReloadSession::open(&dir, test_heap()).expect("watch sources");
+        let mut session = LiveReloadSession::open(&dir, std::alloc::Global).expect("watch sources");
         let original_a = session.source_snapshots[&a].clone();
         fs::write(&a, modified).expect("edit a");
         fs::write(&b, "fn value() { let x = ; }").expect("break b");
@@ -1209,7 +1204,7 @@ mod tests {
                 }
                 root.to_bytes()
             };
-            let mut session = LiveReloadSession::open(&dir, test_heap()).expect("open watcher");
+            let mut session = LiveReloadSession::open(&dir, std::alloc::Global).expect("open watcher");
             assert_eq!(session.workspace_lthash().to_bytes(), cold());
             let before = session.stats_snapshot();
 
@@ -1276,7 +1271,7 @@ mod tests {
         let main_rs = src_dir.join("main.rs");
         fs::write(&main_rs, "fn tick() -> i32 { 1 }\nfn keep() -> i32 { 2 }\n").expect("write v1");
 
-        let mut session = LiveReloadSession::open(&dir, test_heap()).expect("open session");
+        let mut session = LiveReloadSession::open(&dir, std::alloc::Global).expect("open session");
         assert!(session.watched_count() >= 2, "must watch src/ and src/main.rs");
 
         let sym_tick = [0xAA; 32];
@@ -1338,8 +1333,8 @@ mod tests {
             },
         ];
 
-        let alloc = Alloc::global();
-        let mut out = crate::run_parent::wire_out(alloc);
+        let alloc = std::alloc::Global;
+        let mut out = crate::run_parent::wire_out();
         let mut seq = 10u64;
         assert_eq!(
             session.diff_and_emit_patch(changed, &[], &mut out, &mut seq, 0, alloc).expect("no candidate"),

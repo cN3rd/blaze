@@ -10,8 +10,6 @@
 //! main.rs `close` prints one line a cause and kind ([`lines`]) and fails the command.
 
 use blaze_drive::Kind;
-#[cfg(test)]
-use blaze_mem::Frame;
 use blaze_run::guarded::GuardedVec;
 
 use crate::CliError;
@@ -41,7 +39,7 @@ pub(crate) fn keep<'f>(
         return Err(refused);
     }
     let Ok(cause) = core::str::from_utf8(words) else { return Err(refused) };
-    into.try_reserve(1).map_err(|_| CliError::Text { what: "the command's frame has no room for one more task not run (blaze-cli not_checked/tasks.rs `keep`)" })?;
+    into.try_reserve(1).map_err(|_| CliError::Text { what: "cannot keep another task not run" })?;
     into.push(NotRun { cause, kind: kind.name() });
     Ok(())
 }
@@ -52,15 +50,14 @@ pub(crate) fn keep<'f>(
 /// tasks were not run.
 pub(crate) fn lines(
     tasks: &[NotRun<'_>],
-    frame: &Frame,
     each: &mut dyn FnMut(&str) -> Result<(), CliError>,
 ) -> Result<usize, CliError> {
-    let mut sorted = GuardedVec::from_slice_in(tasks, blaze_own::Alloc::of(frame));
+    let mut sorted = GuardedVec::from_slice(tasks);
     sorted.sort_unstable();
     let text = |_: core::fmt::Error| CliError::Text { what: "a not-run line's words" };
     for group in crate::adjacent_runs(sorted.as_slice(), |a, b| a == b) {
         let Some(first) = group.first() else { continue };
-        let mut words = blaze_own::text::String::new_in(frame);
+        let mut words = String::new();
         core::fmt::write(
             &mut words,
             format_args!(
@@ -80,7 +77,6 @@ pub(crate) fn lines(
 mod tests {
     use super::{NotRun, keep, lines};
     use blaze_drive::Kind;
-    use blaze_mem::{Frame, Tag};
 
     /// Three bodies stopped by one cause and one by another: two lines, each cause once with
     /// its exact count, never a line a task. Prints "test ... ok". Control: print one line a
@@ -88,14 +84,13 @@ mod tests {
     #[test]
     fn one_cause_is_one_line_with_its_count() -> Result<(), std::boxed::Box<dyn core::error::Error>>
     {
-        let frame = Frame::with_reserve(1 << 20, Tag::Other)?;
         let mut kept: super::GuardedVec<NotRun<'_>> =
-            super::GuardedVec::new_in(frame.arena().alloc());
+            super::GuardedVec::new();
         for cause in ["the crates' inputs", "the crates' inputs", "a lock", "the crates' inputs"] {
             keep(&mut kept, Kind::BodyCheck, cause.as_bytes())?;
         }
         let mut out = std::vec::Vec::new();
-        let n = lines(&kept, &frame, &mut |line| {
+        let n = lines(&kept, &mut |line| {
             out.push(std::string::String::from(line));
             Ok(())
         })?;

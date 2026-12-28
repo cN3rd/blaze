@@ -1,8 +1,6 @@
 use blaze_drive::fetch_task;
 use blaze_fetch::plan::Unit;
-use blaze_own::Alloc;
-use blaze_own::String as OwnString;
-use blaze_text::Writes as _;
+use std::string::String as OwnString;
 
 use super::{FetchEnv, Lockfile, record_path, run, sources_dir};
 use crate::work::Did;
@@ -27,17 +25,22 @@ fn archive() -> std::vec::Vec<u8> {
     zip.finish().expect("archive")
 }
 
-fn lock_text(sha256: &[u8; 32]) -> OwnString<Alloc<'static>> {
-    let mut text = OwnString::new_in(Alloc::global());
-    text.str("version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"c\",\n]\n\n")
-        .str("[[package]]\nname = \"c\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"")
-        .hex_bytes(sha256)
-        .str("\"\n");
+fn lock_text(sha256: &[u8; 32]) -> OwnString {
+    use core::fmt::Write as _;
+    let mut text = OwnString::from(concat!(
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"c\",\n]\n\n",
+        "[[package]]\nname = \"c\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"",
+    ));
+    for byte in sha256 {
+        write!(text, "{byte:02x}").unwrap();
+    }
+    text.push_str("\"\n");
     text
 }
 
-fn env<'a>(home: &'a str, cargo_home: &'a str) -> FetchEnv<'a> {
+fn env<'a>(home: &'a str, cargo_home: &'a str, locks: &'a super::FetchStorage) -> FetchEnv<'a> {
     FetchEnv {
+        locks,
         checkout: "one",
         served: crate::engine_script_reads::Served::Simulated,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
@@ -55,11 +58,11 @@ fn env<'a>(home: &'a str, cargo_home: &'a str) -> FetchEnv<'a> {
         target: crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
         target_given: false,
         target_sysroot_env: None,
-        heap: blaze_own::testing::heap(),
+        heap: std::alloc::Global,
     }
 }
 
-fn unit_c<'a>(units: &'a [Unit<'a, 'static>]) -> &'a Unit<'a, 'static> {
+fn unit_c<'a>(units: &'a [Unit<'a>]) -> &'a Unit<'a> {
     units.iter().find(|unit| matches!(unit, Unit::Crate { name: "c", .. })).expect("registry unit")
 }
 
@@ -69,14 +72,14 @@ fn offline_miss_never_starts_the_network_machine() {
     let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
     let home = temp.path().join("home");
     let cargo_home = temp.path().join("cargo");
-    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap());
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let locks = super::FetchStorage::default();
+    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap(), &locks);
     let lock = lock_text(&[42; 32]);
-    let mut lockfile = Lockfile::read(lock.as_bytes(), env.heap, &frame).expect("lock");
-    let name = fetch_task::name(unit_c(lockfile.units));
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    let name = fetch_task::name(unit_c(&lockfile.units));
     lockfile.want_ahead(core::iter::once(name), &env);
     assert!(lockfile.net.is_none());
-    assert!(matches!(run(&mut lockfile, &env, name, &frame).expect("offline fetch"), Did::Hole(..)));
+    assert!(matches!(run(&mut lockfile, &env, name).expect("offline fetch"), Did::Hole(..)));
     assert!(lockfile.net.is_none());
 }
 
@@ -90,32 +93,32 @@ fn a_unit_in_cargos_cache_is_adopted_by_the_locks_pin_and_held() {
     let bytes = archive();
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes));
     let lock = lock_text(&sha256);
-    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap());
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let locks = super::FetchStorage::default();
+    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap(), &locks);
 
     std::fs::write(&cargo_archive, &bytes).expect("archive");
-    let mut lockfile = Lockfile::read(lock.as_bytes(), env.heap, &frame).expect("lock");
-    let unit = unit_c(lockfile.units);
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    let unit = unit_c(&lockfile.units);
     let name = fetch_task::name(unit);
     let path = record_path(&unit.key());
-    let did = run(&mut lockfile, &env, name, &frame).expect("adoption");
+    let did = run(&mut lockfile, &env, name).expect("adoption");
     assert!(matches!(did, Did::Done(record) if record.out == name.subject && record.findings.is_empty()));
     let root = sources_dir(&env).expect("sources");
-    let (want, _) = blaze_fetch::unpack::crate_record("c", "1.0.0", sha256, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack, Alloc::global()).expect("network record");
+    let (want, _) = blaze_fetch::unpack::crate_record("c", "1.0.0", sha256, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack, std::alloc::Global).expect("network record");
     assert_eq!(std::fs::read(root.join(&path)).expect("adopted record"), want.as_slice());
 
     std::fs::remove_file(&cargo_archive).expect("remove cargo archive");
-    let mut lockfile = Lockfile::read(lock.as_bytes(), env.heap, &frame).expect("lock");
-    assert!(matches!(run(&mut lockfile, &env, name, &frame).expect("stored fetch"), Did::Done(_)));
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    assert!(matches!(run(&mut lockfile, &env, name).expect("stored fetch"), Did::Done(_)));
 
     let bad_home = temp.path().join("other-home");
     std::fs::create_dir_all(cargo_home.join("registry/cache/index.crates.io-1949cf8c6b5b557f")).expect("cache");
     let mut tampered = bytes.clone();
     *tampered.last_mut().expect("gzip trailer") ^= 1;
     std::fs::write(&cargo_archive, tampered).expect("tampered archive");
-    let bad_env = self::env(bad_home.to_str().unwrap(), cargo_home.to_str().unwrap());
-    let mut lockfile = Lockfile::read(lock.as_bytes(), bad_env.heap, &frame).expect("lock");
-    let did = run(&mut lockfile, &bad_env, name, &frame).expect("tamper");
+    let bad_env = self::env(bad_home.to_str().unwrap(), cargo_home.to_str().unwrap(), &locks);
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    let did = run(&mut lockfile, &bad_env, name).expect("tamper");
     assert!(!matches!(did, Did::Done(_)), "tampered archive must not be adopted");
     assert!(!sources_dir(&bad_env).expect("other sources").join(path).exists());
 }
@@ -132,14 +135,14 @@ fn a_tampered_archive_in_cargos_cache_is_refused_and_named() {
     *bytes.last_mut().expect("gzip trailer") ^= 1;
     let got = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes));
     std::fs::write(&cargo_archive, &bytes).expect("tampered archive");
-    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap());
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let locks = super::FetchStorage::default();
+    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap(), &locks);
     let lock = lock_text(&sha256);
-    let mut lockfile = Lockfile::read(lock.as_bytes(), env.heap, &frame).expect("lock");
-    let unit = unit_c(lockfile.units);
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    let unit = unit_c(&lockfile.units);
     let name = fetch_task::name(unit);
     let path = record_path(&unit.key());
-    let did = run(&mut lockfile, &env, name, &frame).expect("fetch");
+    let did = run(&mut lockfile, &env, name).expect("fetch");
     let words = match did {
         Did::Hole(_, words) | Did::FailedSaying(_, words) => words.to_owned(),
         Did::Done(record) => {
@@ -148,10 +151,8 @@ fn a_tampered_archive_in_cargos_cache_is_refused_and_named() {
         }
         _ => panic!("tampered archive must be refused"),
     };
-    let mut pin = OwnString::new_in(Alloc::global());
-    pin.hex_bytes(&sha256);
-    let mut actual = OwnString::new_in(Alloc::global());
-    actual.hex_bytes(&got);
+    let pin = format!("{:x}", blaze_ids::ContentId(sha256));
+    let actual = format!("{:x}", blaze_ids::ContentId(got));
     assert!(words.contains("c 1.0.0") && words.contains("registry/cache"), "{words}");
     assert!(words.contains(pin.as_str()) && words.contains(actual.as_str()), "{words}");
     assert!(!sources_dir(&env).expect("sources").join(path).exists());
@@ -167,20 +168,20 @@ fn a_second_worktree_fetches_and_adopts_nothing() {
     let bytes = archive();
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes));
     std::fs::write(&cargo_archive, bytes).expect("archive");
-    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap());
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let locks = super::FetchStorage::default();
+    let env = env(home.to_str().unwrap(), cargo_home.to_str().unwrap(), &locks);
     let lock = lock_text(&sha256);
-    let mut lockfile = Lockfile::read(lock.as_bytes(), env.heap, &frame).expect("lock");
-    let unit = unit_c(lockfile.units);
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    let unit = unit_c(&lockfile.units);
     let name = fetch_task::name(unit);
     let path = record_path(&unit.key());
-    assert!(matches!(run(&mut lockfile, &env, name, &frame).expect("first worktree"), Did::Done(_)));
+    assert!(matches!(run(&mut lockfile, &env, name).expect("first worktree"), Did::Done(_)));
     let record = sources_dir(&env).expect("sources").join(&path);
     assert!(record.exists(), "the shared source store, not a checkout, owns the record");
     std::fs::remove_file(cargo_archive).expect("remove cargo cache");
     let first = std::fs::read(&record).expect("first record");
-    let mut lockfile = Lockfile::read(lock.as_bytes(), env.heap, &frame).expect("lock");
-    assert!(matches!(run(&mut lockfile, &env, name, &frame).expect("second worktree"), Did::Done(_)));
+    let mut lockfile = Lockfile::read(lock.as_bytes().to_vec(), &locks).expect("lock");
+    assert!(matches!(run(&mut lockfile, &env, name).expect("second worktree"), Did::Done(_)));
     assert_eq!(std::fs::read(record).expect("shared record"), first);
 }
 
@@ -245,8 +246,8 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         std::fs::write(&credentials, format!("[registries.corp]\ntoken = \"{GOOD}\"\n"))
             .expect("write real credentials");
         let credentials_text = std::fs::read_to_string(&credentials).expect("read credentials");
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let heap = std::alloc::Global;
+        let alloc = std::alloc::Global;
         let input = ResolveInput::new("corp", INDEX, CredentialsFiles {
             credentials_toml: Some(&credentials_text), ..CredentialsFiles::default()
         });
@@ -256,12 +257,12 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         let bytes = archive();
         let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes));
         let units = [Unit::Crate {
-            package: LockId(0), name: "c", version: OwnString::from_str_in("1.0.0", alloc), sha256,
+            package: LockId(0), name: "c", version: OwnString::from("1.0.0"), sha256,
         }];
         let mut limits = Limits::REAL;
         limits.reserve_from = u64::MAX;
         limits.peer_race = false;
-        let mut machine = Machine::wanting(&units, limits, alloc);
+        let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
         machine.set_crate_origin(0, CrateOrigin::from_outcome(INDEX, DOWNLOAD, true, credential, alloc));
         let spy = || Spy {
             expected: GOOD, archive: bytes.to_vec(), pending: VecDeque::new(),
@@ -276,7 +277,7 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         )]);
         assert!(network.stored.contains_key(&units[0].key()));
 
-        let mut machine = Machine::wanting(&units, limits, alloc);
+        let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
         let input = ResolveInput::new("corp", INDEX, CredentialsFiles::default());
         let env: &[(&str, &str)] = &[("CARGO_REGISTRIES_CORP_TOKEN", BAD)];
         let credential = resolve_credential(&input, &env, &mut NoCredentialProcess, alloc).expect("bad token source");
@@ -286,7 +287,7 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
             .expect("401 outcome");
         assert_eq!(outcome, Outcome::Failed(Why::Status { status: 401 }));
         let info = machine.unauthorized(0).expect("structured unauthorized report");
-        let rendered = blaze_text::text_in(alloc, |out| out.show(info));
+        let rendered = std::format!("{}", info);
         assert!(rendered.as_str().contains("corp"));
         assert!(rendered.as_str().contains("CARGO_REGISTRIES_CORP_TOKEN"));
         assert!(!rendered.as_str().contains(BAD));
@@ -336,24 +337,24 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
         }
     }
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
     let mut limits = Limits::REAL;
     limits.peer_race = false;
     const MANY: u32 = 650;
-    let mut units = blaze_run::guarded::GuardedVec::with_capacity_in(MANY as usize, alloc);
+    let mut units = blaze_run::guarded::GuardedVec::with_capacity(MANY as usize);
     for i in 0..MANY {
         let mut sha = [0; 32];
         sha[..4].copy_from_slice(&i.to_le_bytes());
-        let mut version = OwnString::new_in(alloc);
-        version.str("0.1.").int(i);
+        let mut version = OwnString::new();
+        _ = core::fmt::Write::write_fmt(&mut version, format_args!("0.1.{}", i));
         units.push(Unit::Crate { package: LockId(i), name: "dep", version, sha256: sha });
     }
     let io = || ScriptedIo {
         pending: VecDeque::new(), waits_per_answer: 2, waits_since_answer: 0,
         total_waits: 0, stuck: false,
     };
-    let mut machine = Machine::wanting(units.as_slice(), limits, alloc);
+    let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
     let mut sequential = io();
     for at in 0..MANY {
         assert!(!matches!(
@@ -364,7 +365,7 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
     assert!(sequential.total_waits > super::net::STEPS_MOST);
     assert_eq!(machine.settled(), u64::from(MANY));
 
-    let mut machine = Machine::wanting(units.as_slice(), limits, alloc);
+    let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
     for at in 0..MANY { machine.want(at); }
     let mut queued = io();
     assert!(!matches!(
@@ -374,9 +375,9 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
     assert!(queued.total_waits > super::net::STEPS_MOST);
 
     let stuck = [Unit::Crate {
-        package: LockId(0), name: "stuck-dep", version: OwnString::from_str_in("0.4.2", alloc), sha256: [7; 32],
+        package: LockId(0), name: "stuck-dep", version: OwnString::from("0.4.2"), sha256: [7; 32],
     }];
-    let mut machine = Machine::wanting(&stuck, limits, alloc);
+    let mut machine = Machine::wanting(stuck.as_slice().into(), limits, alloc);
     let mut stalled = ScriptedIo { stuck: true, ..io() };
     match super::net::settle_unit(&mut machine, &mut stalled, 0, 1_000_000, super::net::STEPS_MOST, heap) {
         Err(crate::CliError::FetchStalled { unit, steps }) => {

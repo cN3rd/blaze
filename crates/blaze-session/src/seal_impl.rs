@@ -20,7 +20,6 @@ use core::fmt;
 
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use blaze_mem::Frame;
 
 /// Size limits encountered when encoding the last-answer record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,13 +92,13 @@ fn check(len: u32, body: &[u8]) -> [u8; 16] {
 }
 
 /// The sealed bytes of `last` and `leaves`.
-pub(crate) fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<u8>, SealError> {
+pub(crate) fn seal(last: &[u8], leaves: &[u8]) -> Result<GuardedVec<u8>, SealError> {
     let too_big = |_| SealError::BodyTooLarge;
     let last_len = u32::try_from(last.len()).map_err(too_big)?;
     let body_len = last.len().checked_add(leaves.len()).and_then(|n| n.checked_add(4)).ok_or(SealError::BodyTooLarge)?;
     let len = u32::try_from(body_len).map_err(too_big)?;
     let size = HEADER.checked_add(body_len).ok_or(SealError::SizeOverflow)?;
-    let mut bytes = GuardedVec::with_capacity_in(size, frame.arena().alloc());
+    let mut bytes = GuardedVec::with_capacity(size);
     bytes.extend_from_slice(SEAL_MAGIC);
     bytes.extend_from_slice(&len.to_le_bytes());
     bytes.extend_from_slice(&[0; 16]);
@@ -131,8 +130,7 @@ pub(crate) fn open(bytes: &[u8], plant: Plant) -> Result<(&[u8], &[u8]), Torn> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
-    use blaze_mem::Frame;
+    use blaze_sim::{Broke, Config, Tape, check as sim_check};
 
     use super::{Plant, SealError, open, seal};
 
@@ -147,7 +145,6 @@ mod tests {
     /// bytes, and (c) with any subset of its 4-byte words reaching the disk, the file as long as
     /// either version. Each reads as whole-old, whole-new or absent.
     fn crashes(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-        let frame = Frame::new(blaze_mem::Tag::Other).map_err(|e| Broke::Harness(std::format!("{e}")))?;
         let (old_last, old_leaves) = draw(tape, "old");
         let (new_last, new_leaves) = draw(tape, "new");
         let harness = |e: SealError| {
@@ -155,8 +152,8 @@ mod tests {
             drop(e);
             Broke::Harness(words)
         };
-        let old = seal(&old_last, &old_leaves, &frame).map_err(harness)?.as_slice().to_vec();
-        let new = seal(&new_last, &new_leaves, &frame).map_err(harness)?.as_slice().to_vec();
+        let old = seal(&old_last, &old_leaves).map_err(harness)?.as_slice().to_vec();
+        let new = seal(&new_last, &new_leaves).map_err(harness)?.as_slice().to_vec();
         let whole = |bytes: &[u8], what: &str| -> Result<(), Broke> {
             match open(bytes, plant) {
                 Err(_) => Ok(()),
@@ -198,6 +195,19 @@ mod tests {
 
     #[test]
     fn the_oracle_catches_an_ignored_check() {
-        control(Config::cases(2000), Plant::None, Plant::CheckIgnored, "neither old nor new", crashes);
+        {
+            let config = Config::cases(2000);
+            let run = crashes;
+            let expected = "neither old nor new";
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::None))
+                .expect("the clean run must pass");
+            let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::CheckIgnored) {
+                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                result => result,
+            });
+            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+                if failed.failure.origin == blaze_sim::Origin::Oracle
+                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+        };
     }
 }

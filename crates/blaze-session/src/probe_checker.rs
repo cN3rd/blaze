@@ -15,14 +15,12 @@
 //!    `#[stable]`/`#[unstable]` stability gating on resolved sysroot items.
 //! 5. Body type & borrow checking (`ProjectWorld::each_body` + `check_borrows`).
 
-use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::probe_check::{
     Cause, CheckerId, Checked, CompileProbe, CrateName, Edition as ProbeEdition, PrintKind, PrintProbe,
     ProbeAnswer, ProbeChecker, Question, checker_id,
@@ -42,14 +40,7 @@ use blaze_ladder::front2::project::{ProjectWorld, Refused as BodyRefused};
 use blaze_ladder::front2::reads::FactKind;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::types::Why as TypeWhy;
-use blaze_mem::{Frame, Tag};
-use blaze_own::Alloc;
 use std::sync::Arc as OwnArc;
-use blaze_own::Bump;
-use blaze_own::Erased;
-use blaze_own::Heap;
-use blaze_own::SharedAlloc;
-use String as OwnString;
 use std::vec::Vec as OwnVec;
 use blaze_proc_macro::record::DirStore;
 use blaze_proc_macro::script_probes::{ProbeStore, ScriptProbes};
@@ -57,9 +48,9 @@ use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts, SeenRoot};
 use blaze_scope::crate_scope::{Ready, Solved, resolve_kept};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::items_record;
-use blaze_scope::lib_features::{LibFeatures, LibFeaturesOpts};
+use blaze_scope::lib_features::{LibFeatures};
 use blaze_scope::names_record;
-use blaze_scope::resolve::{CrateInput, SourceTexts, aligned};
+use blaze_scope::resolve::{CrateInput, ScopeStorage, SourceTexts, aligned_ref};
 use blaze_scope::task::{Cfg, Serial};
 use blaze_surface::lang_features::{self, Lang};
 use blaze_surface::{Edition as SurfaceEdition, ItemKind, Namespace, RefusedWhy, ScopeError};
@@ -73,14 +64,12 @@ const PROBE_CRATE_KEY_DOMAIN: &str = "blaze-cli probe crate key 1";
 const PROBE_ROOT_PATH: &str = "/virtual/probe/src/lib.rs";
 const PROBE_FOLDER: &str = "/virtual/probe/";
 
-/// Virtual reservation for per-probe scope & type-check scratch frames (unmapped on drop).
-const PROBE_FRAME_RESERVE: usize = 1 << 30;
 /// Opens the command's front-end `rustc` probe checker and its CAS `<store>/probes/` record store.
 pub(crate) fn open_command_rustc_probes(
     home_root: crate::store::HomeRoot<'_>,
     tc_id: ToolchainId,
     producers: &Producers,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
 ) -> Result<ScriptProbes, std::string::String> {
     let blaze_dir = home_root
         .open_dir()
@@ -102,9 +91,9 @@ pub(crate) struct BlazeProbeChecker {
     store: PathBuf,
     tc_id: ToolchainId,
     producers: Producers,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     id: CheckerId,
-    sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot, SharedAlloc<'static>>>>,
+    sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot, std::alloc::Global>>>,
     lib_features: Mutex<BTreeMap<std::string::String, Arc<[std::string::String]>>>,
 }
 
@@ -116,7 +105,7 @@ const _: fn() = || {
 struct PackOnlyTexts<'a> {
     crates: &'a [blaze_world::ToolchainCrate<'a>],
     packs: &'a [PackView<'a>],
-    frame: &'a Frame,
+    decoded: &'a elsa::FrozenVec<Vec<u8>>,
 }
 impl<'a> SourceTexts<'a> for PackOnlyTexts<'a> {
     fn read(&self, krate: usize, path: &str) -> Option<&'a str> {
@@ -124,9 +113,9 @@ impl<'a> SourceTexts<'a> for PackOnlyTexts<'a> {
         let rel = path.strip_prefix(u.shown_from)?;
         let pack = self.packs.get(krate)?;
         let entry = pack.find_entry(rel)?;
-        let bytes: &'a [u8] = match entry.read_in(self.frame).ok()? {
+        let bytes: &'a [u8] = match entry.read_in().ok()? {
             FileBytes::Borrowed(b) => b,
-            FileBytes::Owned(b) => self.frame.alloc_slice_copy(b.as_slice()),
+            FileBytes::Owned(b) => self.decoded.push_get(b),
         };
         core::str::from_utf8(bytes).ok()
     }
@@ -143,7 +132,7 @@ impl BlazeProbeChecker {
         store: PathBuf,
         tc_id: ToolchainId,
         producers: Producers,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Self {
         let id = make_checker_id(&producers, tc_id);
         Self {
@@ -161,7 +150,7 @@ impl BlazeProbeChecker {
         &self,
         target: &str,
         tc: &blaze_world::Toolchain<'_, blaze_ladder::crates::ShelfFile>,
-    ) -> Result<OwnArc<crate::native_sysroot::ResolvedHostSysroot, SharedAlloc<'static>>, std::string::String> {
+    ) -> Result<OwnArc<crate::native_sysroot::ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
         {
             let guard = self.sysroots.lock();
             if let Some(hit) = guard.get(target) {
@@ -196,14 +185,11 @@ impl BlazeProbeChecker {
                 return Ok(Arc::clone(hit));
             }
         }
-        let frame = Frame::with_reserve(256 << 20, Tag::Other)
-            .map_err(|e| std::format!("reserve lib_features frame: {e:?}"))?;
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
+        let decoded = elsa::FrozenVec::new();
 
         let tc_crates = tc.crates();
-        let texts = PackOnlyTexts { crates: tc_crates, packs: tc_packs, frame: &frame };
-        let mut scanner = LibFeatures::new(LibFeaturesOpts { alloc });
+        let texts = PackOnlyTexts { crates: tc_crates, packs: tc_packs, decoded: &decoded };
+        let mut scanner = LibFeatures::new();
         for (idx, u) in tc_crates.iter().enumerate() {
             // Only `#![feature(staged_api)]` sysroot crates declare library stability features
             // (matches `native_module_compile::scan_host_feature_rows` and `rustc`'s `lib_features`).
@@ -214,19 +200,19 @@ impl BlazeProbeChecker {
                 continue;
             }
             let atoms = {
-                let mut atoms = crate::guarded::Scratch::with_capacity(u.cfg.len() + u.features.len(), alloc);
+                let mut atoms = std::vec::Vec::with_capacity(u.cfg.len() + u.features.len());
                 atoms.extend_from_slice(u.cfg);
                 for &f in u.features {
                     atoms.push(("feature", Some(f)));
                 }
                 atoms
             };
-            let cfg = Cfg::from_atoms(atoms.as_slice(), alloc);
+            let cfg = Cfg::from_atoms(atoms.as_slice());
             if let Err(err) = scanner.scan(&texts, idx, u.root, &cfg) {
                 return Err(std::format!("scanning library features of `{}` for `{target}`: {err}", u.name));
             }
         }
-        let listed = scanner.listed(alloc);
+        let listed = scanner.listed();
         let mut names: std::vec::Vec<std::string::String> =
             std::vec::Vec::with_capacity(listed.declared.len() + listed.mentioned.len());
         for &f in listed.declared.iter() {
@@ -243,9 +229,9 @@ impl BlazeProbeChecker {
         Ok(Arc::clone(entry))
     }
 
-    fn check_print<'a>(&self, p: &PrintProbe<'_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+    fn check_print<'a>(&self, p: &PrintProbe<'_>, alloc: std::alloc::Global) -> ProbeAnswer {
         if let PrintKind::Other("target-features") = p.what {
-            return match { blaze_build_script::probe::target_features(p.target, alloc) } {
+            return match { blaze_build_script::probe::target_features(p.target) } {
                 Some(text) => ProbeAnswer::Printed(text),
                 None => ProbeAnswer::Unknown(Cause::Target),
             };
@@ -253,10 +239,10 @@ impl BlazeProbeChecker {
         let shelf_path = self.store.join(blaze_toolchain::shelf::HOME_SHELF);
         let mut shelf = DirShelf::new(shelf_path.to_string_lossy().into_owned());
         let Ok(manifest_file) = blaze_toolchain::shelf::open_manifest(&mut shelf, self.tc_id) else {
-            return ProbeAnswer::Unknown(Cause::Sysroot { krate: GuardedString::from_str_in("manifest", alloc) });
+            return ProbeAnswer::Unknown(Cause::Sysroot { krate: std::string::String::from("manifest") });
         };
         let Ok(tc_view) = ToolchainView::open(manifest_file.as_ref(), self.tc_id) else {
-            return ProbeAnswer::Unknown(Cause::Sysroot { krate: GuardedString::from_str_in("manifest", alloc) });
+            return ProbeAnswer::Unknown(Cause::Sysroot { krate: std::string::String::from("manifest") });
         };
         match p.what {
             PrintKind::Cfg => {
@@ -266,7 +252,7 @@ impl BlazeProbeChecker {
                 let mut rows: std::vec::Vec<(&str, Option<&str>)> = iter.collect();
                 rows.sort_unstable();
                 rows.dedup();
-                let mut out = GuardedString::new_in(alloc);
+                let mut out = std::string::String::new();
                 for (name, val) in rows {
                     out.push_str(name);
                     if let Some(value) = val {
@@ -282,12 +268,12 @@ impl BlazeProbeChecker {
         }
     }
 
-    fn check_compile<'a>(&self, c: &CompileProbe<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+    fn check_compile<'a>(&self, c: &CompileProbe<'_>, alloc: std::alloc::Global) -> ProbeAnswer {
         let rejected = |msg: &str| checked(1, Some(msg), &[], alloc);
         let incomplete = |item: &str, why: &str| {
             ProbeAnswer::Unknown(Cause::Incomplete {
-                item: GuardedString::from_str_in(item, alloc),
-                why: GuardedString::from_str_in(why, alloc),
+                item: std::string::String::from(item),
+                why: std::string::String::from(why),
             })
         };
 
@@ -319,25 +305,19 @@ impl BlazeProbeChecker {
         }
 
         // 3. Open pinned toolchain for `c.target` and load/reuse its cached sysroot records.
-        let tc_frame = match Frame::with_reserve(256 << 20, Tag::Other) {
-            Ok(f) => f,
-            Err(e) => return incomplete("probe", &std::format!("reserve toolchain frame: {e:?}")),
-        };
-        let tc_erased = Erased::new(&tc_frame);
-        let tc_bump = tc_erased.bump();
-        let target_in_tc = tc_bump.alloc_str(c.target);
+        let tc_storage = blaze_world::WorldStorage::default();
         let tc = match crate::native_sysroot::open_host_toolchain(
             &self.store,
             self.tc_id,
-            target_in_tc,
-            tc_bump,
+            c.target,
+            &tc_storage,
         ) {
             Ok(tc) => tc,
             Err(err) => {
                 if err.contains("no target") || err.contains("has no cfg") || err.contains("unknown target") {
                     return ProbeAnswer::Unknown(Cause::Target);
                 }
-                return ProbeAnswer::Unknown(Cause::Sysroot { krate: GuardedString::from_str_in(c.target, alloc) });
+                return ProbeAnswer::Unknown(Cause::Sysroot { krate: std::string::String::from(c.target) });
             }
         };
 
@@ -349,14 +329,14 @@ impl BlazeProbeChecker {
         }
 
         let tc_crates = tc.crates();
-        let mut tc_packs = GuardedVec::with_capacity_in(tc_crates.len(), tc_erased.handle());
+        let mut tc_packs = std::vec::Vec::with_capacity(tc_crates.len());
         for u in tc_crates.iter() {
             let bytes = tc.pack(u);
             match PackView::open_verified(bytes) {
                 Ok(view) => tc_packs.push(view),
                 Err(_) => {
                     return ProbeAnswer::Unknown(Cause::Sysroot {
-                        krate: GuardedString::from_str_in(u.name, alloc),
+                        krate: std::string::String::from(u.name),
                     });
                 }
             }
@@ -397,13 +377,7 @@ impl BlazeProbeChecker {
         };
 
         // 4. Assemble synthetic probe crate (index 0) + toolchain sysroot crates (index 1..).
-        let check_frame = match Frame::with_reserve(PROBE_FRAME_RESERVE, Tag::Other) {
-            Ok(f) => f,
-            Err(e) => return incomplete("probe", &std::format!("reserve check frame: {e:?}")),
-        };
-        let check_erased = Erased::new(&check_frame);
-        let check_bump = check_erased.bump();
-        let check_alloc = check_erased.handle();
+        let check_alloc = std::alloc::Global;
 
         let pkg_edition = match edition::PackageEdition::of_manifest(pkg_ed_str) {
             Ok(ed) => ed,
@@ -411,19 +385,19 @@ impl BlazeProbeChecker {
         };
         let is_bin = c.line.crate_types.is_empty()
             || (c.line.crate_types.len() == 1 && c.line.crate_types[0] == "bin");
-        let probe_name: &str = check_bump.alloc_str(c.crate_name.name());
+        let probe_name = c.crate_name.name();
         let unit_kind = if is_bin {
-            UnitKind::Bin(OwnString::from_str_in(probe_name, check_alloc))
+            UnitKind::Bin(probe_name.to_owned())
         } else {
             UnitKind::Lib
         };
 
-        let probe_cfg = build_probe_cfg(resolved_sysroot.target_cfg(), c, check_bump);
-        let probe_key = probe_crate_key(c, probe_cfg);
+        let probe_cfg = build_probe_cfg(resolved_sysroot.target_cfg(), c);
+        let probe_key = probe_crate_key(c, &probe_cfg);
 
         let tc_base = 1usize;
         let total_crates = tc_base + tc_crates.len();
-        let mut crates = GuardedVec::with_capacity_in(total_crates, check_erased.handle());
+        let mut crates = std::vec::Vec::with_capacity(total_crates);
         crates.push(CrateInput {
             name: probe_name,
             key: probe_key,
@@ -433,33 +407,23 @@ impl BlazeProbeChecker {
             shown_from: PROBE_FOLDER,
             features: &[],
             deps: &[],
-            cfg: probe_cfg,
+            cfg: &probe_cfg,
             script: None,
         });
-        for u in tc_crates.iter() {
-            let mut deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity(u.deps.len());
-            for &(name, dep_idx) in u.deps {
-                deps.push((check_bump.alloc_str(name), tc_base + dep_idx));
-            }
-            let mut cfg_copy: OwnVec<(&str, Option<&str>), Bump<'_>> =
-                OwnVec::with_capacity(u.cfg.len());
-            for &(k, v) in u.cfg {
-                cfg_copy.push((check_bump.alloc_str(k), v.map(|val| &*check_bump.alloc_str(val))));
-            }
-            let mut feats_copy: OwnVec<&str, Bump<'_>> = OwnVec::with_capacity(u.features.len());
-            for &f in u.features {
-                feats_copy.push(check_bump.alloc_str(f));
-            }
+        let dependencies: Vec<Vec<_>> = tc_crates.iter().map(|u| {
+            u.deps.iter().map(|&(alias, dep)| (alias, tc_base + dep)).collect()
+        }).collect();
+        for (u, deps) in tc_crates.iter().zip(&dependencies) {
             crates.push(CrateInput {
-                name: check_bump.alloc_str(u.name),
+                name: u.name,
                 key: u.key,
                 edition: u.edition,
                 implicit: u.implicit,
-                root: check_bump.alloc_str(u.root),
-                shown_from: check_bump.alloc_str(u.shown_from),
-                features: feats_copy.into_bump_slice(),
-                deps: deps.into_bump_slice(),
-                cfg: cfg_copy.into_bump_slice(),
+                root: u.root,
+                shown_from: u.shown_from,
+                features: u.features,
+                deps,
+                cfg: u.cfg,
                 script: None,
             });
         }
@@ -484,13 +448,8 @@ impl BlazeProbeChecker {
         }
 
         // 5. Name & macro resolution of crate 0 against the pre-resolved sysroot (`resolve_kept`).
-        let scope_frame = match Frame::with_reserve(PROBE_FRAME_RESERVE, Tag::Other) {
-            Ok(f) => f,
-            Err(e) => return incomplete("probe", &std::format!("reserve scope frame: {e:?}")),
-        };
-        let scope_erased = Erased::new(&scope_frame);
-        let scope_bump = scope_erased.bump();
-        let scope_alloc = scope_erased.handle();
+        let scope_storage = ScopeStorage::default();
+        let decoded = elsa::FrozenVec::new();
 
         let probe_env = match CrateEnv::of(
             EnvFacts {
@@ -504,8 +463,7 @@ impl BlazeProbeChecker {
                 test_or_bench: c.line.test,
                 bin_exes: BinNames::NONE,
                 meta: None,
-            },
-            scope_alloc,
+            }
         ) {
             Ok(env) => env,
             Err(e) => return incomplete("probe", &std::format!("crate env: {e:?}")),
@@ -516,7 +474,7 @@ impl BlazeProbeChecker {
             probe_env,
             tc_crates,
             tc_packs: tc_packs.as_slice(),
-            frame: &scope_frame,
+            decoded: &decoded,
             file_read_denied: &file_read_denied,
         };
         let sysroot_kept = crate::native_sysroot::ResolvedHostSysrootKept::new(tc_base, &resolved_sysroot);
@@ -528,13 +486,13 @@ impl BlazeProbeChecker {
             &Serial,
             &ready,
             &sysroot_kept,
-            scope_bump,
+            &scope_storage,
         ) {
             Ok(ok) => ok,
             Err((at, err)) => {
                 if let Some(path) = file_read_denied.borrow().as_deref() {
                     return ProbeAnswer::Unknown(Cause::FileRead {
-                        path: GuardedString::from_str_in(path, alloc),
+                        path: std::string::String::from(path),
                     });
                 }
                 let name = crates.get(at).map_or("probe", |cr| cr.name);
@@ -544,7 +502,7 @@ impl BlazeProbeChecker {
 
         if let Some(path) = file_read_denied.borrow().as_deref() {
             return ProbeAnswer::Unknown(Cause::FileRead {
-                path: GuardedString::from_str_in(path, alloc),
+                path: std::string::String::from(path),
             });
         }
 
@@ -560,7 +518,7 @@ impl BlazeProbeChecker {
         let mut imported_defs: std::vec::Vec<LibKey> = std::vec::Vec::new();
         for mod_key in &done_keys {
             let Some(resolved) = root_names.done.get(mod_key) else { continue };
-            let scope = resolved.scope.as_ref();
+            let scope = &resolved.scope;
             for err in scope.errors.iter() {
                 match err {
                     ScopeError::Import { path, .. } => {
@@ -603,7 +561,7 @@ impl BlazeProbeChecker {
                             return match reason {
                                 RefusedMacroOutcome::ProgramError(msg) => rejected(&msg),
                                 RefusedMacroOutcome::FileRead(path) => ProbeAnswer::Unknown(Cause::FileRead {
-                                    path: GuardedString::from_str_in(&path, alloc),
+                                    path: std::string::String::from(&path),
                                 }),
                                 RefusedMacroOutcome::Incomplete(why_str) => incomplete(name, &why_str),
                             };
@@ -620,7 +578,7 @@ impl BlazeProbeChecker {
         // Binary crate without `#![no_main]` and not `--test` must define `fn main`.
         if is_bin && !crate_attrs.no_main && !c.line.test {
             let has_main = root_names.done.get(&root_names.root).map_or(false, |r| {
-                r.scope.as_ref()
+                r.scope
                     .bindings
                     .iter()
                     .any(|b| b.ns == Namespace::Values && b.name == "main")
@@ -631,31 +589,33 @@ impl BlazeProbeChecker {
         }
 
         // 6. Freeze crate 0 records and build `ProjectWorld::from_records` over `[crate 0, sysroot...]`.
-        let nr = match names_record::encode(scope_erased.arena(), root_names) {
+        let nr = match names_record::encode(root_names) {
             Ok(b) => b,
             Err(e) => return incomplete("probe", &std::format!("names_record encode: {e:?}")),
         };
-        let ir = match items_record::encode(root_names, scope_alloc) {
+        let ir = match items_record::encode(root_names) {
             Ok(b) => b,
             Err(e) => return incomplete("probe", &std::format!("items_record encode: {e:?}")),
         };
-        let probe_names_bytes: &[u8] = aligned(&nr, check_bump);
-        let probe_items_bytes: &[u8] = aligned(&ir, check_bump);
+        let aligned_records = ScopeStorage::default();
+        let probe_names_bytes = aligned_ref(&nr, &aligned_records);
+        let probe_items_bytes = aligned_ref(&ir, &aligned_records);
+        let modules = elsa::FrozenVec::new();
 
-        let mut kept_names: OwnVec<&[u8], Bump<'_>> = OwnVec::with_capacity(total_crates);
-        let mut kept_names_proofs: OwnVec<Option<names_record::Verified<'_>>, Bump<'_>> =
+        let mut kept_names: Vec<&[u8]> = OwnVec::with_capacity(total_crates);
+        let mut kept_names_proofs: Vec<Option<names_record::Verified<'_>>> =
             OwnVec::with_capacity(total_crates);
-        let mut kept_items: OwnVec<&[u8], Bump<'_>> = OwnVec::with_capacity(total_crates);
-        let mut kept_items_proofs: OwnVec<Option<items_record::VerifiedItems<'_>>, Bump<'_>> =
+        let mut kept_items: Vec<&[u8]> = OwnVec::with_capacity(total_crates);
+        let mut kept_items_proofs: Vec<Option<items_record::VerifiedItems<'_>>> =
             OwnVec::with_capacity(total_crates);
-        let mut kept_proc_macros: OwnVec<bool, Bump<'_>> = OwnVec::with_capacity(total_crates);
-        let mut kept_tc_packs: OwnVec<Option<PackView<'_>>, Bump<'_>> =
+        let mut kept_proc_macros: Vec<bool> = OwnVec::with_capacity(total_crates);
+        let mut kept_tc_packs: Vec<Option<PackView<'_>>> =
             OwnVec::with_capacity(total_crates);
-        let mut kept_mapped_expansions: OwnVec<Option<&[u8]>, Bump<'_>> =
+        let mut kept_mapped_expansions: Vec<Option<&[u8]>> =
             OwnVec::with_capacity(total_crates);
 
-        let mut probe_exps: OwnVec<(LibKey, &str), Bump<'_>> = OwnVec::new();
-        let mut probe_origins: OwnVec<(LibKey, &[u8]), Bump<'_>> = OwnVec::new();
+        let mut probe_exps: Vec<(LibKey, &str)> = OwnVec::new();
+        let mut probe_origins: Vec<(LibKey, &[u8])> = OwnVec::new();
         {
             let mut e_map: BTreeMap<LibKey, (&str, &[u8])> = BTreeMap::new();
             for (call, exp) in root_names.expansions.iter() {
@@ -668,20 +628,17 @@ impl BlazeProbeChecker {
                 }
             }
             for (call, (text, orig)) in e_map {
-                probe_exps.push((call, check_bump.alloc_str(text)));
-                probe_origins.push((call, check_bump.alloc_slice_copy(orig)));
+                probe_exps.push((call, text));
+                probe_origins.push((call, orig));
             }
         }
-        let probe_exps_slice = probe_exps.into_bump_slice();
-        let probe_origins_slice = probe_origins.into_bump_slice();
-        let probe_source_in_check: &str = check_bump.alloc_str(source);
-        let probe_files: &[(&str, &str)] = check_bump.alloc_slice_copy(&[("src/lib.rs", probe_source_in_check)]);
+        let probe_files = [("src/lib.rs", source)];
 
         kept_names.push(probe_names_bytes);
         kept_names_proofs.push(
             names_record::Verified::check_header(probe_names_bytes)
                 .ok()
-                .map(|v| v.bind_bump_cache(check_bump)),
+                .map(|v| v.bind_cache(modules.push_get(Box::new(v.new_module_cache())))),
         );
         kept_items.push(probe_items_bytes);
         kept_items_proofs.push(items_record::VerifiedItems::check_header(probe_items_bytes).ok());
@@ -692,37 +649,37 @@ impl BlazeProbeChecker {
         for (tc_idx, u) in tc_crates.iter().enumerate() {
             let Some(cached) = resolved_sysroot.crate_at(tc_idx) else {
                 return ProbeAnswer::Unknown(Cause::Sysroot {
-                    krate: GuardedString::from_str_in(u.name, alloc),
+                    krate: std::string::String::from(u.name),
                 });
             };
             let n_bytes = cached.names.bytes();
             let i_bytes = cached.items.bytes();
             let Some(exp_v2) = cached.expansions_v2() else {
                 return ProbeAnswer::Unknown(Cause::Sysroot {
-                    krate: GuardedString::from_str_in(u.name, alloc),
+                    krate: std::string::String::from(u.name),
                 });
             };
             kept_names.push(n_bytes);
             kept_names_proofs.push(
                 names_record::Verified::check_header(n_bytes)
                     .ok()
-                    .map(|v| v.bind_bump_cache(check_bump)),
+                    .map(|v| v.bind_cache(modules.push_get(Box::new(v.new_module_cache())))),
             );
             kept_items.push(i_bytes);
             kept_items_proofs.push(items_record::VerifiedItems::check_header(i_bytes).ok());
             kept_proc_macros.push(u.implicit.proc_macro);
             let Some(&pack) = tc_packs.get(tc_idx) else {
                 return ProbeAnswer::Unknown(Cause::Sysroot {
-                    krate: GuardedString::from_str_in(u.name, alloc),
+                    krate: std::string::String::from(u.name),
                 });
             };
             kept_tc_packs.push(Some(pack));
             kept_mapped_expansions.push(Some(exp_v2));
         }
 
-        let mut keys_vec: OwnVec<CrateItemKey, Bump<'_>> = OwnVec::with_capacity(total_crates);
-        let mut names_vec: OwnVec<&str, Bump<'_>> = OwnVec::with_capacity(total_crates);
-        let mut lang_crates: OwnVec<usize, Bump<'_>> = OwnVec::with_capacity(tc_crates.len());
+        let mut keys_vec: Vec<CrateItemKey> = OwnVec::with_capacity(total_crates);
+        let mut names_vec: Vec<&str> = OwnVec::with_capacity(total_crates);
+        let mut lang_crates: Vec<usize> = OwnVec::with_capacity(tc_crates.len());
         for (idx, cr) in crates.iter().enumerate() {
             keys_vec.push(cr.key);
             names_vec.push(cr.name);
@@ -730,25 +687,26 @@ impl BlazeProbeChecker {
                 lang_crates.push(idx);
             }
         }
-        let keys_slice = keys_vec.into_bump_slice();
-        let names_slice = names_vec.into_bump_slice();
-        let lang_crates_slice = lang_crates.into_bump_slice();
+        let keys_slice = keys_vec.as_slice();
+        let names_slice = names_vec.as_slice();
+        let lang_crates_slice = lang_crates.as_slice();
 
-        let load = check_frame.alloc(ProbeLoad {
-            names: kept_names.into_bump_slice(),
-            names_proofs: kept_names_proofs.into_bump_slice(),
-            items: kept_items.into_bump_slice(),
-            items_proofs: kept_items_proofs.into_bump_slice(),
-            proc_macros: kept_proc_macros.into_bump_slice(),
-            probe_files,
-            tc_packs: kept_tc_packs.into_bump_slice(),
-            probe_exps: probe_exps_slice,
-            probe_origins: probe_origins_slice,
-            mapped_expansions: kept_mapped_expansions.into_bump_slice(),
-            frame: &check_frame,
-        });
-        let log: &Log<'_> = check_frame.alloc(Log::new(names_slice, check_alloc));
-        let records: &Records<'_> = check_frame.alloc(Records::new(keys_slice, load, log, &check_frame, check_alloc));
+        let load = ProbeLoad {
+            names: kept_names.as_slice(),
+            names_proofs: kept_names_proofs.as_slice(),
+            items: kept_items.as_slice(),
+            items_proofs: kept_items_proofs.as_slice(),
+            proc_macros: kept_proc_macros.as_slice(),
+            probe_files: &probe_files,
+            tc_packs: kept_tc_packs.as_slice(),
+            probe_exps: &probe_exps,
+            probe_origins: &probe_origins,
+            mapped_expansions: kept_mapped_expansions.as_slice(),
+            decoded: &decoded,
+        };
+        let log = Log::new(names_slice, check_alloc);
+        let records_storage = blaze_ladder::front2::source::RecordsStorage::default();
+        let records = &Records::new(keys_slice, &load, &log, &records_storage, check_alloc);
 
         // Check stability of every sysroot item directly imported via `use` / `pub use`.
         imported_defs.sort_unstable();
@@ -763,17 +721,18 @@ impl BlazeProbeChecker {
             }
         }
 
-        let mut world = match ProjectWorld::from_records(records, &check_frame, lang_crates_slice, self.heap.alloc()) {
+        let sources = ProbeBodySources {
+            source,
+            env: &child_env,
+            env_reads: &env_reads,
+            file_read_denied: &file_read_denied,
+        };
+        let locals = blaze_ladder::front2::locals::LocalSources::default();
+        let mut world = match ProjectWorld::from_records(records, &locals, lang_crates_slice, check_alloc) {
             Ok(w) => w,
             Err(err) => return incomplete("probe", &std::format!("front2 init failed: {err:?}")),
         };
-        let body_sources = check_frame.alloc(ProbeBodySources {
-            source: probe_source_in_check,
-            env: check_bump.alloc_slice_copy(&child_env),
-            env_reads: &env_reads,
-            file_read_denied: &file_read_denied,
-        });
-        world.set_body_sources(body_sources);
+        world.set_body_sources(&sources);
 
         // 7. Check every item head declared in crate 0 (`type`, `trait`, `struct`, `enum`,
         //    `union`, `impl`, `fn`, `const`, `static`).
@@ -814,7 +773,7 @@ impl BlazeProbeChecker {
 
         if let Some(path) = file_read_denied.borrow().as_deref() {
             return ProbeAnswer::Unknown(Cause::FileRead {
-                path: GuardedString::from_str_in(path, alloc),
+                path: std::string::String::from(path),
             });
         }
         if !records.errors().is_empty() {
@@ -895,7 +854,8 @@ impl ProbeChecker for BlazeProbeChecker {
         self.id
     }
 
-    fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+    fn check(&self, question: &Question<'_>) -> ProbeAnswer {
+        let alloc = std::alloc::Global;
         match question {
             Question::Compile(c) => self.check_compile(c, alloc),
             Question::Print(p) => self.check_print(p, alloc),
@@ -925,10 +885,10 @@ fn checked<'a>(
     errors: u32,
     first: Option<&str>,
     reads: &[std::string::String],
-    alloc: Alloc<'a>,
-) -> ProbeAnswer<'a> {
+    alloc: std::alloc::Global,
+) -> ProbeAnswer {
     let sorted = {
-        let mut names = crate::guarded::Scratch::with_capacity(reads.len(), alloc);
+        let mut names = std::vec::Vec::with_capacity(reads.len());
         for name in reads {
             names.push(name.as_str());
         }
@@ -938,11 +898,11 @@ fn checked<'a>(
     };
     let mut answer = Checked {
         errors,
-        first: first.map(|msg| GuardedString::from_str_in(msg, alloc)),
-        env_read: GuardedVec::with_capacity_in(sorted.len(), alloc),
+        first: first.map(|msg| std::string::String::from(msg)),
+        env_read: std::vec::Vec::with_capacity(sorted.len()),
     };
     for &name in sorted.iter() {
-        answer.env_read.push(GuardedString::from_str_in(name, alloc));
+        answer.env_read.push(std::string::String::from(name));
     }
     ProbeAnswer::Checked(answer)
 }
@@ -1057,14 +1017,13 @@ fn scan_crate_inner_attrs(source: &str, edition: parser::Edition) -> CrateInnerA
 }
 
 fn build_probe_cfg<'b>(
-    base_cfg: &[(blaze_own::String<SharedAlloc<'static>>, Option<blaze_own::String<SharedAlloc<'static>>>)],
-    c: &CompileProbe<'_, '_>,
-    bump: Bump<'b>,
-) -> &'b [(&'b str, Option<&'b str>)] {
-    let mut cfg: OwnVec<(&'b str, Option<&'b str>), Bump<'b>> =
+    base_cfg: &'b [(String, Option<String>)],
+    c: &'b CompileProbe<'_>,
+) -> Vec<(&'b str, Option<&'b str>)> {
+    let mut cfg: Vec<(&'b str, Option<&'b str>)> =
         OwnVec::with_capacity(base_cfg.len() + c.line.cfgs.len() + 8);
     for (k, v) in base_cfg {
-        cfg.push((bump.alloc_str(k.as_str()), v.as_deref().map(|val| &*bump.alloc_str(val))));
+        cfg.push((k.as_str(), v.as_deref()));
     }
     if c.line.test {
         cfg.push(("test", None));
@@ -1092,20 +1051,20 @@ fn build_probe_cfg<'b>(
                     "panic" => {
                         if let Some(mode) = v {
                             cfg.retain(|(name, _)| *name != "panic");
-                            cfg.push(("panic", Some(bump.alloc_str(mode))));
+                            cfg.push(("panic", Some(mode)));
                         }
                     }
                     "relocation-model" => {
                         if let Some(mode) = v {
                             cfg.retain(|(name, _)| *name != "relocation_model");
-                            cfg.push(("relocation_model", Some(bump.alloc_str(mode))));
+                            cfg.push(("relocation_model", Some(mode)));
                         }
                     }
                     "target-feature" => {
                         if let Some(list) = v {
                             for feat in list.split(',') {
                                 if let Some(added) = feat.strip_prefix('+') {
-                                    cfg.push(("target_feature", Some(bump.alloc_str(added))));
+                                    cfg.push(("target_feature", Some(added)));
                                 } else if let Some(removed) = feat.strip_prefix('-') {
                                     cfg.retain(|(name, val)| !(*name == "target_feature" && *val == Some(removed)));
                                 }
@@ -1133,17 +1092,17 @@ fn build_probe_cfg<'b>(
     for &raw_cfg in c.line.cfgs.iter() {
         if let Some((k, rest)) = raw_cfg.split_once('=') {
             let val = rest.trim().trim_matches('"');
-            cfg.push((bump.alloc_str(k.trim()), Some(bump.alloc_str(val))));
+            cfg.push((k.trim(), Some(val)));
         } else {
-            cfg.push((bump.alloc_str(raw_cfg.trim()), None));
+            cfg.push((raw_cfg.trim(), None));
         }
     }
     cfg.sort_unstable();
     cfg.dedup();
-    cfg.into_bump_slice()
+    cfg
 }
 
-fn probe_crate_key(c: &CompileProbe<'_, '_>, cfg: &[(&str, Option<&str>)]) -> CrateItemKey {
+fn probe_crate_key(c: &CompileProbe<'_>, cfg: &[(&str, Option<&str>)]) -> CrateItemKey {
     let mut h = Hasher::new(PROBE_CRATE_KEY_DOMAIN);
     h.part(c.target.as_bytes());
     h.part(c.crate_name.name().as_bytes());
@@ -1160,7 +1119,7 @@ fn probe_crate_key(c: &CompileProbe<'_, '_>, cfg: &[(&str, Option<&str>)]) -> Cr
     CrateItemKey(h.finish())
 }
 
-fn format_scope_path(path: &blaze_surface::Path<'_, &str>) -> std::string::String {
+fn format_scope_path(path: &blaze_surface::Path<&str>) -> std::string::String {
     let mut out = std::string::String::new();
     for (idx, seg) in path.segments.iter().enumerate() {
         if idx > 0 {
@@ -1207,9 +1166,9 @@ fn classify_refused_macro_note(
 fn check_one_want<'w, 'a>(
     world: &mut ProjectWorld<'w, &'w Records<'w>>,
     want: Want,
-    check_alloc: Alloc<'_>,
-    out_alloc: Alloc<'a>,
-) -> Option<ProbeAnswer<'a>> {
+    check_alloc: std::alloc::Global,
+    out_alloc: std::alloc::Global,
+) -> Option<ProbeAnswer> {
     match world.want_digest(want, check_alloc) {
         Ok(_) => {
             let misses = world.want_type_misses(want);
@@ -1217,8 +1176,8 @@ fn check_one_want<'w, 'a>(
                 let msg = std::format!("error[E0412]: unresolved type in signature: {first:?}");
                 let Ok(count) = u32::try_from(misses.len()) else {
                     return Some(ProbeAnswer::Unknown(Cause::Incomplete {
-                        item: GuardedString::from_str_in(&std::format!("{want:?}"), out_alloc),
-                        why: GuardedString::from_str_in("unresolved type count exceeds u32", out_alloc),
+                        item: std::string::String::from(&std::format!("{want:?}")),
+                        why: std::string::String::from("unresolved type count exceeds u32"),
                     }));
                 };
                 return Some(checked(count, Some(&msg), &[], out_alloc));
@@ -1231,8 +1190,8 @@ fn check_one_want<'w, 'a>(
                 return Some(match outcome {
                     HeadErrorOutcome::ProgramError(msg) => checked(1, Some(&msg), &[], out_alloc),
                     HeadErrorOutcome::Incomplete(why) => ProbeAnswer::Unknown(Cause::Incomplete {
-                        item: GuardedString::from_str_in(&std::format!("{want:?}"), out_alloc),
-                        why: GuardedString::from_str_in(&why, out_alloc),
+                        item: std::string::String::from(&std::format!("{want:?}")),
+                        why: std::string::String::from(&why),
                     }),
                 });
             }
@@ -1240,8 +1199,8 @@ fn check_one_want<'w, 'a>(
                 return Some(match classify_type_why(why) {
                     HeadErrorOutcome::ProgramError(msg) => checked(1, Some(&msg), &[], out_alloc),
                     HeadErrorOutcome::Incomplete(why) => ProbeAnswer::Unknown(Cause::Incomplete {
-                        item: GuardedString::from_str_in(&std::format!("{want:?}"), out_alloc),
-                        why: GuardedString::from_str_in(&why, out_alloc),
+                        item: std::string::String::from(&std::format!("{want:?}")),
+                        why: std::string::String::from(&why),
                     }),
                 });
             }
@@ -1250,13 +1209,13 @@ fn check_one_want<'w, 'a>(
         Err(HeadDigestError::Ensure { error, .. }) => match classify_head_error(&error) {
             HeadErrorOutcome::ProgramError(msg) => Some(checked(1, Some(&msg), &[], out_alloc)),
             HeadErrorOutcome::Incomplete(why) => Some(ProbeAnswer::Unknown(Cause::Incomplete {
-                item: GuardedString::from_str_in(&std::format!("{want:?}"), out_alloc),
-                why: GuardedString::from_str_in(&why, out_alloc),
+                item: std::string::String::from(&std::format!("{want:?}")),
+                why: std::string::String::from(&why),
             })),
         },
         Err(err) => Some(ProbeAnswer::Unknown(Cause::Incomplete {
-            item: GuardedString::from_str_in(&std::format!("{want:?}"), out_alloc),
-            why: GuardedString::from_str_in(&std::format!("{err:?}"), out_alloc),
+            item: std::string::String::from(&std::format!("{want:?}")),
+            why: std::string::String::from(&std::format!("{err:?}")),
         })),
     }
 }
@@ -1440,7 +1399,7 @@ struct ProbeScopeSources<'a> {
     probe_env: CrateEnv<'a>,
     tc_crates: &'a [blaze_world::ToolchainCrate<'a>],
     tc_packs: &'a [PackView<'a>],
-    frame: &'a Frame,
+    decoded: &'a elsa::FrozenVec<Vec<u8>>,
     file_read_denied: &'a RefCell<Option<std::string::String>>,
 }
 
@@ -1461,9 +1420,9 @@ impl<'a> SourceTexts<'a> for ProbeScopeSources<'a> {
         let rel = path.strip_prefix(u.shown_from)?;
         let pack = self.tc_packs.get(tc_idx)?;
         let entry = pack.find_entry(rel)?;
-        let bytes: &'a [u8] = match entry.read_in(self.frame).ok()? {
+        let bytes: &'a [u8] = match entry.read_in().ok()? {
             FileBytes::Borrowed(b) => b,
-            FileBytes::Owned(b) => self.frame.alloc_slice_copy(b.as_slice()),
+            FileBytes::Owned(b) => self.decoded.push_get(b),
         };
         core::str::from_utf8(bytes).ok()
     }
@@ -1495,7 +1454,7 @@ struct ProbeLoad<'a> {
     probe_exps: &'a [(LibKey, &'a str)],
     probe_origins: &'a [(LibKey, &'a [u8])],
     mapped_expansions: &'a [Option<&'a [u8]>],
-    frame: &'a Frame,
+    decoded: &'a elsa::FrozenVec<Vec<u8>>,
 }
 
 impl<'a> Load<'a> for ProbeLoad<'a> {
@@ -1528,9 +1487,9 @@ impl<'a> Load<'a> for ProbeLoad<'a> {
         }
         let pack = self.tc_packs.get(krate).copied().flatten()?;
         let entry = pack.find_entry(path.as_str())?;
-        let bytes: &'a [u8] = match entry.read_in(self.frame).ok()? {
+        let bytes: &'a [u8] = match entry.read_in().ok()? {
             FileBytes::Borrowed(b) => b,
-            FileBytes::Owned(b) => self.frame.alloc_slice_copy(b.as_slice()),
+            FileBytes::Owned(b) => self.decoded.push_get(b),
         };
         core::str::from_utf8(bytes).ok()
     }
@@ -1637,10 +1596,10 @@ impl BodySources for ProbeBodySources<'_> {
     fn run_proc_macro<'b>(
         &self,
         _krate: usize,
-        _def: &blaze_expand::MacroDefinition<'_>,
+        _def: &blaze_expand::MacroDefinition,
         _call: blaze_expand::ProcCall<'_>,
-        _alloc: Alloc<'b>,
-    ) -> Result<blaze_expand::Produced<'b>, blaze_expand::HostError> {
+        _: std::alloc::Global,
+    ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         Err(blaze_expand::HostError {
             ask: blaze_expand::HostAsk::ProcMacro,
             why: blaze_expand::HostWhy::Refused,
@@ -1653,7 +1612,7 @@ impl BodySources for ProbeBodySources<'_> {
         _call: blaze_scope::left_reads::CallAt<'_>,
         _reads: &blaze_expand::Reads,
         _span: core::ops::Range<usize>,
-        _alloc: Alloc<'_>,
+        _alloc: std::alloc::Global,
     ) -> u32 {
         0
     }
@@ -1671,7 +1630,7 @@ mod tests {
     use blaze_proc_macro::record::DirStore;
     use blaze_proc_macro::script_probes::{MemProbeStore, ProbeStore, ScriptProbes, answer_probe};
 
-    use super::{Alloc, BlazeProbeChecker, Erased, Frame, Tag};
+    use super::BlazeProbeChecker;
 
     /// Wraps `BlazeProbeChecker` to count exact front-end invocations for CAS cache-hit proofs.
     struct CountingChecker {
@@ -1690,9 +1649,9 @@ mod tests {
             self.inner.id()
         }
 
-        fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+        fn check(&self, question: &Question<'_>) -> ProbeAnswer {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            self.inner.check(question, alloc)
+            self.inner.check(question)
         }
     }
 
@@ -1704,7 +1663,7 @@ mod tests {
     fn make_real_checker() -> Arc<CountingChecker> {
         let store = real_home_dir();
         let producers = crate::producers::table(&crate::producers::scripts_source().expect("scripts source")).expect("producer table");
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
         let inner = BlazeProbeChecker::new(
             store.clone(),
             blaze_toolchain::PINNED,
@@ -1714,15 +1673,13 @@ mod tests {
         // Preload verified real pinned sysroot (`core`/`alloc`/`std`) from `<store>/native-sysroot-v1/`
         // when present so JIT test execution completes in milliseconds instead of cold-resolving
         // 1,500 stdlib files under unoptimized baseline JIT.
-        if let Ok(tc_frame) = Frame::with_reserve(256 << 20, Tag::Other) {
-            let tc_erased = Erased::new(&tc_frame);
-            let tc_bump = tc_erased.bump();
-            let triple = tc_bump.alloc_str(crate::graph::TRIPLE);
+        {
+            let tc_storage = blaze_world::WorldStorage::default();
             if let Ok(tc) = crate::native_sysroot::open_host_toolchain(
                 &store,
                 blaze_toolchain::PINNED,
-                triple,
-                tc_bump,
+                crate::graph::TRIPLE,
+                &tc_storage,
             ) && let Some(preloaded) = crate::native_sysroot::load_verified_sysroot_from_store(
                 &store,
                 crate::graph::TRIPLE,

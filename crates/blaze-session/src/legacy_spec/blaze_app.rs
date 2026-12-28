@@ -126,7 +126,7 @@ const BLOCK_SCOPES_VALUES: &[PossibleValue<'static>] = &[
 ];
 
 const EMIT_VALUES: &[PossibleValue<'static>] = &[
-    PossibleValue { name: "jit", help: "Lazy JIT CodeRecords in store + persisted PGO (default)", .. },
+    PossibleValue { name: "jit", help: "Lazy JIT CodeRecords in store (default)", .. },
     PossibleValue { name: "precompiled", help: "Eager parallel CodeRecords in store, zero AOT linking", .. },
     PossibleValue { name: "bundle", help: "Self-contained portable CodeRecord bundle + PGO hot tier", .. },
     PossibleValue {
@@ -344,7 +344,7 @@ const BUILD_FLAGS: &[FlagSpec<'static>] = &[
     },
     FlagSpec {
         long: "jit",
-        help: "Build a fast slot-based JIT + persisted PGO executable (default; primary path)",
+        help: "Build a fast slot-based JIT executable (default; primary path)",
         ..
     },
     FlagSpec {
@@ -354,7 +354,7 @@ const BUILD_FLAGS: &[FlagSpec<'static>] = &[
     },
     FlagSpec {
         long: "aot-experimental",
-        help: "Experimental: opt-in standalone Mach-O/ELF native binary export via ThinLTO + linking (no blaze runtime needed; default is lazy slot-based JIT + persisted PGO)",
+        help: "Experimental: opt-in standalone Mach-O/ELF native binary export via ThinLTO + linking (no blaze runtime needed; default is lazy slot-based JIT)",
         ..
     },
     FlagSpec {
@@ -479,13 +479,6 @@ const BUILD_OPTS: &[OptSpec<'static>] = &[
         value_name: "DIR",
         help: "Destination directory (multiple targets use DIR/<target>/<bin>; default: target/blaze)",
         value_hint: ValueHint::DirPath,
-        ..
-    },
-    OptSpec {
-        long: "pgo-profile",
-        value_name: "PATH",
-        help: "Portable join-semilattice `.blzpgo` profile to merge into build PGO weights",
-        value_hint: ValueHint::FilePath,
         ..
     },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
@@ -622,13 +615,6 @@ const RUN_OPTS: &[OptSpec<'static>] = &[
         help: "Grant a capability (`all`, `net`, `fs=ro:.`, or `<param>=whole`)",
         ..
     },
-    OptSpec {
-        long: "pgo-profile",
-        value_name: "PATH",
-        help: "Portable join-semilattice `.blzpgo` profile to merge into JIT PGO weights",
-        value_hint: ValueHint::FilePath,
-        ..
-    },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
     OptSpec {
         long: "power",
@@ -680,7 +666,7 @@ const RUN_OPTS: &[OptSpec<'static>] = &[
 
 const RUN_CMD: CommandSpec<'static> = CommandSpec {
     name: "run",
-    about: "Compile what is reached and run a binary (slot-based JIT + persisted PGO)",
+    about: "Compile what is reached and run a binary (slot-based JIT)",
     usage_args: "[dir] [options] [-- <program args>...]",
     flags: RUN_FLAGS,
     opts: RUN_OPTS,
@@ -823,7 +809,7 @@ const TEST_OPTS: &[OptSpec<'static>] = &[
 
 const TEST_CMD: CommandSpec<'static> = CommandSpec {
     name: "test",
-    about: "Run workspace tests incrementally (slot-based JIT + persisted PGO)",
+    about: "Run workspace tests incrementally (slot-based JIT)",
     usage_args: "[dir] [options] [-- <test args>...]",
     flags: TEST_FLAGS,
     opts: TEST_OPTS,
@@ -1033,7 +1019,7 @@ const JIT_EXEC_OPTS: &[OptSpec<'static>] = &[
 
 const JIT_EXEC_CMD: CommandSpec<'static> = CommandSpec {
     name: "jit-exec",
-    about: "Execute a slot-based JIT + persisted PGO binary built by `blaze build`",
+    about: "Execute a slot-based JIT binary built by `blaze build`",
     usage_args: "--exe <path> --arg0 <name> --manifest <hex> [-- <args>...]",
     flags: JIT_EXEC_FLAGS,
     opts: JIT_EXEC_OPTS,
@@ -1170,7 +1156,7 @@ const EXAMPLES: &[&str] = &[
 const RENAMED: &[RenamedSpec<'static>] = &[RenamedSpec {
     old: "export",
     new_cmd: "build",
-    message: "use `blaze build` (`--jit` for primary slot-based JIT + persisted PGO, or `--aot-experimental` for experimental standalone AOT export)",
+    message: "use `blaze build` (`--jit` for primary slot-based JIT, or `--aot-experimental` for experimental standalone AOT export)",
 }];
 
 /// Command declarations converted to clap by [`crate::clap_app`].

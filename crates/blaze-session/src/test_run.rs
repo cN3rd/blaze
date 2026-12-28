@@ -66,9 +66,7 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
 use std::vec::Vec as CapVec;
-use crate::guarded::Scratch;
 use blaze_run::head::ReadDigest;
 use blaze_run::plan::{Address, Config, Exit, NotKept, Ran};
 use blaze_run::postings::{Ask, FnName, ReadName};
@@ -251,7 +249,7 @@ pub(crate) trait Answers {
         entered: &[FnName],
         reads: &[ReadName],
         digests: &mut CapVec<(ReadName, ReadDigest)>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<(Address, AtAddress<'s>), RunError>;
 }
 
@@ -521,30 +519,30 @@ const fn effect_name(effect: &Effect) -> &'static str {
 /// [`Runner::busy`], it calls [`Runner::step`], which answers owed refusals at once or waits
 /// (bounded) on the zygote and steps the loop with what it heard; at [`Effect::Done`] it calls
 /// [`Runner::finish`]. Any [`RunError`] stops the command with [`RunError::STATUS`].
-pub(crate) struct Runner<'b, Z: Zygotes> {
+pub(crate) struct Runner<Z: Zygotes> {
     zygotes: Z,
     width: u32,
     budget: Nanos,
     host: Host,
-    alloc: Alloc<'b>,
+    alloc: std::alloc::Global,
     suite: Option<SuiteId>,
     phase: Phase,
     closed: bool,
     exited: Option<(ZygoteExit, Nanos)>,
-    flights: Scratch<Flight>,
-    timeouts: Scratch<Timeout>,
+    flights: Vec<Flight>,
+    timeouts: Vec<Timeout>,
     /// Runs to answer "cannot be run", in the order the plan started them.
-    owed: Scratch<(TestId, CannotRun)>,
-    asks: Scratch<Ask>,
-    digests: Scratch<(ReadName, ReadDigest)>,
+    owed: Vec<(TestId, CannotRun)>,
+    asks: Vec<Ask>,
+    digests: Vec<(ReadName, ReadDigest)>,
     /// One wake's batch: (rank, plan deadline, row, index heard).
-    order: Scratch<(u8, u64, u32, usize)>,
+    order: Vec<(u8, u64, u32, usize)>,
     answered: u32,
     pub(crate) plant: RunPlant,
 }
 
-impl<'b, Z: Zygotes> Runner<'b, Z> {
-    pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host, alloc: Alloc<'b>) -> Runner<'b, Z> {
+impl<'b, Z: Zygotes> Runner<Z> {
+    pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host, alloc: std::alloc::Global) -> Runner<Z> {
         Runner {
             zygotes,
             width: plan.width,
@@ -555,12 +553,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             phase: Phase::Idle,
             closed: false,
             exited: None,
-            flights: { Scratch::new(alloc) },
-            timeouts: { Scratch::new(alloc) },
-            owed: { Scratch::new(alloc) },
-            asks: { Scratch::new(alloc) },
-            digests: { Scratch::new(alloc) },
-            order: { Scratch::new(alloc) },
+            flights: { Vec::new() },
+            timeouts: { Vec::new() },
+            owed: { Vec::new() },
+            asks: { Vec::new() },
+            digests: { Vec::new() },
+            order: { Vec::new() },
             answered: 0,
             plant: RunPlant::None,
         }
@@ -716,10 +714,10 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
 
     /// Answers what is owed, or waits (bounded) on the zygote and steps the loop with what it
     /// heard. The loop's new effects go to `out`, in order, for the driver.
-    pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<Effect>) -> Result<(), RunError> {
+    pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>) -> Result<(), RunError> {
         if !self.owed.is_empty() {
             let now = self.zygotes.now();
-            let empty = { let alloc = self.alloc; Scratch::new(alloc) };
+            let empty = { let alloc = self.alloc; Vec::new() };
             let mut owed = core::mem::replace(&mut self.owed, empty);
             for &(test, why) in owed.iter() {
                 machine.step(Event::CannotRun { test, why }, now, out)?;
@@ -774,7 +772,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
 
     /// One wake's batch: ready first, then the results by row (a timed-out one after the
     /// others, by its plan deadline), then the channel's end, then the exit.
-    fn take<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<Effect>, now: Nanos) -> Result<(), RunError> {
+    fn take<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>, now: Nanos) -> Result<(), RunError> {
         self.order.clear();
         for at in 0..self.zygotes.heard_len() {
             let Some(heard) = self.zygotes.heard(at) else { return Err(RunError::HeardPast { at }) };
@@ -854,7 +852,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     /// have that same deadline even when their real forks are apart. Apply the tick only
     /// once every such flight has either returned or reported its own timeout. After EOF
     /// there can be no more child reports; drain the last receipts before reporting a death.
-    fn flush_timeouts<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<Effect>, now: Nanos) -> Result<(), RunError> {
+    fn flush_timeouts<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>, now: Nanos) -> Result<(), RunError> {
         while let Some((at, due)) = self.timeouts.iter().enumerate().min_by_key(|(_, due)| (due.deadline, due.row)) {
             if !self.closed && self.plant != RunPlant::TickBeforeSibling && self.flights.iter().any(|flight| !flight.expired && flight.deadline <= due.deadline) {
                 break;
@@ -978,15 +976,15 @@ fn ended<'a, 'r>(
     suite: SuiteId,
     machine: &mut TestLoop<'a, 'r>,
     answers: &mut dyn Answers,
-    out: &mut Scratch<Effect>,
+    out: &mut Vec<Effect>,
     now: Nanos,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), RunError> {
     let flight = take_flight(flights, suite, end.row, end.test)?;
     let mut killed = flight.killed;
     if !killed && matches!(end.how, How::TimedOut { .. }) {
         // The pool kept the allowance from the fork; the plan kills at its own deadline.
-        let mut kills = { let alloc = machine.alloc(); Scratch::new(alloc) };
+        let mut kills = { let alloc = machine.alloc(); Vec::new() };
         machine.step(Event::Tick, flight.deadline, &mut kills)?;
         kills.reverse();
         while let Some(effect) = kills.pop() {
@@ -1039,7 +1037,7 @@ mod tests;
 
 #[cfg(test)]
 mod host_sandbox_tests {
-    use super::{Alloc, Config, Effect, Heard, Host, Nanos, RunError, Runner, Start, SuiteId, TestId, Zygotes};
+    use super::{Config, Effect, Heard, Host, Nanos, RunError, Runner, Start, SuiteId, TestId, Zygotes};
     use crate::test_loop::CannotRun;
 
     /// Counts how many times `Runner` starts a suite zygote on a given `Host`.
@@ -1097,7 +1095,7 @@ mod host_sandbox_tests {
             skip: &[],
             fail_fast: blaze_run::plan::FailFast::Off,
         };
-        let alloc = Alloc::global();
+        let alloc = std::alloc::Global;
         let effect = Effect::Run {
             suite: SuiteId(0),
             test: TestId([1; 32]),

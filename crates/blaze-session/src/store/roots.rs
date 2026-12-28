@@ -59,7 +59,6 @@ use blaze_core::Driver;
 use hashbrown::HashSet as Set;
 use blaze_toolchain::ToolchainId;
 
-use crate::guarded::{Scratch, guard};
 use crate::start_list;
 use crate::store::plain_place::StoreAlloc;
 
@@ -265,7 +264,7 @@ pub(crate) fn keep_program<D: Driver>(lent: &Lent<D, StoreAlloc>, today: &start_
     // The index sorts and dedups (blaze-cas `Plain::index`); its cap is the store's refusal.
     let store = |why| RootError::Store { class: Program::WHAT, root, why };
     let alloc = *lent.alloc();
-    let mut indexes = { Scratch::with_capacity(1 + today.tables.len(), alloc) };
+    let mut indexes = { Vec::with_capacity(1 + today.tables.len()) };
     indexes.push(lent.index(&keys).map_err(store)?);
     // Include any beside-index filed alongside a run table (`BZRM` manifest -> `BZRC` shards)
     // so `Liveness::Reached` follows one level into every referenced radix shard.
@@ -293,7 +292,7 @@ pub(crate) fn keep_run_ids_anchor<D: Driver>(
     let root = RootName::run_ids_anchor(&ptr);
     let store = |why| RootError::Store { class: RunIdsAnchor::WHAT, root, why };
     let alloc = *lent.alloc();
-    let mut indexes = { Scratch::with_capacity(2, alloc) };
+    let mut indexes = { Vec::with_capacity(2) };
     indexes.push(lent.index(&[ptr, anchor, table]).map_err(store)?);
     let bkey = beside_key(table);
     if lent.tag_of(&bkey).map_err(store)?.map_or(false, |tag| ReservedTag::Index.is(tag)) {
@@ -309,10 +308,9 @@ pub(crate) fn keep_run_ids_anchor<D: Driver>(
 /// existing keys (used by default JIT `blaze build` and unchanged warm `blaze run` exits to keep
 /// the JIT code/start-list root alive without replacing it).
 ///
-/// Requires `&PgoKeyBundle` (Rule 30, Rule 54) so renewal can never drift from `run_own`'s or
-/// `probe_direct_mmap_for_start`'s witness-specialized start-list name.
-pub(crate) fn renew_program<D: Driver>(lent: &Lent<D, StoreAlloc>, pgo_keys: &crate::pgo_store::PgoKeyBundle) {
-    let root = RootName::program(pgo_keys.start_list());
+/// Renews the canonical start-list root if one exists.
+pub(crate) fn renew_program<D: Driver>(lent: &Lent<D, StoreAlloc>, name: &crate::start_list::ListName) {
+    let root = RootName::program(name);
     // Harmless: `Renewed` is no failure; `Missing` (no `blaze run` rooted it yet, or it expired)
     // has nothing to renew, and the next run roots it anew.
     let _ = lent.renew_root(root.as_str(), ROOT_LIFE_NS);
@@ -424,7 +422,7 @@ pub(crate) fn toolchain_keys<D: Driver>(
     if reach_of(record.tag) != reach {
         return Err(malformed());
     }
-    blaze_own::pod::cast_slice::<u8, [u8; 32]>(record.bytes).map(Some).map_err(|_| malformed())
+    bytemuck::try_cast_slice::<u8, [u8; 32]>(record.bytes).map(Some).map_err(|_| malformed())
 }
 
 /// Only pointers require a newest-first probe. Ordinary leaves use the
@@ -467,8 +465,8 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
             continue;
         };
         let alloc = *lent.alloc();
-        let mut indexes = { Scratch::new(alloc) };
-        let mut lists = { Scratch::new(alloc) };
+        let mut indexes = { Vec::new() };
+        let mut lists = { Vec::new() };
         for &raw in root_indexes {
             let index = CasKey(blaze_ids::ContentId(raw));
             indexes.push(index);
@@ -477,7 +475,7 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
             };
             lists.push(keys);
         }
-        let mut missing = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut missing = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for list in lists.as_slice() {
             for &raw in *list {
                 let key = CasKey(blaze_ids::ContentId(raw));
@@ -488,23 +486,23 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
                     | Err(RootError::Store { why: LentError::TargetGone { .. }, .. }) => continue,
                     Err(why) => return Err(why),
                 };
-                missing.0.insert(target.0.0);
+                missing.insert(target.0.0);
             }
         }
         for &list in lists.as_slice() {
-            if missing.0.is_empty() {
+            if missing.is_empty() {
                 break;
             }
             for raw in list {
-                missing.0.remove(raw);
+                missing.remove(raw);
             }
         }
         let life = expires.saturating_sub(lent.wall_ns());
-        if !missing.0.is_empty() && life > 0 {
-            let mut targets = { Scratch::with_capacity(missing.0.len(), alloc) };
-            targets.extend(missing.0.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
+        if !missing.is_empty() && life > 0 {
+            let mut targets = { Vec::with_capacity(missing.len()) };
+            targets.extend(missing.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
             targets.as_mut_slice().sort_unstable();
-            let mut added = { Scratch::new(alloc) };
+            let mut added = { Vec::new() };
             for chunk in targets.as_slice().chunks(INDEX_KEYS_MOST) {
                 let idx = lent.index(chunk).map_err(store)?;
                 indexes.push(idx);
@@ -544,7 +542,7 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
     let store = |why| RootError::Store { class: Toolchain::WHAT, root, why };
     let missing_record = |key| RootError::MissingIndexRecord { class: Toolchain::WHAT, root, key };
     let alloc = *lent.alloc();
-    let mut indexes = { Scratch::new(alloc) };
+    let mut indexes = { Vec::new() };
     let expected_base = lent.root_named(root.as_str());
     if let Some(key) = expected_base {
         let held = toolchain_keys(lent, root, key, TagReach::Indexes)?.ok_or_else(|| missing_record(key))?;
@@ -560,11 +558,11 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
         }
         Ok(())
     };
-    let mut added = { Scratch::with_capacity(usize::from(!made.is_empty()).saturating_add(beside.len()), alloc) };
+    let mut added = { Vec::with_capacity(usize::from(!made.is_empty()).saturating_add(beside.len())) };
     if !made.is_empty() {
         // A caller may have written only a new pointer to previously committed code.
         // Close this delta before indexing it, including when the pointer was retargeted.
-        let mut keys = { Scratch::with_capacity(made.len(), alloc) };
+        let mut keys = { Vec::with_capacity(made.len()) };
         keys.extend_from_slice(made);
         for &key in made {
             if let Some(target) = toolchain_target(lent, root, key)? {
@@ -586,7 +584,7 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
         // A concurrent commit merges only `added` into its refreshed root. Carry the
         // complete replacement there, including full indexes supplied by this command.
         added.clear();
-        let mut keys = { Scratch::new(alloc) };
+        let mut keys = { Vec::new() };
         for &index in indexes.as_slice() {
             let held = toolchain_keys(lent, root, index, TagReach::IndexKeys)?.ok_or_else(|| missing_record(index))?;
             if held.len() >= INDEX_KEYS_MOST {
@@ -748,7 +746,7 @@ mod tests {
 
     #[test]
     fn toolchain_pins_pointer_target_and_rejects_a_swept_target() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(81, Faults::default())));
         let tc = ToolchainId([0x53; 32]);
         let code = ReservedTag::Code.tag();
@@ -818,7 +816,7 @@ mod tests {
     /// indexes under the flip lock so neither process's indexes are silently dropped!
     #[test]
     fn keep_toolchain_concurrent_stale_processes_union_merge_monotonically() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(77, Faults::default())));
         let tc = ToolchainId([0x42; 32]);
 
@@ -880,7 +878,7 @@ mod tests {
     /// both calls' indexes without overwriting the first call.
     #[test]
     fn keep_toolchain_twice_before_commit_preserves_both_indexes() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(78, Faults::default())));
         let tc = ToolchainId([0x43; 32]);
         let s = open_shared(&sim, 1, alloc);
@@ -914,7 +912,7 @@ mod tests {
     /// `RootError::NotIndexed` (wrong tag) — never masking missing records as wrong-tag errors!
     #[test]
     fn keep_toolchain_splits_missing_index_record_from_wrong_tag() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tc_wrong = ToolchainId([0x51; 32]);
         let tc_missing = ToolchainId([0x52; 32]);
 
@@ -982,7 +980,7 @@ mod tests {
     /// - Control: an unrooted code record placed in the same segment IS swept by GC.
     #[test]
     fn keep_warm_boot_image_with_placed_preserves_placed_content_keys_under_gc() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(81, Faults::default())));
         let image = crate::boot_image::ImageKey(ContentId::of("warm boot img id", b"scripts-bin"));
         let meta_ptr = key("boot meta ptr", 3);

@@ -47,10 +47,10 @@ pub(super) fn refused(_seed: u64, files: &[(&str, &str)]) -> std::string::String
     for (path, text) in files {
         write(&io, path, text);
     }
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = boxed(Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     match engine_check::check(io.root(), opts(&io, 2, true), &mut shown, &mut phases, &mut out, &mut err) {
         Ok(checked) => panic!("the check answered (status {}) where it must stop:\n{}", checked.status, stdout(&io)),
         Err(error) => {

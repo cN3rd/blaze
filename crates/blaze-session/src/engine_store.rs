@@ -12,7 +12,6 @@
 use blaze_drive::{Finding, Key, Name, Part, PathOf, Tool};
 use blaze_engine::{STAGES, Stage, Tools};
 use blaze_ids::ContentId;
-use blaze_int::Int as _;
 
 use crate::CliError;
 use crate::store::{CommandStore, Store};
@@ -44,11 +43,11 @@ const RECORD_FORM: &str = "blaze-cli engine record key 2";
 /// request reads the record of a row that stands by it.
 pub(crate) fn record_key(key: Key, out: ContentId, reads: &[(Name, ContentId)], payload: &[u8]) -> Key {
     let mut h = blaze_ids::Hasher::new(RECORD_FORM);
-    h.update(&key.0.0).update(&out.0).update(&reads.len().widen_to::<u64>().to_le_bytes());
+    h.update(&key.0.0).update(&out.0).update(&(reads.len() as u64).to_le_bytes());
     for (read, digest) in reads.iter() {
         h.update(&[read.kind.wire_byte()]).update(&read.subject.0).update(&digest.0);
     }
-    h.update(&payload.len().widen_to::<u64>().to_le_bytes()).update(payload);
+    h.update(&(payload.len() as u64).to_le_bytes()).update(payload);
     Key(h.finish())
 }
 
@@ -57,11 +56,11 @@ pub(crate) fn record_key(key: Key, out: ContentId, reads: &[(Name, ContentId)], 
 /// Covers every `Part` so two records with different sidecar keys never collide under one key (rule 21).
 pub(crate) fn listed_record_key(key: Key, out: ContentId, reads: &[(Name, ContentId)], parts: &[Part], payload: &[u8]) -> Key {
     let mut h = blaze_ids::Hasher::new("blaze-cli engine listed record key 1");
-    h.update(&key.0.0).update(&out.0).update(&reads.len().widen_to::<u64>().to_le_bytes());
+    h.update(&key.0.0).update(&out.0).update(&(reads.len() as u64).to_le_bytes());
     for (read, digest) in reads.iter() {
         h.update(&[read.kind.wire_byte()]).update(&read.subject.0).update(&digest.0);
     }
-    h.update(&parts.len().widen_to::<u64>().to_le_bytes());
+    h.update(&(parts.len() as u64).to_le_bytes());
     for part in parts.iter() {
         h.update(&[part.name.kind.wire_byte()]).update(&part.name.subject.0);
         match part.locate {
@@ -77,7 +76,7 @@ pub(crate) fn listed_record_key(key: Key, out: ContentId, reads: &[(Name, Conten
         }
         h.update(&part.place.to_le_bytes());
     }
-    h.update(&payload.len().widen_to::<u64>().to_le_bytes()).update(payload);
+    h.update(&(payload.len() as u64).to_le_bytes()).update(payload);
     Key(h.finish())
 }
 
@@ -140,7 +139,7 @@ pub(crate) struct Listing<'r> {
 }
 
 impl<'r> Listing<'r> {
-    pub(crate) fn of<A: core::alloc::Allocator + Copy>(record: &'r Record<A>) -> Listing<'r> {
+    pub(crate) fn of(record: &'r Record) -> Listing<'r> {
         Listing { parts: &record.parts, paths: &record.paths, path_bytes: &record.path_bytes, findings: &record.findings, messages: &record.messages }
     }
 }
@@ -192,7 +191,7 @@ pub(crate) fn children<A: core::alloc::Allocator + Copy>(
 
 /// Puts every record in key order, borrowing a prepared header or building one in `alloc`.
 /// Counts each put in `ledger` under `stage` and returns the number of records.
-pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger, alloc: blaze_own::Alloc<'_>) -> Result<u32, CliError> {
+pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger, alloc: std::alloc::Global) -> Result<u32, CliError> {
     puts.sort_unstable_by_key(|put| put.key);
     let mut workspace = if stage == Stage::Units {
         puts.iter().find(|put| put.name == Name::units()).map(|put| put.key)
@@ -217,7 +216,7 @@ pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>,
         let head: &[u8] = match &put.head {
             PutHead::Prepared(bytes) => bytes,
             PutHead::Build(None) => {
-                built = blaze_drive::record::write_plain_head(put.name, put.source, put.out, put.reads, put.payload.len(), alloc);
+                built = blaze_drive::record::write_plain_head(put.name, put.source, put.out, put.reads, put.payload.len());
                 built.try_as_slice().map_err(CliError::RecordEncode)?
             }
             PutHead::Build(Some(listing)) => {
@@ -234,7 +233,7 @@ pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>,
                     findings.push(Finding { rule, start, end, message });
                 }
                 let listed = blaze_drive::record::Listed { parts: listing.parts, paths: &paths, findings: &findings };
-                built = blaze_drive::record::write_listed_head(put.name, put.source, put.out, put.reads, &listed, put.payload.len(), alloc);
+                built = blaze_drive::record::write_listed_head(put.name, put.source, put.out, put.reads, &listed, put.payload.len());
                 built.try_as_slice().map_err(CliError::RecordEncode)?
             }
         };
@@ -270,14 +269,14 @@ pub(crate) enum OutlineBack {
 }
 
 /// The outline record `bytes` of `name` (put by [`put_all`] with its listing) as the
-/// planner's `work::Record`, in `alloc`: equal to the outline its file's bytes make (rule 26).
-pub(crate) fn outline_from<A: core::alloc::Allocator + Copy>(name: Name, key: Key, bytes: &[u8], alloc: A) -> Result<Record<A>, OutlineBack> {
+/// planner's `work::Record`, equal to the outline its file's bytes make.
+pub(crate) fn outline_from(name: Name, key: Key, bytes: &[u8]) -> Result<Record, OutlineBack> {
     let view = match blaze_drive::record::open(bytes) {
         Ok(blaze_drive::record::Stored::Whole(view)) if view.name == name => view,
         Ok(_) => return Err(OutlineBack::Unreadable { name, key, why: None }),
         Err(why) => return Err(OutlineBack::Unreadable { name, key, why: Some(why) }),
     };
-    let mut made = Record::new_in(name, alloc);
+    let mut made = Record::new(name);
     made.out = view.out;
     let parts = view.parts();
     if parts.len() > 0 {
@@ -405,9 +404,7 @@ pub(crate) struct Ledger {
     extra_copies: [(u64, u64); STAGES],
     #[cfg(test)]
     digest: [u64; 4],
-    /// The process's memory at each stage's end (engine_memory.rs): the profile's alone, never
-    /// in the digest (rule 25).
-    pub(crate) memory: crate::engine_memory::Memory,
+    pub(crate) merged_stages: [bool; STAGES],
 }
 
 /// One stage's extra records as the profile prints them, after its records' line:
@@ -440,7 +437,7 @@ impl Ledger {
             extra_copies: [(0, 0); STAGES],
             #[cfg(test)]
             digest: [0u64; 4],
-            memory: crate::engine_memory::Memory::new(),
+            merged_stages: [false; STAGES],
         }
     }
 
@@ -463,7 +460,7 @@ impl Ledger {
         #[cfg(test)]
         {
             let mut h = blaze_ids::Hasher::new(PUTS_DIGEST);
-            h.update(&key.0.0).update(&bytes.len().widen_to::<u64>().to_le_bytes()).update(bytes);
+            h.update(&key.0.0).update(&(bytes.len() as u64).to_le_bytes()).update(bytes);
             self.fold_digest(h.finish());
         }
         #[cfg(not(test))]
@@ -472,7 +469,7 @@ impl Ledger {
             let copies = &mut self.extra_copies[stage.index()];
             copies.0 += 1;
             // Slice lengths fit in isize, leaving room for alignment in u64.
-            let padded = (bytes.len().widen_to::<u64>().max(1) + 15) & !15;
+            let padded = ((bytes.len() as u64).max(1) + 15) & !15;
             copies.1 += padded;
         }
     }
@@ -504,7 +501,7 @@ impl Ledger {
     /// with the payload).
     pub(crate) fn extras_named(&mut self, stage: Stage, calls: u32, written: u32, held: usize) {
         self.extras[stage.index()].same += u64::from(calls.saturating_sub(written));
-        self.results[stage.index()] += held.widen_to::<u64>();
+        self.results[stage.index()] += (held as u64);
     }
 
     /// A record of `stage` put under `key`, its bytes the concatenation of `parts`, its payload
@@ -513,12 +510,9 @@ impl Ledger {
         let len: usize = parts.iter().map(|part| part.len()).sum();
         let line = &mut self.lines[stage.index()];
         line.puts += 1;
-        let len = len.widen_to::<u64>();
+        let len = (len as u64);
         line.bytes += len;
-        // The meter (D169): one put and its bytes, on the thread that put it.
-        blaze_mem::meter::add(blaze_mem::meter::Count::StorePuts, 1);
-        blaze_mem::meter::add(blaze_mem::meter::Count::StorePutBytes, len);
-        self.results[stage.index()] += payload.widen_to::<u64>();
+        self.results[stage.index()] += (payload as u64);
         #[cfg(test)]
         {
             let mut h = blaze_ids::Hasher::new(PUTS_DIGEST);
@@ -535,7 +529,7 @@ impl Ledger {
     /// `payload` bytes of a result of `stage` freed after its put.
     pub(crate) fn released(&mut self, stage: Stage, payload: usize) {
         let held = &mut self.results[stage.index()];
-        *held = held.saturating_sub(payload.widen_to::<u64>());
+        *held = held.saturating_sub((payload as u64));
     }
 
     /// A phase of `stage` merged and put: the store's copies since the last merge are this
@@ -551,7 +545,7 @@ impl Ledger {
         line.held = results_held + store.held_bytes;
         line.kept_arenas = store.kept_arenas;
         self.seen = store;
-        self.memory.merged(stage);
+        self.merged_stages[stage.index()] = true;
     }
 
     #[cfg(test)]

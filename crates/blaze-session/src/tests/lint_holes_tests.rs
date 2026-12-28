@@ -144,12 +144,12 @@ fn an_edit_inside_one_method_relints_that_method_alone() {
 
 /// Each unit of `text` by its shown name ("file" for the file's unit) and its key under `K`.
 fn keys<K: UnitKey>(text: &str) -> std::vec::Vec<(std::string::String, ContentId)> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
+    let alloc = std::alloc::Global;
+    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let mut parts = std::vec::Vec::new();
     let rules = Step::Suggest.rules().with(Rule::Allocs);
-    crate::lints::parts_with::<K, Global>(&outline, text, PATH, file, crate::lints::marks_of(text, text), &rules, alloc, &mut parts).expect("the file's lint parts");
+    crate::lints::parts_with::<K>(&outline, text, PATH, file, crate::lints::marks_of(text, text), &rules, &mut parts).expect("the file's lint parts");
     let items = outline.items();
     assert_eq!(parts.len(), items.len() + 1, "one part a unit, in unit order");
     parts
@@ -203,12 +203,12 @@ type Answered = std::vec::Vec<(usize, blaze_drive::Name, ContentId, std::vec::Ve
 /// Every unit of `text` asked, as the Lints stage asks them (each part's name and place), and
 /// linted under `S`.
 fn lint_every_unit<S: Split>(text: &str, rules: &RuleSet) -> (LintCounts, Answered) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
+    let alloc = std::alloc::Global;
+    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let marks = crate::lints::marks_of(text, text);
     let mut parts = std::vec::Vec::new();
-    crate::lints::parts_in(&outline, text, PATH, file, marks, rules, alloc, &mut parts).expect("the file's lint parts");
+    crate::lints::parts_in(&outline, text, PATH, file, marks, rules, &mut parts).expect("the file's lint parts");
     // The file's own part (the one task) is no unit: every other part is.
     let whole = crate::lints::file_lints_name(file);
     let asked: std::vec::Vec<AskedUnit> = parts.iter().filter(|part| part.name != whole).map(|part| (part.name, part.place)).collect();
@@ -216,7 +216,7 @@ fn lint_every_unit<S: Split>(text: &str, rules: &RuleSet) -> (LintCounts, Answer
     let mut did = std::vec::Vec::new();
     let items = outline.items();
     let chain_of = |at: usize| crate::work::item_chain(&outline, &items[at], text);
-    crate::lints::lint_units_in::<S>(items, &chain_of, text, PATH, file, &asked, rules, marks, alloc, &mut counts, &mut did).expect("the file's units linted");
+    crate::lints::lint_units_in::<S>(items, &chain_of, text, PATH, file, &asked, rules, marks, &mut counts, &mut did).expect("the file's units linted");
     assert_eq!(did.len(), asked.len(), "an answer for each asked unit");
     let answered = did
         .iter()
@@ -327,14 +327,14 @@ fn a_clean_file_of_a_thousand_items_is_one_row() {
 /// (each `Lint` part but the file's, name order, keyed as the outline job keys them under
 /// `rules`) and its file task's name.
 fn outline_of(text: &str, rules: &RuleSet) -> (std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
+    let alloc = std::alloc::Global;
+    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = crate::signature::file_subject(PATH);
     let mut parts = std::vec::Vec::new();
-    crate::lints::parts_in(&outline, text, PATH, file, crate::lints::marks_of(text, text), rules, alloc, &mut parts).expect("the file's lint parts");
+    crate::lints::parts_in(&outline, text, PATH, file, crate::lints::marks_of(text, text), rules, &mut parts).expect("the file's lint parts");
     parts.sort_unstable_by_key(|part| part.name);
     let whole = crate::lints::file_lints_name(file);
-    let record = outline.to_file_items(text, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), alloc).ok().expect("the outline's record");
+    let record = outline.to_file_items(text, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes())).ok().expect("the outline's record");
     let bytes: &[u8] = &record;
     (bytes.to_vec(), crate::engine_lints::units_of(&parts, whole), whole)
 }
@@ -345,10 +345,10 @@ type FileBytes = (ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::
 /// File `text` linted as its task lints it over `items` and `units` (engine_lints.rs
 /// `lint_text`), with `prior` as its last record: its record's bytes, the units it relinted and
 /// what it did.
-fn lint_with(frame: &blaze_mem::Frame, text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
+fn lint_with(text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
     let under = crate::engine_lints::Under { tool: ContentId([7; 32]), rules: rules.id(), edition: 4 };
     let mut counts = LintCounts::default();
-    let made = crate::engine_lints::lint_text(frame, text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();
+    let made = crate::engine_lints::lint_text(text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();
     let record = &made.record;
     let payload = record.payload_bytes().expect("a lint record's payload is its own").to_vec();
     let bytes = (record.out, record.findings.iter().copied().collect(), record.messages.iter().copied().collect(), payload);
@@ -366,7 +366,6 @@ fn lint_with(frame: &blaze_mem::Frame, text: &str, (items, units, whole): &(std:
 /// Prints `lint holes memo: relinted N of N; plant kept N`.
 #[test]
 fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("lint test frame");
     let rules = Step::Suggest.rules().with(Rule::Allocs);
     // `f07` grown by a byte: its key alone moves (a key is own text, a record own ranges, so
     // the places after it move and nothing kept holds them). The plant's two bodies below are
@@ -374,11 +373,11 @@ fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
     let before = file_of(300, "7", false);
     let after = file_of(300, "77", false);
     let (before_outline, after_outline) = (outline_of(&before, &rules), outline_of(&after, &rules));
-    let (_, all_before, _, last) = lint_with(&frame, &before, &before_outline, None, &rules);
+    let (_, all_before, _, last) = lint_with(&before, &before_outline, None, &rules);
     assert_eq!(all_before, 303, "the first lint lints every unit");
     let prior = crate::engine_lints::Prior::of(&last.record).ok().expect("the last record reads back");
-    let (kept, relinted, kept_counts, _) = lint_with(&frame, &after, &after_outline, Some(&prior), &rules);
-    let (fresh, all, _, _) = lint_with(&frame, &after, &after_outline, None, &rules);
+    let (kept, relinted, kept_counts, _) = lint_with(&after, &after_outline, Some(&prior), &rules);
+    let (fresh, all, _, _) = lint_with(&after, &after_outline, None, &rules);
     assert_eq!(relinted, 1, "`f07` alone relinted, every other unit kept by its key: {kept_counts:?}");
     assert_eq!(all, 303, "a lint with no memo lints every unit");
     assert!(kept == fresh, "kept by key equals a fresh lint in bytes (rule 26)");
@@ -386,7 +385,7 @@ fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
     // The cause removed: under another tool the memo keeps nothing.
     let other = crate::engine_lints::Under { tool: ContentId([8; 32]), rules: rules.id(), edition: 4 };
     let mut counts = LintCounts::default();
-    let moved = crate::engine_lints::lint_text(&frame, &after, PATH, &after_outline.0, after_outline.2, &after_outline.1, Some(&prior), &other, &rules, &mut counts).ok().expect("the file linted");
+    let moved = crate::engine_lints::lint_text(&after, PATH, &after_outline.0, after_outline.2, &after_outline.1, Some(&prior), &other, &rules, &mut counts).ok().expect("the file linted");
     assert_eq!(moved.relinted.len(), 303, "another tool: the memo keeps no unit");
     std::println!("lint holes memo: relinted {relinted} of {all}");
 }

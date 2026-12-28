@@ -111,16 +111,15 @@ fn toolchain_base_populates_cells_and_merges_from_work_rows() {
     assert_eq!(a1.errors, 0, "A1 checks cleanly:\n{}", a1.profile);
     // Verify `tool-base` actually stored `cells` for every toolchain row's `defines`.
     use crate::store::Store as _;
-    let frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Other).expect("frame");
     let opts = engine_check_tests::opts(&io, 2, false);
     let mut err = std::vec::Vec::new();
     let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home"))), None, &io.dir().join(A1.dir), A1.dir, &mut err, opts.heap).expect("open store");
-    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, frame.arena().alloc()).expect("store");
-    let ptr = crate::engine_answer::load_toolchain_base(&mut store, shelf, opts.place.target, &opts.tools, &frame)
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global).expect("store");
+    let ptr = crate::engine_answer::load_toolchain_base(&mut store, shelf, opts.place.target, &opts.tools)
         .expect("load tool-base")
         .expect("tool-base exists")
         .expect("tool-base readable");
-    let directory = crate::engine_answer::open_root(&mut store, ptr.root, opts.heap.shared())
+    let directory = crate::engine_answer::open_root(&mut store, ptr.root, std::alloc::Global)
         .expect("open root")
         .expect("valid root");
     assert!(!directory.files.is_empty(), "tool-base root.files must contain its non-inline rows");
@@ -131,7 +130,6 @@ fn toolchain_base_populates_cells_and_merges_from_work_rows() {
             Ok(None) => None,
             Err(why) => panic!("the store refused a tool-base page: {why}"),
         },
-        opts.heap.shared(),
     )
     .expect("decode tool-base");
     assert!(!decoded.answer.rows.is_empty(), "tool-base holds toolchain rows");
@@ -175,12 +173,11 @@ fn incremental_edit_and_second_cold_repo_do_not_rewrite_toolchain_base() {
         })
     };
     let read_tc_ptr = || {
-        let frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Other).expect("frame");
         let opts = engine_check_tests::opts(&io, 2, false);
         let mut err = std::vec::Vec::new();
         let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home"))), None, &io.dir().join(A1.dir), A1.dir, &mut err, opts.heap).expect("open store");
-        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, frame.arena().alloc()).expect("store");
-        let ptr = crate::engine_answer::load_toolchain_base(&mut store, shelf, opts.place.target, &opts.tools, &frame)
+        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global).expect("store");
+        let ptr = crate::engine_answer::load_toolchain_base(&mut store, shelf, opts.place.target, &opts.tools)
             .expect("load tool-base")
             .expect("tool-base exists")
             .expect("tool-base readable");
@@ -216,17 +213,16 @@ fn stale_older_format_answer_in_worktree_falls_back_to_current_base() {
 
         // Change only the pointer magic. A BELA answer can have live roots and a
         // valid certificate even after GC has collected its typed body records.
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-        let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, blaze_own::testing::heap().alloc()).expect("open store");
-        let answer_root_name = crate::engine_answer::root_name(A2.dir, &frame);
+        let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, std::alloc::Global).expect("open store");
+        let answer_root_name = crate::engine_answer::root_name(A2.dir);
         let current_key = crate::engine_answer::load_pointer_from_lent(&lent, answer_root_name.as_str())
             .expect("store").expect("A2 pointer").expect("current answer").key;
         let held = lent.get(&CasKey(current_key.0)).expect("store").expect("sealed pointer");
         let (pointer, leaves) = crate::seal::open(held.bytes, crate::seal::Plant::None).expect("valid seal");
-        let mut stale_ptr = blaze_run::guarded::GuardedVec::from_slice_in(pointer, frame.arena().alloc());
+        let mut stale_ptr = blaze_run::guarded::GuardedVec::from_slice(pointer);
         stale_ptr[..4].copy_from_slice(b"BELA");
-        let sealed = crate::seal::seal(&stale_ptr, leaves, &frame).expect("seal stale ptr");
+        let sealed = crate::seal::seal(&stale_ptr, leaves).expect("seal stale ptr");
         drop(stale_ptr);
         let stale_key = CasKey(blaze_ids::ContentId::of("blaze-cli engine-check pointer", &sealed));
         lent.put(&stale_key, Namespace::LOCAL, Tag(1), &sealed).expect("put stale ptr");
@@ -240,7 +236,6 @@ fn stale_older_format_answer_in_worktree_falls_back_to_current_base() {
         drop(lent);
         drop(sealed);
         drop(answer_root_name);
-        drop(frame);
 
         let a2_after = at(&io, A2);
         a2_after

@@ -1,31 +1,46 @@
 //! The coordinator appends columns between waves. Workers borrow an immutable view
 //! until the join. No frame packing, store lookup or drive-record decoding on this path.
 
-use blaze_own::cap::VecInCompat;
 use blaze_build::compiled_world::{
     CompiledWorldBuf, CompiledWorldBuilder, CompiledWorldView, HeadRow, NameRow, OutlineRow,
     item_key_from_content_id,
 };
 use blaze_drive::{Key, Kind, Name, Part};
 use blaze_engine::{SMap, SVec, Stage, Task};
-use blaze_own::Heap;
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
-use blaze_mem::Frame;
 
 use super::{EngineCheckError, RecordKeys};
 use crate::{CliError, engine_heads::HeadsStage, engine_store::Ledger, store::CommandStore};
 
-type Shared = SharedAlloc<'static>;
+type Shared = std::alloc::Global;
 type Store<'m, 'r> = CommandStore<'m, 'r, blaze_core::Native>;
 
-pub(super) struct Builder<'f> {
+#[derive(Default)]
+pub(super) struct Buckets(elsa::FrozenVec<Vec<u8>>);
+
+impl Buckets {
+    fn keep(&self, bytes: &[u8]) -> Result<&[u8], CliError> {
+        const ALIGN: usize = blaze_drive::record::PAYLOAD_ALIGN;
+        let capacity = bytes.len().checked_add(ALIGN - 1).filter(|&n| isize::try_from(n).is_ok())
+            .ok_or(CliError::Text { what: "aligned implementation bucket exceeds the address space" })?;
+        let mut buffer = Vec::<u8>::with_capacity(capacity);
+        let pad = buffer.as_ptr().align_offset(ALIGN);
+        if pad >= ALIGN {
+            return Err(CliError::Text { what: "cannot align implementation bucket" });
+        }
+        buffer.resize(pad, 0u8);
+        buffer.extend_from_slice(bytes);
+        Ok(&self.0.push_get(buffer)[pad..])
+    }
+}
+
+pub(super) struct Builder<'m> {
     columns: CompiledWorldBuilder<Shared>,
-    rows: SVec<'static, (Key, Option<Part>)>,
-    seen: SMap<'static, Key, Name>,
-    buckets: SMap<'static, Key, &'f [u8]>,
-    children: SMap<'static, Key, std::vec::Vec<Key, Shared>>,
-    heap: &'static Heap,
+    rows: SVec<(Key, Option<Part>)>,
+    seen: SMap<Key, Name>,
+    buckets: SMap<Key, &'m [u8]>,
+    backing: &'m Buckets,
+    children: SMap<Key, std::vec::Vec<Key, Shared>>,
 }
 
 #[derive(Clone, Copy)]
@@ -34,16 +49,16 @@ pub(crate) struct World<'a, Image = ()> {
     rows: &'a [(Key, Option<Part>)],
 }
 
-impl<'f> Builder<'f> {
-    pub(super) fn new(heap: &'static Heap) -> Self {
-        let alloc = heap.shared();
+impl<'m> Builder<'m> {
+    pub(super) fn new(backing: &'m Buckets) -> Self {
+        let alloc = std::alloc::Global;
         Self {
             columns: CompiledWorldBuilder::new_in(alloc),
-            rows: SVec::new_in(alloc),
-            seen: SMap::new_in(alloc),
-            buckets: SMap::new_in(alloc),
-            children: SMap::new_in(alloc),
-            heap,
+            rows: SVec::new(),
+            seen: SMap::new(),
+            buckets: SMap::new(),
+            backing,
+            children: SMap::new(),
         }
     }
 
@@ -88,10 +103,10 @@ impl<'f> Builder<'f> {
         self.append(task, key, &key.0.0, None)
     }
 
-    pub(super) fn heads<'m>(
+    pub(super) fn heads(
         &mut self, tasks: &[Task], heads: &HeadsStage, records: &mut RecordKeys<'_>,
-        store: &mut Store<'m, '_>, frame: &'f Frame,
-    ) -> Result<(), CliError> where 'f: 'm {
+        store: &mut Store<'m, '_>,
+    ) -> Result<(), CliError> {
         for task in tasks {
             let name = task.planned.name;
             let Some(one) = heads.result(name) else {
@@ -104,18 +119,8 @@ impl<'f> Builder<'f> {
             };
             if name.kind == Kind::ImplBucket {
                 // The shelf lends a whole, aligned drive record even during construction.
-                let encoded = blaze_drive::record::write_plain(name, task.planned.source, one.out, &one.reads, &one.payload, self.heap.alloc());
-                let bytes = encoded.try_as_slice().map_err(CliError::RecordEncode)?;
-                let capacity = bytes.len().checked_add(15).filter(|&n| isize::try_from(n).is_ok())
-                    .ok_or_else(|| CliError::Text { what: "aligned implementation bucket exceeds the address space" })?;
-                let mut buffer = Vec::<u8, _>::with_capacity(capacity);
-                let pad = buffer.as_ptr().align_offset(16);
-                if pad > 15 {
-                    return Err(CliError::Text { what: "cannot align implementation bucket" });
-                }
-                buffer.resize(pad, 0u8);
-                buffer.extend_from_slice(bytes);
-                let live: &'f [u8] = &buffer.into_bump_slice()[pad..];
+                let encoded = blaze_drive::record::write_plain(name, task.planned.source, one.out, &one.reads, &one.payload);
+                let live = self.backing.keep(encoded.try_as_slice().map_err(CliError::RecordEncode)?)?;
                 store.live_record(key, live)?;
                 self.buckets.insert(key, live);
                 self.append(task, key, &key.0.0, None)?;
@@ -129,8 +134,8 @@ impl<'f> Builder<'f> {
 
     // Release the transient indexes and child lists before building the partition.
     pub(super) fn finish(&mut self) -> Result<Final, CliError> {
-        let alloc = self.heap.shared();
-        let empty = Self::new(self.heap);
+        let alloc = std::alloc::Global;
+        let empty = Self::new(self.backing);
         let Self { columns, rows, .. } = core::mem::replace(self, empty);
         Ok(Final { columns: columns.finish_in(alloc).map_err(EngineCheckError::World)?, rows })
     }
@@ -177,7 +182,7 @@ impl<'f> Builder<'f> {
 
 pub(super) struct Final {
     columns: CompiledWorldBuf<Shared>,
-    rows: SVec<'static, (Key, Option<Part>)>,
+    rows: SVec<(Key, Option<Part>)>,
 }
 
 impl Final {
@@ -201,9 +206,25 @@ impl<'a, Image> World<'a, Image> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Builder, Key, Kind, Name, Stage, Task, World, item_key_from_content_id};
+    use super::{Buckets, Builder, Key, Kind, Name, Stage, Task, World, item_key_from_content_id};
     use blaze_engine::{Phase, Planned};
     use blaze_ids::ContentId;
+
+    #[test]
+    fn live_bucket_bytes_survive_builder_reset() -> Result<(), crate::CliError> {
+        let backing = Buckets::default();
+        let mut builder = Builder::new(&backing);
+        let bytes = backing.keep(b"bucket")?;
+        let key = Key(ContentId([5; 32]));
+        builder.buckets.insert(key, bytes);
+        for len in 1..32 {
+            backing.keep(&[7; 32][..len])?;
+        }
+        builder.finish()?;
+        assert_eq!(bytes, b"bucket");
+        assert_eq!(bytes.as_ptr().align_offset(blaze_drive::record::PAYLOAD_ALIGN), 0);
+        Ok(())
+    }
 
     fn check_heads<Image>(world: World<'_, Image>) {
         assert_eq!(world.rows.len(), 3);
@@ -223,7 +244,8 @@ mod tests {
 
     #[test]
     fn heads_keep_append_order_and_require_the_full_key_before_and_after_finish() -> Result<(), crate::CliError> {
-        let mut builder = Builder::new(blaze_own::testing::heap());
+        let buckets = Buckets::default();
+        let mut builder = Builder::new(&buckets);
         let file = Name::new(Kind::FileItems, ContentId([0; 32]));
         // The canonical signature order deliberately differs from record-key order.
         for (signature, byte) in [(1, 9), (2, 2), (3, 7), (1, 9)] {

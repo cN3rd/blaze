@@ -61,7 +61,7 @@ fn integration_test() -> CrateEnv<'static> {
         bin_exes: blaze_scope::crate_env::BinNames::new("app").unwrap_or_else(|| panic!("expected one bin name")),
         meta: None,
     };
-    CrateEnv::of(facts, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the environment of app_it: {e}"))
+    CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of app_it: {e}"))
 }
 
 /// `CrateEnv::get`'s answer in `PackageEnv`'s words.
@@ -137,7 +137,7 @@ fn a_git_package_s_macro_finds_cargo_unset_and_reads_its_own_manifest() {
         bin_exes: blaze_scope::crate_env::BinNames::NONE,
         meta: None,
     };
-    let env = CrateEnv::of(facts, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the environment of reth_rpc_api: {e}"));
+    let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of reth_rpc_api: {e}"));
     let files = || {
         use blaze_proc_macro::sandbox::ListedBytes;
         let listed = [(String::from("Cargo.toml"), ListedBytes::Static(MANIFEST)), (String::from("src/lib.rs"), ListedBytes::Static(&b""[..]))];

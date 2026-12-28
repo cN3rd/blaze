@@ -29,10 +29,6 @@ use core::panic::AssertUnwindSafe;
 use blaze_launch::wire::run::PanicPayload;
 use blaze_launch::wire::run::TestCompletion;
 use blaze_launch_rt::exec::{Aarch64Blob, InProcessExecOutcome, execute_aarch64_unit};
-use blaze_ladder::format_covariant;
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
-use crate::guarded::Scratch;
 use blaze_run::plan::NotKept;
 use blaze_run::result::{Captured, Refusal};
 use blaze_run::zygote::{How, Said};
@@ -225,14 +221,14 @@ impl fmt::Display for SfiTrapKind {
 
 /// AArch64 machine words extracted from a self-contained `CodeRecord`.
 pub(crate) struct VerifiedSfiWords {
-    pub(crate) words: Scratch<u32>,
+    pub(crate) words: Vec<u32>,
 }
 
 /// Extracts a self-contained pure `CodeRecord`'s AArch64 words for zero-fork
 /// in-process execution. Returns `Err(SfiTrapKind)` if malformed or impure.
 pub(crate) fn verify_sfi_test_record<'a>(
     code_bytes: &[u8],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<VerifiedSfiWords, SfiTrapKind> {
     if check_record_purity_detail(code_bytes).is_err() {
         return Err(SfiTrapKind::ImpureForeignSymbol);
@@ -247,7 +243,7 @@ pub(crate) fn verify_sfi_test_record<'a>(
     if raw.is_empty() || raw.len() % 4 != 0 {
         return Err(SfiTrapKind::MalformedRecord);
     }
-    let mut words = { Scratch::with_capacity(raw.len() / 4, alloc) };
+    let mut words = { Vec::with_capacity(raw.len() / 4) };
     for chunk in raw.chunks_exact(4) {
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         words.push(word);
@@ -271,7 +267,7 @@ pub(crate) enum TestExecOutcome {
 }
 
 impl<'a> TestExecOutcome {
-    pub(crate) fn from_completion(completion: TestCompletion<'_>, _alloc: Alloc<'a>) -> Self {
+    pub(crate) fn from_completion(completion: TestCompletion<'_>, _alloc: std::alloc::Global) -> Self {
         match completion {
             TestCompletion::NormalReturn => Self::Returned,
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
@@ -285,7 +281,7 @@ impl<'a> TestExecOutcome {
     }
 
     /// Both execution routes feed the same report and payload into the test loop.
-    pub(crate) fn into_report(self, _alloc: Alloc<'a>) -> (How, String) {
+    pub(crate) fn into_report(self, _alloc: std::alloc::Global) -> (How, String) {
         let empty = || String::new();
         match self {
             Self::Returned => (How::Reported(Said::Returned), empty()),
@@ -330,7 +326,7 @@ pub(crate) fn fuel_budget_for_deadline(budget: Nanos) -> i64 {
 /// extraction (`&str`, `String`, or unknown payload), guaranteeing a panic never unwinds past
 /// this test slot or corrupts sibling tests.
 #[cfg(test)]
-pub(crate) fn run_in_process_caught<'a, F>(f: F, alloc: Alloc<'a>) -> TestExecOutcome
+pub(crate) fn run_in_process_caught<'a, F>(f: F, alloc: std::alloc::Global) -> TestExecOutcome
 where
     F: FnOnce(),
 {
@@ -347,12 +343,12 @@ where
 pub(crate) fn execute_sfi_code_record<'a>(
     code_bytes: &[u8],
     budget: Nanos,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> TestExecOutcome {
     let verified_words = match verify_sfi_test_record(code_bytes, alloc) {
         Ok(w) => w,
         Err(kind) => {
-            let detail = format_covariant(alloc, format_args!("{kind}"));
+            let detail = std::fmt::format(format_args!("{kind}"));
             return TestExecOutcome::SfiTrap { kind, detail };
         }
     };
@@ -370,14 +366,14 @@ pub(crate) fn execute_sfi_code_record<'a>(
         }
         InProcessExecOutcome::HostcallOutOfBounds { index } => {
             let kind = SfiTrapKind::HostcallViolation { index };
-            let detail = format_covariant(alloc, format_args!("{kind}"));
+            let detail = std::fmt::format(format_args!("{kind}"));
             TestExecOutcome::SfiTrap { kind, detail }
         }
         InProcessExecOutcome::UnsupportedHostEntry
         | InProcessExecOutcome::UnsupportedArch
         | InProcessExecOutcome::MapFailed(_) => {
             let kind = SfiTrapKind::UnsupportedHostEntry;
-            let detail = format_covariant(alloc, format_args!("{kind}"));
+            let detail = std::fmt::format(format_args!("{kind}"));
             TestExecOutcome::SfiTrap { kind, detail }
         }
     }
@@ -412,20 +408,20 @@ pub(crate) struct JitCompletedTest {
 
 /// Pure sans-IO fault-isolated worker pool core (no threads, no wall clock, no IO — driven
 /// identically by production workers and `blaze-sim` DSTs; rules 14, 18, 20, 69).
-pub(crate) struct JitPoolCore<'a, 's> {
+pub(crate) struct JitPoolCore<'s> {
     width: usize,
-    active: Scratch<ActiveSlot<'s>>,
+    active: Vec<ActiveSlot<'s>>,
     completed: Vec<JitCompletedTest>,
     stats: TestExecutionStats,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
-impl<'a, 's> JitPoolCore<'a, 's> {
-    pub(crate) fn new(width: usize, alloc: Alloc<'a>) -> Self {
+impl<'a, 's> JitPoolCore<'s> {
+    pub(crate) fn new(width: usize, alloc: std::alloc::Global) -> Self {
         let cap = width.max(1);
         Self {
             width: cap,
-            active: { Scratch::with_capacity(cap.min(1024), alloc) },
+            active: { Vec::with_capacity(cap.min(1024)) },
             completed: Vec::new(),
             stats: TestExecutionStats::default(),
             alloc,
@@ -555,7 +551,7 @@ pub(crate) trait RowSfiProbe {
         &self,
         row: u32,
         budget: Nanos,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Option<TestExecOutcome>;
 }
 
@@ -567,22 +563,22 @@ pub(crate) trait RowSfiProbe {
 /// - Preserves strict `Runner` protocol ordering: `inner`'s batch (`Heard::Ready` and OS children)
 ///   always precedes `local_batch`, and `wait` performs a non-blocking poll of `inner` whenever
 ///   `local_batch` is non-empty so `Heard::Ready` is always delivered before any `Heard::Ended`.
-pub(crate) struct HybridJitZygotes<'a, 'p, Z: Zygotes, P: RowSfiProbe> {
+pub(crate) struct HybridJitZygotes<'p, Z: Zygotes, P: RowSfiProbe> {
     inner: Z,
     probe: &'p P,
-    pool: JitPoolCore<'a, 'static>,
-    local_batch: Scratch<LocalEnded>,
+    pool: JitPoolCore<'static>,
+    local_batch: Vec<LocalEnded>,
     isolated_started: u64,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
-impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
-    pub(crate) fn new(inner: Z, probe: &'p P, width: usize, alloc: Alloc<'a>) -> Self {
+impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
+    pub(crate) fn new(inner: Z, probe: &'p P, width: usize, alloc: std::alloc::Global) -> Self {
         Self {
             inner,
             probe,
             pool: JitPoolCore::new(width, alloc),
-            local_batch: { Scratch::new(alloc) },
+            local_batch: { Vec::new() },
             isolated_started: 0,
             alloc,
         }
@@ -608,7 +604,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
     }
 }
 
-impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, '_, Z, P> {
+impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, Z, P> {
     fn start(&mut self, suite: SuiteId, width: u32) -> Result<Start, RunError> {
         self.inner.start(suite, width)
     }
@@ -700,7 +696,7 @@ mod tests {
 
     use super::{
         How, IsolatedReason, IsolationRoute, LocalEnded,
-        NotKept, PanicPayload, Said, ShouldPanic, String, TestCompletion, TestExecOutcome,
+        NotKept, PanicPayload, Said, ShouldPanic, TestCompletion, TestExecOutcome,
         TestId, TestIsolationInput, classify_test_isolation, judge_should_panic, run_in_process_caught,
     };
 
@@ -710,7 +706,7 @@ mod tests {
 
     #[test]
     fn untraced_local_returns_cannot_be_filed_as_passes() {
-        let _alloc = blaze_own::testing::heap().alloc();
+        let _alloc = std::alloc::Global;
         let local = LocalEnded {
             row: 0,
             test: test_id(0),
@@ -796,14 +792,14 @@ mod tests {
         for expectation in [ShouldPanic::No, ShouldPanic::Yes, ShouldPanic::WithMessage("")] {
             assert!(!judge_should_panic(expectation, &outcome));
         }
-        let (how, text) = outcome.into_report(blaze_own::testing::heap().alloc());
+        let (how, text) = outcome.into_report(std::alloc::Global);
         assert_eq!(how, How::NoReport { code: 0, torn: 0 });
         assert!(text.as_str().is_empty());
     }
 
     #[test]
     fn non_string_panic_has_no_matchable_message() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let outcome = run_in_process_caught(|| std::panic::panic_any(42u32), alloc);
         assert_eq!(outcome, TestExecOutcome::from_completion(TestCompletion::Panicked(None), alloc));
         assert!(judge_should_panic(ShouldPanic::Yes, &outcome));
@@ -815,7 +811,7 @@ mod tests {
 
     #[test]
     fn completion_preserves_only_the_proven_panic_prefix() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         assert_eq!(
             TestExecOutcome::from_completion(TestCompletion::NormalReturn, alloc),
             TestExecOutcome::Returned,
@@ -832,7 +828,7 @@ mod tests {
 
     #[test]
     fn in_process_catch_unwind_extracts_payload_and_isolates_siblings() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let panic_res = run_in_process_caught(|| panic!("expected boom: 42"), alloc);
         assert!(judge_should_panic(ShouldPanic::Yes, &panic_res));
         assert!(judge_should_panic(ShouldPanic::WithMessage("boom: 42"), &panic_res));

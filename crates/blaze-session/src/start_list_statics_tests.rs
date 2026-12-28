@@ -8,10 +8,9 @@ use blaze_ids::ContentId;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
-use crate::guarded::Scratch;
 
 use super::{
-    Alloc, CapError, Certificate, CodeKey, EntryForm, EntryLine, Group, HEAD, Held, Line,
+    CapError, Certificate, CodeKey, EntryForm, EntryLine, Group, HEAD, Held, Line,
     MOST_ROWS, ROW, ReadError, Row, Rows, StartHead, VERSION, encode, encode_lines, read,
 };
 
@@ -46,14 +45,14 @@ fn model() -> std::vec::Vec<Line> {
 
 /// `lines` as a list under [`TODAY`], row by row (the planted writer, `encode_lines`): it
 /// writes malformed groups too, for the reader's refusals.
-fn bytes_of(lines: &[Line], alloc: Alloc<'_>) -> std::vec::Vec<u8> {
-    let mut bytes = { Scratch::new(alloc) };
+fn bytes_of(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+    let mut bytes = { Vec::new() };
     ({ encode_lines(&TODAY, HEAD_OF, lines, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
 
 /// The model's groups as the run writes them ([`encode`] over [`Group`]s): whole by type.
-fn groups_bytes(alloc: Alloc<'_>) -> std::vec::Vec<u8> {
+fn groups_bytes(alloc: std::alloc::Global) -> std::vec::Vec<u8> {
     let (one, six) = (Symbol([0x51; 32]), Symbol([0x61; 32]));
     let (two_data, three_data) = ([datum(0x51)], [datum(0x61)]);
     let (two_named, three_named) = ([one], [one, six]);
@@ -63,7 +62,7 @@ fn groups_bytes(alloc: Alloc<'_>) -> std::vec::Vec<u8> {
         Group { data: &three_data, named: &three_named, values: &[], code: code(3) },
         Group::code(code(4)),
     ];
-    let mut bytes = { Scratch::new(alloc) };
+    let mut bytes = { Vec::new() };
     ({ encode(&TODAY, HEAD_OF, &groups, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
@@ -74,9 +73,7 @@ fn groups_bytes(alloc: Alloc<'_>) -> std::vec::Vec<u8> {
 /// Prints "start list v4: 9 rows (4 code, 2 data, 3 names) round trip, equal bytes; another certificate yields 4 symbols".
 #[test]
 fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
-    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let model = model();
     let bytes = bytes_of(&model, alloc);
     assert_eq!(bytes.len(), HEAD + model.len() * 97, "a row is not its kind byte and three words");
@@ -114,9 +111,7 @@ fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
 /// Prints "start list v4: a group past the cap refused whole by its row's symbol".
 #[test]
 fn a_group_past_the_cap_is_refused_whole() {
-    let frame = blaze_mem::Frame::with_reserve(1 << 24, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut rows = Rows::new_in(alloc);
     for n in 0..u32::try_from(MOST_ROWS - 3).expect("row limit") {
         let mut symbol = [0u8; 32];
@@ -141,9 +136,7 @@ fn a_group_past_the_cap_is_refused_whole() {
 /// Prints "start list v4: cuts, the cap, an unknown kind, padding, order, a dangling group and a datum twice each refused by name".
 #[test]
 fn a_malformed_group_is_a_typed_error() {
-    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let whole = bytes_of(&model(), alloc);
     for cut in 0..whole.len() {
         match read(&whole[..cut], alloc) {
@@ -180,9 +173,7 @@ fn a_malformed_group_is_a_typed_error() {
 /// Prints "start list v4: a version 3 list reported as an older form, not read".
 #[test]
 fn a_version_3_list_is_an_older_form_and_not_read() {
-    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     // A version 3 list of one row as that form wrote it: the head, then symbol, key, record.
     let mut three = bytes_of(&[] as &[Line], alloc);
     three[8..12].copy_from_slice(&3u32.to_le_bytes());

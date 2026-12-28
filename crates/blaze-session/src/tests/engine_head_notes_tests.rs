@@ -75,7 +75,7 @@ fn length_heads(io: &TestWorld, width_source: &str, expected: u64) -> (bool, std
     use blaze_ladder::front2::tables::head::FrozenHead;
     use blaze_typeck::PNode;
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let remote_source = format!("{REMOTE}\n{OTHER}\n");
     let mut matches = true;
     let mut payloads = std::vec::Vec::new();

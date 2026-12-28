@@ -77,7 +77,6 @@ impl crate::engine_scripts::ScriptRunner for Double {
 
     fn run(&self, root: &std::path::Path, name: blaze_drive::Name, kept: Option<crate::engine_scripts::KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> crate::scripts::PooledScript {
         self.runs.fetch_add(1, Ordering::SeqCst);
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
         let (plant, view) = kept.expect("the request plans the reads' cells, so a member's reads are kept");
         let done = |did: crate::scripts::Ran, checkout, unkept| crate::scripts::PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept };
         let recorded = match self.checkout_tree() {
@@ -85,7 +84,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
                 .map(|subject| (subject, blaze_proc_macro::script_sandbox::answer_now(&tree, subject).unwrap())).collect(),
             None => {
                 // The broken recorder omits the argument vector from a real HEAD read.
-                let (_, _, answer) = reads::now(root, &NoStamps, Plant::None, ReadKind::Git, HEAD_ASKED, None, &frame).unwrap();
+                let (_, _, answer) = reads::now(root, &NoStamps, Plant::None, ReadKind::Git, HEAD_ASKED, None).unwrap();
                 let subject = if matches!(self.route, Route::Cell) { HEAD_SUBJECT } else { UNNAMED_SUBJECT };
                 vec![(subject, Some(answer))]
             }
@@ -95,12 +94,11 @@ impl crate::engine_scripts::ScriptRunner for Double {
         if unkept.is_some() {
             checkout.clear();
         }
-        let mut cells = blaze_run::guarded::GuardedVec::with_capacity_in(checkout.len(), frame.arena().alloc());
+        let mut cells = blaze_run::guarded::GuardedVec::with_capacity(checkout.len());
         for read in checkout.iter() {
             cells.push((read.name(), read.answer));
         }
-        let erased = blaze_own::Erased::new(&frame);
-        let outputs = blaze_build_script::outputs::Outputs::read(b"cargo::rustc-cfg=pkg_flag\n", "/out", blaze_build_script::instr::OutputLimits::DEFAULT, erased.handle()).expect("the double's output reads");
+        let outputs = blaze_build_script::outputs::Outputs::read(b"cargo::rustc-cfg=pkg_flag\n", "/out", blaze_build_script::instr::OutputLimits::DEFAULT).expect("the double's output reads");
         match crate::scripts::outputs_record(name, &cells[..], crate::scripts::RanAs::Native, &outputs, "pkg 0.1.0") {
             made @ crate::scripts::Ran::Made(_) => done(made, checkout, unkept),
             failed => done(failed, no_reads(plant), None),
@@ -233,15 +231,14 @@ fn a_git_cell_s_answer_is_the_sandbox_s() {
         }
         let manifest: (&str, &[u8]) = ("pkg/Cargo.toml", b"[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
         let tree = blaze_proc_macro::script_sandbox::mem_tree(files.iter().map(|(path, text)| (*path, text.as_bytes())).chain(core::iter::once(manifest)), "", None);
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
         for words in questions.iter() {
-            let mut asked = blaze_own::String::new_in(&frame);
+            let mut asked = String::new();
             asked.push_str("pkg\n");
             asked.push_str(words);
-            let mut subject = blaze_own::String::new_in(&frame);
+            let mut subject = String::new();
             subject.push_str("git:");
             subject.push_str(asked.as_str());
-            let (_, _, ours) = reads::now(io.root(), &NoStamps, Plant::None, ReadKind::Git, asked.as_str(), None, &frame).expect("answered");
+            let (_, _, ours) = reads::now(io.root(), &NoStamps, Plant::None, ReadKind::Git, asked.as_str(), None).expect("answered");
             let theirs = blaze_proc_macro::script_sandbox::answer_now(&tree, subject.as_str()).expect("a known subject").unwrap_or(reads::NONE);
             assert_eq!(ours, theirs, "{case}: `git {words}`");
             assert_ne!(ours, reads::NONE, "{case}: `git {words}` is answered, not refused");

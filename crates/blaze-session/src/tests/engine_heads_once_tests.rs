@@ -26,7 +26,7 @@ use blaze_drive::{Kind, Name};
 use blaze_engine::{CellId, Stage};
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{FrozenHead, want_bytes};
-use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
+use blaze_sim::{Broke, Config, Tape, check as sim_check};
 
 /// The ids a request listed, by the helpers' own form.
 type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
@@ -84,11 +84,11 @@ pub(super) fn module_reads(io: &TestWorld, physical: &str, slot: &str, text: &st
     use blaze_world::crate_list::CrateGraph as _;
 
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open answer").expect("read answer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open answer").expect("read answer");
         let rows = &kept.answer.rows;
-        let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, opts.heap.alloc());
+        let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
         let planned: BTreeSet<_> = outline.items().iter()
             .filter(|item| crate::signature::is_signature_entry(&outline, item))
             .map(|item| crate::signature::signature_name(crate::signature::file_subject(physical), &outline, item, text))
@@ -141,13 +141,13 @@ pub(super) fn module_reads(io: &TestWorld, physical: &str, slot: &str, text: &st
 }
 
 pub(super) fn fixture_body(path: &str, text: &str, word: &str) -> Name {
-    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let item = outline.items().iter().find(|item| item.name.is_some_and(|name| item.text(text, name) == word)).expect("fixture reader");
     crate::work::body_name(Name::file(path.as_bytes()), &outline, item, text)
 }
 
 pub(super) fn fixture_signature(path: &str, text: &str, word: &str) -> Name {
-    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let item = outline.items().iter().find(|item| crate::signature::is_signature_entry(&outline, item) && crate::item_name::shown_name(item, text).starts_with(word)).expect("fixture head");
     crate::signature::signature_name(crate::signature::file_subject(path), &outline, item, text)
 }
@@ -162,7 +162,7 @@ impl ModuleReads {
 pub(super) fn module_checked(io: &TestWorld, units: HeadUnits, listings: ListingsPlant) -> engine_check::Checked {
     let mut o = opts(io, 2, true);
     // The directory fixtures use ADTs. Their borrow checks need core's Copy and Drop facts.
-    let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, o.heap.alloc());
+    let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG);
     for (name, bytes) in files {
         let path = io.home().join(toolchain::SHELF).join(name);
         std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
@@ -334,9 +334,9 @@ impl HeadRows {
         use blaze_world::crate_list::CrateGraph as _;
 
         super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-            let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+            let root = crate::engine_answer::root_name(opts.place.checkout);
             let pointer = crate::engine_answer::load_pointer(store, &root).expect("open the cold pointer").expect("a cold answer").expect("read its pointer");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open the cold pages").expect("read the cold rows");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open the cold pages").expect("read the cold rows");
             let longest = kept.answer.rows.iter()
                 .filter(|(name, _)| name.kind == Kind::Signature)
                 .map(|(_, row)| row.reads.len())
@@ -360,7 +360,7 @@ impl HeadRows {
                 rows.owners.insert(scope, format!("{}@{:016x}", list.name(at), u64::from_be_bytes(key.prefix())));
                 for &(path, text) in files {
                     if list.member(at) && list.root(at).strip_prefix("/0/") == Some(path) {
-                        rows.label_member(key, path, text, opts.heap.alloc());
+                        rows.label_member(key, path, text, std::alloc::Global);
                     }
                 }
             }
@@ -370,7 +370,7 @@ impl HeadRows {
         })
     }
 
-    fn label_member(&mut self, key: blaze_id::CrateItemKey, path: &str, text: &str, alloc: blaze_own::Alloc<'_>) {
+    fn label_member(&mut self, key: blaze_id::CrateItemKey, path: &str, text: &str, alloc: std::alloc::Global) {
         use blaze_scope::names_cells::{NameCell, Section, first_16};
 
         let scope = blaze_drive::key::crate_scope_name(&key);
@@ -408,7 +408,7 @@ impl HeadRows {
         }
         let file = Name::file(path.as_bytes());
         self.owners.insert(file, path.into());
-        let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
+        let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
         for item in outline.items().iter().filter(|item| crate::signature::is_signature_entry(&outline, item)) {
             let word = crate::item_name::shown_name(item, text);
             let name = crate::signature::signature_name(file.subject, &outline, item, text);
@@ -577,9 +577,9 @@ pub(super) fn frozen_runs(io: &TestWorld, task: Name) -> (blaze_drive::Key, std:
     use crate::store::Store as _;
 
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open pages").expect("read rows");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open pages").expect("read rows");
         let row = &kept.answer.rows[&task];
         assert!(!row.failed && row.findings == 0 && !row.defines.is_empty(), "the signature task produced its cells");
         let held = store.get(kept.records[&task]).expect("open signature record").expect("stored signature");
@@ -752,7 +752,7 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
     };
     let run_with_shelf = |io: &TestWorld, fresh: bool| {
         let mut o = opts(io, 2, fresh);
-        let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, o.heap.alloc());
+        let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG);
         for (name, bytes) in files {
             let path = io.home().join(toolchain::SHELF).join(name);
             std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
@@ -835,14 +835,14 @@ fn entry(bytes: &'static [u8]) -> Entry<'static> {
 }
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
-fn heap() -> &'static blaze_own::Heap {
+fn heap() -> std::alloc::Global {
     let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
 
 /// Two workers, each a look then (on a miss) a put of its freeze, interleaved as the tape draws;
 /// the second's bytes equal or other. The oracle over the table after both.
-fn race(tape: &Tape, plant: OncePlant, heap: &'static blaze_own::Heap) -> Result<(), Broke> {
+fn race(tape: &Tape, plant: OncePlant, heap: std::alloc::Global) -> Result<(), Broke> {
     let table = HeadsOnce::new(heap, plant, Sources::Job);
     let other = tape.bool("the second freeze made other bytes");
     let bytes = [ONE, if other { OTHER } else { ONE }];
@@ -898,5 +898,18 @@ fn two_freezes_of_one_cell_leave_one_entry() {
 #[test]
 fn the_race_oracle_catches_a_second_write_that_wins() {
     let heap = heap();
-    control(Config::cases(2000), OncePlant::Rule, OncePlant::SecondWins, "other bytes than the first freeze's", |tape, plant| race(tape, plant, heap));
+    {
+        let config = Config::cases(2000);
+        let run = |tape: &blaze_sim::Tape, plant| race(tape, plant, heap);
+        let expected = "other bytes than the first freeze's";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, OncePlant::Rule))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, OncePlant::SecondWins) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }

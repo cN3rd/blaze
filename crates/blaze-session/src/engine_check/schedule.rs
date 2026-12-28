@@ -1,31 +1,26 @@
 //! The scheduler owns priority and producer completion. The engine alone decides whether a
 //! released row stands, needs revalidation, or must run. All tables here are request-local.
-use blaze_own::cap::VecInCompat;
-use blaze_int::Int as _;
 use blaze_build::compiled_world::{DagBuilder, KahnLptScheduler, NodeId, PriorityMode, ScheduleMode};
 use blaze_drive::view::{UnitView, ViewKey, at_view};
 use blaze_driver::source_scan::private_function;
 use hashbrown::HashMap;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use std::vec::Vec as CapVec;
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use blaze_mem::Frame;
 
 use super::{CliError, EngineCheckError, Kind, Name, Outlined, Planned, ScopeIndex, Stage};
 use crate::engine_body_plan::UnitViews;
 
-type Heap = Alloc<'static>;
+type Heap = std::alloc::Global;
 
 /// Classify the actual active files after D161 and Ready read-back. A signature
 /// has a physical name even when several logical module slots reach it. Use the
 /// same part offsets as Tasks::file and never infer visibility from a name.
-pub(crate) fn private_heads<'a>(
+pub(crate) fn private_heads(
     files: &[Name],
-    outlined: &[Outlined<'_>],
-    frame: &'a Frame,
-) -> Result<HashMap<Name, bool, foldhash::fast::FixedState, &'a Frame>, CliError> {
-    let mut private = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
+    outlined: &[Outlined],
+) -> Result<HashMap<Name, bool, foldhash::fast::FixedState>, CliError> {
+    let mut private = HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut starts = Vec::new();
     for file in files {
         let Ok(at) = outlined.binary_search_by_key(file, |row| row.name) else { continue };
@@ -62,7 +57,7 @@ struct Row {
     order: Option<u32>,
 }
 
-struct Tasks {
+struct Tasks<'f> {
     alloc: Heap,
     ids: HashMap<Name, NodeId, foldhash::fast::FixedState, Heap>,
     rows: CapVec<Row>,
@@ -70,41 +65,39 @@ struct Tasks {
     // module inherits its unit root's producers without walking the workspace again.
     owners: HashMap<Name, core::ops::Range<usize>, foldhash::fast::FixedState, Heap>,
     producers: CapVec<(NodeId, NodeId, usize)>,
-    list: CrateList<'static>,
-    view_index: Option<UnitViews<'static>>,
+    list: CrateList<'f>,
+    view_index: Option<UnitViews<'f>>,
     views: CapVec<Option<ViewKey>>,
 }
 
-// Reuse the maps across the initial file walk. A Frame retains every allocation until
-// the walk finishes, so allocating fresh per-file maps costs the sum of all outlines.
-struct FileScratch<'a> {
-    parts: HashMap<Name, u32, foldhash::fast::FixedState, &'a Frame>,
-    spans: HashMap<u32, (u64, u64), foldhash::fast::FixedState, &'a Frame>,
-    heads: HashMap<u32, NodeId, foldhash::fast::FixedState, &'a Frame>,
-    deps: Vec<NodeId, &'a Frame>,
+struct FileScratch {
+    parts: HashMap<Name, u32, foldhash::fast::FixedState>,
+    spans: HashMap<u32, (u64, u64), foldhash::fast::FixedState>,
+    heads: HashMap<u32, NodeId, foldhash::fast::FixedState>,
+    deps: Vec<NodeId>,
 }
 
-impl<'a> FileScratch<'a> {
-    fn new(frame: &'a Frame) -> Self {
+impl FileScratch {
+    fn new() -> Self {
         Self {
-            parts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
-            spans: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
-            heads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
+            parts: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            spans: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            heads: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             deps: Vec::new(),
         }
     }
 }
 
-pub(super) struct Schedule {
+pub(super) struct Schedule<'f> {
     scheduler: KahnLptScheduler<Heap>,
-    tasks: Tasks,
+    tasks: Tasks<'f>,
     added_body_owners: HashMap<Name, Name, foldhash::fast::FixedState, Heap>,
     claimed: CapVec<NodeId>,
     next: u32,
     selective: bool,
 }
 
-impl Tasks {
+impl Tasks<'_> {
     fn record(&mut self, id: NodeId, name: Name, stage: Stage, bytes: u64) -> Result<(), CliError> {
         if (id.0 as usize) != self.rows.len() {
             return Err(CliError::Text { what: "non-contiguous check schedule node" });
@@ -119,10 +112,10 @@ impl Tasks {
     fn file(
         &mut self,
         plan: &[Planned],
-        outlined: &[Outlined<'_>],
+        outlined: &[Outlined],
         reachable: Option<&[Name]>,
         owner: Option<Name>,
-        scratch: &mut FileScratch<'_>,
+        scratch: &mut FileScratch,
         mut add: impl FnMut(u64, &[NodeId], bool) -> Result<NodeId, EngineCheckError>,
     ) -> Result<(), CliError> {
         let Some(first) = plan.first() else { return Ok(()) };
@@ -147,7 +140,7 @@ impl Tasks {
                     total = total.checked_add(body).ok_or_else(|| CliError::Text { what: "outline body size overflow" })?;
                     spans.insert(item.range.start, (u64::from(item.signature.len()).max(1), body));
                 }
-                mean = (total / view.len().widen_to::<u64>().max(1)).max(1);
+                mean = (total / (view.len() as u64).max(1)).max(1);
                 for part in record.parts.iter().filter(|p| matches!(p.name.kind, Kind::Signature | Kind::BodyCheck)) {
                     parts.insert(part.name, part.place);
                 }
@@ -210,17 +203,16 @@ impl Tasks {
     }
 }
 
-impl Schedule {
+impl<'f> Schedule<'f> {
     /// `None` schedules the entire workspace. `Some` holds the demand plan's sorted
     /// production body names, including the empty set for a selective request.
     pub(super) fn new(
         index: &ScopeIndex,
-        list: &CrateList<'static>,
-        outlined: &[Outlined<'_>],
+        list: &CrateList<'f>,
+        outlined: &[Outlined],
         planned: &[Planned],
         reachable: Option<&[Name]>,
         alloc: Heap,
-        frame: &Frame,
     ) -> Result<Self, CliError> {
         let mut builder = DagBuilder::new_in(alloc);
         let mut roots = Vec::new();
@@ -235,11 +227,11 @@ impl Schedule {
             views: { CapVec::from_iter(core::iter::repeat_n(None, index.scope_names.len())) },
         };
         let count = index.scope_names.len();
-        let mut bytes = Vec::from_elem_in(1u64, count, frame);
+        let mut bytes = vec![1u64; count];
         for (fi, &(file, _, _)) in index.file_members_index.iter().enumerate() {
             if let Ok(at) = outlined.binary_search_by_key(&file, |row| row.name) {
                 if let Ok(record) = &outlined[at].made {
-                    let size = record.payload_bytes()?.len().widen_to::<u64>();
+                    let size = (record.payload_bytes()?.len() as u64);
                     for &owner in index.file_members_at(fi) {
                         let total = bytes.get_mut(owner as usize).ok_or_else(|| CliError::Text { what: "invalid outline owner" })?;
                         *total = total.checked_add(size).ok_or_else(|| CliError::Text { what: "outline payload size overflow" })?;
@@ -249,7 +241,7 @@ impl Schedule {
         }
         // Only planned scopes read producers. This matches the scoped Names DAG even
         // when the full crate list contains a cycle outside the selected workspace.
-        let mut active = Vec::from_elem_in(false, count, frame);
+        let mut active = vec![false; count];
         for task in planned.iter().filter(|p| p.phase.stage == Stage::Names) {
             if let Ok(at) = index.scope_by_name.binary_search_by_key(&task.name, |&(name, _)| name) {
                 *active.get_mut(index.scope_by_name[at].1 as usize)
@@ -299,7 +291,7 @@ impl Schedule {
             }
             tasks.owners.insert(file, start..tasks.producers.len());
         }
-        let mut scratch = FileScratch::new(frame);
+        let mut scratch = FileScratch::new();
         for group in crate::adjacent_runs(planned, |a, b| a.file == b.file) {
             tasks.file(group, outlined, reachable, None, &mut scratch, |weight, deps, root| {
                 let id = builder.add_node(weight);
@@ -347,16 +339,15 @@ impl Schedule {
         &mut self,
         file: Name,
         now: &[Planned],
-        outlined: &[Outlined<'_>],
+        outlined: &[Outlined],
         reachable: Option<&[Name]>,
         owner: Option<Name>,
-        frame: &Frame,
     ) -> Result<(), CliError> {
         if now.iter().any(|p| p.file != file) {
             return Err(CliError::Text { what: "mixed files in check schedule admission" });
         }
         let first = self.tasks.rows.len();
-        self.tasks.file(now, outlined, reachable, owner, &mut FileScratch::new(frame), |weight, deps, root| {
+        self.tasks.file(now, outlined, reachable, owner, &mut FileScratch::new(), |weight, deps, root| {
             self.scheduler.add_node_with_deps(weight, deps, root).map_err(EngineCheckError::Schedule)
         })?;
         let owner = if self.tasks.owners.contains_key(&file) { Some(file) } else { owner };
@@ -480,7 +471,7 @@ pub(crate) struct BodyReadyStream {
 }
 
 impl BodyReadyStream {
-    pub(super) fn new(alloc: blaze_own::SharedAlloc<'static>) -> ReadyBodies {
+    pub(super) fn new(alloc: std::alloc::Global) -> ReadyBodies {
         std::boxed::Box::new_in(Self {
             front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(alloc),
             witnesses: parking_lot::Mutex::new(Vec::new()),
@@ -615,7 +606,7 @@ mod stream_tests {
     #[test]
     fn cancellation_discards_prior_and_late_checked_columns() -> Result<(), CliError> {
         let columns = columns()?;
-        let stream = BodyReadyStream::new(blaze_own::testing::heap().shared());
+        let stream = BodyReadyStream::new(std::alloc::Global);
         let key = Key(ContentId([1; 32]));
         let check = Name::new(Kind::BodyCheck, key.0);
         let pending = stream.stage(ItemKey(1), check, &columns)
@@ -639,7 +630,7 @@ mod stream_tests {
         let columns = columns()?;
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         for confirm_first in [false, true] {
-            let stream = BodyReadyStream::new(blaze_own::testing::heap().shared());
+            let stream = BodyReadyStream::new(std::alloc::Global);
             let pending = stream.stage(ItemKey(1), check, &columns)
                 .ok_or_else(|| CliError::Text { what: "missing first producer" })?;
             let facts = Key(ContentId([1; 32]));
@@ -659,7 +650,7 @@ mod stream_tests {
     #[test]
     fn insertion_without_a_witness_cannot_escape() -> Result<(), CliError> {
         let columns = columns()?;
-        let stream = BodyReadyStream::new(blaze_own::testing::heap().shared());
+        let stream = BodyReadyStream::new(std::alloc::Global);
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         assert!(stream.stage(ItemKey(1), check, &columns).is_some());
         let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("unwitnessed item escaped"))?;
@@ -670,10 +661,10 @@ mod stream_tests {
     #[test]
     fn checked_columns_require_the_winning_facts_in_item_order() -> Result<(), CliError> {
         let columns = columns()?;
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
         for order in [[1u8, 2], [2, 1]] {
             for superseded in [false, true] {
-                let stream = BodyReadyStream::new(heap.shared());
+                let stream = BodyReadyStream::new(std::alloc::Global);
                 for id in order {
                     let key = Key(ContentId([id; 32]));
                     stream.stage(ItemKey(u128::from(id)), Name::new(Kind::BodyCheck, key.0), &columns)
@@ -692,10 +683,10 @@ mod stream_tests {
                     for id in order {
                         let bytes = front.get_typed_bytes(ItemKey(u128::from(id)))
                             .ok_or_else(|| CliError::Text { what: "missing staged columns" })?;
-                        blaze_typeck::checked_record::decode(bytes.as_slice(), heap.alloc())
+                        blaze_typeck::checked_record::decode(bytes.as_slice())
                             .map_err(|why| EngineCheckError::BodyColumns {
                                 body: Name::new(Kind::BodyCheck, ContentId([id; 32])),
-                                why: std::boxed::Box::new_in(why, heap.shared()),
+                                why: std::boxed::Box::new_in(why, std::alloc::Global),
                             })?;
                     }
                 }

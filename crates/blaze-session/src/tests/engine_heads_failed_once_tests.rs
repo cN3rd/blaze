@@ -122,7 +122,7 @@ fn failed(said: &'static str, needs: Option<Want>) -> FailedEntry<'static> {
 }
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
-fn heap() -> &'static blaze_own::Heap {
+fn heap() -> std::alloc::Global {
     let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
@@ -142,7 +142,7 @@ fn two_failures_of_one_cell_leave_one_entry() {
     let counts = table.counts();
     assert_eq!((counts.failed_cells, counts.failed, counts.failed_twice, counts.cells), (1, 4, 1, 0), "{counts:?}");
     assert_eq!(table.look_failed(cell()).map(|e| e.cause.words), Some("its own reason"));
-    assert!(matches!(table.known(cell()), Known::Refused(NotTheirs::Failed { said: "its own reason" })), "a failed cell is not answered by its words");
+    assert!(matches!(table.known(cell()), Known::Refused(NotTheirs::Failed { said }) if said.as_ref() == "its own reason"), "a failed cell is not answered by its words");
     // And the other way: a frozen cell is never put failed.
     let other: HeadsOnce = HeadsOnce::new(heap(), OncePlant::Rule, Sources::Job);
     assert_eq!(other.put(frozen), Ok(Put::Kept));

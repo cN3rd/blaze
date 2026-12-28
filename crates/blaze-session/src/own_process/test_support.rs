@@ -2,19 +2,18 @@
 use blaze_ladder::body_ids::{BodyId, Make, Read, RowKind};
 use blaze_ladder::run::RunError as LadderRunError;
 use blaze_ladder::run::special::{EntryLine, SpecialMade, StartHead};
-use blaze_mem::ArenaLocal;
 use blaze_core::run_signals::Scripted;
 use std::io::{Read as _, Write as _};
 use std::os::fd::FromRawFd as _;
 
 use super::{
-    Alloc, BodyIds, Bounds, Builder, ByHash, CapVec, CasKey, Chosen, CodeStore, CodeSymbol, CompileDone,
+    BodyIds, Bounds, Builder, ByHash, CapVec, CasKey, Chosen, CodeStore, CodeSymbol, CompileDone,
     CompileMade, CompileResult, ContentId, Deadline, Driver, Duration, EntryError, EntryForm,
-    ExportLtoMachine, Form, Frame, Front, ItemKey, JitWorkerId, Lazy, LoopError, ParentError, Publication,
-    SharedAlloc, TierUpDispatch, TierUpFront, TierUpOutcome, TierUpWorkerId, TieredPool, Vec, WireOut, WireSymbol,
+    ExportLtoMachine, Form, Front, ItemKey, JitWorkerId, Lazy, LoopError, ParentError, Publication,
+    TierUpDispatch, TierUpFront, TierUpOutcome, TierUpWorkerId, TieredPool, Vec, WireOut, WireSymbol,
     run_parent, tiered_jit_error, wire_out,
 };
-use crate::code_pool::compile_blzlir_to_opt_in;
+use crate::code_pool::{TierStorage, compile_blzlir_to_opt_in};
 use crate::run_ids::{Checked, NotRunnable, Runnable};
 use crate::run_parent::{Gate, Start};
 
@@ -151,7 +150,7 @@ pub(super) fn sym_of(item: u128) -> [u8; 32] {
     blaze_ladder::symbols::fn_symbol_of_name(&name_of(item)).0
 }
 
-pub(super) fn make_entry(item: u128, alloc: SharedAlloc<'static>) -> Vec<u8> {
+pub(super) fn make_entry(item: u128, alloc: std::alloc::Global) -> Vec<u8> {
     let mut entry = Vec::new();
     entry.extend_from_slice(&item.to_le_bytes());
     entry
@@ -182,7 +181,7 @@ impl Start for SimStart {
         (*item, name)
     }
     fn maker_entry(&self) -> Option<ItemKey> { self.roots.first().map(|root| root.0) }
-    fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> {
+    fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
         Ok(None)
     }
 }
@@ -271,7 +270,7 @@ impl Front for SimFront {
     type Ids = SimIds;
     type Maker = NoSerialMaker;
     fn start(&mut self) -> Result<SimStart, ParentError> {
-        let _alloc = blaze_own::testing::heap().alloc();
+        let _alloc = std::alloc::Global;
         let mut roots = CapVec::new();
         for &item in self.roots {
             roots.push((ItemKey(item), name_of(item)));
@@ -291,22 +290,22 @@ impl Front for SimFront {
     fn item_text_bytes(&mut self, item: ItemKey) -> Option<usize> { (self.text_bytes)(item) }
 }
 
-pub(super) struct SimIo<'a> {
+pub(super) struct SimIo {
     pub(super) signals: Scripted<'static>,
     pub(super) inbox: Vec<u8>,
-    pub(super) out: WireOut<Alloc<'a>>,
+    pub(super) out: WireOut,
     pub(super) startup: CapVec<(run_parent::PooledJob, u64)>,
     pub(super) opt: CapVec<(CasKey, CasKey)>,
     pub(super) lir: CapVec<CasKey>,
     pub(super) bounds: Bounds,
 }
 
-impl<'a> SimIo<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
+impl SimIo {
+    pub(super) fn new(alloc: std::alloc::Global) -> Self {
         Self {
             signals: Scripted::new(&[]),
             inbox: Vec::new(),
-            out: wire_out(alloc),
+            out: wire_out(),
             startup: CapVec::new(),
             opt: CapVec::new(),
             lir: CapVec::new(),
@@ -323,7 +322,7 @@ impl<'a> SimIo<'a> {
 pub(super) fn finish_tier_up<'t>(
     queue: &mut CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>,
     machine: ExportLtoMachine,
-    arena: &ArenaLocal<'t>,
+    storage: &'t TierStorage,
     lower: impl FnOnce([u8; 32]) -> Option<&'t [u8]>,
 ) -> Option<TierUpOutcome<'t>> {
     if queue.is_empty() {
@@ -334,10 +333,7 @@ pub(super) fn finish_tier_up<'t>(
         TierUpDispatch::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => (slot, symbol, base_key, Some(blzlir_bytes)),
         TierUpDispatch::LowerAndOptimize { slot, job } => (slot, job.symbol, job.base_key, lower(job.symbol)),
     };
-    let compiled = lir.and_then(|bytes| {
-        let mut frame = Frame::new(blaze_mem::Tag::Other).expect("worker frame");
-        compile_blzlir_to_opt_in(bytes, machine, &mut frame, arena)
-    });
+    let compiled = lir.and_then(|bytes| compile_blzlir_to_opt_in(bytes, machine, storage));
     Some(TierUpOutcome { worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees: &[], cancelled: false })
 }
 
@@ -347,22 +343,22 @@ pub(super) enum SimWork {
     Speculative(u128),
 }
 
-pub(super) struct SimPool<'a, 't> {
+pub(super) struct SimPool<'t> {
     seed: u64,
     work: SimWork,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
     machine: ExportLtoMachine,
-    tier_local: ArenaLocal<'t>,
+    tier_storage: &'t TierStorage,
     leaf_blzlir: &'t [u8],
     in_flight_compiles: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
     in_flight_tier_ups: CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>,
-    pub(super) compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState, Alloc<'a>>,
+    pub(super) compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState, std::alloc::Global>,
     pub(super) tier_up_dispatches: usize,
     pub(super) max_concurrent_compiles: usize,
     pub(super) fail_dispatch_symbol: Option<[u8; 32]>,
 }
 
-impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD> for SimPool<'a, 't> {
+impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD> for SimPool<'t> {
     fn serve_procs(&mut self) -> Result<(), LoopError> {
         Ok(())
     }
@@ -371,7 +367,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
         &mut self,
         worker: JitWorkerId,
         job: run_parent::PooledJob,
-        _lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, SimFront, StoreD>, Chosen<'r, 'a>>,
+        _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
     ) -> Result<(), LoopError> {
         if self.fail_dispatch_symbol == Some(job.symbol) {
             return Err(tiered_jit_error(
@@ -424,7 +420,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
         &mut self,
         worker: TierUpWorkerId,
         job: TierUpDispatch<'t>,
-        _lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, SimFront, StoreD>, Chosen<'r, 'a>>,
+        _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
     ) -> Result<bool, LoopError> {
         self.tier_up_dispatches += 1;
         {  self.in_flight_tier_ups.push((worker, job)); }
@@ -438,18 +434,18 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
             SimWork::Demand(hot) => Some(sym_of(hot)),
             SimWork::Speculative(_) => None,
         };
-        finish_tier_up(&mut self.in_flight_tier_ups, self.machine, &self.tier_local, |symbol| {
+        finish_tier_up(&mut self.in_flight_tier_ups, self.machine, self.tier_storage, |symbol| {
             (Some(symbol) == eligible).then_some(leaf)
         })
     }
 }
 
-impl<'a, 't> SimPool<'a, 't> {
+impl<'t> SimPool<'t> {
     pub(super) fn new(
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
         seed: u64,
         machine: ExportLtoMachine,
-        tier_local: ArenaLocal<'t>,
+        tier_storage: &'t TierStorage,
         leaf_blzlir: &'t [u8],
         work: SimWork,
     ) -> Self {
@@ -458,8 +454,8 @@ impl<'a, 't> SimPool<'a, 't> {
                 SimWork::Demand(_) => 31,
                 SimWork::Speculative(_) => 17,
             }),
-            work, machine, tier_local, leaf_blzlir,
-            shared: blaze_own::testing::heap().shared(),
+            work, machine, tier_storage, leaf_blzlir,
+            shared: std::alloc::Global,
             in_flight_compiles: CapVec::new(),
             in_flight_tier_ups: CapVec::new(),
             compile_counts: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),

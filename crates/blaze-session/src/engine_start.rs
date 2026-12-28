@@ -22,9 +22,7 @@ use blaze_drive::Key;
 use blaze_drive::key::KINDS;
 use blaze_drive::{Command, Kind, Tool};
 use blaze_ids::ContentId;
-use blaze_mem::Frame;
 use blaze_run::guarded::GuardedVec;
-use blaze_own::Alloc;
 use blaze_world::crate_list::CrateGraph as _;
 use core::fmt;
 use std::io::Write as _;
@@ -43,8 +41,8 @@ use crate::{CliError, program, run_names, run_package};
 pub(crate) const START_PROFILE: &str = crate::clean::CheckoutEntry::Start.path();
 
 /// Writes [`START_PROFILE`] under the checkout, in place, never synced (as the check's profile).
-pub(crate) fn write_start_profile(root: &std::path::Path, phases: &Phases, frame: &blaze_mem::Frame) -> Result<(), CliError> {
-    let text = blaze_own::text::format(frame, core::format_args!("{phases}"));
+pub(crate) fn write_start_profile(root: &std::path::Path, phases: &Phases) -> Result<(), CliError> {
+    let text = std::fmt::format(core::format_args!("{phases}"));
     crate::print::ensure_checkout_ignore(root)?;
     std::fs::write(root.join(START_PROFILE), text.as_bytes()).map_err(CliError::Fs)?;
     Ok(())
@@ -164,15 +162,14 @@ pub(crate) struct RunProcs<'n, 'e> {
     /// the `MacroModule` records.
     pub(crate) probes: &'e crate::scripts::SharedCommandProbes,
     pub(crate) scripts_producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Scripts>,
-    pub(crate) frame: &'n blaze_mem::Frame,
 }
 
 impl<'n> RunProcs<'n, '_> {
     /// The runner, as engine_check.rs makes it on a Names miss (its `MacroSide`, engine_check.rs
-    /// `checking`), or why it could not be made, in the frame (rule 19).
-    pub(crate) fn make(&self) -> crate::job_texts::MadeProcs<'n> {
-        let (frame, env) = (self.frame, self.env);
-        let said = |what: fmt::Arguments<'_>| -> &'n str { crate::work::held_str(blaze_own::text::format(frame, core::format_args!("{}", what)).as_str(), frame.arena()) };
+    /// `checking`), or why it could not be made (rule 19).
+    pub(crate) fn make(&self) -> crate::job_texts::MadeProcs {
+        let env = self.env;
+        let said = |what: fmt::Arguments<'_>| -> std::sync::Arc<str> { what.to_string().into() };
         let bytes = match self.snapshot.get(self.graph.at) {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Err(said(format_args!("no proc-macro runner: the unit graph's record is not in the store's snapshot (engine_start.rs `RunProcs`)"))),
@@ -189,9 +186,8 @@ impl<'n> RunProcs<'n, '_> {
         };
         let sections = crate::graph_payload::sections(payload).map_err(|error| said(format_args!("no proc-macro runner: the unit graph's record: {error}")))?;
         let stamps = crate::sweep::FromMeta::now();
-        let mut rows = crate::sweep::Rows::new_in(frame);
-        let erased = blaze_own::Erased::new(frame);
-        let laid = crate::units::lay(self.root, &stamps, &mut rows, env.toolchain, env.heap, frame, erased.handle())
+        let mut rows = crate::sweep::Rows::new();
+        let laid = crate::units::lay(self.root, &stamps, &mut rows, env.toolchain, env.locks)
             .map_err(|error| {
                 let refusal = said(format_args!("no proc-macro runner: the workspace's layout: {error}"));
                 drop(error);
@@ -209,7 +205,7 @@ impl<'n> RunProcs<'n, '_> {
             let proc_macros = (0..list.len())
                 .filter(|&at| list.proc_macro(at))
                 .map(|at| (list.package(at), list.version(at)));
-            crate::units::emit_proc_macro_lock_files(self.root, &stamps, proc_macros, lockfile.lock, checkout_dirs, None, &mut rows, frame)
+            crate::units::emit_proc_macro_lock_files(self.root, &stamps, proc_macros, lockfile.lock, checkout_dirs, None, &mut rows)
                 .map_err(|error| {
                     let refusal = said(format_args!("no proc-macro runner: macro files: {error}"));
                     drop(error);
@@ -240,9 +236,8 @@ impl<'n> RunProcs<'n, '_> {
             place: crate::macros::Place { home_root: env.home_root(), checkout: env.checkout, members, rows: &rows },
             probes: self.probes.with_env(env).with_sdk(resolved_sdk).with_checked_snapshot(),
             scripts_producer: self.scripts_producer,
-            heap: env.heap,
         };
-        crate::proc_runner::make(world, *names.list(), &side).map_err(|error| said(format_args!("no proc-macro runner: {error} (proc_runner.rs `make`)")))
+        crate::proc_runner::make(world, names.list_bytes(), &side).map_err(|error| said(format_args!("no proc-macro runner: {error} (proc_runner.rs `make`)")))
     }
 }
 
@@ -251,7 +246,7 @@ impl<'n> RunProcs<'n, '_> {
 /// reads each by its key; or, when a call asked for a runner and none could be made, why, said
 /// once on `err` (each call's refusal is its body's, with C8 that test's NOT RUN). Nothing when
 /// no call asked.
-pub(crate) fn end_procs<'n, F: Fn() -> crate::job_texts::MadeProcs<'n>>(maker: &crate::job_texts::MadeOnce<'n, F>, err: &mut dyn std::io::Write, command: &str) -> Result<(), CliError> {
+pub(crate) fn end_procs<F: Fn() -> crate::job_texts::MadeProcs>(maker: &crate::job_texts::MadeOnce<F>, err: &mut dyn std::io::Write, command: &str) -> Result<(), CliError> {
     match maker.made() {
         None => {}
         Some(Ok(procs)) => {
@@ -312,13 +307,11 @@ pub(crate) fn run_options(
     out: &mut (dyn std::io::Write + Send),
     err: &mut (dyn std::io::Write + Send),
     phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<StartResult, CliError> {
-    let frame = crate::engine_check::request_frame()?;
     let flags = opts.engine_flags()?;
     command_with_flags(
-        out, err, phases, heap, &frame,
-        Command::Run, flags, opts.check.packages.as_slice(),
+        out, err, phases, heap, Command::Run, flags, opts.check.packages.as_slice(),
     )
 }
 
@@ -328,13 +321,11 @@ pub(crate) fn test_options(
     out: &mut (dyn std::io::Write + Send),
     err: &mut (dyn std::io::Write + Send),
     phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
 ) -> Result<StartResult, CliError> {
-    let frame = crate::engine_check::request_frame()?;
     let flags = opts.engine_flags()?;
     command_with_flags(
-        out, err, phases, heap, &frame,
-        Command::Test, flags, opts.run.check.packages.as_slice(),
+        out, err, phases, heap, Command::Test, flags, opts.run.check.packages.as_slice(),
     )
 }
 
@@ -343,10 +334,9 @@ fn command_with_flags<'a>(
     out: &mut (dyn std::io::Write + Send),
     err: &mut (dyn std::io::Write + Send),
     phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
-    frame: &'a Frame,
+    heap: std::alloc::Global,
     command: Command,
-    mut flags: crate::Flags<'a>,
+    flags: crate::Flags<'a>,
     packages: &[&str],
 ) -> Result<StartResult, CliError> {
     if flags.fix.is_some() {
@@ -381,17 +371,17 @@ fn command_with_flags<'a>(
     if command != Command::Test && (flags.test_lib || flags.test_doc || !flags.test_targets.is_empty()) {
         return Err(CliError::Usage("--lib, --doc and --test are `blaze test`'s"));
     }
-    if let Some(dir) = flags.dir.filter(|_| command == Command::Run) {
-        if let Some(resolved) = crate::pkg_picker::resolve_tilde_query(
+    let picked = match flags.dir.filter(|_| command == Command::Run) {
+        Some(dir) => crate::pkg_picker::resolve_tilde_query(
             dir,
             std::io::IsTerminal::is_terminal(&std::io::stdin())
                 && std::io::IsTerminal::is_terminal(&std::io::stdout())
                 && std::io::IsTerminal::is_terminal(&std::io::stderr()),
-            err, frame, heap,
-        )? {
-            flags.dir = Some(resolved);
-        }
-    }
+            err,
+        )?,
+        None => None,
+    };
+    let flags = crate::Flags { dir: picked.as_deref().or(flags.dir), ..flags };
     let test_failure_policy = if command == Command::Test {
         let post_ff = flags.program.iter().any(|&w| w == "--fail-fast");
         let post_no_ff = flags.program.iter().any(|&w| w == "--no-fail-fast");
@@ -484,7 +474,7 @@ fn command_with_flags<'a>(
         Command::Test => crate::engine_check::StartScope::Test(select),
         Command::Check => return Err(CliError::Usage("`check` is engine_check.rs's; engine_start.rs starts `run` and `test`")),
     };
-    let checking_label = checking_target(&flags, frame);
+    let checking_label = checking_target(&flags);
     let mut doctest_pkgs: std::vec::Vec<std::string::String> = std::vec::Vec::new();
     let mut check_errors: u32 = 0;
     let mut check_warnings: u32 = 0;
@@ -492,16 +482,14 @@ fn command_with_flags<'a>(
     let mut check_blocked = false;
     let mut end_err = std::vec::Vec::new();
     let live_line = line.live;
-    let grant_erased = blaze_own::Erased::new(frame);
     let wire = program::encode_launch_grants_wire_parts(
-        &flags.grants_specs, &flags.raw_grants, grant_erased.handle(),
+        &flags.grants_specs, &flags.raw_grants
     ).map_err(CliError::GrantSpec)?;
     let lined = crate::run_line::watched_run(line, status_opts, |watch, bg, status_out| {
         let launch = program::Launch {
             select,
             open: flags.open,
             live: flags.live,
-            pgo_profile: flags.pgo_profile,
             args: &flags.program,
             grants_wire: wire.as_ref().map(|value| value.as_str()),
         };
@@ -509,7 +497,7 @@ fn command_with_flags<'a>(
         watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Checking));
         let bg_live = if live_line { Some(bg) } else { None };
         check_for_start(err, phases, heap, &flags, command == Command::Run, start_scope, bg_live, None, |standing, phases| {
-            let (root, frame) = (standing.checkout, standing.frame);
+            let root = standing.checkout;
             crate::check_cancelled()?;
             check_errors = standing.errors;
             check_warnings = standing.warnings;
@@ -517,7 +505,7 @@ fn command_with_flags<'a>(
             if let Some(status) = crate::engine_check::check_blocks_start(standing.errors, standing.failures, standing.status, false) {
                 check_blocked = true;
                 watch.see(blaze_cli_core::status::Step::Says);
-                if let Err(why) = write_start_profile(root, phases, frame) {
+                if let Err(why) = write_start_profile(root, phases) {
                     let said_as = if command == Command::Run { "run" } else { "test" };
                     return Err(first_of(&mut end_err, said_as, why, Ok::<_, CliError>(status)));
                 }
@@ -528,35 +516,34 @@ fn command_with_flags<'a>(
             let started = match command {
                 Command::Run => match standing.picked {
                     Some(picked) => run_program(standing, &picked, &launch, phases, watch, status_out),
-                    None => run_package::pick(root, select, frame)
-                        .and_then(|picked| run_program(standing, &picked, &launch, phases, watch, status_out)),
+                    None => run_package::pick(root, select)
+                        .and_then(|picked| run_program(standing, &picked.view(), &launch, phases, watch, status_out)),
                 },
-                Command::Test => {
-                    let resolved_pkgs = match standing.test_packages {
-                        Some(packages) => Ok(packages.to_vec()),
-                        None => run_package::test_packages(root, select, frame).map(|p| p.to_vec()),
-                    };
-                    match resolved_pkgs {
-                        Ok(pkgs) => {
-                            if include_doctests {
-                                for &pkg in &pkgs {
-                                    doctest_pkgs.push(pkg.to_owned());
-                                }
-                            }
-                            if doc_only {
-                                Ok(if standing.errors == 0 { 0 } else { 1 })
-                            } else {
-                                run_tests(standing, &pkgs, select.bin, &launch, out, phases, watch, flags.verbose, test_failure_policy)
-                            }
+                Command::Test => (|| {
+                    let names;
+                    let views;
+                    let pkgs = match standing.test_packages {
+                        Some(packages) => packages,
+                        None => {
+                            names = run_package::test_packages(root, select)?;
+                            views = names.iter().map(String::as_str).collect::<Vec<_>>();
+                            views.as_slice()
                         }
-                        Err(e) => Err(e),
+                    };
+                    if include_doctests {
+                        doctest_pkgs.extend(pkgs.iter().map(|pkg| (*pkg).to_owned()));
                     }
-                }
+                    if doc_only {
+                        Ok(if standing.errors == 0 { 0 } else { 1 })
+                    } else {
+                        run_tests(standing, pkgs, select.bin, &launch, out, phases, watch, flags.verbose, test_failure_policy)
+                    }
+                })(),
                 Command::Check => Err(CliError::Usage("`check` is engine_check.rs's; engine_start.rs starts `run` and `test`")),
             };
             // The GitHub anchor is private cache metadata. Skip writing timing text there
             // on ordinary runs. JIT records and the warm launch image are kept independently.
-            if let Err(why) = write_start_profile(root, phases, frame) {
+            if let Err(why) = write_start_profile(root, phases) {
                 let said_as = if command == Command::Run { "run" } else { "test" };
                 return Err(first_of(&mut end_err, said_as, why, started));
             }
@@ -587,29 +574,26 @@ fn command_with_flags<'a>(
 
 /// Concise label shown on `blaze run`'s initial `    Checking <label>` status line using only
 /// parsed CLI flags and `PWD` (zero filesystem syscalls).
-fn checking_target<'f>(
-    flags: &crate::Flags<'_>,
-    frame: &'f blaze_mem::Frame,
-) -> blaze_own::String<&'f blaze_mem::Frame> {
+fn checking_target(flags: &crate::Flags<'_>) -> String {
     match (flags.select.package, flags.select.bin) {
-        (Some(pkg), Some(bin)) if bin != pkg => return blaze_own::text::format(frame, core::format_args!("{pkg} ({bin})")),
-        (Some(pkg), _) => return blaze_own::text::format(frame, core::format_args!("{pkg}")),
-        (None, Some(bin)) => return blaze_own::text::format(frame, core::format_args!("{bin}")),
+        (Some(pkg), Some(bin)) if bin != pkg => return std::fmt::format(core::format_args!("{pkg} ({bin})")),
+        (Some(pkg), _) => return std::fmt::format(core::format_args!("{pkg}")),
+        (None, Some(bin)) => return std::fmt::format(core::format_args!("{bin}")),
         (None, None) => {}
     }
     if let Some(dir) = flags.dir {
         let trimmed = dir.trim_end_matches(['/', '\\']);
         if !trimmed.is_empty() && trimmed != "." {
-            return blaze_own::text::format(frame, core::format_args!("{trimmed}"));
+            return std::fmt::format(core::format_args!("{trimmed}"));
         }
     }
     if let Ok(pwd) = std::env::var("PWD") {
         let trimmed = pwd.trim_end_matches(['/', '\\']);
         if let Some(base) = trimmed.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()) {
-            return blaze_own::text::format(frame, core::format_args!("{base}"));
+            return std::fmt::format(core::format_args!("{base}"));
         }
     }
-    blaze_own::text::format(frame, core::format_args!("workspace"))
+    std::fmt::format(core::format_args!("workspace"))
 }
 
 /// Domain for folding a non-whole `CheckScope` into the `RunIds` table's certificate so two
@@ -746,8 +730,8 @@ fn body_ids_last_ptr(
 
 /// Deterministic, checkout-path-free workspace identity derived from member `(name, /0/... root)`
 /// entries in `list`, shared across worktrees of the same repository (rules 25, 36).
-pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>, alloc: Alloc<'_>) -> Option<ContentId> {
-    let mut members = { crate::guarded::Scratch::new(alloc) };
+pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>, alloc: std::alloc::Global) -> Option<ContentId> {
+    let mut members = { std::vec::Vec::new() };
     for at in 0..list.len() {
         if list.member(at) {
             members.push((list.name(at), list.root(at)));
@@ -894,8 +878,8 @@ fn load_last_body_ids<'m, D: blaze_core::Driver>(
 /// immutable CAS record bytes (rules 21, 25, 26).
 struct PageReuseOracle {
     bits: u8,
-    changed_pages: crate::guarded::Scratch<u64>,
-    skipped_changed: crate::guarded::Scratch<blaze_drive::Name>,
+    changed_pages: std::vec::Vec<u64>,
+    skipped_changed: std::vec::Vec<blaze_drive::Name>,
     ug_unchanged: bool,
 }
 
@@ -911,14 +895,14 @@ impl PageReuseOracle {
     }
 
     fn collect_skipped_diff<'a>(
-        prev: &blaze_engine::pages::Root<'_>,
-        curr: &blaze_engine::pages::Root<'_>,
-        alloc: Alloc<'a>,
-    ) -> crate::guarded::Scratch<blaze_drive::Name> {
+        prev: &blaze_engine::pages::Root,
+        curr: &blaze_engine::pages::Root,
+        alloc: std::alloc::Global,
+    ) -> std::vec::Vec<blaze_drive::Name> {
         let skipped = |place: Option<&blaze_engine::pages::FilePlace>| {
             place.map_or(false, |p| (p.flags & crate::engine_check::PLACE_SKIPPED) != 0)
         };
-        let mut diff = { crate::guarded::Scratch::new(alloc) };
+        let mut diff = { std::vec::Vec::new() };
         for (&file, place) in curr.places.iter() {
             if skipped(Some(place)) != skipped(prev.places.get(&file)) {
                 diff.push(file);
@@ -943,8 +927,8 @@ impl PageReuseOracle {
         prev_pages: &[Key],
         curr_pages: &[Key],
         ug_row_unchanged: bool,
-        skipped_changed: crate::guarded::Scratch<blaze_drive::Name>,
-        alloc: Alloc<'a>,
+        skipped_changed: std::vec::Vec<blaze_drive::Name>,
+        alloc: std::alloc::Global,
     ) -> Option<PageReuseOracle> {
         if prev_pages.len() != curr_pages.len() {
             return None;
@@ -955,7 +939,7 @@ impl PageReuseOracle {
         }
         let words = (page_count / 64 + usize::from(page_count % 64 != 0)).max(1);
         let mut changed_pages = {
-            let mut changed_pages = crate::guarded::Scratch::with_capacity(words, alloc);
+            let mut changed_pages = std::vec::Vec::with_capacity(words);
             changed_pages.resize(words, 0u64);
             changed_pages
         };
@@ -974,18 +958,18 @@ impl PageReuseOracle {
         bits: u8,
         prev_pages: &[Key],
         curr_pages: &[Key],
-        skipped_changed: crate::guarded::Scratch<blaze_drive::Name>,
-        alloc: Alloc<'a>,
+        skipped_changed: std::vec::Vec<blaze_drive::Name>,
+        alloc: std::alloc::Global,
     ) -> Option<PageReuseOracle> {
         Self::from_flat_pages_with_ug(bits, prev_pages, curr_pages, false, skipped_changed, alloc)
     }
 
     /// Sans-IO builder for flat roots (`!curr.is_radix()`).
     fn from_flat_roots<'a>(
-        prev: &blaze_engine::pages::Root<'_>,
-        curr: &blaze_engine::pages::Root<'_>,
+        prev: &blaze_engine::pages::Root,
+        curr: &blaze_engine::pages::Root,
         ug_row_unchanged: bool,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Option<PageReuseOracle> {
         if prev.bits != curr.bits || prev.is_radix() || curr.is_radix() {
             return None;
@@ -1027,8 +1011,8 @@ impl crate::run_ids::ReuseOracle for PageReuseOracle {
 fn decode_root_from_store<'a, 'm>(
     store: &mut dyn crate::store::Store<'m>,
     key: Key,
-    alloc: blaze_own::SharedAlloc<'a>,
-) -> Result<Option<blaze_engine::pages::Root<'a>>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<Option<blaze_engine::pages::Root>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(None) };
     let mut store_err: Option<CliError> = None;
     let decoded = blaze_engine::pages::decode_root_with(
@@ -1043,7 +1027,6 @@ fn decode_root_from_store<'a, 'm>(
                 None
             }
         },
-        alloc,
     );
     if let Some(err) = store_err {
         return Err(err);
@@ -1056,14 +1039,13 @@ fn decode_shard_from_store<'a, 'm>(
     key: Key,
     shard: u32,
     bits: u8,
-    alloc: blaze_own::SharedAlloc<'a>,
-) -> Result<Option<blaze_engine::pages::RadixShard<'a>>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<Option<blaze_engine::pages::RadixShard>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(None) };
     Ok(blaze_engine::pages::decode_radix_shard(
         blaze_engine::pages::Sealed::by_store(key, held.bytes, held.proof),
         shard,
         bits,
-        alloc,
     )
     .ok())
 }
@@ -1071,8 +1053,8 @@ fn decode_shard_from_store<'a, 'm>(
 fn decode_task_table_from_store<'m>(
     store: &mut dyn crate::store::Store<'m>,
     chunk_keys: &[Key],
-    alloc: blaze_own::SharedAlloc<'static>,
-) -> Result<Option<blaze_engine::TaskTable<'static>>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<Option<blaze_engine::TaskTable>, CliError> {
     if chunk_keys.is_empty() {
         return Ok(None);
     }
@@ -1095,7 +1077,6 @@ fn decode_task_table_from_store<'m>(
                 }
             }
         },
-        alloc,
     );
     if let Some(error) = store_err {
         return Err(error);
@@ -1116,7 +1097,7 @@ fn unit_graph_row_unchanged<'m>(
     curr_task_chunks: &[Key],
     ug_page: u32,
     bits: u8,
-    scratch: blaze_own::SharedAlloc<'static>,
+    scratch: std::alloc::Global,
 ) -> Result<bool, CliError> {
     if prev_page_key == Key::default() || curr_page_key == Key::default() {
         return Ok(false);
@@ -1173,9 +1154,9 @@ fn build_page_reuse_oracle<'a, 'm>(
     store: &mut dyn crate::store::Store<'m>,
     prev_root_id: ContentId,
     curr_root_id: ContentId,
-    scratch: blaze_own::SharedAlloc<'static>,
-    alloc: Alloc<'a>,
-) -> Result<(Option<PageReuseOracle>, Option<blaze_engine::pages::Root<'static>>), CliError> {
+    scratch: std::alloc::Global,
+    alloc: std::alloc::Global,
+) -> Result<(Option<PageReuseOracle>, Option<blaze_engine::pages::Root>), CliError> {
     if prev_root_id == curr_root_id {
         return Ok((None, None));
     }
@@ -1203,7 +1184,7 @@ fn build_page_reuse_oracle<'a, 'm>(
     let page_count = curr.page_count();
     let words = (page_count / 64 + usize::from(page_count % 64 != 0)).max(1);
     let mut changed_pages = {
-        let mut changed_pages = crate::guarded::Scratch::with_capacity(words, alloc);
+        let mut changed_pages = std::vec::Vec::with_capacity(words);
         changed_pages.resize(words, 0u64);
         changed_pages
     };
@@ -1270,7 +1251,7 @@ fn build_page_reuse_oracle<'a, 'm>(
 ///    workspace cycles, and locked-through-workspace cycles (`RunIdsError::Cycle`).
 pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<'n> + ?Sized>(
     crates: &C,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), RunIdsError<'n>> {
     const UNSEEN: u8 = 0;
     const OPEN: u8 = 1;
@@ -1282,8 +1263,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
     }
 
     // 1. Placement & 8-byte `CrateItemKey` prefix uniqueness (O(V log V)).
-    use crate::guarded::Scratch;
-    let mut prefixes = { Scratch::with_capacity(n, alloc) };
+    let mut prefixes = { Vec::with_capacity(n) };
     for at in 0..n {
         if let crate::run_ids::Place::Unplaced { why } = crates.place(at) {
             return Err(RunIdsError::Unplaced { krate: crates.name(at), why });
@@ -1303,9 +1283,9 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
 
     // 2. Bounds check on every dependency edge + iterative 3-color cycle detection (O(V + E)).
     let (mut state, mut deps, mut stack) = {
-        let mut state = Scratch::new(alloc);
+        let mut state = Vec::new();
         state.resize(n, UNSEEN);
-        (state, Scratch::new(alloc), Scratch::new(alloc))
+        (state, Vec::new(), Vec::new())
     };
 
     for root in 0..n {
@@ -1354,7 +1334,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
 /// `run_ids::unit_roots_scoped`: every workspace member crate must have a checkout root (`/0/...`).
 pub(crate) fn validate_crate_list_invariants<'n>(
     list: &blaze_world::crate_list::CrateList<'n>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), RunIdsError<'n>> {
     let n = list.len();
     for at in 0..n {
@@ -1384,9 +1364,9 @@ pub(crate) fn body_ids<'a, 'r: 'a, 'm: 'a>(
     list: &blaze_world::crate_list::CrateList<'_>,
     asked: &'a crate::run_ids::Asked,
     snapshot: Option<&'a crate::store::StoreSnapshot>,
-    bump: blaze_own::Bump<'a>,
+    storage: &'a crate::run_ids::RunIdsStorage<'a>,
 ) -> Result<ReadableRunIds<'a>, CliError> {
-    let (ids, _, _) = body_ids_with_root(standing, list, asked, snapshot, bump)?;
+    let (ids, _, _) = body_ids_with_root(standing, list, asked, snapshot, storage)?;
     Ok(ids)
 }
 
@@ -1438,12 +1418,11 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     list: &blaze_world::crate_list::CrateList<'_>,
     asked: &'a crate::run_ids::Asked,
     snapshot: Option<&'a crate::store::StoreSnapshot>,
-    bump: blaze_own::Bump<'a>,
-) -> Result<(ReadableRunIds<'a>, Option<blaze_engine::pages::Root<'static>>, blaze_cas::Key), CliError> {
-    let alloc = bump.alloc();
-    let frame = standing.frame;
+    storage: &'a crate::run_ids::RunIdsStorage<'a>,
+) -> Result<(ReadableRunIds<'a>, Option<blaze_engine::pages::Root>, blaze_cas::Key), CliError> {
+    let alloc = std::alloc::Global;
     let refused = |error: RunIdsError<'_>| {
-        let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
+        let shown = std::fmt::format(core::format_args!("{error}")).as_str().into();
         drop(error);
         CliError::Start(StartError::BodyIds { shown })
     };
@@ -1487,8 +1466,8 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     // check on the exact same `standing.root` and mounts only queried `BZRC` shards lazily.
     if is_scoped && !standing.defer_target_bodies {
         let whole_existing = match snapshot {
-            Some(snap) => RunIds::from_record_with_snapshot(&mut *standing.store, snap, whole_cert, toolchain, &tools, bump).map_err(refused)?,
-            None => RunIds::from_record(&mut *standing.store, whole_cert, toolchain, &tools, bump).map_err(refused)?,
+            Some(snap) => RunIds::from_record_with_snapshot(&mut *standing.store, snap, whole_cert, toolchain, &tools, storage).map_err(refused)?,
+            None => RunIds::from_record(&mut *standing.store, whole_cert, toolchain, &tools, storage).map_err(refused)?,
         };
         if let Some(ids) = whole_existing {
             let whole_table_key = crate::run_ids::table_key(whole_cert, toolchain, &tools);
@@ -1499,18 +1478,18 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         }
     }
     let existing = match snapshot {
-        Some(snap) => RunIds::from_record_with_snapshot(&mut *standing.store, snap, cert, toolchain, &tools, bump).map_err(refused)?,
-        None => RunIds::from_record(&mut *standing.store, cert, toolchain, &tools, bump).map_err(refused)?,
+        Some(snap) => RunIds::from_record_with_snapshot(&mut *standing.store, snap, cert, toolchain, &tools, storage).map_err(refused)?,
+        None => RunIds::from_record(&mut *standing.store, cert, toolchain, &tools, storage).map_err(refused)?,
     };
     if let Some(ids) = existing {
         save_anchors(lent, &last_ptr, ws_ptr.as_ref(), standing.root, table_cas_key)?;
         return Ok((reading(ids)?, None, blaze_cas::Key(table_cas_key.0)));
     }
     // Each active member unit's root and view: the walk asks each unit's row of a body at its view (D191).
-    let scoped = crate::engine_check::ScopedUnits::of(standing.scope, list, standing.heap.alloc());
+    let scoped = crate::engine_check::ScopedUnits::of(standing.scope, list, std::alloc::Global);
     let eager_bodies = standing
         .lazy_dep_bodies
-        .then(|| crate::engine_check::ScopedUnits::of_target_package(standing.scope, list, scoped.as_ref(), standing.heap.alloc()))
+        .then(|| crate::engine_check::ScopedUnits::of_target_package(standing.scope, list, scoped.as_ref(), std::alloc::Global))
         .flatten();
     let units_scope = eager_bodies.as_ref().or(scoped.as_ref());
     let units = crate::run_ids::unit_roots_scoped(list, units_scope, alloc).map_err(refused)?;
@@ -1522,7 +1501,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     // so a first scoped run after a whole-workspace check still hits delta `BZRM`/`BZRC`). Diff
     // `prev_root` vs `curr_root` pages and skip untouched `BZRC` shards in O(1) via
     // `ShardDirRow::page_mask` without mounting or copying them.
-    let mut cached_curr_root: Option<blaze_engine::pages::Root<'static>> = None;
+    let mut cached_curr_root: Option<blaze_engine::pages::Root> = None;
     let mut prior_anchor = load_last_body_ids(lent, &last_ptr).map_err(CliError::Start)?;
     if let Some(ptr) = ws_ptr.as_ref().filter(|_| prior_anchor.is_none()) {
         prior_anchor = load_last_body_ids(lent, ptr).map_err(CliError::Start)?;
@@ -1536,15 +1515,14 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         }
     }
     if let Some((prev_root_id, prev_bytes)) = prior_anchor {
-        let prev_erased = blaze_own::Erased::new(frame);
-        let prev_bump = prev_erased.bump();
+        let prev_storage = crate::run_ids::RunIdsStorage::default();
         let prev_read = match snapshot {
-            Some(snap) => RunIds::read_with_snapshot(prev_bytes, snap, prev_bump),
-            None => RunIds::read(prev_bytes, prev_bump),
+            Some(snap) => RunIds::read_with_snapshot(prev_bytes, snap, &prev_storage),
+            None => RunIds::read(prev_bytes, &prev_storage),
         };
         if let Ok(prev_ids) = prev_read {
             if prev_ids.matches_build(toolchain, &tools) {
-                let (oracle, decoded_curr) = build_page_reuse_oracle(&mut *standing.store, prev_root_id, standing.root, standing.heap.shared(), alloc)?;
+                let (oracle, decoded_curr) = build_page_reuse_oracle(&mut *standing.store, prev_root_id, standing.root, std::alloc::Global, alloc)?;
                 cached_curr_root = decoded_curr;
                 if let Some(oracle) = oracle {
                     let mut answer = standing.answer();
@@ -1560,7 +1538,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
                         &oracle,
                         snapshot,
                         most,
-                        bump,
+                        storage,
                     )
                     .map_err(refused)?;
                     drop(answer);
@@ -1572,7 +1550,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         }
     }
     if cached_curr_root.is_none() {
-        cached_curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root), standing.heap.shared())?;
+        cached_curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root), std::alloc::Global)?;
     }
     let page_bits = cached_curr_root.as_ref().map_or(0, |root| root.bits);
     let walk = if let Some(sync_answer) = snapshot.and_then(|snap| {
@@ -1584,7 +1562,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         crate::run_ids::workspace_of_scoped(&mut answer, body_tool, &units, walk_from, None, alloc).map_err(refused)?
     };
     let mut answer = standing.answer();
-    let ids = RunIds::from_walked_with_page_bits(toolchain, &crate_table, scoped.as_ref(), &tools, &walk, &mut answer, None, page_bits, most, bump).map_err(refused)?;
+    let ids = RunIds::from_walked_with_page_bits(toolchain, &crate_table, scoped.as_ref(), &tools, &walk, &mut answer, None, page_bits, most, storage).map_err(refused)?;
     drop(answer);
     ids.put(&mut *standing.store, cert, &tools, alloc).map_err(refused)?;
     save_anchors(lent, &last_ptr, ws_ptr.as_ref(), standing.root, table_cas_key)?;
@@ -1593,25 +1571,24 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
 
 /// Load the RunIds belonging to the suite's prior checked root, independently of the mutable
 /// RunIds anchors. A reclaimed root or manifest leaves preparation to validate every candidate.
-fn suite_item_delta<'a, 'r: 'a, 'm: 'a>(
-    standing: &mut Standing<'r, 'm>,
+fn suite_item_delta<'m>(
+    standing: &mut Standing<'_, 'm>,
     ids: &RunIds<'_>,
-    snapshot: Option<&'a crate::store::StoreSnapshot>,
+    snapshot: Option<&crate::store::StoreSnapshot>,
     prior: ContentId,
-    bump: blaze_own::Bump<'a>,
-) -> Result<Option<crate::guarded::Scratch<blaze_typeck::ItemKey>>, CliError> {
-    let alloc = bump.alloc();
-    let frame = standing.frame;
+) -> Result<Option<std::vec::Vec<blaze_typeck::ItemKey>>, CliError> {
+    let alloc = std::alloc::Global;
+    let previous_storage = crate::run_ids::RunIdsStorage::default();
     let refused = |error: RunIdsError<'_>| {
-        let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
+        let shown = std::fmt::format(core::format_args!("{error}")).as_str().into();
         drop(error);
         CliError::Start(StartError::BodyIds { shown })
     };
     let toolchain = standing.toolchain;
     let tools = standing.tools;
     let read = |store: &mut dyn crate::store::Store<'m>, cert| match snapshot {
-        Some(snap) => RunIds::from_record_with_snapshot(store, snap, cert, toolchain, &tools, bump),
-        None => RunIds::from_record(store, cert, toolchain, &tools, bump),
+        Some(snap) => RunIds::from_record_with_snapshot(store, snap, cert, toolchain, &tools, &previous_storage),
+        None => RunIds::from_record(store, cert, toolchain, &tools, &previous_storage),
     };
     let scoped = body_ids_cert(prior, standing.scope);
     let mut previous = read(&mut *standing.store, scoped).map_err(refused)?;
@@ -1619,7 +1596,7 @@ fn suite_item_delta<'a, 'r: 'a, 'm: 'a>(
         previous = read(&mut *standing.store, Key(prior)).map_err(refused)?;
     }
     let Some(previous) = previous else { return Ok(None) };
-    let shared = standing.heap.shared();
+    let shared = std::alloc::Global;
     let (oracle, _) = build_page_reuse_oracle(&mut *standing.store, prior, standing.root, shared, alloc)?;
     let Some(oracle) = oracle else { return Ok(None) };
     let Some(prior_root) = decode_root_from_store(&mut *standing.store, Key(prior), shared)? else { return Ok(None) };
@@ -1784,7 +1761,7 @@ fn load_native_image_memo<'w, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     memo_key: &blaze_cas::Key,
     require_record: bool,
-    words_frame: &'w blaze_mem::Frame,
+    replies: &'w crate::engine_native::NativeReplies,
 ) -> Result<Option<DecodedNativeMemo<'w>>, StartError> {
     let Some(lend) = held_record(lent, memo_key, "reading the native image memo")? else { return Ok(None) };
     if lend.tag != blaze_keyed::kind::ReservedTag::Drive.tag() {
@@ -1827,17 +1804,17 @@ fn load_native_image_memo<'w, D: blaze_core::Driver>(
             if held_record(lent, &blaze_cas::Key(image_key.0), "reading the memoized native image")?.is_none() {
                 return Ok(None);
             }
-            let words = words_frame.alloc_slice_fill_with(count, |_| blaze_launch::wire::run::Symbol([0; 32]));
-            let items = words_frame.alloc_slice_fill_with(count, |_| blaze_id::ItemKey(ContentId([0; 32])));
-            for ((word, key), pair) in words.iter_mut().zip(items.iter_mut()).zip(lend.bytes[38..].chunks_exact(64)) {
+            let mut words = Vec::with_capacity(count);
+            let mut items = Vec::with_capacity(count);
+            for pair in lend.bytes[38..].chunks_exact(64) {
                 let (sym, item) = pair.split_at(32);
                 let (Ok(sym), Ok(item)) = (sym.try_into(), item.try_into()) else { return Ok(None) };
-                *word = blaze_launch::wire::run::Symbol(sym);
-                *key = blaze_id::ItemKey(ContentId(item));
+                words.push(blaze_launch::wire::run::Symbol(sym));
+                items.push(blaze_id::ItemKey(ContentId(item)));
             }
             Ok(Some(DecodedNativeMemo {
                 key: image_key,
-                send: Some((load_mode, words, items)),
+                send: Some((load_mode, replies.words.push_get(words), replies.items.push_get(items))),
             }))
         }
         _ => Ok(None),
@@ -1853,7 +1830,6 @@ fn save_native_image_memo<D: blaze_core::Driver>(
         &[blaze_launch::wire::run::Symbol],
         &[blaze_id::ItemKey],
     )>,
-    frame: &blaze_mem::Frame,
 ) -> Result<(), StartError> {
     match send {
         None => {
@@ -1871,7 +1847,7 @@ fn save_native_image_memo<D: blaze_core::Driver>(
             }
             let Ok(count) = u32::try_from(words.len()) else { return Ok(()) };
             let mut buf: GuardedVec<u8> =
-                GuardedVec::with_capacity_in(38 + words.len() * 64, frame.arena().alloc());
+                GuardedVec::with_capacity(38 + words.len() * 64);
             buf.extend_from_slice(&image_key.0.0);
             buf.push(1);
             buf.push(match load_mode {
@@ -1935,7 +1911,7 @@ fn script_c_kind<D: blaze_core::Driver>(
 /// Bounded content-addressed BLAKE3 digest of a checkout crate's package directory on disk for
 /// [`NATIVE_IMAGE_MEMO_DOMAIN`]. Returns `None` on any symlink, I/O error, or limit overflow so
 /// the caller safely skips the memo and lets `engine_native::image_for` handle/diagnose it.
-fn checkout_c_pkg_digest(checkout_root: &str, shown_from: &str, frame: &blaze_mem::Frame) -> Option<ContentId> {
+fn checkout_c_pkg_digest(checkout_root: &str, shown_from: &str) -> Option<ContentId> {
     use std::io::Read as _;
 
     let rest = shown_from.strip_prefix("/0")?;
@@ -1964,13 +1940,11 @@ fn checkout_c_pkg_digest(checkout_root: &str, shown_from: &str, frame: &blaze_me
     }
     let real_pkg_str = real_pkg.to_str()?;
 
-    let mut worklist: GuardedVec<(blaze_own::String<&blaze_mem::Frame>, usize)> =
-        GuardedVec::new_in(frame.arena().alloc());
-    worklist.push((blaze_own::String::new_in(frame), 0));
+    let mut worklist = Vec::new();
+    worklist.push((String::new(), 0usize));
     let mut dirs_queued: usize = 1;
-    let mut files: GuardedVec<blaze_own::String<&blaze_mem::Frame>> =
-        GuardedVec::new_in(frame.arena().alloc());
-    let mut host_buf = blaze_own::String::new_in(frame);
+    let mut files = Vec::new();
+    let mut host_buf = String::new();
 
     while let Some((rel_dir, depth)) = worklist.pop() {
         host_buf.clear();
@@ -2003,7 +1977,7 @@ fn checkout_c_pkg_digest(checkout_root: &str, shown_from: &str, frame: &blaze_me
                 if dirs_queued > CHECKOUT_C_MEMO_MAX_DIRS {
                     return None;
                 }
-                let mut child = blaze_own::String::with_capacity_in(rel_dir.len() + 1 + name.len(), frame);
+                let mut child = String::with_capacity(rel_dir.len() + 1 + name.len());
                 if !rel_dir.is_empty() {
                     child.push_str(rel_dir.as_str());
                     child.push('/');
@@ -2014,7 +1988,7 @@ fn checkout_c_pkg_digest(checkout_root: &str, shown_from: &str, frame: &blaze_me
                 if files.len() >= CHECKOUT_C_MEMO_MAX_FILES {
                     return None;
                 }
-                let mut rel_path = blaze_own::String::with_capacity_in(rel_dir.len() + 1 + name.len(), frame);
+                let mut rel_path = String::with_capacity(rel_dir.len() + 1 + name.len());
                 if !rel_dir.is_empty() {
                     rel_path.push_str(rel_dir.as_str());
                     rel_path.push('/');
@@ -2101,7 +2075,6 @@ pub(crate) fn native_image_for_cached<'r>(
     closure: &[crate::engine_seeds::CrateAt],
     require_record: bool,
     watch: &dyn blaze_cli_core::status::Watch,
-    frame: &blaze_mem::Frame,
 ) -> Result<crate::engine_native::ProgramImage<'r>, crate::engine_native::NativeError<'r>> {
     let memo_key = (|| -> Result<Option<blaze_cas::Key>, StartError> {
         let Some(platform) = crate::native_image::platform_for(standing.target) else {
@@ -2118,16 +2091,15 @@ pub(crate) fn native_image_for_cached<'r>(
         if !crate::native_image::linked(list, root) {
             return Ok(None);
         }
-        let erased = blaze_own::Erased::new(frame);
-        let scratch = erased.handle();
+        let scratch = std::alloc::Global;
         let mut handed = { let alloc = scratch;
-            let mut handed = crate::guarded::Scratch::with_capacity(closure.len(), alloc);
+            let mut handed = std::vec::Vec::with_capacity(closure.len());
             handed.extend(closure.iter().map(|c| c.key.0.0));
             handed
         };
         handed.sort_unstable();
-        let order = crate::native_image::closure(list, root, handed.as_slice(), frame);
-        let mut inputs = { let alloc = scratch; crate::guarded::Scratch::with_capacity(order.len(), alloc) };
+        let order = crate::native_image::closure(list, root, handed.as_slice());
+        let mut inputs = { let alloc = scratch; std::vec::Vec::with_capacity(order.len()) };
         let mut any_deferred_c = false;
         let checkout_root = standing.place.served.root_text();
         for &r in order.iter() {
@@ -2166,7 +2138,7 @@ pub(crate) fn native_image_for_cached<'r>(
                     let shown_from = list.shown_from(r);
                     if crate_has_deferred_c {
                         let Some(root_dir) = checkout_root else { return Ok(None) };
-                        let Some(digest) = checkout_c_pkg_digest(root_dir, shown_from, frame) else { return Ok(None) };
+                        let Some(digest) = checkout_c_pkg_digest(root_dir, shown_from) else { return Ok(None) };
                         MemoPkgInput::CheckoutC { shown_from, digest }
                     } else {
                         MemoPkgInput::CheckoutNoC { shown_from }
@@ -2201,7 +2173,7 @@ pub(crate) fn native_image_for_cached<'r>(
     .map_err(memo_refused)?;
 
     let decoded = match &memo_key {
-        Some(key) => load_native_image_memo(standing.lent, key, require_record, standing.native.words).map_err(memo_refused)?,
+        Some(key) => load_native_image_memo(standing.lent, key, require_record, standing.native.replies).map_err(memo_refused)?,
         None => None,
     };
     if let Some(decoded) = decoded {
@@ -2210,19 +2182,19 @@ pub(crate) fn native_image_for_cached<'r>(
             Some((load_mode, words, items)) => {
                 if let Some(home_root) = standing.native.home_root {
                     let refused = |words: &str| crate::engine_native::NativeError::Send {
-                        words: crate::work::held_str(words, standing.native.words.arena()),
+                        words: standing.native.replies.text.push_get(words.to_owned()),
                     };
-                    let hex_buf = blaze_own::text::format(frame, core::format_args!("{}", MemoHex(&decoded.key.0.0)));
+                    let hex_buf = std::fmt::format(core::format_args!("{}", MemoHex(&decoded.key.0.0)));
                     let dir = home_root
                         .format_subpath(crate::run_parent::RECORDS)
-                        .map_err(|why| refused(blaze_own::text::format(frame, core::format_args!("the records folder: {why}")).as_str()))?;
+                        .map_err(|why| refused(std::fmt::format(core::format_args!("the records folder: {why}")).as_str()))?;
                     let file = dir.join(hex_buf.as_str());
                     if std::fs::metadata(&file)
                         .map(|_| true)
                         .or_else(|why| if why.kind() == std::io::ErrorKind::NotFound { Ok(false) } else { Err(why) })
-                        .map_err(|why| refused(blaze_own::text::format(frame, core::format_args!("{why}")).as_str()))?
+                        .map_err(|why| refused(std::fmt::format(core::format_args!("{why}")).as_str()))?
                     {
-                        let hex = crate::work::held_str(hex_buf.as_str(), standing.native.words.arena());
+                        let hex = standing.native.replies.text.push_get(hex_buf);
                         return Ok(crate::engine_native::ProgramImage {
                             key: decoded.key,
                             send: Some(crate::engine_native::NativeSend {
@@ -2242,7 +2214,7 @@ pub(crate) fn native_image_for_cached<'r>(
     let image = crate::engine_native::image_for(standing, closure, watch)?;
     if let Some(memo_key) = memo_key {
         let send = image.send.map(|s| (s.load_mode, s.words, s.items));
-        save_native_image_memo(standing.lent, &memo_key, image.key, send, frame).map_err(memo_refused)?;
+        save_native_image_memo(standing.lent, &memo_key, image.key, send).map_err(memo_refused)?;
     }
     Ok(image)
 }
@@ -2253,11 +2225,11 @@ pub(crate) fn start_facts<'f>(
     standing: &Standing<'f, '_>,
     lints: crate::lints::Lints,
 ) -> crate::work::Facts<'f, crate::sweep::FromMeta> {
-    let (frame, heap) = (standing.frame, standing.heap);
+    let heap = standing.heap;
     crate::work::Facts {
         stamps: crate::sweep::FromMeta::now(),
-        rows: crate::sweep::Rows::new_in(frame),
-        found: crate::sweep::Found::new_in(frame),
+        rows: crate::sweep::Rows::new(),
+        found: crate::sweep::Found::new(),
         laid: None,
         plant: crate::work::Sizes::USUAL.plant,
         workers: standing.workers.get(),
@@ -2286,7 +2258,7 @@ pub(crate) fn run_program(
 }
 
 /// Executes a JIT-on-call binary built by default `blaze build` (`blaze jit-exec`): shares the
-/// exact lazy JIT + start-list + persisted-PGO runner with `blaze run` without status lines.
+/// lazy JIT and start-list runner with `blaze run` without status lines.
 pub(crate) fn run_jit_built(
     standing: Standing<'_, '_>,
     picked: &run_package::Program<'_>,
@@ -2297,20 +2269,6 @@ pub(crate) fn run_jit_built(
     run_program_with(standing, picked, launch, overrides, phases, &blaze_cli_core::status::Unwatched, None)
 }
 
-/// Only an absent home profile contributes no digest to the launch identity.
-fn load_home_blzpgo_digest(
-    home_root: Option<crate::store::HomeRoot<'_>>,
-    pgo_shape: ContentId,
-) -> Result<Option<[u8; 32]>, crate::pgo_store::PgoStoreError> {
-    let Some(root) = home_root else { return Ok(None) };
-    let Some(raw) = crate::pgo_store::load_home_blzpgo(root, pgo_shape)? else {
-        return Ok(None);
-    };
-    let profile = blaze_lir::static_profile::decode_blzpgo(raw.as_slice())
-        .map_err(|why| crate::pgo_store::PgoStoreError::Portable(crate::pgo_store::portable_pgo_error_label(why)))?;
-    Ok(Some(profile.digest()))
-}
-
 /// `Send`-safe subset of [`CliError`] returned by overlapped startup prefetch workers
 /// (`run_program_with`, `run_tests_status`, `export_program`, `build_jit_program`), converting
 /// losslessly back into the exact [`CliError`] variant on join (Rule 3, Rule 20).
@@ -2319,7 +2277,6 @@ pub(crate) enum StartupPrefetchError {
     Fs(std::io::Error),
     Text { what: &'static str },
     Program(crate::ManifestRefused),
-    PgoProfile(blaze_own::fixed::FixedString<256>),
     GrantSpec(crate::grant_spec::GrantSpecError),
     Usage(&'static str),
     /// Any non-Send variant triggers exact recomputation on the coordinator so typed `CliError`
@@ -2334,7 +2291,6 @@ impl StartupPrefetchError {
             CliError::Fs(e) => Self::Fs(e),
             CliError::Text { what } => Self::Text { what },
             CliError::Program(e) => Self::Program(e),
-            CliError::PgoProfile(e) => Self::PgoProfile(e),
             CliError::GrantSpec(e) => Self::GrantSpec(e),
             CliError::Usage(u) => Self::Usage(u),
             other => {
@@ -2350,7 +2306,6 @@ impl StartupPrefetchError {
             Self::Fs(e) => Err(CliError::Fs(e)),
             Self::Text { what } => Err(CliError::Text { what }),
             Self::Program(e) => Err(CliError::Program(e)),
-            Self::PgoProfile(e) => Err(CliError::PgoProfile(e)),
             Self::GrantSpec(e) => Err(CliError::GrantSpec(e)),
             Self::Usage(u) => Err(CliError::Usage(u)),
             Self::RecomputeOnCoordinator => recompute(),
@@ -2358,38 +2313,12 @@ impl StartupPrefetchError {
     }
 }
 
-/// Startup disk I/O prefetched concurrently with `native_image_for_cached` in `run_program_with`
-/// (`Max`, never `Sum`, Rule 100): single-pass `[profile.dev]` manifest parse, optional external
-/// `--pgo-profile` read, and optional home `.blzpgo` digest decode.
-struct RunStartupPrefetch {
-    profile_settings: Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), StartupPrefetchError>,
-    ext_pgo: Result<Option<(std::vec::Vec<u8>, [u8; 32])>, StartupPrefetchError>,
-    home_blzpgo_digest: Result<Option<[u8; 32]>, crate::pgo_store::PgoStoreError>,
-}
-
-#[expect(clippy::too_many_arguments, reason = "overlapped startup prefetch takes explicit root_manifest captured on the command thread")]
+/// Parse the dev profile concurrently with native-image lookup.
 fn prefetch_run_startup(
     root: &std::path::Path,
     root_manifest: &str,
-    home_root: Option<crate::store::HomeRoot<'_>>,
-    pgo_shape: ContentId,
-    pgo_profile: Option<&str>,
-    heap: &'static blaze_own::Heap,
-    frame: &blaze_mem::Frame,
-) -> RunStartupPrefetch {
-    let profile_settings = dev_profile_settings(root, root_manifest, frame).map_err(StartupPrefetchError::from_cli);
-    let ext_pgo = match pgo_profile {
-        Some(path) => crate::pgo_store::load_external_blzpgo(root, path)
-            .map(|(bytes, digest)| {
-                let mut copied = std::vec::Vec::with_capacity(bytes.len());
-                copied.extend_from_slice(&bytes);
-                Some((copied, digest))
-            })
-            .map_err(StartupPrefetchError::from_cli),
-        None => Ok(None),
-    };
-    let home_blzpgo_digest = load_home_blzpgo_digest(home_root, pgo_shape);
-    RunStartupPrefetch { profile_settings, ext_pgo, home_blzpgo_digest }
+) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), StartupPrefetchError> {
+    dev_profile_settings(root, root_manifest).map_err(StartupPrefetchError::from_cli)
 }
 
 fn mount_lazy_run_ids<'a, 'r: 'a>(
@@ -2398,11 +2327,10 @@ fn mount_lazy_run_ids<'a, 'r: 'a>(
     lazy_snapshot: &'a crate::store::StoreSnapshot,
     lazy_rows: &'a blaze_engine::Answer<'r>,
     asked: &'a crate::run_ids::Asked,
-    bump: blaze_own::Bump<'a>,
-    frame: &blaze_mem::Frame,
+    storage: &'a crate::run_ids::RunIdsStorage<'a>,
 ) -> Result<ReadableRunIds<'a>, crate::run_parent::ParentError> {
-    let parsed = RunIds::read_with_snapshot(table_bytes, lazy_snapshot, bump).map_err(|why| {
-        let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{why}")).as_str());
+    let parsed = RunIds::read_with_snapshot(table_bytes, lazy_snapshot, storage).map_err(|why| {
+        let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{why}")).as_str());
         drop(why);
         crate::run_parent::ParentError::BodyIds { shown }
     })?;
@@ -2413,7 +2341,7 @@ fn mount_lazy_run_ids<'a, 'r: 'a>(
     }
     let from = crate::run_ids::ReadsFrom::new(lazy_rows, asked, crate::run_ids::Most::USUAL);
     parsed.reading::<crate::run_ids::Production>(from).map_err(|why| {
-        let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{why}")).as_str());
+        let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{why}")).as_str());
         drop(why);
         crate::run_parent::ParentError::BodyIds { shown }
     })
@@ -2435,19 +2363,14 @@ fn run_program_with(
         launcher: overrides_in.launcher.or(launcher_env.as_deref()),
         arg0: overrides_in.arg0,
         store_home: overrides_in.store_home,
-        pgo_key: overrides_in.pgo_key,
-        pgo_shape: overrides_in.pgo_shape,
-        external_blzpgo: overrides_in.external_blzpgo,
-        external_blzpgo_digest: overrides_in.external_blzpgo_digest,
+        program_shape: overrides_in.program_shape,
         workspace_root: overrides_in.workspace_root,
         stream_cap_manifest_digest: overrides_in.stream_cap_manifest_digest,
     };
-    let (frame, heap) = (standing.frame, standing.heap);
-    let erased = blaze_own::Erased::new(frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let heap = standing.heap;
+    let alloc = std::alloc::Global;
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
-    let mut read = EngineRecords::new(heap.alloc());
+    let mut read = EngineRecords::new(std::alloc::Global);
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
     let root = standing.checkout;
@@ -2455,9 +2378,9 @@ fn run_program_with(
     // skip reading and parsing the root `Cargo.toml` just to build unused lint rules.
     let mut facts = start_facts(&standing, crate::lints::Lints::NONE);
     let answered = run_names::FromEngine { graph: standing.graph, names: standing.names };
-    let at = run_names::program_row(root, &answered, &mut *standing.store, &mut facts, picked.root, heap, frame).map_err(CliError::RunNames)?;
+    let at = run_names::program_row(root, &answered, &mut *standing.store, &mut facts, picked.root).map_err(CliError::RunNames)?;
     let owner = run_names::Owner::At(at);
-    let found = run_names::found_answered(&answered, owner, &mut *standing.store, &mut facts.bodies, &mut read, heap, frame).map_err(CliError::RunNames)?;
+    let found = run_names::found_answered(&answered, owner, &mut *standing.store, &mut facts.bodies, &mut read).map_err(CliError::RunNames)?;
     let program_found = found.program().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
     let list = found.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
     // The program's crate first, then its scope's: from the crate list the walk read, so the
@@ -2465,46 +2388,42 @@ fn run_program_with(
     let closure = program_found.closure_in(alloc);
     let workspace_id = workspace_anchor_id(list, alloc);
     let program_unit = list.key(at);
-    let pgo_shape = overrides.pgo_shape.unwrap_or_else(|| crate::build::build_program_shape(picked, workspace_id, program_unit));
-    let home_root = standing.place.home_root();
-    let pgo_profile = launch.pgo_profile;
+    let program_shape = overrides.program_shape.unwrap_or_else(|| crate::build::build_program_shape(picked, workspace_id, program_unit));
     // Capture active root manifest on the command thread BEFORE spawning worker tasks
     // (`ACTIVE_CLI_SCOPE` is thread-local, so widened-anchor / `--manifest-path` checkouts
     // without a top-level `Cargo.toml` must pass `root_manifest` explicitly; Rule 75).
-    let root_manifest = crate::units::active_root_manifest(frame);
-    // Overlap independent startup disk I/O (single-pass `[profile.dev]` manifest parse,
-    // external `--pgo-profile` read, and home `.blzpgo` digest decode) with
-    // `native_image_for_cached` (`Max`, never `Sum`, Rule 100).
+    let root_manifest = crate::units::active_root_manifest();
+    let root_manifest = root_manifest.as_ref();
+    // Overlap the dev-profile manifest parse with native-image lookup.
     let (native_res, prefetch) = if standing.workers.get() > 1 {
         let tree = crate::source_tree::active_source_tree();
         std::thread::scope(|scope| {
             let prefetch_handle = scope.spawn(move || {
                 let _tree = crate::source_tree::ActiveSourceTreeGuard::enter(tree);
-                let worker_frame = Frame::new(blaze_mem::Tag::Query).expect("startup prefetch frame");
-                prefetch_run_startup(root, root_manifest, home_root, pgo_shape, pgo_profile, heap, &worker_frame)
+                prefetch_run_startup(root, root_manifest)
             });
-            let native_res = native_image_for_cached(&mut standing, list, &closure, true, watch, frame);
-            let prefetch = prefetch_handle.join().unwrap_or_else(|_| prefetch_run_startup(root, root_manifest, home_root, pgo_shape, pgo_profile, heap, frame));
+            let native_res = native_image_for_cached(&mut standing, list, &closure, true, watch);
+            let prefetch = prefetch_handle.join().unwrap_or_else(|_| prefetch_run_startup(root, root_manifest));
             (native_res, prefetch)
         })
     } else {
-        let native_res = native_image_for_cached(&mut standing, list, &closure, true, watch, frame);
-        let prefetch = prefetch_run_startup(root, root_manifest, home_root, pgo_shape, pgo_profile, heap, frame);
+        let native_res = native_image_for_cached(&mut standing, list, &closure, true, watch);
+        let prefetch = prefetch_run_startup(root, root_manifest);
         (native_res, prefetch)
     };
     let native = native_res.map_err(|error| {
-        let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
+        let shown = std::fmt::format(core::format_args!("{error}")).as_str().into();
         drop(error);
         CliError::Start(StartError::Native { shown })
     })?;
-    phases.mark_in("run_inventory", frame);
-    let (profile_panic, overflow) = match prefetch.profile_settings {
+    phases.mark("run_inventory");
+    let (profile_panic, overflow) = match prefetch {
         Ok(v) => v,
-        Err(err) => err.into_cli_or(|| dev_profile_settings(root, root_manifest, frame))?,
+        Err(err) => err.into_cli_or(|| dev_profile_settings(root, root_manifest))?,
     };
     let panic = blaze_ladder::panic_strategy::of_profile(profile_panic);
     let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
-    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
+    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), std::alloc::Global));
     let isa = crate::run_parent::isa().map_err(parent)?;
     let builder = crate::run_parent::builder_for(picked.edition, overflow, panic, producer, isa).map_err(parent)?;
     // The start list (start_list.rs): under the answer's root, named by the program; its
@@ -2516,54 +2435,16 @@ fn run_program_with(
         name: crate::start_list::ListName::for_launch(picked.root, &certificate, &builder),
         tables: [launch_ids_table(&standing)?, blaze_cas::Key(native.key.0)],
     };
-    if overrides.pgo_key.is_none() {
-        overrides.pgo_key = Some(crate::pgo_store::pgo_ptr_key(pgo_shape));
-    }
-    if overrides.pgo_shape.is_none() {
-        overrides.pgo_shape = Some(pgo_shape);
+    if overrides.program_shape.is_none() {
+        overrides.program_shape = Some(program_shape);
     }
     if overrides.workspace_root.is_none() {
         overrides.workspace_root = standing.place.served.root_text();
     }
-    let ext_pgo_val = match prefetch.ext_pgo {
-        Ok(v) => v,
-        Err(err) => err.into_cli_or(|| match pgo_profile {
-            Some(path) => crate::pgo_store::load_external_blzpgo(root, path).map(|(bytes, digest)| {
-                let mut copied = std::vec::Vec::with_capacity(bytes.len());
-                copied.extend_from_slice(&bytes);
-                Some((copied, digest))
-            }),
-            None => Ok(None),
-        })?,
-    };
-    // The joined worker's buffer outlives program::run. Borrow the verified bytes
-    // directly so a large profile doesn't also occupy the command frame.
-    if let Some((ext_bytes, ext_digest)) = &ext_pgo_val {
-        overrides.external_blzpgo = Some(ext_bytes.as_slice());
-        overrides.external_blzpgo_digest = Some(*ext_digest);
-    }
-    let own = |why| CliError::OwnProcess(std::boxed::Box::new_in(why, heap.alloc()));
-    let pgo_error = |why| own(crate::own_process::OwnError::Pgo(why));
-    let (pgo_keys, _) = crate::pgo_store::PgoKeyBundle::derive_for_store(
-        standing.lent,
-        producer,
-        today.name,
-        overrides.pgo_key.as_ref(),
-        alloc,
-    )
-    .map_err(pgo_error)?;
+    let own = |why| CliError::OwnProcess(std::boxed::Box::new_in(why, std::alloc::Global));
     let native_library = native.send.map(|s| s.library.0);
     let cached_closed = crate::own_process::probe_direct_mmap_for_start(
-        standing.lent,
-        &today,
-        &builder,
-        &pgo_keys,
-        native_library,
-        overrides.pgo_key.as_ref(),
-        overrides.pgo_shape,
-        prefetch.home_blzpgo_digest.map_err(pgo_error)?,
-        overrides.external_blzpgo_digest,
-        alloc,
+        standing.lent, &today, &builder, native_library, overrides.program_shape, alloc,
     ).map_err(own)?;
     let direct_mmap_hit = match cached_closed {
         Some(closed) => standing.lent.get(&today.tables[0]).map_err(cache)?.map(|held| (closed, held.bytes)),
@@ -2575,6 +2456,7 @@ fn run_program_with(
     } else {
         standing.store.lazy_snapshot()?
     };
+    let ids_storage = crate::run_ids::RunIdsStorage::default();
     let (mut made, ids_line, closed_crates_digest, mut lazy_bytes_opt) =
         if let Some((cached_closed, table_bytes)) = direct_mmap_hit {
             // `WarmLaunchAction::DirectMmap { skip_body_ids: true }`: skip eager `body_ids(...)`
@@ -2590,10 +2472,10 @@ fn run_program_with(
         } else {
             watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
             let began = phases.now();
-            let (ids, _, table) = body_ids_with_root(&mut standing, list, &asked, ids_snap.as_deref(), bump)?;
+            let (ids, _, table) = body_ids_with_root(&mut standing, list, &asked, ids_snap.as_deref(), &ids_storage)?;
             today.tables[0] = table;
             let ids_ns = phases.since(began);
-            phases.mark_in("body_ids", frame);
+            phases.mark("body_ids");
             let ids_line = ids.line(&asked, ids_ns);
             let closed_crates_digest =
                 crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools, alloc);
@@ -2605,12 +2487,12 @@ fn run_program_with(
     // What the run reads each body's checked columns from (engine_body_record.rs `TypedFrom`):
     // the check's typed records, found through the answer's records in the command's store,
     // decoded into the process's heap, where the lazy program's tables live.
-    let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records(), alloc: heap.alloc() };
+    let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records(), alloc: std::alloc::Global };
     let env = &facts.fetch_env;
     // The runner, made at a body's first proc-macro call ([`RunProcs`]; C9).
     let sdk = standing.sdk_for_procs();
     let probes = standing.probes_for_procs();
-    let inputs = RunProcs { root, snapshot: found.snapshot(), graph: standing.graph, env, sdk, probes, scripts_producer: standing.producers.get::<blaze_ids::producer::Scripts>(), frame, names: standing.names, reflect_patches: standing.reflect_patches };
+    let inputs = RunProcs { root, snapshot: found.snapshot(), graph: standing.graph, env, sdk, probes, scripts_producer: standing.producers.get::<blaze_ids::producer::Scripts>(), names: standing.names, reflect_patches: standing.reflect_patches };
     let maker = crate::job_texts::MadeOnce::new(|| inputs.make());
     let procs = crate::job_texts::Procs::ByNeed(&maker);
     let scope_records = crate::front_load::ScopeRecords::for_run(found.snapshot(), blaze_world::crate_list::CrateGraph::len(list), heap);
@@ -2622,20 +2504,22 @@ fn run_program_with(
     let store = &mut *standing.store;
     let (bodies, reads, seen_ref, dirs_ref) = (&mut facts.bodies, &mut read, &seen, &pack_dirs);
     // A speculative AIR walk and a native handoff share the same checked inputs.
+    let run_storage = run_names::RunStorage::default();
+    let names_storage = run_names::NamesStorage::default();
     let mut opened = None;
     let mut names = || {
         if let Some(pair) = opened {
             return Ok(pair);
         }
-        let crates = run_names::crates_of_by_need(&found, owner, &mut *store, &mut *bodies, &mut *reads, &scope_records, env, dirs_ref, frame, heap)
+        let crates = run_names::crates_of_by_need(&found, owner, &mut *store, &mut *bodies, &mut *reads, &scope_records, env, dirs_ref, &run_storage, heap)
             .map_err(|error| {
-                let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{error}")).as_str());
+                let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{error}")).as_str());
                 drop(error);
                 crate::run_parent::ParentError::Names { shown }
             })?;
-        let records = run_names::names_in(root, crates, procs, seen_ref, impl_shelf, frame)
+        let records = run_names::names_in(root, crates, procs, seen_ref, impl_shelf, &names_storage)
             .map_err(|error| {
-                let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{error}")).as_str());
+                let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{error}")).as_str());
                 drop(error);
                 crate::run_parent::ParentError::Names { shown }
             })?;
@@ -2648,7 +2532,7 @@ fn run_program_with(
             return Ok(ready);
         }
         if let Some(table_bytes) = lazy_bytes_opt.take() {
-            let ready = mount_lazy_run_ids(table_bytes, lazy_build, lazy_snapshot, lazy_rows, &asked, bump, frame)?;
+            let ready = mount_lazy_run_ids(table_bytes, lazy_build, lazy_snapshot, lazy_rows, &asked, &ids_storage)?;
             made = Some(ready);
             return Ok(ready);
         }
@@ -2705,7 +2589,7 @@ fn run_program_with(
                 let machine = crate::own_process::portable_opt_machine(isa);
                 let mut bytes = std::vec::Vec::new();
                 crate::fast_run::StageBProgram::collect(
-                    roots.root(0), &mut fast_facts, heap.shared(), alloc, |item, name| {
+                    roots.root(0), &mut fast_facts, std::alloc::Global, alloc, |item, name| {
                         let Ok(grant) = Gate::runnable(&checked, item) else {
                             // The native demand walk reports a refusal only if execution reaches it.
                             return Ok(None);
@@ -2714,10 +2598,10 @@ fn run_program_with(
                         if !lower.build_blzlir(&grant, item, name, machine, &mut bytes) {
                             return Ok(None);
                         }
-                        blaze_ladder::run::make_one::export_lto::decode_built_lir(bytes.as_slice(), heap.shared())
+                        blaze_ladder::run::make_one::export_lto::decode_built_lir(bytes.as_slice(), std::alloc::Global)
                             .map(Some)
                             .map_err(|why| {
-                                let shown = blaze_own::text::format(frame, core::format_args!("fast-run Stage-B record for {item:?}: {why}")).as_str().into();
+                                let shown = std::fmt::format(core::format_args!("fast-run Stage-B record for {item:?}: {why}")).as_str().into();
                                 parent(crate::run_parent::ParentError::BodyIds { shown })
                             })
                     },
@@ -2732,7 +2616,7 @@ fn run_program_with(
         let mut fast_gate = crate::fast_run::FastRunGate::new(policy);
         let entry = air.as_ref().map(crate::fast_run::StageBProgram::entry);
         match fast_gate
-            .run_or_handoff(&fast_facts, entry.as_ref(), heap.alloc())
+            .run_or_handoff(&fast_facts, entry.as_ref(), std::alloc::Global)
             .map_err(|err| CliError::Usage(err.summary()))?
         {
             crate::fast_run::FastRunExecution::CompletedInproc {
@@ -2742,22 +2626,18 @@ fn run_program_with(
                 report,
             } => {
                 let _ = (return_values, return_count, report.steps_executed);
-                phases.mark_in("fast_run_inproc", frame);
+                phases.mark("fast_run_inproc");
                 return Ok(exit_code);
             }
             crate::fast_run::FastRunExecution::TrappedInproc { trap_code, report } => {
                 let _ = report.steps_executed;
-                phases.mark_in("fast_run_inproc_trap", frame);
+                phases.mark("fast_run_inproc_trap");
                 return Ok(u8::try_from(trap_code).unwrap_or(1).max(1));
             }
             crate::fast_run::FastRunExecution::HandoffToNative { reason, had_side_effects } => {
                 let _ = (reason, had_side_effects);
-                let patch_status = crate::fast_run::try_patch_dirty_code_records(
-                    None,
-                    fast_gate.metrics_mut(),
-                    alloc,
-                )
-                .map_err(|err| CliError::Usage(err.summary()))?;
+                let patch_status = crate::fast_run::try_patch_dirty_code_records(None, fast_gate.metrics_mut())
+                    .map_err(|err| CliError::Usage(err.summary()))?;
                 match patch_status {
                     crate::fast_run::DirtySlotPatchStatus::NoBaselineSlots
                     | crate::fast_run::DirtySlotPatchStatus::Outcome(
@@ -2793,7 +2673,7 @@ fn run_program_with(
             }
         }
         drop(air);
-        program::run(root, launch, picked, program_unit, units, native.send, builder, closed_crates_digest, lent, today, &pgo_keys, overrides, &mut names, &mut ids, typed, procs, backing_heads, impl_shelf, &mut phases.code_records, &mut phases.top_compile, watch, heap, frame)
+        program::run(root, launch, picked, program_unit, units, native.send, builder, closed_crates_digest, lent, today, overrides, &mut names, &mut ids, typed, procs, backing_heads, impl_shelf, &mut phases.code_records, &mut phases.top_compile, watch, heap)
     })();
     drop(names);
     drop(ids);
@@ -2801,7 +2681,7 @@ fn run_program_with(
     if let Err(why) = end_procs(&maker, standing.err, "run") {
         return Err(first_of(standing.err, "run", why, ran));
     }
-    phases.mark_in("program_run", frame);
+    phases.mark("program_run");
     let ids_line = crate::run_ids::IdsLine { read: asked.bodies(), folded: asked.reads(), ..ids_line };
     phases.run_names = Some(run_names::NamesRead::of(read.counts(), &seen).with_ids(ids_line));
     if let Some(why) = seen.refused() {
@@ -2830,14 +2710,14 @@ fn run_program_with(
 /// dependencies from it (native_image.rs `closure`, link order its own), so a crate the test
 /// does not reach is never read; the run's closure (run_names.rs `closure_in`) is a body walk's,
 /// which a test program has none of before its tests start. COST: O(crates) keys, per suite.
-fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize, alloc: Alloc<'a>) -> crate::guarded::Scratch<crate::engine_seeds::CrateAt> {
+fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize, alloc: std::alloc::Global) -> std::vec::Vec<crate::engine_seeds::CrateAt> {
     // Only `key` is read (`image_for` checks the walk's crates against the keys handed).
     let at_of = |at: usize| {
         let key = list.key(at);
         crate::engine_seeds::CrateAt { prefix: key.prefix(), key, names_at: None, member: list.member(at), closed: !list.member(at), toolchain: list.toolchain(at) }
     };
     {
-        let mut closure = crate::guarded::Scratch::with_capacity(list.len(), alloc);
+        let mut closure = std::vec::Vec::with_capacity(list.len());
         closure.push(at_of(test));
         closure.extend((0..list.len()).filter(|at| *at != test).map(at_of));
         closure
@@ -2852,15 +2732,12 @@ pub(crate) fn parse_profile_settings(
     text: &str,
     root_manifest: &str,
     profile: blaze_manifest::layout::profile::BuiltinProfile,
-    frame: &blaze_mem::Frame,
 ) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), CliError> {
     use blaze_manifest::layout::panic::{PanicError, ProfilePanic};
     use blaze_manifest::layout::{LayoutError, ManifestId, Span};
     use toml_edit::Document;
 
-    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
-    let erased = blaze_own::Erased::new(frame);
-    let alloc = erased.handle();
+    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
     let id = ManifestId(0);
     let name = profile.name();
     let span_of = |r: Option<core::ops::Range<usize>>| {
@@ -2871,7 +2748,7 @@ pub(crate) fn parse_profile_settings(
         end: u32::try_from(r.end).unwrap_or(u32::MAX),
         }
     };
-    let manifest = || blaze_own::String::from_str_in(root_manifest, alloc);
+    let manifest = || String::from(root_manifest);
     let doc = Document::parse(text).map_err(|error| refused(&LayoutError::Toml { manifest: manifest(), error }))?;
     {
         let default_overflow = if profile.default_overflow_checks() {
@@ -2903,7 +2780,7 @@ pub(crate) fn parse_profile_settings(
                     return Err(refused(&PanicError::InPackageOverride {
                         manifest: manifest(),
                         profile: name,
-                        package: blaze_own::String::from_str_in(package, alloc),
+                        package: String::from(package),
                         at: span_of(panic.span()),
                     }));
                 }
@@ -2921,7 +2798,7 @@ pub(crate) fn parse_profile_settings(
                     return Err(refused(&PanicError::Unknown {
                         manifest: manifest(),
                         profile: name,
-                        written: blaze_own::String::from_str_in(written, alloc),
+                        written: String::from(written),
                         at: span_of(item.span()),
                     }));
                 }
@@ -2949,9 +2826,8 @@ pub(crate) fn parse_profile_settings(
 #[cfg(test)]
 fn parse_dev_profile_settings(
     text: &str,
-    frame: &blaze_mem::Frame,
 ) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), CliError> {
-    parse_profile_settings(text, "Cargo.toml", blaze_manifest::layout::profile::BuiltinProfile::Dev, frame)
+    parse_profile_settings(text, "Cargo.toml", blaze_manifest::layout::profile::BuiltinProfile::Dev)
 }
 
 /// Reads both `panic` and `overflow-checks` for `profile` from `root_manifest` (captured from
@@ -2961,12 +2837,11 @@ pub(crate) fn profile_settings(
     root: &std::path::Path,
     root_manifest: &str,
     profile: blaze_manifest::layout::profile::BuiltinProfile,
-    frame: &blaze_mem::Frame,
 ) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), CliError> {
     let mut bytes = std::vec::Vec::new();
     crate::sweep::read_checkout_file(root, root_manifest, &mut bytes)?;
     let text = core::str::from_utf8(&bytes).map_err(|_| CliError::Text { what: "the root manifest is not UTF-8" })?;
-    parse_profile_settings(text, root_manifest, profile, frame)
+    parse_profile_settings(text, root_manifest, profile)
 }
 
 /// Reads both `[profile.dev]` `panic` and `overflow-checks` from `root_manifest` in a
@@ -2974,9 +2849,8 @@ pub(crate) fn profile_settings(
 fn dev_profile_settings(
     root: &std::path::Path,
     root_manifest: &str,
-    frame: &blaze_mem::Frame,
 ) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), CliError> {
-    profile_settings(root, root_manifest, blaze_manifest::layout::profile::BuiltinProfile::Dev, frame)
+    profile_settings(root, root_manifest, blaze_manifest::layout::profile::BuiltinProfile::Dev)
 }
 
 /// Reads both `[profile.release]` `panic` and `overflow-checks` from `root_manifest` in a
@@ -2984,9 +2858,8 @@ fn dev_profile_settings(
 pub(crate) fn release_profile_settings(
     root: &std::path::Path,
     root_manifest: &str,
-    frame: &blaze_mem::Frame,
 ) -> Result<(blaze_manifest::layout::panic::ProfilePanic, blaze_ladder::run::OverflowChecks), CliError> {
-    profile_settings(root, root_manifest, blaze_manifest::layout::profile::BuiltinProfile::Release, frame)
+    profile_settings(root, root_manifest, blaze_manifest::layout::profile::BuiltinProfile::Release)
 }
 
 const TEST_INVENTORY_PTR_DOMAIN: &str = "blaze-cli test inventory delta ptr 1";
@@ -2999,13 +2872,13 @@ fn test_inventory_ptr(graph_out: ContentId) -> blaze_cas::Key {
 }
 
 fn load_test_inventory_cache<'a, D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+    lent: &'a blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     graph_out: ContentId,
-    bump: blaze_own::Bump<'a>,
+    storage: &'a blaze_scope::resolve::ScopeStorage<'_>,
 ) -> Result<Option<&'a [u8]>, StartError> {
     let ptr = test_inventory_ptr(graph_out);
     let Some(lend) = pointed_record(lent, &ptr, "reading the test inventory")? else { return Ok(None) };
-    Ok(Some(blaze_scope::resolve::aligned(lend.bytes, bump)))
+    Ok(Some(blaze_scope::resolve::aligned_ref(lend.bytes, storage)))
 }
 
 fn save_test_inventory_cache<D: blaze_core::Driver>(
@@ -3045,14 +2918,12 @@ struct TestStartupPrefetch {
     tools_digest: [u8; 32],
 }
 
-#[expect(clippy::too_many_arguments, reason = "the worker needs the command's root manifest")]
 fn prefetch_test_startup(
     root: &std::path::Path,
     root_manifest: &str,
     tools: &[Tool; KINDS],
-    frame: &blaze_mem::Frame,
 ) -> TestStartupPrefetch {
-    let profile_settings = dev_profile_settings(root, root_manifest, frame).map_err(StartupPrefetchError::from_cli);
+    let profile_settings = dev_profile_settings(root, root_manifest).map_err(StartupPrefetchError::from_cli);
     let tools_digest = crate::test_cache::tools_digest(tools);
     TestStartupPrefetch { profile_settings, tools_digest }
 }
@@ -3071,12 +2942,10 @@ pub(crate) fn run_tests_status(
     verbose: bool,
     failure_policy: crate::code_pool::FailurePolicy,
 ) -> Result<crate::test_loop::Status, CliError> {
-    let (frame, heap) = (standing.frame, standing.heap);
-    let erased = blaze_own::Erased::new(frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
+    let heap = standing.heap;
+    let alloc = std::alloc::Global;
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
-    let mut read = EngineRecords::new(heap.alloc());
+    let mut read = EngineRecords::new(std::alloc::Global);
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
     let root = standing.checkout;
@@ -3095,22 +2964,24 @@ pub(crate) fn run_tests_status(
     // Capture active root manifest on the command thread BEFORE spawning worker tasks
     // (`ACTIVE_CLI_SCOPE` is thread-local, so widened-anchor / `--manifest-path` checkouts
     // without a top-level `Cargo.toml` must pass `root_manifest` explicitly; Rule 75).
-    let root_manifest = crate::units::active_root_manifest(frame);
+    let root_manifest = crate::units::active_root_manifest();
+    let root_manifest = root_manifest.as_ref();
     // Overlap independent test startup I/O (`[profile.dev]` manifest parse,
     // and `tools_digest`) with test-inventory loading (`Max`, never
     // `Sum`, Rule 100). Results are only consumed when `!args.list`, preserving identical error
     // behavior for `--list`.
     let tools_copy = standing.tools;
+    let run_storage = run_names::RunStorage::default();
+    let inventory_cache = blaze_scope::resolve::ScopeStorage::default();
     let (inventory_res, test_prefetch) = if standing.workers.get() > 1 {
         let tree = crate::source_tree::active_source_tree();
         std::thread::scope(|scope| {
             let prefetch_handle = scope.spawn(move || {
                 let _tree = crate::source_tree::ActiveSourceTreeGuard::enter(tree);
-                let worker_frame = Frame::new(blaze_mem::Tag::Query).expect("startup prefetch frame");
-                prefetch_test_startup(root, root_manifest, &tools_copy, &worker_frame)
+                prefetch_test_startup(root, root_manifest, &tools_copy)
             });
         let inventory_res = (|| -> Result<_, CliError> {
-            let prev_inventory = load_test_inventory_cache(standing.lent, standing.graph.out, bump).map_err(CliError::Start)?;
+            let prev_inventory = load_test_inventory_cache(standing.lent, standing.graph.out, &inventory_cache).map_err(CliError::Start)?;
             let (inventory, updated_inventory) = run_names::found_tests_answered_cached(
                 root,
                 &answered,
@@ -3121,8 +2992,7 @@ pub(crate) fn run_tests_status(
                 effective_bin,
                 target_roots,
                 prev_inventory,
-                heap,
-                frame,
+                &run_storage,
             )
             .map_err(CliError::RunNames)?;
             if let Some(updated) = updated_inventory {
@@ -3138,7 +3008,7 @@ pub(crate) fn run_tests_status(
         })
     } else {
         let inventory_res = (|| -> Result<_, CliError> {
-            let prev_inventory = load_test_inventory_cache(standing.lent, standing.graph.out, bump).map_err(CliError::Start)?;
+            let prev_inventory = load_test_inventory_cache(standing.lent, standing.graph.out, &inventory_cache).map_err(CliError::Start)?;
             let (inventory, updated_inventory) = run_names::found_tests_answered_cached(
                 root,
                 &answered,
@@ -3149,8 +3019,7 @@ pub(crate) fn run_tests_status(
                 effective_bin,
                 target_roots,
                 prev_inventory,
-                heap,
-                frame,
+                &run_storage,
             )
             .map_err(CliError::RunNames)?;
             if let Some(updated) = updated_inventory {
@@ -3170,7 +3039,7 @@ pub(crate) fn run_tests_status(
     } else {
         &[]
     };
-    let mut args = match crate::test_args::parse(harness_args, alloc) {
+    let mut args = match crate::test_args::parse(harness_args) {
         Ok(args) => args,
         Err(error) => {
             writeln!(standing.err, "blaze test: {error}").map_err(CliError::Out)?;
@@ -3201,7 +3070,7 @@ pub(crate) fn run_tests_status(
     let asked = crate::run_ids::Asked::default();
     let mut ids_line = None;
     let status = if args.list {
-        crate::test_drive::list(&inventory.suites, config, standing.errors, out, frame).map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?
+        crate::test_drive::list(&inventory.suites, config, standing.errors, out).map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?
     } else {
         watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
         let list = inventory.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
@@ -3213,24 +3082,23 @@ pub(crate) fn run_tests_status(
         };
         let (profile, overflow) = match prefetched_profile {
             Some(Ok(v)) => v,
-            Some(Err(err)) => err.into_cli_or(|| dev_profile_settings(root, root_manifest, frame))?,
-            None => dev_profile_settings(root, root_manifest, frame)?,
+            Some(Err(err)) => err.into_cli_or(|| dev_profile_settings(root, root_manifest))?,
+            None => dev_profile_settings(root, root_manifest)?,
         };
         if let Some((test, dependency)) = abort_dependency(profile, list, inventory.suites.iter().map(|(_, unit)| unit.at)) {
-            let shown = |at: usize| -> std::boxed::Box<str> { std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{} {}", list.name(at), list.version(at))).as_str()) };
+            let shown = |at: usize| -> std::boxed::Box<str> { std::boxed::Box::from(std::fmt::format(core::format_args!("{} {}", list.name(at), list.version(at))).as_str()) };
             return Err(CliError::Start(StartError::AbortTests { test: shown(test), dependency: shown(dependency) }));
         }
-        phases.mark_in("test_inventory", frame);
+        phases.mark("test_inventory");
         let ids_snap = standing.store.lazy_snapshot()?;
-        let ids_erased = blaze_own::Erased::new(frame);
-        let ids_bump = ids_erased.bump();
+        let ids_storage = crate::run_ids::RunIdsStorage::default();
         let began = phases.now();
-        let (ids, decoded_curr_root, _) = body_ids_with_root(&mut standing, list, &asked, ids_snap.as_deref(), ids_bump)?;
+        let (ids, decoded_curr_root, _) = body_ids_with_root(&mut standing, list, &asked, ids_snap.as_deref(), &ids_storage)?;
         let ids_ns = phases.since(began);
-        phases.mark_in("body_ids", frame);
+        phases.mark("body_ids");
         let panic = blaze_ladder::panic_strategy::of_profile(blaze_world::panic::TEST_PROFILE);
         // Boxed in the process heap: the error outlives this frame to `main`'s print.
-        let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
+        let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), std::alloc::Global));
         let isa = crate::run_parent::isa().map_err(parent)?;
         let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
         let certificate = crate::start_list::Certificate::of_answer(&standing);
@@ -3246,22 +3114,22 @@ pub(crate) fn run_tests_status(
             };
             crate::test_cache::execution_digest(grants_digest, page_size, online_cpus)
         };
-        let staged_doctest = crate::doctest::is_staged_manifest(crate::units::active_manifest_path(frame));
+        let staged_doctest = crate::doctest::is_staged_manifest(crate::units::active_manifest_path().as_deref());
         let mut curr_root = decoded_curr_root;
         let mut digest_ctx = None;
         let mut expose_bins = false;
-        let mut specs = GuardedVec::with_capacity_in(inventory.suites.len(), frame.arena().alloc());
+        let mut specs = GuardedVec::with_capacity(inventory.suites.len());
         for (_, unit) in inventory.suites.iter() {
             let builder = crate::run_parent::builder_for(unit.edition.name(), overflow, panic, producer, isa).map_err(parent)?;
             if !crate::test_drive::suite_matches_plan(*unit, &config.plan)
-                .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?
+                .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?
             {
                 specs.push(crate::test_drive::SuiteSpec { unit: *unit, builder, digests: None, grants_digest });
                 continue;
             }
             expose_bins |= unit.expose_bins;
             if digest_ctx.is_none() && curr_root.is_none() {
-                curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root), standing.heap.shared())?;
+                curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root), std::alloc::Global)?;
             }
             let ctx = digest_ctx.get_or_insert_with(|| {
                 crate::test_cache::SuiteDigestContext::new(curr_root.as_ref(), standing.errors, alloc)
@@ -3288,7 +3156,7 @@ pub(crate) fn run_tests_status(
             specs.push(crate::test_drive::SuiteSpec { unit: *unit, builder, digests: Some(digests), grants_digest });
         }
         let bin_panic = blaze_ladder::panic_strategy::of_profile(profile);
-        let mut bin_digests = { crate::guarded::Scratch::new(alloc) };
+        let mut bin_digests = { std::vec::Vec::new() };
         if let Some(ctx) = digest_ctx.as_ref().filter(|_| expose_bins) {
             bin_digests.reserve(inventory.bins.len());
             for (_, bin_unit) in inventory.bins.iter() {
@@ -3315,7 +3183,7 @@ pub(crate) fn run_tests_status(
         let checkout_hash = crate::test_cache::CheckoutHash::of_path(checkout_id);
         // A suite's BZSR certificate is the baseline. Check/build may have advanced either
         // RunIds anchor, and separate test invocations may have advanced different suites.
-        let mut suite_changes = crate::guarded::guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut suite_changes = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for spec in &specs {
             if spec.digests.is_none() {
                 continue;
@@ -3324,16 +3192,16 @@ pub(crate) fn run_tests_status(
                 .map_err(|why| CliError::Test(std::boxed::Box::new_in(crate::test_drive::DriveError::CacheStore {
                     what: "reading the previous test suite certificate",
                     why: crate::test_cache::CacheError::Store(why),
-                }, heap.alloc())))?;
+                }, std::alloc::Global)))?;
             let Some(prior) = prior else { continue };
-            if suite_changes.0.contains_key(&prior) {
+            if suite_changes.contains_key(&prior) {
                 continue;
             }
-            let changed = suite_item_delta(&mut standing, &ids, ids_snap.as_deref(), ContentId(prior), ids_bump)?;
-            suite_changes.0.insert(prior, changed);
+            let changed = suite_item_delta(&mut standing, &ids, ids_snap.as_deref(), ContentId(prior))?;
+            suite_changes.insert(prior, changed);
         }
         let changed_items = |prior| {
-            suite_changes.0.get(&prior).and_then(|items| items.as_ref().map(|v| v.as_slice()))
+            suite_changes.get(&prior).and_then(|items| items.as_ref().map(|v| v.as_slice()))
         };
         let env_secret = standing.env_secret;
         let read_source = crate::test_cache::FsEnvReadSource {
@@ -3342,8 +3210,7 @@ pub(crate) fn run_tests_status(
             bins: bin_digests.as_slice(),
             alloc,
         };
-        let prep_erased = blaze_own::Erased::new(frame);
-        let prep_bump = prep_erased.bump();
+        let prep_storage = crate::test_drive::SuitePrepStorage::default();
         let open_opts = crate::test_cache::OpenOpts {
             checkout: checkout_hash,
             changed_items: Some(&changed_items),
@@ -3371,15 +3238,15 @@ pub(crate) fn run_tests_status(
                 open_opts,
                 &now,
                 &mut print,
-                prep_bump,
+                &prep_storage,
             )
-            .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?;
+            .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?;
             if matches!(prepared, crate::test_drive::PreparedSuites::Done(_)) {
                 watch.see(blaze_cli_core::status::Step::Says);
             }
             prepared
         };
-        phases.mark_in("test_prepare", frame);
+        phases.mark("test_prepare");
         match prepared {
             // Zero-spawn fast path: every targeted test hit `TestCache` (or was filtered/ignored);
             // skip native-image linking, crate names opening, `$TMPDIR`, code workers, and launcher spawns.
@@ -3391,17 +3258,17 @@ pub(crate) fn run_tests_status(
                 // Each dirty suite's native image, as `run` has its program's (engine_native.rs `image_for`):
                 // clean cached suites skip native image linking completely, and pure-Rust dirty Linux suites
                 // hit the CAS memo with zero `CrateScope` reads and zero segment mmaps.
-                let mut images = GuardedVec::with_capacity_in(inventory.suites.len(), frame.arena().alloc());
+                let mut images = GuardedVec::with_capacity(inventory.suites.len());
                 for (at, (_, unit)) in inventory.suites.iter().enumerate() {
                     if !dirty.is_suite_dirty(at) || !crate::native_image::linked(list, unit.at) {
                         images.push(Ok(None));
                         continue;
                     }
                     let closure = suite_closure(list, unit.at, alloc);
-                    let image = native_image_for_cached(&mut standing, list, closure.as_slice(), false, watch, frame)
+                    let image = native_image_for_cached(&mut standing, list, closure.as_slice(), false, watch)
                         .map(|image| image.send)
                         .map_err(|error| {
-                            let refusal = crate::work::held_str(blaze_own::text::format(frame, core::format_args!("{error}")).as_str(), frame.arena());
+                            let refusal = standing.native.replies.text.push_get(std::fmt::format(core::format_args!("{error}")));
                             drop(error);
                             refusal
                         });
@@ -3411,10 +3278,10 @@ pub(crate) fn run_tests_status(
                 // ([`RunProcs`]; C9). Before `runnable` and `bin_suites`, whose names records borrow it.
                 let sdk = standing.sdk_for_procs();
                 let probes = standing.probes_for_procs();
-                let inputs = inventory.suites.first().map(|(found, _)| RunProcs { root, snapshot: found.snapshot(), graph: standing.graph, env: &facts.fetch_env, sdk, probes, scripts_producer: standing.producers.get::<blaze_ids::producer::Scripts>(), frame, names: standing.names, reflect_patches: standing.reflect_patches });
+                let inputs = inventory.suites.first().map(|(found, _)| RunProcs { root, snapshot: found.snapshot(), graph: standing.graph, env: &facts.fetch_env, sdk, probes, scripts_producer: standing.producers.get::<blaze_ids::producer::Scripts>(), names: standing.names, reflect_patches: standing.reflect_patches });
                 let maker = crate::job_texts::MadeOnce::new(|| match &inputs {
                     Some(inputs) => inputs.make(),
-                    None => Err("no proc-macro runner: this command has no test suite (engine_start.rs `run_tests`)"),
+                    None => Err("no proc-macro runner: this command has no test suite (engine_start.rs `run_tests`)".into()),
                 });
                 let procs = crate::job_texts::Procs::ByNeed(&maker);
                 // Command-wide lazy scope-record opener shared across every dirty suite, binary
@@ -3439,7 +3306,8 @@ pub(crate) fn run_tests_status(
                         }
                     }
                 }
-                let mut bin_suites = GuardedVec::new_in(frame.arena().alloc());
+                let names_storage = run_names::NamesStorage::default();
+                let mut bin_suites = GuardedVec::new();
                 let mut bin_native_errors = std::collections::BTreeMap::new();
                 for (found, bin_unit) in inventory.bins.iter() {
                     if !needed_bins.contains(&(bin_unit.package, bin_unit.bin_name)) {
@@ -3450,18 +3318,12 @@ pub(crate) fn run_tests_status(
                         match crate::engine_native::image_for(&mut standing, closure.as_slice(), watch) {
                             Ok(image) => image.send,
                             Err(error) => {
-                                let shown = crate::work::held_str(
-                                    blaze_own::text::format(
-                                        frame,
-                                        core::format_args!(
+                                let shown = standing.native.replies.text.push_get(std::fmt::format(core::format_args!(
                                             "CARGO_BIN_EXE helper `{}/{}` native image: {error}",
                                             bin_unit.package,
                                             bin_unit.bin_name
-                                        ),
-                                    )
-                                    .as_str(),
-                                    frame.arena(),
-                                );
+                                        ))
+                                    );
                                 drop(error);
                                 if !bin_native_errors.contains_key(bin_unit.package) {
                                     bin_native_errors.insert(bin_unit.package, shown);
@@ -3473,11 +3335,11 @@ pub(crate) fn run_tests_status(
                         None
                     };
                     let crates = match scope_records.as_ref() {
-                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, frame, heap),
-                        None => run_names::crates_of(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, frame, heap),
+                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, &run_storage, heap),
+                        None => run_names::crates_of(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, &run_storage, heap),
                     }
                     .map_err(CliError::RunNames)?;
-                    let names = run_names::names_in(root, crates, procs, &seen, Some(standing.impl_shelf), frame).map_err(|why| CliError::RunNames(why.into()))?;
+                    let names = run_names::names_in(root, crates, procs, &seen, Some(standing.impl_shelf), &names_storage).map_err(|why| CliError::RunNames(why.into()))?;
                     let builder = crate::run_parent::builder_for(bin_unit.edition.name(), overflow, bin_panic, producer, isa).map_err(parent)?;
                     bin_suites.push(crate::test_bins::BinSuite {
                         package: bin_unit.package,
@@ -3489,7 +3351,8 @@ pub(crate) fn run_tests_status(
                         native,
                     });
                 }
-                let mut runnable = GuardedVec::with_capacity_in(inventory.suites.len(), frame.arena().alloc());
+                let package_storage = crate::test_drive::PackageStorage::default();
+                let mut runnable = GuardedVec::with_capacity(inventory.suites.len());
                 // Each dirty test unit runs in its package's root, told its package's variables
                 // (test_drive.rs `PackageRun`); clean cached suites skip crates/names loading.
                 let checkout = standing.place.served.root_text();
@@ -3498,14 +3361,14 @@ pub(crate) fn run_tests_status(
                         runnable.push(None);
                         continue;
                     }
-                    let place = crate::test_drive::package_run(checkout, list.env_facts(unit.at), bump)
-                        .map_err(|why| CliError::Start(StartError::test_place(blaze_own::text::format(frame, core::format_args!("{why}")).as_str())))?;
+                    let place = crate::test_drive::package_run(checkout, list.env_facts(unit.at), &package_storage)
+                        .map_err(|why| CliError::Start(StartError::test_place(std::fmt::format(core::format_args!("{why}")).as_str())))?;
                     let crates = match scope_records.as_ref() {
-                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, frame, heap),
-                        None => run_names::crates_of(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, frame, heap),
+                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, &run_storage, heap),
+                        None => run_names::crates_of(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, &run_storage, heap),
                     }
                     .map_err(CliError::RunNames)?;
-                    let names = run_names::names_in(root, crates, procs, &seen, Some(standing.impl_shelf), frame).map_err(|why| CliError::RunNames(why.into()))?;
+                    let names = run_names::names_in(root, crates, procs, &seen, Some(standing.impl_shelf), &names_storage).map_err(|why| CliError::RunNames(why.into()))?;
                     let Some(spec) = specs.get(at) else {
                         return Err(CliError::Start(StartError::NoProgram));
                     };
@@ -3522,16 +3385,16 @@ pub(crate) fn run_tests_status(
                     };
                     runnable.push(Some(crate::test_drive::Suite { names, crates, builder: spec.builder, unit: *unit, place, native }));
                 }
-                phases.mark_in("test_open_suites", frame);
+                phases.mark("test_open_suites");
                 let backing_heads = standing.frozen_heads_for(list)?;
-                let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records(), alloc: heap.alloc() };
+                let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records(), alloc: std::alloc::Global };
                 let ran = dirty
                     .with_backing_heads(backing_heads)
                     .with_nocapture(args.nocapture)
                     .with_explicit_process_mode(args.explicit_process_mode)
                     .run(
                         out, standing.err,
-                        runnable.as_slice(), bin_suites.as_slice(), &ids, typed, certificate, config, launch.args, launch.grants_wire, lent, root, procs, heap, watch, frame,
+                        runnable.as_slice(), bin_suites.as_slice(), &ids, typed, certificate, config, launch.args, launch.grants_wire, lent, root, procs, heap, watch,
                     );
                 drop(runnable);
                 drop(bin_suites);
@@ -3542,8 +3405,8 @@ pub(crate) fn run_tests_status(
                 if let Err(why) = end_procs(&maker, standing.err, "test") {
                     return Err(first_of(standing.err, "test", why, ran));
                 }
-                phases.mark_in("test_run", frame);
-                ran.map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?
+                phases.mark("test_run");
+                ran.map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?
             }
         }
     };
@@ -3606,7 +3469,7 @@ mod tests {
     fn page_reuse_oracle_tracks_changed_pages_skipped_toggles_and_unit_graph() {
         use crate::run_ids::ReuseOracle as _;
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let bits = 4u8; // 16 pages
         let prev = [blaze_drive::Key(blaze_ids::ContentId([0x10; 32])); 16];
         let mut curr = prev;
@@ -3620,7 +3483,7 @@ mod tests {
             *slot = blaze_drive::Key(blaze_ids::ContentId([0x20; 32]));
         }
 
-        let mut skipped = { crate::guarded::Scratch::new(alloc) };
+        let mut skipped = { std::vec::Vec::new() };
         skipped.push(skipped_file);
         let oracle = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, skipped, alloc);
         assert!(oracle.is_some(), "oracle must construct when UnitGraph page is unchanged");
@@ -3647,7 +3510,7 @@ mod tests {
         if let Some(slot) = curr.get_mut(ug_page) {
             *slot = blaze_drive::Key(blaze_ids::ContentId([0x30; 32]));
         }
-        let ug_moved = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, { crate::guarded::Scratch::new(alloc) }, alloc);
+        let ug_moved = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, { std::vec::Vec::new() }, alloc);
         assert!(ug_moved.is_some(), "changed UnitGraph page with moved UnitGraph row must still construct decoupled oracle");
         if let Some(oracle) = ug_moved {
             assert!(!oracle.unit_graph_unchanged(), "moved UnitGraph row must report unit_graph_unchanged=false");
@@ -3660,7 +3523,7 @@ mod tests {
         // Hash-bucket collision on `ug_page` when `Name::unit_graph()` row is unchanged:
         // oracle succeeds, marks `ug_page` changed (so colliding tasks re-read fresh), reports
         // `unit_graph_unchanged() == true`, and keeps all untouched pages reusable!
-        let colliding = super::PageReuseOracle::from_flat_pages_with_ug(bits, &prev, &curr, true, { crate::guarded::Scratch::new(alloc) }, alloc);
+        let colliding = super::PageReuseOracle::from_flat_pages_with_ug(bits, &prev, &curr, true, { std::vec::Vec::new() }, alloc);
         assert!(colliding.is_some(), "ug_page hash-bucket collision with unchanged UnitGraph row must allow delta reuse");
         if let Some(oracle) = colliding {
             assert!(oracle.unit_graph_unchanged(), "ug_page collision with unchanged row must report unit_graph_unchanged=true");
@@ -3671,7 +3534,7 @@ mod tests {
             }
         }
         // Control: mismatched slice length returns None.
-        assert!(super::PageReuseOracle::from_flat_pages(bits, &prev[..8], &curr, { crate::guarded::Scratch::new(alloc) }, alloc).is_none());
+        assert!(super::PageReuseOracle::from_flat_pages(bits, &prev[..8], &curr, Vec::new(), alloc).is_none());
     }
 
     #[test]
@@ -3681,7 +3544,7 @@ mod tests {
         use blaze_core::sim::{Faults, Sim};
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let open_lent = |sim: Sim, nonce: u64| {
             let Some(store_name) = FileName::new("store") else { panic!("store name") };
             let cfg = config(store_name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
@@ -3725,7 +3588,7 @@ mod tests {
         use blaze_core::sim::{Faults, Sim};
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let open_lent = |sim: Sim, nonce: u64| {
             let Some(store_name) = FileName::new("store") else { panic!("store name") };
             let cfg = config(store_name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
@@ -3775,8 +3638,8 @@ mod tests {
         use crate::engine_native::{NativeLoadMode, StubFreePlatform as Platform};
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+        let alloc = std::alloc::Global;
+        let replies = crate::engine_native::NativeReplies::default();
         let open_lent = |sim: Sim, nonce: u64| {
             let Some(store_name) = FileName::new("store") else { panic!("store name") };
             let cfg = config(store_name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
@@ -3825,18 +3688,18 @@ mod tests {
 
         let lent1 = open_lent(Sim::new(79, Faults::default()), 301);
         let img_key = Key(ContentId([0x77; 32]));
-        assert_eq!(super::load_native_image_memo(&lent1, &base, false, &frame).expect("an empty store's memo read"), None);
-        super::save_native_image_memo(&lent1, &base, img_key, None, &frame).expect("the empty memo kept");
+        assert_eq!(super::load_native_image_memo(&lent1, &base, false, &replies).expect("an empty store's memo read"), None);
+        super::save_native_image_memo(&lent1, &base, img_key, None).expect("the empty memo kept");
         // Without the image record itself, `require_record = false` (test suites) hits for `send: None`,
         // while `require_record = true` (`run` start_list) stays a safe miss until the record is present.
         assert_eq!(
-            super::load_native_image_memo(&lent1, &base, false, &frame).expect("the empty memo read"),
+            super::load_native_image_memo(&lent1, &base, false, &replies).expect("the empty memo read"),
             Some(super::DecodedNativeMemo { key: img_key, send: None })
         );
-        assert_eq!(super::load_native_image_memo(&lent1, &base, true, &frame).expect("the empty memo read"), None);
+        assert_eq!(super::load_native_image_memo(&lent1, &base, true, &replies).expect("the empty memo read"), None);
         lent1.put(&blaze_cas::Key(img_key.0), Namespace::LOCAL, blaze_keyed::kind::ReservedTag::Drive.tag(), b"empty-image").expect("the image kept");
         assert_eq!(
-            super::load_native_image_memo(&lent1, &base, true, &frame).expect("the empty memo read"),
+            super::load_native_image_memo(&lent1, &base, true, &replies).expect("the empty memo read"),
             Some(super::DecodedNativeMemo { key: img_key, send: None })
         );
 
@@ -3845,10 +3708,10 @@ mod tests {
         let c_img_key = Key(ContentId([0x88; 32]));
         let words = [blaze_launch::wire::run::Symbol([0xaa; 32]), blaze_launch::wire::run::Symbol([0xbb; 32])];
         let items = [blaze_id::ItemKey(ContentId([0xcc; 32])), blaze_id::ItemKey(ContentId([0xdd; 32]))];
-        super::save_native_image_memo(&lent1, &with_script_a, c_img_key, Some((NativeLoadMode::Lazy, &words, &items)), &frame).expect("the C memo kept");
-        assert_eq!(super::load_native_image_memo(&lent1, &with_script_a, false, &frame).expect("C memo without record"), None);
+        super::save_native_image_memo(&lent1, &with_script_a, c_img_key, Some((NativeLoadMode::Lazy, &words, &items))).expect("the C memo kept");
+        assert_eq!(super::load_native_image_memo(&lent1, &with_script_a, false, &replies).expect("C memo without record"), None);
         lent1.put(&blaze_cas::Key(c_img_key.0), Namespace::LOCAL, blaze_keyed::kind::ReservedTag::Drive.tag(), b"c-image").expect("the C image kept");
-        let loaded = super::load_native_image_memo(&lent1, &with_script_a, false, &frame).expect("the C memo read");
+        let loaded = super::load_native_image_memo(&lent1, &with_script_a, false, &replies).expect("the C memo read");
         assert_eq!(
             loaded,
             Some(super::DecodedNativeMemo { key: c_img_key, send: Some((NativeLoadMode::Lazy, &words[..], &items[..])) })
@@ -3857,11 +3720,11 @@ mod tests {
 
         let lent2 = open_lent(lent1.into_store().into_driver(), 302);
         assert_eq!(
-            super::load_native_image_memo(&lent2, &base, true, &frame).expect("the reopened empty memo read"),
+            super::load_native_image_memo(&lent2, &base, true, &replies).expect("the reopened empty memo read"),
             Some(super::DecodedNativeMemo { key: img_key, send: None })
         );
         assert_eq!(
-            super::load_native_image_memo(&lent2, &with_script_a, true, &frame).expect("the reopened C memo read"),
+            super::load_native_image_memo(&lent2, &with_script_a, true, &replies).expect("the reopened C memo read"),
             Some(super::DecodedNativeMemo { key: c_img_key, send: Some((NativeLoadMode::Lazy, &words[..], &items[..])) })
         );
     }
@@ -3871,28 +3734,27 @@ mod tests {
         use blaze_ladder::run::OverflowChecks;
         use blaze_manifest::layout::panic::ProfilePanic;
 
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         assert_eq!(
-            super::parse_dev_profile_settings("[package]\nname = \"a\"\n", &frame).expect("defaults"),
+            super::parse_dev_profile_settings("[package]\nname = \"a\"\n").expect("defaults"),
             (ProfilePanic::Unwind, OverflowChecks::On)
         );
         assert_eq!(
-            super::parse_dev_profile_settings("[profile.dev]\npanic = \"abort\"\noverflow-checks = false\n", &frame).expect("custom dev"),
+            super::parse_dev_profile_settings("[profile.dev]\npanic = \"abort\"\noverflow-checks = false\n").expect("custom dev"),
             (ProfilePanic::Abort, OverflowChecks::Off)
         );
         // Each refused as the root manifest's (`CliError::Program`), the error matched by variant.
-        fn refused_as_manifest(text: &str, frame: &blaze_mem::Frame) {
-            match super::parse_dev_profile_settings(text, frame) {
+        fn refused_as_manifest(text: &str) {
+            match super::parse_dev_profile_settings(text) {
                 Err(crate::CliError::Program(_)) => {}
                 Err(other) => panic!("{text:?}: refused, but not as the manifest's: {other}"),
                 Ok(_) => panic!("{text:?}: accepted"),
             }
         }
-        refused_as_manifest("[profile.dev]\ninherits = \"release\"\n", &frame);
-        refused_as_manifest("[profile.dev]\npanic = \"immediate-abort\"\n", &frame);
-        refused_as_manifest("[profile.dev.package.foo]\npanic = \"abort\"\n", &frame);
-        refused_as_manifest("[profile.dev]\noverflow-checks = \"yes\"\n", &frame);
-        refused_as_manifest("not valid toml = = =", &frame);
+        refused_as_manifest("[profile.dev]\ninherits = \"release\"\n");
+        refused_as_manifest("[profile.dev]\npanic = \"immediate-abort\"\n");
+        refused_as_manifest("[profile.dev.package.foo]\npanic = \"abort\"\n");
+        refused_as_manifest("[profile.dev]\noverflow-checks = \"yes\"\n");
+        refused_as_manifest("not valid toml = = =");
     }
 
     #[test]
@@ -3903,10 +3765,8 @@ mod tests {
         use blaze_ids::ContentId;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let bump = erased.bump();
+        let alloc = std::alloc::Global;
+        let inventory_cache = blaze_scope::resolve::ScopeStorage::default();
         let open_lent = |sim: Sim, nonce: u64| {
             let Some(store_name) = FileName::new("store") else { panic!("store name") };
             let cfg = config(store_name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
@@ -3917,35 +3777,34 @@ mod tests {
         let graph_out = ContentId::of("test inventory graph", b"g1");
         let payload = crate::run_names::TestsDeltaCache::encode(&[], alloc).expect("encode empty BZTI");
         let lent1 = open_lent(Sim::new(83, Faults::default()), 401);
-        assert!(super::load_test_inventory_cache(&lent1, graph_out, bump).expect("an empty store's inventory").is_none());
+        assert!(super::load_test_inventory_cache(&lent1, graph_out, &inventory_cache).expect("an empty store's inventory").is_none());
         super::save_test_inventory_cache(&lent1, graph_out, payload.as_slice()).expect("the inventory kept");
-        assert_eq!(super::load_test_inventory_cache(&lent1, graph_out, bump).expect("the inventory read"), Some(payload.as_slice()));
+        assert_eq!(super::load_test_inventory_cache(&lent1, graph_out, &inventory_cache).expect("the inventory read"), Some(payload.as_slice()));
         let _after = after_answer(&lent1, 0).unwrap();
 
         let lent2 = open_lent(lent1.into_store().into_driver(), 402);
-        let loaded = super::load_test_inventory_cache(&lent2, graph_out, bump).expect("the reopened inventory read").expect("reopened BZTI");
+        let loaded = super::load_test_inventory_cache(&lent2, graph_out, &inventory_cache).expect("the reopened inventory read").expect("reopened BZTI");
         assert_eq!(loaded, payload.as_slice());
         assert!(crate::run_names::TestsDeltaCache::open(loaded).is_some());
     }
 
     #[test]
     fn checking_target_and_quiet_flag_work_for_run() {
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let mut flags = crate::Flags::empty();
         flags.quiet = true;
         flags.select.package = Some("scripts");
         flags.select.bin = Some("rules");
-        assert_eq!(super::checking_target(&flags, &frame).as_str(), "scripts (rules)");
+        assert_eq!(super::checking_target(&flags).as_str(), "scripts (rules)");
         flags.select.bin = None;
-        assert_eq!(super::checking_target(&flags, &frame).as_str(), "scripts");
+        assert_eq!(super::checking_target(&flags).as_str(), "scripts");
         flags.select.package = None;
         flags.dir = Some("crates/demo/");
-        assert_eq!(super::checking_target(&flags, &frame).as_str(), "crates/demo");
+        assert_eq!(super::checking_target(&flags).as_str(), "crates/demo");
         flags.dir = None;
         let pwd = std::env::var("PWD").unwrap_or_default();
         let expected = pwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\'])
             .next().filter(|base| !base.is_empty()).unwrap_or("workspace");
-        assert_eq!(super::checking_target(&flags, &frame).as_str(), expected);
+        assert_eq!(super::checking_target(&flags).as_str(), expected);
     }
 
     #[test]
@@ -3954,32 +3813,29 @@ mod tests {
         use blaze_manifest::layout::panic::ProfilePanic;
         use blaze_manifest::layout::profile::BuiltinProfile;
 
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         assert_eq!(
-            super::parse_profile_settings("[package]\nname = \"a\"\n", "Cargo.toml", BuiltinProfile::Release, &frame).expect("release defaults"),
+            super::parse_profile_settings("[package]\nname = \"a\"\n", "Cargo.toml", BuiltinProfile::Release).expect("release defaults"),
             (ProfilePanic::Unwind, OverflowChecks::Off)
         );
         assert_eq!(
             super::parse_profile_settings(
                 "[profile.release]\npanic = \"abort\"\noverflow-checks = true\n",
                 "Cargo.toml",
-                BuiltinProfile::Release,
-                &frame,
-            )
+                BuiltinProfile::Release)
             .expect("custom release"),
             (ProfilePanic::Abort, OverflowChecks::On)
         );
         // Dev settings in the same manifest must not affect `[profile.release]` and vice versa.
         let both = "[profile.dev]\npanic = \"abort\"\noverflow-checks = false\n[profile.release]\npanic = \"unwind\"\noverflow-checks = true\n";
         assert_eq!(
-            super::parse_profile_settings(both, "Cargo.toml", BuiltinProfile::Dev, &frame).expect("dev"),
+            super::parse_profile_settings(both, "Cargo.toml", BuiltinProfile::Dev).expect("dev"),
             (ProfilePanic::Abort, OverflowChecks::Off)
         );
         assert_eq!(
-            super::parse_profile_settings(both, "Cargo.toml", BuiltinProfile::Release, &frame).expect("release"),
+            super::parse_profile_settings(both, "Cargo.toml", BuiltinProfile::Release).expect("release"),
             (ProfilePanic::Unwind, OverflowChecks::On)
         );
-        match super::parse_profile_settings("[profile.release]\noverflow-checks = \"bad\"\n", "pkg/Cargo.toml", BuiltinProfile::Release, &frame) {
+        match super::parse_profile_settings("[profile.release]\noverflow-checks = \"bad\"\n", "pkg/Cargo.toml", BuiltinProfile::Release) {
             Err(crate::CliError::Program(_)) => {}
             other => panic!("expected CliError::Program for bad release overflow-checks, got {other:?}"),
         }
@@ -3990,69 +3846,27 @@ mod tests {
         use blaze_ladder::run::OverflowChecks;
         use blaze_manifest::layout::panic::ProfilePanic;
 
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let heap = blaze_own::testing::heap();
         let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("checkout");
         let root = dir.path();
 
-        let shape = blaze_ids::ContentId::of("test prefetch pgo shape", b"s1");
-        let ext_blzpgo = blaze_own::BrandedAlloc::scope(heap.alloc(), |_ba| {
-            use blaze_lir::static_profile::{
-                BodyObservation, PgoSourceBucket, PortablePgo, encode_blzpgo,
-            };
-            let obs = [BodyObservation {
-                key: crate::pgo_store::portable_body_key([0x33; 32], [0x07; 32]),
-                source: PgoSourceBucket::CiShard(1),
-                count: 128,
-            }];
-            let Ok(pgo_raw) = PortablePgo::from_observations(&obs, &[], &[], &[]) else {
-                panic!("portable pgo");
-            };
-            let pgo = pgo_raw;
-            let alloc = heap.alloc();
-            let Ok(bytes) = ({ encode_blzpgo(&pgo, alloc) }) else {
-                panic!("encode BLZPGO");
-            };
-            bytes
-        });
-        let ext_bpg1_slice = ext_blzpgo.as_slice();
-
         std::fs::write(root.join("Cargo.toml"), b"[package]\nname = \"demo\"\n[profile.dev]\npanic = \"abort\"\noverflow-checks = false\n")
             .expect("write Cargo.toml");
-        std::fs::write(root.join("custom.blzpgo"), ext_bpg1_slice).expect("write custom.blzpgo");
 
         std::thread::scope(|scope| {
-            let handle = scope.spawn(|| {
-                let worker_frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("worker frame");
-                super::prefetch_run_startup(root, "Cargo.toml", None, shape, Some("custom.blzpgo"), heap, &worker_frame)
-            });
-            let inline = super::prefetch_run_startup(root, "Cargo.toml", None, shape, Some("custom.blzpgo"), heap, &frame);
+            let handle = scope.spawn(|| super::prefetch_run_startup(root, "Cargo.toml"));
+            let inline = super::prefetch_run_startup(root, "Cargo.toml");
             let overlapped = handle.join().expect("join overlapped prefetch");
 
-            let Ok(ov_prof) = overlapped.profile_settings else { panic!("overlapped profile failed") };
-            let Ok(in_prof) = inline.profile_settings else { panic!("inline profile failed") };
+            let Ok(ov_prof) = overlapped else { panic!("overlapped profile failed") };
+            let Ok(in_prof) = inline else { panic!("inline profile failed") };
             assert_eq!(ov_prof, (ProfilePanic::Abort, OverflowChecks::Off));
             assert_eq!(ov_prof, in_prof);
-
-            let Ok(Some((ov_bytes, ov_digest))) = overlapped.ext_pgo else { panic!("overlapped pgo failed") };
-            let Ok(Some((in_bytes, in_digest))) = inline.ext_pgo else { panic!("inline pgo failed") };
-            assert_eq!(ov_bytes.as_slice(), ext_bpg1_slice);
-            assert_eq!(ov_bytes.as_slice(), in_bytes.as_slice());
-            assert_eq!(ov_digest, in_digest);
-            assert_eq!(overlapped.home_blzpgo_digest.expect("worker digest"), inline.home_blzpgo_digest.expect("inline digest"));
 
             // Lossless error round-trip through `StartupPrefetchError`.
             let usage_err = super::StartupPrefetchError::from_cli(crate::CliError::Usage("bad flag"));
             match usage_err.into_cli_or(|| Ok(())) {
                 Err(crate::CliError::Usage("bad flag")) => {}
                 other => panic!("expected Usage round-trip, got {other:?}"),
-            }
-            let mut pgo_msg = blaze_own::fixed::FixedString::<256>::new();
-            let _ = pgo_msg.try_push_str("bad pgo");
-            let pgo_err = super::StartupPrefetchError::from_cli(crate::CliError::PgoProfile(pgo_msg));
-            match pgo_err.into_cli_or(|| Ok(())) {
-                Err(crate::CliError::PgoProfile(msg)) => assert_eq!(msg.as_str(), "bad pgo"),
-                other => panic!("expected PgoProfile round-trip, got {other:?}"),
             }
         });
     }
@@ -4062,11 +3876,8 @@ mod tests {
         use blaze_ladder::run::OverflowChecks;
         use blaze_manifest::layout::panic::ProfilePanic;
 
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let heap = blaze_own::testing::heap();
         let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("checkout");
         let root = dir.path();
-        let shape = blaze_ids::ContentId::of("widened anchor test shape", b"w18b");
         let tools = [super::Tool(blaze_ids::ContentId([0u8; 32])); super::KINDS];
 
         // Widened-anchor silo repo: NO root `Cargo.toml`, ONLY `pkg/Cargo.toml`!
@@ -4084,20 +3895,20 @@ mod tests {
         // guard to mirror a `scope.may_overlap` worker thread where `ACTIVE_CLI_SCOPE` is
         // unset (`None`).
         let root_manifest = {
-            let _guard = crate::units::ActiveManifestGuard::enter(Some("pkg/Cargo.toml"), heap.shared());
-            crate::units::active_root_manifest(&frame)
+            let _guard = crate::units::ActiveManifestGuard::enter(Some("pkg/Cargo.toml"));
+            crate::units::active_root_manifest()
         };
         assert_eq!(root_manifest, "pkg/Cargo.toml");
-        assert_eq!(crate::units::active_manifest_path(&frame), None);
+        assert_eq!(crate::units::active_manifest_path(), None);
 
-        let test_pref = super::prefetch_test_startup(root, root_manifest, &tools, &frame);
-        let run_pref = super::prefetch_run_startup(root, root_manifest, None, shape, None, heap, &frame);
-        let rel_pref = super::release_profile_settings(root, root_manifest, &frame);
+        let test_pref = super::prefetch_test_startup(root, &root_manifest, &tools);
+        let run_pref = super::prefetch_run_startup(root, &root_manifest);
+        let rel_pref = super::release_profile_settings(root, &root_manifest);
 
         let Ok(test_prof) = test_pref.profile_settings else {
             panic!("widened-anchor test prefetch must open pkg/Cargo.toml cleanly");
         };
-        let Ok(run_prof) = run_pref.profile_settings else {
+        let Ok(run_prof) = run_pref else {
             panic!("widened-anchor run prefetch must open pkg/Cargo.toml cleanly");
         };
         let Ok(rel_prof) = rel_pref else {
@@ -4109,7 +3920,7 @@ mod tests {
 
         // Negative control: opening root `"Cargo.toml"` MUST fail with `NotFound`, proving
         // the widened checkout genuinely has no top-level manifest.
-        match super::dev_profile_settings(root, "Cargo.toml", &frame) {
+        match super::dev_profile_settings(root, "Cargo.toml") {
             Err(crate::CliError::Fs(fs_err)) => assert_eq!(fs_err.kind(), std::io::ErrorKind::NotFound),
             other => panic!("expected NotFound for absent root Cargo.toml, got {other:?}"),
         }
@@ -4117,10 +3928,9 @@ mod tests {
 
     #[test]
     fn checking_target_handles_windows_backslash_paths() {
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("frame");
         let mut flags = crate::Flags::empty();
         flags.dir = Some(r".\hello\");
-        assert_eq!(super::checking_target(&flags, &frame).as_str(), r".\hello");
+        assert_eq!(super::checking_target(&flags).as_str(), r".\hello");
     }
 
     /// Rule 23 causal test for millisecond-0 crate-graph validation (`validate_crate_graph_invariants`):
@@ -4169,7 +3979,7 @@ mod tests {
             CrateItemKey(ContentId::of("test validate_crate_graph_invariants", &tag.to_le_bytes()))
         };
         let fetched = |tag: u8| Place::Fetched { source: ContentId([tag; 32]), files: [tag ^ 0x55; 32] };
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
 
         // 1. Valid graph including #3190's vendored/locked -> workspace dependency + diamond DAG:
         //    0: core (Toolchain)
@@ -4187,7 +3997,7 @@ mod tests {
             ],
         };
         let t0 = std::time::Instant::now();
-        super::validate_crate_graph_invariants(&valid_graph, heap.alloc())
+        super::validate_crate_graph_invariants(&valid_graph, std::alloc::Global)
             .expect("valid graph including #3190 vendored->workspace edge must pass");
         let valid_elapsed = t0.elapsed();
         assert!(
@@ -4207,13 +4017,13 @@ mod tests {
                 },
             ],
         };
-        match super::validate_crate_graph_invariants(&unplaced_graph, heap.alloc()) {
+        match super::validate_crate_graph_invariants(&unplaced_graph, std::alloc::Global) {
             Err(RunIdsError::Unplaced { krate: "mystery_crate", why: "missing tree table entry" }) => {}
             other => panic!("expected Unplaced for mystery_crate, got {other:?}"),
         }
         // Remove the cause -> passes.
         unplaced_graph.crates[1].place = Place::Checkout;
-        super::validate_crate_graph_invariants(&unplaced_graph, heap.alloc())
+        super::validate_crate_graph_invariants(&unplaced_graph, std::alloc::Global)
             .expect("fixing Unplaced placement must pass");
 
         // 3. Causal fault: Out-of-bounds dependency row (`NoRow`).
@@ -4222,12 +4032,12 @@ mod tests {
                 TestCrate { key: key_of(20), name: "ws_app", place: Place::Checkout, deps: std::vec![99] },
             ],
         };
-        match super::validate_crate_graph_invariants(&dangling_graph, heap.alloc()) {
+        match super::validate_crate_graph_invariants(&dangling_graph, std::alloc::Global) {
             Err(RunIdsError::NoRow { krate: "ws_app", dep: 99 }) => {}
             other => panic!("expected NoRow(ws_app, 99), got {other:?}"),
         }
         dangling_graph.crates[0].deps.clear();
-        super::validate_crate_graph_invariants(&dangling_graph, heap.alloc())
+        super::validate_crate_graph_invariants(&dangling_graph, std::alloc::Global)
             .expect("removing dangling dep must pass");
 
         // 4. Causal fault: Cycle across locked -> workspace -> locked (and self-loop).
@@ -4237,13 +4047,13 @@ mod tests {
                 TestCrate { key: key_of(31), name: "ws_b", place: Place::Checkout, deps: std::vec![0] },
             ],
         };
-        match super::validate_crate_graph_invariants(&cyclic_graph, heap.alloc()) {
+        match super::validate_crate_graph_invariants(&cyclic_graph, std::alloc::Global) {
             Err(RunIdsError::Cycle { krate }) => assert!(krate == "locked_a" || krate == "ws_b"),
             other => panic!("expected Cycle, got {other:?}"),
         }
         // Break the cycle -> passes (locked_a -> ws_b alone is valid per #3190!).
         cyclic_graph.crates[1].deps.clear();
-        super::validate_crate_graph_invariants(&cyclic_graph, heap.alloc())
+        super::validate_crate_graph_invariants(&cyclic_graph, std::alloc::Global)
             .expect("breaking cycle leaves valid #3190 locked->workspace edge");
 
         // 5. Causal fault: 8-byte `CrateItemKey` prefix clash (also covers duplicate target keys).
@@ -4255,7 +4065,7 @@ mod tests {
                 TestCrate { key: CrateItemKey(ContentId(clash_bytes)), name: "crate_two", place: Place::Checkout, deps: std::vec![] },
             ],
         };
-        match super::validate_crate_graph_invariants(&clash_graph, heap.alloc()) {
+        match super::validate_crate_graph_invariants(&clash_graph, std::alloc::Global) {
             Err(RunIdsError::PrefixClash { first, second, prefix }) => {
                 assert_eq!(prefix, key_of(40).prefix());
                 assert!((first == "crate_one" && second == "crate_two") || (first == "crate_two" && second == "crate_one"));
@@ -4263,7 +4073,7 @@ mod tests {
             other => panic!("expected PrefixClash, got {other:?}"),
         }
         clash_graph.crates[1].key = key_of(41);
-        super::validate_crate_graph_invariants(&clash_graph, heap.alloc())
+        super::validate_crate_graph_invariants(&clash_graph, std::alloc::Global)
             .expect("distinct prefixes must pass");
 
         // 6. Scale latency check: 1,000-crate workspace DAG (~4,000 edges) completes in <1 ms.
@@ -4285,7 +4095,7 @@ mod tests {
         }
         let large_graph = TestGraph { crates: large_crates };
         let t_large = std::time::Instant::now();
-        super::validate_crate_graph_invariants(&large_graph, heap.alloc())
+        super::validate_crate_graph_invariants(&large_graph, std::alloc::Global)
             .expect("1,000-crate valid DAG must pass");
         let large_elapsed = t_large.elapsed();
         std::eprintln!(
@@ -4309,13 +4119,12 @@ mod tests {
         let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("cwd")).expect("test checkout");
         let home = dir.path().join("h").join(".blaze");
         let root = dir.path().join("ws");
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
         let cfg = crate::tests::SHELF_CFG;
         let (toolchain, shelf_files) = blaze_world::fixture::shelf(
             crate::graph::TRIPLE,
             blaze_world::fixture::STD,
             cfg,
-            heap.alloc(),
         );
         let write_at = |rel: &str, bytes: &[u8]| {
             let path = dir.path().join(rel);
@@ -4363,23 +4172,20 @@ mod tests {
                         // This isolated home starts empty. Only the previous start's
                         // post-callback flush can have installed a toolchain base.
                         let base_roots = standing.lent.roots().iter().filter(|(name, _)| name.starts_with("tool-base.")).count();
-                        let frame = standing.frame;
-                        let erased = blaze_own::Erased::new(frame);
-                        let bump = erased.bump();
                         let mut facts = super::start_facts(&standing, crate::lints::Lints::NONE);
                         let answered = crate::run_names::FromEngine { graph: standing.graph, names: standing.names };
-                        let mut read = crate::engine_records::EngineRecords::new(heap.alloc());
+                        let mut read = crate::engine_records::EngineRecords::new(std::alloc::Global);
                         let _mapped = standing.map_all_for_maintenance()?;
-                        let at = crate::run_names::program_row(standing.checkout, &answered, &mut *standing.store, &mut facts, "app/src/main.rs", heap, frame)
+                        let at = crate::run_names::program_row(standing.checkout, &answered, &mut *standing.store, &mut facts, "app/src/main.rs")
                             .map_err(crate::CliError::RunNames)?;
-                        let found = crate::run_names::found_answered(&answered, crate::run_names::Owner::At(at), &mut *standing.store, &mut facts.bodies, &mut read, heap, frame)
+                        let found = crate::run_names::found_answered(&answered, crate::run_names::Owner::At(at), &mut *standing.store, &mut facts.bodies, &mut read)
                             .map_err(crate::CliError::RunNames)?;
                         let list = found.list().expect("crate list");
                         let mut function_key = |pkg: &str, name: &str| {
                             let idx = (0..list.len()).find(|&i| list.member(i) && list.package(i) == pkg).expect("pkg row");
                             let key = list.key(idx);
                             let input = (answered.names)(blaze_drive::key::crate_scope_name(&key)).expect("crate scope");
-                            let records = read.records(&mut *standing.store, &input, key, heap.alloc()).expect("crate records");
+                            let records = read.records(&mut *standing.store, &input, key, std::alloc::Global).expect("crate records");
                             let names = blaze_scope::names_record::NamesRecord::open(records.names_proof);
                             let root = names.scope(names.root_module()).expect("root scope");
                             let binding = root.get(blaze_surface::Namespace::Values, name).expect("function binding");
@@ -4389,7 +4195,8 @@ mod tests {
                         let dep = function_key("dep_lib", "used");
                         let asked = crate::run_ids::Asked::default();
                         let snap = standing.store.snapshot()?;
-                        let ids = super::body_ids(&mut standing, list, &asked, snap.as_deref(), bump)?;
+                        let ids_storage = crate::run_ids::RunIdsStorage::default();
+                        let ids = super::body_ids(&mut standing, list, &asked, snap.as_deref(), &ids_storage)?;
                         assert_eq!(ids.grain(app), Some(crate::run_ids::Grain::Workspace));
                         assert_eq!(ids.grain(dep), Some(crate::run_ids::Grain::Workspace));
                         ids.runnable(dep).expect("dep_lib::used must be runnable");

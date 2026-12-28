@@ -10,15 +10,15 @@ fn observed(subject: &str, digest: ContentId) -> Read {
 }
 
 fn admit(observed: &[Read], setting: &SpawnSetting) -> Result<ReadList, NoCell> {
-    let heap = blaze_own::testing::heap();
-    let mut cells = ReadList::new_in(heap.shared());
-    admit_reads(observed, RanAs::Native, setting, None, ReadsPlant::None, None, &mut cells, heap.alloc())?;
+    let heap = std::alloc::Global;
+    let mut cells = ReadList::new_in(std::alloc::Global);
+    admit_reads(observed, RanAs::Native, setting, None, ReadsPlant::None, None, &mut cells, std::alloc::Global)?;
     Ok(cells)
 }
 
 #[test]
 fn executor_receipts_require_the_same_request_and_current_tool_grant() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let tool = |name: &str, bytes: &[u8]| PinnedTool {
         name: name.to_owned(),
         guest_path: format!("/tools/{name}"),
@@ -30,7 +30,7 @@ fn executor_receipts_require_the_same_request_and_current_tool_grant() {
         tools: vec![tool("probe", b"first image"), tool("sh", b"shell")],
         pins: None,
     };
-    let grant = setting.executor_id(alloc).expect("a complete executor grant");
+    let grant = setting.executor_id().expect("a complete executor grant");
     let key = "0123456789abcdef".repeat(4);
     let answer = format!("spawn:{key}");
     let proof = format!("spawn-grant:{key}");
@@ -51,7 +51,7 @@ fn executor_receipts_require_the_same_request_and_current_tool_grant() {
     }
 
     setting.tools.reverse();
-    assert_eq!(setting.executor_id(alloc), Some(grant), "grant order is unobservable");
+    assert_eq!(setting.executor_id(), Some(grant), "grant order is unobservable");
     assert!(admit(&complete, &setting).is_ok());
     let original = setting.tools[0].clone();
     setting.tools[0].digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b"replacement shell"));
@@ -60,7 +60,7 @@ fn executor_receipts_require_the_same_request_and_current_tool_grant() {
     setting.tools[0].guest_path = "/relocated/sh".to_owned();
     assert!(admit(&complete, &setting).is_err(), "the guest path selecting the executable changed");
     setting.tools[0].guest_path = setting.tools[1].guest_path.clone();
-    assert_eq!(setting.executor_id(alloc), None, "one guest executable cannot resolve to two program images");
+    assert_eq!(setting.executor_id(), None, "one guest executable cannot resolve to two program images");
     assert!(admit(&complete, &setting).is_err());
     println!("executor receipt: matching pair kept; incomplete, conflicting and changed grants rejected");
 }

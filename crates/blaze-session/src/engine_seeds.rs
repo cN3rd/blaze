@@ -46,9 +46,6 @@
 //! A body's read of a head is unchanged by where its bytes came from (engine_bodies.rs `widen`):
 //! a member's head is its head task's cell, a dependency's its crate's names record whole.
 
-use blaze_own::BoxCompat;
-use blaze_own::BoxSliceCompat;
-use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::alloc::Global;
@@ -67,10 +64,7 @@ use blaze_ladder::front2::program::lazy::LoadedPolyCode;
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{FreezeError, FreezeFailure, FrozenHead, Known, KnownHeads, NotTheirs, VERSION, WANT_BYTES, cell_id as head_cell_id, want_bytes};
 use blaze_ladder::front2::tables::seeds::{BodyLocals, MOST_CELLS, RequestHeads, SeedError};
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use blaze_mem::Frame;
 
 use crate::CliError;
 use crate::engine_head_notes::Failed;
@@ -122,14 +116,14 @@ pub(crate) fn tool_of(tools: &Tools) -> Tool {
 
 /// The root that lists this machine's dependency heads: one a toolchain of tools (every
 /// checkout shares it), never a checkout's.
-pub(crate) fn root_name<'f>(tools: &Tools, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
+pub(crate) fn root_name(tools: &Tools) -> String {
     use core::fmt::Write as _;
     let mut input = blaze_ids::Hasher::new(ROOT_DOMAIN);
     for tool in tools.0.iter() {
         input.update(&tool.0.0);
     }
     let id = input.finish();
-    let mut name = blaze_own::String::new_in(frame);
+    let mut name = String::new();
     name.push_str("engine-dependency-heads.");
     for byte in &id.0[..8] {
         let _ = write!(name, "{byte:02x}");
@@ -168,7 +162,7 @@ pub(crate) struct CrateAt {
 /// Every crate of `list` by its key's prefix, sorted, with its names record's key, by the names
 /// inputs seam (engine_names.rs `NamesInputs`): on the ready driver a crate's standing row's.
 pub(crate) fn crates_of<A: core::alloc::Allocator>(
-    list: &CrateList<'static>,
+    list: &CrateList<'_>,
     names: crate::engine_names::NamesInputs<'_, '_>,
     alloc: A,
 ) -> std::vec::Vec<CrateAt, A> {
@@ -181,7 +175,7 @@ pub(crate) fn crates_of<A: core::alloc::Allocator>(
 
 /// Every crate of `list` by its key's prefix, sorted. [`RequestTable::mount`]
 /// fills the closed crates' names keys once it knows which units are immutable.
-pub(crate) fn crates_unasked(list: &CrateList<'static>) -> std::vec::Vec<CrateAt, Global> {
+pub(crate) fn crates_unasked(list: &CrateList<'_>) -> std::vec::Vec<CrateAt, Global> {
     let mut crates = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate_by(list, &|_: Name| None::<Key>, &mut |one| crates.push(one));
     close(list, &mut crates);
@@ -195,7 +189,7 @@ pub(crate) fn crates_unasked(list: &CrateList<'static>) -> std::vec::Vec<CrateAt
 pub(crate) fn closed_crates_from_answer(
     list: &CrateList<'_>,
     names_at: &dyn Fn(Name) -> Option<blaze_drive::Input>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> std::vec::Vec<CrateAt> {
     let mut crates: std::vec::Vec<CrateAt> = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate_by(list, &|_: Name| None::<Key>, &mut |one| crates.push(one));
@@ -235,14 +229,14 @@ pub(crate) struct StandingPolyCodeBacking {
 impl StandingPolyCodeBacking {
     pub(crate) fn handle(
         snapshot: crate::store::SharedSnapshot,
-        alloc: SharedAlloc<'static>,
+        alloc: std::alloc::Global,
     ) -> blaze_ladder::front2::program::lazy::BackingPolyCodeHandle {
         std::sync::Arc::new_in(Self { snapshot, fault: OnceLock::new() }, alloc)
     }
 
     pub(crate) fn from_store(
         store: &dyn crate::store::Store<'_>,
-        alloc: SharedAlloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Result<Option<blaze_ladder::front2::program::lazy::BackingPolyCodeHandle>, CliError> {
         Ok(store.snapshot()?.map(|snapshot| Self::handle(snapshot, alloc)))
     }
@@ -252,7 +246,7 @@ impl blaze_ladder::front2::program::lazy::PolyCodeBacking for StandingPolyCodeBa
     fn load_poly_code(
         &self,
         key: blaze_ladder::code_records::CodeKey,
-        alloc: SharedAlloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Option<LoadedPolyCode> {
         let (target, bytes) = match self.snapshot.get_pointed_code(key) {
             Ok(found) => found?,
@@ -261,12 +255,12 @@ impl blaze_ladder::front2::program::lazy::PolyCodeBacking for StandingPolyCodeBa
                 // Keep only the first diagnostic in the request heap, even when readers race.
                 self.fault.get_or_init(|| blaze_ladder::code_records::StoreError::Failed {
                     key,
-                    what: crate::engine_head_notes::leak(alloc.local(), format_args!("cannot read canonical code from the store snapshot: {refusal:?}")),
+                    what: crate::engine_head_notes::leak(format_args!("cannot read canonical code from the store snapshot: {refusal:?}")),
                 });
                 return None;
             }
         };
-        let bytes = std::sync::Arc::new_in(std::vec::Vec::from_slice_in(bytes, alloc), alloc);
+        let bytes = std::sync::Arc::new_in((bytes).to_vec(), alloc);
         Some(LoadedPolyCode { target, bytes })
     }
 
@@ -290,7 +284,7 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
     fn load_head(
         &self,
         cell: Want,
-        alloc: SharedAlloc<'static>,
+        alloc: std::alloc::Global,
     ) -> Option<blaze_ladder::front2::program::lazy::shared::SharedBytes> {
         let prefix = unit_of(cell);
         let from = self.crates.partition_point(|one| one.prefix < prefix);
@@ -510,7 +504,7 @@ struct Fresh {
     cell: Want,
     /// Its crate as the freezing worker's names name it (`None`: they hold its item in none).
     krate: Option<blaze_id::CrateItemKey>,
-    bytes: &'static [u8],
+    bytes: usize,
 }
 
 /// Why heads frozen this request were not put (rule 53: every head frozen now is put or
@@ -597,7 +591,7 @@ pub(crate) struct SeedCounts {
 }
 
 /// The profile's line of the request's frozen heads.
-pub(crate) fn profile(counts: &SeedCounts, into: &mut blaze_own::String<&Frame>) {
+pub(crate) fn profile(counts: &SeedCounts, into: &mut String) {
     use core::fmt::Write as _;
     let per = if counts.bodies.seeded == 0 { 0.0 } else { crate::metric(counts.bodies.rounds) / f64::from(counts.bodies.seeded) };
     let _ = writeln!(
@@ -820,7 +814,7 @@ pub(crate) struct PagedHeads<'p> {
 }
 
 impl<'p> PagedHeads<'p> {
-    pub(crate) fn new(pages: &'p dyn blaze_engine::StoredPages, files: &'p [(Name, &'p [Planned])], plant: PagedPlant, heap: &'static blaze_own::Heap) -> PagedHeads<'p> {
+    pub(crate) fn new(pages: &'p dyn blaze_engine::StoredPages, files: &'p [(Name, &'p [Planned])], plant: PagedPlant, heap: std::alloc::Global) -> PagedHeads<'p> {
         Self::with_overlay(pages, files, std::vec::Vec::new(), plant, heap)
     }
 
@@ -831,7 +825,7 @@ impl<'p> PagedHeads<'p> {
         files: &'p [(Name, &'p [Planned])],
         overlay: std::vec::Vec<(Name, HeadEntry)>,
         plant: PagedPlant,
-        _heap: &'static blaze_own::Heap,
+        _heap: std::alloc::Global,
     ) -> PagedHeads<'p> {
         PagedHeads {
             pages,
@@ -926,7 +920,7 @@ pub(crate) struct RequestTable<'p> {
     globals: Option<Globals>,
     shards: papaya::HashMap<Key, ShardIndex, foldhash::fast::FixedState>,
     /// The committed store as the Bodies phase began, for standing records.
-    snapshot: Snapshot<SharedAlloc<'static>>,
+    snapshot: Snapshot<std::alloc::Global>,
     /// Each head task's entry: built, or found on its first ask (rule 78).
     heads: HeadEntries<'p>,
     /// The request's crates (as [`crates_of`] lists them; [`crates_unasked`] on the ready driver).
@@ -951,6 +945,7 @@ pub(crate) struct RequestTable<'p> {
     /// A snapshot refusal on a second lookup must fail the request before sealing.
     reread_fault: OnceLock<HeadReadFault>,
     fresh: papaya::HashMap<ContentId, Fresh, foldhash::fast::FixedState>,
+    fresh_bytes: elsa::sync::FrozenVec<Box<[u8]>>,
     /// Every cell asked that no head task's record answered.
     read: papaya::HashSet<ContentId, foldhash::fast::FixedState>,
     /// Each cell whose first freeze failed this request, by any stretch (`first_failure`).
@@ -961,7 +956,7 @@ pub(crate) struct RequestTable<'p> {
     /// (`StretchHeads::not_theirs`): a cell a thousand bodies ask is formatted once.
     refused: papaya::HashMap<CellId, NotTheirs, foldhash::fast::FixedState>,
     twice: AtomicU32,
-    heap: &'static blaze_own::Heap,
+    heap: std::alloc::Global,
     /// Where a body's need of an item declared in that body is made (front2 tables/seeds.rs
     /// `BodyLocals`): the rule, `Lowered`, set by [`RequestTable::build`]; a test plants
     /// `AskTheRequest` through engine_check.rs `Opts::body_locals` (rule 23).
@@ -981,7 +976,7 @@ impl<'p> RequestTable<'p> {
         (crates, names): (std::vec::Vec<CrateAt, Global>, crate::engine_names::NamesKeys<'p>),
         root: &str,
         tool: Tool,
-        heap: &'static blaze_own::Heap,
+        heap: std::alloc::Global,
     ) -> Result<RequestTable<'p>, CliError> {
         Self::of(store, HeadEntries::Paged(heads), (crates, CrateNames::ByNeed(names)), root, tool, heap)
     }
@@ -1006,14 +1001,14 @@ impl<'p> RequestTable<'p> {
     pub(crate) fn build<'m, D: Driver, S: Sharing>(
         store: &mut CommandStore<'m, '_, D, S>,
         planned: &[Planned],
-        view: View<'_, '_>,
+        view: View<'_, blaze_engine::Answer<'_>>,
         records: &crate::engine_check::RecordKeys<'_>,
         crates: std::vec::Vec<CrateAt, Global>,
         root: &str,
         tool: Tool,
-        heap: &'static blaze_own::Heap,
+        heap: std::alloc::Global,
     ) -> Result<RequestTable<'p>, CliError> {
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         let mut entries = std::vec::Vec::new();
         let mut failed: std::vec::Vec<Name> = std::vec::Vec::new();
         for one in planned.iter().filter(|one| one.name.kind == Kind::Signature) {
@@ -1048,7 +1043,7 @@ impl<'p> RequestTable<'p> {
         (crates, names): (std::vec::Vec<CrateAt, Global>, CrateNames<'p>),
         root: &str,
         tool: Tool,
-        heap: &'static blaze_own::Heap,
+        heap: std::alloc::Global,
     ) -> Result<RequestTable<'p>, CliError> {
         let (had_root, listed_from_root) = match store.named(root)? {
             Some(keys) => {
@@ -1059,7 +1054,7 @@ impl<'p> RequestTable<'p> {
             }
             None => (false, 0),
         };
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         Ok(RequestTable {
             imports: blaze_ladder::front2::tables::head::FrozenImportPlans::new(shared),
             views: blaze_ladder::front2::borrows::MethodViews::new(shared),
@@ -1080,6 +1075,7 @@ impl<'p> RequestTable<'p> {
             decoded_deps: OnceLock::new(),
             reread_fault: OnceLock::new(),
             fresh: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            fresh_bytes: elsa::sync::FrozenVec::default(),
             read: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             first_failed: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             first_past_cap: AtomicU32::new(0),
@@ -1164,7 +1160,7 @@ impl<'p> RequestTable<'p> {
             }
             let view = ItemShardView::from_bytes(frame).map_err(|_| "invalid workspace member head shard")?;
             let count = view.header().item_count;
-            let mut offsets = ShardOffsets::with_capacity_in(usize::try_from(count).map_err(|_| "invalid member head count")?, self.heap.shared());
+            let mut offsets = ShardOffsets::with_capacity_in(usize::try_from(count).map_err(|_| "invalid member head count")?, std::alloc::Global);
             for row in 0..count {
                 let item = view.item(row).ok_or("missing row in validated workspace member head shard")?;
                 let at = item.payload.as_ptr().addr().checked_sub(frame.as_ptr().addr()).ok_or("invalid shard offset")?;
@@ -1261,10 +1257,10 @@ impl<'p> RequestTable<'p> {
                 return DependencyRead::Bad(HeadReadFault::StoreRead { dependency: true, key, why: crate::front_load::store_refusal(key, why) });
             }
         };
-        match dependency_head_decoded(bytes, names_at, cell, self.heap.shared()) {
+        match dependency_head_decoded(bytes, names_at, cell, std::alloc::Global) {
             Ok(crate::store::record_codec::Decoded::Borrowed(_)) => DependencyRead::Found,
             Ok(crate::store::record_codec::Decoded::Owned(decoded)) => {
-                let slab = self.decoded_deps.get_or_init(|| crate::engine_heads_once::SliceSlab::new(self.heap.shared()));
+                let slab = self.decoded_deps.get_or_init(|| crate::engine_heads_once::SliceSlab::new(std::alloc::Global));
                 let hint = u64::from_le_bytes(key.0.0[..8].try_into().unwrap_or([0; 8]));
                 match slab.push_vec(hint, decoded) {
                     Some(slice) => DependencyRead::FoundDecoded(slice),
@@ -1309,7 +1305,8 @@ impl<'p> RequestTable<'p> {
 
     /// Cell `cell`'s bytes frozen this request by any worker.
     fn fresh_of(&self, cell: Want) -> Option<&[u8]> {
-        self.fresh.pin().get(&cell_key(cell)).map(|one| one.bytes)
+        let at = self.fresh.pin().get(&cell_key(cell))?.bytes;
+        self.fresh_bytes.get(at)
     }
 
     /// Cell `cell` asked outside the head tasks' table: one dependency head read.
@@ -1350,14 +1347,14 @@ impl<'p> RequestTable<'p> {
     /// Mount the body's newly frozen closed dependencies for later stages. The
     /// command's answer commit owns the only write to the store.
     pub(crate) fn seal_into(&self, globals: &mut Globals) -> Result<(), CliError> {
-        let alloc = self.heap.alloc();
-        let mut pending = { crate::guarded::Scratch::with_capacity(self.fresh.len(), alloc) };
+        let alloc = std::alloc::Global;
+        let mut pending = { std::vec::Vec::with_capacity(self.fresh.len()) };
         self.visit_pending(|entry| { pending.push(entry); });
         pending.sort_unstable_by_key(|entry| entry.0);
         globals.seal(&pending)
     }
 
-    fn visit_pending(&self, mut visit: impl FnMut((Key, Key, &'static [u8]))) -> NotPut {
+    fn visit_pending<'s>(&'s self, mut visit: impl FnMut((Key, Key, &'s [u8]))) -> NotPut {
         let (crates, tool) = (&self.crates[..], self.tool);
         let mut not_put = NotPut::default();
         for (_, one) in self.fresh.pin().iter() {
@@ -1378,7 +1375,8 @@ impl<'p> RequestTable<'p> {
                 not_put.no_names = not_put.no_names.saturating_add(1);
                 continue;
             };
-            visit((dependency_key(names_at, one.cell, tool), names_at, one.bytes));
+            let bytes = self.fresh_bytes.get(one.bytes).expect("fresh head bytes are published before their index");
+            visit((dependency_key(names_at, one.cell, tool), names_at, bytes));
         }
         not_put
     }
@@ -1432,7 +1430,7 @@ impl<'p> RequestTable<'p> {
         if let Some((_, _, why)) = member_error {
             return Err(EngineCheckError::from(why).into());
         }
-        let g = self.heap.alloc();
+        let g = std::alloc::Global;
         let fresh = self.fresh.pin();
         let mut pending = 0u32;
         let not_put = self.visit_pending(|_| pending = pending.saturating_add(1));
@@ -1448,7 +1446,7 @@ impl<'p> RequestTable<'p> {
                 return Err(CliError::Text { what: "the dependency heads' root expired before merge (engine_seeds.rs `merge`)" });
             }
         } else if !self.added_listed.is_empty() || self.listed_from_root > 0 {
-            let mut keys = { let alloc = g; crate::guarded::Scratch::with_capacity(self.listed_from_root + self.added_listed.len(), alloc) };
+            let mut keys = { let alloc = g; std::vec::Vec::with_capacity(self.listed_from_root + self.added_listed.len()) };
             if let Some(existing) = store.named(root)? {
                 if existing.len() % 32 != 0 {
                     return Err(CliError::Text { what: "the dependency heads' root lists bytes that are no whole keys (engine_seeds.rs `root_name`)" });
@@ -1489,7 +1487,7 @@ impl<'p> RequestTable<'p> {
             put: pending,
             unlisted,
             not_put,
-            fresh: fresh_digest(&self.fresh, g),
+            fresh: fresh_digest(&self.fresh, &self.fresh_bytes),
             bodies,
             // The Heads stage's, set by the command after the merge (engine_check.rs).
             units: crate::engine_heads::UnitCounts::default(),
@@ -1501,11 +1499,14 @@ impl<'p> RequestTable<'p> {
 /// The digest of every head frozen this request, each its cell's bytes and its frozen bytes'
 /// digest, in the cells' order (rule 25: a function of what was frozen, never of which worker
 /// froze it first): what the tests compare across worker counts.
-fn fresh_digest(fresh: &papaya::HashMap<ContentId, Fresh, foldhash::fast::FixedState>, alloc: Alloc<'static>) -> ContentId {
+fn fresh_digest(fresh: &papaya::HashMap<ContentId, Fresh, foldhash::fast::FixedState>, bytes: &elsa::sync::FrozenVec<Box<[u8]>>) -> ContentId {
     let pinned = fresh.pin();
     let mut each = {
-        let mut each = crate::guarded::Scratch::with_capacity(pinned.len(), alloc);
-        each.extend(pinned.iter().map(|(_, one)| (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, one.bytes))));
+        let mut each = std::vec::Vec::with_capacity(pinned.len());
+        each.extend(pinned.iter().map(|(_, one)| {
+            let bytes = bytes.get(one.bytes).expect("fresh head bytes are published before their index");
+            (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, bytes))
+        }));
         each
     };
     each.sort_unstable();
@@ -1659,7 +1660,7 @@ enum Placed {
 /// (`FrozenHead::read`, rule 74) so later bodies skip `Owners::place`, BLAKE3 keys, `SharedMap`
 /// pins, `snapshot.get`, and `BZFZ` re-validation. `Known::Freeze` is never cached so a newly
 /// published dependency head becomes a hit on the next body.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum CachedKnown<'k> {
     Head(FrozenHead<'k>),
     Refused(NotTheirs),
@@ -1667,7 +1668,7 @@ enum CachedKnown<'k> {
 
 /// What [`StretchHeads::known_frozen`] returns to [`crate::engine_bodies`]'s stretch seed: a
 /// pre-verified [`FrozenHead`] on hit, a typed refusal, or a cold dependency miss to freeze.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum KnownFrozen<'k> {
     Head(FrozenHead<'k>),
     Freeze,
@@ -1690,13 +1691,13 @@ pub(crate) struct StretchHeads<'t, 's: 'n, 'n> {
     owners: RefCell<Owners<'s>>,
     /// Stretch-local memo of resolved cells in `g` (0 bytes in stretch `frame`, dropped with the
     /// stretch, capped at [`MOST_CELLS`] per rule 18).
-    memo: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], CachedKnown<'t>, foldhash::fast::FixedState, Alloc<'static>>>,
-    g: Alloc<'static>,
+    memo: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], CachedKnown<'t>, foldhash::fast::FixedState, std::alloc::Global>>,
+    g: std::alloc::Global,
 }
 
 impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     /// Place heads through the same immutable member inventory and reader order as `widen`.
-    pub(crate) fn new(table: &'t RequestTable<'t>, failed: &'t Failed, names: &'n Records<'n>, owners: Owners<'s>, g: Alloc<'static>) -> StretchHeads<'t, 's, 'n>
+    pub(crate) fn new(table: &'t RequestTable<'t>, failed: &'t Failed, names: &'n Records<'n>, owners: Owners<'s>, g: std::alloc::Global) -> StretchHeads<'t, 's, 'n>
     where
         't: 'n,
     {
@@ -1737,13 +1738,13 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     /// in the table's `refused` map is every asker's (another worker's for the same cell is the
     /// same: the read and the stage's failures are the request's, not the asker's).
     fn not_theirs(&self, cell: Want, id: CellId, slot: Name) -> NotTheirs {
-        if let Some(why) = self.table.refused.pin().get(&id).copied() {
+        if let Some(why) = self.table.refused.pin().get(&id).cloned() {
             return why;
         }
         let why = self.not_theirs_now(cell, id, slot);
-        match self.table.refused.pin().try_insert(id, why) {
+        match self.table.refused.pin().try_insert(id, why.clone()) {
             Ok(_) => why,
-            Err(occupied) => *occupied.current,
+            Err(occupied) => occupied.current.clone(),
         }
     }
 
@@ -1772,21 +1773,18 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     /// The refusal's words for a member head its head task ran for and could not freeze: its
     /// want's kind and the task's own reason `why` (rule 19). The head's path is the body
     /// note's ("the head of `X`: ", engine_bodies.rs `unmade_head`), not said twice.
-    fn could_not_freeze(&self, cell: Want, why: &'static str) -> &'static str {
-        let words = blaze_own::text::format(
-            self.table.heap.alloc(),
-            core::format_args!(
+    fn could_not_freeze(&self, cell: Want, why: &str) -> std::sync::Arc<str> {
+        let words = std::fmt::format(core::format_args!(
                 "a member crate's head ({}); its head task could not freeze it: {why} (said at its head task; a body never freezes a member's head: engine_seeds.rs `StretchHeads::known`)",
                 kind_words(cell)
-            ),
-        );
-        std::boxed::Box::leak_static(words.into_boxed_str())
+            ));
+        words.into()
     }
 
     /// Resolve the listing's logical file slot in the defining unit. For a macro-written
     /// head this is the file of the covering call, where the signature was planned.
-    fn no_task(&self, cell: Want, entry: Name, slot: Name) -> &'static str {
-        let path = self.owners.borrow().file_path(self.names, cell, slot, self.g);
+    fn no_task(&self, cell: Want, entry: Name, slot: Name) -> std::sync::Arc<str> {
+        let path = self.owners.borrow().file_path(self.names, cell, slot);
         let why = Lack::NoTask.words();
         match path.as_deref().and_then(|path| path.strip_prefix("/0/")) {
             Some(path) => {
@@ -1803,19 +1801,16 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     }
 
     /// The head's path, its kind and the defining unit requested by `cell`.
-    fn no_cell(&self, cell: Want, why: impl core::fmt::Display) -> &'static str {
+    fn no_cell(&self, cell: Want, why: impl core::fmt::Display) -> std::sync::Arc<str> {
         let shown = ItemShown::of_lib(self.names, cell.key());
-        crate::engine_head_notes::leak(
-            self.table.heap.alloc(),
-            format_args!("the head of `{shown}` ({}) is a member crate's, and its head task defines no cell of it for the requested defining unit {} this request: {why} (a body never freezes a member's head; engine_seeds.rs `StretchHeads::known`)", kind_words(cell), UnitWords(unit_of(cell))),
-        )
+        format!("the head of `{shown}` ({}) is a member crate's, and its head task defines no cell of it for the requested defining unit {} this request: {why} (a body never freezes a member's head; engine_seeds.rs `StretchHeads::known`)", kind_words(cell), UnitWords(unit_of(cell))).into()
     }
 
     /// The head's path and kind, the units that froze it and the defining unit `cell` requested.
-    fn other_units(&self, cell: Want, units: Units) -> &'static str {
+    fn other_units(&self, cell: Want, units: Units) -> std::sync::Arc<str> {
         use core::fmt::Write as _;
         let shown = ItemShown::of_lib(self.names, cell.key());
-        let mut words = blaze_own::text::format(self.table.heap.alloc(), core::format_args!("the head of `{shown}` ({}) was frozen by its head task under unit(s) ", kind_words(cell)));
+        let mut words = std::fmt::format(core::format_args!("the head of `{shown}` ({}) was frozen by its head task under unit(s) ", kind_words(cell)));
         for (at, unit) in units.shown().iter().enumerate() {
             let _ = write!(words, "{}{}", if at == 0 { "" } else { ", " }, UnitWords(*unit));
         }
@@ -1824,7 +1819,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
             let _ = write!(words, " and {more} more");
         }
         let _ = write!(words, " and not under this body's unit for the referenced crate (requested defining unit {}): a head is frozen once a unit that holds its item (engine_heads.rs `head_cell`, `run_items`)", UnitWords(unit_of(cell)));
-        std::boxed::Box::leak_static(words.into_boxed_str())
+        words.into()
     }
 }
 
@@ -1881,7 +1876,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     /// `snapshot.get`, and `BZFZ` re-validation on repeat asks.
     pub(crate) fn known_frozen(&self, cell: Want) -> Result<KnownFrozen<'t>, FreezeError> {
         let key = want_bytes(cell);
-        if let Some(&hit) = self.memo.borrow().get(&key) {
+        if let Some(hit) = self.memo.borrow().get(&key).cloned() {
             return Ok(match hit {
                 CachedKnown::Head(frozen) => KnownFrozen::Head(frozen.with_imports(&self.table.imports)),
                 CachedKnown::Refused(why) => KnownFrozen::Refused(why),
@@ -1899,7 +1894,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
             Known::Refused(why) => {
                 let mut memo = self.memo.borrow_mut();
                 if memo.len() < MOST_CELLS {
-                    memo.insert(key, CachedKnown::Refused(why));
+                    memo.insert(key, CachedKnown::Refused(why.clone()));
                 }
                 Ok(KnownFrozen::Refused(why))
             }
@@ -1915,7 +1910,7 @@ impl<'t> KnownHeads for StretchHeads<'t, '_, '_> {
     /// neither the store nor another worker holds it (one unit, frozen once a machine).
     fn known(&self, cell: Want) -> Known<'_> {
         let key = want_bytes(cell);
-        if let Some(&hit) = self.memo.borrow().get(&key) {
+        if let Some(hit) = self.memo.borrow().get(&key).cloned() {
             return match hit {
                 CachedKnown::Head(frozen) => Known::Bytes(frozen.bytes()),
                 CachedKnown::Refused(why) => Known::Refused(why),
@@ -1931,10 +1926,10 @@ impl<'t> KnownHeads for StretchHeads<'t, '_, '_> {
                     }
                 }
             }
-            Known::Refused(why) => {
+            Known::Refused(ref why) => {
                 let mut memo = self.memo.borrow_mut();
                 if memo.len() < MOST_CELLS {
-                    memo.insert(key, CachedKnown::Refused(why));
+                    memo.insert(key, CachedKnown::Refused(why.clone()));
                 }
             }
             Known::Freeze => {}
@@ -1967,9 +1962,9 @@ impl<'t> RequestHeads for StretchHeads<'t, '_, '_> {
     }
 
     fn refused(&self, cell: Want, error: &FreezeError) {
-        let g = self.table.heap.alloc();
+        let g = self.table.heap;
         let head = crate::engine_head_consts::head_label(self.names, cell, g);
-        let why = crate::engine_head_notes::leak(g, format_args!("{}", crate::engine_head_notes::Reason(error)));
+        let why = crate::engine_head_notes::leak(format_args!("{}", crate::engine_head_notes::Reason(error)));
         self.table.keep_first_failure(cell, FirstFailure { head, why });
     }
 }
@@ -2003,18 +1998,19 @@ impl RequestTable<'_> {
         self.mark_read(id);
         let fresh = self.fresh.pin();
         if let Some(held) = fresh.get(&id) {
-            return self.again(cell, held.bytes, bytes);
+            let held = self.fresh_bytes.get(held.bytes).expect("fresh head bytes are published before their index");
+            return self.again(cell, held, bytes);
         }
         if fresh.len() >= MOST_CELLS {
             return Err(SeedError::Full { cell, most: MOST_CELLS });
         }
-        // In the request's heap, lent to every worker until the request ends (a map entry
-        // retired by a replace never frees them: they are not its).
-        let copy = std::boxed::Box::from_slice_in(bytes, self.heap.alloc());
-        let lent: &'static [u8] = std::boxed::Box::leak_static(copy);
-        match fresh.try_insert(id, Fresh { cell, krate, bytes: lent }) {
+        let at = self.fresh_bytes.push_get_index(Box::from(bytes));
+        match fresh.try_insert(id, Fresh { cell, krate, bytes: at }) {
             Ok(_) => Ok(()),
-            Err(occupied) => self.again(cell, occupied.current.bytes, bytes),
+            Err(occupied) => {
+                let held = self.fresh_bytes.get(occupied.current.bytes).expect("fresh head bytes are published before their index");
+                self.again(cell, held, bytes)
+            }
         }
     }
 }
@@ -2028,17 +2024,14 @@ mod renew_tests {
         head_cell_id, unit_of,
     };
     use blaze_cas::plain::Settings;
-    use blaze_mem::{Frame, Tag};
 
     #[test]
     fn racing_member_asks_share_one_read_and_merge_reports_the_lowest_bad_key() {
         let folder = tempfile::tempdir().expect("store root");
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(folder.path().to_str().expect("UTF-8 path")))).expect("home");
-        let heap = blaze_own::testing::heap();
-        let frame = Frame::with_reserve(4 << 20, Tag::Query).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
+        let heap = std::alloc::Global;
+        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, std::alloc::Global).expect("store");
+        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
         let root = "engine-dependency-heads.race";
         let table = RequestTable::of(
             &mut store,
@@ -2079,11 +2072,9 @@ mod renew_tests {
     fn merge_with_no_new_heads_renews_root_with_zero_probes() {
         let folder = tempfile::tempdir().expect("store root");
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(folder.path().to_str().expect("UTF-8 path")))).expect("home");
-        let heap = blaze_own::testing::heap();
-        let frame = Frame::with_reserve(4 << 20, Tag::Query).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
+        let heap = std::alloc::Global;
+        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, std::alloc::Global).expect("store");
+        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
         let root = "engine-dependency-heads.test";
 
         // Seed 500 committed dependency head records under `root`.

@@ -282,7 +282,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         Ok(Some(BodyFacts { checked, ..held }))
     }
 
-    fn checkout_dep_digest(&self, scope: Name, alloc: blaze_own::Alloc<'_>) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+    fn checkout_dep_digest(&self, scope: Name, alloc: std::alloc::Global) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
         let row = match self.answer.row_facts(scope) {
             Ok(Some(row)) => row,
             Ok(None) => {
@@ -293,7 +293,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         };
         let mut rows: blaze_run::guarded::GuardedVec<(Name, Cell, ContentId)> = match self.answer.observations(scope) {
             Ok(Some(seen)) => {
-                let mut v = blaze_run::guarded::GuardedVec::with_capacity_in(seen.len(), alloc);
+                let mut v = blaze_run::guarded::GuardedVec::with_capacity(seen.len());
                 for (id, saw) in seen {
                     v.push((id.of, id.cell, saw));
                 }
@@ -302,7 +302,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
             Ok(None) => match self.answer.read_cells(scope) {
                 Ok(Some(reads)) => {
                     let row_serial = blaze_answer::Serial(row.serial.0);
-                    let mut v = blaze_run::guarded::GuardedVec::with_capacity_in(reads.len(), alloc);
+                    let mut v = blaze_run::guarded::GuardedVec::with_capacity(reads.len());
                     for id in reads {
                         let now = self.answer.cell(&id);
                         let saw = if LastAnswer::moved(self.answer, id) <= row_serial {

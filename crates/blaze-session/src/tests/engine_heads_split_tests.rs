@@ -16,7 +16,7 @@ use super::engine_check_tests::{TestWorld, engine_opts, opts, write_world as wri
 use super::{engine_check, functions};
 
 use crate::engine_heads::{HeadJobs, HeadSplit, MergePlant, file_splits, in_split_order};
-use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
+use blaze_sim::{Broke, Config, Tape, check as sim_check};
 
 const WORKSPACE: &str = "[workspace]\nmembers = [\"four\"]\nresolver = \"2\"\n";
 const MANIFEST: &str = "[package]\nname = \"four\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -68,7 +68,7 @@ struct Said {
 /// One cold request on eight workers, the crate's tasks split as `split` says.
 fn request(io: &TestWorld, split: HeadSplit) -> Said {
     let mut o = opts(io, 8, false);
-    let g = o.heap.alloc();
+    let g = o.heap;
     o.head_jobs = HeadJobs { split, ..HeadJobs::RULE };
     let (ids, checked) = engine_opts(io, o);
     Said { ids, checked, rows: head_rows(io, g) }
@@ -76,10 +76,10 @@ fn request(io: &TestWorld, split: HeadSplit) -> Said {
 
 /// Every head row of the stored answer (engine_why.rs `with_kept`): each `Signature` row's out,
 /// defines, read list (each read's cell and digest), findings and failure, hashed by name order.
-fn head_rows(io: &TestWorld, g: blaze_own::Alloc<'static>) -> (blaze_ids::ContentId, u32) {
+fn head_rows(io: &TestWorld, g: std::alloc::Global) -> (blaze_ids::ContentId, u32) {
     let mut err = std::vec::Vec::new();
     let judged = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
-        let mut each = blaze_run::guarded::GuardedVec::new_in(g);
+        let mut each = blaze_run::guarded::GuardedVec::new();
         for (name, row) in kept.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::Signature) {
             let mut h = blaze_ids::Hasher::new("blaze-cli test: one head row");
             h.part(&row.out.0);
@@ -168,21 +168,21 @@ fn the_file_split_count_catches_even_task_cuts() {
 }
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
-fn heap() -> &'static blaze_own::Heap {
-    blaze_own::testing::heap()
+fn heap() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 /// Some split jobs, each result its split's mark, finishing in the order the tape draws; the
 /// oracle: the merge gives each in split order.
-fn merge(tape: &Tape, plant: MergePlant, heap: &'static blaze_own::Heap) -> Result<(), Broke> {
-    let alloc = heap.shared();
+fn merge(tape: &Tape, plant: MergePlant, heap: std::alloc::Global) -> Result<(), Broke> {
+    let alloc = std::alloc::Global;
     let splits = 2 + usize::try_from(tape.below(14, "split jobs, past two")).unwrap_or(0);
-    let mut arrived: blaze_engine::SVec<'static, (u32, u64)> = blaze_engine::SVec::with_capacity_in(splits, alloc);
+    let mut arrived: blaze_engine::SVec<(u32, u64)> = blaze_engine::SVec::with_capacity(splits);
     for at in 0..u32::try_from(splits).unwrap_or(u32::MAX) {
         arrived.push((at, u64::from(at) * 7 + 3));
     }
     tape.shuffle(&mut arrived, "the order the split jobs finished in");
-    let merged = match in_split_order(arrived, splits, plant, alloc) {
+    let merged = match in_split_order(arrived, splits, plant) {
         Ok(merged) => merged,
         Err(error) => return Err(Broke::Harness(std::string::String::from(if matches!(error, crate::engine_heads::MergeError::Missing { .. }) { "a split's result was lost" } else { "a split's result came twice or past the splits" }))),
     };
@@ -208,5 +208,18 @@ fn split_results_merge_in_split_order_whatever_finished_first() {
 #[test]
 fn the_merge_oracle_catches_arrival_order() {
     let heap = heap();
-    control(Config::cases(500), MergePlant::Rule, MergePlant::Arrival, "a split's result out of split order", |tape, plant| merge(tape, plant, heap));
+    {
+        let config = Config::cases(500);
+        let run = |tape: &blaze_sim::Tape, plant| merge(tape, plant, heap);
+        let expected = "a split's result out of split order";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, MergePlant::Rule))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, MergePlant::Arrival) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }

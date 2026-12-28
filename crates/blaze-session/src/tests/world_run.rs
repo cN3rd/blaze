@@ -44,7 +44,6 @@ use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::eval::{Bodies, BodyId, EvalError, Outcome, Trap, Val, run_calls_in};
 use blaze_lir::func::{BlockKind, Conv, RefId, RefKind};
 use blaze_lir::{Builder, Flags, Full, Func, Ty, VerifyError, View};
-use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
 use super::lang_shelf;
@@ -114,9 +113,10 @@ pub(super) struct Noted {
 /// certificate's answer gives the findings of the request that wrote it.
 pub(super) fn noted(io: &TestWorld) -> std::vec::Vec<Noted> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-        let lines = crate::engine_answer::load_lines(store, pointer.lines, opts.heap.shared()).expect("the store reads").expect("its lines record reads");
+        let storage = crate::engine_lines::LineStorage::new();
+        let lines = crate::engine_answer::load_lines(store, pointer.lines, &storage).expect("the store reads").expect("its lines record reads");
         let mut all = std::vec::Vec::new();
         for (_, block) in lines.blocks() {
             crate::engine_lines::noted(block, &mut |finding: blaze_report::finding::Finding<'_>| {
@@ -352,11 +352,11 @@ impl World {
     pub(super) fn gate(&self, path: &str, function: &str) -> Gated {
         let check = body_of(path, self.text(path), function);
         super::engine_answer_rows_tests::with_store(&self.io, |store, opts, _| {
-            let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+            let root = crate::engine_answer::root_name(opts.place.checkout);
             let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("the store reads").expect("its pages read");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("the store reads").expect("its pages read");
             let mut answer = EngineAnswer::new(&kept.answer, &kept, store);
-            let mut scratch = BodyScratch::new(blaze_own::testing::heap().alloc());
+            let mut scratch = BodyScratch::new(std::alloc::Global);
             let facts = answer
                 .body(check, TOOL, None, &mut scratch)
                 .unwrap_or_else(|e| panic!("the answer's row of `{function}` in {path}: {e}"))
@@ -381,7 +381,7 @@ impl World {
 /// The `BodyCheck` name of top-level fn `name` of `source` at checkout path `path`, as
 /// work.rs `body_name` makes it.
 fn body_of(path: &str, source: &str, name: &str) -> Name {
-    let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2024);
     let item = outline
         .items()
         .iter()
@@ -663,17 +663,17 @@ const F: BodyId = BodyId([2; 32]);
 /// The checker key a refusal names in [`TwoCalls`].
 const F_KEY: ItemKey = ItemKey(0xf);
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 /// `fn main() { loop {} }` as its LIR: an entry block that jumps to a block that jumps to
 /// itself.
 struct Forever;
 
-impl LirSource<Alloc<'static>> for Forever {
-    fn entry(&mut self) -> Result<Made<Alloc<'static>>, Refused> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc());
+impl LirSource<std::alloc::Global> for Forever {
+    fn entry(&mut self) -> Result<Made<std::alloc::Global>, Refused> {
+        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc());
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let [entry, again] = [(); 2].map(|_| b.create_block(BlockKind::Normal));
@@ -684,7 +684,7 @@ impl LirSource<Alloc<'static>> for Forever {
         Ok(Made { id: MAIN, func: b.finish_checked().expect("the loop builds") })
     }
 
-    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<Alloc<'static>>, Refused> {
+    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<std::alloc::Global>, Refused> {
         Err(Refused::NoBody { from, reference: reference.0 })
     }
 }
@@ -697,9 +697,9 @@ struct TwoCalls {
     made: u32,
 }
 
-impl LirSource<Alloc<'static>> for TwoCalls {
-    fn entry(&mut self) -> Result<Made<Alloc<'static>>, Refused> {
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc());
+impl LirSource<std::alloc::Global> for TwoCalls {
+    fn entry(&mut self) -> Result<Made<std::alloc::Global>, Refused> {
+        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc());
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let f = b.reference(RefKind::Func, 0);
@@ -711,7 +711,7 @@ impl LirSource<Alloc<'static>> for TwoCalls {
         Ok(Made { id: MAIN, func: b.finish_checked().expect("main builds") })
     }
 
-    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<Alloc<'static>>, Refused> {
+    fn callee(&mut self, from: BodyId, reference: RefId) -> Result<Made<std::alloc::Global>, Refused> {
         if (from, reference.0) != (MAIN, 0) {
             return Err(Refused::NoBody { from, reference: reference.0 });
         }
@@ -719,7 +719,7 @@ impl LirSource<Alloc<'static>> for TwoCalls {
             return Err(Refused::NotChecked { function: F_KEY, why });
         }
         self.made += 1;
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc());
+        let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc());
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);

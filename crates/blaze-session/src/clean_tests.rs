@@ -37,7 +37,7 @@ impl Fixture {
             CleanOpts { checkout: self.checkout.to_str(), store, all },
             Some(HomeRoot::BlazeHome(self.home.to_str().expect("home path"))),
             &mut out,
-            blaze_own::testing::heap(),
+            std::alloc::Global,
         );
         (result, String::from_utf8(out).expect("output"))
     }
@@ -220,7 +220,7 @@ pub(super) fn clean_store_from_subdirectory_checkout_removes_home_store() {
         CleanOpts { checkout: Some(nested.to_str().expect("nested path")), store: true, all: false },
         Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home path"))),
         &mut out,
-        blaze_own::testing::heap(),
+        std::alloc::Global,
     );
     assert_eq!(result.expect("clean store from nested checkout"), 0);
     assert!(!store.exists());
@@ -272,7 +272,7 @@ fn the_home_as_a_checkout_is_refused() {
         CleanOpts { checkout: user.to_str(), store: false, all: false },
         Some(HomeRoot::UserHome(user.to_str().expect("user path"))),
         &mut out,
-        blaze_own::testing::heap(),
+        std::alloc::Global,
     );
     assert!(matches!(result, Err(CliError::Clean(CleanError::Unknown { .. }))));
     assert!(out.is_empty());
@@ -299,7 +299,7 @@ fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
     let fixture = Fixture::new();
     let store = fixture.tagged_store();
     let home = crate::store::Home::of(Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home")))).expect("home");
-    let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: crate::store::boot_or_said(&mut std::io::sink()).expect("boot"), nonce: 1 }, blaze_own::testing::heap().alloc()).expect("store");
+    let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: crate::store::boot_or_said(&mut std::io::sink()).expect("boot"), nonce: 1 }, std::alloc::Global).expect("store");
     crate::store::plain_place::after_answer(&lent, 0).expect("commit");
     drop(lent);
     let own = store.join(crate::store::plain_place::STORE_DIR.strip_prefix("store/").expect("store form"));
@@ -363,13 +363,12 @@ fn clean_unroots_checkouts_cached_answers_and_keeps_other_checkouts() {
     fixture.tagged_store();
         let other = fixture._dir.path().join("other");
         std::fs::create_dir(&other).expect("other checkout");
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let canonical = fixture.checkout.canonicalize().expect("checkout path");
-        let ws_root = crate::engine_answer::root_name(canonical.to_str().expect("checkout"), &frame);
+        let ws_root = crate::engine_answer::root_name(canonical.to_str().expect("checkout"));
         let ws_scoped = format!("{}.s.test", ws_root.as_str());
-        let other_root = crate::engine_answer::root_name(other.to_str().expect("other"), &frame);
+        let other_root = crate::engine_answer::root_name(other.to_str().expect("other"));
         let home = crate::store::Home::of(Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home")))).expect("home");
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let boot = crate::store::boot_or_said(&mut std::io::sink()).expect("boot");
         let record = blaze_cas::Key(blaze_ids::ContentId::of("clean test payload", b"payload"));
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot, nonce: 11 }, alloc).expect("store");

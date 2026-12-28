@@ -15,24 +15,19 @@
 //!   stand by its key), so the next command asks again; one refused for good is a record, and
 //!   its package is unavailable in a graph that is kept.
 
-use blaze_own::BoxCompat;
-use blaze_own::VecIntoGlobal;
-use blaze_own::cap::VecInCompat;
 use blaze_drive::unit_graph_task::{self, SessionEntry, UnitGraphInputs, UnitGraphSession, Unheld};
 use blaze_drive::{Kind, Locate, Name, Part, Task, TaskFailure, Want, Why};
 use blaze_fetch::SourceId;
 use blaze_ids::ContentId;
 use blaze_manifest::layout;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_unit_graph::{Ask, CfgAtom, NoResolver, OutsidePatch, Package, Records, Resolver, TargetDesc};
-use blaze_mem::Frame;
 use std::path::Path;
 
 use crate::CliError;
 use crate::fetch::{FetchEnv, Lockfile};
-use crate::work::{Did, Made, held_str};
+use crate::work::{Did, Record};
 
 const GRAPH_OUT_DOMAIN: &str = "blaze-cli unit graph out 1";
 
@@ -95,14 +90,6 @@ pub(crate) enum TargetTriple {
     Aarch64PcWindowsMsvc,
     X86_64PcWindowsMsvc,
 }
-
-blaze_text::debug_variants!(TargetTriple {
-    Aarch64AppleDarwin,
-    Aarch64UnknownLinuxGnu,
-    X86_64UnknownLinuxGnu,
-    Aarch64PcWindowsMsvc,
-    X86_64PcWindowsMsvc
-});
 
 impl TargetTriple {
     /// Every supported target triple in canonical order.
@@ -283,30 +270,29 @@ impl TargetTriple {
 
 /// Builds a [`TargetDesc`] purely from a runtime [`TargetTriple`], panic strategy cfg value,
 /// and any extra `--cfg` / toolchain atoms — independent of the running host's `cfg!`.
-pub(crate) fn target_desc_for<'a>(
+pub(crate) fn target_desc_for(
     target: TargetTriple,
     panic_cfg: &str,
     extra_cfg: &[(&str, Option<&str>)],
-    alloc: Alloc<'a>,
-) -> TargetDesc<'a> {
+) -> TargetDesc {
     let mut cfg = Vec::with_capacity(extra_cfg.len().saturating_add(10));
-    cfg.push(CfgAtom::pair("target_abi", "", alloc));
-    cfg.push(CfgAtom::pair("target_arch", target.target_arch(), alloc));
-    cfg.push(CfgAtom::pair("target_endian", "little", alloc));
-    cfg.push(CfgAtom::pair("target_env", target.target_env(), alloc));
-    cfg.push(CfgAtom::pair("target_family", target.target_family(), alloc));
-    cfg.push(CfgAtom::pair("target_os", target.target_os(), alloc));
-    cfg.push(CfgAtom::pair("target_pointer_width", "64", alloc));
-    cfg.push(CfgAtom::pair("target_vendor", target.target_vendor(), alloc));
-    cfg.push(CfgAtom::flag(target.target_family(), alloc));
-    cfg.push(CfgAtom::pair(blaze_world::panic::CFG_KEY, panic_cfg, alloc));
+    cfg.push(CfgAtom::pair("target_abi", ""));
+    cfg.push(CfgAtom::pair("target_arch", target.target_arch()));
+    cfg.push(CfgAtom::pair("target_endian", "little"));
+    cfg.push(CfgAtom::pair("target_env", target.target_env()));
+    cfg.push(CfgAtom::pair("target_family", target.target_family()));
+    cfg.push(CfgAtom::pair("target_os", target.target_os()));
+    cfg.push(CfgAtom::pair("target_pointer_width", "64"));
+    cfg.push(CfgAtom::pair("target_vendor", target.target_vendor()));
+    cfg.push(CfgAtom::flag(target.target_family()));
+    cfg.push(CfgAtom::pair(blaze_world::panic::CFG_KEY, panic_cfg));
     for &(name, value) in extra_cfg {
         cfg.push(match value {
-            Some(v) => CfgAtom::pair(name, v, alloc),
-            None => CfgAtom::flag(name, alloc),
+            Some(v) => CfgAtom::pair(name, v),
+            None => CfgAtom::flag(name),
         });
     }
-    TargetDesc::new(target.as_str(), cfg, alloc)
+    TargetDesc::new(target.as_str(), cfg)
 }
 
 /// This build's own host target triple string, derived from [`TargetTriple::host`].
@@ -331,7 +317,7 @@ pub(crate) struct ScopeReach<'a> {
 /// and [`members_lock`] synthesizes the exact lock from the already-read manifests (units.rs `lay`).
 /// When `scope` is `Some`, unrelated workspace members' registry/git deps or dev-deps never force
 /// reading `Cargo.lock` for a pure-workspace leaf crate.
-pub(crate) fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>) -> bool {
+pub(crate) fn reaches_outside(units: &layout::Units, scope: Option<ScopeReach<'_>>) -> bool {
     if scope.is_none() && !units.outside_patches.is_empty() {
         return true;
     }
@@ -339,7 +325,7 @@ pub(crate) fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReac
         units.members.iter().any(|m| m.dir.as_str() == dir)
             || units.path_packages.iter().any(|p| p.dir.as_str() == dir)
     };
-    let dep_reaches_outside = |dep: &layout::Dependency<'_>| {
+    let dep_reaches_outside = |dep: &layout::Dependency| {
         match &dep.source {
             layout::Source::Member(_) => false,
             layout::Source::Path(dir) => !has_path_dir(dir.as_str()),
@@ -401,18 +387,18 @@ pub(crate) fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReac
 /// writes it. Made from the manifests (already the layout's reads), so no file is read: a stale
 /// `Cargo.lock` beside such a workspace is never one, and the world (names.rs) is the toolchain's
 /// crates and the local packages.
-pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &'f [u8] {
+pub(crate) fn members_lock(units: &layout::Units) -> Vec<u8> {
     let total = units.members.len() + units.path_packages.len();
-    let mut order: Vec<(bool, usize), &Frame> = Vec::with_capacity(total);
+    let mut order: Vec<(bool, usize)> = Vec::with_capacity(total);
     order.extend((0..units.members.len()).map(|i| (false, i)));
     order.extend((0..units.path_packages.len()).map(|i| (true, i)));
-    let pkg_of = |is_path: bool, idx: usize| -> Option<&layout::Member<'_>> {
+    let pkg_of = |is_path: bool, idx: usize| -> Option<&layout::Member> {
         if is_path { units.path_packages.get(idx) } else { units.members.get(idx) }
     };
     order.sort_unstable_by(|&(pa, a), &(pb, b)| {
         pkg_of(pa, a).map(|m| m.name.as_str()).cmp(&pkg_of(pb, b).map(|m| m.name.as_str()))
     });
-    let mut text: Vec<u8, &'f Frame> = Vec::new();
+    let mut text: Vec<u8> = Vec::new();
     text.extend_from_slice(b"version = 4\n");
     for &(is_path, at) in order.iter() {
         let Some(member) = pkg_of(is_path, at) else {
@@ -423,7 +409,7 @@ pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &
         text.extend_from_slice(b"\"\nversion = \"");
         text.extend_from_slice(member.version.as_ref().map_or("0.0.0", |v| v.as_str()).as_bytes());
         text.extend_from_slice(b"\"\n");
-        let mut deps: Vec<&str, &Frame> = Vec::new();
+        let mut deps: Vec<&str> = Vec::new();
         for dep in member.dependencies.iter() {
             if is_path && dep.kind == layout::DepKind::Dev {
                 continue;
@@ -459,30 +445,31 @@ pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &
             text.extend_from_slice(b"]\n");
         }
     }
-    text.into_bump_slice()
+    text
 }
 
 /// One checkout path package matched to its lock entry: a workspace member (`PathKind::Member`)
 /// or a non-member path package (`PathKind::External`, from `[patch.*]` or excluded/transitive
 /// path dependencies).
+#[derive(Clone)]
 pub(crate) struct CheckoutDir {
     pub(crate) id: LockId,
-    pub(crate) dir: blaze_unit_graph::Text<'static>,
+    pub(crate) dir: String,
     pub(crate) kind: blaze_world::PathKind,
 }
 
 /// The members (and non-member checkout path packages) as the layout read them, before the lock
 /// is matched: each one's facts, its toolchain line dropped, and the workspace's resolver.
 pub(crate) struct Members {
-    packages: std::vec::Vec<Package<'static>, std::alloc::Global>,
+    packages: std::vec::Vec<Package, std::alloc::Global>,
     /// Each member's directory, anchor-relative (`""` for the root's own package), in
     /// `packages`' order: the names world reads each member's files under its own.
-    dirs: Vec<blaze_unit_graph::Text<'static>>,
+    dirs: Vec<String>,
     /// Non-member checkout path packages (`[patch.*]`, excluded/transitive path deps): each with
     /// its package facts, written version (if any), and checkout-relative directory.
-    path_packages: Vec<(Package<'static>, Option<blaze_unit_graph::Text<'static>>, blaze_unit_graph::Text<'static>)>,
+    path_packages: Vec<(Package, Option<String>, String)>,
     /// Root `[patch.*]` entries whose `path` left the layout's anchor.
-    outside_patches: Vec<OutsidePatch<'static>>,
+    outside_patches: Vec<OutsidePatch>,
     resolver: Result<Resolver, NoResolver>,
     written: Option<std::string::String>,
 }
@@ -490,24 +477,24 @@ pub(crate) struct Members {
 impl Members {
     /// The facts of `units`' members and non-member path packages, on the process's `heap` (they
     /// live as long as the command).
-    pub(crate) fn of(units: &layout::Units<'_>, heap: &'static blaze_own::Heap) -> Members {
+    pub(crate) fn of(units: &layout::Units) -> Members {
         let mut packages = std::vec::Vec::with_capacity(units.members.len());
         let mut dirs = Vec::with_capacity(units.members.len());
         for member in units.members.iter() {
-            let package = Package::from_member(member, heap.alloc());
+            let package = Package::from_member(member);
             packages.push(package);
-            dirs.push(blaze_unit_graph::Text::from_str_in(member.dir.as_str(), heap.alloc()));
+            dirs.push(String::from(member.dir.as_str()));
         }
         let mut path_packages = Vec::with_capacity(units.path_packages.len());
         for pkg in units.path_packages.iter() {
-            let package = Package::from_member(pkg, heap.alloc());
-            let version = pkg.version.as_ref().map(|v| blaze_unit_graph::Text::from_str_in(v.as_str(), heap.alloc()));
-            let dir = blaze_unit_graph::Text::from_str_in(pkg.dir.as_str(), heap.alloc());
+            let package = Package::from_member(pkg);
+            let version = pkg.version.as_ref().map(|v| String::from(v.as_str()));
+            let dir = String::from(pkg.dir.as_str());
             path_packages.push((package, version, dir));
         }
         let mut outside_patches = Vec::with_capacity(units.outside_patches.len());
         for patch in units.outside_patches.iter() {
-            outside_patches.push(OutsidePatch::from_layout(patch, heap.alloc()));
+            outside_patches.push(OutsidePatch::from_layout(patch));
         }
         let written = units.resolver.as_ref().map(|(text, _)| text.as_str());
         Members { packages, dirs, path_packages, outside_patches, resolver: Resolver::of(written, units.root_edition), written: written.map(std::string::String::from) }
@@ -519,15 +506,13 @@ impl Members {
     /// unreachable workspace member absent from `Cargo.lock` (`(None, None)`) is skipped instead
     /// of failing lock binding for the active `-p` / `--package` selection; every in-scope member
     /// (and any ambiguous duplicate entry) must still match uniquely.
-    pub(crate) fn locked(self, lock: &Lock<'_>, reachable_members: Option<&[bool]>) -> Result<Parts, Unlocked> {
+    pub(crate) fn locked(self, lock: &Lock, reachable_members: Option<&[bool]>) -> Result<Parts, Unlocked> {
         let resolver = self.resolver.map_err(|NoResolver| Unlocked::Resolver { written: self.written.unwrap_or_default() })?;
-        let alloc = *self.dirs.allocator();
         let mut members = std::vec::Vec::with_capacity(self.packages.len());
         let mut path_packages = Vec::with_capacity(self.path_packages.len());
-        // On the allocator the members' directories were made on (`Members::of`'s heap).
         let mut dirs = Vec::with_capacity(self.packages.len() + self.path_packages.len());
         let mut used = {
-            crate::guarded::Scratch::with_capacity(self.packages.len() + self.path_packages.len(), alloc)
+            std::vec::Vec::with_capacity(self.packages.len() + self.path_packages.len())
         };
         for (idx, (package, dir)) in self.packages.into_iter().zip(self.dirs).enumerate() {
             let mut ids = lock.named(package.name.as_str()).filter(|id| matches!(lock.package(*id).source, LockSource::Path));
@@ -556,7 +541,7 @@ impl Members {
                 let want = version.as_deref().unwrap_or("0.0.0");
                 matched = None;
                 count = 0;
-                let mut buf = blaze_unit_graph::Text::new_in(alloc);
+                let mut buf = String::new();
                 for id in lock.named(package.name.as_str()).filter(|id| matches!(lock.package(*id).source, LockSource::Path)) {
                     if used.contains(&id) {
                         continue;
@@ -600,9 +585,9 @@ impl core::fmt::Display for Unlocked {
 /// The members (and matched non-member checkout path packages) matched to the lock, with the
 /// resolver.
 pub(crate) struct Parts {
-    members: std::vec::Vec<(LockId, Package<'static>), std::alloc::Global>,
-    path_packages: Vec<(LockId, Package<'static>)>,
-    outside_patches: Vec<OutsidePatch<'static>>,
+    members: std::vec::Vec<(LockId, Package), std::alloc::Global>,
+    path_packages: Vec<(LockId, Package)>,
+    outside_patches: Vec<OutsidePatch>,
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind
     /// (workspace member or external path package).
     dirs: Vec<CheckoutDir>,
@@ -620,15 +605,23 @@ impl Parts {
 pub(crate) struct Graph<'f> {
     /// The job's source (`unit_graph_task::source`), handed in `Start`.
     pub(crate) source: ContentId,
-    inputs: UnitGraphInputs<'f, 'static>,
-    /// The records mapped so far, by key, sorted: a re-entry or `names::world_with_mapped` maps
-    /// nothing again.
-    mapped: Vec<(ContentId, &'static [u8]), &'f Frame>,
-    /// Each checkout path package's lock entry, directory (anchor-relative), and kind: where
-    /// the names world reads that package's files ([`Graph::member_dirs`]).
-    dirs: Vec<CheckoutDir>,
-    /// The rustflags blaze does not apply, said on the graph's record ([`RUSTFLAGS_NOT_APPLIED`]).
-    told: Option<&'f str>,
+    inputs: GraphInputs<'f>,
+    pub(crate) mapped: MappedSources<'f>,
+    told: Option<String>,
+}
+
+struct GraphInputs<'f> {
+    lock: &'f [u8],
+    workspace_read: ContentId,
+    parts: Parts,
+    target: TargetDesc,
+    host: TargetDesc,
+    ask: Ask,
+}
+
+pub(crate) struct MappedSources<'f> {
+    storage: &'f crate::fetch::FetchStorage,
+    entries: Vec<(ContentId, &'f blaze_core::Mapping)>,
 }
 
 impl<'f> Graph<'f> {
@@ -643,12 +636,10 @@ impl<'f> Graph<'f> {
         target: Targeted,
         host: Targeted,
         tests: bool,
-        heap: &'static blaze_own::Heap,
-        frame: &'f Frame,
     ) -> Graph<'f> {
         let told = RustflagsTold(&target.flags);
-        let told = told.any().then(|| held_str(blaze_own::format_in!(frame, "{told}").as_str(), frame.arena()));
-        let mut graph = Graph::new(parts, lockfile, workspace_read, target.desc, host.desc, tests, heap, frame);
+        let told = told.any().then(|| told.to_string());
+        let mut graph = Graph::new(parts, lockfile, workspace_read, target.desc, host.desc, tests);
         graph.told = told;
         graph
     }
@@ -661,13 +652,12 @@ impl<'f> Graph<'f> {
         parts: Parts,
         lockfile: &Lockfile<'f>,
         workspace_read: ContentId,
-        target: TargetDesc<'static>,
-        host: TargetDesc<'static>,
+        target: TargetDesc,
+        host: TargetDesc,
         tests: bool,
-        heap: &'static blaze_own::Heap,
-        frame: &'f Frame,
     ) -> Graph<'f> {
-        let selected = crate::units::active_packages(frame);
+        let selected = crate::units::active_packages();
+        let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
         let restrict = !selected.is_empty()
             && crate::units::all_selectors_simple(&selected)
             && selected.iter().all(|sel| {
@@ -678,60 +668,72 @@ impl<'f> Graph<'f> {
             (!restrict || selected.iter().any(|sel| crate::units::package_selector_matches(sel, pkg.name.as_str())))
                 .then_some(*id)
         });
-        let ask = { let alloc = heap.alloc();
-            Ask {
-                roots: blaze_unit_graph::Scratch::from_iter(roots, alloc),
-                features: blaze_unit_graph::Scratch::from_iter([], alloc),
-                all_features: false,
-                no_default_features: false,
-                tests,
-            }
+        let ask = Ask {
+            roots: roots.collect(),
+            features: Vec::new(),
+            all_features: false,
+            no_default_features: false,
+            tests,
         };
-        let members: &'f [(LockId, Package<'static>)] = std::boxed::Box::leak(std::boxed::Box::new_in(parts.members, frame));
-        let path_packages: &'f [(LockId, Package<'static>)] = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(parts.path_packages, frame));
-        let outside_patches: &'f [OutsidePatch<'static>] = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(parts.outside_patches, frame));
-        let target: &'f TargetDesc<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(target, frame));
-        let host: &'f TargetDesc<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(host, frame));
-        let ask: &'f Ask<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(ask, frame));
-        let inputs = UnitGraphInputs { lock: lockfile.text, workspace_read, members, path_packages, outside_patches, resolver: parts.resolver, target, host, ask };
-        Graph { source: unit_graph_task::source(&inputs), inputs, mapped: Vec::new(), dirs: parts.dirs, told: None }
+        let mut graph = Graph {
+            source: ContentId([0; 32]),
+            inputs: GraphInputs { lock: lockfile.text, workspace_read, parts, target, host, ask },
+            mapped: MappedSources { storage: lockfile.storage, entries: Vec::new() },
+            told: None,
+        };
+        graph.source = unit_graph_task::source(&graph.inputs());
+        graph
     }
 
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind.
     pub(crate) fn member_dirs(&self) -> &[CheckoutDir] {
-        &self.dirs
+        self.inputs.parts.member_dirs()
     }
 
     /// The task's inputs for creating a stateful [`UnitGraphSession`].
-    pub(crate) fn inputs_ref(&self) -> &UnitGraphInputs<'f, 'static> {
-        &self.inputs
+    pub(crate) fn inputs(&self) -> UnitGraphInputs<'_> {
+        self.inputs.view()
     }
 
-    /// The fetched source records mapped so far during discovery, sorted by key.
-    pub(crate) fn mapped_slice(&self) -> &[(ContentId, &'static [u8])] {
-        &self.mapped
+    pub(crate) fn inputs_and_mappings(&mut self) -> (UnitGraphInputs<'_>, &mut MappedSources<'f>, Option<&str>) {
+        (self.inputs.view(), &mut self.mapped, self.told.as_deref())
+    }
+}
+
+impl GraphInputs<'_> {
+    fn view(&self) -> UnitGraphInputs<'_> {
+        UnitGraphInputs {
+            lock: self.lock,
+            workspace_read: self.workspace_read,
+            members: &self.parts.members,
+            path_packages: &self.parts.path_packages,
+            outside_patches: &self.parts.outside_patches,
+            resolver: self.parts.resolver,
+            target: &self.target,
+            host: &self.host,
+            ask: &self.ask,
+        }
     }
 
-    /// Stores an already-mapped fetched source record in `self.mapped` so both discovery and
-    /// world construction share one `mmap`.
-    pub(crate) fn record_mapped(&mut self, key: ContentId, mapping: blaze_core::Mapping, heap: Alloc<'static>) -> &'static [u8] {
-        match self.mapped.binary_search_by(|(held, _)| held.cmp(&key)) {
-            Ok(at) => match self.mapped.get(at) {
-                Some(&(_, bytes)) => bytes,
-                None => &[],
-            },
+}
+
+impl<'f> MappedSources<'f> {
+    pub(crate) fn entries(&self) -> &[(ContentId, &'f blaze_core::Mapping)] {
+        &self.entries
+    }
+
+    /// Retains the first mapping so both discovery and world construction read it.
+    pub(crate) fn remember(&mut self, key: ContentId, mapping: blaze_core::Mapping) -> &'f blaze_core::Mapping {
+        match self.entries.binary_search_by_key(&key, |&(held, _)| held) {
+            Ok(at) => self.entries[at].1,
             Err(at) => {
-                let bytes = crate::fetch::hold_mapping(mapping, heap);
-                self.mapped.insert(at, (key, bytes));
-                bytes
+                let mapping = self.storage.keep_mapping(mapping);
+                self.entries.insert(at, (key, mapping));
+                mapping
             }
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn inputs(&self) -> &UnitGraphInputs<'f, 'static> {
-        &self.inputs
-    }
 }
 
 /// The finding number of the rustflags blaze does not apply (blaze-manifest rustflags.rs
@@ -746,8 +748,8 @@ const CARGO_CONFIG: [&str; 2] = [".cargo/config", ".cargo/config.toml"];
 /// A unit's target with the rustflags cargo gives it ([`target_of`]): its description, whose cfg
 /// holds the flags' `--cfg`s (so its key moves with them, rule 21), and what was chosen.
 pub(crate) struct Targeted {
-    pub(crate) desc: TargetDesc<'static>,
-    pub(crate) flags: blaze_manifest::rustflags::Chosen<'static>,
+    pub(crate) desc: TargetDesc,
+    pub(crate) flags: blaze_manifest::rustflags::Chosen,
 }
 
 /// The `rustflags` of the checkout's cargo config (blaze-manifest rustflags.rs), each file read
@@ -761,58 +763,52 @@ pub(crate) fn rustflags_config(
     root: &Path,
     workspace_dir: &str,
     stamps: &impl crate::sweep::Stamps,
-    rows: &mut crate::sweep::Rows<'_>,
-    heap: &'static blaze_own::Heap,
-    frame: &Frame,
-) -> Result<blaze_manifest::rustflags::RustflagsConfig<'static>, CliError> {
+    rows: &mut crate::sweep::Rows,
+) -> Result<blaze_manifest::rustflags::RustflagsConfig, CliError> {
     use blaze_manifest::rustflags::{RustflagsConfig, RustflagsError};
-    // Kept for the command (the graph's inputs are made from it): on the process's heap.
-    let alloc = heap.alloc();
-    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
-    let mut config = RustflagsConfig::new(alloc);
-    let mut found: Option<(&str, &str)> = None;
+    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
+    let mut config = RustflagsConfig::new();
+    let mut found = None;
     let mut text = std::vec::Vec::new();
     if !workspace_dir.is_empty() {
         for path in CARGO_CONFIG {
-            let candidate = blaze_own::format_in!(frame, "{workspace_dir}/{path}");
-            let candidate = candidate.into_bump_str();
-            if crate::sweep::read_manifest(root, stamps, candidate, rows, &mut text, frame)? {
-                let cargo_dir = blaze_own::format_in!(frame, "{workspace_dir}/.cargo").into_bump_str();
-                found = Some((candidate, cargo_dir));
+            let candidate = format!("{workspace_dir}/{path}");
+            if crate::sweep::read_manifest(root, stamps, &candidate, rows, &mut text)? {
+                found = Some((candidate, format!("{workspace_dir}/.cargo")));
                 break;
             }
         }
     }
     if found.is_none() {
         for path in CARGO_CONFIG {
-            if crate::sweep::read_manifest(root, stamps, path, rows, &mut text, frame)? {
-                found = Some((path, ".cargo"));
+            if crate::sweep::read_manifest(root, stamps, path, rows, &mut text)? {
+                found = Some((path.to_owned(), ".cargo".to_owned()));
                 break;
             }
         }
     }
     let Some((file, cargo_dir)) = found else { return Ok(config) };
     let text = core::str::from_utf8(text.as_slice()).map_err(|_| refused(&format_args!("{file}: not UTF-8")))?;
-    for include in RustflagsConfig::includes(file, text, alloc).map_err(|error| refused(&error))?.iter() {
+    for include in RustflagsConfig::includes(&file, text).map_err(|error| refused(&error))?.iter() {
         let path = include.path.as_str();
         if path.starts_with('/') || path.split('/').any(|part| part == "..") {
             return Err(refused(&format_args!("{file}: its `include` of `{path}` leaves `{cargo_dir}/`, which blaze does not read")));
         }
-        let joined = blaze_own::format_in!(frame, "{cargo_dir}/{path}");
+        let joined = format!("{cargo_dir}/{path}");
         let mut included = std::vec::Vec::new();
-        if !crate::sweep::read_manifest(root, stamps, joined.as_str(), rows, &mut included, frame)? {
+        if !crate::sweep::read_manifest(root, stamps, joined.as_str(), rows, &mut included)? {
             match include.optional {
                 true => continue,
-                false => return Err(refused(&RustflagsError::IncludeMissing { file: String::from_str_in(file, alloc), path: String::from_str_in(path, alloc) })),
+                false => return Err(refused(&RustflagsError::IncludeMissing { file, path: path.to_owned() })),
             }
         }
         let included = core::str::from_utf8(included.as_slice()).map_err(|_| refused(&format_args!("{}: not UTF-8", joined.as_str())))?;
-        if !RustflagsConfig::includes(joined.as_str(), included, alloc).map_err(|error| refused(&error))?.is_empty() {
-            return Err(refused(&RustflagsError::NestedInclude { file: String::from_str_in(joined.as_str(), alloc) }));
+        if !RustflagsConfig::includes(joined.as_str(), included).map_err(|error| refused(&error))?.is_empty() {
+            return Err(refused(&RustflagsError::NestedInclude { file: joined }));
         }
         config.read(joined.as_str(), included).map_err(|error| refused(&error))?;
     }
-    config.read(file, text).map_err(|error| refused(&error))?;
+    config.read(&file, text).map_err(|error| refused(&error))?;
     Ok(config)
 }
 
@@ -821,26 +817,24 @@ pub(crate) fn rustflags_config(
 /// The toolchain's cfg atoms are read from its manifest on the shelf under `env.home`; the unit's
 /// `cfg(panic)` is derived from `program` by `blaze_world::panic::unit_panic` in place of the
 /// toolchain list's atom; and each `--cfg` of the rustflags is added to the unit's cfg.
-#[expect(clippy::too_many_arguments, reason = "target resolution taking capabilities, config, panic profile, unit kind, runtime target triple, and frame")]
 pub(crate) fn target_of_for(
     env: &crate::fetch::FetchEnv<'_>,
-    config: &blaze_manifest::rustflags::RustflagsConfig<'_>,
+    config: &blaze_manifest::rustflags::RustflagsConfig,
     program: blaze_manifest::layout::panic::ProfilePanic,
-    kind: &blaze_unit_graph::UnitKind<'_>,
+    kind: &blaze_unit_graph::UnitKind,
     target: TargetTriple,
     target_given: bool,
-    frame: &Frame,
 ) -> Result<Targeted, CliError> {
     let triple = target.as_str();
     let Some(home_root) = env.home_root() else {
         return Err(CliError::Text { what: "`BLAZE_HOME` and `HOME` are not set: the toolchain's shelf, which states the target's cfg, cannot be found" });
     };
-    let mut shelf = crate::toolchain::HomeShelf::open_ensured(env, home_root, frame).map_err(CliError::Shelf)?;
+    let mut shelf = crate::toolchain::HomeShelf::open_ensured(env, home_root).map_err(CliError::Shelf)?;
     let id = env.toolchain;
     let manifest = blaze_toolchain::shelf::open_manifest(&mut shelf, id).map_err(CliError::Toolchain)?;
     let view = blaze_toolchain::ToolchainView::open(manifest.as_ref(), id)
         .map_err(|_| CliError::Text { what: "the pinned toolchain's manifest is refused by its reader" })?;
-    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
+    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
     let cuts = blaze_world::panic::Cuts::read(view, triple).map_err(|e| refused(&e))?;
     let panic = blaze_world::panic::unit_panic(program, blaze_world::Side::Target, kind, &cuts).map_err(|e| refused(&e))?;
     let atoms = view.cfg(triple).ok_or_else(|| CliError::Text { what: "the pinned toolchain was not cut for the requested target triple" })?;
@@ -851,16 +845,14 @@ pub(crate) fn target_of_for(
         target_given,
         host_unit: matches!(kind, blaze_unit_graph::UnitKind::BuildScript | blaze_unit_graph::UnitKind::ProcMacro),
     };
-    // Kept for the command (the graph's inputs): on the process's heap.
-    let heap = env.heap.alloc();
-    let flags = blaze_manifest::rustflags::choose(config, env.rustflags, triple, &listed, unit, heap).map_err(|error| refused(&error))?;
+    let flags = blaze_manifest::rustflags::choose(config, env.rustflags, triple, &listed, unit).map_err(|error| refused(&error))?;
     let panic_cfg = blaze_world::panic::cfg_value(panic);
     // Use `target_desc_for` as the canonical runtime target cfg builder whenever `--target` is
     // active or the toolchain manifest's `target_os` agrees with `target` (preserving synthetic
     // fixture shelves in tests that hardcode `SHELF_CFG` with a different OS on host runs).
     let manifest_os_matches = !listed.iter().any(|&(name, val)| name == "target_os" && val != Some(target.target_os()));
     let desc = if target_given || manifest_os_matches {
-        let mut extra: Vec<(&str, Option<&str>), &Frame> = Vec::with_capacity(listed.len().saturating_add(flags.cfg.len()));
+        let mut extra: Vec<(&str, Option<&str>)> = Vec::with_capacity(listed.len().saturating_add(flags.cfg.len()));
         for &(name, value) in listed.iter() {
             if name == blaze_world::panic::CFG_KEY {
                 continue;
@@ -870,7 +862,7 @@ pub(crate) fn target_of_for(
         for (name, value) in flags.cfg.iter() {
             extra.push((name.as_str(), value.as_deref()));
         }
-        target_desc_for(target, panic_cfg, extra.as_slice(), heap)
+        target_desc_for(target, panic_cfg, extra.as_slice())
     } else {
         let mut cfg = Vec::new();
         for &(name, value) in listed.iter() {
@@ -878,34 +870,34 @@ pub(crate) fn target_of_for(
                 continue;
             }
             cfg.push(match value {
-                Some(value) => CfgAtom::pair(name, value, heap),
-                None => CfgAtom::flag(name, heap),
+                Some(value) => CfgAtom::pair(name, value),
+                None => CfgAtom::flag(name),
             });
         }
-        cfg.push(CfgAtom::pair(blaze_world::panic::CFG_KEY, panic_cfg, heap));
+        cfg.push(CfgAtom::pair(blaze_world::panic::CFG_KEY, panic_cfg));
         for (name, value) in flags.cfg.iter() {
             cfg.push(match value {
-                Some(value) => CfgAtom::pair(name.as_str(), value.as_str(), heap),
-                None => CfgAtom::flag(name.as_str(), heap),
+                Some(value) => CfgAtom::pair(name.as_str(), value.as_str()),
+                None => CfgAtom::flag(name.as_str()),
             });
         }
-        TargetDesc::new(triple, cfg, heap)
+        TargetDesc::new(triple, cfg)
     };
     Ok(Targeted { desc, flags })
 }
 
 /// The note of the rustflags a unit takes that blaze does not apply ([`RUSTFLAGS_NOT_APPLIED`]),
 /// and of `target.'cfg(..)'` tables that did not settle in cargo's two turns.
-struct RustflagsTold<'c, 'a>(&'c blaze_manifest::rustflags::Chosen<'a>);
+struct RustflagsTold<'c>(&'c blaze_manifest::rustflags::Chosen);
 
-impl RustflagsTold<'_, '_> {
+impl RustflagsTold<'_> {
     /// Whether there is anything to say.
     fn any(&self) -> bool {
         !self.0.not_applied.is_empty() || !self.0.settled
     }
 }
 
-impl core::fmt::Display for RustflagsTold<'_, '_> {
+impl core::fmt::Display for RustflagsTold<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let flags = self.0;
         if !flags.not_applied.is_empty() {
@@ -928,29 +920,25 @@ impl core::fmt::Display for RustflagsTold<'_, '_> {
 struct Mapped<'s, 'f> {
     /// The subjects of the handed `Fetch` jobs that hold their sources, sorted.
     handed: &'s [ContentId],
-    mapped: &'s mut Vec<(ContentId, &'static [u8]), &'f Frame>,
+    mapped: &'s mut MappedSources<'f>,
     /// Maps one record from the sources store (fetch.rs `Lockfile::map_source`).
     map: &'s mut dyn FnMut(&ContentId) -> Result<blaze_core::Mapping, CliError>,
-    heap: Alloc<'static>,
     /// The first record that could not be mapped: the store's fault.
     error: &'s mut Option<CliError>,
 }
 
-impl Records<'static> for Mapped<'_, '_> {
-    fn record(&mut self, source: &SourceId<'_>) -> Option<&'static [u8]> {
+impl<'f> Records<'f> for Mapped<'_, 'f> {
+    fn record(&mut self, source: &SourceId<'_>) -> Option<&'f [u8]> {
         let key = source.key();
         self.handed.binary_search(&key).ok()?;
-        let at = match self.mapped.binary_search_by(|(held, _)| held.cmp(&key)) {
-            Ok(at) => return Some(self.mapped[at].1),
-            Err(at) => at,
-        };
+        if let Ok(at) = self.mapped.entries.binary_search_by_key(&key, |&(held, _)| held) {
+            return Some(self.mapped.entries[at].1.bytes());
+        }
         match (self.map)(&key) {
             Ok(mapping) => {
                 // Kept for the command: the bytes are read in place by every later entry and by
                 // `names::world_with_mapped` without a second `mmap`.
-                let bytes = crate::fetch::hold_mapping(mapping, self.heap);
-                self.mapped.insert(at, (key, bytes));
-                Some(bytes)
+                Some(self.mapped.remember(key, mapping).bytes())
             }
             // The first unmapped record is kept; a later one ends by name.
             Err(error) => {
@@ -964,18 +952,15 @@ impl Records<'static> for Mapped<'_, '_> {
     }
 }
 
-/// Advances an existing stateful [`UnitGraphSession`] by one discovery wave, keeping parsed
-/// manifests and git layouts alive across `Need` waves in `scratch_alloc`.
-#[expect(clippy::too_many_arguments, reason = "wave driver edge taking session, handles, and allocators")]
-pub(crate) fn run_session<'s, 'f: 's, 'b>(
+/// Advances an existing stateful [`UnitGraphSession`] by one discovery wave.
+pub(crate) fn run_session<'s, 'f>(
     lockfile: &mut Lockfile<'f>,
-    graph: &mut Graph<'f>,
-    session: &mut UnitGraphSession<'s, 'static, 's>,
-    task: &Task<'_>,
+    mapped: &mut MappedSources<'f>,
+    session: &mut UnitGraphSession<'s, 'f>,
+    task: &Task,
     env: &FetchEnv<'_>,
-    held: &'b Frame,
-    scratch_alloc: Alloc<'s>,
-) -> Result<Did<'b>, CliError> {
+    told: Option<&str>,
+) -> Result<Did, CliError> {
     let name = task.name;
     // A `Fetch` record holds its sources when its out is its subject (fetch_task::made); one
     // refused for good says so with another out.
@@ -997,15 +982,15 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     // directory (fetch.rs `Lockfile::map_source`).
     let mut map = |key: &ContentId| lockfile.map_source(env, key);
     let mut unmapped = None;
-    let mut records = Mapped { handed: &handed, mapped: &mut graph.mapped, map: &mut map, heap: env.heap.alloc(), error: &mut unmapped };
+    let mut records = Mapped { handed: &handed, mapped, map: &mut map, error: &mut unmapped };
     let unheld = Unheld { failed: &failed, refused: &refused };
-    let entry = session.step_encoded(&mut records, unheld, env.heap.alloc());
+    let entry = session.step_encoded(&mut records, unheld);
     if let Some(error) = unmapped {
-        let words = blaze_own::format_in!(held, "a fetched source record could not be mapped: {error}");
+        let words = format!("a fetched source record could not be mapped: {error}");
         drop(error);
         return Ok(Did::Hole(
             TaskFailure { name, why: Why::Refused { what: "the dependency graph: a source record could not be mapped (the store's fault); the next command asks again", rule: "graph.rs" } },
-            held_str(words.as_str(), held.arena()),
+            words,
         ));
     }
     match entry {
@@ -1018,98 +1003,61 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
             Ok(Did::Need(wants))
         }
         Ok(SessionEntry::NotFetched { count }) => {
-            let words = blaze_own::format_in!(held, "the dependency graph is not kept: {count} of the packages it reaches were not fetched this command; the next command asks again");
-            Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "the dependency graph: sources not fetched", rule: "unit_graph_task" } }, held_str(words.as_str(), held.arena())))
+            let words = format!("the dependency graph is not kept: {count} of the packages it reaches were not fetched this command; the next command asks again");
+            Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "the dependency graph: sources not fetched", rule: "unit_graph_task" } }, words))
         }
         Ok(SessionEntry::Made(made)) => {
-            let mut record = Made::new_in(name, held);
-            hand_graph(&mut record, made.record)?;
+            let mut record = Record::new(name);
+            record.hand(made.record)?;
             record.out = ContentId::of(GRAPH_OUT_DOMAIN, record.payload_bytes()?);
             // One `MacroModule` part per proc-macro crate (macros.rs): the module lookups.
-            match crate::macros::parts(graph.source, record.payload_bytes()?, scratch_alloc) {
+            match crate::macros::parts(task.source, record.payload_bytes()?, std::alloc::Global) {
                 Ok(parts) => record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 })),
                 Err(refused) => {
-                    let words = blaze_own::format_in!(held, "the dependency graph's own record does not decode at byte {}: {}", refused.at, refused.why);
-                    return Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph's record", rule: "graph.rs" } }, held_str(words.as_str(), held.arena())));
+                    let words = format!("the dependency graph's own record does not decode at byte {}: {}", refused.at, refused.why);
+                    return Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph's record", rule: "graph.rs" } }, words));
                 }
             }
             // The `Script` parts are named with the `CrateScope` parts, a crate of the world each
             // (work.rs, the `UnitGraph` arm; ruling D115 (2)).
             for finding in made.findings.iter() {
-                let words = blaze_own::format_in!(held, "{finding}");
+                let words = format!("{finding}");
                 record.find(crate::fetch::SOURCE_REFUSED, (0, 0), &[words.as_str()]);
             }
             // A target left out by its `required-features` is said, never quietly dropped
             // (rule 3): turso's bench `logical_log_serialization` (`bench`), example
             // `sync_example` (`sync`).
             for left in made.left_out.iter() {
-                let words = blaze_own::format_in!(held, "{left}");
+                let words = format!("{left}");
                 record.find(TARGET_SKIPPED, (0, 0), &[words.as_str()]);
             }
             // The rustflags blaze does not apply, said (rule 3): graph.rs `Graph::of`.
-            if let Some(told) = graph.told {
+            if let Some(told) = told {
                 record.find(RUSTFLAGS_NOT_APPLIED, (0, 0), &[told]);
             }
             Ok(Did::Done(record))
         }
         Err(error) => {
-            let words = blaze_own::format_in!(held, "the dependency graph: {error}");
-            Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, held_str(words.as_str(), held.arena())))
+            let words = format!("the dependency graph: {error}");
+            Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, words))
         }
     }
 }
 
-/// Hands the graph's record `bytes` to its task's record `record` where the resolution made
-/// them, on the heap, moved, never copied into the task's frame (rules 11 and 51): a
-/// workspace's graph (tempo's 1,072 crates) is then bounded by the record, not by the frame, as
-/// `core`'s 76 MB scope payload met its 64 MiB frame (2026-11-16 23:11). Bytes made over any
-/// allocator but the heap's handle are refused (rule 3), never copied to the heap.
-fn hand_graph(record: &mut Made<'_>, bytes: blaze_unit_graph::Scratch<'_, u8>) -> Result<(), CliError> {
-    let Ok(bytes) = bytes.into_vec().into_global() else {
-        return Err(CliError::Text { what: "the dependency graph's record was not made on the heap, so it cannot be handed whole to its task's record (graph.rs `hand_graph`)" });
-    };
-    Ok(record.hand(bytes)?)
-}
-
 #[cfg(test)]
 mod tests {
-    /// A graph record larger than its task's frame is handed to the task's record, not copied:
-    /// the record reads the graph's exact bytes at the address the resolution made them, the
-    /// frame grew by 0, and bytes made over another allocator (here `Global` in an `Erased` of
-    /// its own) are refused, never copied. CONTROL: the copy this replaced
-    /// (`record.payload.extend_from_slice(&made.record)`) panics here, the frame refusing the
-    /// bytes; a copy onto the heap instead fails the address check. Prints
-    /// `graph record handed: 1048576 bytes, frame grew by 0`.
     #[test]
-    fn a_graph_record_larger_than_the_task_frame_is_handed_not_copied() {
-        use blaze_mem::{Frame, Tag};
-        use std::alloc::Global;
-        const FRAME: usize = 64 << 10;
+    fn a_graph_record_is_handed_not_copied() {
         const LEN: usize = 1 << 20;
         let bytes: std::vec::Vec<u8> = (0..LEN).map(|i| (i * 31 % 251) as u8).collect();
-        let heap = blaze_own::testing::heap();
-        let graph = { let alloc = heap.alloc(); blaze_unit_graph::Scratch::from_iter(bytes.iter().copied(), alloc) };
+        let graph = bytes.clone();
         let at = graph.as_slice().as_ptr();
-        let frame = Frame::with_reserve(FRAME, Tag::Other).expect("a test frame");
-        assert!(LEN > frame.reserved(), "the record ({LEN} bytes) is larger than the frame ({} bytes)", frame.reserved());
         let name = blaze_drive::Name::unit_graph();
-        let mut made = crate::work::Made::new_in(name, &frame);
-        let before = frame.used();
-        super::hand_graph(&mut made, graph).expect("the graph's record handed");
-        let grew = frame.used() - before;
+        let mut made = crate::work::Record::new(name);
+        made.hand(graph).expect("the graph's record handed");
         assert!(made.payload_bytes().unwrap() == &bytes[..], "the record reads the graph's exact bytes");
         assert_eq!(made.payload_bytes().unwrap().as_ptr(), at, "the record reads the graph where it was made: it was copied");
-        assert_eq!(grew, 0, "the task's frame grew by the graph's record");
-        let other = blaze_own::Erased::new(Global);
-        let mut refused = crate::work::Made::new_in(name, &frame);
-        let foreign = { let alloc = other.handle(); blaze_unit_graph::Scratch::from_iter(bytes[..16].iter().copied(), alloc) };
-        match super::hand_graph(&mut refused, foreign) {
-            Err(crate::CliError::Text { .. }) => {}
-            Err(other) => panic!("bytes over another allocator were refused otherwise: {other}"),
-            Ok(()) => panic!("bytes over another allocator were taken"),
-        }
-        assert!(refused.payload_bytes().unwrap().is_empty(), "a refused hand holds no payload");
-        println!("graph record handed: {} bytes, frame grew by {grew}", made.payload_bytes().unwrap().len());
+        assert!(made.hand(vec![0]).is_err(), "a second payload is refused");
         // A released payload is refused, never read as empty bytes (rule 76).
         let freed = made.payload_bytes().unwrap().len();
         assert_eq!(made.release_handed(), freed, "the release frees the handed bytes");
@@ -1126,7 +1074,7 @@ mod tests {
         use super::{ObjectFormat, TargetAbi, TargetTriple, target_desc_for};
         use blaze_unit_graph::Platform;
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         let cases = [
             (
@@ -1204,28 +1152,28 @@ mod tests {
             };
             assert!(resolved == expected, "resolved triple mismatch for {raw}");
 
-            let desc = target_desc_for(parsed, "unwind", &[("feature", Some("cross"))], alloc);
+            let desc = target_desc_for(parsed, "unwind", &[("feature", Some("cross"))]);
             assert_eq!(desc.triple.as_str(), raw);
 
-            let exact_triple = Platform::parse(raw, alloc);
+            let exact_triple = Platform::parse(raw);
             assert!(desc.holds(&exact_triple).expect("triple holds"), "{raw} must match itself");
 
             let arch_os_pred = std::format!("cfg(all(target_arch = \"{arch}\", target_os = \"{os}\"))");
             assert!(
-                desc.holds(&Platform::parse(&arch_os_pred, alloc)).expect("arch+os cfg"),
+                desc.holds(&Platform::parse(&arch_os_pred)).expect("arch+os cfg"),
                 "{raw} must satisfy {arch_os_pred}"
             );
 
             let other_os = if os == "macos" { "linux" } else { "macos" };
             let wrong_os_pred = std::format!("cfg(target_os = \"{other_os}\")");
             assert!(
-                !desc.holds(&Platform::parse(&wrong_os_pred, alloc)).expect("wrong os cfg"),
+                !desc.holds(&Platform::parse(&wrong_os_pred)).expect("wrong os cfg"),
                 "{raw} must not satisfy {wrong_os_pred}"
             );
 
-            assert_eq!(desc.holds(&Platform::parse("cfg(unix)", alloc)).expect("unix"), is_unix);
-            assert_eq!(desc.holds(&Platform::parse("cfg(windows)", alloc)).expect("windows"), !is_unix);
-            assert!(desc.holds(&Platform::parse("cfg(feature = \"cross\")", alloc)).expect("extra cfg"));
+            assert_eq!(desc.holds(&Platform::parse("cfg(unix)")).expect("unix"), is_unix);
+            assert_eq!(desc.holds(&Platform::parse("cfg(windows)")).expect("windows"), !is_unix);
+            assert!(desc.holds(&Platform::parse("cfg(feature = \"cross\")")).expect("extra cfg"));
         }
 
         // Default (`None`) and `"native"` resolve to host triple; unknown triple fails loudly.

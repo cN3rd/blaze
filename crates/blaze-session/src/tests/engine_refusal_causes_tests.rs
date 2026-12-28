@@ -280,16 +280,14 @@ fn a_failed_dependency_head_keeps_its_reason_for_every_reader() {
 #[test]
 fn refusal_profile_groups_normalized_causes() {
     use crate::engine_bodies::{refused_cause, Said};
-    use blaze_mem::{Frame, Tag};
 
-    let frame = Frame::with_reserve(1 << 16, Tag::Other).unwrap_or_else(|error| panic!("allocating profile frame: {error:?}"));
     let notes = [
         Said::Refused("scope ItemKey(abcdef1234) at ExprId(3): PTy(4), bytes 12..24"),
         Said::Refused("scope ItemKey(deadbeef) at ExprId(9): PTy(17), bytes 88..99"),
         Said::Refused("different ItemKey(aa55) at ExprId(2): PTy(6)"),
     ];
     assert_eq!(
-        notes.map(|note| refused_cause(&note, None, &frame)),
+        notes.map(|note| refused_cause(&note, None)),
         [
             "Refused: scope ItemKey(#) at ExprId(#): PTy(#), bytes #..#",
             "Refused: scope ItemKey(#) at ExprId(#): PTy(#), bytes #..#",

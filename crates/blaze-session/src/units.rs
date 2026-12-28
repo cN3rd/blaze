@@ -13,18 +13,14 @@
 use blaze_drive::{Locate, Name, Part, Task, WireError, WireWhy};
 use blaze_ids::ContentId;
 use blaze_manifest::layout::{self, Entry, Layout, LayoutError, Need, Pass, Source, Span};
-use blaze_own::Alloc;
 pub(crate) use blaze_driver::edition::syntax_of;
 pub(crate) use blaze_driver::package_selectors::{all_selectors_simple, package_selector_matches};
 use blaze_unit_graph::{UnitKind, implicit};
-use blaze_mem::Frame;
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 use crate::CliError;
-use blaze_build_script::guarded::GuardedVec;
-use crate::guarded::Scratch;
 use crate::sweep::{self, Rows, Stamps};
-use crate::work::{Did, Made, parts_out};
+use crate::work::{Did, Record, parts_out};
 
 /// The finding number of what the layout refuses in a manifest, on the line it names. Its one
 /// argument is the refusal.
@@ -38,8 +34,8 @@ pub(crate) const TARGET_REFUSED: u16 = 15;
 const MANIFEST: &str = "Cargo.toml";
 const LOCK: &str = "Cargo.lock";
 
-type ScopeStr = blaze_own::String<blaze_own::SharedAlloc<'static>>;
-type ScopeList = GuardedVec<'static, ScopeStr>;
+type ScopeStr = String;
+type ScopeList = std::vec::Vec<ScopeStr>;
 
 struct ActiveCliScope {
     manifest_path: Option<ScopeStr>,
@@ -81,8 +77,8 @@ pub(crate) struct ActiveManifestGuard {
 }
 
 impl ActiveManifestGuard {
-    pub(crate) fn enter(manifest_path: Option<&str>, shared: blaze_own::SharedAlloc<'static>) -> Self {
-        let next = manifest_path.map(|s| blaze_own::String::from_str_in(s, shared));
+    pub(crate) fn enter(manifest_path: Option<&str>) -> Self {
+        let next = manifest_path.map(str::to_owned);
         let prev = ACTIVE_CLI_SCOPE.with(|cell| core::mem::replace(&mut cell.borrow_mut().manifest_path, next));
         Self { prev }
     }
@@ -95,26 +91,25 @@ impl Drop for ActiveManifestGuard {
     }
 }
 
-/// Returns the active command's `--manifest-path` copied into `frame`, if set.
-pub(crate) fn active_manifest_path<'f>(frame: &'f Frame) -> Option<&'f str> {
-    ACTIVE_CLI_SCOPE.with(|cell| cell.borrow().manifest_path.as_deref().map(|s| &*frame.alloc_str(s)))
+/// Returns the active command's `--manifest-path`, if set.
+pub(crate) fn active_manifest_path() -> Option<String> {
+    ACTIVE_CLI_SCOPE.with(|cell| cell.borrow().manifest_path.clone())
 }
 
-/// Active root manifest path relative to the checkout anchor: `active_manifest_path(frame)` when
+/// Active root manifest path relative to the checkout anchor: [`active_manifest_path`] when
 /// anchored above a nested/widened workspace (e.g. `"verify-worker/Cargo.toml"`), else `"Cargo.toml"`.
-pub(crate) fn active_root_manifest<'f>(frame: &'f Frame) -> &'f str {
-    active_manifest_path(frame).unwrap_or(MANIFEST)
+pub(crate) fn active_root_manifest() -> Cow<'static, str> {
+    active_manifest_path().map_or(Cow::Borrowed(MANIFEST), Cow::Owned)
 }
 
 /// Active `Cargo.lock` path relative to the checkout anchor, matching [`active_root_manifest`].
-pub(crate) fn active_lock_path<'f>(frame: &'f Frame) -> &'f str {
-    match active_manifest_path(frame) {
-        Some(mp) => match mp.strip_suffix(MANIFEST) {
-            Some("") | None => LOCK,
-            Some(prefix) => frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{prefix}{LOCK}")).as_str()),
-        },
-        None => LOCK,
-    }
+pub(crate) fn active_lock_path() -> Cow<'static, str> {
+    ACTIVE_CLI_SCOPE.with(|cell| {
+        match cell.borrow().manifest_path.as_deref().and_then(|path| path.strip_suffix(MANIFEST)) {
+            Some(prefix) if !prefix.is_empty() => Cow::Owned(format!("{prefix}{LOCK}")),
+            _ => Cow::Borrowed(LOCK),
+        }
+    })
 }
 
 /// RAII guard binding explicit `-p` / `--package` selections (and whether dev-dependencies /
@@ -126,17 +121,17 @@ pub(crate) struct ActivePackagesGuard {
 }
 
 impl ActivePackagesGuard {
-    pub(crate) fn enter(packages: &[&str], shared: blaze_own::SharedAlloc<'static>) -> Self {
+    pub(crate) fn enter(packages: &[&str], shared: std::alloc::Global) -> Self {
         Self::enter_with_tests(packages, true, shared)
     }
 
-    pub(crate) fn enter_with_tests(packages: &[&str], include_tests: bool, shared: blaze_own::SharedAlloc<'static>) -> Self {
+    pub(crate) fn enter_with_tests(packages: &[&str], include_tests: bool, shared: std::alloc::Global) -> Self {
         let next = if packages.is_empty() {
             None
         } else {
-            let mut list = GuardedVec::with_capacity_in(packages.len(), shared.local());
+            let mut list = std::vec::Vec::with_capacity(packages.len());
             for s in packages {
-                list.push(blaze_own::String::from_str_in(s, shared));
+                list.push(String::from(*s));
             }
             Some(list)
         };
@@ -168,34 +163,23 @@ pub(crate) fn active_include_tests() -> bool {
     ACTIVE_CLI_SCOPE.with(|cell| cell.borrow().include_tests)
 }
 
-/// Returns the active command's `-p` / `--package` selections copied into `frame`, empty when
+/// Returns the active command's `-p` / `--package` selections, empty when
 /// the whole workspace is selected.
-pub(crate) fn active_packages<'f>(frame: &'f Frame) -> GuardedVec<'f, &'f str> {
-    ACTIVE_CLI_SCOPE.with(|cell| {
-        let borrowed = cell.borrow();
-        let Some(pkgs) = borrowed.packages.as_ref() else {
-            return GuardedVec::new_in(frame.arena().alloc());
-        };
-        let mut out = GuardedVec::with_capacity_in(pkgs.len(), frame.arena().alloc());
-        for pkg in pkgs.iter() {
-            out.push(&*frame.alloc_str(pkg.as_str()));
-        }
-        out
-    })
+pub(crate) fn active_packages() -> Vec<String> {
+    ACTIVE_CLI_SCOPE.with(|cell| cell.borrow().packages.clone().unwrap_or_default())
 }
 
 /// Normalizes a `--manifest-path` CLI argument to its anchor-relative start directory
 /// (e.g. `"Cargo.toml"` / `"./Cargo.toml"` -> `""`, `"apps/Cargo.toml"` / `"./apps/Cargo.toml"` -> `"apps"`).
 /// Refuses empty, rooted (`/..`), parent-escaping (`..`), or non-`Cargo.toml` paths by name (Rule 3).
-pub(crate) fn manifest_start_dir<'f>(manifest_path: &str, frame: &'f Frame) -> Result<&'f str, CliError> {
+pub(crate) fn manifest_start_dir(manifest_path: &str) -> Result<String, CliError> {
     if manifest_path.is_empty() {
         return Err(CliError::Usage("--manifest-path requires a path to a `Cargo.toml` file"));
     }
     if manifest_path.starts_with('/') {
         return Err(CliError::Usage("--manifest-path must be relative to the checkout root (no leading `/`)"));
     }
-    let alloc = frame.arena().alloc();
-    let mut parts: Scratch<&str> = { Scratch::new(alloc) };
+    let mut parts = Vec::new();
     for part in manifest_path.split('/') {
         if part.is_empty() || part == "." {
             continue;
@@ -203,37 +187,22 @@ pub(crate) fn manifest_start_dir<'f>(manifest_path: &str, frame: &'f Frame) -> R
         if part == ".." {
             return Err(CliError::Usage("--manifest-path cannot contain `..` (must stay beneath the checkout root)"));
         }
-        { parts.push(part); }
+        parts.push(part);
     }
     if parts.last().copied() != Some("Cargo.toml") {
         return Err(CliError::Usage("--manifest-path must name a `Cargo.toml` file"));
     }
     parts.pop();
-    if parts.is_empty() {
-        return Ok("");
-    }
-    let total = parts.iter().map(|p| p.len()).sum::<usize>() + parts.len().saturating_sub(1);
-    let mut joined = blaze_own::String::with_capacity_in(total, frame);
-    for (idx, part) in parts.iter().enumerate() {
-        if idx > 0 {
-            joined.push('/');
-        }
-        joined.push_str(part);
-    }
-    Ok(joined.into_bump_str())
+    Ok(parts.join("/"))
 }
 
 /// The anchor-relative lockfile path for a workspace rooted at `root_dir` (`""` -> `"Cargo.lock"`,
 /// `"apps"` -> `"apps/Cargo.lock"`).
-pub(crate) fn lock_path_for<'f>(root_dir: &str, frame: &'f Frame) -> &'f str {
+pub(crate) fn lock_path_for(root_dir: &str) -> Cow<'static, str> {
     if root_dir.is_empty() {
-        return LOCK;
+        return Cow::Borrowed(LOCK);
     }
-    let mut joined = blaze_own::String::with_capacity_in(root_dir.len() + 1 + LOCK.len(), frame);
-    joined.push_str(root_dir);
-    joined.push('/');
-    joined.push_str(LOCK);
-    joined.into_bump_str()
+    Cow::Owned(format!("{root_dir}/{LOCK}"))
 }
 
 /// Parent directory of a manifest path returned by `Layout` (`"Cargo.toml"` -> `""`,
@@ -269,21 +238,21 @@ impl<'a> WorkspaceUnits<'a> {
     const MAGIC: [u8; 4] = *b"BWU1";
     const ROW: usize = 68;
 
-    fn pack<'b>(members: &[(Name, Made<'_>)], source: ContentId, alloc: Alloc<'b>) -> Result<Scratch<u8>, CliError> {
+    fn pack(members: &[(Name, Record)], source: ContentId) -> Result<Vec<u8>, CliError> {
         let overflow = || CliError::Text { what: "the packed workspace units exceed the record's size limit" };
         let count = u32::try_from(members.len()).map_err(|_| overflow())?;
         let directory_end = Self::directory_end(members.len()).ok_or_else(overflow)?;
-        let mut order = Scratch::with_capacity(members.len(), alloc);
+        let mut order = Vec::with_capacity(members.len());
         order.extend(members.iter());
         order.sort_unstable_by_key(|(name, _)| *name);
         if order.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(CliError::Text { what: "the packed workspace units list a member manifest twice" });
         }
-        let mut bytes = Scratch::with_capacity(directory_end, alloc);
+        let mut bytes = Vec::with_capacity(directory_end);
         bytes.extend_from_slice(&Self::MAGIC);
         bytes.extend_from_slice(&count.to_le_bytes());
         bytes.resize(directory_end, 0);
-        let mut findings = Scratch::new(alloc);
+        let mut findings = Vec::new();
         for (i, (name, made)) in order.iter().copied().enumerate() {
             findings.clear();
             for &(rule, start, end, at, to) in made.findings.iter() {
@@ -291,7 +260,7 @@ impl<'a> WorkspaceUnits<'a> {
                 findings.push(blaze_drive::Finding { rule, start, end, message });
             }
             let listed = blaze_drive::record::Listed { parts: &made.parts, paths: &[], findings: &findings };
-            let record = blaze_drive::record::write_listed(*name, source, made.out, &made.reads, &listed, made.payload_bytes()?, alloc);
+            let record = blaze_drive::record::write_listed(*name, source, made.out, &made.reads, &listed, made.payload_bytes()?);
             bytes.extend_from_slice(record.try_as_slice().map_err(CliError::RecordEncode)?);
             let end = u32::try_from(bytes.len() - directory_end).map_err(|_| overflow())?;
             let row = bytes.get_mut(8 + i * Self::ROW..8 + (i + 1) * Self::ROW).ok_or_else(overflow)?;
@@ -394,12 +363,12 @@ impl<'a> WorkspaceUnits<'a> {
 /// The layout's answer, as the units records it makes: the root's, and each member's by its
 /// manifest's units name.
 pub(crate) struct Laid<'f> {
-    pub(crate) root: Made<'f>,
-    pub(crate) members: GuardedVec<'f, (Name, Made<'f>)>,
+    pub(crate) root: Record,
+    pub(crate) members: std::vec::Vec<(Name, Record)>,
     /// Each non-member checkout path package's crate root path (checkout-relative) and source
     /// edition byte, from `[patch.*]` and excluded/transitive path dependencies: used to outline
     /// reached non-member checkout crates as sweep leaves without checking them as members.
-    pub(crate) path_roots: GuardedVec<'f, (&'f str, u8)>,
+    pub(crate) path_roots: std::vec::Vec<(String, u8)>,
     /// The workspace's `Cargo.lock` planned (fetch.rs): `None` when there is none, or when it
     /// is refused (then a [`crate::fetch::LOCK_UNREAD`] finding on the root's units).
     pub(crate) lock: Option<crate::fetch::Lockfile<'f>>,
@@ -410,14 +379,14 @@ pub(crate) struct Laid<'f> {
     pub(crate) graph: Option<crate::graph::Graph<'f>>,
     /// The `rustflags` of the checkout's cargo config (graph.rs `rustflags_config`), each file a
     /// row the layout read: what `graph::target_of` gives the units' cfg.
-    pub(crate) rustflags: blaze_manifest::rustflags::RustflagsConfig<'static>,
+    pub(crate) rustflags: blaze_manifest::rustflags::RustflagsConfig,
     /// Candidate declared dependencies of each workspace member, for unused-dependency detection
     /// (unused_deps.rs).
-    pub(crate) member_deps: GuardedVec<'f, crate::unused_deps::MemberDeps<'f>>,
+    pub(crate) member_deps: std::vec::Vec<crate::unused_deps::MemberDeps>,
     /// Sorted manifest [`Name`]s of workspace members reachable from the active `-p` / `--package`
     /// selection (`None` when the whole workspace is in scope): guarantees scoped file-walk
     /// pruning even when `UnitGraph` construction is unavailable (e.g. `LOCK_UNREAD`).
-    pub(crate) selected_members: Option<GuardedVec<'f, Name>>,
+    pub(crate) selected_members: Option<std::vec::Vec<Name>>,
 }
 
 impl Laid<'_> {
@@ -425,52 +394,45 @@ impl Laid<'_> {
 
 /// Read the workspace's layout from the checkout's root: every manifest and listing it asks for
 /// is pushed onto `rows`.
-pub(crate) fn lay<'f, 'l>(
+pub(crate) fn lay<'f>(
     root: &Path,
     stamps: &impl Stamps,
-    rows: &mut Rows<'_>,
+    rows: &mut Rows,
     // The toolchain the command opens, given by `main`: in the units' output (rule 75).
     toolchain: blaze_toolchain::ToolchainId,
-    // The process's heap, handed from `main`: the lock and its plan are kept on it.
-    heap: &'static blaze_own::Heap,
-    frame: &'f Frame,
-    alloc: Alloc<'l>,
+    locks: &'f crate::fetch::FetchStorage,
 ) -> Result<Laid<'f>, CliError> {
-    let manifest_path = active_manifest_path(frame);
-    lay_with_manifest(root, stamps, rows, toolchain, heap, frame, alloc, manifest_path)
+    let manifest_path = active_manifest_path();
+    lay_with_manifest(root, stamps, rows, toolchain, locks, manifest_path.as_deref())
 }
 
 /// Read the workspace's layout from the checkout's root, starting at `manifest_path` when given
 /// (e.g. `Some("apps/Cargo.toml")` anchors `Layout` at `.` with `start = "apps"` and reads
 /// `"apps/Cargo.lock"` so `../crates/*` path dependencies resolve inside the anchor).
-#[expect(clippy::too_many_arguments, reason = "layout sweep handles, toolchain, heap, frame, alloc and optional manifest_path")]
-pub(crate) fn lay_with_manifest<'f, 'l>(
+pub(crate) fn lay_with_manifest<'f>(
     root: &Path,
     stamps: &impl Stamps,
-    rows: &mut Rows<'_>,
+    rows: &mut Rows,
     // The toolchain the command opens, given by `main`: in the units' output (rule 75).
     toolchain: blaze_toolchain::ToolchainId,
-    // The process's heap, handed from `main`: the lock and its plan are kept on it.
-    heap: &'static blaze_own::Heap,
-    frame: &'f Frame,
-    alloc: Alloc<'l>,
+    locks: &'f crate::fetch::FetchStorage,
     manifest_path: Option<&str>,
 ) -> Result<Laid<'f>, CliError> {
     let start = match manifest_path {
-        Some(path) => manifest_start_dir(path, frame)?,
-        None => "",
+        Some(path) => manifest_start_dir(path)?,
+        None => String::new(),
     };
+    let start = start.as_str();
     // Each manifest answered, in the order answered (a `ManifestId` is its index): its path,
     // its text ("" when none is there) and whether one is.
-    let arena = frame.arena();
     let mut paths = sweep::CapTexts::new();
     let mut texts = sweep::CapTexts::new();
-    let mut present: Scratch<bool> = { Scratch::new(alloc) };
-    let laid = (|| -> Result<Result<layout::Units<'l>, LayoutError<'l>>, CliError> {
+    let mut present: Vec<bool> = { Vec::new() };
+    let laid = (|| -> Result<Result<layout::Units, LayoutError>, CliError> {
         // The workspace's own members read their test, example and bench targets, and the
         // workspace's root `[patch.*]` and excluded/transitive path packages are discovered too;
         // a fetched dependency's layout never reads either.
-        let mut layout = match Layout::new(start, alloc) {
+        let mut layout = match Layout::new(start) {
             Ok(layout) => layout.with_test_targets().with_path_packages(),
             Err(error) => return Ok(Err(error)),
         };
@@ -485,7 +447,7 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
                     Need::Manifest(path) => {
                         let path = path.as_str();
                         let mut text = std::vec::Vec::new();
-                        let found = sweep::read_manifest(root, stamps, path, rows, &mut text, frame)?;
+                        let found = sweep::read_manifest(root, stamps, path, rows, &mut text)?;
                         let text = match found {
                             true => Some(core::str::from_utf8(text.as_slice()).map_err(|_| CliError::Text { what: "a manifest is not UTF-8" })?),
                             false => None,
@@ -502,9 +464,9 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
                     }
                     Need::Listing(dir) => {
                         let dir = dir.as_str();
-                        let listing = sweep::read_listing(root, stamps, dir, rows, frame)?;
-                        let entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
-                            let mut entries = { Scratch::with_capacity(listing.len(), alloc) };
+                        let listing = sweep::read_listing(root, stamps, dir, rows)?;
+                        let entries: Option<Vec<Entry<'_>>> = listing.as_ref().map(|listing| {
+                            let mut entries = { Vec::with_capacity(listing.len()) };
                             entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
                             entries
                         });
@@ -515,22 +477,22 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
         }
         Err(CliError::Text { what: "the workspace's layout asked for more than 64 passes" })
     })()?;
-    let mut members = GuardedVec::new_in(arena.alloc());
-    let mut path_roots: GuardedVec<'f, (&'f str, u8)> = GuardedVec::new_in(arena.alloc());
-    let mut member_deps: GuardedVec<'f, crate::unused_deps::MemberDeps<'f>> = GuardedVec::new_in(frame.arena().alloc());
-    let mut root_made = Made::new_in(Name::units(), frame);
+    let mut members = std::vec::Vec::new();
+    let mut path_roots = Vec::new();
+    let mut member_deps: std::vec::Vec<crate::unused_deps::MemberDeps> = std::vec::Vec::new();
+    let mut root_made = Record::new(Name::units());
     let mut facts = None;
-    let mut laid_units: Option<layout::Units<'l>> = None;
-    let mut manifest_reach: Option<SelectedReach<'f>> = None;
-    let mut selected_members: Option<GuardedVec<'f, Name>> = None;
+    let mut laid_units: Option<layout::Units> = None;
+    let mut manifest_reach: Option<SelectedReach> = None;
+    let mut selected_members: Option<std::vec::Vec<Name>> = None;
     match laid {
         Ok(units) => {
             let invalid_manifest = || CliError::Text { what: "invalid manifest index in the workspace layout" };
             let root_text = texts.get(usize::try_from(units.root.0).unwrap_or(usize::MAX)).ok_or_else(invalid_manifest)?;
-            member_deps = crate::unused_deps::extract_from_layout(&units, &paths, &texts, root_text, frame)?;
-            manifest_reach = reachable_for_selected_packages(&units, None, None, frame);
+            member_deps = crate::unused_deps::extract_from_layout(&units, &paths, &texts, root_text)?;
+            manifest_reach = reachable_for_selected_packages(&units, None, None);
             if let Some(reach) = manifest_reach.as_ref() {
-                let mut picked = GuardedVec::new_in(frame.arena().alloc());
+                let mut picked = std::vec::Vec::new();
                 for (idx, member) in units.members.iter().enumerate() {
                     if reach.members.get(idx).copied().unwrap_or(false) {
                         picked.push(Name::manifest(paths.get(usize::try_from(member.manifest.0).unwrap_or(usize::MAX)).ok_or_else(invalid_manifest)?.as_bytes()));
@@ -547,24 +509,24 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
             // graph and the names world are the toolchain's crates and the local packages alone.
             let own = match crate::graph::reaches_outside(&units, manifest_reach.as_ref().map(SelectedReach::as_graph_scope)) {
                 true => None,
-                false => Some(crate::graph::members_lock(&units, frame)),
+                false => Some(crate::graph::members_lock(&units)),
             };
-            facts = Some((crate::graph::Members::of(&units, heap), own));
+            facts = Some((crate::graph::Members::of(&units), own));
             // Outside dependencies are read by the unit-graph job (unit_graph_task), which
             // fetches what the roots reach: nothing is said of them here. A member's units list
             // the units of each member it depends on, at the source the root lists them by, so
             // they are made dependencies first ([`deps_first`]).
-            let mut listed: Scratch<Option<(Name, ContentId)>> = { Scratch::with_capacity(units.members.len(), alloc) };
+            let mut listed: Vec<Option<(Name, ContentId)>> = { Vec::with_capacity(units.members.len()) };
             listed.extend(units.members.iter().map(|_| None));
-            let mut made_of: Scratch<Option<Made<'f>>> = { Scratch::with_capacity(units.members.len(), alloc) };
+            let mut made_of: Vec<Option<Record>> = { Vec::with_capacity(units.members.len()) };
             made_of.extend(units.members.iter().map(|_| None));
-            for k in deps_first(&units.members, alloc)?.iter().copied() {
+            for k in deps_first(&units.members)?.iter().copied() {
                 let invalid = || CliError::Text { what: "invalid member index in the layout's dependency order" };
                 let member = units.members.get(k).ok_or_else(invalid)?;
                 let id = usize::try_from(member.manifest.0).unwrap_or(usize::MAX);
                 let name = Name::manifest(paths.get(id).ok_or_else(invalid_manifest)?.as_bytes());
                 let text = texts.get(id).ok_or_else(invalid_manifest)?;
-                let made = member_units(name, member, text, toolchain, (&units.members[..], &listed[..]), frame)?;
+                let made = member_units(name, member, text, toolchain, (&units.members[..], &listed[..]))?;
                 *listed.get_mut(k).ok_or_else(invalid)? = Some((made.name, member_source(&made)?));
                 *made_of.get_mut(k).ok_or_else(invalid)? = Some(made);
             }
@@ -577,7 +539,7 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
             for pkg in units.path_packages.iter() {
                 let edition = crate::work::FileEdition::of_package(pkg.edition).byte();
                 for target in pkg.lib.iter().chain(pkg.bins.iter()).chain(pkg.build.iter()) {
-                    path_roots.push((frame.alloc_str(target.root.as_str()), edition));
+                    path_roots.push((target.root.as_str().to_owned(), edition));
                 }
             }
             laid_units = Some(units);
@@ -587,21 +549,21 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
         Err(error) => {
             let (manifest, span) = place_of(&error);
             let at = span.map_or((0, 0), |span| (span.start, span.end));
-            let emit = |made: &mut Made<'f>| match &error {
+            let emit = |made: &mut Record| match &error {
                 LayoutError::Expected { .. } | LayoutError::Semver { .. } | LayoutError::NoPackageName { .. } | LayoutError::NotARoot { .. }
                 | LayoutError::Edition { .. } | LayoutError::NotInherited { .. } | LayoutError::OutsideAnchor { .. }
                 | LayoutError::Pattern { .. } | LayoutError::RecursiveGlob { .. } | LayoutError::NoTargetFile { .. }
                 | LayoutError::AmbiguousTarget { .. } | LayoutError::GitReferences { .. } | LayoutError::GitAndPath { .. }
                 | LayoutError::Underscored { .. } | LayoutError::Target { .. } | LayoutError::DuplicateName { .. }
                 | LayoutError::Toml { .. } | LayoutError::NoManifest { .. } | LayoutError::NotAPackage { .. }
-                | LayoutError::NotAMember { .. } => made.find(UNREAD, at, &[refusal(&error, frame).as_str()]),
+                | LayoutError::NotAMember { .. } => made.find(UNREAD, at, &[refusal(&error).as_str()]),
             };
             match manifest.filter(|id| *id != 0 && present.get(usize::try_from(*id).unwrap_or(usize::MAX)).copied() == Some(true)) {
                 None => emit(&mut root_made),
                 Some(id) => {
                     let path = paths.get(usize::try_from(id).unwrap_or(usize::MAX)).ok_or_else(|| CliError::Text { what: "invalid manifest index in a layout refusal" })?;
                     let name = Name::manifest(path.as_bytes());
-                    let mut made = Made::new_in(name, frame);
+                    let mut made = Record::new(name);
                     emit(&mut made);
                     made.out = parts_out(&made.parts);
                     root_made.parts.push(Part { name, locate: Locate::Source(member_source(&made)?), place: 0 });
@@ -618,25 +580,26 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
         .and_then(|units| units.manifests.get(usize::try_from(units.root.0).unwrap_or(usize::MAX)))
         .map(|manifest| manifest_parent(manifest.as_str()))
         .unwrap_or(start);
-    let lock_path = lock_path_for(lock_dir, frame);
+    let lock_path = lock_path_for(lock_dir);
+    let lock_path = lock_path.as_ref();
     let has_external_path_pkgs = match manifest_reach.as_ref() {
         Some(reach) => reach.paths.iter().any(|&reached| reached),
         None => laid_units.as_ref().map_or(false, |u| !u.path_packages.is_empty()),
     };
     let mut text = std::vec::Vec::new();
-    let lock_text: Option<&[u8]> = match &facts {
+    let lock_text = match facts.as_mut() {
         None => None,
         Some((_, Some(own))) if !has_external_path_pkgs => {
             // The members' own lock names the workspace the save keeps its base by
             // (engine_answer.rs `BASES_ROOT`).
-            rows.members_read(own, frame);
-            Some(own)
+            rows.members_read(own);
+            Some(std::mem::take(own))
         }
-        Some((_, Some(own))) => match sweep::read_manifest(root, stamps, lock_path, rows, &mut text, frame)? {
-            true => Some(frame.alloc_slice_copy(text.as_slice())),
+        Some((_, Some(own))) => match sweep::read_manifest(root, stamps, lock_path, rows, &mut text)? {
+            true => Some(text),
             false => {
-                rows.members_read(own, frame);
-                Some(own)
+                rows.members_read(own);
+                Some(std::mem::take(own))
             }
         },
         Some((_, None)) => {
@@ -653,15 +616,15 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
                 )
                 .map_err(|error| CliError::CargoMetadata(error.to_string()))?;
             }
-            match sweep::read_manifest(root, stamps, lock_path, rows, &mut text, frame)? {
+            match sweep::read_manifest(root, stamps, lock_path, rows, &mut text)? {
                 false => None,
-                true => Some(frame.alloc_slice_copy(text.as_slice())),
+                true => Some(text),
             }
         }
     };
     let lock = match lock_text {
         None => None,
-        Some(lock_text) => match crate::fetch::Lockfile::read(lock_text, heap, frame) {
+        Some(lock_text) => match crate::fetch::Lockfile::read(lock_text, locks) {
             Ok(lock) => Some(lock),
             Err(words) => {
                 root_made.find(crate::fetch::LOCK_UNREAD, (0, 0), &[words.as_str()]);
@@ -673,7 +636,7 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
         (Some((facts, _)), Some(lockfile)) => match facts.locked(lockfile.lock, manifest_reach.as_ref().map(|r| r.members.as_slice())) {
             Ok(parts) => Some(parts),
             Err(unlocked) => {
-                let words = blaze_own::text::format(frame, core::format_args!("{unlocked}"));
+                let words = std::fmt::format(core::format_args!("{unlocked}"));
                 root_made.find(crate::fetch::LOCK_UNREAD, (0, 0), &[words.as_str()]);
                 None
             }
@@ -681,25 +644,25 @@ pub(crate) fn lay_with_manifest<'f, 'l>(
         (None, _) | (Some(_), None) => None,
     };
     if let Some(units) = &laid_units {
-        emit_macro_files(root, stamps, units, lock.as_ref(), parts.as_ref(), rows, frame)?;
+        emit_macro_files(root, stamps, units, lock.as_ref(), parts.as_ref(), rows)?;
     }
     // The cargo config's rustflags: its files are the layout's reads, so an edit to one moves the
     // units' source and lays the graph again (rule 21).
-    let rustflags = crate::graph::rustflags_config(root, lock_dir, stamps, rows, heap, frame)?;
+    let rustflags = crate::graph::rustflags_config(root, lock_dir, stamps, rows)?;
     root_made.parts.sort_unstable_by_key(|part| part.name);
     root_made.parts.dedup_by_key(|part| part.name);
     root_made.out = parts_out(&root_made.parts);
     Ok(Laid { root: root_made, members, path_roots, lock, parts, graph: None, rustflags, member_deps, selected_members })
 }
 
-struct SelectedReach<'f> {
-    members: GuardedVec<'f, bool>,
-    paths: GuardedVec<'f, bool>,
-    roots: GuardedVec<'f, bool>,
+struct SelectedReach {
+    members: std::vec::Vec<bool>,
+    paths: std::vec::Vec<bool>,
+    roots: std::vec::Vec<bool>,
     include_root_dev: bool,
 }
 
-impl SelectedReach<'_> {
+impl SelectedReach {
     fn as_graph_scope(&self) -> crate::graph::ScopeReach<'_> {
         crate::graph::ScopeReach {
             members: self.members.as_slice(),
@@ -717,13 +680,13 @@ impl SelectedReach<'_> {
 /// walk `Normal | Build` edges only (never `[dev-dependencies]`), hopping across non-path
 /// `Registry | Git` dependencies through `Cargo.lock` so `[patch.*]` checkout crates reached
 /// through registry deps stay included (Rule 21).
-fn reachable_for_selected_packages<'a, 'f>(
-    units: &'a layout::Units<'_>,
+fn reachable_for_selected_packages<'a>(
+    units: &'a layout::Units,
     lock: Option<&'a crate::fetch::Lockfile<'_>>,
     parts: Option<&'a crate::graph::Parts>,
-    frame: &'f Frame,
-) -> Option<SelectedReach<'f>> {
-    let selected = active_packages(frame);
+) -> Option<SelectedReach> {
+    let selected = active_packages();
+    let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
     let include_root_dev = active_include_tests()
         || matches!(
             blaze_unit_graph::Resolver::of(units.resolver.as_ref().map(|(text, _)| text.as_str()), units.root_edition),
@@ -738,16 +701,15 @@ fn reachable_for_selected_packages<'a, 'f>(
     if !all_matched {
         return None;
     }
-    let mut reach_members = GuardedVec::with_capacity_in(units.members.len(), frame.arena().alloc());
+    let mut reach_members = std::vec::Vec::with_capacity(units.members.len());
     reach_members.resize(units.members.len(), false);
-    let mut reach_paths = GuardedVec::with_capacity_in(units.path_packages.len(), frame.arena().alloc());
+    let mut reach_paths = std::vec::Vec::with_capacity(units.path_packages.len());
     reach_paths.resize(units.path_packages.len(), false);
-    let mut root_members = GuardedVec::with_capacity_in(units.members.len(), frame.arena().alloc());
+    let mut root_members = std::vec::Vec::with_capacity(units.members.len());
     root_members.resize(units.members.len(), false);
 
     // `(is_path, idx, is_root)`
-    let alloc = frame.arena().alloc();
-    let mut stack: Scratch<(bool, usize, bool)> = { Scratch::new(alloc) };
+    let mut stack: Vec<(bool, usize, bool)> = { Vec::new() };
     let mut root_count = 0usize;
     for (idx, m) in units.members.iter().enumerate() {
         if selected.iter().any(|sel| package_selector_matches(sel, m.name.as_str())) {
@@ -764,9 +726,9 @@ fn reachable_for_selected_packages<'a, 'f>(
         return None;
     }
 
-    let mut dir_of_lock: Scratch<Option<&'a str>> = { Scratch::new(alloc) };
-    let mut seen_lock: Scratch<bool> = { Scratch::new(alloc) };
-    let mut lock_stack: Scratch<blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
+    let mut dir_of_lock: Vec<Option<&'a str>> = { Vec::new() };
+    let mut seen_lock: Vec<bool> = { Vec::new() };
+    let mut lock_stack: Vec<blaze_manifest::lock::LockId> = { Vec::new() };
     if let (Some(lockfile), Some(parts)) = (lock, parts) {
         let pkg_count = lockfile.lock.packages.len();
         dir_of_lock.resize(pkg_count, None);
@@ -778,7 +740,7 @@ fn reachable_for_selected_packages<'a, 'f>(
         { seen_lock.resize(pkg_count, false); }
     }
 
-    let push_checkout = |is_path: bool, idx: usize, reach_m: &mut [bool], reach_p: &mut [bool], stk: &mut Scratch<(bool, usize, bool)>| {
+    let push_checkout = |is_path: bool, idx: usize, reach_m: &mut [bool], reach_p: &mut [bool], stk: &mut Vec<(bool, usize, bool)>| {
         let slot = if is_path { reach_p.get_mut(idx) } else { reach_m.get_mut(idx) };
         if let Some(slot) = slot.filter(|slot| !**slot) {
             *slot = true;
@@ -857,30 +819,27 @@ fn reachable_for_selected_packages<'a, 'f>(
 /// enter a proc-macro or build-script module key (rule 21), without eagerly sweeping unrelated
 /// regular workspace members (rule 60). When `-p` / `--package` selects a subset of workspace
 /// members, only proc-macro crates and build scripts reachable from that selection are scanned.
-#[expect(clippy::too_many_arguments, reason = "layout sweep handles, resolved layout, lock and parts")]
 fn emit_macro_files<'a>(
     root: &Path,
     stamps: &impl Stamps,
-    units: &'a layout::Units<'_>,
+    units: &'a layout::Units,
     lock: Option<&'a crate::fetch::Lockfile<'_>>,
     parts: Option<&'a crate::graph::Parts>,
-    rows: &mut Rows<'_>,
-    frame: &Frame,
+    rows: &mut Rows,
 ) -> Result<(), CliError> {
-    let scoped_reach = reachable_for_selected_packages(units, lock, parts, frame);
+    let scoped_reach = reachable_for_selected_packages(units, lock, parts);
     let member_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.members.get(idx).copied().unwrap_or(false));
     let path_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.paths.get(idx).copied().unwrap_or(false));
 
-    let mut whole_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new();
-    let alloc = frame.arena().alloc();
-    let mut dep_stack: Scratch<(bool, usize)> = { Scratch::new(alloc) };
-    let mut seen_pkgs: std::collections::BTreeSet<(bool, usize), &Frame> = std::collections::BTreeSet::new();
-    let push_pkg = |is_path: bool, idx: usize, seen: &mut std::collections::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
+    let mut whole_dirs: std::collections::BTreeSet<&'a str> = std::collections::BTreeSet::new();
+    let mut dep_stack: Vec<(bool, usize)> = { Vec::new() };
+    let mut seen_pkgs: std::collections::BTreeSet<(bool, usize)> = std::collections::BTreeSet::new();
+    let push_pkg = |is_path: bool, idx: usize, seen: &mut std::collections::BTreeSet<(bool, usize)>, stack: &mut Vec<(bool, usize)>| {
         if seen.insert((is_path, idx)) {
             stack.push((is_path, idx));
         }
     };
-    let push_dep_target = |dep: &blaze_manifest::layout::Dependency<'_>, units: &layout::Units<'_>, seen: &mut std::collections::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
+    let push_dep_target = |dep: &blaze_manifest::layout::Dependency, units: &layout::Units, seen: &mut std::collections::BTreeSet<(bool, usize)>, stack: &mut Vec<(bool, usize)>| {
         match &dep.source {
             blaze_manifest::layout::Source::Member(idx) => push_pkg(false, *idx, seen, stack),
             blaze_manifest::layout::Source::Path(dir) => {
@@ -942,17 +901,17 @@ fn emit_macro_files<'a>(
         let lock = lockfile.lock;
         let checkout_dirs = parts.member_dirs();
         let pkg_count = lock.packages.len();
-        let mut dir_of_lock: Scratch<Option<&'a str>> = { Scratch::with_capacity(pkg_count, alloc) };
+        let mut dir_of_lock: Vec<Option<&'a str>> = { Vec::with_capacity(pkg_count) };
         dir_of_lock.resize(pkg_count, None);
         for entry in checkout_dirs.iter() {
             if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
                 *slot = Some(entry.dir.as_str());
             }
         }
-        let mut seen_lock: Scratch<bool> = { Scratch::with_capacity(pkg_count, alloc) };
+        let mut seen_lock: Vec<bool> = { Vec::with_capacity(pkg_count) };
         seen_lock.resize(pkg_count, false);
-        let mut lock_stack: Scratch<blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
-        let push_lock = |id: blaze_manifest::lock::LockId, seen: &mut [bool], stack: &mut Scratch<blaze_manifest::lock::LockId>| {
+        let mut lock_stack: Vec<blaze_manifest::lock::LockId> = { Vec::new() };
+        let push_lock = |id: blaze_manifest::lock::LockId, seen: &mut [bool], stack: &mut Vec<blaze_manifest::lock::LockId>| {
             if let Some(slot) = seen.get_mut(id.index()).filter(|slot| !**slot) {
                 *slot = true;
                 stack.push(id);
@@ -963,7 +922,7 @@ fn emit_macro_files<'a>(
         // Registry/git proc-macro roots are NOT known until `UnitGraph` resolves and are handled
         // surgically by [`emit_proc_macro_lock_files`] so used runtime `[patch.*]` dependencies
         // never pollute `units_source` (rule 60).
-        let mut proc_macro_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new();
+        let mut proc_macro_dirs: std::collections::BTreeSet<&'a str> = std::collections::BTreeSet::new();
         for (idx, pkg) in units.members.iter().enumerate() {
             if member_in_scope(idx) && pkg.lib.iter().any(|lib| lib.proc_macro) {
                 proc_macro_dirs.insert(pkg.dir.as_str());
@@ -995,9 +954,9 @@ fn emit_macro_files<'a>(
         // walk at checkout path packages and continue only via manifest `Normal | Build` edges
         // (`dep_stack`) so member `[dev-dependencies]` in `Cargo.lock` never enter `units_source`
         // (rule 60).
-        let mut build_seen: Scratch<bool> = { Scratch::with_capacity(pkg_count, alloc) };
+        let mut build_seen: Vec<bool> = { Vec::with_capacity(pkg_count) };
         build_seen.resize(pkg_count, false);
-        let mut build_lock_stack: Scratch<blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
+        let mut build_lock_stack: Vec<blaze_manifest::lock::LockId> = { Vec::new() };
         let scoped_pkgs = units
             .members
             .iter()
@@ -1064,21 +1023,21 @@ fn emit_macro_files<'a>(
             }
         }
     }
-    let mut emitted_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new();
+    let mut emitted_dirs: std::collections::BTreeSet<&'a str> = std::collections::BTreeSet::new();
     for (idx, pkg) in units.members.iter().enumerate() {
         let dir = pkg.dir.as_str();
         if !emitted_dirs.insert(dir) {
             continue;
         }
         if whole_dirs.contains(dir) {
-            crate::macro_files::read_row(root, stamps, dir, rows, frame)?;
+            crate::macro_files::read_row(root, stamps, dir, rows)?;
         } else if let Some(build) = pkg.build.as_ref().filter(|_| member_in_scope(idx)) {
             let rel = if dir.is_empty() {
                 build.root.as_str()
             } else {
                 build.root.as_str().strip_prefix(dir).and_then(|s| s.strip_prefix('/')).unwrap_or(build.root.as_str())
             };
-            crate::macro_files::read_script_files(root, stamps, dir, rel, rows, frame)?;
+            crate::macro_files::read_script_files(root, stamps, dir, rel, rows)?;
         }
     }
     for (idx, pkg) in units.path_packages.iter().enumerate() {
@@ -1087,14 +1046,14 @@ fn emit_macro_files<'a>(
             continue;
         }
         if whole_dirs.contains(dir) {
-            crate::macro_files::read_row(root, stamps, dir, rows, frame)?;
+            crate::macro_files::read_row(root, stamps, dir, rows)?;
         } else if let Some(build) = pkg.build.as_ref().filter(|_| path_in_scope(idx)) {
             let rel = if dir.is_empty() {
                 build.root.as_str()
             } else {
                 build.root.as_str().strip_prefix(dir).and_then(|s| s.strip_prefix('/')).unwrap_or(build.root.as_str())
             };
-            crate::macro_files::read_script_files(root, stamps, dir, rel, rows, frame)?;
+            crate::macro_files::read_script_files(root, stamps, dir, rel, rows)?;
         }
     }
     Ok(())
@@ -1116,21 +1075,19 @@ fn emit_macro_files<'a>(
 ///
 /// Returns `(subject, closure_digest)` sorted by proc-macro `subject` so each `Kind::MacroModule`
 /// task key covers ONLY its own proc-macro closure's path dependencies (rules 21 & 60).
-#[expect(clippy::too_many_arguments, reason = "post-graph sweep handles, resolved proc-macros, lock, checkout dirs and standing rows")]
-pub(crate) fn emit_proc_macro_lock_files<'a, 'f>(
+pub(crate) fn emit_proc_macro_lock_files<'a>(
     root: &Path,
     stamps: &impl Stamps,
     proc_macros: impl Iterator<Item = (&'a str, &'a str)>,
-    lock: &blaze_manifest::lock::Lock<'_>,
+    lock: &blaze_manifest::lock::Lock,
     checkout_dirs: &[crate::graph::CheckoutDir],
-    standing_followed: Option<&crate::sweep::Followed<'_>>,
-    rows: &mut Rows<'_>,
-    frame: &'f Frame,
-) -> Result<GuardedVec<'f, (ContentId, ContentId)>, CliError> {
+    standing_followed: Option<&crate::sweep::Followed>,
+    rows: &mut Rows,
+) -> Result<std::vec::Vec<(ContentId, ContentId)>, CliError> {
     let roots = proc_macros.map(|(package, version)| ClosureRoot { subject: crate::macros::subject_of(package, version), package, version, own: OwnDir::In });
-    let walked = closure_digests(root, stamps, roots, lock, checkout_dirs, standing_followed, rows, frame)?;
-    let mut digests = GuardedVec::with_capacity_in(walked.len(), frame.arena().alloc());
-    digests.extend_from_iter(walked.iter().map(|one| (one.subject, one.digest)));
+    let walked = closure_digests(root, stamps, roots, lock, checkout_dirs, standing_followed, rows)?;
+    let mut digests = std::vec::Vec::with_capacity(walked.len());
+    digests.extend(walked.iter().map(|one| (one.subject, one.digest)));
     Ok(digests)
 }
 
@@ -1143,25 +1100,22 @@ pub(crate) fn emit_proc_macro_lock_files<'a, 'f>(
 /// graph's key does not cover: folded into the lookup's source (names.rs
 /// `script_module_source`), never into the crate list (rule 21). A package with no lock entry is
 /// the typed refusal [`crate::names::ScriptClosure::NoLockEntry`] (rule 3: no empty closure in
-/// its place). Sorted by subject, in `heap` (the names' own).
-#[expect(clippy::too_many_arguments, reason = "post-graph sweep handles, the modules, lock, checkout dirs, standing rows and the names' heap")]
-pub(crate) fn script_closure_digests<'f>(
+/// its place). Sorted by subject.
+pub(crate) fn script_closure_digests<'a>(
     root: &Path,
     stamps: &impl Stamps,
-    modules: impl Iterator<Item = (ContentId, &'static str, &'static str)>,
-    lock: &blaze_manifest::lock::Lock<'_>,
+    modules: impl Iterator<Item = (ContentId, &'a str, &'a str)>,
+    lock: &blaze_manifest::lock::Lock,
     checkout_dirs: &[crate::graph::CheckoutDir],
-    standing_followed: Option<&crate::sweep::Followed<'_>>,
-    rows: &mut Rows<'_>,
-    frame: &'f Frame,
-    heap: Alloc<'static>,
+    standing_followed: Option<&crate::sweep::Followed>,
+    rows: &mut Rows,
 ) -> Result<Result<blaze_run::guarded::GuardedVec<(ContentId, ContentId)>, crate::names::ScriptClosure>, CliError> {
     let roots = modules.map(|(subject, package, version)| ClosureRoot { subject, package, version, own: OwnDir::Out });
-    let walked = closure_digests(root, stamps, roots, lock, checkout_dirs, standing_followed, rows, frame)?;
-    let mut digests = blaze_run::guarded::GuardedVec::with_capacity_in(walked.len(), heap);
+    let walked = closure_digests(root, stamps, roots, lock, checkout_dirs, standing_followed, rows)?;
+    let mut digests = blaze_run::guarded::GuardedVec::with_capacity(walked.len());
     for one in walked.iter() {
         if !one.locked {
-            return Ok(Err(crate::names::ScriptClosure::NoLockEntry { package: one.package, version: one.version }));
+            return Ok(Err(crate::names::ScriptClosure::NoLockEntry { package: one.package.into(), version: one.version.into() }));
         }
         digests.push((one.subject, one.digest));
     }
@@ -1201,41 +1155,39 @@ struct Walked<'a> {
 fn with_script_manifest<R>(
     root: &Path,
     path: &str,
-    frame: &Frame,
     read: impl FnOnce(&toml::Value) -> R,
 ) -> Result<R, CliError> {
     let mut bytes = std::vec::Vec::new();
     sweep::read_checkout_file(root, path, &mut bytes).map_err(CliError::from)?;
     let refused = |err: &dyn core::fmt::Display| {
-        CliError::Program(crate::ManifestRefused::of(&format_args!("{path}: {err}"), frame))
+        CliError::Program(crate::ManifestRefused::of(&format_args!("{path}: {err}")))
     };
     let text = core::str::from_utf8(bytes.as_slice()).map_err(|err| refused(&err))?;
     let doc = toml::from_str::<toml::Value>(text).map_err(|err| refused(&err))?;
     Ok(read(&doc))
 }
 
-fn script_manifest_path<'f>(dir: &str, frame: &'f Frame) -> &'f str {
+fn script_manifest_path(dir: &str) -> Cow<'static, str> {
     if dir.is_empty() {
-        MANIFEST
+        Cow::Borrowed(MANIFEST)
     } else {
-        &*frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{dir}/{MANIFEST}")).as_str())
+        Cow::Owned(format!("{dir}/{MANIFEST}"))
     }
 }
 
 /// Like layout's root search, stop at the nearest enclosing workspace that
 /// hasn't excluded the package. The checkout anchor bounds the search.
-fn enclosing_script_workspace<'f>(
+fn enclosing_script_workspace(
     root: &Path,
     dir: &str,
-    frame: &'f Frame,
-) -> Result<&'f str, CliError> {
+) -> Result<Cow<'static, str>, CliError> {
     let mut ancestor = dir;
     while !ancestor.is_empty() {
         ancestor = ancestor.rsplit_once('/').map_or("", |(parent, _)| parent);
-        let path = script_manifest_path(ancestor, frame);
+        let path = script_manifest_path(ancestor);
         let relative = dir[ancestor.len()..].trim_start_matches('/');
-        if sweep::stat_checkout_entry(root, path)?.is_some()
-            && with_script_manifest(root, path, frame, |doc| {
+        if sweep::stat_checkout_entry(root, &path)?.is_some()
+            && with_script_manifest(root, &path, |doc| {
                 doc.get("workspace").map_or(false, |ws| !crate::run_package::left_out(ws, relative))
             })?
         {
@@ -1243,33 +1195,31 @@ fn enclosing_script_workspace<'f>(
         }
     }
     Err(CliError::Program(crate::ManifestRefused::of(
-        &format_args!("{}: no workspace for inherited build dependencies", script_manifest_path(dir, frame)), frame,
+        &format_args!("{}: no workspace for inherited build dependencies", script_manifest_path(dir)),
     )))
 }
 
 /// Reconstruct the layout's `DepKind::Build` names for a checkout script. The persisted
 /// graph's lock edges do not distinguish build, runtime and dev dependencies.
-fn build_dep_package_names<'f>(
+fn build_dep_package_names(
     root: &Path,
     dir: &str,
     kind: blaze_world::PathKind,
-    frame: &'f Frame,
-) -> Result<std::collections::BTreeSet<&'f str, &'f Frame>, CliError> {
-    let manifest = script_manifest_path(dir, frame);
-    let mut names: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new();
-    let alloc = frame.arena().alloc();
-    let mut workspace_keys: Scratch<&'f str> = { Scratch::new(alloc) };
-    let (own_workspace, explicit) = with_script_manifest(root, manifest, frame, |doc| {
+) -> Result<std::collections::BTreeSet<String>, CliError> {
+    let manifest = script_manifest_path(dir);
+    let mut names = std::collections::BTreeSet::new();
+    let mut workspace_keys = Vec::new();
+    let (own_workspace, explicit) = with_script_manifest(root, &manifest, |doc| {
         let mut collect = |table: &toml::Value| {
             // Match blaze-manifest layout/raw.rs dep_tables, including pre-2024 spelling.
             for spelling in ["build-dependencies", "build_dependencies"] {
                 let Some(deps) = table.get(spelling) else { continue };
                 for (key, dep) in deps.as_table().into_iter().flat_map(|table| table.iter()) {
                     if dep.get("workspace").and_then(|w| w.as_bool()) == Some(true) {
-                        workspace_keys.push(&*frame.alloc_str(key));
+                        workspace_keys.push(key.to_owned());
                     } else {
                         let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(key);
-                        names.insert(&*frame.alloc_str(package));
+                        names.insert(package.to_owned());
                     }
                 }
             }
@@ -1281,35 +1231,35 @@ fn build_dep_package_names<'f>(
             }
         }
         let explicit = doc.get("package").and_then(|p| p.get("workspace"))
-            .and_then(|w| w.as_str()).map(|path| &*frame.alloc_str(path));
+            .and_then(|w| w.as_str()).map(str::to_owned);
         (doc.get("workspace").is_some(), explicit)
     })?;
     if !workspace_keys.is_empty() {
         let path = match kind {
-            blaze_world::PathKind::Member => active_root_manifest(frame),
-            blaze_world::PathKind::External if own_workspace => manifest,
+            blaze_world::PathKind::Member => active_root_manifest(),
+            blaze_world::PathKind::External if own_workspace => Cow::Borrowed(manifest.as_ref()),
             blaze_world::PathKind::External => match explicit {
                 Some(rel) => {
-                    let base = crate::run_package::join_within_ceiling(dir, rel, frame).ok_or_else(|| {
+                    let base = crate::run_package::join_within_ceiling(dir, &rel).ok_or_else(|| {
                         CliError::Program(crate::ManifestRefused::of(
-                            &format_args!("{manifest}: package.workspace '{rel}' leaves the checkout"), frame,
+                            &format_args!("{manifest}: package.workspace '{rel}' leaves the checkout"),
                         ))
                     })?;
-                    script_manifest_path(base, frame)
+                    script_manifest_path(&base)
                 }
-                None => enclosing_script_workspace(root, dir, frame)?,
+                None => enclosing_script_workspace(root, dir)?,
             },
         };
-        with_script_manifest(root, path, frame, |doc| {
+        with_script_manifest(root, &path, |doc| {
             let deps = doc.get("workspace").and_then(|w| w.get("dependencies"));
-            for &key in workspace_keys.iter() {
-                let Some(dep) = deps.and_then(|table| table.get(key)) else {
+            for key in &workspace_keys {
+                let Some(dep) = deps.and_then(|table| table.get(key.as_str())) else {
                     return Err(CliError::Program(crate::ManifestRefused::of(
-                        &format_args!("{path}: missing workspace.dependencies.{key} required by {manifest}"), frame,
+                        &format_args!("{path}: missing workspace.dependencies.{key} required by {manifest}"),
                     )));
                 };
                 let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(key);
-                names.insert(&*frame.alloc_str(package));
+                names.insert(package.to_owned());
             }
             Ok(())
         })??;
@@ -1322,38 +1272,35 @@ fn build_dep_package_names<'f>(
 /// directory's rows read once (copied from `standing_followed` when it stood), tagged
 /// [`sweep::POST_GRAPH_MACRO`]; each root's digest of its directories' `MacroFiles` rows.
 /// Sorted by subject.
-#[expect(clippy::too_many_arguments, reason = "post-graph sweep handles, the roots, lock, checkout dirs and standing rows")]
-fn closure_digests<'a, 'f>(
+fn closure_digests<'a>(
     root: &Path,
     stamps: &impl Stamps,
     roots: impl Iterator<Item = ClosureRoot<'a>>,
-    lock: &blaze_manifest::lock::Lock<'_>,
+    lock: &blaze_manifest::lock::Lock,
     checkout_dirs: &[crate::graph::CheckoutDir],
-    standing_followed: Option<&crate::sweep::Followed<'_>>,
-    rows: &mut Rows<'_>,
-    frame: &'f Frame,
-) -> Result<GuardedVec<'f, Walked<'a>>, CliError> {
+    standing_followed: Option<&crate::sweep::Followed>,
+    rows: &mut Rows,
+) -> Result<std::vec::Vec<Walked<'a>>, CliError> {
     let pkg_count = lock.packages.len();
-    let alloc = frame.arena().alloc();
-    let mut dir_of_lock: Scratch<Option<&crate::graph::CheckoutDir>> = { Scratch::with_capacity(pkg_count, alloc) };
+    let mut dir_of_lock: Vec<Option<&crate::graph::CheckoutDir>> = { Vec::with_capacity(pkg_count) };
     dir_of_lock.resize(pkg_count, None);
     for entry in checkout_dirs.iter() {
         if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
             *slot = Some(entry);
         }
     }
-    let mut seen_gen: Scratch<u32> = { Scratch::with_capacity(pkg_count, alloc) };
+    let mut seen_gen: Vec<u32> = { Vec::with_capacity(pkg_count) };
     seen_gen.resize(pkg_count, 0);
     let mut epoch = 0u32;
     // The generation stamp admits each package at most once per root. Reuse
     // the workspace and retain only each root's actual directory slice.
-    let mut lock_stack = { Scratch::with_capacity(pkg_count, alloc) };
-    let mut closure_dirs: Scratch<&str> = { Scratch::with_capacity(checkout_dirs.len(), alloc) };
-    let mut ver_buf = blaze_own::String::new_in(frame);
-    let mut seen_subjects: std::collections::BTreeSet<ContentId, &Frame> = std::collections::BTreeSet::new();
-    let mut needed_dirs: std::collections::BTreeSet<&str, &Frame> = std::collections::BTreeSet::new();
-    let mut per_macro: Scratch<(ClosureRoot<'a>, bool, &[&str])> =
-        { Scratch::with_capacity(roots.size_hint().0.min(pkg_count), alloc) };
+    let mut lock_stack = { Vec::with_capacity(pkg_count) };
+    let mut closure_dirs: Vec<&str> = { Vec::with_capacity(checkout_dirs.len()) };
+    let mut ver_buf = String::new();
+    let mut seen_subjects: std::collections::BTreeSet<ContentId> = std::collections::BTreeSet::new();
+    let mut needed_dirs: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    let mut per_macro: Vec<(ClosureRoot<'a>, bool, Vec<&str>)> =
+        { Vec::with_capacity(roots.size_hint().0.min(pkg_count)) };
     for one in roots {
         let ClosureRoot { subject, package: pkg_name, version: pkg_version, own } = one;
         if !seen_subjects.insert(subject) {
@@ -1381,7 +1328,7 @@ fn closure_digests<'a, 'f>(
             // build-script inputs (Rules 21 & 60).
             let build_dep_filter = match (own, dir_of_lock.get(root_id.index())) {
                 (OwnDir::Out, Some(Some(root_dir))) => {
-                    Some(build_dep_package_names(root, root_dir.dir.as_str(), root_dir.kind, frame)?)
+                    Some(build_dep_package_names(root, root_dir.dir.as_str(), root_dir.kind)?)
                 }
                 (OwnDir::In, _) | (OwnDir::Out, None | Some(None)) => None,
             };
@@ -1421,9 +1368,9 @@ fn closure_digests<'a, 'f>(
                 }
             }
             closure_dirs.sort_unstable();
-            crate::guarded::dedup_sorted(&mut closure_dirs);
+            closure_dirs.dedup();
         }
-        { per_macro.push((one, found.is_some(), frame.alloc_slice_copy(closure_dirs.as_slice()))); }
+        per_macro.push((one, found.is_some(), closure_dirs.clone()));
     }
     for leaf in rows.of(sweep::LeafKind::MacroFiles) {
         if !leaf.absent() {
@@ -1431,13 +1378,13 @@ fn closure_digests<'a, 'f>(
         }
     }
     for &dir in needed_dirs.iter() {
-        let copied = standing_followed.map_or(false, |followed| crate::macro_files::copy_standing_rows(followed, dir, rows, frame));
+        let copied = standing_followed.map_or(false, |followed| crate::macro_files::copy_standing_rows(followed, dir, rows));
         if !copied {
-            crate::macro_files::read_row_with_flags(root, stamps, dir, sweep::POST_GRAPH_MACRO, rows, frame)?;
+            crate::macro_files::read_row_with_flags(root, stamps, dir, sweep::POST_GRAPH_MACRO, rows)?;
         }
     }
-    let present = crate::macro_files::present_macro_files(rows, frame);
-    let mut digests = GuardedVec::with_capacity_in(per_macro.len(), alloc);
+    let present = crate::macro_files::present_macro_files(rows);
+    let mut digests = std::vec::Vec::with_capacity(per_macro.len());
     for (one, locked, closure_dirs) in per_macro.iter() {
         digests.push(Walked { subject: one.subject, package: one.package, version: one.version, locked: *locked, digest: crate::macro_files::closure_digest(&present, closure_dirs) });
     }
@@ -1446,7 +1393,7 @@ fn closure_digests<'a, 'f>(
 }
 
 /// Where a refusal is: the manifest's id and the span, when it names one.
-fn place_of(error: &LayoutError<'_>) -> (Option<u32>, Option<Span>) {
+fn place_of(error: &LayoutError) -> (Option<u32>, Option<Span>) {
     let span = match error {
         LayoutError::Expected { at, .. }
         | LayoutError::Semver { at, .. }
@@ -1471,17 +1418,17 @@ fn place_of(error: &LayoutError<'_>) -> (Option<u32>, Option<Span>) {
 
 /// A refusal's words, without the reader's own `manifest N bytes a..b: ` place (the finding is
 /// placed by its range).
-fn refusal<'f>(error: &LayoutError<'_>, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
-    let whole = blaze_own::text::format(frame, core::format_args!("{error}"));
+fn refusal(error: &LayoutError) -> String {
+    let whole = std::fmt::format(core::format_args!("{error}"));
     let words = match whole.strip_prefix("manifest ").and_then(|rest| rest.split_once(": ")) {
         Some((_, words)) => words,
         None => whole.as_str(),
     };
-    blaze_own::String::from_str_in(words, frame)
+    String::from(words)
 }
 
 /// The digest a member's part is found by in the root's record: its share of the layout.
-fn member_source(made: &Made<'_>) -> Result<ContentId, CliError> {
+fn member_source(made: &Record) -> Result<ContentId, CliError> {
     let mut h = blaze_ids::Hasher::new(MEMBER_SOURCE_DOMAIN);
     h.update(&made.out.0);
     for (rule, start, end, at, to) in made.findings.iter() {
@@ -1502,7 +1449,7 @@ fn member_source(made: &Made<'_>) -> Result<ContentId, CliError> {
 /// `[target.'cfg(..)']` table too: which of them the features and the target turn on is the
 /// unit graph's to resolve, later, and a listing that holds one more member only checks more
 /// (`run`'s closure is a superset of what the program reaches, never a subset: run_scope.rs).
-fn member_deps<'m, 'a>(member: &'m layout::Member<'a>) -> impl Iterator<Item = (usize, &'m layout::Dependency<'a>)> + 'm {
+fn member_deps<'m, 'a>(member: &'m layout::Member) -> impl Iterator<Item = (usize, &'m layout::Dependency)> + 'm {
     member.dependencies.iter().filter(|dep| dep.kind != layout::DepKind::Dev).filter_map(|dep| match dep.source {
         Source::Member(to) => Some((to, dep)),
         Source::Path(_) | Source::Registry { .. } | Source::Git { .. } | Source::Outside(_) => None,
@@ -1516,14 +1463,14 @@ fn member_deps<'m, 'a>(member: &'m layout::Member<'a>) -> impl Iterator<Item = (
 /// member's units say so by a finding ([`member_units`]). COST: each member once, and each of
 /// its dependencies found again by its place (`nth`), so the sum of each member's dependency
 /// count squared: a few hundred steps on tempo's 60 members.
-fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Scratch<usize>, CliError> {
+fn deps_first(members: &[layout::Member]) -> Result<Vec<usize>, CliError> {
     let invalid = || CliError::Text { what: "invalid member index during dependency traversal" };
-    let mut order: Scratch<usize> = { Scratch::with_capacity(members.len(), alloc) };
+    let mut order: Vec<usize> = { Vec::with_capacity(members.len()) };
     // 0: not met, 1: being walked, 2: placed.
-    let mut state: Scratch<u8> = { Scratch::with_capacity(members.len(), alloc) };
+    let mut state: Vec<u8> = { Vec::with_capacity(members.len()) };
     state.extend(members.iter().map(|_| 0u8));
     // Each member being walked, with how many of its dependencies were looked at.
-    let mut stack: Scratch<(usize, usize)> = { Scratch::new(alloc) };
+    let mut stack: Vec<(usize, usize)> = { Vec::new() };
     for start in 0..members.len() {
         let slot = state.get_mut(start).ok_or_else(invalid)?;
         if *slot != 0 {
@@ -1560,15 +1507,14 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
 /// and source once made ([`deps_first`] makes a member's dependencies first). A dependency's
 /// part is at the source the root's units list it by (`member_source`), so both records name
 /// one part one way; one not made yet is a member this one is being walked from, a cycle.
-fn member_units<'f>(
+fn member_units(
     name: Name,
-    member: &layout::Member<'_>,
+    member: &layout::Member,
     _text: &str,
     toolchain: blaze_toolchain::ToolchainId,
-    (members, listed): (&[layout::Member<'_>], &[Option<(Name, ContentId)>]),
-    frame: &'f Frame,
-) -> Result<Made<'f>, CliError> {
-    let mut made = Made::new_in(name, frame);
+    (members, listed): (&[layout::Member], &[Option<(Name, ContentId)>]),
+) -> Result<Record, CliError> {
+    let mut made = Record::new(name);
     let edition = crate::work::FileEdition::of_package(member.edition).byte();
     // Every crate root the graph makes a unit of is a part: the library, the binaries, and the
     // integration tests, examples and benches the layout read (`extras`: a unit whose root no
@@ -1593,7 +1539,7 @@ fn member_units<'f>(
             }
             None => {
                 let back = members.get(to).map_or("", |to| to.name.as_str());
-                let words = blaze_own::text::format(frame, core::format_args!("the package `{}` depends on `{back}`, a workspace member that depends back on it: a cycle of dependencies (dev-dependencies aside)", member.name.as_str()));
+                let words = std::fmt::format(core::format_args!("the package `{}` depends on `{back}`, a workspace member that depends back on it: a cycle of dependencies (dev-dependencies aside)", member.name.as_str()));
                 made.find(UNREAD, (dep.span.start, dep.span.end), &[words.as_str()]);
             }
         }
@@ -1611,7 +1557,7 @@ fn member_units<'f>(
     // (rule 3: left out, never quietly): it is in no unit, and the member's other targets and
     // every other member are read as before. The layout keeps them in manifest-byte order.
     for refused in member.refused_targets.iter() {
-        let why = blaze_own::text::format(frame, core::format_args!("{}", refused.why));
+        let why = std::fmt::format(core::format_args!("{}", refused.why));
         made.find(
             TARGET_REFUSED,
             (refused.at.start, refused.at.end),
@@ -1639,9 +1585,8 @@ fn member_units<'f>(
     Ok(made)
 }
 
-/// The units task `task`: the root's or a member's, from the request's layout, copied into
-/// `frame` (the batch's); a frame that refuses the copy fails the task as a hole.
-pub(crate) fn run<'f>(laid: &Laid<'_>, task: &Task<'_>, frame: &'f Frame) -> Result<Did<'f>, CliError> {
+/// Copies the root or member record for the task from the request's layout.
+pub(crate) fn run(laid: &Laid<'_>, task: &Task) -> Result<Did, CliError> {
     let made = if task.name == laid.root.name {
         &laid.root
     } else {
@@ -1650,24 +1595,19 @@ pub(crate) fn run<'f>(laid: &Laid<'_>, task: &Task<'_>, frame: &'f Frame) -> Res
         };
         made
     };
-    copy_units(laid, made, task.source, frame)
+    copy_units(laid, made, task.source)
 }
 
-pub(crate) fn copy_units<'f>(laid: &Laid<'_>, made: &Made<'_>, source: ContentId, frame: &'f Frame) -> Result<Did<'f>, CliError> {
-    Ok(match made.clone() {
-        Ok(mut held) => {
-            if made.name == laid.root.name {
-                let erased = blaze_own::Erased::new(frame);
-                let bytes = { let alloc = erased.handle(); WorkspaceUnits::pack(&laid.members, source, alloc) }?;
-                held.payload.extend_from_slice(&bytes);
-            }
-            Did::Done(held)
-        }
-        Err(_) => crate::work::held_refused(made.name),
-    })
+pub(crate) fn copy_units(laid: &Laid<'_>, made: &Record, source: ContentId) -> Result<Did, CliError> {
+    let mut record = made.clone();
+    if made.name == laid.root.name {
+        let bytes = WorkspaceUnits::pack(&laid.members, source)?;
+        record.payload.extend_from_slice(&bytes);
+    }
+    Ok(Did::Done(record))
 }
 
-impl<A: core::alloc::Allocator + Copy> crate::work::Record<A> {
+impl crate::work::Record {
     /// A finding of `rule` at `at`, its message the pieces in order.
     pub(crate) fn find(&mut self, rule: u16, at: (u32, u32), pieces: &[&str]) {
         let start = self.messages.len();
@@ -1682,13 +1622,12 @@ impl<A: core::alloc::Allocator + Copy> crate::work::Record<A> {
 mod tests {
 
     use crate::own_process::TestValue;
-    use blaze_mem::{Frame, Tag};
     use std::path::Path;
     use tempfile::{TempDir, tempdir_in};
 
     use super::{
         ActiveManifestGuard, ActivePackagesGuard,
-        CliError, ContentId, Laid, Locate, Made, Name, Part, Rows, UNREAD, UnitKind, WorkspaceUnits,
+        CliError, ContentId, Laid, Locate, Record, Name, Part, Rows, UNREAD, UnitKind, WorkspaceUnits,
         active_manifest_path, build_dep_package_names, emit_proc_macro_lock_files, lay,
         lay_with_manifest, lock_path_for, manifest_start_dir, parts_out,
         script_closure_digests, sweep,
@@ -1711,21 +1650,17 @@ mod tests {
 
     #[test]
     fn workspace_units_round_trip_preserves_member_cutoffs() {
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let frame = &frame;
-        let erased = blaze_own::Erased::new(frame);
-        let alloc = erased.handle();
         let source = ContentId::of("workspace units test", b"layout");
-        let mut members = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
+        let mut members = blaze_run::guarded::GuardedVec::new();
         for path in [b"b/Cargo.toml".as_slice(), b"a/Cargo.toml"] {
             let name = Name::manifest(path);
-            let mut member = Made::new_in(name, frame);
+            let mut member = Record::new(name);
             member.parts.push(Part { name: Name::file(path), locate: Locate::File { edition: 0 }, place: 10 });
             member.find(UNREAD, (4, 8), &["one manifest finding"]);
             member.out = parts_out(&member.parts);
             members.push((name, member));
         }
-        let bytes = { WorkspaceUnits::pack(&members, source, alloc) }.must("packed units");
+        let bytes = { WorkspaceUnits::pack(&members, source) }.must("packed units");
         let packed = WorkspaceUnits::open(&bytes).must("whole workspace units");
         assert_eq!(packed.len(), members.len());
         for (name, made) in members.iter() {
@@ -1740,7 +1675,7 @@ mod tests {
         }
         members[0].1.parts[0].locate = Locate::File { edition: 4 };
         members[0].1.out = parts_out(&members[0].1.parts);
-        let edited = { WorkspaceUnits::pack(&members, source, alloc) }.must("packed edit");
+        let edited = { WorkspaceUnits::pack(&members, source) }.must("packed edit");
         let edited = WorkspaceUnits::open(&edited).must("whole edited units");
         let unchanged = packed.index(members[1].0).must("unchanged member");
         let changed = packed.index(members[0].0).must("changed member");
@@ -1755,11 +1690,9 @@ mod tests {
     fn an_external_dependency_reads_the_lockfile() {
         let checkout = checkout(&[("Cargo.toml", HELLO), ("src/main.rs", "fn main() {}"), ("Cargo.lock", "version = 4\n")]);
         let root = checkout.path();
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let frame = &frame;
-        let erased = blaze_own::Erased::new(frame);
-        let mut rows = Rows::new_in(frame);
-        let laid = lay(root, &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).must("laid");
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
+        let laid = lay(root, &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).must("laid");
         let [(_, member)] = laid.members.as_slice() else { panic!("one member") };
         assert!(member.findings.is_empty());
         // An outside dependency is the unit-graph job's to read: nothing is said of it here, but
@@ -1776,10 +1709,9 @@ mod tests {
             ("src/main.rs", "fn main() {}"),
             ("Cargo.lock", "version = 4\n"),
         ]);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let mut rows = Rows::new_in(&frame);
-        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), &frame, erased.handle()).expect("layout");
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
+        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).expect("layout");
         let [(_, member)] = laid.members.as_slice() else { panic!("one member") };
         assert!(member.findings.is_empty());
         assert!(laid.root.findings.iter().all(|finding| finding.0 == crate::fetch::LOCK_UNREAD));
@@ -1795,15 +1727,14 @@ mod tests {
             ("vendor/libs/pkg/Cargo.toml", "[build-dependencies]\nhelper.workspace = true\n"),
             ("other/Cargo.toml", "[package]\nworkspace = \"../vendor\"\n[build-dependencies]\nhelper.workspace = true\n"),
         ]);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let names = build_dep_package_names(root.path(), "app", blaze_world::PathKind::Member, &frame).expect("build dependencies");
+        let names = build_dep_package_names(root.path(), "app", blaze_world::PathKind::Member).expect("build dependencies");
         assert!(names.contains("real-helper"));
         assert!(names.contains("real-native"));
         assert!(!names.contains("helper"));
         assert!(!names.contains("runtime"));
-        assert!(build_dep_package_names(root.path(), "missing", blaze_world::PathKind::Member, &frame).is_err());
+        assert!(build_dep_package_names(root.path(), "missing", blaze_world::PathKind::Member).is_err());
         for dir in ["vendor/libs/pkg", "other"] {
-            let names = build_dep_package_names(root.path(), dir, blaze_world::PathKind::External, &frame).expect("nested workspace");
+            let names = build_dep_package_names(root.path(), dir, blaze_world::PathKind::External).expect("nested workspace");
             assert!(names.contains("nested-helper"));
             assert!(!names.contains("real-helper"));
         }
@@ -1827,12 +1758,10 @@ mod tests {
             ("crates/other/src/lib.rs", "pub fn o() {}\n"),
         ]);
         let run_lay = |selected: &[&str]| {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
-            let _guard = ActivePackagesGuard::enter_with_tests(selected, true, heap.shared());
-            let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("lay");
+            let mut rows = Rows::new();
+            let _guard = ActivePackagesGuard::enter_with_tests(selected, true, std::alloc::Global);
+            let locks = crate::fetch::FetchStorage::default();
+            let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
             (
                 laid.parts.is_some(),
                 laid.root.findings.iter().any(|finding| finding.0 == crate::fetch::LOCK_UNREAD),
@@ -1867,75 +1796,73 @@ mod tests {
             ("crates/dev-dep/src/lib.rs", "pub fn d1() {}\n"),
         ]);
         let snapshot = || {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("layout");
+                blaze_toolchain::ToolchainId([0; 32]), &locks).expect("layout");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
             let lock = laid.lock.as_ref().expect("lock").lock;
             let members = laid.parts.as_ref().expect("parts").member_dirs();
             let app_id = lock.named("app").next().expect("app in lock");
             let bdep_id = lock.named("build-dep").next().expect("build-dep in lock");
-            let mut bs_deps = blaze_unit_graph::scratch(heap.alloc());
+            let mut bs_deps = Vec::new();
             bs_deps.push(blaze_unit_graph::UnitDep {
-                name: blaze_unit_graph::Text::from_str_in("build_dep", heap.alloc()),
+                name: String::from("build_dep"),
                 unit: blaze_unit_graph::UnitId(1),
             });
-            let mut units = blaze_unit_graph::scratch(heap.alloc());
+            let mut units = Vec::new();
             units.push(blaze_unit_graph::Unit {
                 package: app_id,
-                name: blaze_unit_graph::Text::from_str_in("app", heap.alloc()),
-                version: blaze_unit_graph::Text::from_str_in("0.1.0", heap.alloc()),
+                name: String::from("app"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::BuildScript,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
                 edition: edition::PackageEdition::DEFAULT,
-                crate_name: blaze_unit_graph::Text::from_str_in("build_script_build", heap.alloc()),
-                root: blaze_unit_graph::Text::from_str_in("build.rs", heap.alloc()),
-                features: blaze_unit_graph::scratch(heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
+                crate_name: String::from("build_script_build"),
+                root: String::from("build.rs"),
+                features: Vec::new(),
+                cfg: Vec::new(),
                 deps: bs_deps,
                 build_script: None,
                 links: None,
             });
             units.push(blaze_unit_graph::Unit {
                 package: bdep_id,
-                name: blaze_unit_graph::Text::from_str_in("build-dep", heap.alloc()),
-                version: blaze_unit_graph::Text::from_str_in("0.1.0", heap.alloc()),
+                name: String::from("build-dep"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::Lib,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Host,
                 edition: edition::PackageEdition::DEFAULT,
-                crate_name: blaze_unit_graph::Text::from_str_in("build_dep", heap.alloc()),
-                root: blaze_unit_graph::Text::from_str_in("src/lib.rs", heap.alloc()),
-                features: blaze_unit_graph::scratch(heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
-                deps: blaze_unit_graph::scratch(heap.alloc()),
+                crate_name: String::from("build_dep"),
+                root: String::from("src/lib.rs"),
+                features: Vec::new(),
+                cfg: Vec::new(),
+                deps: Vec::new(),
                 build_script: None,
                 links: None,
             });
             let graph = blaze_unit_graph::UnitGraph {
                 units,
                 resolver: blaze_unit_graph::Resolver::V2,
-                meta: blaze_unit_graph::scratch(heap.alloc()),
-                left_out: blaze_unit_graph::scratch(heap.alloc()),
+                meta: Vec::new(),
+                left_out: Vec::new(),
             };
             let files = crate::macro_files::script_files_digest_in_dir(root.path(),
-                "crates/app", "build.rs", &frame, &frame).expect("script files");
+                "crates/app", "build.rs").expect("script files");
             let deps = blaze_proc_macro::script_unit::script_deps_digest_with(
                 &graph, None, lock, blaze_unit_graph::UnitId(0),
                 |dep_pkg| {
                     let member = members.iter().find(|p| p.id == dep_pkg).expect("build dependency member");
-                    crate::macro_files::package_files_digest_in_dir(root.path(), member.dir.as_str(), &frame, &frame)
-                }, &frame,
+                    crate::macro_files::package_files_digest_in_dir(root.path(), member.dir.as_str())
+                },
             ).expect("deps");
             let subject = crate::script_modules::subject(crate::scripts::RanAs::Native, "app", "0.1.0", &[]);
             let mut hasher = blaze_ids::Hasher::new("units test: script module subject + files + deps");
             hasher.update(&subject.0);
-            for part in [Some(files), deps.as_deref()] {
+            for part in [Some(files.as_str()), deps.as_deref()] {
                 let part = part.unwrap_or("");
                 hasher.update(&u64::try_from(part.len()).expect("part length").to_le_bytes());
                 hasher.update(part.as_bytes());
@@ -1979,33 +1906,30 @@ mod tests {
             ("vendor/unused/src/lib.rs", ""),
         ]);
         let snapshot = || {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let mut laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("lay");
+                blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
             let tracked: std::vec::Vec<_> = rows.rows.iter().filter(|l| !l.absent())
                 .map(|l| std::string::String::from(rows.path(l))).collect();
             let roots: std::vec::Vec<_> = laid.path_roots.iter()
-                .map(|(p, _)| std::string::String::from(*p)).collect();
+                .map(|(p, _)| p.clone()).collect();
             let parts = laid.parts.take().expect("parts");
             let lock = laid.lock.as_ref().expect("lock");
             let desc = || blaze_unit_graph::TargetDesc {
-                triple: blaze_unit_graph::Text::from_str_in("aarch64-apple-darwin", heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
+                triple: String::from("aarch64-apple-darwin"),
+                cfg: Vec::new(),
             };
-            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false, heap, &frame);
+            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false);
             let dirs: std::vec::Vec<_> = graph.member_dirs().iter()
                 .map(|d| (std::string::String::from(d.dir.as_str()), d.kind)).collect();
-            let made = blaze_drive::unit_graph_task::run(graph.inputs(), lock.lock, NoRecords,
+            let made = blaze_drive::unit_graph_task::run(&graph.inputs(), lock.lock, NoRecords,
                 blaze_fetch::pack::PackView::open_source_put,
-                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] },
-                heap.alloc()).expect("graph");
+                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }).expect("graph");
             let blaze_drive::unit_graph_task::Entry::Made(made) = made else { panic!("graph needs no fetch") };
-            let decoded = blaze_unit_graph::record::decode(made.record.as_slice(), heap.alloc()).expect("decode");
+            let decoded = blaze_unit_graph::record::decode(made.record.as_slice()).expect("decode");
             let units: std::vec::Vec<_> = decoded.graph.units.iter()
                 .map(|u| std::string::String::from(u.name.as_str())).collect();
             (source, tracked, roots, dirs, units)
@@ -2040,28 +1964,26 @@ mod tests {
         fn resolved(root: &std::path::Path, manifest: Option<&str>) ->
             (ContentId, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>)
         {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let mut laid = lay_with_manifest(root, &FromMeta { swept_at_ns: 0 }, &mut rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle(), manifest).expect("lay");
+                blaze_toolchain::ToolchainId([0; 32]), &locks, manifest).expect("lay");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-            let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)));
             let reads = rows.rows.iter().map(|l| std::string::String::from(rows.path(l))).collect();
-            let roots = laid.path_roots.iter().map(|(p, _)| std::string::String::from(*p)).collect();
+            let roots = laid.path_roots.iter().map(|(p, _)| p.clone()).collect();
             let parts = laid.parts.take().expect("parts");
             let lock = laid.lock.as_ref().expect("lock");
             let desc = || blaze_unit_graph::TargetDesc {
-                triple: blaze_unit_graph::Text::from_str_in("aarch64-apple-darwin", heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
+                triple: String::from("aarch64-apple-darwin"),
+                cfg: Vec::new(),
             };
-            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false, heap, &frame);
-            let made = blaze_drive::unit_graph_task::run(graph.inputs(), lock.lock, NoRecords,
+            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false);
+            let made = blaze_drive::unit_graph_task::run(&graph.inputs(), lock.lock, NoRecords,
                 blaze_fetch::pack::PackView::open_source_put,
-                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }, heap.alloc()).expect("graph");
+                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }).expect("graph");
             let blaze_drive::unit_graph_task::Entry::Made(made) = made else { panic!("expected graph") };
-            let decoded = blaze_unit_graph::record::decode(made.record.as_slice(), heap.alloc()).expect("decode");
+            let decoded = blaze_unit_graph::record::decode(made.record.as_slice()).expect("decode");
             let units = decoded.graph.units.iter().map(|u| std::string::String::from(u.name.as_str())).collect();
             (source, reads, roots, units)
         }
@@ -2110,23 +2032,21 @@ mod tests {
             ("Cargo.lock", "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"cfg-if\"]\n[[package]]\nname = \"cfg-if\"\nversion = \"1.0.4\"\n"),
             ("src/main.rs", "fn main() {}\n"),
         ]);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let heap = blaze_own::testing::heap();
-        let erased = blaze_own::Erased::new(&frame);
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
         let mut laid = lay(outside.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-            blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("lay outside patch");
-        let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)), &frame);
+            blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay outside patch");
+        let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)));
         let parts = laid.parts.take().expect("parts");
         let lock = laid.lock.as_ref().expect("lock");
         let desc = || blaze_unit_graph::TargetDesc {
-            triple: blaze_unit_graph::Text::from_str_in("aarch64-apple-darwin", heap.alloc()),
-            cfg: blaze_unit_graph::scratch(heap.alloc()),
+            triple: String::from("aarch64-apple-darwin"),
+            cfg: Vec::new(),
         };
-        let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false, heap, &frame);
-        let result = blaze_drive::unit_graph_task::run(graph.inputs(), lock.lock, NoRecords,
+        let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false);
+        let result = blaze_drive::unit_graph_task::run(&graph.inputs(), lock.lock, NoRecords,
             blaze_fetch::pack::PackView::open_source_put,
-            blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }, heap.alloc());
+            blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] });
         match result {
             Err(blaze_drive::unit_graph_task::UnitGraphTaskError::Resolve(
                 blaze_unit_graph::UnitError::PathOutsideAnchor { package, dep, path })) =>
@@ -2152,14 +2072,12 @@ mod tests {
             ("crates/unrelated/src/lib.rs", ""),
         ]);
         let snapshot = || {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("lay");
+                blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-            let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)));
             let macro_dirs: std::vec::Vec<_> = rows.of(sweep::LeafKind::MacroFiles)
                 .filter(|l| !l.absent()).map(|l| std::string::String::from(rows.path(l))).collect();
             let lock = laid.lock.as_ref().expect("lock").lock;
@@ -2169,26 +2087,26 @@ mod tests {
             let pkg_id = lock.named("unibind").next().expect("unibind in lock");
             let unit = blaze_unit_graph::Unit {
                 package: pkg_id,
-                name: blaze_unit_graph::Text::from_str_in("unibind", heap.alloc()),
-                version: blaze_unit_graph::Text::from_str_in("0.1.0", heap.alloc()),
+                name: String::from("unibind"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::ProcMacro,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Host,
                 edition: edition::PackageEdition::DEFAULT,
-                crate_name: blaze_unit_graph::Text::from_str_in("unibind", heap.alloc()),
-                root: blaze_unit_graph::Text::from_str_in("src/lib.rs", heap.alloc()),
-                features: blaze_unit_graph::scratch(heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
-                deps: blaze_unit_graph::scratch(heap.alloc()),
+                crate_name: String::from("unibind"),
+                root: String::from("src/lib.rs"),
+                features: Vec::new(),
+                cfg: Vec::new(),
+                deps: Vec::new(),
                 build_script: None, links: None,
             };
             let empty_git = Default::default();
             let empty_graph = blaze_unit_graph::UnitGraph {
-                units: blaze_unit_graph::scratch(heap.alloc()), resolver: blaze_unit_graph::Resolver::V2,
-                meta: blaze_unit_graph::scratch(heap.alloc()), left_out: blaze_unit_graph::scratch(heap.alloc()),
+                units: Vec::new(), resolver: blaze_unit_graph::Resolver::V2,
+                meta: Vec::new(), left_out: Vec::new(),
             };
             let identity = blaze_world::procs::identify(lock, &locked, &empty_git, &empty_graph, &unit,
-                "test-compiler", |id| Ok(place.member_files(id)), heap.alloc())
+                "test-compiler", |id| Ok(place.member_files(id)))
                 .expect("identify io").expect("identify across dev-dep lock closure");
             (source, macro_dirs, identity.with_id(blaze_proc_macro::module::module_key))
         };
@@ -2226,20 +2144,18 @@ mod tests {
             ("vendor/patched-runtime/src/lib.rs", "pub fn rt_v1() {}\n"),
         ]);
         let snapshot = || {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("lay");
+                blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-            let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)));
             let lock = laid.lock.as_ref().expect("lock").lock;
             let parts = laid.parts.as_ref().expect("parts");
             let names = [("sqlx-macros", "0.9.0"), ("rasn-derive", "0.29.0")];
             let digests = emit_proc_macro_lock_files(root.path(), &FromMeta { swept_at_ns: 0 },
-                names.into_iter(), lock, parts.member_dirs(), None, &mut rows, &frame).expect("closure");
-            assert_eq!(source, sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l)), &frame),
+                names.into_iter(), lock, parts.member_dirs(), None, &mut rows).expect("closure");
+            assert_eq!(source, sweep::units_source(rows.rows.iter().map(|l| (rows.path(l), l))),
                 "post-graph macro reads must not move units source");
             let dirs: std::vec::Vec<_> = rows.of(sweep::LeafKind::MacroFiles)
                 .filter(|l| !l.absent()).map(|l| std::string::String::from(rows.path(l))).collect();
@@ -2247,24 +2163,24 @@ mod tests {
             let locked = blaze_proc_macro::module::LockedPackages::of(lock);
             let empty_git = Default::default();
             let graph = blaze_unit_graph::UnitGraph {
-                units: blaze_unit_graph::scratch(heap.alloc()), resolver: blaze_unit_graph::Resolver::V2,
-                meta: blaze_unit_graph::scratch(heap.alloc()), left_out: blaze_unit_graph::scratch(heap.alloc()),
+                units: Vec::new(), resolver: blaze_unit_graph::Resolver::V2,
+                meta: Vec::new(), left_out: Vec::new(),
             };
             let identities: std::vec::Vec<_> = names.iter().map(|&(name, version)| {
                 let unit = blaze_unit_graph::Unit {
                     package: lock.named(name).next().expect("registry proc macro lock entry"),
-                    name: blaze_unit_graph::Text::from_str_in(name, heap.alloc()),
-                    version: blaze_unit_graph::Text::from_str_in(version, heap.alloc()),
+                    name: String::from(name),
+                    version: String::from(version),
                     kind: UnitKind::ProcMacro, for_host: true,
                     feature_side: blaze_unit_graph::HostFeatureSide::Host,
                     edition: edition::PackageEdition::DEFAULT,
-                    crate_name: blaze_unit_graph::Text::from_str_in(name, heap.alloc()),
-                    root: blaze_unit_graph::Text::from_str_in("src/lib.rs", heap.alloc()),
-                    features: blaze_unit_graph::scratch(heap.alloc()), cfg: blaze_unit_graph::scratch(heap.alloc()),
-                    deps: blaze_unit_graph::scratch(heap.alloc()), build_script: None, links: None,
+                    crate_name: String::from(name),
+                    root: String::from("src/lib.rs"),
+                    features: Vec::new(), cfg: Vec::new(),
+                    deps: Vec::new(), build_script: None, links: None,
                 };
                 let key = blaze_world::procs::identify(lock, &locked, &empty_git, &graph, &unit,
-                    "test-compiler", |id| Ok(place.member_files(id)), heap.alloc())
+                    "test-compiler", |id| Ok(place.member_files(id)))
                     .expect("identify io").expect("pinned registry proc macro")
                     .with_id(blaze_proc_macro::module::module_key);
                 let subject = crate::macros::subject(&unit);
@@ -2307,13 +2223,10 @@ mod tests {
             ("apps/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nshared.workspace = true\n"),
             ("apps/demo/src/main.rs", "fn main() { let _ = shared::answer(); }\n"),
         ]);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let heap = blaze_own::testing::heap();
-        let erased = blaze_own::Erased::new(&frame);
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
         let laid = lay_with_manifest(root.path(), &FromMeta { swept_at_ns: 0 },
-            &mut rows, blaze_toolchain::ToolchainId([0; 32]), heap, &frame,
-            erased.handle(), Some("apps/Cargo.toml")).expect("apps workspace layout");
+            &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks, Some("apps/Cargo.toml")).expect("apps workspace layout");
         assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
         let [(member_name, _)] = laid.members.as_slice() else { panic!("one demo member") };
         assert_eq!(*member_name, Name::manifest(b"apps/demo/Cargo.toml"));
@@ -2326,15 +2239,16 @@ mod tests {
         assert!(read_paths.contains(&"apps/Cargo.lock"));
         assert!(!read_paths.contains(&"Cargo.lock"));
         {
-            let _guard = ActiveManifestGuard::enter(Some("apps/Cargo.toml"), heap.shared());
-            let mut guarded_rows = Rows::new_in(&frame);
+            let _guard = ActiveManifestGuard::enter(Some("apps/Cargo.toml"));
+            let mut guarded_rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let guarded = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut guarded_rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("guarded layout");
+                blaze_toolchain::ToolchainId([0; 32]), &locks).expect("guarded layout");
             assert!(guarded.root.findings.is_empty());
             let [(name, _)] = guarded.members.as_slice() else { panic!("guarded demo member") };
             assert_eq!(*name, Name::manifest(b"apps/demo/Cargo.toml"));
         }
-        assert_eq!(active_manifest_path(&frame), None);
+        assert_eq!(active_manifest_path(), None);
     }
 
     #[test]
@@ -2363,30 +2277,28 @@ mod tests {
             ("crates/other/src/lib.rs", "pub fn o() -> u32 { dep_a::v() }\n"),
         ]);
         let run_case = |selected: &[&str], tests: bool| {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
-            let _guard = ActivePackagesGuard::enter_with_tests(selected, tests, heap.shared());
+            let mut rows = Rows::new();
+            let _guard = ActivePackagesGuard::enter_with_tests(selected, tests, std::alloc::Global);
+            let locks = crate::fetch::FetchStorage::default();
             let mut laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("lay");
+                blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
             let macro_files: std::vec::Vec<_> = rows.of(sweep::LeafKind::MacroFile)
                 .map(|leaf| std::string::String::from(rows.path(leaf))).collect();
-            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
             let parts = laid.parts.take().expect("parts");
             let lock = laid.lock.as_ref().expect("lock");
             let desc = || blaze_unit_graph::TargetDesc {
-                triple: blaze_unit_graph::Text::from_str_in("aarch64-apple-darwin", heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
+                triple: String::from("aarch64-apple-darwin"),
+                cfg: Vec::new(),
             };
-            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), tests, heap, &frame);
+            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), tests);
             let made = blaze_drive::unit_graph_task::run(
-                graph.inputs(), lock.lock, NoRecords, blaze_fetch::pack::PackView::open_source_put,
-                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }, heap.alloc(),
+                &graph.inputs(), lock.lock, NoRecords, blaze_fetch::pack::PackView::open_source_put,
+                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }
             ).expect("unit graph");
             let blaze_drive::unit_graph_task::Entry::Made(made) = made else { panic!("expected graph") };
-            let decoded = blaze_unit_graph::record::decode(made.record.as_slice(), heap.alloc()).expect("decode");
+            let decoded = blaze_unit_graph::record::decode(made.record.as_slice()).expect("decode");
             let units: std::vec::Vec<_> = decoded.graph.units.iter().map(|u| std::string::String::from(u.name.as_str())).collect();
             let scripts: std::vec::Vec<_> = decoded.graph.units.iter()
                 .filter(|u| matches!(u.kind, blaze_unit_graph::UnitKind::BuildScript))
@@ -2434,26 +2346,24 @@ mod tests {
                 ("crates/normal-dep/src/lib.rs", "pub fn nd1() {}\n"),
             ];
             let root = checkout(&files);
-            let heap = blaze_own::testing::heap();
             let scoped = |selected: &str| {
-                let frame = Frame::new(Tag::Other).expect("frame");
-                let erased = blaze_own::Erased::new(&frame);
-                let mut rows = Rows::new_in(&frame);
-                let _guard = ActivePackagesGuard::enter(&[selected], heap.shared());
+                let mut rows = Rows::new();
+                let _guard = ActivePackagesGuard::enter(&[selected], std::alloc::Global);
+                let locks = crate::fetch::FetchStorage::default();
                 let mut laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                    blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("scoped layout");
+                    blaze_toolchain::ToolchainId([0; 32]), &locks).expect("scoped layout");
                 let dirs: std::vec::Vec<_> = rows.of(sweep::LeafKind::MacroFiles)
                     .map(|leaf| std::string::String::from(rows.path(leaf))).collect();
                 let files: std::vec::Vec<_> = rows.of(sweep::LeafKind::MacroFile)
                     .map(|leaf| std::string::String::from(rows.path(leaf))).collect();
-                let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), &frame);
+                let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
                 let parts = laid.parts.take().expect("parts");
                 let lock = laid.lock.as_ref().expect("lock");
                 let desc = || blaze_unit_graph::TargetDesc {
-                    triple: blaze_unit_graph::Text::from_str_in("aarch64-apple-darwin", heap.alloc()),
-                    cfg: blaze_unit_graph::scratch(heap.alloc()),
+                    triple: String::from("aarch64-apple-darwin"),
+                    cfg: Vec::new(),
                 };
-                let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), true, heap, &frame);
+                let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), true);
                 assert_eq!(graph.inputs().ask.roots.len(), 1);
                 assert_eq!(lock.lock.package(graph.inputs().ask.roots[0]).name.as_str(), selected);
                 (dirs, files, source)
@@ -2469,17 +2379,16 @@ mod tests {
             assert_ne!(first, changed, "reachable macro edit must move the source key");
 
             let closure = || {
-                let frame = Frame::new(Tag::Other).expect("frame");
-                let erased = blaze_own::Erased::new(&frame);
-                let mut rows = Rows::new_in(&frame);
+                let mut rows = Rows::new();
+                let locks = crate::fetch::FetchStorage::default();
                 let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
-                    blaze_toolchain::ToolchainId([0; 32]), heap, &frame, erased.handle()).expect("whole layout");
+                    blaze_toolchain::ToolchainId([0; 32]), &locks).expect("whole layout");
                 let lock = laid.lock.as_ref().expect("lock").lock;
                 let dirs = laid.parts.as_ref().expect("parts").member_dirs();
                 let subject = ContentId::of("script closure", b"script-pkg");
                 let digests = script_closure_digests(root.path(), &FromMeta { swept_at_ns: 0 },
                     core::iter::once((subject, "script-pkg", "0.1.0")), lock, dirs,
-                    None, &mut rows, &frame, heap.alloc()).expect("closure io").expect("locked");
+                    None, &mut rows).expect("closure io").expect("locked");
                 let scanned: std::vec::Vec<_> = rows.of(sweep::LeafKind::MacroFiles)
                     .map(|leaf| std::string::String::from(rows.path(leaf))).collect();
                 assert!(scanned.iter().any(|p| p == "crates/build-helper"), "{scanned:?}");
@@ -2511,32 +2420,29 @@ mod tests {
             ("reencode/v5/vendor/grimrply/src/lib.rs", "pub fn g() {}\n"),
         ];
         let run_case = |root: &Path| {
-            let frame = Frame::new(Tag::Other).expect("frame");
-            let heap = blaze_own::testing::heap();
-            let erased = blaze_own::Erased::new(&frame);
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
+            let locks = crate::fetch::FetchStorage::default();
             let mut laid = lay_with_manifest(root, &FromMeta { swept_at_ns: 0 },
-                &mut rows, blaze_toolchain::ToolchainId([0; 32]), heap, &frame,
-                erased.handle(), Some("verify-worker/Cargo.toml")).expect("lay sibling deps");
+                &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks, Some("verify-worker/Cargo.toml")).expect("lay sibling deps");
             assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
             for want in ["replay-reader/src/lib.rs", "reencode/v5/src/lib.rs",
                 "reencode/v5/vendor/grimrply/src/lib.rs"] {
                 assert!(laid.path_roots.iter().any(|(path, _)| *path == want), "{want} missing");
             }
-            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), &frame);
+            let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
             let parts = laid.parts.take().expect("parts");
             let lock = laid.lock.as_ref().expect("lock");
             let desc = || blaze_unit_graph::TargetDesc {
-                triple: blaze_unit_graph::Text::from_str_in("aarch64-unknown-linux-gnu", heap.alloc()),
-                cfg: blaze_unit_graph::scratch(heap.alloc()),
+                triple: String::from("aarch64-unknown-linux-gnu"),
+                cfg: Vec::new(),
             };
-            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false, heap, &frame);
+            let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false);
             let made = blaze_drive::unit_graph_task::run(
-                graph.inputs(), lock.lock, NoRecords, blaze_fetch::pack::PackView::open_source_put,
-                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }, heap.alloc(),
+                &graph.inputs(), lock.lock, NoRecords, blaze_fetch::pack::PackView::open_source_put,
+                blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }
             ).expect("resolve path deps");
             let blaze_drive::unit_graph_task::Entry::Made(made) = made else { panic!("expected graph") };
-            let decoded = blaze_unit_graph::record::decode(made.record.as_slice(), heap.alloc()).expect("decode");
+            let decoded = blaze_unit_graph::record::decode(made.record.as_slice()).expect("decode");
             for name in ["grim-verify-worker", "grim-replay-reader", "grim-v5-storage", "grimrply"] {
                 assert!(decoded.graph.units.iter().any(|u| u.name.as_str() == name), "{name} missing");
             }
@@ -2550,24 +2456,21 @@ mod tests {
             ("evil/Cargo.lock", "version = 4\n[[package]]\nname = \"evil-worker\"\nversion = \"0.1.0\"\ndependencies = [\"etc\"]\n[[package]]\nname = \"etc\"\nversion = \"0.1.0\"\n"),
             ("evil/src/main.rs", "fn main() {}\n"),
         ]);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let heap = blaze_own::testing::heap();
-        let erased = blaze_own::Erased::new(&frame);
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
         let mut laid = lay_with_manifest(evil.path(), &FromMeta { swept_at_ns: 0 },
-            &mut rows, blaze_toolchain::ToolchainId([0; 32]), heap, &frame,
-            erased.handle(), Some("evil/Cargo.toml")).expect("lay evil checkout");
-        let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), &frame);
+            &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks, Some("evil/Cargo.toml")).expect("lay evil checkout");
+        let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
         let parts = laid.parts.take().expect("evil parts");
         let lock = laid.lock.as_ref().expect("evil lock");
         let desc = || blaze_unit_graph::TargetDesc {
-            triple: blaze_unit_graph::Text::from_str_in("aarch64-unknown-linux-gnu", heap.alloc()),
-            cfg: blaze_unit_graph::scratch(heap.alloc()),
+            triple: String::from("aarch64-unknown-linux-gnu"),
+            cfg: Vec::new(),
         };
-        let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false, heap, &frame);
-        match blaze_drive::unit_graph_task::run(graph.inputs(), lock.lock, NoRecords,
+        let graph = crate::graph::Graph::new(parts, lock, source, desc(), desc(), false);
+        match blaze_drive::unit_graph_task::run(&graph.inputs(), lock.lock, NoRecords,
             blaze_fetch::pack::PackView::open_source_put,
-            blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }, heap.alloc()) {
+            blaze_drive::unit_graph_task::Unheld { failed: &[], refused: &[] }) {
             Err(blaze_drive::unit_graph_task::UnitGraphTaskError::Resolve(
                 blaze_unit_graph::UnitError::PathOutsideAnchor { package, dep, path },
             )) => {
@@ -2591,11 +2494,9 @@ mod tests {
         put("b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\nserde = \"1\"\nanyhow = \"1\"\nbytes = \"1\"\n");
         put("a/src/lib.rs", "");
         put("b/src/lib.rs", "");
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let frame = &frame;
-        let erased = blaze_own::Erased::new(frame);
-        let mut rows = Rows::new_in(frame);
-        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).must("laid");
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
+        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).must("laid");
         assert!(laid.members.iter().all(|(_, member)| member.findings.is_empty()));
         assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
     }
@@ -2603,11 +2504,9 @@ mod tests {
     /// The workspace laid from `files` (path, text).
     fn laid_of(files: &[(&str, &str)], check: impl FnOnce(&Laid<'_>)) {
         let root = checkout(files);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let frame = &frame;
-        let erased = blaze_own::Erased::new(frame);
-        let mut rows = Rows::new_in(frame);
-        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).must("laid");
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
+        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).must("laid");
         check(&laid);
     }
 
@@ -2618,10 +2517,9 @@ mod tests {
             ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
             ("app/src/lib.rs", "pub fn works() {}\n"),
         ]);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let mut rows = Rows::new_in(&frame);
-        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), &frame, erased.handle()).expect("layout");
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
+        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).expect("layout");
         assert!(laid.root.findings.is_empty());
         assert!(laid.members.iter().all(|(_, made)| made.findings.is_empty()));
         assert!(!rows.rows.iter().any(|row| rows.path(row) == "app/src/lib.rs"));
@@ -2724,20 +2622,18 @@ mod tests {
     #[expect(clippy::type_complexity, reason = "the fixture returns flags, the source digest and config reads")]
     fn rustflags_laid(files: &[(&str, &str)]) -> Result<(std::vec::Vec<std::string::String>, ContentId, std::vec::Vec<(std::string::String, bool)>), std::string::String> {
         let root = checkout(files);
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let frame = &frame;
-        let erased = blaze_own::Erased::new(frame);
-        let mut rows = Rows::new_in(frame);
-        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).map_err(|error| {
+        let mut rows = Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
+        let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).map_err(|error| {
             let words = format!("{error:?}");
             drop(error);
             words
         })?;
         let unit = blaze_manifest::rustflags::Unit { target_given: false, host_unit: true };
         let atoms = [("unix", None), ("target_vendor", Some("apple"))];
-        let chosen = blaze_manifest::rustflags::choose(&laid.rustflags, blaze_manifest::rustflags::RustflagsEnv::default(), "aarch64-apple-darwin", &atoms, unit, blaze_own::testing::heap().alloc()).map_err(|error| error.to_string())?;
+        let chosen = blaze_manifest::rustflags::choose(&laid.rustflags, blaze_manifest::rustflags::RustflagsEnv::default(), "aarch64-apple-darwin", &atoms, unit).map_err(|error| error.to_string())?;
         let cfg = chosen.cfg.iter().map(|(name, _)| name.as_str().to_owned()).collect();
-        let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), frame);
+        let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)));
         let config = rows.rows.iter().filter(|leaf| rows.path(leaf).starts_with(".cargo/")).map(|leaf| (rows.path(leaf).to_owned(), !leaf.absent())).collect();
         Ok((cfg, source, config))
     }
@@ -2790,7 +2686,6 @@ mod tests {
 
     #[test]
     fn manifest_start_dir_normalizes_valid_paths_and_refuses_invalid_ones() {
-        let frame = Frame::new(Tag::Other).expect("frame");
         for (path, dir) in [
             ("Cargo.toml", ""),
             ("./Cargo.toml", ""),
@@ -2798,12 +2693,12 @@ mod tests {
             ("./apps//Cargo.toml", "apps"),
             ("apps/sub/Cargo.toml", "apps/sub"),
         ] {
-            assert_eq!(manifest_start_dir(path, &frame).expect("manifest path"), dir);
+            assert_eq!(manifest_start_dir(path).expect("manifest path"), dir);
         }
-        assert_eq!(lock_path_for("", &frame), "Cargo.lock");
-        assert_eq!(lock_path_for("apps", &frame), "apps/Cargo.lock");
+        assert_eq!(lock_path_for(""), "Cargo.lock");
+        assert_eq!(lock_path_for("apps"), "apps/Cargo.lock");
         for path in ["", "/abs/Cargo.toml", "../Cargo.toml", "apps/../Cargo.toml", "apps", "apps/Other.toml"] {
-            assert!(matches!(manifest_start_dir(path, &frame), Err(CliError::Usage(_))), "{path}");
+            assert!(matches!(manifest_start_dir(path), Err(CliError::Usage(_))), "{path}");
         }
     }
 }

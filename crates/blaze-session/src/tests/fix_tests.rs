@@ -1,14 +1,12 @@
 //! D70 through the command: ids, the views, and `blaze check --fix` on the simulated file
 //! system (fix.rs). A child of main.rs's tests: its helpers are theirs.
 
-use blaze_own::Alloc;
 use blaze_report::frame::words::{Area, HelpKind};
 use blaze_typeck::suggest::{Cand, Hole, Suggests, Taken};
 use blaze_typeck::{PTy, PatId, Range};
 
 use super::{Checked, MANIFEST, Vec, View, check_view, fix, print};
 use super::engine_check_tests::{TestWorld, write};
-use blaze_mem::Frame;
 use crate::fix::{Change, Id, Listed};
 
 /// A package of the blaze edition that names the toolchain's crate again: one finding, with a
@@ -97,31 +95,31 @@ fn the_checkers_fix_in_every_view_and_applied_by_id() {
     const OWNERS: &str = "fn add(a: u32, b: u32) -> u32 { a + c }\n";
     let io = TestWorld::new();
     write(&io, "src/main.rs", OWNERS);
-    let frame = Frame::new(blaze_mem::Tag::Other).expect("fix test frame");
-    let mut suggests = Suggests::new_in(Alloc::global());
+    let mut suggests = Suggests::new_in();
     let cand = |start, unused| Cand { taken: Taken::Local(PatId(start)), name: Range { start, end: start + 1 }, ty: PTy(0), unused, depth: 0 };
     suggests.cands.push(cand(7, false));
     suggests.cands.push(cand(15, true));
     suggests.holes.push(Hole { at: Range { start: 36, end: 37 }, expected: Some(PTy(0)), first: 0, len: 2 });
-    let mut listed: Vec<Listed<'_>, &Frame> = Vec::new();
+    let mut listed: Vec<Listed<'_>> = Vec::new();
     let item = (0, u32::try_from(OWNERS.len()).expect("fixture size fits u32") - 1, 0);
-    fix::checker_findings(&suggests, "src/main.rs", OWNERS.as_bytes(), item, blaze_drive::Name::file(b"src/main.rs"), &|_| "u32", Alloc::global(), &mut listed).expect("the record and the text agree");
-    fix::lengths(&mut listed, &frame);
+    fix::checker_findings(&suggests, "src/main.rs", OWNERS.as_bytes(), item, blaze_drive::Name::file(b"src/main.rs"), &|_| "u32", &mut listed).expect("the record and the text agree");
+    fix::lengths(&mut listed);
     assert_eq!(listed.len(), 1);
     let id = listed[0].id.as_str().to_owned();
     let mut said = std::vec::Vec::new();
     for view in [View::Agent, View::Json, View::Person] {
         let out = std::sync::Mutex::new(std::vec::Vec::new());
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", &frame);
-        print::finding(&listed[0], OWNERS.as_bytes(), &mut shown, &frame, &out).expect("drawn");
-        print::closing(&shown, 1, 0, None, None, None, &frame, &mut *out.lock().expect("output lock")).expect("closed");
+        let render_storage = crate::print::RenderStorage::default();
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", &render_storage);
+        print::finding(&listed[0], OWNERS.as_bytes(), &mut shown, &out).expect("drawn");
+        print::closing(&shown, 1, 0, None, None, None, &mut *out.lock().expect("output lock")).expect("closed");
         said.push(std::string::String::from_utf8(out.into_inner().expect("output lock")).expect("printed UTF-8"));
     }
     assert_eq!(said[0], format!("{id}  error[E0425]  src/main.rs:1:37  cannot find value `c` in this scope\n       fix: replace `c` with `b` (1:37-1:38): `b` is in scope, is a `u32`, and is never used\n1 error, 1 fix: blaze check --fix {id}\n"));
     assert_eq!(said[1], format!("{{\"id\":\"{id}\",\"severity\":\"error\",\"code\":\"E0425\",\"path\":\"src/main.rs\",\"line\":1,\"col\":37,\"end_line\":1,\"end_col\":38,\"message\":\"cannot find value `c` in this scope\",\"fix\":{{\"start_line\":1,\"start_col\":37,\"end_line\":1,\"end_col\":38,\"replace\":\"c\",\"with\":\"b\",\"reason\":\"`b` is in scope, is a `u32`, and is never used\"}}}}\n{{\"errors\":1,\"warnings\":0,\"fixes\":1,\"command\":\"blaze check --fix {id}\",\"not_checked\":[]}}\n"));
     assert_eq!(said[2], format!("src/main.rs:1:37: error[E0425]: cannot find value `c` in this scope\n  fix: blaze check --fix {id}\nhelp: `b` is in scope, is a `u32`, and is never used\n1 error · 1 fixable: blaze check --fix {id} · 1 file checked · 0.0 ms\n"));
     assert_eq!(id, "p45mr", "the id is a digest of the item, the code and the range");
-    let applied = fix::apply(io.root(), &fix::Atomic, &listed, &[&id[..2]], &frame).expect("no effect failed").expect("a unique prefix applies");
+    let applied = fix::apply(io.root(), &fix::Atomic, &listed, &[&id[..2]]).expect("no effect failed").expect("a unique prefix applies");
     assert_eq!(applied.fixed.len(), 1);
     assert_eq!(read(&io, "src/main.rs"), "fn add(a: u32, b: u32) -> u32 { a + b }\n");
 }
@@ -150,9 +148,8 @@ fn fix_refuses_by_name_and_writes_nothing() {
     const A: &str = "keep\nDROP ONE\nDROP TWO\n";
     let io = TestWorld::new();
     write(&io, "a.txt", A);
-    let frame = Frame::new(blaze_mem::Tag::Other).expect("fix test frame");
     let listed = [one("a.txt", A, "DROP ONE\n", "ab2cd"), one("a.txt", A, "DROP TWO\n", "ab2ce"), one("a.txt", A, "ONE\nDROP", "zzzzz")];
-    let said = |selectors: &[&str]| match fix::apply(io.root(), &fix::Atomic, &listed, selectors, &frame).expect("no effect failed") {
+    let said = |selectors: &[&str]| match fix::apply(io.root(), &fix::Atomic, &listed, selectors).expect("no effect failed") {
         Ok(_) => std::string::String::from("applied"),
         Err(refusal) => refusal.to_string(),
     };
@@ -165,6 +162,19 @@ fn fix_refuses_by_name_and_writes_nothing() {
     write(&io, "a.txt", A);
     assert_eq!(said(&["ab2cd", "ab2ce"]), "applied");
     assert_eq!(read(&io, "a.txt"), "keep\n");
+}
+
+#[test]
+fn a_stale_second_file_leaves_the_first_file_unchanged() {
+    const TEXT: &str = "keep\nDROP\n";
+    let io = TestWorld::new();
+    write(&io, "a.txt", TEXT);
+    write(&io, "b.txt", "keep\nDROP\nnew\n");
+    let listed = [one("a.txt", TEXT, "DROP\n", "ab2cd"), one("b.txt", TEXT, "DROP\n", "ab2ce")];
+    let result = fix::apply(io.root(), &fix::Atomic, &listed, &["all"]).expect("no effect failed");
+    assert!(matches!(result, Err(fix::Refusal::Changed { id }) if id.as_str() == "ab2ce"));
+    assert_eq!(read(&io, "a.txt"), TEXT);
+    assert_eq!(read(&io, "b.txt"), "keep\nDROP\nnew\n");
 }
 
 #[test]

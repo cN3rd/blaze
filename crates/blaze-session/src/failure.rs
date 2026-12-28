@@ -9,10 +9,8 @@ use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
-use blaze_own::CachePadded;
-use blaze_own::SharedAlloc;
+use crossbeam_utils::CachePadded;
 use std::vec::Vec;
-use blaze_tool_rt::guarded::Scratch;
 use blaze_typeck::ItemKey;
 
 /// Hard cap on individually stored failure entries in [`WalkFailureCollector`] (Rule 18).
@@ -91,11 +89,11 @@ pub(crate) struct WalkFailureCollector {
     overflow_dropped: CachePadded<AtomicUsize>,
     allocation_dropped: AtomicUsize,
     entries: CachePadded<Mutex<Vec<WalkFailureEntry>>>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 }
 
 impl WalkFailureCollector {
-    pub(crate) fn new_in(alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
         Self {
             total_failures: CachePadded::new(AtomicUsize::new(0)),
             overflow_dropped: CachePadded::new(AtomicUsize::new(0)),
@@ -123,18 +121,22 @@ impl WalkFailureCollector {
         }
         let mut owned_name = String::new();
         let mut owned_msg = String::new();
-        if owned_name.try_push_str(symbol_name).is_err()
-            || owned_msg.try_push_str(message).is_err()
-            || ({ entries.push(WalkFailureEntry {
-                item,
-                symbol,
-                symbol_name: owned_name,
-                message: owned_msg,
-                is_panic,
-            }); false })
+        if owned_name.try_reserve(symbol_name.len()).is_err()
+            || owned_msg.try_reserve(message.len()).is_err()
+            || entries.try_reserve(1).is_err()
         {
             self.allocation_dropped.fetch_add(1, Ordering::Relaxed);
+            return total;
         }
+        owned_name.push_str(symbol_name);
+        owned_msg.push_str(message);
+        entries.push(WalkFailureEntry {
+            item,
+            symbol,
+            symbol_name: owned_name,
+            message: owned_msg,
+            is_panic,
+        });
         total
     }
 
@@ -168,10 +170,10 @@ impl WalkFailureCollector {
             signature: &'a str,
             is_panic: bool,
             count: usize,
-            items: Scratch<(&'a str, ItemKey, [u8; 32])>,
+            items: Vec<(&'a str, ItemKey, [u8; 32])>,
         }
-        let alloc = self.alloc.local();
-        let mut groups = { Scratch::new(alloc) };
+        let alloc = std::alloc::Global;
+        let mut groups = { Vec::new() };
         let mut by_signature = std::collections::BTreeMap::new();
         for entry in entries.iter() {
             let sig = normalize_signature(entry.message.as_str());
@@ -181,7 +183,7 @@ impl WalkFailureCollector {
                     signature: sig,
                     is_panic: entry.is_panic,
                     count: 0,
-                    items: Scratch::new(alloc),
+                    items: Vec::new(),
                 });
                 at
             });
@@ -310,7 +312,7 @@ mod tests {
     /// - `FailurePolicy::FailFast` halts immediately after the FIRST failing symbol.
     #[test]
     fn failure_policy_keep_going_reports_all_failures_while_fail_fast_stops_at_first() -> core::fmt::Result {
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
         let items = [
             (ItemKey(1), [1u8; 32], "crate_a::ok_start"),
             (ItemKey(2), [2u8; 32], "crate_a::panic_oob_first"),

@@ -19,7 +19,6 @@
 //! reader handed to the store before its commit is durable) and a key that omits the features
 //! (two values under one key) are each caught by the oracle.
 
-use blaze_own::cap::VecInCompat;
 use super::engine_check_tests::{TestWorld, opts};
 
 use blaze_drive::Key;
@@ -28,10 +27,9 @@ use blaze_id::{CrateItemKey, ItemKey};
 use blaze_ids::ContentId;
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{Known, KnownHeads, WANT_BYTES, want_bytes};
-use blaze_own::Alloc;
 use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
-use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
+use blaze_sim::{Broke, Config, Tape, check as sim_check};
 
 use crate::engine_heads_once::{HeadsOnce, OncePlant, Sources};
 use crate::engine_seeds::{CrateAt, DependencyFinder, HeadRecords, KEY_BYTES, Keyed, Unreadable};
@@ -56,7 +54,7 @@ fn oracle(what: &'static str) -> Broke {
 }
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
-fn heap() -> &'static blaze_own::Heap {
+fn heap() -> std::alloc::Global {
     let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
@@ -78,30 +76,20 @@ fn names_at(features: u8, plant: Plant) -> Key {
     Key(ContentId::of("blaze-cli engine heads found tests names", &[seen]))
 }
 
-/// `parts` joined, lent from `g` for the test's run.
-fn joined(parts: &[&[u8]], g: Alloc<'static>) -> &'static [u8] {
-    let mut out: Vec<u8> = Vec::new();
-    for part in parts.iter() {
-        out.extend_from_slice(part);
-    }
-    out.leak_static()
-}
-
 /// The model's freeze of `cell` under `features`: a function of both, as head.rs `freeze_seeded`
 /// is of the cell and the names.
-fn freeze(cell: Want, features: u8, g: Alloc<'static>) -> &'static [u8] {
-    joined(&[&want_bytes(cell), &[features]], g)
+fn freeze(cell: Want, features: u8) -> Vec<u8> {
+    [&want_bytes(cell)[..], &[features]].concat()
 }
 
 /// The committed records, sorted by key: what a command's snapshot reads.
-#[derive(Clone, Copy)]
 struct Records {
-    rows: &'static [(Key, &'static [u8])],
+    rows: Vec<(Key, std::sync::Arc<[u8]>)>,
 }
 
 impl HeadRecords for Records {
     fn record(&self, key: Key) -> Result<Option<&[u8]>, Unreadable> {
-        Ok(self.rows.binary_search_by_key(&key, |(k, _)| *k).ok().map(|at| self.rows[at].1))
+        Ok(self.rows.binary_search_by_key(&key, |(k, _)| *k).ok().map(|at| self.rows[at].1.as_ref()))
     }
 
     /// The model's form: the names key, then the cell's bytes, then the rest of the freeze.
@@ -115,32 +103,30 @@ impl HeadRecords for Records {
 
 /// The home's store: committed rows, and puts a crash drops.
 struct ModelStore {
-    committed: GuardedVec<(Key, &'static [u8])>,
-    pending: GuardedVec<(Key, &'static [u8])>,
-    g: Alloc<'static>,
+    committed: Vec<(Key, std::sync::Arc<[u8]>)>,
+    pending: Vec<(Key, std::sync::Arc<[u8]>)>,
 }
 
 impl ModelStore {
-    fn new(g: Alloc<'static>) -> ModelStore {
-        ModelStore { committed: GuardedVec::new_in(g), pending: GuardedVec::new_in(g), g }
+    fn new() -> ModelStore {
+        ModelStore { committed: Vec::new(), pending: Vec::new() }
     }
 
     /// One put: two values under one key are the store's refusal (rule 21).
-    fn put(&mut self, key: Key, bytes: &'static [u8]) -> Result<(), Broke> {
+    fn put(&mut self, key: Key, bytes: Vec<u8>) -> Result<(), Broke> {
         let held = self.committed.iter().chain(self.pending.iter()).find(|(k, _)| *k == key);
         match held {
-            Some((_, was)) if *was != bytes => Err(oracle("the store was handed two values under one key")),
+            Some((_, was)) if was.as_ref() != bytes => Err(oracle("the store was handed two values under one key")),
             Some(_) => Ok(()),
             None => {
-                self.pending.push((key, bytes));
+                self.pending.push((key, bytes.into()));
                 Ok(())
             }
         }
     }
 
     fn commit(&mut self) {
-        self.committed.extend_from_slice(&self.pending);
-        self.pending.clear();
+        self.committed.append(&mut self.pending);
         self.committed.sort_unstable_by_key(|(k, _)| *k);
     }
 
@@ -149,9 +135,7 @@ impl ModelStore {
     }
 
     fn snapshot(&self) -> Records {
-        let mut rows: Vec<(Key, &'static [u8])> = Vec::new();
-        rows.extend_from_slice(&self.committed);
-        Records { rows: rows.leak_static() }
+        Records { rows: self.committed.clone() }
     }
 }
 
@@ -164,10 +148,10 @@ struct Ran {
 }
 
 /// Every cell asked once by a reader of the table: each answer byte-equal to the model's freeze.
-fn read_all(table: &HeadsOnce<Records>, features: u8, g: Alloc<'static>, when: &'static str) -> Result<(), Broke> {
+fn read_all(table: &HeadsOnce<Records>, features: u8, when: &'static str) -> Result<(), Broke> {
     for at in 0..CELLS {
         match table.known(cell(at)) {
-            Known::Bytes(bytes) if bytes == freeze(cell(at), features, g) => {}
+            Known::Bytes(bytes) if bytes == freeze(cell(at), features) => {}
             Known::Bytes(_) => return Err(oracle("a reader was handed other bytes than its cell's freeze")),
             Known::Freeze | Known::Refused(_) => return Err(oracle(when)),
         }
@@ -176,8 +160,8 @@ fn read_all(table: &HeadsOnce<Records>, features: u8, g: Alloc<'static>, when: &
 }
 
 /// One command on `store`'s home (module docs).
-fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap: &'static blaze_own::Heap) -> Result<Ran, Broke> {
-    let g = heap.alloc();
+fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap: std::alloc::Global) -> Result<Ran, Broke> {
+    let g = std::alloc::Global;
     let once_plant = match plant {
         Plant::ForgetAtPut => OncePlant::ForgetAtPut,
         Plant::Rule | Plant::FeatureBlindKey => OncePlant::Rule,
@@ -201,15 +185,15 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap
         next[w] += 1;
         let want = cell(at);
         match table.known(want) {
-            Known::Bytes(bytes) if bytes == freeze(want, features, g) => {}
+            Known::Bytes(bytes) if bytes == freeze(want, features) => {}
             Known::Bytes(_) => return Err(oracle("a reader was handed other bytes than its cell's freeze")),
             Known::Refused(_) => return Err(oracle("a closed dependency head was refused")),
             Known::Freeze => {
                 let Keyed::Closed { key, names_at, .. } = table.keyed(want) else {
                     return Err(oracle("a closed dependency's cell has no key"));
                 };
-                let bytes = freeze(want, features, g);
-                if table.put_closed(want, bytes, ContentId::of("blaze-cli engine heads found tests meaning", bytes), key, names_at).is_err() {
+                let bytes = freeze(want, features);
+                if table.put_closed(want, &bytes, ContentId::of("blaze-cli engine heads found tests meaning", &bytes), key, names_at).is_err() {
                     return Err(oracle("two freezes of one cell were refused as unequal"));
                 }
             }
@@ -217,14 +201,14 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap
     }
     // The phase's commit: the puts, sorted, each over its names key.
     let puts = table.pending_puts(g);
-    let mut keys = GuardedVec::new_in(g);
+    let mut keys = GuardedVec::new();
     for (key, names_at, bytes) in puts.iter() {
-        store.put(*key, joined(&[&names_at.0.0, *bytes], g))?;
+        store.put(*key, [&names_at.0.0[..], *bytes].concat())?;
         keys.push(*key);
     }
     drop(puts);
     table.mark_put(&keys);
-    read_all(&table, features, g, "a dependency head put but not yet committed was not answered after its put")?;
+    read_all(&table, features, "a dependency head put but not yet committed was not answered after its put")?;
     let counts = table.counts();
     if tape.bool("a crash between the put and the commit") {
         store.crash();
@@ -232,13 +216,13 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap
     }
     store.commit();
     table.committed(store.snapshot());
-    read_all(&table, features, g, "a committed dependency head was not answered from the store")?;
+    read_all(&table, features, "a committed dependency head was not answered from the store")?;
     Ok(Ran { found: counts.deps_found, frozen: counts.deps_frozen, crashed: false })
 }
 
 /// Two commands on one home (module docs), the oracle over both.
-fn two_commands(tape: &Tape, plant: Plant, heap: &'static blaze_own::Heap) -> Result<(), Broke> {
-    let mut store = ModelStore::new(heap.alloc());
+fn two_commands(tape: &Tape, plant: Plant, heap: std::alloc::Global) -> Result<(), Broke> {
+    let mut store = ModelStore::new();
     let first_features = u8::from(tape.bool("the first command's features"));
     let second_features = u8::from(tape.bool("the second command's features"));
     let first = command(tape, &mut store, first_features, plant, heap)?;
@@ -267,12 +251,38 @@ fn a_closed_dependency_head_is_frozen_once_a_machine_and_found_by_key() {
 #[test]
 fn the_oracle_catches_a_head_taken_as_stored_before_its_commit() {
     let heap = heap();
-    control(Config::cases(2000), Plant::Rule, Plant::ForgetAtPut, "not answered after its put", |tape, plant| two_commands(tape, plant, heap));
+    {
+        let config = Config::cases(2000);
+        let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant, heap);
+        let expected = "not answered after its put";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::ForgetAtPut) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }
 
 /// CONTROL: a key that omits the features hands a reader another configuration's head.
 #[test]
 fn the_oracle_catches_a_key_that_omits_the_features() {
     let heap = heap();
-    control(Config::cases(2000), Plant::Rule, Plant::FeatureBlindKey, "other bytes than its cell's freeze", |tape, plant| two_commands(tape, plant, heap));
+    {
+        let config = Config::cases(2000);
+        let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant, heap);
+        let expected = "other bytes than its cell's freeze";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::FeatureBlindKey) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }

@@ -32,6 +32,8 @@ mod legacy_spec;
 #[cfg(test)]
 pub(crate) use legacy_spec::{blaze_app, clap_app, FLAG_WORKSPACE};
 mod env;
+mod emit_mode;
+pub use emit_mode::{EmitMode, LinkMode, LtoMode, Profile};
 pub mod cpu_slots;
 pub mod reserve;
 pub mod cores;
@@ -55,7 +57,6 @@ pub(crate) mod compile_stats;
 pub(crate) mod engine_times;
 mod fast_run_core;
 
-use blaze_own::cap::VecCompat;
 mod bin_shelf;
 mod body_types;
 mod boot_image;
@@ -97,7 +98,6 @@ mod scripts;
 mod sdk;
 mod not_checked;
 mod par_split;
-mod pgo_store;
 mod phases;
 mod print;
 mod producers;
@@ -140,7 +140,7 @@ pub(crate) use blaze_cli_journal::roster;
 mod seal;
 mod seal_impl;
 mod session;
-pub use session::{Outcome, Output, Session, SessionConfig, Stream, VersionInfo, version_info};
+pub use session::{Outcome, Output, Session, Stream, VersionInfo, version_info};
 // `blaze run`'s start list (run.md stage 7): one mutable root a (program, request shape).
 mod start_list;
 /// A head as a drive task (D114): its name, source and out.
@@ -192,7 +192,6 @@ mod engine_memory;
 mod engine_status;
 mod engine_names;
 mod engine_pool;
-mod engine_phase_mem;
 mod engine_records;
 mod engine_body_record;
 mod engine_listing_record;
@@ -215,7 +214,6 @@ use core::fmt;
 use blaze_drive::WireError;
 use blaze_report::frame::Choice;
 use blaze_report::frame::plain::View;
-use blaze_mem::Frame;
 
 pub(crate) use util::{adjacent_runs, metric};
 
@@ -256,7 +254,7 @@ pub enum CliError {
     CpuSlots(crate::cpu_slots::SlotBackendError),
     /// Dynamic usage refusal from clap (unknown flag/command,
     /// invalid value, missing value, or disallowed passthrough), kept inline without heap allocation.
-    UsageText(blaze_own::fixed::FixedString<160>),
+    UsageText(arrayvec::ArrayString<160>),
     /// A word that is no command of blaze and never will be: the commands that do its work.
     NoSuchCommand { command: &'static str, instead: &'static str },
     Env(blaze_tool_rt::cli_util::EnvReadError),
@@ -276,13 +274,13 @@ pub enum CliError {
     CargoMetadata(std::string::String),
     /// The fetch state machine failed to settle `unit` after `steps` consecutive steps without
     /// any unit settling (rule 18).
-    FetchStalled { unit: String<blaze_own::SharedAlloc<'static>>, steps: u64 },
+    FetchStalled { unit: String, steps: u64 },
     /// `blaze-fact-shim` beside blaze is there but could not be read to digest it, while the
     /// sweep followed a native build-script probe (sweep.rs): the OS's reason kept.
     FactShim { kind: std::io::ErrorKind },
     /// SDK resolution failed while following a saved `cc-probe` read, preserving the full
     /// `SdkRefused` diagnostic (path, xcrun status, or underlying I/O error).
-    Sdk(String<blaze_own::SharedAlloc<'static>>),
+    Sdk(String),
     /// The program did not run: the stage and the function it stopped at (program.rs's form;
     /// the request names the command in [`CliError::Ran`]).
     /// Its one form: the program's manifest refused ([`ManifestRefused`]); every constructor is
@@ -303,8 +301,6 @@ pub enum CliError {
     /// Capability grant specification (`--grants` / `--grant`) failed to classify, load, parse,
     /// validate, or encode (grant_spec.rs).
     GrantSpec(grant_spec::GrantSpecError),
-    /// Portable `.blzpgo` profile (`--pgo-profile`) failed to load, verify, or merge (`pgo_store.rs`).
-    PgoProfile(blaze_own::fixed::FixedString<256>),
     /// The one store under the home refused (store.rs `StoreFailure`: no `HOME`, the open, a
     /// put, the commit).
     Store(store::StoreFailure),
@@ -329,7 +325,7 @@ pub enum CliError {
     Input { name: blaze_drive::Name, why: work::InputWhy },
     /// A settled input read for the crate `krate` (its build script's run, say) could not be
     /// read (work.rs `crate_payload`): the crate named beside the input (rule 19).
-    CrateInput { krate: &'static str, name: blaze_drive::Name, why: work::InputWhy },
+    CrateInput { krate: Box<str>, name: blaze_drive::Name, why: work::InputWhy },
     /// The toolchain's shelf, which gives the target's cfg to the dependency graph (graph.rs),
     /// could not be reached.
     Shelf(toolchain::ShelfError),
@@ -366,7 +362,7 @@ pub enum CliError {
     /// Boxed in the process heap (`CliError`'s size cap).
     Export(std::boxed::Box<build::ExportCliError>),
     /// Package picker assets could not be loaded.
-    PackagePicker(String<blaze_own::Alloc<'static>>),
+    PackagePicker(String),
     /// Pinned clang toolchain shelf fetch/verification/unpack failed (`clang_shelf.rs`).
     /// Boxed in the process heap (`CliError`'s size cap).
     ClangShelf(std::boxed::Box<blaze_proc_macro::clang_shelf::ClangShelfError>),
@@ -428,7 +424,6 @@ impl fmt::Display for CliError {
             CliError::OwnProcess(error) => write!(f, "{error}"),
             CliError::RunPackage(why) => write!(f, "{why}"),
             CliError::GrantSpec(error) => write!(f, "{error}"),
-            CliError::PgoProfile(msg) => f.write_str(msg.as_str()),
             CliError::Store(failure) => write!(f, "{failure}"),
             CliError::RecordEncode(error) => fmt::Display::fmt(error, f),
             CliError::NotRun(error) => fmt::Display::fmt(error, f),
@@ -471,11 +466,17 @@ pub(crate) fn check_cancelled() -> Result<(), CliError> {
     }
 }
 
-blaze_own::enum_from!(CliError {
-    Fs(std::io::Error),
-    Lints(lints::StepError),
-    GrantSpec(grant_spec::GrantSpecError),
-});
+impl From<std::io::Error> for CliError {
+    fn from(error: std::io::Error) -> Self { Self::Fs(error) }
+}
+
+impl From<lints::StepError> for CliError {
+    fn from(error: lints::StepError) -> Self { Self::Lints(error) }
+}
+
+impl From<grant_spec::GrantSpecError> for CliError {
+    fn from(error: grant_spec::GrantSpecError) -> Self { Self::GrantSpec(error) }
+}
 
 /// `blaze run` and `test` fail on any finding, lints included (bottom.md 11); `check` reports.
 /// A body whose types were not checked (`body_types::TYPES_NOT_CHECKED`) says what the command
@@ -640,7 +641,6 @@ pub struct RunOpts<'a> {
     pub grants: std::vec::Vec<(&'a str, &'a str)>,
     pub grants_specs: std::vec::Vec<&'a str>,
     pub raw_grants: std::vec::Vec<&'a str>,
-    pub pgo_profile: Option<&'a str>,
     pub open: bool,
     pub live: bool,
     pub quiet: bool,
@@ -656,7 +656,6 @@ impl Default for RunOpts<'_> {
             grants: std::vec::Vec::new(),
             grants_specs: std::vec::Vec::new(),
             raw_grants: std::vec::Vec::new(),
-            pgo_profile: None,
             open: false,
             live: false,
             quiet: false,
@@ -674,7 +673,6 @@ impl<'a> RunOpts<'a> {
         flags.grants = self.grants.clone();
         flags.grants_specs = self.grants_specs.clone();
         flags.raw_grants = self.raw_grants.clone();
-        flags.pgo_profile = self.pgo_profile;
         flags.open = if self.open {
             blaze_run::viewer::OpenExplore::Open
         } else {
@@ -741,11 +739,11 @@ pub struct BuildOpts<'a> {
     pub run: RunOpts<'a>,
     pub output: Option<&'a str>,
     pub out_dir: Option<&'a str>,
-    pub emit: Option<blaze_api::EmitMode>,
+    pub emit: Option<crate::EmitMode>,
     pub bundle: Option<BuildBundle>,
     pub failure_policy: Option<TestFailurePolicy>,
-    pub(crate) link_mode: Option<blaze_api::LinkMode>,
-    pub lto_mode: Option<blaze_api::LtoMode>,
+    pub(crate) link_mode: Option<crate::LinkMode>,
+    pub lto_mode: Option<crate::LtoMode>,
     pub jit: bool,
     pub aot_experimental: bool,
     pub compile_all: bool,
@@ -757,7 +755,6 @@ pub struct BuildOpts<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildBundle {
-    Hot,
     All,
 }
 
@@ -793,7 +790,6 @@ impl<'a> BuildOpts<'a> {
         flags.output = self.output;
         flags.out_dir = self.out_dir;
         flags.bundle = self.bundle.map(|scope| match scope {
-            BuildBundle::Hot => build::BundleScope::Hot,
             BuildBundle::All => build::BundleScope::All,
         });
         flags.failure_policy = self.failure_policy.map(|policy| match policy {
@@ -811,16 +807,16 @@ impl<'a> BuildOpts<'a> {
         flags.fast_dev = self.fast_dev;
         if let Some(emit) = self.emit {
             match emit {
-                blaze_api::EmitMode::Jit => flags.jit = true,
-                blaze_api::EmitMode::Precompiled => {
+                crate::EmitMode::Jit => flags.jit = true,
+                crate::EmitMode::Precompiled => {
                     flags.jit = true;
                     flags.compile_all = true;
                 }
-                blaze_api::EmitMode::Bundle => {
+                crate::EmitMode::Bundle => {
                     flags.jit = true;
                     flags.bundle = Some(build::BundleScope::All);
                 }
-                blaze_api::EmitMode::Standalone { link, lto } => {
+                crate::EmitMode::Standalone { link, lto } => {
                     flags.aot_experimental = true;
                     flags.link_mode = Some(self.link_mode.unwrap_or(link));
                     flags.lto_mode = Some(self.lto_mode.unwrap_or(lto));
@@ -901,18 +897,18 @@ pub(crate) struct Flags<'a> {
     /// The first target's spelling, also used by single-target tools and remedy hints.
     target: Option<&'a str>,
     /// Canonical build/check targets, deduplicated in encounter order.
-    targets: blaze_own::FixedVec<graph::TargetTriple, { graph::TargetTriple::ALL.len() }>,
+    targets: arrayvec::ArrayVec<graph::TargetTriple, { graph::TargetTriple::ALL.len() }>,
     /// The target selected by the native build/check driver for the current pass.
     pub(crate) active_target: Option<graph::TargetTriple>,
     /// `--release` / `-r`: deprecated alias on `blaze build` (warn and guide toward `--jit` / `--aot-experimental`).
     release: bool,
-    /// `--jit`: build a fast slot-based JIT + persisted PGO executable (`blaze build`, primary path).
+    /// `--jit`: build a fast slot-based JIT executable (`blaze build`, primary path).
     pub(crate) jit: bool,
     /// `--aot-experimental`: opt-in experimental standalone AOT native executable export (`blaze build`).
     pub(crate) aot_experimental: bool,
     /// `--incremental-link`: enable padded-slot + GOT incremental AOT linking even with `--release`.
     pub(crate) incremental_link: bool,
-    /// `--opt-all`: optimize all functions with the optimizing backend in `blaze build --aot-experimental` (default optimizes hot/PGO paths only).
+    /// `--opt-all`: optimize all functions with the optimizing backend in `blaze build --aot-experimental`.
     pub(crate) opt_all: bool,
     /// `--compile-all`: eagerly compile all reachable functions to CodeRecords in parallel (JIT, no AOT linking).
     pub(crate) compile_all: bool,
@@ -923,16 +919,14 @@ pub(crate) struct Flags<'a> {
     /// `--on-failure=<keep-going|fail-fast>`: explicit abort policy for `blaze build` and `blaze test`.
     pub(crate) failure_policy: Option<crate::code_pool::FailurePolicy>,
     /// `--emit=jit|precompiled|bundle|standalone`: canonical build output mode ADT.
-    pub(crate) emit: Option<blaze_api::EmitMode>,
+    pub(crate) emit: Option<crate::EmitMode>,
     /// Link mode for `EmitMode::Standalone` (`Full` default on `--release`, `Incremental` on dev).
-    pub(crate) link_mode: Option<blaze_api::LinkMode>,
+    pub(crate) link_mode: Option<crate::LinkMode>,
     /// `--lto=thin|full`: LTO mode for `EmitMode::Standalone` (`Thin` default item-incremental,
     /// `Full` whole-program LTO + ICF).
-    pub(crate) lto_mode: Option<blaze_api::LtoMode>,
+    pub(crate) lto_mode: Option<crate::LtoMode>,
     /// `--allow-unsafe`: allow `unsafe` code in capability-checked builds/runs/tests/checks.
     pub(crate) allow_unsafe: bool,
-    /// `--pgo-profile <path.blzpgo>`: external portable `.blzpgo` profile to lattice-merge (`pgo_store.rs`).
-    pub(crate) pgo_profile: Option<&'a str>,
     /// `--names-oracle`: `check` decides every crate's names twice and compares them (D158 step
     /// 1, engine_names.rs `NamesOracle`).
     names_oracle: engine_names::NamesOracle,
@@ -998,7 +992,7 @@ impl<'a> Flags<'a> {
             output: None,
             out_dir: None,
             target: None,
-            targets: blaze_own::FixedVec::new(),
+            targets: arrayvec::ArrayVec::new(),
             active_target: None,
             release: false,
             jit: false,
@@ -1013,7 +1007,6 @@ impl<'a> Flags<'a> {
             link_mode: None,
             lto_mode: None,
             allow_unsafe: false,
-            pgo_profile: None,
             names_oracle: engine_names::NamesOracle::Off,
             driver: None,
             block_scopes: blaze_scope::surface::BlockScopes::Modules,
@@ -1038,7 +1031,7 @@ impl<'a> Flags<'a> {
 
     /// Formats the invoked subcommand plus relevant target, safety, and passthrough arguments
     /// (without a leading `"blaze "`) for actionable remedy hints.
-    pub(crate) fn rerun_command_in<'f>(&self, frame: &'f Frame) -> &'f str {
+    pub(crate) fn rerun_command(&self) -> String {
         let sub = if self.subcommand.is_empty() { "check" } else { self.subcommand };
         let has_extra = self.dir.is_some()
             || self.offline
@@ -1065,9 +1058,9 @@ impl<'a> Flags<'a> {
             || self.no_reflect_patches
             || !self.program.is_empty();
         if !has_extra {
-            return frame.alloc_str(sub);
+            return sub.to_owned();
         }
-        let mut out = String::new_in(frame);
+        let mut out = String::new();
         out.push_str(sub);
         if let Some(dir) = self.dir {
             push_shell_arg(&mut out, dir);
@@ -1170,7 +1163,7 @@ impl<'a> Flags<'a> {
                 push_shell_arg(&mut out, arg);
             }
         }
-        frame.alloc_str(out.as_str())
+        out
     }
 }
 
@@ -1210,12 +1203,6 @@ pub(crate) fn acquire_swarm_workers(
     .map_err(CliError::CpuSlots)?;
     Ok(SwarmWorkerLease::reserved(slots))
 }
-
-/// Every byte of the command's global heap counted by blaze-mem (rule 50, one memory measure):
-/// what `Global` holds is the `memory held` row's "global heap outside tags", and on macOS the
-/// malloc zones' committed bytes are "global allocator committed" (blaze-mem counted.rs).
-#[global_allocator]
-static HEAP: blaze_mem::counted::Counted = blaze_mem::counted::Counted;
 
 pub(crate) use blaze_tool_rt::BLAZE_VERSION;
 
@@ -1383,29 +1370,26 @@ pub const STATUS_EXPLANATIONS: [(u8, &str); 5] = [
 /// `borrows_whole`: no body said its borrows were not checked (`print::Shown::borrows_unchecked`);
 /// the borrows stage also needs every body's types checked (an ill-typed body is not borrow
 /// checked), and is built only with `body_types::BORROWS_ARE_ERRORS` (work.rs `CHECK_STAGES`).
-fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, frame: &Frame) -> (guarded::Scratch<&'static str>, guarded::Scratch<&'static str>) {
-    { let alloc = frame.arena().alloc();
-        let mut ran = guarded::Scratch::new(alloc);
-        let mut not = guarded::Scratch::new(alloc);
-        for (stage, built, _) in work::CHECK_STAGES {
-            match built
-                && (names_held || stage != work::NAMES_STAGE)
-                && (types_whole || stage != work::TYPES_STAGE)
-                && ((types_whole && borrows_whole) || stage != work::BORROWS_STAGE)
-            {
-                true => ran.push(stage),
-                false => not.push(stage),
-            }
+fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut ran = Vec::new();
+    let mut not = Vec::new();
+    for (stage, built, _) in work::CHECK_STAGES {
+        match built
+            && (names_held || stage != work::NAMES_STAGE)
+            && (types_whole || stage != work::TYPES_STAGE)
+            && ((types_whole && borrows_whole) || stage != work::BORROWS_STAGE)
+        {
+            true => ran.push(stage),
+            false => not.push(stage),
         }
-        (ran, not)
     }
+    (ran, not)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Choice, CliError, View, engine_check, engine_store, fetch, fix, graph, home, lints, print, toolchain, work};
     use crate::phases::Phases;
-    use blaze_own::cap::VecInCompat;
     use std::vec::Vec;
     use std::fmt::Write as _;
     use std::path::Path;
@@ -1415,12 +1399,12 @@ mod tests {
 
     pub(crate) fn try_encode_fixture<'a>(
         kept: &blaze_engine::pages::Kept<'_>,
-        alloc: blaze_own::SharedAlloc<'a>,
-    ) -> Result<blaze_engine::pages::Encoded<'a>, blaze_engine::pages::PagesError> {
+        alloc: std::alloc::Global,
+    ) -> Result<blaze_engine::pages::Encoded, blaze_engine::pages::PagesError> {
         let built = blaze_engine::pages::try_encode_par(
-            kept, None, |_| None, alloc,
-            |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run(alloc))),
-            |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run(alloc))),
+            kept, None, |_| None,
+            |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run())),
+            |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run())),
         )?;
         Ok(built.encoded)
     }
@@ -1486,7 +1470,6 @@ mod tests {
     mod engine_memory_tests;
     mod engine_status_tests;
     mod engine_heads_stop_tests;
-    mod engine_phase_mem_tests;
     mod engine_tail_mem_tests;
     mod engine_body_frames_tests;
     mod engine_seeds_tests;
@@ -1525,7 +1508,6 @@ mod tests {
     mod engine_owners_once_tests;
     mod engine_plan_answer_tests;
     mod engine_workers_equal_tests;
-    mod engine_meter_tests;
     mod include_data_tests;
     mod include_outside_tests;
     mod lint_holes_tests;
@@ -1557,13 +1539,13 @@ mod tests {
 
     fn shelf(home: &Path) -> blaze_toolchain::ToolchainId {
         install_shelf(home, blaze_world::fixture::shelf(
-            graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, blaze_own::testing::heap().alloc(),
+            graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG,
         ))
     }
 
     fn lang_shelf(home: &Path) -> blaze_toolchain::ToolchainId {
         install_shelf(home, blaze_world::fixture::shelf_with_langs(
-            graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, blaze_own::testing::heap().alloc(),
+            graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG,
         ))
     }
 
@@ -1617,17 +1599,17 @@ mod tests {
     fn check_once<'f, W: fix::Writer + Default>(
         root: &Path, opts: engine_check::Opts<'f>, view: View, fix: Option<&[&str]>, each: bool,
     ) -> (Checked, bool) {
-        let frame = opts.frame;
         let mut phases = engine_check_tests::boxed(crate::phases::Phases::new);
-        let shown_path = frame.alloc_str(root.to_str().expect("fixture path"));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, shown_path, frame);
+        let shown_path = root.to_str().expect("fixture path");
+        let render_storage = crate::print::RenderStorage::default();
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, shown_path, &render_storage);
         shown.each = each;
         let mut out = std::vec::Vec::new();
         let mut err = std::vec::Vec::new();
         let checked = engine_check::check(root, opts, &mut shown, &mut phases, &mut out, &mut err)
             .unwrap_or_else(|error| panic!("check: {error:?}"));
         if let Some(selectors) = fix {
-            match fix::apply(root, &W::default(), &shown.listed, selectors, frame)
+            match fix::apply(root, &W::default(), &shown.listed, selectors)
                 .unwrap_or_else(|error| panic!("check --fix: {error:?}"))
             {
                 Ok(_) => return (checked_from(root, &shown, checked, &out), true),

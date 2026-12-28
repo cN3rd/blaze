@@ -37,8 +37,7 @@ const HELD_MOST: u64 = 169;
 fn many_bodies(io: &TestWorld) {
     write(io, "Cargo.toml", MANIFEST);
     // The text in a frame of the test's own (no global heap in a line of this lane).
-    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the fixture's frame");
-    let mut lib = blaze_own::String::new_in(&frame);
+    let mut lib = String::new();
     for i in 0..BODIES {
         let ret = if i % EVERY == 0 { "u16" } else { "u8" };
         writeln!(lib, "pub fn f{i}(x: u8) -> {ret} {{ x }}").expect("a string takes text");
@@ -347,24 +346,25 @@ fn fault_world() -> TestWorld {
 }
 
 fn target_name(path: &[u8], source: &str) -> blaze_drive::Name {
-    let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2024);
     let target = outline.items().iter().find(|item| item.name.is_some_and(|range| item.text(source, range) == "target")).expect("the target fn");
     work::body_name(blaze_drive::Name::file(path), &outline, target, source)
 }
 
 fn stored(io: &TestWorld) -> blaze_engine::pages::Kept<'static> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("answer filed").expect("valid pointer");
-        crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("read rows").expect("valid rows").0
+        crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("read rows").expect("valid rows").0
     })
 }
 
 fn stored_note(io: &TestWorld, body: blaze_drive::Name) -> std::vec::Vec<u8> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("answer filed").expect("valid pointer");
-        let lines = crate::engine_answer::load_lines(store, pointer.lines, opts.heap.shared()).expect("read lines").expect("valid lines");
+        let storage = crate::engine_lines::LineStorage::new();
+        let lines = crate::engine_answer::load_lines(store, pointer.lines, &storage).expect("read lines").expect("valid lines");
         lines.block(body).expect("stored body note").to_vec()
     })
 }
@@ -768,8 +768,7 @@ const FAN_B: &str = "pub fn two() -> u8 {\n    a::one()\n}\n";
 const FAN_B_EDIT: &str = "pub fn two() -> u8 {\n    a::one() + 1\n}\n";
 
 fn fan(io: &TestWorld, n: usize) {
-    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the fixture's frame");
-    let mut members = blaze_own::String::new_in(&frame);
+    let mut members = String::new();
     members.push_str("\"a\"");
     for i in 0..n {
         write!(members, ", \"b{i}\"").expect("a string takes text");

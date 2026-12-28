@@ -18,14 +18,11 @@
 //!   header shared verbatim with `library/std` via [`wire`].
 //! - [`load_grants_spec_with`]: sans-IO loader over caller-supplied readers.
 
-use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use indexmap::IndexSet as OrderSet;
 use std::string::String;
-use blaze_own::fixed::FixedString;
-use blaze_own::Alloc;
-use blaze_tool_rt::guarded::{Guarded, guard};
+use arrayvec::ArrayString;
 
 /// Shared capability-grants wire grammar from the tracked std overlay, also used by std.
 #[path = "../../../toolchain/library-overlay/std/src/sys/provider/grants_wire.rs"]
@@ -63,11 +60,11 @@ pub(crate) enum GrantsInput<'a> {
     Stdin,
 }
 
-/// Typed capability grant specification backed by an explicit [`Alloc`].
+/// Typed, owned capability grant specification.
 ///
-/// A freshly created [`GrantSpec::new_in`] represents deny-all (`"1:"`).
+/// A freshly created [`GrantSpec::new`] represents deny-all (`"1:"`).
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct GrantSpec<'a> {
+pub(crate) struct GrantSpec {
     /// Unrestricted host capability grant (`"all": true` / `--grant all`).
     pub(crate) all: bool,
     /// Policy flag permitting `unsafe` code (`"allow_unsafe": true`).
@@ -79,25 +76,25 @@ pub(crate) struct GrantSpec<'a> {
     /// Write any filesystem path (`--grant fs-write`).
     pub(crate) fs_all_wo: bool,
     /// Read-only filesystem path roots (`"fs": { "ro": [...] }` / `--grant fs=ro:<path>` / `--grant fs-read=<path>`).
-    pub(crate) fs_ro: GrantList<'a>,
+    pub(crate) fs_ro: GrantList,
     /// Read-write filesystem path roots (`"fs": { "rw": [...] }` / `--grant fs=rw:<path>` / `--grant fs=<path>`).
-    pub(crate) fs_rw: GrantList<'a>,
+    pub(crate) fs_rw: GrantList,
     /// Write-only filesystem path roots (`--grant fs-write=<path>`).
-    pub(crate) fs_wo: GrantList<'a>,
+    pub(crate) fs_wo: GrantList,
     /// Unrestricted network access (`"net": true` / `--grant net`).
     pub(crate) net_all: bool,
     /// Allowed network targets (`host`, `host:port`, `[ipv6]:port`, or IPv6 literal).
-    pub(crate) net: GrantList<'a>,
+    pub(crate) net: GrantList,
     /// Unrestricted environment variable reads (`"env": true` / `--grant env`).
     pub(crate) env_all: bool,
     /// Allowed environment variable keys (`KEY`) or prefix patterns (`PREFIX*`).
-    pub(crate) env: GrantList<'a>,
+    pub(crate) env: GrantList,
     /// Permission to mutate environment variables (`"env_write": true` / `--grant env-write`).
     pub(crate) env_write: bool,
     /// Unrestricted subprocess execution (`"proc": true` / `--grant proc`).
     pub(crate) proc_all: bool,
     /// Allowed subprocess program names or paths.
-    pub(crate) proc: GrantList<'a>,
+    pub(crate) proc: GrantList,
     /// Clock capability (`None` = denied, `Live` = host clock, `Fixed(secs)` = fixed epoch seconds).
     pub(crate) time: Option<TimeGrant>,
 }
@@ -106,7 +103,7 @@ pub(crate) struct GrantSpec<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum GrantSpecError {
     /// `--grants` argument did not match `{...}`, `@path.json`, or `@-`.
-    BadGrantsInput { got: FixedString<64> },
+    BadGrantsInput { got: ArrayString<64> },
     /// Malformed RFC 8259 JSON at 0-based byte `offset` (1-based `line` and `column`).
     JsonSyntax {
         offset: usize,
@@ -117,7 +114,7 @@ pub(crate) enum GrantSpecError {
     /// Unknown key inside the top-level grants object or a nested object (such as `"fs"`).
     UnknownField {
         container: &'static str,
-        field: FixedString<64>,
+        field: ArrayString<64>,
     },
     /// Duplicate key within the same JSON object.
     DuplicateField {
@@ -134,16 +131,16 @@ pub(crate) enum GrantSpecError {
     InvalidValue {
         field: &'static str,
         reason: &'static str,
-        got: FixedString<64>,
+        got: ArrayString<64>,
     },
     /// Unknown `--grant` shorthand token.
-    UnknownShorthand { got: FixedString<64> },
+    UnknownShorthand { got: ArrayString<64> },
     /// Input exceeded a static bound (`MAX_SPEC_BYTES`, `MAX_STRING_BYTES`, `MAX_ARRAY_ITEMS`, `MAX_JSON_DEPTH`).
     LimitExceeded { what: &'static str, limit: usize },
     /// Reading a `@path` file or `@-` stdin failed or produced non-UTF-8 bytes.
     Io {
-        source: FixedString<48>,
-        detail: FixedString<64>,
+        source: ArrayString<48>,
+        detail: ArrayString<64>,
     },
     /// The caller's allocator refused an allocation.
     Alloc,
@@ -257,15 +254,15 @@ pub(crate) fn classify_grants_input(raw: &str) -> Result<GrantsInput<'_>, GrantS
     })
 }
 
-/// Parses a strict RFC 8259 JSON grants specification into a typed [`GrantSpec`] allocated in `alloc`.
-pub(crate) fn parse_grants_json<'a>(json: &str, alloc: Alloc<'a>) -> Result<GrantSpec<'a>, GrantSpecError> {
+/// Parses a strict RFC 8259 JSON grants specification.
+pub(crate) fn parse_grants_json(json: &str) -> Result<GrantSpec, GrantSpecError> {
     if json.len() > MAX_SPEC_BYTES {
         return Err(GrantSpecError::LimitExceeded {
             what: "grants specification size",
             limit: MAX_SPEC_BYTES,
         });
     }
-    let mut parser = JsonParser::new(json, alloc);
+    let mut parser = JsonParser::new(json);
     parser.skip_ws();
     let spec = match parser.peek() {
         Some(b'{') => parser.parse_root_object()?,
@@ -288,50 +285,49 @@ pub(crate) fn parse_grants_json<'a>(json: &str, alloc: Alloc<'a>) -> Result<Gran
 
 #[cfg(test)]
 /// Sans-IO loader: classifies `raw`, obtains JSON text through `read_file` or `read_stdin`
-/// when needed, and parses it into a [`GrantSpec`] in `alloc`.
-pub(crate) fn load_grants_spec_with<'a, FFile, FStdin, E>(
+/// when needed, and parses it into a [`GrantSpec`].
+pub(crate) fn load_grants_spec_with<FFile, FStdin, E>(
     raw: &str,
-    alloc: Alloc<'a>,
     read_file: FFile,
     read_stdin: FStdin,
-) -> Result<GrantSpec<'a>, LoadGrantsError<E>>
+) -> Result<GrantSpec, LoadGrantsError<E>>
 where
-    FFile: FnOnce(&str, Alloc<'a>) -> Result<String, E>,
-    FStdin: FnOnce(Alloc<'a>) -> Result<String, E>,
+    FFile: FnOnce(&str) -> Result<String, E>,
+    FStdin: FnOnce() -> Result<String, E>,
 {
     match classify_grants_input(raw)? {
-        GrantsInput::InlineJson(json) => Ok(parse_grants_json(json, alloc)?),
+        GrantsInput::InlineJson(json) => Ok(parse_grants_json(json)?),
         GrantsInput::FilePath(path) => {
-            let text = read_file(path, alloc).map_err(LoadGrantsError::Read)?;
-            Ok(parse_grants_json(text.as_str(), alloc)?)
+            let text = read_file(path).map_err(LoadGrantsError::Read)?;
+            Ok(parse_grants_json(text.as_str())?)
         }
         GrantsInput::Stdin => {
-            let text = read_stdin(alloc).map_err(LoadGrantsError::Read)?;
-            Ok(parse_grants_json(text.as_str(), alloc)?)
+            let text = read_stdin().map_err(LoadGrantsError::Read)?;
+            Ok(parse_grants_json(text.as_str())?)
         }
     }
 }
 
-impl<'a> GrantSpec<'a> {
-    /// Creates an empty (deny-all) grant specification in `alloc`.
+impl GrantSpec {
+    /// Creates an empty (deny-all) grant specification.
     #[inline]
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new() -> Self {
         GrantSpec {
             all: false,
             allow_unsafe: false,
             fs_all_ro: false,
             fs_all_rw: false,
             fs_all_wo: false,
-            fs_ro: GrantList::new_in(alloc),
-            fs_rw: GrantList::new_in(alloc),
-            fs_wo: GrantList::new_in(alloc),
+            fs_ro: GrantList::new(),
+            fs_rw: GrantList::new(),
+            fs_wo: GrantList::new(),
             net_all: false,
-            net: GrantList::new_in(alloc),
+            net: GrantList::new(),
             env_all: false,
-            env: GrantList::new_in(alloc),
+            env: GrantList::new(),
             env_write: false,
             proc_all: false,
-            proc: GrantList::new_in(alloc),
+            proc: GrantList::new(),
             time: None,
         }
     }
@@ -349,7 +345,7 @@ impl<'a> GrantSpec<'a> {
     pub(crate) fn parse_shorthand(&mut self, raw: &str) -> Result<(), GrantSpecError> {
         if raw.is_empty() {
             return Err(GrantSpecError::UnknownShorthand {
-                got: FixedString::new(),
+                got: ArrayString::new(),
             });
         }
         match raw.split_once('=') {
@@ -439,7 +435,7 @@ impl<'a> GrantSpec<'a> {
     ///
     /// Returns [`GrantSpecError::Alloc`] on allocation failure or [`GrantSpecError::LimitExceeded`]
     /// if a list exceeds [`MAX_ARRAY_ITEMS`].
-    pub(crate) fn try_merge(&mut self, other: &GrantSpec<'_>) -> Result<(), GrantSpecError> {
+    pub(crate) fn try_merge(&mut self, other: &GrantSpec) -> Result<(), GrantSpecError> {
         self.fs_ro.extend_unique(&other.fs_ro, MAX_ARRAY_ITEMS)?;
         self.fs_rw.extend_unique(&other.fs_rw, MAX_ARRAY_ITEMS)?;
         self.fs_wo.extend_unique(&other.fs_wo, MAX_ARRAY_ITEMS)?;
@@ -471,7 +467,7 @@ impl<'a> GrantSpec<'a> {
     ///   `env` (`env` / `env=<KEY|PREFIX*>` / `env-write`),
     ///   `proc` (`proc` / `proc=<prog>`),
     ///   `time` (`time` / `time=<secs>`).
-    pub(crate) fn encode_wire<'b>(&self, alloc: Alloc<'b>) -> Result<String, GrantSpecError> {
+    pub(crate) fn encode_wire(&self) -> Result<String, GrantSpecError> {
         // Validate every entry up front — even when a broader flag like `all` or `fs_all_rw`
         // subsumes it — so direct struct mutations can never smuggle wire-injection bytes.
         for path in self.fs_ro.iter() {
@@ -508,12 +504,11 @@ impl<'a> GrantSpec<'a> {
         };
 
         if self.all {
-            let all = { blaze_own::cap::try_to_owned("1:all").map_err(|_| GrantSpecError::Alloc)? };
-            return Ok(all);
+            return copy_string("1:all");
         }
 
         let tokens = {
-            let mut tokens = blaze_tool_rt::guarded::Scratch::new(alloc);
+            let mut tokens = std::vec::Vec::new();
 
             // Filesystem tokens
             if self.fs_all_rw {
@@ -598,7 +593,7 @@ fn validate_wire_value(field: &'static str, value: &str) -> Result<(), GrantSpec
         return Err(GrantSpecError::InvalidValue {
             field,
             reason: "must not be empty",
-            got: FixedString::new(),
+            got: ArrayString::new(),
         });
     }
     if value.contains(',') {
@@ -807,7 +802,7 @@ fn parse_time_u64(raw: &str) -> Result<u64, GrantSpecError> {
         return Err(GrantSpecError::InvalidValue {
             field: "time",
             reason: "epoch seconds must not be empty",
-            got: FixedString::new(),
+            got: ArrayString::new(),
         });
     }
     let mut acc: u64 = 0;
@@ -848,34 +843,29 @@ fn merge_time(dst: &mut Option<TimeGrant>, src: Option<TimeGrant>) {
 /// Keep the first occurrence of each grant in wire order. Indexing the strings avoids
 /// rescanning the whole prefix for every JSON entry, shorthand or merged grant.
 #[derive(PartialEq, Eq)]
-pub(crate) struct GrantList<'a>(Guarded<'a, GrantEntries>);
+pub(crate) struct GrantList(OrderSet<String, foldhash::fast::FixedState>);
 
-#[derive(PartialEq, Eq)]
-struct GrantEntries {
-    values: OrderSet<String, foldhash::fast::FixedState>,
-}
-
-impl fmt::Debug for GrantList<'_> {
+impl fmt::Debug for GrantList {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.iter().map(String::as_str)).finish()
     }
 }
 
-impl<'a> GrantList<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
-        Self(guard(GrantEntries { values: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)) }, alloc))
+impl GrantList {
+    fn new() -> Self {
+        Self(OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)))
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.0.0.values.len()
+        self.0.len()
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &String> {
-        self.0.0.values.iter()
+        self.0.iter()
     }
 
     fn push_unique(&mut self, value: &str, limit: usize) -> Result<(), GrantSpecError> {
-        if self.0.0.values.contains(value) {
+        if self.0.contains(value) {
             return Ok(());
         }
         if self.len() >= limit {
@@ -884,18 +874,16 @@ impl<'a> GrantList<'a> {
                 limit,
             });
         }
-        let owned = {  blaze_own::cap::try_to_owned(value).map_err(|_| GrantSpecError::Alloc)? };
-        self.insert_new(owned)
+        self.insert_new(copy_string(value)?)
     }
 
-    // Callers check membership before transferring ownership. OrderSet keeps the
-    // original key on duplicates and cannot release a linear replacement itself.
-    fn insert_new(&mut self,  owned: String) -> Result<(), GrantSpecError> {
-        self.0.0.values.insert(owned);
+    fn insert_new(&mut self, owned: String) -> Result<(), GrantSpecError> {
+        self.0.try_reserve(1).map_err(|_| GrantSpecError::Alloc)?;
+        self.0.insert(owned);
         Ok(())
     }
 
-    fn extend_unique(&mut self, src: &GrantList<'_>, limit: usize) -> Result<(), GrantSpecError> {
+    fn extend_unique(&mut self, src: &GrantList, limit: usize) -> Result<(), GrantSpecError> {
         for item in src.iter() {
             self.push_unique(item.as_str(), limit)?;
         }
@@ -907,18 +895,14 @@ impl<'a> GrantList<'a> {
 // Strict RFC 8259 JSON parser (zero external deps, allocation-bounded)
 // ---------------------------------------------------------------------------
 
-struct JsonParser<'src, 'a> {
+struct JsonParser<'src> {
     src: &'src str,
     pos: usize,
-    alloc: Alloc<'a>,
 }
 
-#[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<JsonParser<'_, '_>>() == 32);
-
-impl<'src, 'a> JsonParser<'src, 'a> {
-    fn new(src: &'src str, alloc: Alloc<'a>) -> Self {
-        Self { src, pos: 0, alloc }
+impl<'src> JsonParser<'src> {
+    fn new(src: &'src str) -> Self {
+        Self { src, pos: 0 }
     }
 
     #[inline]
@@ -976,9 +960,9 @@ impl<'src, 'a> JsonParser<'src, 'a> {
         }
     }
 
-    fn parse_root_object(&mut self) -> Result<GrantSpec<'a>, GrantSpecError> {
+    fn parse_root_object(&mut self) -> Result<GrantSpec, GrantSpecError> {
         self.expect_byte(b'{', "expected `{`")?;
-        let mut spec = GrantSpec::new_in(self.alloc);
+        let mut spec = GrantSpec::new();
         let mut seen_mask: u16 = 0;
 
         self.skip_ws();
@@ -1066,7 +1050,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
         }
     }
 
-    fn parse_fs_field(&mut self, spec: &mut GrantSpec<'a>) -> Result<(), GrantSpecError> {
+    fn parse_fs_field(&mut self, spec: &mut GrantSpec) -> Result<(), GrantSpecError> {
         match self.peek() {
             Some(b't' | b'f') => {
                 if self.parse_bool()? {
@@ -1105,7 +1089,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
         }
     }
 
-    fn parse_fs_object(&mut self, spec: &mut GrantSpec<'a>) -> Result<(), GrantSpecError> {
+    fn parse_fs_object(&mut self, spec: &mut GrantSpec) -> Result<(), GrantSpecError> {
         self.expect_byte(b'{', "expected `{` for `fs` object")?;
         let mut seen_mask: u16 = 0;
 
@@ -1161,7 +1145,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
         &mut self,
         field: &'static str,
         all_flag: &mut bool,
-        list: &mut GrantList<'a>,
+        list: &mut GrantList,
         validate: F,
     ) -> Result<(), GrantSpecError>
     where
@@ -1188,7 +1172,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
     fn parse_string_array<F>(
         &mut self,
         field: &'static str,
-        list: &mut GrantList<'a>,
+        list: &mut GrantList,
         validate: F,
     ) -> Result<(), GrantSpecError>
     where
@@ -1237,7 +1221,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
             validate(item.as_str())?;
             // The raw count already bounds this fresh list. The parser and the list
             // share the spec allocator, so keep the decoded buffer without copying it.
-            if !list.0.0.values.contains(item.as_str()) {
+            if !list.0.contains(item.as_str()) {
                 list.insert_new(item)?;
             }
 
@@ -1347,7 +1331,8 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                         });
                     }
                     {
-                        Ok::<_, blaze_own::AllocFailure>(out.push_str(tail)).map_err(|_| GrantSpecError::Alloc)?;
+                        out.try_reserve(tail.len()).map_err(|_| GrantSpecError::Alloc)?;
+                        out.push_str(tail);
                     }
                     self.pos += 1;
                     return Ok(out);
@@ -1361,7 +1346,8 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                         });
                     }
                     {
-                        Ok::<_, blaze_own::AllocFailure>(out.push_str(prefix)).map_err(|_| GrantSpecError::Alloc)?;
+                        out.try_reserve(prefix.len()).map_err(|_| GrantSpecError::Alloc)?;
+                        out.push_str(prefix);
                     }
                     self.pos += 1;
                     let ch = self.parse_escape()?;
@@ -1372,6 +1358,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                         });
                     }
                     {
+                        out.try_reserve(ch.len_utf8()).map_err(|_| GrantSpecError::Alloc)?;
                         out.push(ch);
                     }
                     chunk_start = self.pos;
@@ -1673,16 +1660,23 @@ impl<'w> TryStringWriter<'w> {
 
 impl fmt::Write for TryStringWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let pushed = {  Ok::<_, blaze_own::AllocFailure>(self.out.push_str(s)) };
-        if pushed.is_err() {
+        if self.out.try_reserve(s.len()).is_err() {
             self.oom = true;
             return Err(fmt::Error);
         }
+        self.out.push_str(s);
         Ok(())
     }
 }
 
-struct TruncWriter<'w, const N: usize>(&'w mut FixedString<N>);
+fn copy_string(value: &str) -> Result<String, GrantSpecError> {
+    let mut out = String::new();
+    out.try_reserve_exact(value.len()).map_err(|_| GrantSpecError::Alloc)?;
+    out.push_str(value);
+    Ok(out)
+}
+
+struct TruncWriter<'w, const N: usize>(&'w mut ArrayString<N>);
 
 impl<const N: usize> fmt::Write for TruncWriter<'_, N> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
@@ -1695,8 +1689,8 @@ impl<const N: usize> fmt::Write for TruncWriter<'_, N> {
     }
 }
 
-pub(crate) fn trunc_fixed<const N: usize>(s: &str) -> FixedString<N> {
-    let mut out = FixedString::<N>::new();
+pub(crate) fn trunc_fixed<const N: usize>(s: &str) -> ArrayString<N> {
+    let mut out = ArrayString::<N>::new();
     for ch in s.chars() {
         if ch.len_utf8() > N - out.len() || out.try_push(ch).is_err() {
             break;
@@ -1705,8 +1699,8 @@ pub(crate) fn trunc_fixed<const N: usize>(s: &str) -> FixedString<N> {
     out
 }
 
-pub(crate) fn format_trunc<const N: usize>(args: fmt::Arguments<'_>) -> FixedString<N> {
-    let mut out = FixedString::<N>::new();
+pub(crate) fn format_trunc<const N: usize>(args: fmt::Arguments<'_>) -> ArrayString<N> {
+    let mut out = ArrayString::<N>::new();
     let mut writer = TruncWriter(&mut out);
     let _result: fmt::Result = writer.write_fmt(args);
     out
@@ -1716,7 +1710,6 @@ pub(crate) fn format_trunc<const N: usize>(args: fmt::Arguments<'_>) -> FixedStr
 mod tests {
     use std::vec;
 
-    use blaze_own::Alloc;
     use std::string::String;
 
     use super::{
@@ -1724,11 +1717,7 @@ mod tests {
         classify_grants_input, load_grants_spec_with, parse_grants_json, wire,
     };
 
-    fn alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
-
-    fn str_slices<'a>(items: &'a super::GrantList<'_>) -> std::vec::Vec<&'a str> {
+    fn str_slices(items: &super::GrantList) -> Vec<&str> {
         items.iter().map(String::as_str).collect()
     }
 
@@ -1760,7 +1749,7 @@ mod tests {
             "time": 1700000000
         }"#;
 
-        let spec = parse_grants_json(json, alloc())?;
+        let spec = parse_grants_json(json)?;
         assert!(!spec.all);
         assert!(spec.allow_unsafe);
         assert!(!spec.fs_all_ro);
@@ -1776,7 +1765,7 @@ mod tests {
         assert_eq!(str_slices(&spec.proc), vec!["git", "/usr/bin/env"]);
         assert_eq!(spec.time, Some(TimeGrant::Fixed(1_700_000_000)));
 
-        let encoded = spec.encode_wire(alloc())?;
+        let encoded = spec.encode_wire()?;
         assert_eq!(
             encoded.as_str(),
             "1:fs-read=.,fs-read=/etc/ssl:certs,fs=./out,fs=dir/a=b\"quoted\",net=api.github.com,net=127.0.0.1:8080,net=[::1]:9000,env=CI,env=GITHUB_*,env-write,proc=git,proc=/usr/bin/env,time=1700000000"
@@ -1818,24 +1807,23 @@ mod tests {
 
     #[test]
     fn parse_json_boolean_and_string_variants() -> Result<(), GrantSpecError> {
-        let deny = parse_grants_json("{}", alloc())?;
-        assert_eq!(deny.encode_wire(alloc())?.as_str(), "1:");
+        let deny = parse_grants_json("{}")?;
+        assert_eq!(deny.encode_wire()?.as_str(), "1:");
 
-        let all = parse_grants_json(r#"{"all": true}"#, alloc())?;
+        let all = parse_grants_json(r#"{"all": true}"#)?;
         assert!(all.all);
-        assert_eq!(all.encode_wire(alloc())?.as_str(), "1:all");
+        assert_eq!(all.encode_wire()?.as_str(), "1:all");
 
-        let fs_true = parse_grants_json(r#"{"fs": true, "time": true}"#, alloc())?;
+        let fs_true = parse_grants_json(r#"{"fs": true, "time": true}"#)?;
         assert!(fs_true.fs_all_rw);
         assert_eq!(fs_true.time, Some(TimeGrant::Live));
         assert_eq!(
-            fs_true.encode_wire(alloc())?.as_str(),
+            fs_true.encode_wire()?.as_str(),
             "1:fs,time"
         );
 
         let fs_ro = parse_grants_json(
             r#"{"fs": "ro", "net": true, "env": true, "proc": true, "time": false}"#,
-            alloc(),
         )?;
         assert!(fs_ro.fs_all_ro);
         assert!(fs_ro.net_all);
@@ -1843,17 +1831,16 @@ mod tests {
         assert!(fs_ro.proc_all);
         assert_eq!(fs_ro.time, None);
         assert_eq!(
-            fs_ro.encode_wire(alloc())?.as_str(),
+            fs_ro.encode_wire()?.as_str(),
             "1:fs-read,net,env,proc"
         );
 
-        let fs_rw = parse_grants_json(r#"{"fs": "rw"}"#, alloc())?;
+        let fs_rw = parse_grants_json(r#"{"fs": "rw"}"#)?;
         assert!(fs_rw.fs_all_rw);
-        assert_eq!(fs_rw.encode_wire(alloc())?.as_str(), "1:fs");
+        assert_eq!(fs_rw.encode_wire()?.as_str(), "1:fs");
 
         let unicode = parse_grants_json(
             r#"{"fs": {"ro": ["caf\u00e9", "\uD83D\uDE80/launch"]}}"#,
-            alloc(),
         )?;
         assert_eq!(str_slices(&unicode.fs_ro), vec!["café", "🚀/launch"]);
         Ok(())
@@ -1862,7 +1849,7 @@ mod tests {
     #[test]
     fn strict_json_refuses_unknown_keys_wrong_types_and_malformed_input() {
         // Unknown top-level key
-        let Err(err) = parse_grants_json(r#"{"bogus": true}"#, alloc()) else {
+        let Err(err) = parse_grants_json(r#"{"bogus": true}"#) else {
             panic!("accepted unknown top key");
         };
         assert!(matches!(
@@ -1871,7 +1858,7 @@ mod tests {
         ));
 
         // Unknown nested fs key
-        let Err(err) = parse_grants_json(r#"{"fs": {"ro": ["."], "exec": ["."]}}"#, alloc()) else {
+        let Err(err) = parse_grants_json(r#"{"fs": {"ro": ["."], "exec": ["."]}}"#) else {
             panic!("accepted unknown fs key");
         };
         assert!(matches!(
@@ -1880,7 +1867,7 @@ mod tests {
         ));
 
         // Duplicate key
-        let Err(err) = parse_grants_json(r#"{"all": true, "all": false}"#, alloc()) else {
+        let Err(err) = parse_grants_json(r#"{"all": true, "all": false}"#) else {
             panic!("accepted dup key");
         };
         assert!(matches!(
@@ -1890,39 +1877,39 @@ mod tests {
 
         // Wrong types
         assert!(matches!(
-            parse_grants_json(r#"{"all": "yes"}"#, alloc()),
+            parse_grants_json(r#"{"all": "yes"}"#),
             Err(GrantSpecError::WrongType { field: "all", found: "string", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"fs": ["."]}"#, alloc()),
+            parse_grants_json(r#"{"fs": ["."]}"#),
             Err(GrantSpecError::WrongType { field: "fs", found: "array", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"fs": "all"}"#, alloc()),
+            parse_grants_json(r#"{"fs": "all"}"#),
             Err(GrantSpecError::InvalidValue { field: "fs", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"net": 42}"#, alloc()),
+            parse_grants_json(r#"{"net": 42}"#),
             Err(GrantSpecError::WrongType { field: "net", found: "number", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"net": [123]}"#, alloc()),
+            parse_grants_json(r#"{"net": [123]}"#),
             Err(GrantSpecError::WrongType { field: "net", found: "number", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"time": "1700000000"}"#, alloc()),
+            parse_grants_json(r#"{"time": "1700000000"}"#),
             Err(GrantSpecError::WrongType { field: "time", found: "string", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"time": 1.5}"#, alloc()),
+            parse_grants_json(r#"{"time": 1.5}"#),
             Err(GrantSpecError::WrongType { field: "time", found: "number", .. })
         ));
         assert!(matches!(
-            parse_grants_json(r#"{"time": -1}"#, alloc()),
+            parse_grants_json(r#"{"time": -1}"#),
             Err(GrantSpecError::InvalidValue { field: "time", .. })
         ));
         assert!(matches!(
-            parse_grants_json("[]", alloc()),
+            parse_grants_json("[]"),
             Err(GrantSpecError::WrongType { field: "<root>", expected: "object", found: "array" })
         ));
 
@@ -1939,7 +1926,7 @@ mod tests {
             "{\"fs\": {\"ro\": [\"raw\nnewline\"]}}",
         ] {
             assert!(
-                matches!(parse_grants_json(bad, alloc()), Err(GrantSpecError::JsonSyntax { .. })),
+                matches!(parse_grants_json(bad), Err(GrantSpecError::JsonSyntax { .. })),
                 "expected JsonSyntax for {bad:?}"
             );
         }
@@ -1978,7 +1965,7 @@ mod tests {
 
     #[test]
     fn shorthands_parse_and_encode_accurately() -> Result<(), GrantSpecError> {
-        let mut spec = GrantSpec::new_in(alloc());
+        let mut spec = GrantSpec::new();
         for arg in [
             "fs=ro:.",
             "fs=rw:./out",
@@ -1996,7 +1983,7 @@ mod tests {
             spec.parse_shorthand(arg)?;
         }
 
-        let encoded = spec.encode_wire(alloc())?;
+        let encoded = spec.encode_wire()?;
         assert_eq!(
             encoded.as_str(),
             "1:fs-read=.,fs-read=/usr/share,fs=./out,fs=./extra,fs-write=/tmp/logs,net=api.github.com:443,net=[::1]:8080,env=GITHUB_*,env=CI,env-write,proc=git,time=1700000000"
@@ -2004,16 +1991,16 @@ mod tests {
         assert!(wire::decode_tokens(encoded.as_bytes()).is_some());
 
         // Unrestricted shorthands
-        let mut all = GrantSpec::new_in(alloc());
+        let mut all = GrantSpec::new();
         all.parse_shorthand("all")?;
-        assert_eq!(all.encode_wire(alloc())?.as_str(), "1:all");
+        assert_eq!(all.encode_wire()?.as_str(), "1:all");
 
-        let mut broad = GrantSpec::new_in(alloc());
+        let mut broad = GrantSpec::new();
         for arg in ["fs=ro", "net", "env", "proc", "time"] {
             broad.parse_shorthand(arg)?;
         }
         assert_eq!(
-            broad.encode_wire(alloc())?.as_str(),
+            broad.encode_wire()?.as_str(),
             "1:fs-read,net,env,proc,time"
         );
 
@@ -2043,7 +2030,7 @@ mod tests {
             "time=abc",
             "time=9223372036854775808",
         ] {
-            let mut s = GrantSpec::new_in(alloc());
+            let mut s = GrantSpec::new();
             assert!(s.parse_shorthand(bad).is_err(), "expected error for {bad:?}");
         }
         Ok(())
@@ -2067,7 +2054,7 @@ mod tests {
         for json in payloads {
             assert!(
                 matches!(
-                    parse_grants_json(json, alloc()),
+                    parse_grants_json(json),
                     Err(GrantSpecError::InvalidValue { .. })
                 ),
                 "expected InvalidValue wire-injection refusal for {json}"
@@ -2082,7 +2069,7 @@ mod tests {
             "env=CI,all",
             "proc=git,sh",
         ] {
-            let mut s = GrantSpec::new_in(alloc());
+            let mut s = GrantSpec::new();
             assert!(
                 matches!(
                     s.parse_shorthand(shorthand),
@@ -2093,11 +2080,11 @@ mod tests {
         }
 
         // Even direct mutation of pub fields is caught by encode_wire!
-        let mut forged = GrantSpec::new_in(alloc());
+        let mut forged = GrantSpec::new();
         forged.all = true;
         forged.fs_ro.push_unique(".,all", super::MAX_ARRAY_ITEMS)?;
         assert!(matches!(
-            forged.encode_wire(alloc()),
+            forged.encode_wire(),
             Err(GrantSpecError::InvalidValue { field: "fs.ro", .. })
         ));
         Ok(())
@@ -2107,14 +2094,13 @@ mod tests {
     fn repeated_grants_keep_first_wire_position() -> Result<(), GrantSpecError> {
         let mut spec = parse_grants_json(
             r#"{"env":["B","A","\u0042","C","A"]}"#,
-            alloc(),
         )?;
         spec.parse_shorthand("env=B")?;
-        let extra = parse_grants_json(r#"{"env":["C","D","B"]}"#, alloc())?;
+        let extra = parse_grants_json(r#"{"env":["C","D","B"]}"#)?;
         spec.try_merge(&extra)?;
         assert_eq!(str_slices(&spec.env), vec!["B", "A", "C", "D"]);
         assert_eq!(
-            spec.encode_wire(alloc())?.as_str(),
+            spec.encode_wire()?.as_str(),
             "1:env=B,env=A,env=C,env=D"
         );
         Ok(())
@@ -2129,10 +2115,9 @@ mod tests {
                 "env": ["CI"],
                 "time": 1700000000
             }"#,
-            alloc(),
         )?;
 
-        let mut cli = GrantSpec::new_in(alloc());
+        let mut cli = GrantSpec::new();
         cli.parse_shorthand("fs=ro:.")?;
         cli.parse_shorthand("fs=rw:./cache")?;
         cli.parse_shorthand("net=127.0.0.1:8080")?;
@@ -2142,7 +2127,7 @@ mod tests {
         cli.parse_shorthand("time")?;
 
         base.try_merge(&cli)?;
-        let wire_out = base.encode_wire(alloc())?;
+        let wire_out = base.encode_wire()?;
         assert_eq!(
             wire_out.as_str(),
             "1:fs-read=.,fs=./out,fs=./cache,net=api.github.com,net=127.0.0.1:8080,env=CI,env=GITHUB_*,env-write,proc=git,time"
@@ -2155,49 +2140,45 @@ mod tests {
     fn sans_io_loader_dispatches_inline_file_and_stdin() -> Result<(), LoadGrantsError<&'static str>> {
         let inline = load_grants_spec_with(
             r#"{"env": ["HOME"]}"#,
-            alloc(),
-            |_, _| Err::<String, &'static str>("file should not be read"),
-            |_| Err::<String, &'static str>("stdin should not be read"),
+            |_| Err::<String, &'static str>("file should not be read"),
+            || Err::<String, &'static str>("stdin should not be read"),
         )?;
         assert_eq!(
-            inline.encode_wire(alloc())?.as_str(),
+            inline.encode_wire()?.as_str(),
             "1:env=HOME"
         );
 
         let from_file = load_grants_spec_with(
             "@policy.json",
-            alloc(),
-            |path, _a| {
+            |path| {
                 assert_eq!(path, "policy.json");
                 let text = {  String::from(r#"{"proc": ["git"]}"#) };
                 Ok::<_, &'static str>(text)
             },
-            |_| Err("stdin should not be read"),
+            || Err("stdin should not be read"),
         )?;
         assert_eq!(
-            from_file.encode_wire(alloc())?.as_str(),
+            from_file.encode_wire()?.as_str(),
             "1:proc=git"
         );
 
         let from_stdin = load_grants_spec_with(
             "@-",
-            alloc(),
-            |_, _| Err::<String, &'static str>("file should not be read"),
-            |_a| {
+            |_| Err::<String, &'static str>("file should not be read"),
+            || {
                 let text = {  String::from(r#"{"time": true}"#) };
                 Ok(text)
             },
         )?;
         assert_eq!(
-            from_stdin.encode_wire(alloc())?.as_str(),
+            from_stdin.encode_wire()?.as_str(),
             "1:time"
         );
 
         let Err(err) = load_grants_spec_with(
             "@missing.json",
-            alloc(),
-            |_, _| Err::<String, &'static str>("ENOENT"),
-            |_| Err("unused"),
+            |_| Err::<String, &'static str>("ENOENT"),
+            || Err("unused"),
         ) else {
             panic!("accepted missing file");
         };
@@ -2206,21 +2187,20 @@ mod tests {
     }
 }
 
-use blaze_tool_rt::guarded::Scratch;
 
 /// Thin OS-edge helper: loads a `--grants` argument from inline JSON, `@path.json`, or `@-` stdin
-/// using `alloc` with a strict [`MAX_SPEC_BYTES`] cap.
-pub(crate) fn load_grants_spec<'a>(raw: &str, alloc: Alloc<'a>) -> Result<GrantSpec<'a>, GrantSpecError> {
+/// with a strict [`MAX_SPEC_BYTES`] cap.
+pub(crate) fn load_grants_spec(raw: &str) -> Result<GrantSpec, GrantSpecError> {
     match classify_grants_input(raw)? {
-        GrantsInput::InlineJson(json) => parse_grants_json(json, alloc),
+        GrantsInput::InlineJson(json) => parse_grants_json(json),
         GrantsInput::FilePath(path) => {
             let mut file = std::fs::File::open(path).map_err(|err| io_error(path, &err))?;
-            parse_grants_reader(&mut file, path, alloc)
+            parse_grants_reader(&mut file, path)
         }
         GrantsInput::Stdin => {
             let stdin = std::io::stdin();
             let mut locked = stdin.lock();
-            parse_grants_reader(&mut locked, "<stdin>", alloc)
+            parse_grants_reader(&mut locked, "<stdin>")
         }
     }
 }
@@ -2232,12 +2212,11 @@ fn io_error(source: &str, err: &std::io::Error) -> GrantSpecError {
     }
 }
 
-fn parse_grants_reader<'a>(
+fn parse_grants_reader(
     reader: &mut impl std::io::Read,
     source: &str,
-    alloc: Alloc<'a>,
-) -> Result<GrantSpec<'a>, GrantSpecError> {
-    let mut buf = { Scratch::new(alloc) };
+) -> Result<GrantSpec, GrantSpecError> {
+    let mut buf = { Vec::new() };
     let mut chunk = [0u8; 4096];
     loop {
         let n = reader.read(&mut chunk).map_err(|err| io_error(source, &err))?;
@@ -2254,11 +2233,12 @@ fn parse_grants_reader<'a>(
             source: trunc_fixed(source),
             detail: trunc_fixed("grants reader reported more bytes than requested"),
         })?;
-        buf.try_extend_from_slice(read).map_err(|_| GrantSpecError::Alloc)?;
+        buf.try_reserve(read.len()).map_err(|_| GrantSpecError::Alloc)?;
+        buf.extend_from_slice(read);
     }
     let text = core::str::from_utf8(buf.as_slice()).map_err(|_| GrantSpecError::Io {
         source: trunc_fixed(source),
         detail: trunc_fixed("grants specification is not valid UTF-8"),
     })?;
-    parse_grants_json(text, alloc)
+    parse_grants_json(text)
 }

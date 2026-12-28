@@ -18,10 +18,6 @@
 //!    `blaze_core::Mapping` records (`exports`, `read`, `names`, `items`, `links`, `expansions`)
 //!    in both directions during a command, and drops to zero memory when the command ends.
 
-use blaze_own::cap::SharedSliceIn;
-use blaze_own::BoxCompat;
-use blaze_own::cap::VecInCompat;
-use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::alloc::Global;
@@ -39,13 +35,7 @@ use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::Producers;
 use blaze_ladder::crates::{DirShelf, ShelfFile};
 use blaze_ladder::front2::source::LoadedExpansion;
-use blaze_mem::{Frame, Tag};
-use blaze_own::Alloc;
 use std::sync::Arc as OwnArc;
-use blaze_own::Bump;
-use blaze_own::Erased;
-use blaze_own::Heap;
-use blaze_own::SharedAlloc;
 use std::vec::Vec as OwnVec;
 use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts, SeenRoot};
 use blaze_scope::crate_scope::{EXPORTS_DOMAIN, Kept, resolve_crate_verified_with};
@@ -56,13 +46,13 @@ use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::items_record::{self, VerifiedItems};
 use blaze_scope::names_record;
 use blaze_scope::resolve::{
-    CrateInput, ResolveOpts, SharedOutline, SharedPrepares, SourceTexts,
+    CrateInput, ResolveOpts, ScopeStorage, SharedOutline, SourceTexts,
 };
 use blaze_scope::scope_record::Verified as VerifiedExports;
-use blaze_scope::task::{Par, Scratch};
+use blaze_scope::task::Par;
 use blaze_surface::ScopeError;
 use blaze_toolchain::{ToolchainId, ToolchainView};
-use blaze_world::{Needs, Toolchain, ToolchainCrate};
+use blaze_world::{Needs, Toolchain, ToolchainCrate, WorldStorage};
 
 /// Version 3 requires an immutable, sealed snapshot including the optional Names sidecar.
 const NATIVE_SYSROOT_DIR_DOMAIN: &str = "blaze-cli native sysroot dir 3";
@@ -72,23 +62,6 @@ const SYSROOT_SINGLEFLIGHT_WAIT: Duration = Duration::from_secs(180);
 
 /// Bounded wait cap for DAG workers waiting on upstream host sysroot crates (Rule 18).
 const SYSROOT_DAG_WAIT: Duration = Duration::from_secs(120);
-
-/// Soft virtual-address reservation for one host sysroot crate solve frame (commits zero pages
-/// until touched, unmaps on drop).
-const SYSROOT_CRATE_FRAME_RESERVE: usize = 4 << 30;
-
-/// Virtual-address reservation for the sysroot solve's shared `Prepares` bump arena.
-const SYSROOT_PREPARES_RESERVE: usize = 512 << 20;
-
-/// Soft reservation for each worker's reusable thread-local macro-expansion scratch frame.
-const SYSROOT_CALL_SCRATCH_RESERVE: usize = 1 << 30;
-
-/// Resident budget kept warm in a worker's thread-local macro-expansion scratch frame between calls.
-const SYSROOT_CALL_SCRATCH_KEEP: usize = 4 << 20;
-
-/// Threshold above which a parallel zstd-compression scratch frame trims before dropping.
-const EXPANSION_SCRATCH_TRIM_AT: usize = 16 << 20;
-const EXPANSION_SCRATCH_KEEP: usize = 4 << 20;
 
 /// Binary magic for the fast zero-decompress expansion lookup table (`expansions.bin`).
 const EXPANSIONS_V2_MAGIC: [u8; 8] = *b"BZNEXP02";
@@ -149,14 +122,14 @@ pub(crate) fn native_sysroot_dir_name<'a>(
     host_triple: &str,
     tc_id: ToolchainId,
     producers: &Producers,
-    alloc: Alloc<'a>,
-) -> String<Alloc<'a>> {
+    alloc: std::alloc::Global,
+) -> String {
     let digest = sysroot_dir_key(host_triple, tc_id, producers).0;
     let tc_hex = hex_bytes_buf(&tc_id.0);
     let prod_hex = hex_bytes_buf(&digest);
     let tc_prefix = core::str::from_utf8(tc_hex.get(..16).unwrap_or(&[])).unwrap_or("");
     let prod_prefix = core::str::from_utf8(prod_hex.get(..16).unwrap_or(&[])).unwrap_or("");
-    let mut out = String::with_capacity_in(33, alloc);
+    let mut out = String::with_capacity(33);
     out.push_str(tc_prefix);
     out.push('-');
     out.push_str(prod_prefix);
@@ -182,8 +155,8 @@ fn bounded_deadline(clock: &WaitClock, limit: Duration) -> Deadline {
 pub(crate) fn encode_expansions_v2<'a>(
     expansions: &std::collections::BTreeMap<LibKey, &str>,
     origins: &std::collections::BTreeMap<LibKey, &[u8]>,
-    alloc: Alloc<'a>,
-) -> Option<crate::guarded::Scratch<u8>> {
+    alloc: std::alloc::Global,
+) -> Option<std::vec::Vec<u8>> {
     let count = u32::try_from(expansions.len()).ok()?;
     let table_len = expansions.len().checked_mul(EXPANSIONS_V2_ROW)?.checked_add(EXPANSIONS_V2_HEADER)?;
     let mut cursor = u32::try_from(table_len).ok()?;
@@ -193,7 +166,7 @@ pub(crate) fn encode_expansions_v2<'a>(
     }
     u32::try_from(end).ok()?;
     isize::try_from(end).ok()?;
-    let mut out = crate::guarded::Scratch::with_capacity(end, alloc);
+    let mut out = std::vec::Vec::with_capacity(end);
     out.extend_from_slice(&EXPANSIONS_V2_MAGIC);
     out.extend_from_slice(&count.to_le_bytes());
     for (call, text) in expansions.iter() {
@@ -290,12 +263,12 @@ struct V2CallRow<'a> {
 
 fn parse_expansions_v2_rows<'a, 'b>(
     bytes: &'a [u8],
-    alloc: Alloc<'b>,
-) -> Option<crate::guarded::Scratch<V2CallRow<'a>>> {
+    alloc: std::alloc::Global,
+) -> Option<std::vec::Vec<V2CallRow<'a>>> {
     {
         validate_expansions_v2(bytes).ok()?;
         let count = usize::try_from(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]])).ok()?;
-        let mut rows = crate::guarded::Scratch::with_capacity(count, alloc);
+        let mut rows = std::vec::Vec::with_capacity(count);
         for i in 0..count {
             let row_at = EXPANSIONS_V2_HEADER + i * EXPANSIONS_V2_ROW;
             let mut key_bytes = [0u8; 32];
@@ -333,18 +306,16 @@ fn encode_expansions_v2_to_stage_names(
     v2_bytes: &[u8],
     expansions_out_domain: &'static str,
 ) -> Option<(OwnVec<u8, Global>, crate::work::Extras, ContentId)> {
-    let frame = Frame::with_reserve(256 << 20, Tag::Nameres).ok()?;
-    let erased = Erased::new(&frame);
-    let alloc = erased.bump().alloc();
+    let alloc = Global;
     let calls = parse_expansions_v2_rows(v2_bytes, alloc)?;
     let call_count = u32::try_from(calls.len()).ok()?;
 
-    let mut by_key = { crate::guarded::Scratch::with_capacity(calls.len(), alloc) };
+    let mut by_key = { std::vec::Vec::with_capacity(calls.len()) };
     by_key.extend(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i)));
     by_key.sort_unstable();
 
-    let mut unique = { crate::guarded::Scratch::new(alloc) };
-    let mut call_to_unique = { crate::guarded::Scratch::new(alloc) };
+    let mut unique = { std::vec::Vec::new() };
+    let mut call_to_unique = { std::vec::Vec::new() };
     call_to_unique.resize(calls.len(), 0);
     let mut last: Option<(ContentId, usize, u32)> = None;
     for &(dedup_key, i) in by_key.iter() {
@@ -368,25 +339,7 @@ fn encode_expansions_v2_to_stage_names(
     }
 
     let n_rec = unique.len();
-    let compress_one_chunk = |chunk: &[(&str, &[u8])]| -> Option<OwnVec<(ContentId, OwnVec<u8, Global>), Global>> {
-        let max_raw: usize = chunk
-            .iter()
-            .map(|(text, col)| text.len().saturating_add(col.len()))
-            .max()
-            .unwrap_or(0);
-        let reserve = (4usize << 20).max(max_raw.saturating_mul(8).saturating_add(2 << 20));
-        let mut local = Frame::with_reserve(reserve, Tag::Nameres).ok()?;
-        let res = {
-            let local_erased = Erased::new(&local);
-            let local_alloc = local_erased.bump().alloc();
-            compress_chunk(chunk, local_alloc, Global).ok()
-        };
-        local.reset();
-        if local.committed() > EXPANSION_SCRATCH_TRIM_AT {
-            local.trim(EXPANSION_SCRATCH_KEEP);
-        }
-        res
-    };
+    let compress_one_chunk = |chunk: &[(&str, &[u8])]| compress_chunk(chunk).ok();
 
     let mut flat: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity(n_rec);
     let par_workers = usize::try_from(workers.get()).unwrap_or(1)
@@ -413,19 +366,19 @@ fn encode_expansions_v2_to_stage_names(
     }
 
     let stored_keys = {
-        let mut keys = crate::guarded::Scratch::with_capacity(n_rec, alloc);
+        let mut keys = std::vec::Vec::with_capacity(n_rec);
         keys.extend(flat.iter().map(|(key, _)| *key));
         keys
     };
     let rec_count = u32::try_from(n_rec).ok()?;
     let mut order = {
-        let mut order = crate::guarded::Scratch::with_capacity(n_rec, alloc);
+        let mut order = std::vec::Vec::with_capacity(n_rec);
         order.extend(0..n_rec);
         order
     };
     order.sort_unstable_by_key(|&u| stored_keys.get(u).copied().unwrap_or_default());
     let mut rank = {
-        let mut rank = crate::guarded::Scratch::with_capacity(n_rec, alloc);
+        let mut rank = std::vec::Vec::with_capacity(n_rec);
         rank.resize(n_rec, 0u32);
         rank
     };
@@ -603,8 +556,7 @@ fn decode_stage_names_exp_blob(
         return None;
     }
     // Several calls can share one record. Every call must resolve and every record must be used.
-    let heap = Erased::new(Global);
-    let mut seen = blaze_build_script::guarded::GuardedVec::with_capacity_in(rec_count, heap.handle());
+    let mut seen = blaze_run::guarded::GuardedVec::with_capacity(rec_count);
     seen.resize(rec_count, false);
     let digest = stage_names_exp_digest(dir, expansions_out_domain, |key| {
         let pos = records.as_slice().binary_search_by_key(&key, |(k, _)| *k).ok()?;
@@ -625,31 +577,20 @@ fn decode_stage_names_expansions_to_v2(
     extras: &[(ContentId, Mapping)],
 ) -> Option<Mapping> {
     let dir = Directory::open(dir_bytes).ok()?;
-    let frame = Frame::with_reserve(256 << 20, Tag::Nameres).ok()?;
-    let erased = Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
-    let encoded = {
-        let mut exp_map = std::collections::BTreeMap::new();
-        let mut orig_map = std::collections::BTreeMap::new();
-        for i in 0..dir.len() {
-            let entry = dir.entry_at(i).ok()?;
-            let pos = extras.binary_search_by_key(&entry.record, |(k, _)| *k).ok()?;
-            let (_, rec_mapping) = extras.get(pos)?;
-            let rec = ExpansionRecord::open_in(rec_mapping.bytes(), bump).ok()?;
-            exp_map.insert(entry.call, rec.text);
-            if entry.call_part.is_empty() && rec.column.is_empty() {
-                orig_map.insert(entry.call, &[][..]);
-            } else {
-                let mut joined: OwnVec<u8, Bump<'_>> =
-                    OwnVec::with_capacity(entry.call_part.len().checked_add(rec.column.len())?);
-                joined.extend_from_slice(entry.call_part);
-                joined.extend_from_slice(rec.column);
-                orig_map.insert(entry.call, joined.into_bump_slice());
-            }
-        }
-        encode_expansions_v2(&exp_map, &orig_map, alloc)?
-    };
+    let mut rows = Vec::with_capacity(dir.len());
+    for i in 0..dir.len() {
+        let entry = dir.entry_at(i).ok()?;
+        let pos = extras.binary_search_by_key(&entry.record, |(k, _)| *k).ok()?;
+        let (_, rec_mapping) = extras.get(pos)?;
+        let rec = ExpansionRecord::open(rec_mapping.bytes()).ok()?;
+        let mut origins = Vec::with_capacity(entry.call_part.len().checked_add(rec.column.len())?);
+        origins.extend_from_slice(entry.call_part);
+        origins.extend_from_slice(&rec.column);
+        rows.push((entry.call, rec.text, origins));
+    }
+    let expansions = rows.iter().map(|(call, text, _)| (*call, text.as_ref())).collect();
+    let origins = rows.iter().map(|(call, _, origins)| (*call, origins.as_slice())).collect();
+    let encoded = encode_expansions_v2(&expansions, &origins, Global)?;
     Some(Mapping::copy(encoded.as_slice()))
 }
 
@@ -660,13 +601,13 @@ fn decode_stage_names_expansions_to_v2(
 fn encode_sysroot_meta<'a>(
     unresolved: u32,
     handed_deps: &[(CrateItemKey, ContentId)],
-    alloc: Alloc<'a>,
-) -> Result<crate::guarded::Scratch<u8>, &'static str> {
+    alloc: std::alloc::Global,
+) -> Result<std::vec::Vec<u8>, &'static str> {
     {
         let count = u32::try_from(handed_deps.len()).map_err(|_| "sysroot dependency count exceeds u32")?;
         let len = handed_deps.len().checked_mul(SYSROOT_META_ROW).and_then(|n| n.checked_add(SYSROOT_META_HEADER))
             .filter(|&n| isize::try_from(n).is_ok()).ok_or("sysroot metadata exceeds address space")?;
-        let mut out = crate::guarded::Scratch::with_capacity(len, alloc);
+        let mut out = std::vec::Vec::with_capacity(len);
         out.extend_from_slice(&SYSROOT_META_MAGIC);
         out.extend_from_slice(&unresolved.to_le_bytes());
         out.extend_from_slice(&count.to_le_bytes());
@@ -770,13 +711,13 @@ impl SharedSysrootCrate {
 /// tuple, shared across every concurrent `MacroModule` compile in the active wave via `OwnArc`
 /// (zero re-mmaps, zero re-decodes, zero `SYSROOT_INIT_LOCK`).
 pub(crate) struct ResolvedHostSysroot {
-    crates: OwnArc<[SharedSysrootCrate], SharedAlloc<'static>>,
+    crates: OwnArc<[SharedSysrootCrate], std::alloc::Global>,
     target_cfg: OwnArc<
         [(
-            String<SharedAlloc<'static>>,
-            Option<String<SharedAlloc<'static>>>,
+            String,
+            Option<String>,
         )],
-        SharedAlloc<'static>,
+        std::alloc::Global,
     >,
 }
 
@@ -796,8 +737,8 @@ impl ResolvedHostSysroot {
     pub(crate) fn target_cfg(
         &self,
     ) -> &[(
-        String<SharedAlloc<'static>>,
-        Option<String<SharedAlloc<'static>>>,
+        String,
+        Option<String>,
     )] {
         &self.target_cfg
     }
@@ -957,11 +898,7 @@ pub(crate) fn configure_command_bridge_disk_dir(
     tc_id: ToolchainId,
     producers: &Producers,
 ) {
-    let Ok(name_frame) = Frame::new(Tag::Other) else {
-        return;
-    };
-    let name_erased = Erased::new(&name_frame);
-    let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers, name_erased.handle());
+    let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers, std::alloc::Global);
     let sysroot_dir = store.join("native-sysroot-v1").join(dir_name.as_str());
     let mut guard = lease.0.inner.lock();
     guard.sysroot_dir = Some(sysroot_dir);
@@ -1147,10 +1084,7 @@ fn build_stage_names_resolution_from_shared(
     let names_out = ContentId::of(names_out_domain, names);
     let items_out = ContentId::of(items_out_domain, items);
 
-    let payload = crate::names::sections::write(
-        entry.unresolved,
-        [exports, &[], names, items, &[], dir_bytes.as_slice(), links, &[]],
-    );
+    let payload = crate::names::sections::write(entry.unresolved, [exports, &[], names, items, &[], dir_bytes.as_slice(), links, &[]]);
 
     let mut out_h = blaze_ids::Hasher::new(out_domain);
     out_h
@@ -1163,7 +1097,7 @@ fn build_stage_names_resolution_from_shared(
     let out = out_h.finish();
 
     let resolved = crate::names::resolved_from_host_sysroot(payload, out, extras, job.kept);
-    Some(crate::names::Resolution::Made {
+    Some(crate::names::Resolution::Record {
         resolved,
         ok: true,
         unresolved: entry.unresolved,
@@ -1301,17 +1235,9 @@ pub(crate) fn publish_from_stage_names(
     }
     handed_vec.sort_unstable();
     handed_vec.dedup();
-    let Ok(read_frame) = Frame::with_reserve(1 << 20, Tag::Nameres) else {
-        if let Some(lead) = lead {
-            lead.finish(None);
-        }
-        return;
-    };
-    let read_erased = Erased::new(&read_frame);
     let read_bytes = blaze_scope::asked::encode_handed(
         job.input.key,
-        &handed_vec,
-        read_erased.handle(),
+        &handed_vec
     );
     let read = Mapping::copy(read_bytes.as_slice());
 
@@ -1355,12 +1281,9 @@ pub(crate) fn publish_from_stage_names(
     // Persist the freshly resolved sysroot crate (and its pre-compressed `stage_names_exp.bin`)
     // to `<store>/native-sysroot-v1/<dir>/` so future cold checks hit disk at `t = 0.0 s`.
     if let Some(sysroot_dir) = disk_dir {
-        if let Ok(meta_frame) = Frame::with_reserve(256 << 10, Tag::Other) {
-            let meta_erased = Erased::new(&meta_frame);
-            if let Err(error) = publish_sysroot_crate_to_disk(&sysroot_dir, &entry, meta_erased.handle()) {
+        if let Err(error) = publish_sysroot_crate_to_disk(&sysroot_dir, &entry, std::alloc::Global) {
                 std::eprintln!("blaze: publish native sysroot {}: {error}", sysroot_dir.display());
             }
-        }
     }
 }
 
@@ -1370,12 +1293,12 @@ pub(crate) fn publish_from_stage_names(
 
 enum InFlightSysrootState {
     Running {
-        waiters: OwnVec<OwnArc<Parker, SharedAlloc<'static>>>,
+        waiters: OwnVec<OwnArc<Parker, std::alloc::Global>>,
     },
     Done(
         Result<
-            OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>,
-            String<SharedAlloc<'static>>,
+            OwnArc<ResolvedHostSysroot, std::alloc::Global>,
+            String,
         >,
     ),
 }
@@ -1385,7 +1308,7 @@ struct InFlightSysroot {
 }
 
 impl InFlightSysroot {
-    fn new_in(shared: SharedAlloc<'static>) -> Self {
+    fn new_in(shared: std::alloc::Global) -> Self {
         Self {
             state: Mutex::new(InFlightSysrootState::Running { waiters: OwnVec::new() },
             ),
@@ -1395,8 +1318,8 @@ impl InFlightSysroot {
     fn finish(
         &self,
         outcome: Result<
-            OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>,
-            String<SharedAlloc<'static>>,
+            OwnArc<ResolvedHostSysroot, std::alloc::Global>,
+            String,
         >,
     ) {
         let mut guard = self.state.lock();
@@ -1411,8 +1334,8 @@ impl InFlightSysroot {
 
     fn wait(
         &self,
-        shared: SharedAlloc<'static>,
-    ) -> Result<OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>, std::string::String> {
+        shared: std::alloc::Global,
+    ) -> Result<OwnArc<ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
         let wait_clock = WaitClock(std::time::Instant::now());
         let deadline = bounded_deadline(&wait_clock, SYSROOT_SINGLEFLIGHT_WAIT);
         let parker = OwnArc::new_in(Parker::new(), shared);
@@ -1456,16 +1379,16 @@ impl InFlightSysroot {
 }
 
 enum SysrootSlot {
-    Ready(OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>),
-    InFlight(OwnArc<InFlightSysroot, SharedAlloc<'static>>),
+    Ready(OwnArc<ResolvedHostSysroot, std::alloc::Global>),
+    InFlight(OwnArc<InFlightSysroot, std::alloc::Global>),
 }
 
 /// Wave-scoped singleflight table stored on `NativeWaveCache`: eliminates the global
 /// `SYSROOT_INIT_LOCK` mutex herd so at most one leader resolves/loads the host sysroot DAG per
 /// wave while followers wait with a bounded `Parker` deadline (Rule 18).
 pub(crate) struct HostSysrootSingleflight {
-    slots: Mutex<Map<ContentId, SysrootSlot, FixedState, SharedAlloc<'static>>>,
-    shared: SharedAlloc<'static>,
+    slots: Mutex<Map<ContentId, SysrootSlot, FixedState, std::alloc::Global>>,
+    shared: std::alloc::Global,
 }
 
 const _: fn() = || {
@@ -1474,7 +1397,7 @@ const _: fn() = || {
 };
 
 impl HostSysrootSingleflight {
-    pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(shared: std::alloc::Global) -> Self {
         Self {
             slots: Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
             ),
@@ -1488,7 +1411,7 @@ impl HostSysrootSingleflight {
         &self,
         key: ContentId,
         resolve_leader: impl FnOnce() -> Result<ResolvedHostSysroot, std::string::String>,
-    ) -> Result<OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>, std::string::String> {
+    ) -> Result<OwnArc<ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
         let inflight = {
             let mut guard = self.slots.lock();
             match guard.get(&key) {
@@ -1510,7 +1433,7 @@ impl HostSysrootSingleflight {
         struct LeaderGuard<'a> {
             owner: &'a HostSysrootSingleflight,
             key: ContentId,
-            flight: OwnArc<InFlightSysroot, SharedAlloc<'static>>,
+            flight: OwnArc<InFlightSysroot, std::alloc::Global>,
             completed: bool,
         }
 
@@ -1521,10 +1444,7 @@ impl HostSysrootSingleflight {
                         let mut guard = self.owner.slots.lock();
                         guard.remove(&self.key);
                     }
-                    let msg = String::from_str_in(
-                        "host sysroot singleflight leader panicked before completing",
-                        self.owner.shared,
-                    );
+                    let msg = String::from("host sysroot singleflight leader panicked before completing");
                     self.flight.finish(Err(msg));
                 }
             }
@@ -1548,7 +1468,7 @@ impl HostSysrootSingleflight {
                     slots.remove(&key);
                 }
                 guard.completed = true;
-                let shared_msg = String::from_str_in(&err_msg, self.shared);
+                let shared_msg = String::from(&err_msg);
                 guard.flight.finish(Err(shared_msg));
                 Err(err_msg)
             }
@@ -1704,7 +1624,7 @@ fn read_snapshot(
 fn publish_sysroot_crate_to_disk(
     sysroot_dir: &Path,
     entry: &SharedSysrootCrate,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), std::string::String> {
     let expansions = entry.expansions_v2()
         .ok_or_else(|| std::string::String::from("cannot decode native sysroot expansions"))?;
@@ -1766,89 +1686,14 @@ fn publish_sysroot_crate_to_disk(
 // Parallel Host Sysroot DAG Resolver (Zero User Crates, Exact `Stage::Names` Semantics)
 // ============================================================================
 
-std::thread_local! {
-    static SYSROOT_CALL_SCRATCH: RefCell<Option<Frame>> = const { RefCell::new(None) };
-    static SYSROOT_SOLVE_SCRATCH: RefCell<Option<Frame>> = const { RefCell::new(None) };
-    static SYSROOT_SCRATCH_DEPTH: Cell<usize> = const { Cell::new(0) };
-}
-
-struct SysrootScratchGuard;
-
-impl SysrootScratchGuard {
-    fn enter() -> Self {
-        SYSROOT_SCRATCH_DEPTH.with(|d| d.set(d.get().saturating_add(1)));
-        Self
-    }
-}
-
-impl Drop for SysrootScratchGuard {
-    fn drop(&mut self) {
-        let left = SYSROOT_SCRATCH_DEPTH.with(|d| {
-            let next = d.get().saturating_sub(1);
-            d.set(next);
-            next
-        });
-        if left == 0 {
-            for slot in [&SYSROOT_CALL_SCRATCH, &SYSROOT_SOLVE_SCRATCH] {
-                if let Some(mut frame) = slot.with(|s| s.try_borrow_mut().ok().and_then(|mut g| g.take())) {
-                    frame.reset();
-                    if frame.committed() > 0 {
-                        frame.trim(0);
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Independent files can be outlined in parallel. [`Par::map`] keeps its callbacks and
 /// results on the calling thread because both can borrow thread-local state.
 struct SysrootPar {
     workers: core::num::NonZeroU32,
-    shared: SharedAlloc<'static>,
-    failure: Mutex<Option<std::string::String>>,
-}
-
-impl SysrootPar {
-    // Scratch hooks are infallible. Record a refused frame for the solve boundary
-    // and let the caller own the work until the failed solve can return its error.
-    fn scratch(
-        &self,
-        key: &'static std::thread::LocalKey<RefCell<Option<Frame>>>,
-        reserve: impl FnOnce() -> Result<Frame, blaze_mem::MemError>,
-        keep: usize,
-        work: impl FnOnce(&Frame),
-    ) -> Scratch {
-        let used = key.with(|slot| -> Result<(), blaze_mem::MemError> {
-            let Ok(mut slot) = slot.try_borrow_mut() else {
-                let frame = reserve()?;
-                work(&frame);
-                return Ok(());
-            };
-            let frame = match *slot {
-                Some(ref mut frame) => frame,
-                None => slot.insert(reserve()?),
-            };
-            work(frame);
-            frame.reset();
-            if frame.committed() > keep {
-                frame.trim(keep);
-            }
-            Ok(())
-        });
-        match used {
-            Ok(()) => Scratch::Reset,
-            Err(error) => {
-                self.failure.lock().get_or_insert_with(|| std::format!("reserve native sysroot scratch: {error}"));
-                Scratch::Kept
-            }
-        }
-    }
 }
 
 impl Par for SysrootPar {
-    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut blaze_scope::GuardedVec<'_, T>) {
-        let _guard = SysrootScratchGuard::enter();
+    fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         out.reserve(n);
         for i in 0..n {
             out.push(f(i));
@@ -1861,8 +1706,7 @@ impl Par for SysrootPar {
         files: &[(&'a str, &'a str)],
         edition: blaze_surface::Edition,
         defaults: blaze_zir::Extensions,
-        alloc: Alloc<'a>,
-        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline>,
+        out: &mut Vec<blaze_zir::file_items::Outline>,
     ) -> Result<(), blaze_scope::resolve::NamesError<'a>> {
         let par_workers = usize::try_from(self.workers.get()).unwrap_or(1)
             .min(std::thread::available_parallelism().map_or(1, |n| n.get()));
@@ -1874,32 +1718,28 @@ impl Par for SysrootPar {
                     edition,
                     blaze_zir::Bodies::Skipped,
                     file_defaults,
-                    alloc,
                 ));
             }
             return Ok(());
         }
         let n = files.len();
-        let heap = self.shared;
         let next = AtomicUsize::new(0);
         let next_ref = &next;
         let helpers = par_workers.saturating_sub(1).min(n.saturating_sub(1));
-        let mut slots = blaze_build_script::guarded::GuardedVec::with_capacity_in(n, heap.local());
-        slots.extend_from_iter((0..n).map(|_| None));
+        let mut slots = blaze_run::guarded::GuardedVec::with_capacity(n);
+        slots.extend((0..n).map(|_| None));
         let mut failed = None;
         std::thread::scope(|scope| {
             let mut jobs = std::vec::Vec::with_capacity(helpers);
             for _ in 0..helpers {
                 jobs.push(scope.spawn(|| {
-                    let mut local: OwnVec<(usize, SharedOutline)> =
-                        OwnVec::new();
+                    let mut local: OwnVec<(usize, SharedOutline)> = OwnVec::new();
                     loop {
                         let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                         let Some(&(_, text)) = files.get(idx) else {
                             break;
                         };
-                        let file_defaults = defaults;
-                        local.push((idx, SharedOutline::parse_with_defaults(text, edition, file_defaults, heap)));
+                        local.push((idx, SharedOutline::parse_with_defaults(text, edition, defaults)));
                     }
                     local
                 }));
@@ -1910,7 +1750,7 @@ impl Par for SysrootPar {
                     break;
                 };
                 if let Some(slot) = slots.get_mut(idx) {
-                    *slot = Some(SharedOutline::parse_with_defaults(text, edition, defaults, heap));
+                    *slot = Some(SharedOutline::parse_with_defaults(text, edition, defaults));
                 }
             }
             for job in jobs {
@@ -1922,16 +1762,15 @@ impl Par for SysrootPar {
                             }
                         }
                     }
-                    Err(_) => failed = Some("native sysroot outline worker panicked".to_owned()),
+                    Err(_) => failed = Some("native sysroot outline worker panicked"),
                 }
             }
         });
         if let Some(why) = failed {
-            let words = blaze_own::text::format(self.shared, core::format_args!("{why}"));
             return Err(blaze_scope::resolve::NamesError::OutlineWorker {
                 krate,
                 path: krate,
-                why: std::boxed::Box::leak_static(words.into_boxed_str()),
+                why,
             });
         }
         out.reserve(n);
@@ -1944,42 +1783,34 @@ impl Par for SysrootPar {
                     why: "native sysroot outline worker returned no result",
                 }),
             };
-            out.push(parsed.into_frame(alloc));
+            out.push(parsed.into_frame());
         }
         Ok(())
     }
 
-    fn call_scratch(&self, work: &mut dyn FnMut(blaze_own::Arena<'_>)) -> Scratch {
-        self.scratch(&SYSROOT_CALL_SCRATCH, || Frame::with_reserve(SYSROOT_CALL_SCRATCH_RESERVE, Tag::Expand),
-            SYSROOT_CALL_SCRATCH_KEEP, |frame| work(Erased::new(frame).arena()))
-    }
 
-    fn solve_scratch(&self, work: &mut dyn FnMut(Alloc<'_>)) -> Scratch {
-        self.scratch(&SYSROOT_SOLVE_SCRATCH, || Frame::new(Tag::Nameres), 0,
-            |frame| work(Erased::new(frame).handle()))
-    }
 
     fn track_by_place(&self) -> bool {
         false
     }
 }
 
-/// Immutable, `Sync` `SourceTexts` for one host toolchain crate backed by its verified `PackView`
-/// and a thread-safe `Bump` (zero `RefCell` / zero disk I/O).
+/// `SourceTexts` for one host toolchain crate. Raw entries borrow the pack;
+/// decompressed entries stay available until the solve ends.
 struct SysrootCrateSources<'a> {
     pack: PackView<'a>,
     prefix: &'a str,
     env: Option<CrateEnv<'a>>,
-    bump: Bump<'a>,
+    decoded: &'a elsa::sync::FrozenVec<Vec<u8>>,
 }
 
 impl<'a> SourceTexts<'a> for SysrootCrateSources<'a> {
     fn read(&self, _krate: usize, path: &str) -> Option<&'a str> {
         let rel = path.strip_prefix(self.prefix)?;
         let entry = self.pack.find_entry(rel)?;
-        let bytes: &'a [u8] = match entry.read_in(self.bump).ok()? {
+        let bytes: &'a [u8] = match entry.read_in().ok()? {
             FileBytes::Borrowed(b) => b,
-            FileBytes::Owned(b) => self.bump.alloc_slice_copy(b.as_slice()),
+            FileBytes::Owned(b) => self.decoded.push_get(b),
         };
         core::str::from_utf8(bytes).ok()
     }
@@ -1987,9 +1818,9 @@ impl<'a> SourceTexts<'a> for SysrootCrateSources<'a> {
     fn read_data(&self, _krate: usize, _from: &str, path: &str) -> Option<&'a [u8]> {
         let rel = path.strip_prefix(self.prefix)?;
         let entry = self.pack.find_entry(rel)?;
-        match entry.read_in(self.bump).ok()? {
+        match entry.read_in().ok()? {
             FileBytes::Borrowed(b) => Some(b),
-            FileBytes::Owned(b) => Some(self.bump.alloc_slice_copy(b.as_slice())),
+            FileBytes::Owned(b) => Some(self.decoded.push_get(b)),
         }
     }
 
@@ -2001,7 +1832,7 @@ impl<'a> SourceTexts<'a> for SysrootCrateSources<'a> {
 fn count_non_member_unresolved(names: &blaze_scope::resolve::CrateNames<'_>) -> Result<u32, &'static str> {
     let mut count = u32::try_from(names.notes.len()).map_err(|_| "host sysroot note count exceeds u32")?;
     for r in names.done.values() {
-        for error in r.scope.as_ref().errors.iter() {
+        for error in r.scope.errors.iter() {
             if matches!(error, ScopeError::Import { .. } | ScopeError::Macro { .. }) {
                 count = count.checked_add(1).ok_or("host sysroot unresolved count exceeds u32")?;
             }
@@ -2017,38 +1848,19 @@ fn resolve_one_sysroot_crate<'tc>(
     all_sysroot: [Option<usize>; 4],
     at: usize,
     done_exports: &[(CrateItemKey, Mapping)],
-    shared_prepares: &SharedPrepares<blaze_mem::SharedBump>,
+    shared_prepares: &blaze_scope::prepares::Prepares,
     per_crate_workers: core::num::NonZeroU32,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
 ) -> Result<SharedSysrootCrate, std::string::String> {
     let tc = tc_crates.get(at).ok_or_else(|| std::format!("invalid sysroot crate index {at}"))?;
-    let frame = Frame::with_reserve(SYSROOT_CRATE_FRAME_RESERVE, Tag::Nameres)
-        .map_err(|e| std::format!("reserve sysroot frame for `{}`: {e:?}", tc.name))?;
-    let par_workers = usize::try_from(per_crate_workers.get()).unwrap_or(1)
+    let effective_workers = usize::try_from(per_crate_workers.get()).unwrap_or(1)
         .min(std::thread::available_parallelism().map_or(1, |n| n.get()));
-    let par_arena = if par_workers > 1 {
-        let opts = blaze_mem::ChildOpts {
-            name: "native sysroot: parallel crate arena",
-            share: blaze_mem::bound::Share::Fraction { num: 1, den: 2 },
-        };
-        Some(
-            frame
-                .shared_child(opts, Tag::Nameres, shared)
-                .map_err(|e| std::format!("reserve sysroot parallel arena for `{}`: {e:?}", tc.name))?,
-        )
-    } else {
-        None
-    };
-    let parallel_bump = par_arena.as_ref().map(|child| Bump::of(child.bump()));
-    let effective_workers = if parallel_bump.is_some() { par_workers } else { 1 };
-    let erased = Erased::new(&frame);
-    let bump = erased.bump();
-    let alloc = bump.alloc();
-    let read_bump = parallel_bump.unwrap_or(bump);
+    let decoded = elsa::sync::FrozenVec::new();
+    let scope = ScopeStorage::default();
 
     // Local dependency order matches `Stage::Names` (`engine_names.rs` + `sysroot_given(true, ...)`).
     let mut local_globals = {
-        crate::guarded::Scratch::with_capacity(tc.deps.len() + 4, alloc)
+        std::vec::Vec::with_capacity(tc.deps.len() + 4)
     };
     let mut positions = std::collections::BTreeMap::new();
     let mut place = |g: usize| -> usize {
@@ -2060,11 +1872,10 @@ fn resolve_one_sysroot_crate<'tc>(
         local_globals.push(g);
         p
     };
-    let mut own_deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity(tc.deps.len());
+    let mut own_deps = Vec::with_capacity(tc.deps.len());
     for &(alias, dep_g) in tc.deps {
         own_deps.push((alias, place(dep_g)));
     }
-    let own_deps_slice: &[(&str, usize)] = own_deps.into_bump_slice();
 
     let given = crate::names::sysroot_given(true, at, all_sysroot, tc.deps);
     let mut sys_ids = [None; 4];
@@ -2091,19 +1902,16 @@ fn resolve_one_sysroot_crate<'tc>(
         bin_exes: BinNames::NONE,
         meta: None,
     };
-    let env = Some(CrateEnv::of(facts, alloc).map_err(|e| std::format!("host sysroot crate environment: {e}"))?);
+    let env = Some(CrateEnv::of(facts).map_err(|e| std::format!("host sysroot crate environment: {e}"))?);
     let sources = SysrootCrateSources {
         pack: *tc_packs.get(at).ok_or_else(|| std::format!("missing pack for host sysroot crate {}", tc.name))?,
         prefix: tc.shown_from,
         env,
-        bump: read_bump,
+        decoded: &decoded,
     };
-    let par = SysrootPar {
-        workers: per_crate_workers, shared,
-        failure: Mutex::new(None),
-    };
+    let par = SysrootPar { workers: per_crate_workers };
     let resolve_opts =
-        ResolveOpts { write_inner: false, parallel_bump, par_workers: effective_workers };
+        ResolveOpts { write_inner: false, parallel: effective_workers > 1, par_workers: effective_workers };
 
     let mut tries = 0usize;
     let max_tries = tc_crates.len().saturating_add(1);
@@ -2124,7 +1932,7 @@ fn resolve_one_sysroot_crate<'tc>(
             proc_macro: resolve_slot(3),
         };
         let mut verified_deps = {
-            crate::guarded::Scratch::with_capacity(local_globals.len(), alloc)
+            std::vec::Vec::with_capacity(local_globals.len())
         };
         let mut handed_vec: std::vec::Vec<(CrateItemKey, ContentId)> =
             std::vec::Vec::with_capacity(local_globals.len());
@@ -2156,7 +1964,7 @@ fn resolve_one_sysroot_crate<'tc>(
             root: tc.root,
             shown_from: tc.shown_from,
             features: tc.features,
-            deps: own_deps_slice,
+            deps: &own_deps,
             cfg: tc.cfg,
             script: None,
         };
@@ -2167,13 +1975,10 @@ fn resolve_one_sysroot_crate<'tc>(
             &sources,
             at,
             &par,
-            shared_prepares.prepares(),
+            shared_prepares,
             resolve_opts,
-            bump,
+            &scope,
         ), shared).map_err(|why| std::format!("host sysroot crate {}: {}", tc.name, why.as_str()))?;
-        if let Some(why) = par.failure.lock().take() {
-            return Err(std::format!("resolving host sysroot crate {}: {why}", tc.name));
-        }
         match resolved {
             Ok(done) => {
                 handed_vec.sort_unstable();
@@ -2206,19 +2011,19 @@ fn resolve_one_sysroot_crate<'tc>(
     };
 
     let exports = Mapping::copy(&done.record);
-    let read_bytes = blaze_scope::asked::encode_handed(tc.key, &handed_deps, alloc);
+    let read_bytes = blaze_scope::asked::encode_handed(tc.key, &handed_deps);
     let read = Mapping::copy(read_bytes.as_slice());
 
-    let names_bytes = names_record::encode(erased.arena(), done.names)
+    let names_bytes = names_record::encode(done.names)
         .map_err(|e| std::format!("names_record encode for host sysroot `{}`: {e:?}", tc.name))?;
     let names = Mapping::copy(&names_bytes);
 
     // `include_grain = false`: matches `Stage::Names` byte-for-byte and skips ~130k grain hashes.
-    let items_bytes = items_record::encode_for(done.names, false, alloc)
+    let items_bytes = items_record::encode_for(done.names, false)
         .map_err(|e| std::format!("items_record encode for host sysroot `{}`: {e:?}", tc.name))?;
     let items = Mapping::copy(&items_bytes);
 
-    let links_buf = blaze_ladder::native_links::scope_table(done.names, bump)
+    let links_buf = blaze_ladder::native_links::scope_table(done.names)
         .map_err(|e| std::format!("link table encode for host sysroot `{}`: {e:?}", tc.name))?;
     let links = Mapping::copy(links_buf.as_slice());
 
@@ -2235,7 +2040,7 @@ fn resolve_one_sysroot_crate<'tc>(
                 o_map.insert(*call, orig);
             }
         }
-        encode_expansions_v2(&e_map, &o_map, alloc).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
+        encode_expansions_v2(&e_map, &o_map, Global).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
     };
     let expansions = SharedExpansions::ReadyV2(Mapping::copy(exp_v2.as_slice()));
     let unresolved = count_non_member_unresolved(done.names)?;
@@ -2268,7 +2073,7 @@ fn resolve_missing_sysroot_crates<'tc>(
     sysroot_dir: &Path,
     tc: &Toolchain<'tc, ShelfFile>,
     entries: std::vec::Vec<Option<SharedSysrootCrate>>,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
 ) -> Result<std::vec::Vec<SharedSysrootCrate>, std::string::String> {
     let tc_crates = tc.crates();
     let n = tc_crates.len();
@@ -2329,9 +2134,7 @@ fn resolve_missing_sysroot_crates<'tc>(
         .filter(|&at| entries[at].is_none() && blocked[at] == 0)
         .collect();
 
-    let prepares_bump = blaze_mem::SharedBump::new(SYSROOT_PREPARES_RESERVE, Tag::Expand)
-        .map_err(|e| std::format!("reserve host sysroot prepares arena: {e:?}"))?;
-    let shared_prepares = SharedPrepares::new(prepares_bump, shared);
+    let shared_prepares = blaze_scope::prepares::Prepares::new();
 
     let queue = Mutex::new(DagQueue {
             blocked,
@@ -2352,7 +2155,6 @@ fn resolve_missing_sysroot_crates<'tc>(
         core::num::NonZeroU32::new(per_crate_u32).unwrap_or(core::num::NonZeroU32::MIN);
 
     let run_worker = || {
-        let _scratch_guard = SysrootScratchGuard::enter();
         loop {
             let (at, snapshot_exports) = {
                 let mut q = queue.lock();
@@ -2446,12 +2248,9 @@ fn resolve_missing_sysroot_crates<'tc>(
                         Some(lead) => lead.finish(Some(entry.clone())),
                         None => bridge_insert(entry.clone()),
                     }
-                    if let Ok(meta_frame) = Frame::with_reserve(256 << 10, Tag::Other) {
-                        let meta_erased = Erased::new(&meta_frame);
-                        if let Err(error) = publish_sysroot_crate_to_disk(sysroot_dir, entry, meta_erased.handle()) {
+                    if let Err(error) = publish_sysroot_crate_to_disk(sysroot_dir, entry, std::alloc::Global) {
                             std::eprintln!("blaze: publish native sysroot {}: {error}", sysroot_dir.display());
                         }
-                    }
                 }
                 (Err(_), Some(lead)) => {
                     lead.finish(None);
@@ -2533,12 +2332,12 @@ pub(crate) fn open_host_toolchain<'tc>(
     store: &Path,
     tc_id: ToolchainId,
     host_triple: &'tc str,
-    bump: Bump<'tc>,
+    storage: &'tc WorldStorage,
 ) -> Result<Toolchain<'tc, ShelfFile>, std::string::String> {
     let shelf_path = store.join("toolchain");
     let mut shelf = DirShelf::new(shelf_path.to_string_lossy().into_owned());
     let needs = Needs { std: true, proc_macro: true, test: false };
-    Toolchain::open_without_std_backtrace(&mut shelf, tc_id, host_triple, needs, bump)
+    Toolchain::open_without_std_backtrace(&mut shelf, tc_id, host_triple, needs, storage)
         .map_err(|e| std::format!("open host toolchain {tc_id} for `{host_triple}`: {e}"))
 }
 
@@ -2546,14 +2345,14 @@ fn load_host_target_cfg(
     store: &Path,
     tc_id: ToolchainId,
     host_triple: &str,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
 ) -> Result<
     OwnArc<
         [(
-            String<SharedAlloc<'static>>,
-            Option<String<SharedAlloc<'static>>>,
+            String,
+            Option<String>,
         )],
-        SharedAlloc<'static>,
+        std::alloc::Global,
     >,
     std::string::String,
 > {
@@ -2564,14 +2363,14 @@ fn load_host_target_cfg(
     let tc_view = ToolchainView::open(manifest_file.as_ref(), tc_id)
         .map_err(|e| std::format!("invalid toolchain manifest {tc_id}: {e}"))?;
     let mut atoms: std::vec::Vec<(
-        String<SharedAlloc<'static>>,
-        Option<String<SharedAlloc<'static>>>,
+        String,
+        Option<String>,
     )> = blaze_toolchain::target_cfg(&tc_view, host_triple)
         .ok_or_else(|| std::format!("toolchain {tc_id} has no cfg for `{host_triple}`"))?
         .map(|(n, v)| {
             (
-                String::from_str_in(n, shared),
-                v.map(|val| String::from_str_in(val, shared)),
+                String::from(n),
+                v.map(|val| String::from(val)),
             )
         })
         .collect();
@@ -2579,7 +2378,7 @@ fn load_host_target_cfg(
         (a.0.as_str(), a.1.as_deref()).cmp(&(b.0.as_str(), b.1.as_deref()))
     });
     atoms.dedup_by(|a, b| a.0.as_str() == b.0.as_str() && a.1.as_deref() == b.1.as_deref());
-    Ok(OwnArc::from_slice_in(&atoms, shared))
+    Ok(OwnArc::from(atoms))
 }
 
 /// Resolves or loads the complete host sysroot DAG once per wave via [`HostSysrootSingleflight`]
@@ -2594,15 +2393,12 @@ pub(crate) fn resolve_or_load_host_sysroot<'tc>(
     tc: &Toolchain<'tc, ShelfFile>,
     producers: &Producers,
     singleflight: Option<&HostSysrootSingleflight>,
-    heap: &'static Heap,
-) -> Result<OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>, std::string::String> {
-    let shared = heap.shared();
+    heap: std::alloc::Global,
+) -> Result<OwnArc<ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
+    let shared = std::alloc::Global;
     let dir_key = sysroot_dir_key(host_triple, tc_id, producers);
     let resolve_fn = || -> Result<ResolvedHostSysroot, std::string::String> {
-        let name_frame = Frame::new(Tag::Other)
-            .map_err(|e| std::format!("reserve sysroot dir name frame: {e:?}"))?;
-        let name_erased = Erased::new(&name_frame);
-        let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers, name_erased.handle());
+        let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers, std::alloc::Global);
         let mut sysroot_dir = store.join("native-sysroot-v1").join(dir_name.as_str());
 
         let target_cfg = load_host_target_cfg(store, tc_id, host_triple, shared)?;
@@ -2643,7 +2439,7 @@ pub(crate) fn resolve_or_load_host_sysroot<'tc>(
 
         let resolved_vec =
             resolve_missing_sysroot_crates(&sysroot_dir, tc, initial, shared)?;
-        let crates = OwnArc::from_slice_in(&resolved_vec, shared);
+        let crates = OwnArc::from(resolved_vec);
         Ok(ResolvedHostSysroot { crates, target_cfg })
     };
 
@@ -2663,9 +2459,9 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
     host_triple: &str,
     tc_id: ToolchainId,
     tc: &Toolchain<'tc, ShelfFile>,
-    heap: &'static Heap,
-) -> Option<OwnArc<ResolvedHostSysroot, SharedAlloc<'static>>> {
-    let shared = heap.shared();
+    heap: std::alloc::Global,
+) -> Option<OwnArc<ResolvedHostSysroot, std::alloc::Global>> {
+    let shared = std::alloc::Global;
     let target_cfg = load_host_target_cfg(store, tc_id, host_triple, shared).ok()?;
     let tc_hex_buf = hex_bytes_buf(&tc_id.0);
     let tc_prefix = core::str::from_utf8(&tc_hex_buf[..16]).ok()?;
@@ -2697,7 +2493,7 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
             }
         }
         if all_ok {
-            let crates = OwnArc::from_slice_in(&loaded, shared);
+            let crates = OwnArc::from(loaded);
             return Some(OwnArc::new_in(ResolvedHostSysroot { crates, target_cfg }, shared));
         }
     }
@@ -2706,8 +2502,7 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::SharedSliceIn;
-use super::{
+    use super::{
         CrateClaim, HostSysrootBridge, HostSysrootSingleflight, ResolvedHostSysroot, SharedExpansions,
         SharedSysrootCrate, bridge_claim_or_wait_on, decode_stage_names_exp_blob,
         decode_stage_names_expansions_to_v2, encode_expansions_v2, encode_expansions_v2_to_stage_names,
@@ -2715,9 +2510,7 @@ use super::{
     };
     use blaze_core::Mapping;
     use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
-    use blaze_mem::{Frame, Tag};
     use std::sync::Arc as OwnArc;
-    use blaze_own::Erased;
     use blaze_scope::crate_scope::{EXPORTS_DOMAIN, error_record};
     use blaze_scope::scope_record::Verified as VerifiedExports;
     use blaze_surface::Edition;
@@ -2726,8 +2519,8 @@ use super::{
 
     #[test]
     fn singleflight_runs_leader_once_across_concurrent_followers() {
-        let heap = blaze_own::testing::heap();
-        let shared = heap.shared();
+        let heap = std::alloc::Global;
+        let shared = std::alloc::Global;
         let sf = OwnArc::new_in(HostSysrootSingleflight::new_in(shared), shared);
         let runs = Arc::new(AtomicUsize::new(0));
         let key = ContentId([0x42; 32]);
@@ -2744,8 +2537,8 @@ use super::{
                     sf.get_or_resolve(key, || {
                         runs.fetch_add(1, Ordering::SeqCst);
                         Ok(ResolvedHostSysroot {
-                            crates: OwnArc::from_slice_in(&[], shared),
-                            target_cfg: OwnArc::from_slice_in(&[], shared),
+                            crates: OwnArc::from([]),
+                            target_cfg: OwnArc::from([]),
                         })
                     })
                     .expect("singleflight succeeds")
@@ -2765,9 +2558,7 @@ use super::{
 
     #[test]
     fn expansions_v2_and_stage_names_directory_round_trip() {
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
 
         let k1 = LibKey(ContentId([0x11; 32]));
         let k2 = LibKey(ContentId([0x22; 32]));
@@ -2807,12 +2598,10 @@ use super::{
 
     #[test]
     fn shared_sysroot_crate_matches_deps_enforces_exact_exports_digest() {
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
         let dep_key = CrateItemKey(ContentId([0xaa; 32]));
-        let rec_v1 = error_record(dep_key, "core", Edition::E2024, alloc).expect("rec v1");
-        let rec_v2 = error_record(dep_key, "core_mutated", Edition::E2024, alloc).expect("rec v2");
+        let rec_v1 = error_record(dep_key, "core", Edition::E2024).expect("rec v1");
+        let rec_v2 = error_record(dep_key, "core_mutated", Edition::E2024).expect("rec v2");
         let m1 = Mapping::copy(&rec_v1);
         let m2 = Mapping::copy(&rec_v2);
         let v1 = VerifiedExports::check_header(m1.bytes()).expect("v1");
@@ -2898,9 +2687,8 @@ use super::{
 
     #[test]
     fn disk_snapshot_rejects_each_corrupt_section_before_reuse() {
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
+        let scope = super::ScopeStorage::default();
 
         let core_key = CrateItemKey(ContentId([0xd1; 32]));
         struct Source;
@@ -2927,11 +2715,11 @@ use super::{
         };
         let (solved, _) = blaze_scope::crate_scope::resolve_by_records(
             &[input], super::Sysroot::default(), &Source, &blaze_scope::task::Serial,
-            &blaze_scope::crate_scope::Ready::serial(super::SYSROOT_DAG_WAIT), erased.bump(),
+            &blaze_scope::crate_scope::Ready::serial(super::SYSROOT_DAG_WAIT), &scope,
         ).expect("resolve fixture");
         let fixture = solved.first().expect("one crate");
-        let names = super::names_record::encode(erased.arena(), fixture.names).expect("names");
-        let items = super::items_record::encode_for(fixture.names, false, alloc).expect("items");
+        let names = super::names_record::encode(fixture.names).expect("names");
+        let items = super::items_record::encode_for(fixture.names, false).expect("items");
         let k1 = LibKey(ContentId([0x33; 32]));
         let v2 = {
             let mut exps = std::collections::BTreeMap::new();

@@ -17,7 +17,7 @@ fn id(byte: u8) -> ContentId {
 /// file subject is the real path, which holds the crate's directory), and a rerun names it alike.
 #[test]
 fn equal_text_in_two_crates_gives_two_signatures() -> Result<(), &'static str> {
-    let outline = blaze_zir::file_items::outline(TEXT, Edition::E2021, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(TEXT, Edition::E2021);
     let item = outline.items().iter().find(|i| matches!(i.kind(), ItemKind::Function)).ok_or("outline omitted `fn same`")?;
     let a = signature_name(file_subject("a/src/lib.rs"), &outline, item, TEXT);
     let b = signature_name(file_subject("b/src/lib.rs"), &outline, item, TEXT);
@@ -31,7 +31,7 @@ fn equal_text_in_two_crates_gives_two_signatures() -> Result<(), &'static str> {
 #[test]
 fn a_module_level_macro_call_is_a_signature_entry() {
     let text = "write_two!();\nfn host() {\n    write_two!();\n}\n";
-    let outline = blaze_zir::file_items::outline(text, Edition::E2021, blaze_own::testing::heap().alloc());
+    let outline = blaze_zir::file_items::outline(text, Edition::E2021);
     let mut calls = outline.items().iter().filter(|i| i.kind() == ItemKind::MacroCall).map(|i| is_signature_entry(&outline, i));
     assert_eq!(calls.next(), Some(true), "the module-level call is an entry");
     assert!(calls.all(|entry| !entry), "a call inside a body is no entry");
@@ -56,7 +56,7 @@ fn an_entry_out_holds_its_expansions_in_order() {
 #[test]
 fn an_expansion_out_moves_on_its_heads_only() {
     let out = |text: &str, digests: &[ContentId]| {
-        let outline = blaze_zir::file_items::outline(text, Edition::E2021, blaze_own::testing::heap().alloc());
+        let outline = blaze_zir::file_items::outline(text, Edition::E2021);
         expansion_out(digests, &outline, text, Edition::E2021)
     };
     let written = out("pub fn made(x: u32) -> u32 { x }\n", &[id(4)]);

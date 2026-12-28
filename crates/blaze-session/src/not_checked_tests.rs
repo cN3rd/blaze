@@ -8,11 +8,9 @@ use super::lines;
 use crate::CliError;
 use crate::work::Failures;
 
-fn said(failures: &[TaskFailure], failed: &Failures<'_>) -> std::vec::Vec<std::string::String> {
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("a test frame");
+fn said(failures: &[TaskFailure], failed: &Failures) -> std::vec::Vec<std::string::String> {
     let mut out = std::vec::Vec::new();
-    lines(failures, failed, None, &frame, &mut |line| {
+    lines(failures, failed, None, &mut |line| {
         out.push(std::string::String::from(line));
         Ok(())
     })
@@ -21,36 +19,15 @@ fn said(failures: &[TaskFailure], failed: &Failures<'_>) -> std::vec::Vec<std::s
 }
 
 #[test]
-fn grouping_refusal_is_distinct_from_a_wait_cycle() {
+fn an_unrooted_wait_cycle_is_reported_by_task() {
     let task = Name::new(Kind::CrateScope, ContentId([1; 32]));
     let failures = [TaskFailure { name: task, why: Why::Waited { on: task } }];
-    let failed = Failures::new_in(blaze_own::testing::heap().alloc());
-    let diagnose = |bytes| {
-        let Ok(frame) = blaze_mem::Frame::with_reserve(bytes, blaze_mem::Tag::Other) else {
-            panic!("cannot reserve a test frame");
-        };
-        let Err(error) =
-            lines(&failures, &failed, None, &frame, &mut |_| panic!("unexpected line"))
-        else {
-            panic!("a wait cycle has no root cause");
-        };
-        error
+    let failed = Failures::new();
+    let Err(cycle) = lines(&failures, &failed, None, &mut |_| panic!("unexpected line")) else {
+        panic!("a wait cycle has no root cause");
     };
-    let cycle = diagnose(1 << 16);
     assert!(matches!(&cycle, CliError::NotRun(NotRunError::Cycle { at }) if *at == task));
     assert!(format!("{cycle}").contains(&format!("ring through {task}")));
-    drop(cycle);
-
-    // The first fallible edge insertion exceeds the bound before the walk can see the cycle.
-    let refused = diagnose(0);
-    assert!(matches!(
-        &refused,
-        CliError::NotRun(NotRunError::Alloc(blaze_own::AllocFailure::Refused { .. }))
-    ));
-    let message = format!("{refused}");
-    assert!(message.contains("grouping waited tasks: the allocator refused"));
-    assert!(!message.contains("ring through"));
-    drop(refused);
 }
 
 /// The summary line counts every item not checked: those behind failures beside those for the
@@ -59,16 +36,11 @@ fn grouping_refusal_is_distinct_from_a_wait_cycle() {
 /// in `summary` (`let all = own;`) and the first assertion fails showing "1061 items".
 #[test]
 fn the_summary_counts_the_items_behind_failures() {
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("a test frame");
     let mut behind = super::Behind::default();
     for items in [20_685, 0, 7_993] {
         behind.add(items);
     }
-    let said = |own: u32, behind: super::Behind| {
-        super::items::summary(own, behind, &frame)
-            .map(|words| std::string::String::from(words.as_str()))
-    };
+    let said = super::items::summary;
     assert_eq!(
         said(1_061, behind).as_deref(),
         Some(
@@ -105,7 +77,7 @@ fn not_checked_lines_name_each_cause_once() {
         TaskFailure { name: reader, why: Why::Waited { on: scope } },
         TaskFailure { name: orphan, why: Why::Waited { on: dropped } },
     ];
-    let mut failed = Failures::new_in(blaze_own::testing::heap().alloc());
+    let mut failed = Failures::new();
     failed.keep(failures[0], Some(b"src/lib.rs"), None).expect("the test heap takes one failure");
     // Groups come in cause order (`Failed` before `Dropped`).
     let want = vec![

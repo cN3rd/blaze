@@ -17,7 +17,7 @@ use blaze_keyed::proof::{Snapshot, scope};
 use blaze_keyed::tracked::{CoarseDigest, KeyProof, MacroGrain, Tracked};
 
 use crate::CliError;
-use crate::work::{Did, Made, held_str};
+use crate::work::{Did, Record};
 
 use crate::scripts::RanAs;
 
@@ -149,8 +149,8 @@ pub(crate) struct ScriptModule<'w> {
     pub(crate) package: &'w str,
     pub(crate) version: &'w str,
     pub(crate) features: &'w [&'w str],
-    pub(crate) files: Option<&'w str>,
-    pub(crate) deps: Option<&'w str>,
+    pub(crate) files: Option<std::sync::Arc<str>>,
+    pub(crate) deps: Option<std::sync::Arc<str>>,
 }
 
 /// What one lookup is for: the run's placement and the script unit's exact graph id, package,
@@ -174,14 +174,14 @@ pub(crate) struct Wanted<'w> {
 impl ScriptModule<'_> {
     pub(crate) fn wanted<'j>(
         &self, deps: Option<&str>, expected_probes: Option<crate::native_module_compile::Hex64>,
-        jobs: &'j blaze_mem::Frame,
+        jobs: &'j crate::scripts::ScriptJobStorage<'j>,
     ) -> Wanted<'j> {
-        let keep = |text| held_str(text, jobs.arena());
-        let features = jobs.alloc_slice_fill_with(self.features.len(), |i| keep(self.features[i]));
+        let keep = |text: &str| jobs.text(text);
+        let features = jobs.features.push_get(self.features.iter().map(|text| keep(text)).collect());
         Wanted {
             script_unit: self.script_unit, ran_as: self.ran_as,
             package: keep(self.package), version: keep(self.version),
-            features, files: self.files.map(keep),
+            features, files: self.files.as_deref().map(keep),
             deps: deps.map(keep), expected_probes,
         }
     }
@@ -235,28 +235,26 @@ pub(crate) enum LookupPlan {
 /// `<home>/.blaze/build-script/modules/<key>` matching `wanted`, and on a cache miss
 /// self-compiles the build script directly to a signed native host executable (`script.bin`)
 /// via `blaze-ladder -> blaze-emit -> blaze-export` (zero `rustc`).
-#[expect(clippy::too_many_arguments, reason = "build-script module lookup takes home, wanted, lookup plan, scripts producer, compile inputs, live slot, task, and frame")]
-pub(crate) fn run<'b>(
+pub(crate) fn run(
     home_root: Option<crate::store::HomeRoot<'_>>,
     wanted: Wanted<'_>,
     plan: LookupPlan,
     scripts_producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Scripts>,
     compile: Option<crate::native_module_compile::CompileInputs<'_>>,
     slot: crate::engine_status::SlotHandle<'_>,
-    task: &Task<'_>,
-    held: &'b blaze_mem::Frame,
-) -> Result<Did<'b>, CliError> {
+    task: &Task,
+) -> Result<Did, CliError> {
     let name = task.name;
     let refused = |what: &'static str| TaskFailure { name, why: Why::Refused { what, rule: RULE } };
     let Some(home_root) = home_root else {
-        return Ok(Did::Hole(refused("no home: the module store is under it"), "the build-script module store is under BLAZE_HOME or HOME, and neither is set"));
+        return Ok(Did::Hole(refused("no home: the module store is under it"), "the build-script module store is under BLAZE_HOME or HOME, and neither is set".to_owned()));
     };
     let store = home_root.store_dir();
     let Wanted { script_unit, ran_as, package, version, features, files, deps, expected_probes } = wanted;
     let host = crate::graph::TRIPLE;
     let unread = |error: &dyn core::fmt::Display| {
-        let words = blaze_own::text::format(held, core::format_args!("the build script of {package} {version}: {error}"));
-        Did::Hole(refused("the module store could not be read"), held_str(words.as_str(), held.arena()))
+        let words = std::fmt::format(core::format_args!("the build script of {package} {version}: {error}"));
+        Did::Hole(refused("the module store could not be read"), words)
     };
     let producer_id = crate::producers::proc_macro_compiler_id(scripts_producer);
     let lookup = || lookup_digest(&store, &wanted, producer_id.as_str());
@@ -278,21 +276,18 @@ pub(crate) fn run<'b>(
                         Ok(_) => return Ok(unread(&"the selected module changed during compilation")),
                         Err(error) => return Ok(unread(&error)),
                     }
-                    let mut made = Made::new_in(name, held);
+                    let mut made = Record::new(name);
                     made.out = module_out(&bin_sha256);
                     return Ok(Did::Done(made));
                 }
                 Err(why) => {
-                    let words = blaze_own::text::format(
-                        held,
-                        core::format_args!(
+                    let words = std::fmt::format(core::format_args!(
                             "the build script of {package} {version}: native self-compilation failed: {why}"
-                        ),
-                    );
+                        ));
                     if why.is_hole() {
                         return Ok(Did::Hole(
                             refused("the host sysroot/module store could not be read"),
-                            held_str(words.as_str(), held.arena()),
+                            words,
                         ));
                     }
                     let what = if why.is_tier2() {
@@ -302,7 +297,7 @@ pub(crate) fn run<'b>(
                     };
                     return Ok(Did::FailedSaying(
                         refused(what),
-                        held_str(words.as_str(), held.arena()),
+                        words,
                     ));
                 }
             }
@@ -328,20 +323,17 @@ pub(crate) fn run<'b>(
             "a build-script binary could not be self-compiled (no on-disk checkout)",
             "native build-script self-compilation requires an on-disk checkout (no rustc fallback, rules 1 & 3)",
         );
-        let words = blaze_own::text::format(
-            held,
-            core::format_args!(
+        let words = std::fmt::format(core::format_args!(
                 "the build script of {package} {version}: no build-script module of {package} {version} with features [{}] in {}: asked for the identity lines {};{beside} {how}",
                 features.join(","),
                 store.join("build-script/modules").display(),
                 asked.iter().map(|line| std::format!("`{line}`")).collect::<std::vec::Vec<_>>().join(" "),
-            ),
-        );
+            ));
         // Filed: the store's listing is in this part's source, so the failure stands until a
         // module comes or goes.
-        return Ok(Did::FailedSaying(refused(what), held_str(words.as_str(), held.arena())));
+        return Ok(Did::FailedSaying(refused(what), words));
     };
-    let mut made = Made::new_in(name, held);
+    let mut made = Record::new(name);
     made.out = module_out(&digest);
     Ok(Did::Done(made))
 }
@@ -513,17 +505,14 @@ mod tests {
         std::fs::write(dir_a.join("script.bin"), binary).expect("dir_a binary");
         std::fs::write(dir_a.join("bin-sha256"), &sha).expect("dir_a sha");
 
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
         let task = crate::engine_units::drive_task(
             name(subj),
             Key(subj),
             subj,
             std::vec::Vec::new(),
-            std::vec::Vec::new(),
-            alloc,
+            std::vec::Vec::new()
         );
         let home_s = home.to_str().expect("utf8 home");
         let make_wanted = || Wanted {
@@ -545,8 +534,7 @@ mod tests {
             prod_a,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task,
-            &frame,
+            &task
         )
         .expect("run prod_a");
         match res_a {
@@ -570,8 +558,7 @@ mod tests {
                 prod_a,
                 None,
                 crate::engine_status::SlotHandle::NONE,
-                &task,
-                &frame,
+                &task
             )
             .expect("exact lookup without a checkout");
             assert!(
@@ -589,8 +576,7 @@ mod tests {
             prod_b,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task,
-            &frame,
+            &task
         )
         .expect("run prod_b");
         match res_b {
@@ -665,28 +651,22 @@ mod tests {
         let prod = Producers::for_tests(b"script-modules-blaze-home-prod").get::<Scripts>();
         let prod_hex = crate::producers::proc_macro_compiler_id(prod);
 
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
 
         // Seed a valid record ONLY under `$HOME/.blaze` first (decoy).
         std::fs::create_dir_all(&decoy_dir).expect("decoy dir");
-        let identity = blaze_own::text::format(
-            &frame,
-            core::format_args!(
+        let identity = std::fmt::format(core::format_args!(
                 "{NATIVE_BOOTSTRAP_HEADER}\nname demo\nversion 0.1.0\nfeatures default\ntarget {host}\n{PRODUCED_ID_PREFIX}{prod_hex}\n{NATIVE_SELF_LINE}\n"
-            ),
-        );
+            ));
         std::fs::write(decoy_dir.join("identity"), identity.as_str()).expect("decoy identity");
         std::fs::write(decoy_dir.join("bin-sha256"), "decoy_from_user_home\n").expect("decoy sha");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
+        let alloc = std::alloc::Global;
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
         let task = crate::engine_units::drive_task(
             name(subj),
             Key(subj),
             subj,
             std::vec::Vec::new(),
-            std::vec::Vec::new(),
-            alloc,
+            std::vec::Vec::new()
         );
         let make_wanted = || Wanted {
             script_unit: blaze_unit_graph::UnitId(0),
@@ -714,8 +694,7 @@ mod tests {
             prod,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task,
-            &frame,
+            &task
         )
         .expect("run miss");
         match miss {
@@ -749,8 +728,7 @@ mod tests {
             prod,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task,
-            &frame,
+            &task
         )
         .expect("run hit");
         match hit {

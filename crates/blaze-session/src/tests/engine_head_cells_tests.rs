@@ -21,7 +21,6 @@ use blaze_zir::file_items::Outline;
 use blaze_ids::ContentId;
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
-use blaze_own::Alloc;
 use blaze_run::guarded::GuardedVec;
 use blaze_surface::{Edition, Item, ItemIndex, ItemKind};
 
@@ -42,16 +41,13 @@ const UNITS: [[u8; 8]; 2] = [[1, 1, 1, 1, 1, 1, 1, 1], [2, 2, 2, 2, 2, 2, 2, 2]]
 /// How an entry's task is named: the rule ([`signature_name`]) or the plant.
 type NameOf = fn(ContentId, &Outline, &Item, &str) -> Name;
 
-/// Words in the test's frame.
-type Words<'a> = blaze_own::String<Alloc<'a>>;
-
 /// One head as its entry's task would list it: its entry's index and task name, its cell, and
 /// its words (kind, item name, impl fn name, entry) for a failure.
-struct Modelled<'a> {
+struct Modelled {
     entry: ItemIndex,
     task: Name,
     cell: Cell,
-    words: Words<'a>,
+    words: String,
 }
 
 /// Entry `at`'s library key in `unit`: the unit's prefix, then the entry's index (unique in the
@@ -82,10 +78,10 @@ fn module_of(unit: [u8; 8], mount: u32) -> blaze_id::ItemKey {
 }
 
 /// Every head of `TEXT` under `(unit, mount)`, its task named by `name_of` (the rule or the plant).
-fn heads_in<'a>(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<Modelled<'a>> {
+fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, alloc: std::alloc::Global) -> GuardedVec<Modelled> {
     let file = file_subject("m/src/lib.rs");
     let module = module_of(unit, mount);
-    let mut heads = GuardedVec::new_in(alloc);
+    let mut heads = GuardedVec::new();
     for (i, item) in outline.items().iter().enumerate() {
         let at = index(i);
         let name = name_in(outline, at, TEXT);
@@ -110,8 +106,8 @@ fn heads_in<'a>(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, a
         let Some(cover) = covering_entry(outline, at) else { continue };
         assert!(is_signature_entry(outline, outline.item(cover)), "a head's covering entry has a task: entry {}", at.0);
         let words = match member {
-            Some(member) => blaze_own::text::format(alloc, format_args!("{:?} `{item_name}::{member}` at entry {}", item.kind(), at.0)),
-            None => blaze_own::text::format(alloc, format_args!("{:?} `{item_name}` at entry {}", item.kind(), at.0)),
+            Some(member) => std::fmt::format(format_args!("{:?} `{item_name}::{member}` at entry {}", item.kind(), at.0)),
+            None => std::fmt::format(format_args!("{:?} `{item_name}` at entry {}", item.kind(), at.0)),
         };
         heads.push(Modelled { entry: cover, task: name_of(file, outline, outline.item(cover), TEXT), cell: head_cell(want, module, item_name, member, WHOLE), words });
     }
@@ -119,18 +115,18 @@ fn heads_in<'a>(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, a
 }
 
 /// Every head of `TEXT` under `unit` (mount 0), its task named by `name_of` (the rule or the plant).
-fn heads<'a>(outline: &Outline, unit: [u8; 8], name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<Modelled<'a>> {
+fn heads(outline: &Outline, unit: [u8; 8], name_of: NameOf, alloc: std::alloc::Global) -> GuardedVec<Modelled> {
     heads_in(outline, unit, 0, name_of, alloc)
 }
 
 /// Each pair of heads under one (task, cell) in `heads`, in words: two heads of two entries
 /// under one task name, or of one entry under one cell.
-fn under_one_cell<'a>(heads: &[Modelled<'_>], alloc: Alloc<'a>) -> GuardedVec<Words<'a>> {
-    let mut found = GuardedVec::new_in(alloc);
+fn under_one_cell(heads: &[Modelled], alloc: std::alloc::Global) -> GuardedVec<String> {
+    let mut found = GuardedVec::new();
     for (i, one) in heads.iter().enumerate() {
         for other in heads[i + 1..].iter() {
             if one.task == other.task && one.cell == other.cell {
-                found.push(blaze_own::text::format(alloc, format_args!("{} and {} (entries {} and {})", one.words, other.words, one.entry.0, other.entry.0)));
+                found.push(std::fmt::format(format_args!("{} and {} (entries {} and {})", one.words, other.words, one.entry.0, other.entry.0)));
             }
         }
     }
@@ -138,21 +134,21 @@ fn under_one_cell<'a>(heads: &[Modelled<'_>], alloc: Alloc<'a>) -> GuardedVec<Wo
 }
 
 /// Each pair of distinct entries with a task under one task name, in words.
-fn entries_under_one_name<'a>(outline: &Outline, name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<Words<'a>> {
+fn entries_under_one_name(outline: &Outline, name_of: NameOf, alloc: std::alloc::Global) -> GuardedVec<String> {
     let file = file_subject("m/src/lib.rs");
-    let mut named: GuardedVec<(Name, ItemIndex)> = GuardedVec::new_in(alloc);
+    let mut named: GuardedVec<(Name, ItemIndex)> = GuardedVec::new();
     for (i, item) in outline.items().iter().enumerate() {
         if is_signature_entry(outline, item) {
             named.push((name_of(file, outline, item, TEXT), index(i)));
         }
     }
     let shown = |at: ItemIndex| (outline.item(at).kind(), name_in(outline, at, TEXT), at.0);
-    let mut found = GuardedVec::new_in(alloc);
+    let mut found = GuardedVec::new();
     for (i, one) in named.iter().enumerate() {
         for other in named[i + 1..].iter() {
             if one.0 == other.0 {
                 let ((k1, n1, e1), (k2, n2, e2)) = (shown(one.1), shown(other.1));
-                found.push(blaze_own::text::format(alloc, format_args!("{k1:?} `{n1}` (entry {e1}) and {k2:?} `{n2}` (entry {e2})")));
+                found.push(std::fmt::format(format_args!("{k1:?} `{n1}` (entry {e1}) and {k2:?} `{n2}` (entry {e2})")));
             }
         }
     }
@@ -160,7 +156,7 @@ fn entries_under_one_name<'a>(outline: &Outline, name_of: NameOf, alloc: Alloc<'
 }
 
 /// Each line of `lines`, printed under `what`.
-fn print(what: &str, lines: &[Words<'_>]) {
+fn print(what: &str, lines: &[String]) {
     println!("{what}: {}", lines.len());
     for line in lines.iter() {
         println!("  {line}");
@@ -175,10 +171,8 @@ fn print(what: &str, lines: &[Words<'_>]) {
 /// impl headers fall under one cell: the very collision `meters` printed; the test names them.
 #[test]
 fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
-    let frame = blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
-    let outline = blaze_zir::file_items::outline(TEXT, Edition::E2021, alloc);
+    let alloc = std::alloc::Global;
+    let outline = blaze_zir::file_items::outline(TEXT, Edition::E2021);
 
     let shared = entries_under_one_name(&outline, signature_name, alloc);
     print("entries under one task name", &shared);
@@ -208,13 +202,13 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
     // and `#[path = "shared.rs"] mod b;`) share every task name yet get distinct cells per mount.
     let mount_b = heads_in(&outline, UNITS[0], 1, signature_name, alloc);
     assert_eq!(lib.len(), mount_b.len(), "both module mounts list every head");
-    let mut combined = GuardedVec::with_capacity_in(lib.len() + mount_b.len(), alloc);
+    let mut combined = GuardedVec::with_capacity(lib.len() + mount_b.len());
     for (one, other) in lib.iter().zip(mount_b.iter()) {
         assert_eq!(one.words, other.words, "both mounts list heads in one order");
         assert!(one.task == other.task, "{}: one entry is one task across mounts", one.words);
         assert_ne!(one.cell, other.cell, "{}: two mounts in one unit get distinct cells", one.words);
-        combined.push(Modelled { entry: one.entry, task: one.task, cell: one.cell, words: blaze_own::text::format(alloc, format_args!("a::{}", one.words)) });
-        combined.push(Modelled { entry: other.entry, task: other.task, cell: other.cell, words: blaze_own::text::format(alloc, format_args!("b::{}", other.words)) });
+        combined.push(Modelled { entry: one.entry, task: one.task, cell: one.cell, words: std::fmt::format(format_args!("a::{}", one.words)) });
+        combined.push(Modelled { entry: other.entry, task: other.task, cell: other.cell, words: std::fmt::format(format_args!("b::{}", other.words)) });
     }
     let cross_mount_collided = under_one_cell(&combined, alloc);
     assert!(cross_mount_collided.is_empty(), "two mounts of one file in one unit never collide: {:?}", cross_mount_collided);

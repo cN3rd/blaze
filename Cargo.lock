@@ -1167,6 +1167,7 @@ dependencies = [
 name = "blaze-session"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-answer",
  "blaze-apple-sdk",
@@ -1218,10 +1219,13 @@ dependencies = [
  "blaze-unit-graph",
  "blaze-world",
  "blaze-zir",
+ "bytemuck",
  "clap",
  "const-hex",
+ "crossbeam-utils",
  "crossterm",
  "edition",
+ "elsa",
  "flate2",
  "foldhash",
  "glob",
@@ -1234,7 +1238,9 @@ dependencies = [
  "parking_lot 0.13.0",
  "parser",
  "rand",
+ "rustc_lexer",
  "rustix",
+ "self_cell",
  "serde",
  "serde_json",
  "sha1",

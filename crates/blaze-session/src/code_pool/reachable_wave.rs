@@ -8,17 +8,14 @@ use blaze_build::compiled_world::CompiledWorldView;
 use hashbrown::HashMap as Map;
 use foldhash::fast::FixedState;
 use blaze_ladder::front2::program::{WorldImage, lazy::SharedLazyFrontHandle};
-use blaze_own::cap::VecDeque;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
+use std::collections::VecDeque;
 use std::vec::Vec;
 use blaze_run::first_call::Symbol;
 use blaze_run::jit_sched::{JitConfig, JitEffect, JitEvent, JitSchedError, JitScheduler, JitWorkerId, RunId};
 use blaze_run::Nanos;
 use blaze_typeck::ItemKey;
 
-use crate::guarded::{Guarded, Scratch, guard};
-use crate::run_parent::{COLD_SPEC_MAX_DEPTH, PgoWeights, PooledJob, Start, WaveTail};
+use crate::run_parent::{COLD_SPEC_MAX_DEPTH, PooledJob, Start, WaveTail};
 
 type Key = [u8; 32];
 
@@ -181,22 +178,6 @@ impl ReachableRoots {
     }
 }
 
-impl PgoWeights for ReachableRoots {
-    fn is_empty(&self) -> bool {
-        self.0.is_none()
-    }
-
-    fn weight(&self, sym: &Key) -> u64 {
-        if self.0 == Some(*sym) { u64::MAX } else { 0 }
-    }
-
-    fn for_each(&self, f: &mut dyn FnMut(Key, u64)) {
-        if let Some(key) = self.0 {
-            f(key, u64::MAX);
-        }
-    }
-}
-
 // Budget eight 12 KiB hot item slices, leaving 32 KiB of a 128 KiB L1D
 // for shared tables. This is a scheduling estimate, not a bound on body size.
 const CLUSTER_ITEMS: usize = 8;
@@ -208,13 +189,13 @@ struct Cluster {
     cursor: usize,
 }
 
-struct Worker<'a> {
-    local: Guarded<'a, VecDeque<Cluster>>,
+struct Worker {
+    local: VecDeque<Cluster>,
     active: Cluster,
     busy: bool,
 }
 
-impl Worker<'_> {
+impl Worker {
     fn has_tail(&self) -> bool {
         self.active.cursor < self.active.len
     }
@@ -244,37 +225,37 @@ impl Item {
     }
 }
 
-pub(crate) struct ReachableWave<'a, Tail = WaveTail> {
-    items: Guarded<'a, Map<Key, Item, foldhash::fast::FixedState>>,
-    staged: Scratch<(u8, Locality, Key)>,
-    workers: Scratch<Worker<'a>>,
-    parents: Guarded<'a, VecDeque<(Key, u8)>>,
+pub(crate) struct ReachableWave<Tail = WaveTail> {
+    items: Map<Key, Item, foldhash::fast::FixedState>,
+    staged: Vec<(u8, Locality, Key)>,
+    workers: Vec<Worker>,
+    parents: VecDeque<(Key, u8)>,
     // Resume the one partially expanded parent before popping another.
     tail: Option<(Key, u8, Tail)>,
     // Keep block evidence through promotion. A later trap can reopen an
     // already published parent at depth zero without compiling it again.
-    calls: Guarded<'a, Map<Key, Vec<Key>, foldhash::fast::FixedState>>,
+    calls: Map<Key, Vec<Key>, foldhash::fast::FixedState>,
     queued: usize,
     spec_inflight: usize,
     max_spec_inflight: usize,
     cancelled: bool,
 }
 
-impl<'a> ReachableWave<'a> {
-    pub(crate) fn for_run(boot_image_hit: bool, alloc: Alloc<'a>) -> Option<Self> {
+impl<'a> ReachableWave {
+    pub(crate) fn for_run(boot_image_hit: bool, alloc: std::alloc::Global) -> Option<Self> {
         (!boot_image_hit).then(|| Self::new(alloc, wave_capacity(0)))
     }
 }
 
-impl<'a, Tail> ReachableWave<'a, Tail> {
-    pub(crate) fn new(alloc: Alloc<'a>, max_spec_inflight: usize) -> Self {
+impl<'a, Tail> ReachableWave<Tail> {
+    pub(crate) fn new(alloc: std::alloc::Global, max_spec_inflight: usize) -> Self {
         Self {
-            items: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
-            staged: { Scratch::new(alloc) },
-            workers: { Scratch::new(alloc) },
-            parents: guard(VecDeque::new(), alloc),
+            items: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            staged: { Vec::new() },
+            workers: { Vec::new() },
+            parents: VecDeque::new(),
             tail: None,
-            calls: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            calls: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             queued: 0,
             spec_inflight: 0,
             max_spec_inflight,
@@ -284,19 +265,19 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
 
     pub(crate) fn record_calls(&mut self, parent: Key, calls: Vec<Key>) {
         if !self.cancelled {
-            { self.calls.0.insert(parent, calls); }
+            { self.calls.insert(parent, calls); }
         }
     }
 
     pub(crate) fn direct(&self, parent: Key, child: Key) -> bool {
         // Older cached entries have only declarations, with no block kinds.
-        self.calls.0.get(&parent).map_or(true, |calls| calls.as_slice().binary_search(&child).is_ok())
+        self.calls.get(&parent).map_or(true, |calls| calls.as_slice().binary_search(&child).is_ok())
     }
 
     // A trap can shorten a path through already stepped wrappers. Propagate
     // that improvement without republishing them or starting a second flight.
     pub(crate) fn shorten(&mut self, symbol: Key, depth: u8) {
-        let Some(item) = self.items.0.get_mut(&symbol) else { return };
+        let Some(item) = self.items.get_mut(&symbol) else { return };
         if depth >= item.spec_depth {
             return;
         }
@@ -317,8 +298,8 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // exactly once. Cluster slots are hints invalidated lazily by promotion.
     fn replace(&mut self, symbol: Key, next: Option<Item>) {
         let old = match next {
-            Some(item) => { self.items.0.insert(symbol, item) },
-            None => self.items.0.remove(&symbol),
+            Some(item) => { self.items.insert(symbol, item) },
+            None => self.items.remove(&symbol),
         };
         let queued = |item: Item| item.phase == Phase::Queued;
         self.queued -= usize::from(old.map_or(false, queued));
@@ -328,7 +309,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     }
 
     fn admits(&self, symbol: Key, spec_depth: u8) -> bool {
-        !self.cancelled && spec_depth <= COLD_SPEC_MAX_DEPTH && !self.items.0.contains_key(&symbol)
+        !self.cancelled && spec_depth <= COLD_SPEC_MAX_DEPTH && !self.items.contains_key(&symbol)
             && (spec_depth == 0 || self.spec_inflight < self.max_spec_inflight)
     }
 
@@ -355,7 +336,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // A probe for an unknown symbol can wait on an unrelated flight. Give
     // that job the scheduler slot without making it an execution anchor.
     pub(crate) fn claim(&mut self, symbol: Key) -> bool {
-        let Some(item) = self.items.0.get_mut(&symbol) else { return false };
+        let Some(item) = self.items.get_mut(&symbol) else { return false };
         if item.phase != Phase::Queued {
             return false;
         }
@@ -368,7 +349,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         if self.cancelled {
             return;
         }
-        match self.items.0.get(&symbol).map(|item| item.phase) {
+        match self.items.get(&symbol).map(|item| item.phase) {
             Some(Phase::Ready) => self.ready(symbol, 0),
             Some(Phase::Demand) => {}
             None | Some(Phase::Queued | Phase::Running) => {
@@ -379,7 +360,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
 
     pub(crate) fn abandon_queued(&mut self, symbol: Key) {
         // A late cancellation must not invalidate an already queued parent.
-        if self.items.0.get(&symbol).map_or(false, |item| item.phase != Phase::Ready) {
+        if self.items.get(&symbol).map_or(false, |item| item.phase != Phase::Ready) {
             self.replace(symbol, None);
         }
     }
@@ -406,7 +387,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
 
     pub(crate) fn finish_speculative(&mut self, symbol: Key, ok: bool) {
         if ok {
-            if let Some(&item) = self.items.0.get(&symbol) {
+            if let Some(&item) = self.items.get(&symbol) {
                 self.ready(symbol, item.spec_depth);
             }
         } else {
@@ -417,18 +398,18 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // Lazy retains declarations for stepped rows. A promoted ready row can
     // therefore be walked once when execution is confirmed.
     pub(crate) fn ready(&mut self, symbol: Key, spec_depth: u8) {
-        if self.cancelled || self.items.0.get(&symbol).map_or(false, |item| {
+        if self.cancelled || self.items.get(&symbol).map_or(false, |item| {
             item.phase == Phase::Ready && item.spec_depth <= spec_depth
         }) {
             return;
         }
         self.replace(symbol, Some(Item { phase: Phase::Ready, spec_depth }));
         if spec_depth < COLD_SPEC_MAX_DEPTH {
-            { let alloc = self.parents.1; self.parents.0.push_back((symbol, spec_depth), alloc); }
+            { let alloc = std::alloc::Global; self.parents.push_back((symbol, spec_depth)); }
         }
     }
 
-    pub(crate) fn can_refill(&self, config: JitConfig, sched: &JitScheduler<'_>, can_prefetch: bool) -> bool {
+    pub(crate) fn can_refill(&self, config: JitConfig, sched: &JitScheduler, can_prefetch: bool) -> bool {
         // Every queued key is reachable, including the tail of a busy owner.
         (can_prefetch && self.can_expand(self.limit(config)))
             || (config.max_speculative_queued != 0 && self.queued != 0
@@ -436,7 +417,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     }
 
     fn can_expand(&self, limit: usize) -> bool {
-        !self.cancelled && (self.tail.is_some() || !self.parents.0.is_empty())
+        !self.cancelled && (self.tail.is_some() || !self.parents.is_empty())
             && self.spec_inflight < limit.min(self.max_spec_inflight)
     }
 
@@ -460,14 +441,14 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
             return None;
         }
         if let Some((symbol, depth, _)) = &self.tail {
-            if self.items.0.get(symbol).is_some_and(|item| item.spec_depth == *depth) {
+            if self.items.get(symbol).is_some_and(|item| item.spec_depth == *depth) {
                 return Some((*symbol, depth.checked_add(1)?));
             }
             // Promotion queued a shallower pass with a fresh fanout budget.
             self.tail = None;
         }
-        while let Some((symbol, depth)) = self.parents.0.pop_front() {
-            if self.items.0.get(&symbol).is_some_and(|item| item.spec_depth == depth) {
+        while let Some((symbol, depth)) = self.parents.pop_front() {
+            if self.items.get(&symbol).is_some_and(|item| item.spec_depth == depth) {
                 return Some((symbol, depth.checked_add(1)?));
             }
         }
@@ -483,10 +464,10 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // One coordinator owns all deques. No worker waits on a peer or holds
     // a queue lock while compiling, sending a completion or asking for procs.
     fn partition(&mut self, workers: u32, available: usize) {
-        let alloc = self.items.1;
+        let alloc = std::alloc::Global;
         while self.workers.len() < usize::try_from(workers).unwrap_or(usize::MAX) {
             self.workers.push(Worker {
-                local: guard(VecDeque::new(), alloc),
+                local: VecDeque::new(),
                 active: Cluster::default(),
                 busy: false,
             });
@@ -511,7 +492,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
             let Some(slot) = self.workers.as_mut_slice().get_mut(usize::try_from(owner.0).unwrap_or(usize::MAX)) else {
                 return self.cancel();
             };
-            slot.local.0.push_back(cluster, alloc);
+            slot.local.push_back(cluster);
         }
         self.staged.clear();
     }
@@ -521,8 +502,8 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         loop {
             let local = self.workers.as_mut_slice().get_mut(index)?;
             if !local.has_tail() {
-                let Some(cluster) = local.local.0.pop_back().or_else(|| {
-                    self.workers.iter_mut().find_map(|peer| peer.local.0.pop_front())
+                let Some(cluster) = local.local.pop_back().or_else(|| {
+                    self.workers.iter_mut().find_map(|peer| peer.local.pop_front())
                 }) else {
                     // No whole clusters left. A long compile can strand its
                     // siblings, so steal one from the far end and preserve
@@ -550,7 +531,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     pub(crate) fn dispatch(
         &mut self,
         config: JitConfig,
-        sched: &mut JitScheduler<'_>,
+        sched: &mut JitScheduler,
         run: RunId,
         now: Nanos,
         effects: &mut impl Extend<JitEffect>,
@@ -576,7 +557,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
                     self.cancel();
                     return Ok(());
                 };
-                if slot.busy || (pass == 0 && !slot.has_tail()) || (pass == 1 && slot.local.0.is_empty()) {
+                if slot.busy || (pass == 0 && !slot.has_tail()) || (pass == 1 && slot.local.is_empty()) {
                     continue;
                 }
                 let worker = JitWorkerId(id);
@@ -606,10 +587,10 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         self.cancelled = true;
         self.workers.clear();
         self.staged.clear();
-        self.parents.0.clear();
+        self.parents.clear();
         self.tail = None;
-        self.calls.0.clear();
-        self.items.0.clear();
+        self.calls.clear();
+        self.items.clear();
         self.queued = 0;
         self.spec_inflight = 0;
     }
@@ -622,7 +603,6 @@ mod tests {
         JitWorkerId, Locality, Module, Nanos, Phase, ReachableWave, RunId, Symbol, cold_path,
         wave_capacity,
     };
-    use blaze_own::testing::heap;
     use blaze_run::ThreadId;
     use blaze_run::jit_sched::{JobClass, Waiter};
 
@@ -647,19 +627,19 @@ mod tests {
         }
     }
 
-    fn cold() -> ReachableWave<'static> {
-        ReachableWave::for_run(false, heap().alloc()).expect("cold frontier")
+    fn cold() -> ReachableWave {
+        ReachableWave::for_run(false, std::alloc::Global).expect("cold frontier")
     }
 
     #[test]
     fn warm_image_has_no_frontier_or_dispatch() {
-        assert!(ReachableWave::for_run(true, heap().alloc()).is_none());
+        assert!(ReachableWave::for_run(true, std::alloc::Global).is_none());
     }
 
     #[test]
     fn live_and_framed_world_supply_the_same_module_and_byte_position() {
         use blaze_build::compiled_world::{CompiledWorldBuilder, NameRow, OutlineRow};
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let mut world = CompiledWorldBuilder::new_in(alloc);
         let item = ItemKey((9u128 << 64) | 42);
         let id = world.push_outline(OutlineRow {
@@ -785,7 +765,7 @@ mod tests {
         {
             assert!(!cold_path(path));
         }
-        let alloc = heap().shared();
+        let alloc = std::alloc::Global;
         let shared = std::sync::Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
         assert!(shared.put_fn_row_facts(
             ItemKey(1), false, FnKind::Free, blaze_build::Abi::Rust, false, false,
@@ -803,7 +783,7 @@ mod tests {
         }
         assert_eq!(wave.queued, 0);
         let config = JitConfig::new(1, 0, Nanos(100));
-        let mut sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         let run = RunId(0);
         let waiter = Waiter { run, thread: ThreadId(1), slot: None, asked_at: Nanos(1) };
@@ -876,7 +856,7 @@ mod tests {
     fn exhausted_prefetch_credit_keeps_the_parent_until_credit_returns() {
         let mut wave = cold();
         let config = JitConfig::new(3, 0, Nanos(100));
-        let sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let sched = JitScheduler::new(config).expect("scheduler");
         wave.ready([1; 32], 0);
         assert!(!wave.can_refill(config, &sched, false));
         assert!(wave.can_refill(config, &sched, true));
@@ -890,7 +870,7 @@ mod tests {
         let mut wave = cold();
         let run = RunId(0);
         let config = JitConfig::new(3, 0, Nanos(100));
-        let mut sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         for id in 1u8..=5 {
             assert!(wave.enqueue([id; 32], COLD_SPEC_MAX_DEPTH, location(id)));
@@ -926,7 +906,7 @@ mod tests {
     fn short_startup_batch_shares_one_module_across_idle_workers() {
         let mut wave = cold();
         let config = JitConfig::new(4, 0, Nanos(100));
-        let mut sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         for id in 1u8..=2 {
             assert!(wave.enqueue([id; 32], 1, location(id)));
@@ -943,7 +923,7 @@ mod tests {
         let mut wave = cold();
         let run = RunId(0);
         let config = JitConfig::new(2, 0, Nanos(100));
-        let mut sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         for id in 1u8..=3 {
             let locality = Locality::source(ItemKey(u128::from(id)), "lib::a", 1, u32::from(id));
@@ -984,7 +964,7 @@ mod tests {
         let mut wave = cold();
         let run = RunId(0);
         let config = JitConfig::new(1, 0, Nanos(100));
-        let mut sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         for id in 1u8..=3 {
             let location = Locality::source(ItemKey(u128::from(id)), "lib::f", 1, u32::from(id));
@@ -995,7 +975,7 @@ mod tests {
         wave.promote([3; 32]);
         sched.step(JitEvent::DemandTrap { run, symbol: Symbol([3; 32]), waiter }, &mut effects).expect("trap");
         assert_eq!(effects.count, 1);
-        assert_eq!(wave.items.0.get(&[3; 32]).expect("promoted").phase, Phase::Demand);
+        assert_eq!(wave.items.get(&[3; 32]).expect("promoted").phase, Phase::Demand);
         let worker = JitWorkerId(0);
         wave.finished(worker, [1; 32], true);
         sched.step(JitEvent::CompileFinished {
@@ -1009,7 +989,7 @@ mod tests {
     fn exit_discards_queued_and_active_chunks_across_concurrent_completions() {
         let mut wave = cold();
         let config = JitConfig::new(3, 0, Nanos(100));
-        let mut sched = JitScheduler::new(config, heap().alloc()).expect("scheduler");
+        let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         for id in 1..=u8::try_from(3 * CLUSTER_ITEMS).expect("small fixture") {
             assert!(wave.enqueue([id; 32], 1, Locality::source(ItemKey(u128::from(id)), "lib::a", 7, u32::from(id))));

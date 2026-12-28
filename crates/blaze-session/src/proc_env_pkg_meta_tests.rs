@@ -39,7 +39,7 @@ fn xtask(meta: PackageMetaVars<'static>, test_or_bench: bool) -> CrateEnv<'stati
         bin_exes: blaze_scope::crate_env::BinNames::NONE,
         meta: Some(meta),
     };
-    CrateEnv::of(facts, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the environment of tempo_xtask: {e}"))
+    CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of tempo_xtask: {e}"))
 }
 
 const WRITTEN: PackageMetaVars<'static> = PackageMetaVars {
@@ -77,14 +77,14 @@ fn a_macro_reads_cargo_pkg_authors_as_env_does_and_an_unknown_name_is_refused_by
     let mut test = Sandbox::new(Arc::new(unit_package(&xtask(WRITTEN, true), member()).unwrap_or_else(|e| panic!("{e:?}"))));
     assert_eq!(test.var("CARGO_TARGET_TMPDIR").as_ref().map(|v| v.as_deref()), Ok(Some("/target/tmp")));
     // A name cargo sets whose value this build does not know is refused by name.
-    let unjoined = CrateEnv::of(EnvFacts { build_script: true, script: None, ..env.facts() }, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("{e}"));
+    let unjoined = CrateEnv::of(EnvFacts { build_script: true, script: None, ..env.facts() }).unwrap_or_else(|e| panic!("{e}"));
     let mut unjoined_box = Sandbox::new(Arc::new(unit_package(&unjoined, member()).unwrap_or_else(|e| panic!("{e:?}"))));
     assert_eq!(
         unjoined_box.var("OUT_DIR"),
         Err(EnvRefused { name: "OUT_DIR".into(), krate: Some("tempo_xtask".into()) })
     );
     // CONTROL: the graph carrying no metadata leaves the old refusal in place, named.
-    let unknown = CrateEnv::of(EnvFacts { meta: None, ..env.facts() }, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("{e}"));
+    let unknown = CrateEnv::of(EnvFacts { meta: None, ..env.facts() }).unwrap_or_else(|e| panic!("{e}"));
     let mut old = Sandbox::new(Arc::new(unit_package(&unknown, member()).unwrap_or_else(|e| panic!("{e:?}"))));
     assert_eq!(old.var("CARGO_PKG_AUTHORS"), Err(EnvRefused { name: "CARGO_PKG_AUTHORS".into(), krate: Some("tempo_xtask".into()) }));
     println!(

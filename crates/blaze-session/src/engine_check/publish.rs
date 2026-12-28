@@ -7,8 +7,6 @@ use blaze_drive::record::{Stored, WholeView};
 use blaze_drive::{Key, Kind, Locate, Name, Part};
 use blaze_engine::{Answer, EngineError, SMap, SVec};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use blaze_typeck::ItemKey;
 
 use super::{RecordKeys, groups, shard_delta, world::World};
@@ -48,13 +46,13 @@ impl<'m> Head<'m> {
 
 /// A standing group can supply hundreds of signatures. Validate each backing
 /// frame and parse each group's listed parts once, even when rows are interleaved.
-struct Standing<'a, 'm> {
-    groups: SMap<'a, Key, WholeView<'m>>,
-    parts: SMap<'a, (Key, Name), Part>,
-    frames: SMap<'a, Key, ItemShardView<'m>>,
+struct Standing<'m> {
+    groups: SMap<Key, WholeView<'m>>,
+    parts: SMap<(Key, Name), Part>,
+    frames: SMap<Key, ItemShardView<'m>>,
 }
 
-impl<'m> Standing<'_, 'm> {
+impl<'m> Standing<'m> {
     fn head(
         &mut self,
         store: &mut dyn Store<'m>,
@@ -119,7 +117,7 @@ impl<'m> Standing<'_, 'm> {
 /// touch this partition (including removals), retain it without reading any
 /// task pages, reconstructing the manifest or copying shard payloads.
 pub(super) fn unchanged<'a>(
-    answer: &Answer<'_>, records: &RecordKeys<'_>, old: &[&[u8]], alloc: SharedAlloc<'a>,
+    answer: &Answer<'_>, records: &RecordKeys<'_>, old: &[&[u8]], alloc: std::alloc::Global,
 ) -> Result<bool, CliError> {
     let Some(work) = answer.work() else { return Ok(false) };
     if old.is_empty() || work.rows.keys().chain(records.changes.keys()).any(|name| {
@@ -127,7 +125,7 @@ pub(super) fn unchanged<'a>(
     }) {
         return Ok(false);
     }
-    let mut slots = SVec::with_capacity_in(old.len(), alloc);
+    let mut slots = SVec::with_capacity(old.len());
     slots.resize(old.len(), false);
     for &bytes in old {
         let header = ItemShardView::from_bytes(bytes)
@@ -147,18 +145,18 @@ pub(super) fn publish<'a>(
     answer: &Answer<'_>,
     world: &World<'_, &[u8]>,
     old: &[&[u8]],
-    alloc: SharedAlloc<'a>,
-) -> Result<(SVec<'a, Key>, SVec<'a, Name>, u32), CliError> {
+    alloc: std::alloc::Global,
+) -> Result<(SVec<Key>, SVec<Name>, u32), CliError> {
     // visit_rows applies tombstones before visiting the old pages. A removed
     // row is absent from the updated manifest even when no replacement ran.
-    let mut names = SVec::new_in(alloc);
+    let mut names = SVec::new();
     answer.visit_rows(|name| {
         if matches!(name.kind, Kind::Signature | Kind::CrateScope | Kind::ImplBucket) {
             names.push(name);
         }
         Ok(())
     }).map_err(EngineError::from)?;
-    let mut rows = SVec::with_capacity_in(names.len(), alloc);
+    let mut rows = SVec::with_capacity(names.len());
     for name in names {
         if let Some(key) = records.get(name)? {
             rows.push((name, key));
@@ -169,11 +167,11 @@ pub(super) fn publish<'a>(
         }
     }
     let mut standing = Standing {
-        groups: SMap::new_in(alloc),
-        parts: SMap::new_in(alloc),
-        frames: SMap::new_in(alloc),
+        groups: SMap::new(),
+        parts: SMap::new(),
+        frames: SMap::new(),
     };
-    let mut updated = SVec::with_capacity_in(rows.len(), alloc);
+    let mut updated = SVec::with_capacity(rows.len());
     let count = if old.is_empty() {
         shard_count_for_items(rows.len())
     } else {
@@ -183,8 +181,8 @@ pub(super) fn publish<'a>(
         }
         count
     };
-    let mut partitions = SVec::with_capacity_in(count as usize, alloc);
-    partitions.resize_with(count as usize, || SVec::new_in(alloc));
+    let mut partitions = SVec::with_capacity(count as usize);
+    partitions.resize_with(count as usize, || SVec::new());
     for (name, key) in &rows {
         let item = item_key(*name);
         if name.kind != Kind::Signature {
@@ -204,8 +202,8 @@ pub(super) fn publish<'a>(
         let partition = partitions.get_mut(id.0 as usize).ok_or_else(|| CliError::Text { what: "invalid Names/Heads shard index" })?;
         partition.push((*name, payload, part, previous));
     }
-    let local = Alloc::from(alloc);
-    let mut dirty = SMap::new_in(alloc);
+    let local = alloc;
+    let mut dirty = SMap::new();
     let set = shard_delta::build(old, &updated, local, |id, bytes| {
         let key = frame_key(bytes);
         store.put_local(key, bytes)?;
@@ -215,10 +213,10 @@ pub(super) fn publish<'a>(
     if count != set.manifest().shard_count() {
         return Err(CliError::Text { what: "Names/Heads partition changed during commit" });
     }
-    let mut keys = SVec::with_capacity_in(count as usize, alloc);
+    let mut keys = SVec::with_capacity(count as usize);
     let mut puts = u32::try_from(dirty.len()).unwrap_or(u32::MAX);
-    let mut relocated = SVec::new_in(alloc);
-    let mut members = SVec::new_in(alloc);
+    let mut relocated = SVec::new();
+    let mut members = SVec::new();
     for (frame, group) in set.shards().iter().zip(partitions) {
         let id = ShardId(frame.view().header().shard_index);
         let shard = match dirty.get(&id) {
@@ -277,13 +275,13 @@ pub(super) fn reopen<'a, 'm>(
     store: &mut CommandStore<'m, '_, blaze_core::Native>,
     directory: &str,
     base: Option<Key>,
-    alloc: SharedAlloc<'a>,
-) -> Result<(SVec<'a, &'m [u8]>, SVec<'a, Key>), CliError> {
-    let mut frames = SVec::new_in(alloc);
-    let mut verified = SVec::new_in(alloc);
+    alloc: std::alloc::Global,
+) -> Result<(SVec<&'m [u8]>, SVec<Key>), CliError> {
+    let mut frames = SVec::new();
+    let mut verified = SVec::new();
     let Some(base) = base else { return Ok((frames, verified)) };
     let Some(keys) = store.named(directory)? else { return Ok((frames, verified)) };
-    let keys = blaze_own::pod::cast_slice::<u8, [u8; 32]>(keys)
+    let keys = bytemuck::try_cast_slice::<u8, [u8; 32]>(keys)
         .map_err(|_| CliError::Text { what: "invalid workspace shard directory" })?;
     if keys.len() < 2 {
         return Err(CliError::Text { what: "invalid workspace shard directory" });
@@ -308,7 +306,7 @@ pub(super) fn reopen<'a, 'm>(
 /// A save can adopt a newer manifest. Renew only when the current directory
 /// still binds this answer and its export index to exactly the verified frames.
 pub(super) fn same_directory(directory: &[u8], root: Key, index: Key, frames: &[Key]) -> bool {
-    let Ok(keys) = blaze_own::pod::cast_slice::<u8, [u8; 32]>(directory) else { return false };
+    let Ok(keys) = bytemuck::try_cast_slice::<u8, [u8; 32]>(directory) else { return false };
     keys.len().checked_sub(2) == Some(frames.len())
         && keys.binary_search(&root.0.0).is_ok() && keys.binary_search(&index.0.0).is_ok()
         && keys.iter().filter(|key| **key != root.0.0 && **key != index.0.0).eq(frames.iter().map(|key| &key.0.0))
@@ -319,7 +317,7 @@ pub(super) fn same_directory(directory: &[u8], root: Key, index: Key, frames: &[
 fn renewal_requires_the_same_answer_index_and_every_frame() {
     let [root, index, a, b, other] = [1, 3, 2, 4, 5].map(|n| Key(ContentId([n; 32])));
     let bytes = [root.0.0, a.0.0, index.0.0, b.0.0];
-    let directory = blaze_own::pod::as_bytes_slice(&bytes);
+    let directory = bytemuck::cast_slice(&bytes);
     assert!(same_directory(directory, root, index, &[a, b]));
     assert!(!same_directory(directory, other, index, &[a, b]));
     assert!(!same_directory(directory, root, other, &[a, b]));

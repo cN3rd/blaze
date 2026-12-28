@@ -7,8 +7,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::Heap;
 use blaze_scope::resolve::SharedOutline;
 use blaze_zir::file_items::Outline;
 use std::path::{Component, Path};
@@ -41,7 +39,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn new(count: usize, heap: &'static Heap) -> Self {
+    pub(crate) fn new(count: usize, heap: std::alloc::Global) -> Self {
         Self {
             store: None,
             inputs: Arc::new(Inputs {
@@ -89,7 +87,7 @@ type OutlineSlot = Arc<Mutex<Option<Parsed>>>;
 
 pub(crate) struct Inputs {
     count: usize,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     index: AtomicUsize,
     reads: AtomicUsize,
     hits: AtomicUsize,
@@ -168,7 +166,7 @@ impl Inputs {
         &self,
         text: &str,
         edition: crate::work::FileEdition,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> Outline {
         let key = (ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), edition.byte());
         let slot = Arc::clone(
@@ -185,7 +183,6 @@ impl Inputs {
                 text,
                 edition.syntax,
                 edition::Extensions::NONE,
-                self.heap.shared(),
             ),
             first_target: index,
             last_target: index,
@@ -194,7 +191,7 @@ impl Inputs {
             self.hits.fetch_add(1, Ordering::Relaxed);
             parsed.last_target = index;
         }
-        parsed.outline.copy_into(alloc)
+        parsed.outline.copy_into()
     }
 }
 
@@ -230,7 +227,7 @@ pub(crate) fn active_stats() -> Option<MultiTargetStats> {
 pub(crate) fn outline<'a>(
     text: &str,
     edition: crate::work::FileEdition,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Outline {
     match active() {
         Some(inputs) => inputs.outline(text, edition, alloc),
@@ -238,8 +235,7 @@ pub(crate) fn outline<'a>(
             text,
             edition.syntax,
             blaze_zir::Bodies::Skipped,
-            edition::Extensions::NONE,
-            alloc,
+            edition::Extensions::NONE
         ),
     }
 }
@@ -250,7 +246,7 @@ mod tests {
     fn source_change_between_targets_is_not_hidden_by_cache() {
         let dir = tempfile::tempdir_in(".").expect("workspace");
         let path = std::path::Path::new("src.rs");
-        let inputs = super::Session::new(2, blaze_own::testing::heap()).inputs;
+        let inputs = super::Session::new(2, std::alloc::Global).inputs;
         std::fs::write(dir.path().join(path), b"first").expect("first source");
         let mut bytes = Vec::new();
         inputs.read_source(dir.path(), path, &mut bytes).expect("first read");

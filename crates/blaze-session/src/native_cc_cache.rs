@@ -634,11 +634,7 @@ mod tests {
     };
     use std::path::Path;
     use std::{fs, io};
-    use blaze_build_script::c_tasks::{
-        CcKeyPlant, CompilerKind, GuestRoots, Request, Toolchain, pre_key, pre_key_planted, read,
-        rooted,
-    };
-    use blaze_own::planted::Plant;
+    use blaze_build_script::c_tasks::{CompilerKind, GuestRoots, Request, Toolchain, pre_key, read, rooted};
     use blaze_sim::{Broke, Config, Tape};
 
     fn request(root: &str, unit: &str, plant: CcCachePlant) -> Option<String> {
@@ -692,7 +688,6 @@ mod tests {
         source_digest: [u8; 32],
         plant: CcCachePlant,
     ) -> Result<CcObjectKey, Broke> {
-        let alloc = blaze_own::Erased::new(std::alloc::Global);
         let roots = GuestRoots {
             package: blaze_expand::seen::PACKAGE_ROOT,
             out: "/target/out",
@@ -701,27 +696,18 @@ mod tests {
             sysroot: "/sysroot",
         };
         let Request::Object(unit) =
-            read(0, 0, recorded, &roots, alloc.handle())
+            read(0, 0, recorded, &roots)
                 .map_err(|e| Broke::Harness(format!("native request: {e:?}")))?
         else {
             return Err(Broke::Harness("expected an object compile".into()));
         };
         let toolchain = Toolchain {
             kind: CompilerKind::ShelfClang,
-            compiler,
+            compiler: if plant == CcCachePlant::SkipCompilerIdInKey { [0; 32] } else { compiler },
             sdk: b"test SDK",
             target: "aarch64-apple-darwin",
         };
-        let key = if plant == CcCachePlant::SkipCompilerIdInKey {
-            pre_key_planted(
-                &unit,
-                source_digest,
-                &toolchain,
-                Plant(CcKeyPlant::SkipCompilerIdInKey),
-            )
-        } else {
-            pre_key(&unit, source_digest, &toolchain)
-        };
+        let key = pre_key(&unit, source_digest, &toolchain);
         Ok(CcObjectKey(key.0))
     }
 
@@ -762,24 +748,38 @@ mod tests {
 
     #[test]
     fn the_oracle_catches_skip_path_normalization() {
-        blaze_sim::control(
-            Config::cases(24),
-            CcCachePlant::None,
-            CcCachePlant::SkipPathNormalization,
-            "equivalent worktrees missed",
-            cache_history,
-        );
+        {
+            let config = Config::cases(24);
+            let run = cache_history;
+            let expected = "equivalent worktrees missed";
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, CcCachePlant::None))
+                .expect("the clean run must pass");
+            let verdict = blaze_sim::search(config, |tape| match run(tape, CcCachePlant::SkipPathNormalization) {
+                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                result => result,
+            });
+            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+                if failed.failure.origin == blaze_sim::Origin::Oracle
+                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+        };
     }
 
     #[test]
     fn the_oracle_catches_skip_compiler_id_in_key() {
-        blaze_sim::control(
-            Config::cases(24),
-            CcCachePlant::None,
-            CcCachePlant::SkipCompilerIdInKey,
-            "a changed compiler reused",
-            cache_history,
-        );
+        {
+            let config = Config::cases(24);
+            let run = cache_history;
+            let expected = "a changed compiler reused";
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, CcCachePlant::None))
+                .expect("the clean run must pass");
+            let verdict = blaze_sim::search(config, |tape| match run(tape, CcCachePlant::SkipCompilerIdInKey) {
+                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                result => result,
+            });
+            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+                if failed.failure.origin == blaze_sim::Origin::Oracle
+                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+        };
     }
 
     #[test]

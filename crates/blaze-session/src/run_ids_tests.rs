@@ -3,11 +3,11 @@
 //! says what it asserts.
 
 use super::{
-    ABSENT, Alloc, Answer, Asked, BODY_ROW, BodyFacts, BodyIds, BodyReads, BodyScratch, ByNeed,
+    ABSENT, Answer, Asked, BODY_ROW, BodyFacts, BodyIds, BodyReads, BodyScratch, ByNeed,
     CRATE_DIGEST_ROW, CRATE_ROW, Cell, Checked, CliError, ContentId, CrateItemKey, CrateTable,
     Eager, Edge, Grain, HEADER, Hasher, ItemKey, Key, Kind, LastError, MOST_ROWS, Missing, Most,
     Name, NonZeroU32, NotRunnable, Place, Proof, ProofFold, READ, Read, Reading, ReadsFrom,
-    ReuseOracle, RunIds, RunIdsError, SHARD_DIR_ROW, SHARD_HEADER, SHARD_KEY_DOMAIN, Seen,
+    ReuseOracle, RunIds, RunIdsError, RunIdsStorage, SHARD_DIR_ROW, SHARD_HEADER, SHARD_KEY_DOMAIN, Seen,
     SortedToday, Store, TABLE_VERSION, TableError, Today, Tool, ToolchainId, UnitRoot, UnitView,
     Unread, VerdictTag, ViewKey, WalkFrom, Walked, WorkspaceBody, at_view, body_bucket,
     edge_bucket, fact_of, mark_page_bit, prefix_of, table_key, toolchain_fact, unit_roots,
@@ -140,21 +140,21 @@ fn outs(owners: bool) -> std::vec::Vec<(Name, ContentId)> {
 }
 
 /// `RunIds` of `table` under `toolchain`, the store empty, today `outs`.
-fn ids_with(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)]) -> RunIds<'static> {
-    ids_after(toolchain, table, outs, None)
+fn ids_with<'a>(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)], storage: &'a RunIdsStorage<'a>) -> RunIds<'a> {
+    ids_after(toolchain, table, outs, None, storage)
 }
 
 /// `ids_with`, walked forward from the table `previous`.
-fn ids_after(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)], previous: Option<&RunIds<'_>>) -> RunIds<'static> {
+fn ids_after<'a>(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)], previous: Option<&RunIds<'_>>, storage: &'a RunIdsStorage<'a>) -> RunIds<'a> {
     let tools = tools();
     let today = SortedToday::new(outs).unwrap();
     let tree = [Edge::Walked(Name::units()), Edge::Part { parent: Name::units(), child: main_body().file }];
-    RunIds::new(toolchain, table, &tools, &[main_body()], &tree, &mut Looked(today), previous, Most::USUAL, blaze_own::testing::bump()).unwrap()
+    RunIds::new(toolchain, table, &tools, &[main_body()], &tree, &mut Looked(today), previous, Most::USUAL, storage).unwrap()
 }
 
 /// `RunIds` of `table` under `toolchain`, the store empty, the graph and main's owners known.
-fn ids(toolchain: ToolchainId, table: &Table) -> RunIds<'static> {
-    ids_with(toolchain, table, &outs(true))
+fn ids<'a>(toolchain: ToolchainId, table: &Table, storage: &'a RunIdsStorage<'a>) -> RunIds<'a> {
+    ids_with(toolchain, table, &outs(true), storage)
 }
 
 /// A toolchain item's `BodyId` is equal across two constructions (its key is made from the
@@ -162,9 +162,10 @@ fn ids(toolchain: ToolchainId, table: &Table) -> RunIds<'static> {
 /// moves when the toolchain's id moves (key and read digest both).
 #[test]
 fn a_toolchain_body_id_is_stable_and_moves_with_the_toolchain() {
-    let first = ids(ToolchainId([7; 32]), &table([1; 32]));
-    let again = ids(ToolchainId([7; 32]), &table([1; 32]));
-    let other = ids(ToolchainId([8; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let first = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
+    let again = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
+    let other = ids(ToolchainId([8; 32]), &table([1; 32]), &storage);
     let f = item(STD, 42);
     let (a, b, c) = (first.body_check(f).expect("std's item"), again.body_check(f).expect("std's item"), other.body_check(f).expect("std's item"));
     assert_eq!(a.key, b.key, "two constructions under one toolchain give one key");
@@ -179,7 +180,8 @@ fn a_toolchain_body_id_is_stable_and_moves_with_the_toolchain() {
 /// the walk keys them; and `crate_fact` of a toolchain item is that same read.
 #[test]
 fn today_of_the_toolchain_fact_is_its_digest() {
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let f = item(CORE, 3);
     let read = ids.body_check(f).expect("core's item").reads[0];
     assert_eq!(ids.today(&read.fact), Some(read.digest));
@@ -194,7 +196,8 @@ fn today_of_the_toolchain_fact_is_its_digest() {
 /// the checkout the caller did not name has no `BodyId` at all.
 #[test]
 fn a_workspace_item_with_no_record_has_empty_reads() {
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let main = main_body();
     let body = ids.body_check(main.item).expect("app's main is named");
     assert!(body.reads.is_empty(), "no record: no reads");
@@ -217,7 +220,8 @@ fn a_workspace_item_with_no_record_has_empty_reads() {
 /// CONTROL: `main` itself has a row, so the gate never asks.
 #[test]
 fn a_fn_with_no_row_says_which_gap_it_is() {
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let main = main_body();
     assert!(ids.checked(main.item).is_some(), "control: main has a row");
     let sibling = ids.no_row(item(APP, 2));
@@ -238,7 +242,8 @@ fn a_fn_with_no_row_says_which_gap_it_is() {
 /// planted test proof runs, so the refusal is the verdict's, not the item's.
 #[test]
 fn the_gate_gives_each_grain_its_own_proof() {
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let symbol = blaze_launch::wire::run::Symbol([0; 32]);
     let std_fn = item(STD, 42);
     let toolchain = ids.runnable(std_fn).unwrap_or_else(|why| panic!("a toolchain body runs: {why}"));
@@ -259,7 +264,8 @@ fn the_gate_gives_each_grain_its_own_proof() {
 /// can ever be refused as `NoGrain` or `WalkError::NoBody`.
 #[test]
 fn synthetic_items_pass_runnable_gate_and_body_check() {
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let symbol = blaze_launch::wire::run::Symbol([0; 32]);
     let byval = blaze_ladder::body_ids::witness_byval_foreign_key(0);
     for &key in blaze_ladder::body_ids::SYNTHETIC_FIXED_KEYS.iter().chain(core::iter::once(&byval)) {
@@ -308,19 +314,21 @@ fn reseal_shard_key(bytes: &mut [u8], dir_start: usize, shard_start: usize, shar
 /// updating the shard's manifest digest fails `TableError::ShardDigest`.
 #[test]
 fn an_errors_row_with_no_error_is_refused() {
-    let heap = blaze_own::testing::heap();
-    let mut bytes = ids(ToolchainId([7; 32]), &table([1; 32])).write(heap.alloc()).to_vec();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
+    let mut bytes = ids(ToolchainId([7; 32]), &table([1; 32]), &storage).write(std::alloc::Global).to_vec();
     let (dir_start, shard_start, shard_len) = bundled_first_body_shard(&bytes);
     let row = shard_start + SHARD_HEADER;
     bytes[row + 56] = VerdictTag::Errors.wire_byte();
     bytes[row + 60..row + 64].copy_from_slice(&0u32.to_le_bytes());
     // Without resealing `dir.key`, digest verification catches the tamper immediately.
-    assert!(matches!(RunIds::read(&bytes, blaze_own::testing::bump()), Err(TableError::ShardDigest { .. })), "tampered shard: digest refused");
+    assert!(matches!(RunIds::read(&bytes, &RunIdsStorage::default()), Err(TableError::ShardDigest { .. })), "tampered shard: digest refused");
     reseal_shard_key(&mut bytes, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&bytes, blaze_own::testing::bump()), Err(TableError::NoErrors { at: 0 })), "no error: refused");
+    assert!(matches!(RunIds::read(&bytes, &RunIdsStorage::default()), Err(TableError::NoErrors { at: 0 })), "no error: refused");
     bytes[row + 60..row + 64].copy_from_slice(&1u32.to_le_bytes());
     reseal_shard_key(&mut bytes, dir_start, shard_start, shard_len);
-    let read = RunIds::read(&bytes, blaze_own::testing::bump()).unwrap();
+    let read_storage = RunIdsStorage::default();
+    let read = RunIds::read(&bytes, &read_storage).unwrap();
     assert_eq!(read.checked(main_body().item), Some(Checked::Errors { errors: NonZeroU32::MIN, first: 0 }), "control: one error");
 }
 
@@ -329,7 +337,8 @@ fn an_errors_row_with_no_error_is_refused() {
 /// gives one key.
 #[test]
 fn equal_items_in_two_crates_get_different_keys() {
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let key = |byte: u8| ids.body_check(item(byte, 9)).expect("an item of the table").key;
     assert_ne!(key(DEP_A), key(DEP_B), "two locked crates");
     assert_ne!(key(CORE), key(STD), "two toolchain crates");
@@ -341,8 +350,9 @@ fn equal_items_in_two_crates_get_different_keys() {
 /// files alone moves `b`'s read digest (and `a`'s), and leaves `b`'s key (from identity) equal.
 #[test]
 fn a_locked_crate_read_moves_with_a_dependency_pack() {
-    let before = ids(ToolchainId([7; 32]), &table([1; 32]));
-    let after = ids(ToolchainId([7; 32]), &table([2; 32]));
+    let storage = RunIdsStorage::default();
+    let before = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
+    let after = ids(ToolchainId([7; 32]), &table([2; 32]), &storage);
     let b = item(DEP_B, 5);
     let (x, y) = (before.body_check(b).expect("b's item"), after.body_check(b).expect("b's item"));
     assert_eq!(x.key, y.key, "the key is identity");
@@ -357,11 +367,12 @@ fn a_locked_crate_read_moves_with_a_dependency_pack() {
 /// `Grain::Workspace`.
 #[test]
 fn a_locked_crate_on_the_checkout_without_scope_inputs_is_refused_by_name() {
+    let storage = RunIdsStorage::default();
     let mut t = table([1; 32]);
     t.0[4].deps = &[1];
     t.0[3].deps = &[4];
     let tools = tools();
-    match RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
+    match RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, &storage) {
         Err(RunIdsError::LockedReadsWorkspace { krate: "b", dep: "app" }) => {}
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a locked crate on a checkout crate with unknown scope inputs was keyed"),
@@ -373,21 +384,22 @@ fn a_locked_crate_on_the_checkout_without_scope_inputs_is_refused_by_name() {
 /// when that locked crate IS in scope, it is still refused by name.
 #[test]
 fn a_scoped_run_ids_skips_out_of_scope_locked_crate_on_the_checkout() {
+    let storage = RunIdsStorage::default();
     let mut t = table([1; 32]);
     t.0[4].deps = &[1];
     t.0[3].deps = &[4];
     let tools = tools();
-    let heap = blaze_own::testing::heap();
-    let out_of_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, false, true], heap.alloc());
-    let ids = match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&out_of_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
+    let heap = std::alloc::Global;
+    let out_of_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, false, true], std::alloc::Global);
+    let ids = match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&out_of_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, &storage) {
         Ok(value) => value,
         Err(e) => panic!("out-of-scope locked crate blocked scoped RunIds: {e}"),
     };
     assert_eq!(ids.grain(item(DEP_A, 1)), Some(Grain::Dependency), "in-scope locked crate is keyed");
     assert_eq!(ids.grain(item(APP, 1)), Some(Grain::Workspace), "in-scope checkout crate is keyed");
     assert_eq!(ids.grain(item(DEP_B, 1)), None, "out-of-scope locked crate is omitted from the scoped table");
-    let in_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, true, true], heap.alloc());
-    match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&in_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
+    let in_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, true, true], std::alloc::Global);
+    match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&in_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, &storage) {
         Err(RunIdsError::LockedReadsWorkspace { krate: "b", dep: "app" }) => {}
         Err(other) => panic!("control refused otherwise: {other}"),
         Ok(_) => panic!("control: in-scope locked crate on a checkout crate with unknown scope inputs was keyed"),
@@ -401,6 +413,7 @@ fn a_scoped_run_ids_skips_out_of_scope_locked_crate_on_the_checkout() {
 /// `Grain::Workspace`.
 #[test]
 fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
+    let storage = RunIdsStorage::default();
     struct ScopeDigests {
         entries: [(Name, Option<[u8; 32]>); 2],
     }
@@ -423,7 +436,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
             out.clear();
             Ok(None)
         }
-        fn checkout_dep_digest(&self, scope: Name, _alloc: Alloc<'_>) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+        fn checkout_dep_digest(&self, scope: Name, _alloc: std::alloc::Global) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
             for (name, digest) in self.entries {
                 if name == scope {
                     return Ok(digest);
@@ -444,7 +457,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     transitive.0[3].deps = &[5]; // locked crate `b` depends on `vendor_dep`
     let run_transitive = |app_digest: Option<[u8; 32]>| {
         let mut ans = ScopeDigests { entries: [(vendor_scope, Some([0xaa; 32])), (app_scope, app_digest)] };
-        RunIds::new(ToolchainId([7; 32]), &transitive, &tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
+        RunIds::new(ToolchainId([7; 32]), &transitive, &tools, &[], &[], &mut ans, None, Most::USUAL, &storage)
     };
     let t_before = match run_transitive(Some([0x11; 32])) {
         Ok(value) => value,
@@ -486,7 +499,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         None,
         page_bits,
         Most::USUAL,
-        blaze_own::testing::bump(),
+        &storage,
     ) {
         Ok(value) => value,
         Err(e) => panic!("direct before: {e}"),
@@ -505,7 +518,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         &oracle,
         None,
         Most::USUAL,
-        blaze_own::testing::bump(),
+        &storage,
     ) {
         Ok(value) => value,
         Err(e) => panic!("direct delta: {e}"),
@@ -522,6 +535,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
 /// digest and the checkout dep's digest move when the checkout dep's inputs change.
 #[test]
 fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
+    let storage = RunIdsStorage::default();
     struct DepAnswer {
         scope: Name,
         digest: Option<[u8; 32]>,
@@ -545,7 +559,7 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
             out.clear();
             Ok(None)
         }
-        fn checkout_dep_digest(&self, scope: Name, _alloc: Alloc<'_>) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+        fn checkout_dep_digest(&self, scope: Name, _alloc: std::alloc::Global) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
             Ok((scope == self.scope).then_some(self.digest).flatten())
         }
     }
@@ -557,7 +571,7 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
     let tools = tools();
     let run = |digest: Option<[u8; 32]>| {
         let mut ans = DepAnswer { scope, digest };
-        RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
+        RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut ans, None, Most::USUAL, &storage)
     };
     let before = match run(Some([0x11; 32])) {
         Ok(value) => value,
@@ -586,12 +600,13 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
 /// CONTROL: with both known it is `NoRecord` (the empty store), not `NotToday`.
 #[test]
 fn a_body_whose_owners_are_not_known_today_names_them() {
+    let storage = RunIdsStorage::default();
     let main = main_body();
-    let no_owners = ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false));
+    let no_owners = ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false), &storage);
     assert_eq!(no_owners.checked(main.item), Some(Checked::Absent(Missing::NotToday { name: blaze_drive::key::owners_of(main.file) })));
-    let nothing = ids_with(ToolchainId([7; 32]), &table([1; 32]), &[]);
+    let nothing = ids_with(ToolchainId([7; 32]), &table([1; 32]), &[], &storage);
     assert_eq!(nothing.checked(main.item), Some(Checked::Absent(Missing::NotToday { name: Name::unit_graph() })));
-    let both = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let both = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     assert_eq!(both.checked(main.item), Some(Checked::Absent(Missing::NoRecord)), "control");
 }
 
@@ -632,11 +647,11 @@ fn answers(ids: &RunIds<'_>) -> std::vec::Vec<std::string::String> {
 
 /// Tables of three kinds of run: every row known, one with a `NotToday` row (its name kept in
 /// the row), one with nothing known today.
-fn tables() -> [RunIds<'static>; 3] {
+fn tables<'a>(storage: &'a RunIdsStorage<'a>) -> [RunIds<'a>; 3] {
     [
-        ids(ToolchainId([7; 32]), &table([1; 32])),
-        ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false)),
-        ids_with(ToolchainId([8; 32]), &table([2; 32]), &[]),
+        ids(ToolchainId([7; 32]), &table([1; 32]), storage),
+        ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false), storage),
+        ids_with(ToolchainId([8; 32]), &table([2; 32]), &[], storage),
     ]
 }
 
@@ -645,15 +660,17 @@ fn tables() -> [RunIds<'static>; 3] {
 /// two different tables write different bytes, so the equality is not vacuous.
 #[test]
 fn a_written_table_reads_back_equal() {
-    let heap = blaze_own::testing::heap();
-    let built = tables();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
+    let built = tables(&storage);
     for ids in built.iter() {
-        let bytes = ids.write(heap.alloc());
-        let back = RunIds::read(&bytes, blaze_own::testing::bump()).unwrap();
+        let bytes = ids.write(std::alloc::Global);
+        let read_storage = RunIdsStorage::default();
+        let back = RunIds::read(&bytes, &read_storage).unwrap();
         assert_eq!(answers(&back), answers(ids), "the record answers as the built table does");
-        assert_eq!(&back.write(heap.alloc())[..], &bytes[..], "a rewrite is the same bytes");
+        assert_eq!(&back.write(heap)[..], &bytes[..], "a rewrite is the same bytes");
     }
-    assert_ne!(&built[0].write(heap.alloc())[..], &built[1].write(heap.alloc())[..], "control: two tables, two byte strings");
+    assert_ne!(&built[0].write(heap)[..], &built[1].write(heap)[..], "control: two tables, two byte strings");
 }
 
 /// `put` writes dirty `BZRC` radix shards + the thin `BZRM` manifest at `table_key(cert, ..)`
@@ -661,6 +678,7 @@ fn a_written_table_reads_back_equal() {
 /// `Ok(None)` from `from_record`, never a table guessed.
 #[test]
 fn a_table_is_put_at_its_certificate_and_absent_is_none() {
+    let storage = RunIdsStorage::default();
     struct Puts {
         records: std::vec::Vec<(Key, std::vec::Vec<u8>)>,
         beside: std::vec::Vec<(Key, std::vec::Vec<Key>)>,
@@ -701,13 +719,13 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
             crate::store::StoreKept { copies: (self.records.len() as u64), copy_bytes: bytes, held_bytes: bytes, kept_arenas: 0 }
         }
     }
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let tools = tools();
-    let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let cert = Key(ContentId([0x77; 32]));
     let manifest_key = table_key(cert, ToolchainId([7; 32]), &tools);
     let mut store = Puts { records: std::vec::Vec::new(), beside: std::vec::Vec::new() };
-    ids.put(&mut store, cert, &tools, heap.alloc()).unwrap();
+    ids.put(&mut store, cert, &tools, std::alloc::Global).unwrap();
     let n_shards = ids.shard_dir().len();
     let expected_shards = if body_bucket(main_body().item) == edge_bucket(Name::units()) { 1 } else { 2 };
     assert_eq!(n_shards, expected_shards, "single body and root edges occupy {expected_shards} radix shard(s)");
@@ -717,13 +735,13 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
         assert_eq!(&store.records[i].1[0..4], b"BZRC", "shard {i} magic");
     }
     assert_eq!(store.records[n_shards].0, manifest_key, "manifest stored under table_key");
-    assert_eq!(&store.records[n_shards].1[..], &ids.write_manifest(heap.alloc())[..], "manifest bytes match write_manifest (flags = 0)");
+    assert_eq!(&store.records[n_shards].1[..], &ids.write_manifest(heap)[..], "manifest bytes match write_manifest (flags = 0)");
     assert_eq!(store.beside.len(), 1, "index_beside written once for manifest");
     assert_eq!(store.beside[0].0, manifest_key);
     let expected_keys: std::vec::Vec<Key> = ids.shard_dir().iter().map(|d| d.key).collect();
     assert_eq!(store.beside[0].1, expected_keys);
     assert_ne!(table_key(cert, ToolchainId([8; 32]), &tools), manifest_key, "control: the toolchain is in the key");
-    match RunIds::from_record(&mut Empty, cert, ToolchainId([7; 32]), &tools, blaze_own::testing::bump()) {
+    match RunIds::from_record(&mut Empty, cert, ToolchainId([7; 32]), &tools, &storage) {
         Ok(None) => {}
         Ok(Some(_)) => panic!("a table was read from an empty store"),
         Err(e) => panic!("refused: {e}"),
@@ -733,9 +751,10 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
 /// Truncated, oversized, another version and another magic are typed errors, each its own.
 #[test]
 fn a_broken_table_is_a_typed_error() {
-    let heap = blaze_own::testing::heap();
-    let bytes = ids(ToolchainId([7; 32]), &table([1; 32])).write(heap.alloc()).to_vec();
-    let read = |b: &[u8]| RunIds::read(b, blaze_own::testing::bump()).err();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
+    let bytes = ids(ToolchainId([7; 32]), &table([1; 32]), &storage).write(std::alloc::Global).to_vec();
+    let read = |b: &[u8]| RunIds::read(b, &RunIdsStorage::default()).err();
     assert!(matches!(read(&bytes[..HEADER - 1]), Some(TableError::Short { .. })), "shorter than the header");
     assert!(matches!(read(&bytes[..bytes.len() - 1]), Some(TableError::Size { .. })), "truncated rows");
     let mut longer = bytes.clone();
@@ -758,12 +777,13 @@ fn a_broken_table_is_a_typed_error() {
 /// with no `previous` it stays `NotToday`.
 #[test]
 fn a_body_the_walk_did_not_reach_is_carried_from_the_last_table() {
+    let storage = RunIdsStorage::default();
     let main = main_body().item;
-    let last = ids(ToolchainId([7; 32]), &table([1; 32]));
-    let walked = ids_after(ToolchainId([7; 32]), &table([1; 32]), &outs(false), Some(&last));
+    let last = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
+    let walked = ids_after(ToolchainId([7; 32]), &table([1; 32]), &outs(false), Some(&last), &storage);
     assert_eq!(walked.checked(main), last.checked(main), "the last answer's verdict stands");
     assert_eq!(walked.body_check(main).map(|b| b.key), last.body_check(main).map(|b| b.key), "and its key");
-    let alone = ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false));
+    let alone = ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false), &storage);
     assert!(matches!(alone.checked(main), Some(Checked::Absent(Missing::NotToday { .. }))), "control");
 }
 
@@ -935,9 +955,10 @@ fn rows_of(walk: &Walked) -> std::vec::Vec<WorkspaceBody> {
 /// CONTROL: a key no record names has no row.
 #[test]
 fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
-    let heap = blaze_own::testing::heap();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
     let mut f = fixture();
-    let walk = workspace_of(&mut f.answer, tools()[Kind::BodyCheck.index()], &[], None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut f.answer, tools()[Kind::BodyCheck.index()], &[], None, std::alloc::Global).unwrap();
     let (outer_text, helper_text) = (ContentId([0x81; 32]), ContentId([0x82; 32]));
     assert_eq!(
         rows_of(&walk),
@@ -954,14 +975,14 @@ fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
     outs.sort_by_key(|(name, _)| *name);
     let today = SortedToday::new(&outs).unwrap();
     let tools = tools();
-    let ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, &storage).unwrap();
     let key = |low: u64| ids.body_check(item(APP, low)).map(|b| b.key);
     let tool = tools[Kind::BodyCheck.index()];
     let outer_key = looked_key(tool, f.outer_check, outer_text, f.main_rs, GRAPH_OUT, OWNERS_OUT);
     assert_eq!((key(OUTER), key(INNER)), (Some(outer_key), Some(outer_key)), "the nested fn is keyed by the check that covered it");
     assert_ne!(key(HELPER), Some(outer_key), "another check, another key");
     assert!(key(HELPER).is_some());
-    let back = RunIds::read(&ids.write(heap.alloc()), blaze_own::testing::bump()).map(|t| t.workspace_rows(heap.alloc()).to_vec()).unwrap();
+    let back = RunIds::read(&ids.write(std::alloc::Global), &RunIdsStorage::default()).map(|t| t.workspace_rows(std::alloc::Global).to_vec()).unwrap();
     assert_eq!(back, rows_of(&walk), "the table names each row's check, text and file");
     assert_eq!(key(13), None, "control: a fn no record covers has no row");
 }
@@ -971,21 +992,22 @@ fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
 /// CONTROL: with no last table the first unknown record is refused by name.
 #[test]
 fn a_forward_walk_crosses_what_it_did_not_reach_by_the_last_table() {
-    let heap = blaze_own::testing::heap();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
     let tools = tools();
     let mut f = fixture();
     let tool = tools[Kind::BodyCheck.index()];
-    let full = workspace_of(&mut f.answer, tool, &[], None, heap.alloc()).unwrap();
+    let full = workspace_of(&mut f.answer, tool, &[], None, std::alloc::Global).unwrap();
     let known = outs(false);
     let today = SortedToday::new(&known).unwrap();
-    let last = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &full.bodies, &full.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let last = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &full.bodies, &full.edges, &mut Looked(today), None, Most::USUAL, &storage).unwrap();
     let mut forward = Held(f.answer.0.into_iter().filter(|(name, _, _)| *name == f.main_rs || *name == f.outer_check).collect());
-    let walk = workspace_of(&mut forward, tool, &[], Some(&last), heap.alloc()).unwrap();
+    let walk = workspace_of(&mut forward, tool, &[], Some(&last), std::alloc::Global).unwrap();
     assert_eq!(rows_of(&walk), rows_of(&full), "the same bodies");
     let mut edges = walk.edges.to_vec();
     edges.sort_unstable();
     assert_eq!(edges, full.edges.to_vec(), "the same tree");
-    match workspace_of(&mut forward, tool, &[], None, heap.alloc()) {
+    match workspace_of(&mut forward, tool, &[], None, std::alloc::Global) {
         Err(RunIdsError::NotWalked { name }) => assert_eq!(name, Name::units()),
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("control: a walk with no last table took unknown records as empty"),
@@ -1031,10 +1053,10 @@ impl Answer for Skipping {
 /// the body part, never a quiet skip (rule 3).
 #[test]
 fn a_features_skipped_targets_bodies_are_not_walked() {
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let tool = tools()[Kind::BodyCheck.index()];
     let mut plain = fixture();
-    let full = workspace_of(&mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
+    let full = workspace_of(&mut plain.answer, tool, &[], None, std::alloc::Global).unwrap();
     // The fixture again, its units listing a skipped bin root whose one body has no row.
     let app = Name::manifest(b"app/Cargo.toml");
     let extra = Name::file(b"app/src/bin/extra.rs");
@@ -1051,7 +1073,7 @@ fn a_features_skipped_targets_bodies_are_not_walked() {
         f.answer
     };
     let mut skipping = Skipping { held: with_bin(), skipped: std::vec![extra] };
-    let walk = match workspace_of(&mut skipping, tool, &[], None, heap.alloc()) {
+    let walk = match workspace_of(&mut skipping, tool, &[], None, std::alloc::Global) {
         Ok(value) => value,
         Err(e) => panic!("the skipped bin stopped the walk: {e}"),
     };
@@ -1061,7 +1083,7 @@ fn a_features_skipped_targets_bodies_are_not_walked() {
     assert!(walk.edges.iter().all(|edge| edge.pair().1 != unchecked), "no body part of it is listed");
     // PLANTED: the answer does not say the bin is skipped: its row-less body part is refused by name.
     let mut silent = Skipping { held: with_bin(), skipped: std::vec::Vec::new() };
-    match workspace_of(&mut silent, tool, &[], None, heap.alloc()) {
+    match workspace_of(&mut silent, tool, &[], None, std::alloc::Global) {
         Err(RunIdsError::NotWalked { name }) => assert_eq!(name, unchecked, "the refusal names the body part with no row"),
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("planted: a body part with no row was walked past"),
@@ -1140,10 +1162,11 @@ fn views(planned: bool) -> Views {
 /// the plain rows alone, which this fixture's planned rows do not change.
 #[test]
 fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
-    let heap = blaze_own::testing::heap();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
     let tool = tools()[Kind::BodyCheck.index()];
     let mut v = views(true);
-    let walk = workspace_of(&mut v.answer, tool, &v.units, None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut v.answer, tool, &v.units, None, std::alloc::Global).unwrap();
     let rows = rows_of(&walk);
     let row = |key: ItemKey| rows.iter().find(|row| row.item == key).map(|row| row.check);
     let at = view_name;
@@ -1164,7 +1187,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     // PLANTED: the first holder checks alone. The test build's and the bin's keys have no row;
     // nothing of the library's is taken for them.
     let mut old = views(false);
-    let walk = workspace_of(&mut old.answer, tool, &old.units, None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut old.answer, tool, &old.units, None, std::alloc::Global).unwrap();
     let rows = rows_of(&walk);
     for key in [item(LIB_TEST, 1), item(LIB_TEST, 2), item(BIN, 2)] {
         assert!(rows.iter().all(|row| row.item != key), "planted: {key:?} has a row under the old rule");
@@ -1177,7 +1200,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     held.0.push(Row { byte: BIN, name: "pkg (bin)", place: Place::Checkout, deps: &[] });
     let today = SortedToday::new(&[]).unwrap();
     let tools = tools();
-    let ids = RunIds::new(ToolchainId([7; 32]), &held, &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let ids = RunIds::new(ToolchainId([7; 32]), &held, &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, &storage).unwrap();
     match ids.runnable(item(LIB_TEST, 1)) {
         Err(NotRunnable::NoRow(no_row)) => assert!(std::format!("{no_row}").contains("no row at this unit's view"), "{no_row}"),
         other => panic!("planted: the test build's f was {other:?}"),
@@ -1185,7 +1208,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
 
     // CONTROL: without the units, the planned answer gives the plain rows alone.
     let mut plain = views(true);
-    let walk = workspace_of(&mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut plain.answer, tool, &[], None, std::alloc::Global).unwrap();
     assert_eq!(rows_of(&walk).len(), 3, "the plain rows alone");
 }
 
@@ -1193,7 +1216,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
 /// the base unit) is refused by name, never taken. CONTROL: the fixture as planned walks.
 #[test]
 fn a_view_row_of_another_units_keys_is_refused() {
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let tool = tools()[Kind::BodyCheck.index()];
     let mut v = views(true);
     let wrong = view_name(v.f, LIB_TEST);
@@ -1202,7 +1225,7 @@ fn a_view_row_of_another_units_keys_is_refused() {
             *covered = payload(Name::file(b"pkg/src/lib.rs"), ContentId([0xa1; 32]), &[item(LIB, 1)]);
         }
     }
-    match workspace_of(&mut v.answer, tool, &v.units, None, heap.alloc()) {
+    match workspace_of(&mut v.answer, tool, &v.units, None, std::alloc::Global) {
         Err(RunIdsError::ViewOfAnotherUnit { check, unit: at, covered }) => {
             assert_eq!((check, at, covered), (wrong, [LIB_TEST; 8], [LIB; 8]), "the refusal names the view, its unit and the keys' crate");
         }
@@ -1211,7 +1234,7 @@ fn a_view_row_of_another_units_keys_is_refused() {
     }
     let mut ok = views(true);
     // The control: the same views over the test build's own keys are taken.
-    workspace_of(&mut ok.answer, tool, &ok.units, None, heap.alloc()).unwrap();
+    workspace_of(&mut ok.answer, tool, &ok.units, None, std::alloc::Global).unwrap();
 }
 
 // --- A workspace body's reads, BY NEED (the module doc, case 3) ---
@@ -1307,16 +1330,16 @@ impl BodyReads for Counted {
 }
 
 /// The table of `n` members, built with the caps `most`.
-fn members_ids(n: usize, most: Most) -> Result<RunIds<'static>, RunIdsError<'static>> {
+fn members_ids<'a>(n: usize, most: Most, storage: &'a RunIdsStorage<'a>) -> Result<RunIds<'a>, RunIdsError<'static>> {
     let (table, bodies) = members(n);
-    let table: &'static Table = std::boxed::Box::leak(std::boxed::Box::new(table));
-    RunIds::new(ToolchainId([7; 32]), table, &tools(), &bodies, &[], &mut Cleanly, None, most, blaze_own::testing::bump())
+    RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, most, storage)
 }
 
 /// What a run that reaches members 0 and 1 sees, by `R`: each one's gate, its id (key and
 /// reads) and today's digest of its one read; and the checks the source was asked.
 fn reach_two<R: Reading>(n: usize) -> (std::vec::Vec<(ContentId, std::vec::Vec<Read>)>, u32, usize) {
-    let ids = members_ids(n, Most::USUAL).unwrap();
+    let storage = RunIdsStorage::default();
+    let ids = members_ids(n, Most::USUAL, &storage).unwrap();
     let (source, asked) = (Counted::new(None), Asked::default());
     let ids = (ids.reading::<R>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     let mut seen = std::vec::Vec::new();
@@ -1353,8 +1376,9 @@ fn a_run_reads_only_the_bodies_it_reaches() {
 /// with the row there it runs.
 #[test]
 fn a_dropped_row_refuses_its_call_only() {
+    let storage = RunIdsStorage::default();
     let dropped = member_body(member(1), 1).check;
-    let ids = members_ids(8, Most::USUAL).unwrap();
+    let ids = members_ids(8, Most::USUAL, &storage).unwrap();
     let (source, asked) = (Counted::new(Some(dropped)), Asked::default());
     let ids = (ids.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     let gone = item(member(1), 1);
@@ -1363,7 +1387,7 @@ fn a_dropped_row_refuses_its_call_only() {
     assert!(ids.body_check(gone).is_none(), "no id for a body whose reads cannot be read");
     assert_eq!(source.asked.borrow().iter().filter(|check| **check == dropped).count(), 1, "asked once, never retried");
     assert!(ids.runnable(item(member(0), 1)).is_ok(), "the other body runs");
-    let whole = members_ids(8, Most::USUAL).unwrap();
+    let whole = members_ids(8, Most::USUAL, &storage).unwrap();
     let (source, asked) = (Counted::new(None), Asked::default());
     let whole = (whole.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     assert!(whole.runnable(gone).is_ok(), "control: with its row it runs");
@@ -1372,7 +1396,8 @@ fn a_dropped_row_refuses_its_call_only() {
 /// A table handed no source refuses a body whose check runs with `NoSource`, never a guess.
 #[test]
 fn a_table_with_no_source_reads_nothing() {
-    let ids = members_ids(2, Most::USUAL).unwrap();
+    let storage = RunIdsStorage::default();
+    let ids = members_ids(2, Most::USUAL, &storage).unwrap();
     let check = member_body(member(0), 1).check;
     assert_eq!(ids.runnable(item(member(0), 1)).err(), Some(NotRunnable::Unread(Unread::NoSource { check })));
 }
@@ -1382,18 +1407,19 @@ fn a_table_with_no_source_reads_nothing() {
 /// CONTROL: the usual caps build and run the same input.
 #[test]
 fn a_planted_cap_is_a_typed_error() {
+    let storage = RunIdsStorage::default();
     let (table, mut bodies) = members(8);
     bodies.push(member_body(member(2), 2));
     bodies.push(member_body(member(2), 3));
     let tiny = Most { bodies: 4, reads: Most::USUAL.reads };
-    match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, tiny, blaze_own::testing::bump()) {
+    match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, tiny, &storage) {
         Err(RunIdsError::TooManyBodies { krate, rows, count, most }) => {
             assert_eq!((krate, rows, count, most), ("member2", 3, 10, 4), "names the crate, its rows, the count and the cap");
         }
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("10 bodies past a cap of 4 were taken"),
     }
-    let ids = match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, Most::USUAL, blaze_own::testing::bump()) {
+    let ids = match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, Most::USUAL, &storage) {
         Ok(value) => value,
         Err(e) => panic!("control: {e}"),
     };
@@ -1402,7 +1428,7 @@ fn a_planted_cap_is_a_typed_error() {
     let capped = (ids.reading::<ByNeed>(ReadsFrom::new(&source, &asked, few))).unwrap();
     let check = member_body(member(0), 1).check;
     assert_eq!(capped.runnable(item(member(0), 1)).err(), Some(NotRunnable::Unread(Unread::TooManyReads { check, count: 3, most: 2 })));
-    let ids = members_ids(8, Most::USUAL).unwrap();
+    let ids = members_ids(8, Most::USUAL, &storage).unwrap();
     let usual = (ids.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     assert!(usual.runnable(item(member(0), 1)).is_ok(), "control: the usual cap folds 3 reads");
 }
@@ -1411,17 +1437,18 @@ fn a_planted_cap_is_a_typed_error() {
 /// typed error, never accepted silently. CONTROL: the table itself reads.
 #[test]
 fn a_body_row_of_the_last_form_is_a_typed_error() {
-    let heap = blaze_own::testing::heap();
-    let bytes = ids(ToolchainId([7; 32]), &table([1; 32])).write(heap.alloc()).to_vec();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
+    let bytes = ids(ToolchainId([7; 32]), &table([1; 32]), &storage).write(std::alloc::Global).to_vec();
     let (dir_start, shard_start, shard_len) = bundled_first_body_shard(&bytes);
     let mut old = bytes.clone();
     old[shard_start + SHARD_HEADER + 52] = 1;
     reseal_shard_key(&mut old, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&old, blaze_own::testing::bump()).err(), Some(TableError::BodyPadding { at: 0 })), "a body row's zero bytes");
+    assert!(matches!(RunIds::read(&old, &RunIdsStorage::default()).err(), Some(TableError::BodyPadding { at: 0 })), "a body row's zero bytes");
     let mut header = bytes.clone();
     header[32] = 1;
-    assert!(matches!(RunIds::read(&header, blaze_own::testing::bump()).err(), Some(TableError::Padding)), "the header's zero bytes");
-    assert!(RunIds::read(&bytes, blaze_own::testing::bump()).is_ok(), "control");
+    assert!(matches!(RunIds::read(&header, &RunIdsStorage::default()).err(), Some(TableError::Padding)), "the header's zero bytes");
+    assert!(RunIds::read(&bytes, &RunIdsStorage::default()).is_ok(), "control");
 }
 
 // --- A constructor's row is its ADT's head task's (engine_heads.rs `ctor_facts`) ---
@@ -1472,7 +1499,8 @@ impl Answer for HeadFacts {
 /// hold nothing for ... none this fn's"); the bodies' rows are as they were.
 #[test]
 fn a_constructor_is_keyed_and_gated_by_its_adts_head_task() {
-    let heap = blaze_own::testing::heap();
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
     let tool = tools()[Kind::BodyCheck.index()];
     let head = Name::new(Kind::Signature, ContentId([0x75; 32]));
     let head_text = ContentId([0x83; 32]);
@@ -1485,22 +1513,22 @@ fn a_constructor_is_keyed_and_gated_by_its_adts_head_task() {
         }
     }
     listed.answer.0.push((head, std::vec::Vec::new(), payload(main_rs, head_text, &[ctor])));
-    let walk = workspace_of(&mut listed.answer, tool, &[], None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut listed.answer, tool, &[], None, std::alloc::Global).unwrap();
     let rows = rows_of(&walk);
     assert!(rows.contains(&WorkspaceBody { item: ctor, check: head, text: head_text, file: main_rs }), "the constructor's row is its ADT's head task's: {rows:?}");
 
     let mut plain = fixture();
-    let without = workspace_of(&mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
+    let without = workspace_of(&mut plain.answer, tool, &[], None, std::alloc::Global).unwrap();
     let plain_rows = rows_of(&without);
     assert!(plain_rows.iter().all(|row| row.item != ctor), "control: with no `Signature` part the constructor has no row");
     assert_eq!(rows.iter().filter(|row| row.item != ctor).copied().collect::<std::vec::Vec<_>>(), plain_rows, "control: the bodies' rows are as they were");
 
     let tools = tools();
     let ids_of = |bodies: &[WorkspaceBody], edges: &[Edge], checked: Checked| {
-        RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, bodies, edges, &mut HeadFacts { head, checked }, None, Most::USUAL, blaze_own::testing::bump()).unwrap()
+        RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, bodies, edges, &mut HeadFacts { head, checked }, None, Most::USUAL, &storage).unwrap()
     };
     let clean = ids_of(&walk.bodies, &walk.edges, Checked::Clean);
-    let back = RunIds::read(&clean.write(heap.alloc()), blaze_own::testing::bump()).map(|t| t.workspace_rows(heap.alloc()).to_vec()).unwrap();
+    let back = RunIds::read(&clean.write(std::alloc::Global), &RunIdsStorage::default()).map(|t| t.workspace_rows(std::alloc::Global).to_vec()).unwrap();
     assert_eq!(back.iter().find(|row| row.item == ctor).map(|row| row.check), Some(head), "the table read back names the head task, its kind with it");
     let (source, asked) = (Counted::new(None), Asked::default());
     let clean = (clean.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
@@ -1535,12 +1563,12 @@ struct MemberRowSpec<'a> {
 /// `ViewKey::of_member` hashed only `(root, name, test)`) reproduces `RunIdsError::ViewOfAnotherUnit`.
 #[test]
 fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
 
-    let encode_list = |specs: &[MemberRowSpec<'_>]| -> crate::guarded::Scratch<u8> {
+    let encode_list = |specs: &[MemberRowSpec<'_>]| -> std::vec::Vec<u8> {
         {
-            let mut str_heap = crate::guarded::Scratch::new(alloc);
+            let mut str_heap = std::vec::Vec::new();
             let mut put_str = |s: &str| -> [u8; 8] {
                 let off = u32::try_from(str_heap.len()).unwrap();
                 let len = u32::try_from(s.len()).unwrap();
@@ -1550,7 +1578,7 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
                 out[4..].copy_from_slice(&len.to_le_bytes());
                 out
             };
-            let mut rows = crate::guarded::Scratch::with_capacity(specs.len() * ROW, alloc);
+            let mut rows = std::vec::Vec::with_capacity(specs.len() * ROW);
             for spec in specs {
                 let start = rows.len();
                 rows.extend_from_slice(&[spec.key_byte; 32]); // key
@@ -1580,10 +1608,10 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
                 rows.extend_from_slice(&put_str("")); // bin_exes
                 assert_eq!(rows.len() - start, ROW);
             }
-            let mut by_key = crate::guarded::Scratch::with_capacity(specs.len(), alloc);
+            let mut by_key = std::vec::Vec::with_capacity(specs.len());
             by_key.extend(0..specs.len());
             by_key.sort_unstable_by_key(|&i| [specs[i].key_byte; 32]);
-            let mut out = crate::guarded::Scratch::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len(), alloc);
+            let mut out = std::vec::Vec::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len());
             out.extend_from_slice(b"BZCL");
             out.extend_from_slice(&VERSION.to_le_bytes());
             out.extend_from_slice(&[0, 0]);
@@ -1822,7 +1850,7 @@ impl BigCrateAnswer {
 impl Today for BigCrateAnswer {
     fn out(&self, name: Name) -> Result<Option<ContentId>, LastError> {
         if name == blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([APP; 32]))) {
-            self.scope_out
+            self.scope_out.clone()
         } else {
             Ok(None)
         }
@@ -1877,20 +1905,21 @@ impl Answer for BigCrateAnswer {
 
 #[test]
 fn refused_workspace_out_cannot_reuse_a_previous_digest() {
+    let storage = RunIdsStorage::default();
     let crates = table([1; 32]);
     let tools = tools();
     let tc = ToolchainId([7; 32]);
     let scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([APP; 32])));
     let mut answer = BigCrateAnswer::new(0);
     let previous = RunIds::new(
-        tc, &crates, &tools, &[], &[], &mut answer, None, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, &tools, &[], &[], &mut answer, None, Most::USUAL, &storage,
     ).unwrap();
     assert_eq!(previous.today_row(&fact_of(scope)).map(|read| read.digest), Some([0xaa; 32]));
 
     let refusal = LastError::Stage { found: 255 };
-    answer.scope_out = Err(refusal);
+    answer.scope_out = Err(refusal.clone());
     let result = RunIds::new(
-        tc, &crates, &tools, &[], &[], &mut answer, Some(&previous), Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, &tools, &[], &[], &mut answer, Some(&previous), Most::USUAL, &storage,
     );
     assert!(matches!(&result, Err(RunIdsError::EngineAnswer { name, why }) if *name == scope && *why == refusal));
     assert!((result).is_err());
@@ -1903,13 +1932,14 @@ fn refused_workspace_out_cannot_reuse_a_previous_digest() {
 /// `crate_bodies_digest(prefix)` in O(log C) with ZERO shard mounts!
 #[test]
 fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mounts() {
+    let storage = RunIdsStorage::default();
     let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
     let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let lent = home
-        .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, heap.alloc())
+        .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, std::alloc::Global)
         .expect("open store");
-    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("command store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -1926,18 +1956,19 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     };
 
     let base_ids = RunIds::new_with_page_bits(
-        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
     ).unwrap();
     let total_shards = base_ids.shard_dir().len();
     assert!(total_shards > 128, "single 512-body crate must split across >128 radix shards, got {total_shards}");
     let cert1 = Key(ContentId([0x11; 32]));
-    base_ids.put(&mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
+    base_ids.put(&mut cmd_store, cert1, &tools, std::alloc::Global).unwrap();
     cmd_store.commit_puts().expect("commit v1");
     let snap = cmd_store.snapshot().expect("snapshot").expect("some snapshot");
 
     // Lazy read over committed snapshot mounts 0 shards up front, and `crate_bodies_digest` mounts 0 shards!
+    let read_storage = RunIdsStorage::default();
     let prev_ids = RunIds::from_record_with_snapshot(
-        &mut cmd_store, &snap, cert1, tc, &tools, blaze_own::testing::bump(),
+        &mut cmd_store, &snap, cert1, tc, &tools, &read_storage,
     ).unwrap()
     .expect("v1 manifest exists");
     assert_eq!(prev_ids.mounted_shard_count(), 0, "lazy read must mount 0 shards up front");
@@ -1953,8 +1984,9 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     let changed = [edited_chk];
     let oracle = ShardedTestOracle { changed: &changed, page_bits, unit_graph_unchanged: true };
 
+    let read_storage = RunIdsStorage::default();
     let delta_ids = RunIds::build_sharded_delta(
-        tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, &read_storage,
     ).unwrap();
     assert_eq!(ans.body_reads.get(), 1, "only the 1 edited BodyCheck is queried");
     assert_eq!(delta_ids.dirty_shard_count(), 1, "1-body edit marks EXACTLY 1 radix shard dirty");
@@ -1968,7 +2000,7 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     // `put` writes ONLY the 1 dirty `BZRC` shard + 1 thin `BZRM` manifest + `index_beside` of ALL shards!
     let cert2 = Key(ContentId([0x22; 32]));
     let mut counting = CountingStore { inner: &mut cmd_store, puts: std::vec::Vec::new(), beside_calls: std::vec::Vec::new() };
-    delta_ids.put(&mut counting, cert2, &tools, heap.alloc()).unwrap();
+    delta_ids.put(&mut counting, cert2, &tools, std::alloc::Global).unwrap();
     assert_eq!(counting.puts.len(), 2, "put writes ONLY 1 dirty BZRC shard + 1 thin BZRM manifest");
     assert_eq!(counting.beside_calls.len(), 1, "index_beside written once");
     assert_eq!(counting.beside_calls[0].1, total_shards, "index_beside keeps ALL shards (dirty + reused)");
@@ -1976,12 +2008,12 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     // Fresh build must be 100% byte-identical (manifest + all shards + crate_bodies_digest)!
     let fresh_bodies = ans.workspace_bodies();
     let fresh_ids = RunIds::new_with_page_bits(
-        tc, &crates, None, &tools, &fresh_bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &fresh_bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
     ).unwrap();
     assert_eq!(delta_ids.crate_bodies_digest([APP; 8]), fresh_ids.crate_bodies_digest([APP; 8]), "incremental additive crate_bodies_digest matches fresh");
     assert_ne!(delta_ids.crate_bodies_digest([APP; 8]), Some(base_digest), "crate_bodies_digest reflects edited body");
-    assert_eq!(delta_ids.write_manifest(heap.alloc()).as_slice(), fresh_ids.write_manifest(heap.alloc()).as_slice(), "external BZRM manifest byte-identical to fresh");
-    assert_eq!(delta_ids.write(heap.alloc()).as_slice(), fresh_ids.write(heap.alloc()).as_slice(), "bundled BZRM+BZRC byte-identical to fresh");
+    assert_eq!(delta_ids.write_manifest(heap).as_slice(), fresh_ids.write_manifest(heap).as_slice(), "external BZRM manifest byte-identical to fresh");
+    assert_eq!(delta_ids.write(heap).as_slice(), fresh_ids.write(heap).as_slice(), "bundled BZRM+BZRC byte-identical to fresh");
 }
 
 /// Decoupling the `UnitGraph` cliff: when `!reuse.unit_graph_unchanged()` (e.g., a locked dep's
@@ -1989,13 +2021,14 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
 /// closures while mounting ZERO and writing ZERO workspace `BZRC` shards!
 #[test]
 fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards() {
+    let storage = RunIdsStorage::default();
     let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
     let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let lent = home
-        .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 72 }, heap.alloc())
+        .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 72 }, std::alloc::Global)
         .expect("open store");
-    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("command store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -2012,14 +2045,15 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
 
     let base_crates = table([1; 32]);
     let base_ids = RunIds::new_with_page_bits(
-        tc, &base_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &base_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
     ).unwrap();
     let cert1 = Key(ContentId([0x31; 32]));
-    base_ids.put(&mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
+    base_ids.put(&mut cmd_store, cert1, &tools, std::alloc::Global).unwrap();
     cmd_store.commit_puts().expect("commit");
     let snap = cmd_store.snapshot().expect("snapshot").expect("some snapshot");
+    let read_storage = RunIdsStorage::default();
     let prev_ids = RunIds::from_record_with_snapshot(
-        &mut cmd_store, &snap, cert1, tc, &tools, blaze_own::testing::bump(),
+        &mut cmd_store, &snap, cert1, tc, &tools, &read_storage,
     ).unwrap()
     .expect("prev");
 
@@ -2028,8 +2062,9 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
     let moved_crates = table([9; 32]);
     let oracle = ShardedTestOracle { changed: &[], page_bits, unit_graph_unchanged: false };
     ans.body_reads.set(0);
+    let read_storage = RunIdsStorage::default();
     let delta_ids = RunIds::build_sharded_delta(
-        tc, &moved_crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, blaze_own::testing::bump(),
+        tc, &moved_crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, &read_storage,
     ).unwrap();
     assert_eq!(ans.body_reads.get(), 0, "0 workspace BodyChecks queried");
     assert_eq!(prev_ids.mounted_shard_count(), 0, "0 workspace shards mounted when UnitGraph changed");
@@ -2041,39 +2076,40 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
         "locked dep closure digest updated when UnitGraph changed",
     );
     let fresh_ids = RunIds::new_with_page_bits(
-        tc, &moved_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &moved_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
     ).unwrap();
-    assert_eq!(delta_ids.write(heap.alloc()).as_slice(), fresh_ids.write(heap.alloc()).as_slice(), "UnitGraph-changed delta byte-identical to fresh");
+    assert_eq!(delta_ids.write(heap).as_slice(), fresh_ids.write(heap).as_slice(), "UnitGraph-changed delta byte-identical to fresh");
 }
 
 /// Corruption, tamper, bucket-mismatch, unsorted-shard, missing-shard, and external-without-snapshot
 /// checks on `BZRM` v6 + `BZRC` v1.
 #[test]
 fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
-    let heap = blaze_own::testing::heap();
-    let built = ids(ToolchainId([7; 32]), &table([1; 32]));
+    let storage = RunIdsStorage::default();
+    let heap = std::alloc::Global;
+    let built = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
 
     // 1. External manifest (`flags = 0`, `n_shards > 0`) passed to `RunIds::read` is refused.
-    let ext = built.write_manifest(heap.alloc()).to_vec();
+    let ext = built.write_manifest(std::alloc::Global).to_vec();
     assert!(
-        matches!(RunIds::read(&ext, blaze_own::testing::bump()), Err(TableError::ExternalShardsNeedSnapshot)),
+        matches!(RunIds::read(&ext, &RunIdsStorage::default()), Err(TableError::ExternalShardsNeedSnapshot)),
         "external BZRM without StoreSnapshot must fail closed"
     );
 
-    let bundled = built.write(heap.alloc()).to_vec();
+    let bundled = built.write(std::alloc::Global).to_vec();
     let (dir_start, shard_start, shard_len) = bundled_first_body_shard(&bundled);
 
     // 2. Corrupt BZRC magic (with resealed digest) -> ShardHeader.
     let mut bad_magic = bundled.clone();
     bad_magic[shard_start] ^= 0xff;
     reseal_shard_key(&mut bad_magic, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&bad_magic, blaze_own::testing::bump()), Err(TableError::ShardHeader { .. })));
+    assert!(matches!(RunIds::read(&bad_magic, &RunIdsStorage::default()), Err(TableError::ShardHeader { .. })));
 
     // 3. Wrong BZRC bucket byte (with resealed digest) -> ShardHeader.
     let mut bad_bucket = bundled.clone();
     bad_bucket[shard_start + 8] ^= 1;
     reseal_shard_key(&mut bad_bucket, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&bad_bucket, blaze_own::testing::bump()), Err(TableError::ShardHeader { .. })));
+    assert!(matches!(RunIds::read(&bad_bucket, &RunIdsStorage::default()), Err(TableError::ShardHeader { .. })));
 
     // 4. Body row whose ItemKey hashes to a different radix bucket -> ShardBucketMismatch.
     let mut wrong_row_bucket = bundled.clone();
@@ -2085,7 +2121,7 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     wrong_row_bucket[shard_start + SHARD_HEADER..shard_start + SHARD_HEADER + 16]
         .copy_from_slice(&item(APP, alt_low).0.to_be_bytes());
     reseal_shard_key(&mut wrong_row_bucket, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&wrong_row_bucket, blaze_own::testing::bump()), Err(TableError::ShardBucketMismatch { .. })));
+    assert!(matches!(RunIds::read(&wrong_row_bucket, &RunIdsStorage::default()), Err(TableError::ShardBucketMismatch { .. })));
 
     // 5. Unsorted body rows inside one BZRC shard -> Unsorted("body rows").
     let target_bucket = body_bucket(item(APP, 1));
@@ -2097,8 +2133,8 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
         WorkspaceBody { item: item(APP, 1), check: Name::new(Kind::BodyCheck, ContentId([1; 32])), text: ContentId([1; 32]), file: Name::file(b"a.rs") },
         WorkspaceBody { item: item(APP, second_low), check: Name::new(Kind::BodyCheck, ContentId([2; 32])), text: ContentId([2; 32]), file: Name::file(b"a.rs") },
     ];
-    let two_ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools(), &two_bodies, &[], &mut Cleanly, None, Most::USUAL, blaze_own::testing::bump()).unwrap();
-    let mut two_bytes = two_ids.write(heap.alloc()).to_vec();
+    let two_ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools(), &two_bodies, &[], &mut Cleanly, None, Most::USUAL, &storage).unwrap();
+    let mut two_bytes = two_ids.write(std::alloc::Global).to_vec();
     let (d2, s2, l2) = bundled_first_body_shard(&two_bytes);
     let r0_start = s2 + SHARD_HEADER;
     let r1_start = r0_start + BODY_ROW;
@@ -2107,19 +2143,20 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     two_bytes[r0_start..r0_start + BODY_ROW].copy_from_slice(&row1);
     two_bytes[r1_start..r1_start + BODY_ROW].copy_from_slice(&row0);
     reseal_shard_key(&mut two_bytes, d2, s2, l2);
-    assert!(matches!(RunIds::read(&two_bytes, blaze_own::testing::bump()), Err(TableError::Unsorted { what: "body rows", at: 1 })));
+    assert!(matches!(RunIds::read(&two_bytes, &RunIdsStorage::default()), Err(TableError::Unsorted { what: "body rows", at: 1 })));
 
     // 6. Missing shard in StoreSnapshot -> MissingShard on lazy mount.
     let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
     let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
-    let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 73 }, heap.alloc()).expect("open");
-    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("store");
+    let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 73 }, std::alloc::Global).expect("open");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store");
     let manifest_key = table_key(Key(ContentId([0x44; 32])), ToolchainId([7; 32]), &tools());
     // Put ONLY the external manifest, intentionally omitting the BZRC shard!
     cmd_store.put(manifest_key, &ext).expect("put manifest only");
     cmd_store.commit_puts().expect("commit");
     let snap = cmd_store.snapshot().expect("snap").expect("some");
-    let loaded = RunIds::read_with_snapshot(&ext, &snap, blaze_own::testing::bump()).unwrap();
+    let read_storage = RunIdsStorage::default();
+    let loaded = RunIds::read_with_snapshot(&ext, &snap, &read_storage).unwrap();
     assert!(matches!(loaded.verify_all_shards(), Err(TableError::MissingShard { .. })), "missing shard refused on lazy mount");
 }
 
@@ -2129,6 +2166,7 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
 /// CONTROL: an unrooted `BZRC` shard IS swept by `Liveness::Reached`.
 #[test]
 fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
+    let storage = RunIdsStorage::default();
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Settings};
     use blaze_core::sim::{Faults, Sim};
@@ -2136,14 +2174,14 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     use crate::store::plain_place::{Facts, config, open};
     use crate::store::roots::{keep_program, keep_run_ids_anchor};
 
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
 
     let sim = Sim::new(74, Faults::default());
     let dir = blaze_core::FileName::new("gc_store").expect("dir");
-    let mut cfg = config(dir, &Settings::default(), Facts { boot: Some(1), nonce: 7400 }, heap.alloc());
+    let mut cfg = config(dir, &Settings::default(), Facts { boot: Some(1), nonce: 7400 }, std::alloc::Global);
     cfg.liveness = Liveness::Reached;
-    let lent = open(sim, cfg, heap.alloc()).expect("open reached store");
-    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("cmd store");
+    let lent = open(sim, cfg, std::alloc::Global).expect("open reached store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("cmd store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -2161,11 +2199,11 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
 
     // 1. Put v1 sharded RunIds + commit + root via `keep_program` (today.tables[0]).
     let v1 = RunIds::new_with_page_bits(
-        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
     ).unwrap();
     let cert1 = Key(ContentId([0x51; 32]));
     let table1 = table_key(cert1, tc, &tools);
-    v1.put(&mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
+    v1.put(&mut cmd_store, cert1, &tools, std::alloc::Global).unwrap();
     let dummy_names = Key(ContentId([0x52; 32]));
     cmd_store.put(dummy_names, b"names").expect("put names");
     cmd_store.commit_puts().expect("commit v1");
@@ -2186,34 +2224,37 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
 
     // 3. Build v2 sharded delta (1 dirty shard + all other shards reused from v1!), put + commit +
     //    root via `keep_run_ids_anchor`!
-    let snap1 = cmd_store.snapshot().expect("snap1").expect("some");
-    let prev = RunIds::from_record_with_snapshot(&mut cmd_store, &snap1, cert1, tc, &tools, blaze_own::testing::bump()).unwrap().expect("prev");
-    let edited = ans.checks[0].0;
-    ans.checks[0].2 = ContentId([0xee; 32]);
-    let changed = [edited];
-    let oracle = ShardedTestOracle { changed: &changed, page_bits, unit_graph_unchanged: true };
-    let v2 = RunIds::build_sharded_delta(
-        tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev, &oracle, Some(&snap1), Most::USUAL, blaze_own::testing::bump(),
-    ).unwrap();
-    assert_eq!(v2.dirty_shard_count(), 1);
     let cert2 = Key(ContentId([0x61; 32]));
-    let table2 = table_key(cert2, tc, &tools);
-    v2.put(&mut cmd_store, cert2, &tools, heap.alloc()).unwrap();
-    let anchor_key = CasKey(ContentId([0x62; 32]));
-    cmd_store.put(Key(anchor_key.0), b"anchor").expect("put anchor");
-    cmd_store.commit_puts().expect("commit v2");
-    let _ = keep_run_ids_anchor(&lent, CasKey(ContentId([0x63; 32])), anchor_key, CasKey(table2.0)).expect("keep_run_ids_anchor v2");
-    lent.commit().expect("commit roots");
+    {
+        let snap1 = cmd_store.snapshot().expect("snap1").expect("some");
+        let read_storage = RunIdsStorage::default();
+        let prev = RunIds::from_record_with_snapshot(&mut cmd_store, &snap1, cert1, tc, &tools, &read_storage).unwrap().expect("prev");
+        let edited = ans.checks[0].0;
+        ans.checks[0].2 = ContentId([0xee; 32]);
+        let changed = [edited];
+        let oracle = ShardedTestOracle { changed: &changed, page_bits, unit_graph_unchanged: true };
+        let v2 = RunIds::build_sharded_delta(
+            tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev, &oracle, Some(&snap1), Most::USUAL, &read_storage,
+        ).unwrap();
+        assert_eq!(v2.dirty_shard_count(), 1);
+        let table2 = table_key(cert2, tc, &tools);
+        v2.put(&mut cmd_store, cert2, &tools, std::alloc::Global).unwrap();
+        let anchor_key = CasKey(ContentId([0x62; 32]));
+        cmd_store.put(Key(anchor_key.0), b"anchor").expect("put anchor");
+        cmd_store.commit_puts().expect("commit v2");
+        let _ = keep_run_ids_anchor(&lent, CasKey(ContentId([0x63; 32])), anchor_key, CasKey(table2.0)).expect("keep_run_ids_anchor v2");
+        lent.commit().expect("commit roots");
+    }
 
-    // Drop the old snapshot so no lease holds unrooted segments, then compact aggressively under Liveness::Reached.
-    drop(snap1);
+    // The old snapshot and its table views no longer hold a lease on unrooted segments.
     let _ = lent.compact_foreground(16).expect("compact foreground");
 
     // 4. Verify BOTH v1 (via `keep_program`) and v2 (via `keep_run_ids_anchor`) mount ALL shards cleanly!
     let snap_after = cmd_store.snapshot().expect("snap after").expect("some");
-    let v1_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert1, tc, &tools, blaze_own::testing::bump()).unwrap().expect("v1 survived GC");
+    let read_storage = RunIdsStorage::default();
+    let v1_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert1, tc, &tools, &read_storage).unwrap().expect("v1 survived GC");
     v1_after.verify_all_shards().unwrap();
-    let v2_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert2, tc, &tools, blaze_own::testing::bump()).unwrap().expect("v2 survived GC");
+    let v2_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert2, tc, &tools, &read_storage).unwrap().expect("v2 survived GC");
     v2_after.verify_all_shards().unwrap();
     assert_eq!(v2_after.body(ans.checks[0].1).expect("edited body").key, ContentId([0xee; 32]));
 

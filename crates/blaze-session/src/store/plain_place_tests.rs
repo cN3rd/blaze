@@ -21,7 +21,7 @@ fn checkpoint_and_stage_flush_respect_zero_and_watermark() {
 fn small_put_is_visible_to_snapshots_and_survives_answer_commit() {
     let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path")))).expect("home");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let key = Key(ContentId::of("small stage flush key", b"v1"));
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 5151 }, alloc).expect("store");
     let mut place = PlainPlace::new(&lent, false);
@@ -52,7 +52,7 @@ pub(super) fn a_checkpoint_is_due_past_the_bytes_or_the_age_and_never_with_nothi
 pub(super) fn small_stage_flush_stays_in_arena_visible_to_snapshots_and_commits_once_after_answer() {
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("temporary home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let key = Key(ContentId::of("small stage flush key", b"v1"));
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 5151 }, alloc).expect("store");
     let mut place = PlainPlace::new(&lent, false);
@@ -73,7 +73,7 @@ pub(super) fn small_stage_flush_stays_in_arena_visible_to_snapshots_and_commits_
 fn records_are_read_in_place_and_reach_the_next_process_by_the_commit_after_the_answer() {
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 1 }, alloc).expect("store");
     let mut place = PlainPlace::new(&lent, false);
     let keys: Vec<_> = (0u32..100).map(|n| Key(ContentId::of("plain place record", &n.to_le_bytes()))).collect();
@@ -107,19 +107,17 @@ fn a_refused_put_names_its_record_and_where_the_two_differ() -> Result<(), blaze
     use blaze_keyed::store::{Holder, TwoValues};
     use crate::store::{Clash, Form};
 
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let name = Name::new(Kind::CrateScope, ContentId([2; 32]));
-    let held_record = write_plain(name, ContentId([6; 32]), ContentId([7; 32]), &[], &[1, 2, 3, 4], alloc);
-    let other_record = write_plain(name, ContentId([6; 32]), ContentId([7; 32]), &[], &[1, 2, 9, 4], alloc);
+    let held_record = write_plain(name, ContentId([6; 32]), ContentId([7; 32]), &[], &[1, 2, 3, 4]);
+    let other_record = write_plain(name, ContentId([6; 32]), ContentId([7; 32]), &[], &[1, 2, 9, 4]);
     let held = held_record.try_as_slice()?;
     let other = other_record.try_as_slice()?;
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let heap = blaze_own::testing::heap();
+    let heap = std::alloc::Global;
     let key = Key(ContentId::of("refused put", b"same key"));
-    let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 3 }, heap.alloc()).expect("open");
+    let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 3 }, std::alloc::Global).expect("open");
     let mut place = PlainPlace::new(&lent, false);
     place.put(key, false, held).expect("first put");
     place.put(key, false, held).expect("identical put");
@@ -136,7 +134,7 @@ fn a_refused_put_names_its_record_and_where_the_two_differ() -> Result<(), blaze
     after_answer(&lent, 0).expect("commit");
     drop(lent);
 
-    let reopened = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 4 }, heap.alloc()).expect("reopen");
+    let reopened = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 4 }, std::alloc::Global).expect("reopen");
     let mut place = PlainPlace::new(&reopened, false);
     let refused = match place.put(key, false, other) {
         Err(super::PlaceError::Lent(refused @ LentError::TwoValues { two: TwoValues { held: Holder::Committed, differs_at: Some(_), .. }, .. })) => refused,
@@ -152,7 +150,7 @@ fn a_refused_put_names_its_record_and_where_the_two_differ() -> Result<(), blaze
 fn active_form_reopens_a_delta_chain_and_is_excluded_from_cleanup() {
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let mut keys: Vec<Key> = Vec::new();
     for i in 0..4u32 {
         let key = Key(ContentId::of("active delta chain", &i.to_le_bytes()));
@@ -186,7 +184,7 @@ fn a_pin_keeps_a_programs_records_through_compaction_past_the_cap() {
     use blaze_keyed::kind::{Namespace, ReservedTag};
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let settings = Settings { max_store_bytes: Some(blaze_cas::plain::MIN_MAX_STORE_BYTES), ..Settings::default() };
     let lent = home.open_store_with_liveness(&settings, Facts { boot: Some(1), nonce: 300 }, Liveness::Reached, alloc).expect("store");
     let keys: Vec<_> = (0u32..20).map(|n| blaze_cas::Key(ContentId::of("pinned program record", &n.to_le_bytes()))).collect();

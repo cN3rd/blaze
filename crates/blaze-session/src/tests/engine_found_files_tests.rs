@@ -39,8 +39,8 @@ pub(super) fn stored_file(io: &TestWorld, path: &str) -> FileSaid {
     use blaze_engine::last::LastAnswer as _;
     let file = Name::file(path.as_bytes());
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let alloc = opts.heap.shared();
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let alloc = std::alloc::Global;
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
         let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
         let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
@@ -61,8 +61,8 @@ fn unflagged(said: FileSaid) -> FileSaid {
 /// flags masked (the one difference a found file's may have).
 fn stored_plans(io: &TestWorld) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, Option<blaze_engine::pages::FilePlace>)> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let alloc = opts.heap.shared();
-        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let alloc = std::alloc::Global;
+        let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
         let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
         let mask = |place: blaze_engine::pages::FilePlace| blaze_engine::pages::FilePlace { flags: place.flags & !crate::engine_check::PLACE_FOUND, ..place };
@@ -263,7 +263,8 @@ fn ownerless_world(files: &[(&str, &str)]) -> (TestWorld, engine_check::Checked,
     let options = opts(&io, 2, true);
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(crate::phases::Phases::new);
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", options.frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
         .expect("engine-check answers");
     io.append_output(&out);

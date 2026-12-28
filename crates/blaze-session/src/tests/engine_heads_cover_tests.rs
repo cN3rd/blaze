@@ -22,10 +22,10 @@ use blaze_drive::Kind;
 use blaze_drive::cells::Cell;
 use blaze_engine::CellId;
 use blaze_ladder::front2::heads::Want;
-use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
+use blaze_sim::{Broke, Config, Tape, check as sim_check};
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
-fn heap() -> &'static blaze_own::Heap {
+fn heap() -> std::alloc::Global {
     let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
@@ -63,7 +63,7 @@ fn cell() -> Want {
 /// Two workers, each a look then (on a miss) a put of its cover, interleaved as the tape draws;
 /// the second's cells equal or other. The oracle over the table after both, and over what each
 /// worker was handed.
-fn race(tape: &Tape, plant: OncePlant, heap: &'static blaze_own::Heap) -> Result<(), Broke> {
+fn race(tape: &Tape, plant: OncePlant, heap: std::alloc::Global) -> Result<(), Broke> {
     let table = HeadsOnce::new(heap, plant, Sources::Job);
     let other = tape.bool("the second cover holds other cells");
     let core = [CellId { of: scope("core"), cell: WHOLE }];
@@ -123,7 +123,20 @@ fn two_covers_of_one_dependency_head_leave_the_first() {
 #[test]
 fn the_cover_race_oracle_catches_a_second_write_that_wins() {
     let heap = heap();
-    control(Config::cases(2000), OncePlant::Rule, OncePlant::SecondWins, "another cover than the first's", |tape, plant| race(tape, plant, heap));
+    {
+        let config = Config::cases(2000);
+        let run = |tape: &blaze_sim::Tape, plant| race(tape, plant, heap);
+        let expected = "another cover than the first's";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, OncePlant::Rule))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, OncePlant::SecondWins) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }
 
 // THE SEAM.

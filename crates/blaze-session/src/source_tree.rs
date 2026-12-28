@@ -9,9 +9,7 @@ use std::sync::Arc;
 
 pub(crate) use blaze_cas::lthash::LtHash;
 use blaze_ids::ContentId;
-use blaze_own::Heap;
 use blaze_zir::Edition;
-use blaze_mem::Frame;
 use parking_lot::RwLock;
 
 use crate::sweep;
@@ -155,18 +153,18 @@ type ItemSummary = BTreeMap<(u8, String), Vec<ItemFingerprint>>;
 fn summarize_rust(
     bytes: &[u8],
     rust: RustFile<'_>,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     validate: bool,
 ) -> Result<ItemSummary, SourceError> {
     let parse = |error| SourceError::Rust { crate_name: rust.crate_name.to_owned(), error };
-    let alloc = heap.alloc();
+    let alloc = std::alloc::Global;
     let text = match core::str::from_utf8(bytes) {
         Ok(text) => text,
         // An existing Git blob can contain arbitrary bytes; it has no Rust items to compare.
         Err(_) if !validate => return Ok(ItemSummary::new()),
         Err(error) => return Err(parse(blaze_zir::ParseError::Utf8(error))),
     };
-    let file = blaze_zir::outline_auto_extensions(text, rust.edition, blaze_zir::Bodies::Parsed, alloc)
+    let file = blaze_zir::outline_auto_extensions(text, rust.edition, blaze_zir::Bodies::Parsed)
         .map_err(parse)?;
     let view = file.view();
     let outline = view.outline();
@@ -262,7 +260,7 @@ impl WorkspaceOverlay {
         path: &str,
         bytes: Option<&[u8]>,
         rust: Option<RustFile<'_>>,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<bool, SourceError> {
         let old_bytes = self.lookup(path);
         let old_state = self.state.get(path);
@@ -402,7 +400,7 @@ struct OverlayHolder {
 
 /// A checkout snapshot with live file edits.
 pub(crate) struct SourceTree {
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     base: BaseIndex,
     overlay: RwLock<OverlayHolder>,
     /// `true` for local checkouts (disk fallback allowed on uncached misses); `false` for
@@ -416,7 +414,7 @@ impl SourceTree {
     fn from_base(
         base: BaseTree,
         has_disk_backing: bool,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Self {
         let BaseTree { index, overlay } = base;
         Self {
@@ -432,12 +430,12 @@ impl SourceTree {
     }
 
     /// A complete empty workspace populated by a generated or watched source stream.
-    pub(crate) fn new_virtual(heap: &'static Heap) -> Self {
+    pub(crate) fn new_virtual(heap: std::alloc::Global) -> Self {
         Self::from_base(BaseTree::from_files(BTreeMap::new()), false, heap)
     }
 
     /// Opens a disk-backed checkout. Disk reads do not populate the live edit overlay.
-    pub(crate) fn open_local(_root: &std::path::Path, heap: &'static Heap) -> Self {
+    pub(crate) fn open_local(_root: &std::path::Path, heap: std::alloc::Global) -> Self {
         Self::from_base(BaseTree::from_files(BTreeMap::new()), true, heap)
     }
 
@@ -709,7 +707,6 @@ impl SourceTree {
         kind: sweep::LeafKind,
         old_flags: u8,
         path: &str,
-        frame: &Frame,
     ) -> Lookup<(u8, Option<sweep::Stamp>, ContentId)> {
         if sweep::split_above(path).is_some() {
             return Lookup::Miss;
@@ -732,10 +729,10 @@ impl SourceTree {
                         Lookup::Miss => Lookup::Miss,
                     };
                 }
-                let [mod_rs, bl, mod_bl] = sweep::alternate_paths(path, frame);
-                let at_mod_rs = self.lookup_file_digest(mod_rs);
-                let at_bl = self.lookup_file_digest(bl);
-                let at_mod_bl = self.lookup_file_digest(mod_bl);
+                let [mod_rs, bl, mod_bl] = sweep::alternate_paths(path);
+                let at_mod_rs = self.lookup_file_digest(&mod_rs);
+                let at_bl = self.lookup_file_digest(&bl);
+                let at_mod_bl = self.lookup_file_digest(&mod_bl);
                 let mut hit: Option<(Option<sweep::Stamp>, ContentId, u8)> = None;
                 let mut hits = 0u8;
                 let mut mask = 0u8;
@@ -969,7 +966,6 @@ mod tests {
         ActiveSourceTreeGuard, Arc, BTreeMap, BaseTree,
         ContentId, Edition, ItemDelta, LtHash, RustFile, SourceTree, file_contribution, sweep,
     };
-    use blaze_own::testing::heap as test_heap;
 
     #[test]
     fn live_edits_match_cold_lthash_with_constant_delta_work() {
@@ -980,7 +976,7 @@ mod tests {
             let mut live: BTreeMap<&str, &[u8]> =
                 paths.iter().map(|name| (name.as_str(), original.as_slice())).collect();
             let base = BaseTree::from_files(live.iter().map(|(&path, &bytes)| (path.to_owned(), bytes.to_vec())).collect());
-            let tree = SourceTree::from_base(base, false, test_heap());
+            let tree = SourceTree::from_base(base, false, std::alloc::Global);
             let rust = Some(RustFile { crate_name: "demo", edition: Edition::CURRENT });
             let changes = [
                 ("src/extra.rs", Some(original.as_slice())),
@@ -1029,7 +1025,7 @@ mod tests {
 
     #[test]
     fn duplicate_names_have_independent_deltas_and_noop_saves_do_no_hash_work() {
-        let tree = SourceTree::new_virtual(test_heap());
+        let tree = SourceTree::new_virtual(std::alloc::Global);
         let original = b"fn value() -> u32 { 1 } fn value() -> u32 { 2 }";
         let modified = b"fn value() -> u32 { 2 } fn value() -> u32 { 3 }";
         tree.apply_workspace_edit("lib.rs", original, None).expect("insert duplicate names");
@@ -1072,7 +1068,7 @@ mod tests {
             files.iter().map(|&(path, bytes)| (path.to_owned(), bytes.to_vec())).collect(),
         );
 
-        let tree = Arc::new(SourceTree::from_base(base, false, test_heap()));
+        let tree = Arc::new(SourceTree::from_base(base, false, std::alloc::Global));
         assert_eq!(tree.base_file_count(), 3);
         // Layer a modified file + an untracked file in DirtyOverlay.
         tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 99 }\n", None).expect("edit helper");
@@ -1080,23 +1076,20 @@ mod tests {
 
         // An empty real checkout ensures every read comes from the virtual tree.
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
         let stamps = sweep::FromMeta::now();
-        let heap = test_heap();
-        let erased = blaze_own::Erased::new(&frame);
+        let heap = std::alloc::Global;
 
         let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
 
         // 1. `units::lay` reads Cargo.toml & lists src/ purely through `SourceTree`!
-        let mut rows = sweep::Rows::new_in(&frame);
+        let mut rows = sweep::Rows::new();
+        let locks = crate::fetch::FetchStorage::default();
         let laid = crate::units::lay(
             root.path(),
             &stamps,
             &mut rows,
             blaze_toolchain::PINNED,
-            heap,
-            &frame,
-            erased.handle(),
+            &locks
         )
         .expect("units::lay over virtual BaseTree + DirtyOverlay");
         assert_eq!(
@@ -1113,7 +1106,7 @@ mod tests {
                 && expected_lib_text.contains("helper::value()"),
             "BaseTree src/lib.rs must preserve semantic items: {expected_lib_text:?}"
         );
-        let Ok(lib_probed) = sweep::probe_slot(root.path(), &stamps, "src/lib.rs", false, &frame)
+        let Ok(lib_probed) = sweep::probe_slot(root.path(), &stamps, "src/lib.rs", false)
         else {
             panic!("probe clean src/lib.rs failed");
         };
@@ -1122,7 +1115,7 @@ mod tests {
         assert_eq!(lib_id, ContentId::of(sweep::FILE_DOMAIN, expected_lib));
 
         let Ok(helper_probed) =
-            sweep::probe_slot(root.path(), &stamps, "src/helper.rs", true, &frame)
+            sweep::probe_slot(root.path(), &stamps, "src/helper.rs", true)
         else {
             panic!("probe dirty src/helper.rs failed");
         };
@@ -1142,19 +1135,19 @@ mod tests {
         assert_eq!(extra_buf.as_slice(), b"pub fn extra() -> u32 { 7 }\n");
 
         // 3. `sweep::Follow` hits BaseTree + DirtyOverlay fast path and detects subsequent edit!
-        let leaves_bytes = sweep::Leaves::bytes_in(&rows, &frame).expect("encode leaves");
+        let leaves_bytes = sweep::Leaves::bytes(&rows).expect("encode leaves");
         let (leaves, older) = sweep::Leaves::of(&leaves_bytes).expect("decode leaves");
         assert!(older.is_none());
 
         let follow = sweep::Follow { stamps, plant: sweep::Plant::None };
-        let followed_clean = follow.follow(root.path(), None, &leaves, &frame).expect("follow 1");
+        let followed_clean = follow.follow(root.path(), None, &leaves).expect("follow 1");
         for i in 0..leaves.len() {
             assert!(!followed_clean.changed(i), "row {i} ({}) should be unchanged", leaves.path(i));
         }
 
         // Now mutate `src/helper.rs` in DirtyOverlay and re-run `Follow`: ONLY `src/helper.rs` moves!
         tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 123 }\n", None).expect("edit helper");
-        let followed_edited = follow.follow(root.path(), None, &leaves, &frame).expect("follow 2");
+        let followed_edited = follow.follow(root.path(), None, &leaves).expect("follow 2");
         let mut changed_paths = Vec::new();
         for i in 0..leaves.len() {
             if followed_edited.changed(i) {
@@ -1176,7 +1169,7 @@ mod tests {
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
         std::fs::write(root.path().join("Cargo.toml"), b"[package]\nname = \"plain\"\nversion = \"0.1.0\"\n").unwrap();
 
-        let tree = Arc::new(SourceTree::open_local(root.path(), test_heap()));
+        let tree = Arc::new(SourceTree::open_local(root.path(), std::alloc::Global));
         assert_eq!(tree.base_file_count(), 0);
 
         let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));

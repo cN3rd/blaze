@@ -11,69 +11,58 @@
 //! its checkout folder (`Place::Checkout`). [`Placing`] wraps that path while the names world
 //! is made and keeps each answer; nothing opens a second view of the store.
 //!
-//! Lifetimes: the names world is `World<'f>`, its pack views `PackView<'f>`, but the sandbox
-//! serves a fetched package's files as `&'static [u8]` (blaze-proc-macro `Files::Listed`, lent
-//! to the proc-macro worker). The records' bytes are mapped for the command, so names.rs types its
-//! `StoreSources` and `Fetched` at `'static` and hands the world this wrapper, which gives the
-//! same `Place` at the world's shorter `'f` (a `Place` is covariant) and keeps the `'static` one.
+//! The places borrow names world data. The runner keeps the mapping for each fetched package
+//! whose raw files it lends to the sandbox.
 //!
 //! What the macro sees stays what blaze-world's `procs::files::sandbox_files` gives (its one
 //! home): the calling crate's own package, its files read in place from its record, at the
 //! sandbox's `/package`; nothing else (rule 9).
 
 use blaze_manifest::lock::LockId;
-use blaze_own::Alloc;
 use blaze_run::guarded::GuardedVec;
 use blaze_world::{Packages, Place, WorldError};
 
 /// The places answered while the names world was made: each `(package, place)`, sorted by
 /// package (a package placed twice answers the same place: `StoreSources` keeps each view).
-pub(crate) struct Placed {
-    by_package: GuardedVec<(LockId, Place<'static>)>,
+pub(crate) struct Placed<'w> {
+    by_package: GuardedVec<(LockId, Place<'w>)>,
 }
 
-impl Placed {
-    pub(crate) fn into_places(self) -> GuardedVec<(LockId, Place<'static>)> {
+impl<'w> Placed<'w> {
+    pub(crate) fn into_places(self) -> GuardedVec<(LockId, Place<'w>)> {
         self.by_package
     }
-}
 
-/// Looks up `package` in the sorted package places.
-pub(crate) fn placed_of(placed: &[(LockId, Place<'static>)], package: LockId) -> Option<Place<'static>> {
-    let at = placed.partition_point(|(id, _)| *id < package);
-    placed.get(at).filter(|(id, _)| *id == package).map(|(_, place)| *place)
-}
-
-impl Placed {
     #[cfg(test)]
     /// Where the package `package` is, as the world was told; `None`: the world never placed
     /// it (no unit of it was listed), which the runner refuses by the crate's name.
-    pub(crate) fn of(&self, package: LockId) -> Option<Place<'static>> {
-        placed_of(&self.by_package, package)
+    pub(crate) fn of(&self, package: LockId) -> Option<Place<'w>> {
+        let at = self.by_package.partition_point(|(id, _)| *id < package);
+        self.by_package.get(at).filter(|(id, _)| *id == package).map(|(_, place)| *place)
     }
 }
 
 /// The world's `Packages` while it is made: every answer of `inner` passed on and kept.
-pub(crate) struct Placing<'p, P> {
+pub(crate) struct Placing<'p, 'w, P> {
     inner: &'p mut P,
-    seen: GuardedVec<(LockId, Place<'static>)>,
+    seen: GuardedVec<(LockId, Place<'w>)>,
 }
 
-impl<'p, 'a, P: Packages<'static>> Placing<'p, P> {
-    pub(crate) fn new(inner: &'p mut P, alloc: Alloc<'a>) -> Placing<'p, P> {
-        Placing { inner, seen: GuardedVec::new_in(alloc) }
+impl<'p, 'w, P: Packages<'w>> Placing<'p, 'w, P> {
+    pub(crate) fn new(inner: &'p mut P) -> Placing<'p, 'w, P> {
+        Placing { inner, seen: GuardedVec::new() }
     }
 
     /// The places kept, sorted by package (stable: the first answer of a package first).
-    pub(crate) fn finish(self) -> Placed {
+    pub(crate) fn finish(self) -> Placed<'w> {
         let mut by_package = self.seen;
         by_package.sort_by_key(|(id, _)| *id);
         Placed { by_package }
     }
 }
 
-impl<'f, P: Packages<'static>> Packages<'f> for Placing<'_, P> {
-    fn place(&mut self, package: LockId) -> Result<Place<'f>, WorldError<'f>> {
+impl<'w, P: Packages<'w>> Packages<'w> for Placing<'_, 'w, P> {
+    fn place(&mut self, package: LockId) -> Result<Place<'w>, WorldError<'w>> {
         let place = match self.inner.place(package) {
             Ok(place) => place,
             Err(error) => return Err(error),
@@ -92,23 +81,27 @@ impl<'f, P: Packages<'static>> Packages<'f> for Placing<'_, P> {
 pub(crate) fn shown(
     place: Place<'static>,
     checkout: &str,
-    alloc: blaze_own::SharedAlloc<'static>,
 ) -> Result<blaze_proc_macro::sandbox::Files, ShownError> {
     use blaze_world::procs::files::{PackageAt, sandbox_files};
     match place {
-        Place::Checkout { dir } => Ok(blaze_proc_macro::sandbox::Files::Member {
+        Place::Checkout { dir } => shown_checkout(dir, checkout, true),
+        Place::Path { dir } => shown_checkout(dir, checkout, false),
+        Place::Pack { view, dir } => sandbox_files(PackageAt::Pack { view, dir }).map_err(ShownError::Files),
+    }
+}
+
+pub(crate) fn shown_checkout(dir: &str, checkout: &str, member: bool) -> Result<blaze_proc_macro::sandbox::Files, ShownError> {
+    let root = blaze_proc_macro::script_sandbox::ScriptRoot::member(dir)?;
+    if member {
+        Ok(blaze_proc_macro::sandbox::Files::Member {
             workspace: std::path::PathBuf::from(checkout),
-            root: blaze_proc_macro::script_sandbox::ScriptRoot::member(dir)?,
-        }),
-        Place::Path { dir } => {
-            // Validate `dir` by the same rule (no `..` or absolute path), then mount that
-            // package's folder alone at `/package` (`Files::Folder` has `SeenRoot::Package`).
-            let _ = blaze_proc_macro::script_sandbox::ScriptRoot::member(dir)?;
-            let base = if checkout.is_empty() { std::path::Path::new(".") } else { std::path::Path::new(checkout) };
-            let folder = if dir.is_empty() { base.to_path_buf() } else { base.join(dir) };
-            Ok(blaze_proc_macro::sandbox::Files::Folder(folder))
-        }
-        Place::Pack { view, dir } => sandbox_files(PackageAt::Pack { view, dir, alloc }).map_err(ShownError::Files),
+            root,
+        })
+    } else {
+        // External path packages are served alone at /package, not at the workspace mount.
+        let base = if checkout.is_empty() { std::path::Path::new(".") } else { std::path::Path::new(checkout) };
+        let folder = if dir.is_empty() { base.to_path_buf() } else { base.join(dir) };
+        Ok(blaze_proc_macro::sandbox::Files::Folder(folder))
     }
 }
 
@@ -117,15 +110,15 @@ pub(crate) fn shown(
 #[derive(Debug)]
 pub(crate) enum ShownError {
     /// A member's dir no sandbox can mount (D96).
-    MemberDir(blaze_expand::seen::MemberDirError<'static>),
+    MemberDir(String),
     /// A file of a fetched package's record could not be listed from it (blaze-world
     /// `procs::files::sandbox_files`).
     Files(blaze_world::procs::files::SandboxFilesError),
 }
 
-impl From<blaze_expand::seen::MemberDirError<'static>> for ShownError {
-    fn from(error: blaze_expand::seen::MemberDirError<'static>) -> ShownError {
-        ShownError::MemberDir(error)
+impl From<blaze_expand::seen::MemberDirError<'_>> for ShownError {
+    fn from(error: blaze_expand::seen::MemberDirError<'_>) -> ShownError {
+        ShownError::MemberDir(error.to_string())
     }
 }
 
@@ -201,9 +194,9 @@ mod tests {
 
     #[test]
     fn a_fetched_crate_is_shown_its_own_record() -> Result<(), String> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let limits = Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-        let mut builder = Builder::new(Kind::Crate, SHA, limits, 0, alloc).map_err(|e| format!("a builder: {e:?}"))?;
+        let mut builder = Builder::new(Kind::Crate, SHA, limits, 0).map_err(|e| format!("a builder: {e:?}"))?;
         for (path, text) in [("Cargo.toml", MANIFEST), ("abi/Token.json", ABI), ("src/lib.rs", LIB)] {
             builder.file(path, Mode::File, text.as_bytes()).map_err(|e| format!("a file: {e:?}"))?;
         }
@@ -211,7 +204,7 @@ mod tests {
         let source = SourceId::Crate { name: "tok", version: "1.0.0", sha256: SHA };
         let view = PackView::open_source_put(&source, bytes).map_err(|e| format!("the record is the crate's: {e:?}"))?;
         let mut store = Store { view };
-        let mut placing = Placing::new(&mut store, alloc);
+        let mut placing = Placing::new(&mut store);
         // The world asks in its own order, a package more than once.
         {
             let _member = ask(&mut placing, LockId(0));
@@ -222,7 +215,7 @@ mod tests {
         assert!(matches!(placed.of(LockId(0)), Some(Place::Checkout { dir: "app" })), "the member's place was not kept");
         assert!(placed.of(LockId(2)).is_none(), "a package the world never placed has a place");
         let Some(Place::Pack { view, dir }) = placed.of(LockId(1)) else { panic!("the fetched package's place was not kept") };
-        let listed = sandbox_files(PackageAt::Pack { view, dir, alloc: blaze_own::testing::heap().shared() })
+        let listed = sandbox_files(PackageAt::Pack { view, dir })
             .map_err(|e| e.to_string())?;
         let Files::Listed(files) = listed else { panic!("a fetched package is not served from its record") };
         let shown: std::vec::Vec<(&str, &[u8])> = files.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect();
@@ -244,8 +237,8 @@ mod tests {
     fn a_member_s_macro_sees_its_workspace_mount() -> Result<(), String> {
         use std::string::ToString;
 
-        let alloc = blaze_own::testing::heap().shared();
-        let member = super::shown(Place::Checkout { dir: "crates/app" }, "/ws", alloc)
+        let alloc = std::alloc::Global;
+        let member = super::shown(Place::Checkout { dir: "crates/app" }, "/ws")
             .map_err(|e| e.to_string())?;
         let seen = member.seen();
         assert_eq!(seen.mount(), "/workspace", "a member is mounted at the workspace's mount");
@@ -253,10 +246,10 @@ mod tests {
         assert_eq!(seen.to_string(), "/workspace/crates/app", "CARGO_MANIFEST_DIR is the mounted folder");
         let Files::Member { workspace, .. } = &member else { panic!("a member is not served as its workspace: {member:?}") };
         assert_eq!(workspace.as_path(), std::path::Path::new("/ws"), "the workspace served is the checkout");
-        let root = super::shown(Place::Checkout { dir: "" }, "/ws", alloc)
+        let root = super::shown(Place::Checkout { dir: "" }, "/ws")
             .map_err(|e| e.to_string())?;
         assert_eq!(root.seen().to_string(), "/workspace", "the root package is the workspace's folder");
-        assert!(super::shown(Place::Checkout { dir: "../out" }, "/ws", alloc).is_err(), "a dir above the workspace was mounted");
+        assert!(super::shown(Place::Checkout { dir: "../out" }, "/ws").is_err(), "a dir above the workspace was mounted");
         // The control: the old arm.
         let old = sandbox_files(PackageAt::Disk(std::path::Path::new("/ws/crates/app")))
             .map_err(|e| e.to_string())?;
@@ -293,7 +286,7 @@ mod tests {
             } else {
                 panic!("test expects CWD to be either crates/blaze-session or workspace root");
             };
-        let files = super::shown(Place::Checkout { dir }, "", blaze_own::testing::heap().shared())
+        let files = super::shown(Place::Checkout { dir }, "")
             .map_err(|e| e.to_string())?;
         let package = Package::new(files, PackageEnv::default()).unwrap_or_else(|e| panic!("{e}"));
         let mut sandbox = Sandbox::new(Arc::new(package));

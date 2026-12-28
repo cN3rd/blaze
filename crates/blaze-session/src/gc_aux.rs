@@ -483,15 +483,7 @@ impl Sweep<'_> {
             self.summary.unread_one();
             return;
         };
-        let Ok(frame) = blaze_mem::Frame::new(blaze_mem::Tag::Other) else {
-            self.summary.unread_one();
-            return;
-        };
-        let gc = match crate::bin_shelf::ShelfGc::for_home(
-            home,
-            self.dry_run,
-            blaze_own::Alloc::of(&frame),
-        ) {
+        let gc = match crate::bin_shelf::ShelfGc::for_home(home, self.dry_run) {
             Ok(gc) => gc,
             Err(_) => {
                 self.summary.unread_one();

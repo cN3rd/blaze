@@ -34,7 +34,7 @@ const ROW_MOST: u64 = 2048;
 
 /// A `std` of [`TYPES`] types `T<k>`, each with `get(&self) -> u8` and a maker `t<k>()`, and the
 /// prelude modules the fixture's std has (blaze-world `fixture::STD`).
-fn wide_std(into: &mut blaze_own::String<&blaze_mem::Frame>) {
+fn wide_std(into: &mut String) {
     use core::fmt::Write as _;
     into.push_str("#![no_std]\npub mod prelude { pub mod rust_2021 {} pub mod rust_2024 {} }\n");
     for k in 0..TYPES {
@@ -47,8 +47,7 @@ fn wide_std(into: &mut blaze_own::String<&blaze_mem::Frame>) {
 fn member(io: &TestWorld, base_returns: &str) {
     use core::fmt::Write as _;
     // The text in a frame of the test's own (no global heap in a line of this lane).
-    let frame = blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other).expect("the fixture's frame");
-    let mut lib = blaze_own::String::new_in(&frame);
+    let mut lib = String::new();
     writeln!(lib, "pub fn base() -> {base_returns} {{\n    1\n}}").expect("a string takes text");
     for i in 0..BODIES {
         writeln!(lib, "pub fn b{i}() -> u8 {{").expect("a string takes text");
@@ -63,11 +62,10 @@ fn member(io: &TestWorld, base_returns: &str) {
 
 /// The fixture's shelf with [`wide_std`] as its std, written on the home `/h` beside the plain
 /// one (main.rs `shelf`), in `alloc`: its id.
-fn wide_shelf(io: &TestWorld, alloc: blaze_own::Alloc<'_>) -> blaze_toolchain::ToolchainId {
-    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the std text's frame");
-    let mut std_text = blaze_own::String::new_in(&frame);
+fn wide_shelf(io: &TestWorld, alloc: std::alloc::Global) -> blaze_toolchain::ToolchainId {
+    let mut std_text = String::new();
     wide_std(&mut std_text);
-    install_shelf(io.home(), blaze_world::fixture::shelf(graph::TRIPLE, std_text.as_str(), SHELF_CFG, alloc))
+    install_shelf(io.home(), blaze_world::fixture::shelf(graph::TRIPLE, std_text.as_str(), SHELF_CFG))
 }
 
 /// One request on the wide toolchain: what it listed, printed (its closing line dropped) and
@@ -93,7 +91,7 @@ impl Answer {
 fn answer(io: &TestWorld, fresh: bool) -> Answer {
     let before = stdout(io).len();
     let mut o = opts(io, 2, fresh);
-    o.toolchain = wide_shelf(io, o.heap.alloc());
+    o.toolchain = wide_shelf(io, o.heap);
     let (ids, checked) = engine_opts(io, o);
     let said = stdout(io).split_off(before);
     Answer { ids, said, checked }
@@ -382,7 +380,7 @@ fn a_changed_archive_checksum_enters_the_body_through_the_graph() {
 
 /// `name` 1.0.0's `.crate` archive with `source` as its lib.rs, and its SHA-256.
 fn crate_archive(name: &str, source: &str) -> ([u8; 32], std::vec::Vec<u8>) {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let mut writer = tar::Builder::new(std::vec::Vec::new());
     let mut append = |path: &str, bytes: &[u8]| {
         let mut header = tar::Header::new_ustar();

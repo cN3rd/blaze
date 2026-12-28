@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
 use blaze_emit::{TpdeStreamStats, tpde_stream_stats};
-use blaze_own::CachePadded;
+use crossbeam_utils::CachePadded;
 use parking_lot::Mutex;
 use std::time::Instant;
 
@@ -399,12 +399,9 @@ impl Default for BuildTelemetry {
     }
 }
 
-/// Current process footprint, or committed resident regions when unavailable.
+/// Current process footprint, or zero when unavailable.
 pub(crate) fn live_rss_bytes() -> u64 {
-    match blaze_mem::tag::resident() {
-        Some(0) | None => blaze_mem::tag::snapshot().resident_committed(),
-        Some(bytes) => bytes,
-    }
+    blaze_core::own_footprint().map_or(0, |(resident, _)| resident)
 }
 
 struct Registration {
@@ -638,7 +635,7 @@ mod tests {
         use blaze_lir::{BlockKind, Builder, Flags, Full, Op, Ty};
 
         let telemetry = BuildTelemetry::new();
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let machine = Machine { arch: Arch::Arm64, os: blaze_tier::Os::MacOs, features: 0 };
         let names =
             InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
@@ -660,7 +657,6 @@ mod tests {
                 &RoutinePlaces::NONE,
                 OptRecordAbiOpts::for_machine_fast(machine),
                 &[],
-                alloc,
             )?;
             assert!(!made.record.code.is_empty());
             Ok(())

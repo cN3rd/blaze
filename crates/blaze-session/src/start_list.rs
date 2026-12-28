@@ -89,7 +89,6 @@ use blaze_ladder::run::special::{EntryForm, EntryLine, StartHead};
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 /// The list's magic: the form's name; its version follows it ([`VERSION`]).
@@ -415,9 +414,9 @@ struct Spans {
 /// groups (each part in one arena), so a group is whole by construction: there is no row of
 /// data or names without its code row to push.
 pub(crate) struct Rows {
-    data: crate::guarded::Scratch<Datum>,
-    named: crate::guarded::Scratch<Symbol>,
-    values: crate::guarded::Scratch<u8>,
+    data: std::vec::Vec<Datum>,
+    named: std::vec::Vec<Symbol>,
+    values: std::vec::Vec<u8>,
     groups: std::vec::Vec<Spans>,
     /// The rows the groups take in a list.
     rows: usize,
@@ -431,11 +430,11 @@ fn span(start: usize, end: usize) -> (u32, u32) {
 }
 
 impl<'a> Rows {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Rows {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Rows {
         Rows {
-            data: crate::guarded::Scratch::new(alloc),
-            named: crate::guarded::Scratch::new(alloc),
-            values: crate::guarded::Scratch::new(alloc),
+            data: std::vec::Vec::new(),
+            named: std::vec::Vec::new(),
+            values: std::vec::Vec::new(),
             groups: std::vec::Vec::new(),
             rows: 0,
         }
@@ -701,7 +700,7 @@ pub(crate) struct ListView<'b> {
 
 /// `bytes` as a start list (the module's table), every limit checked first; `alloc` holds the
 /// set the symbols are checked once against, dropped before the return.
-pub(crate) fn read<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> Result<ListView<'b>, ReadError> {
+pub(crate) fn read<'b>(bytes: &'b [u8], alloc: std::alloc::Global) -> Result<ListView<'b>, ReadError> {
     let len = bytes.len();
     if len > LONGEST {
         return Err(ReadError::Oversized { len });
@@ -799,8 +798,8 @@ pub(crate) fn read<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> Result<ListView<'b>
     if open > 0 {
         return Err(ReadError::Dangling { rows: open });
     }
-    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
-    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
+    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
+    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
     for group in view.groups() {
         if !seen.insert(group.code().symbol.0) {
             return Err(ReadError::Twice { symbol: group.code().symbol });
@@ -1018,7 +1017,7 @@ impl<'b> Symbols<'b> {
     /// `PositionRow`s). Callers MUST pair these with a fresh `StartHead` from today's roots.
     pub(crate) fn closed_groups<'s>(
         &self,
-        closed: &'s crate::test_cache::VerifiedClosedContents<'_>,
+        closed: &'s crate::test_cache::VerifiedClosedContents,
     ) -> impl Iterator<Item = TodayGroup<'b>> + 's
     where
         'b: 's,

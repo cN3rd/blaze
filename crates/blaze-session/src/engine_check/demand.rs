@@ -1,7 +1,6 @@
 //! Request-local body demand. The outline walk operates on base names. Only production
 //! tasks, with their concrete views and source keys, enter the final partition.
-use super::{CheckScope, Frame, Kind, Name, Planned, SVec, ScopedUnits, SharedAlloc};
-use blaze_build_script::guarded::GuardedVec;
+use super::{CheckScope, Kind, Name, Planned, SVec, ScopedUnits};
 use blaze_driver::source_scan::{is_implicit_trait, range_in_sorted_by_key, scan_idents_in_slice};
 pub(super) use blaze_driver::source_scan::ParsedImplHeader;
 #[cfg(test)]
@@ -58,13 +57,13 @@ impl DemandPolicy {
         self != Self::ExportWalk
     }
 
-    pub(super) fn filter_tasks<'a>(
+    pub(super) fn filter_tasks(
         self,
-        planned: &mut SVec<'a, Planned>,
+        planned: &mut SVec<Planned>,
         prediction: Option<(&[Name], &[Name])>,
         dependency: impl Fn(Name) -> bool,
-    ) -> DemandPlan<'a> {
-        let plan = DemandPlan::from_tasks(planned, *planned.allocator(), self, prediction, dependency);
+    ) -> DemandPlan {
+        let plan = DemandPlan::from_tasks(planned, self, prediction, dependency);
         debug_assert!(plan.roots.iter().all(|name| plan.reachable.binary_search(name).is_ok()));
         #[cfg(test)]
         super::r4_tests::reachability::observe_plan(&plan, planned);
@@ -102,27 +101,26 @@ pub(super) struct BodySlot {
     pub(super) state: BodySlotState,
 }
 
-pub(super) struct BodyCatalog<'a> {
-    pub(super) slots: SVec<'a, BodySlot>,
+pub(super) struct BodyCatalog {
+    pub(super) slots: SVec<BodySlot>,
 }
 
-pub(super) struct DemandPlan<'a> {
-    pub(super) catalog: BodyCatalog<'a>,
+pub(super) struct DemandPlan {
+    pub(super) catalog: BodyCatalog,
     /// Sorted projections of the catalog. Only reachable controls membership.
-    pub(super) roots: SVec<'a, Name>,
-    pub(super) priority: SVec<'a, Name>,
-    pub(super) reachable: SVec<'a, Name>,
+    pub(super) roots: SVec<Name>,
+    pub(super) priority: SVec<Name>,
+    pub(super) reachable: SVec<Name>,
 }
 
-impl<'a> DemandPlan<'a> {
+impl DemandPlan {
     fn from_tasks(
         planned: &[Planned],
-        alloc: SharedAlloc<'a>,
         policy: DemandPolicy,
         prediction: Option<(&[Name], &[Name])>,
         dependency: impl Fn(Name) -> bool,
     ) -> Self {
-        let mut slots = SVec::new_in(alloc);
+        let mut slots = SVec::new();
         for task in planned.iter().filter(|task| task.name.kind == Kind::BodyCheck) {
             slots.push(BodySlot {
                 name: task.name,
@@ -133,9 +131,9 @@ impl<'a> DemandPlan<'a> {
         }
         slots.sort_unstable_by_key(|slot| slot.name);
         slots.dedup_by_key(|slot| slot.name);
-        let mut roots = SVec::new_in(alloc);
-        let mut priority = SVec::new_in(alloc);
-        let mut reachable = SVec::new_in(alloc);
+        let mut roots = SVec::new();
+        let mut priority = SVec::new();
+        let mut reachable = SVec::new();
         for slot in &slots {
             match slot.state {
                 BodySlotState::EagerRoot => {
@@ -176,7 +174,7 @@ fn runnable_membership_is_independent_of_prediction() {
         source: ContentId([byte; 32]),
     });
     let plan = |prediction: Option<(&[Name], &[Name])>| DemandPlan::from_tasks(
-        &tasks, blaze_own::testing::heap().shared(), DemandPolicy::RunnableProgram,
+        &tasks, DemandPolicy::RunnableProgram,
         prediction, |file| file == tasks[3].file,
     );
     let names = [tasks[0].name, tasks[1].name, tasks[2].name];
@@ -212,14 +210,14 @@ pub(super) struct ReachableSourceFile<'a> {
 }
 
 /// Pure sans-IO result of [`compute_reachable_body_names`].
-pub(super) struct ReachablePlan<'a> {
-    pub(super) root_bases: GuardedVec<'a, Name>,
+pub(super) struct ReachablePlan {
+    pub(super) root_bases: std::vec::Vec<Name>,
     /// Sorted, deduplicated base `Kind::BodyCheck` names reachable from entry + soundness roots.
-    pub(super) reachable_bases: GuardedVec<'a, Name>,
+    pub(super) reachable_bases: std::vec::Vec<Name>,
     /// Sorted, deduplicated set of ALL base `Kind::BodyCheck` names positively mapped to an
     /// outline item. Any planned task whose base name is absent from `mapped_bases` is retained
     /// conservatively (fail-closed — only positively-mapped unreachable items are pruned).
-    pub(super) mapped_bases: GuardedVec<'a, Name>,
+    pub(super) mapped_bases: std::vec::Vec<Name>,
 }
 
 // A custom derive or attribute can register a callback just like a linker attribute.
@@ -228,19 +226,17 @@ pub(super) use blaze_lazy_demand::attr_requires_eager_pull as is_soundness_root_
 
 fn extract_use_aliases<'a>(
     use_text: &'a str,
-    aliases: &mut GuardedVec<'_, (&'a str, &'a str)>,
-    frame: &Frame,
+    aliases: &mut std::vec::Vec<(&'a str, &'a str)>,
     imported: impl FnMut(&'a str),
 ) {
-    blaze_driver::source_scan::extract_use_aliases(use_text, frame.arena().alloc(), |pair| aliases.push(pair), imported);
+    blaze_driver::source_scan::extract_use_aliases(use_text, |pair| aliases.push(pair), imported);
 }
 
 pub(super) fn parse_impl_header<'a>(
     sig: &'a str,
-    header_types: &mut GuardedVec<'_, &'a str>,
-    frame: &Frame,
+    header_types: &mut std::vec::Vec<&'a str>,
 ) -> ParsedImplHeader<'a> {
-    blaze_driver::source_scan::parse_impl_header(sig, frame.arena().alloc(), |ident| {
+    blaze_driver::source_scan::parse_impl_header(sig, |ident| {
         if !header_types.contains(&ident) {
             header_types.push(ident);
         }
@@ -256,14 +252,12 @@ pub(super) fn parse_impl_header<'a>(
 /// Unreachable function/const/static bodies are NEVER lexed (only their `FileItemsView` headers
 /// are indexed, hitting `O(reachable_bytes + item_headers)`). Returns `None` (fail-closed) when
 /// `files` contain `BodyCheck` items yet zero entry/soundness roots were identified.
-pub(super) fn compute_reachable_body_names<'a, 'f>(
+pub(super) fn compute_reachable_body_names<'a>(
     files: &[ReachableSourceFile<'a>],
     entry_root: &str,
     entry_items: &[&str],
-    frame: &'f Frame,
-) -> Option<ReachablePlan<'f>> {
-    use hashbrown::HashMap;
-use hashbrown::HashSet;
+) -> Option<ReachablePlan> {
+    use hashbrown::{HashMap, HashSet};
     use blaze_surface::{Item, ItemIndex, ItemKind};
 
     struct Node<'a> {
@@ -283,16 +277,15 @@ use hashbrown::HashSet;
 
     let entry_file_name = Name::file(entry_root.as_bytes());
     let total_entries = files.iter().try_fold(0usize, |sum, file| sum.checked_add(file.view.len()))?;
-    let alloc = frame.arena().alloc();
-    let mut nodes: GuardedVec<'f, Node<'a>> = GuardedVec::with_capacity_in(total_entries, alloc);
-    let mut by_ident: GuardedVec<'f, (&'a str, usize)> = GuardedVec::with_capacity_in(total_entries, alloc);
-    let mut defined_types: HashSet<&'a str, foldhash::fast::FixedState, &'f Frame> = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
+    let mut nodes: std::vec::Vec<Node<'a>> = std::vec::Vec::with_capacity(total_entries);
+    let mut by_ident: std::vec::Vec<(&'a str, usize)> = std::vec::Vec::with_capacity(total_entries);
+    let mut defined_types: HashSet<&'a str, foldhash::fast::FixedState> = HashSet::with_hasher(foldhash::fast::FixedState::default());
     let mut defined_traits = std::collections::BTreeSet::new();
     let mut imported = std::collections::BTreeSet::new();
-    let mut aliases_by_target: HashMap<&'a str, GuardedVec<'f, &'a str>, foldhash::fast::FixedState, &'f Frame> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
-    let mut use_aliases: GuardedVec<'f, (&'a str, &'a str)> = GuardedVec::new_in(alloc);
-    let mut impl_nodes: GuardedVec<'f, usize> = GuardedVec::with_capacity_in(total_entries, alloc);
-    let mut mapped_bases: GuardedVec<'f, Name> = GuardedVec::with_capacity_in(total_entries, alloc);
+    let mut aliases_by_target: HashMap<&'a str, std::vec::Vec<&'a str>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut use_aliases: std::vec::Vec<(&'a str, &'a str)> = std::vec::Vec::new();
+    let mut impl_nodes: std::vec::Vec<usize> = std::vec::Vec::with_capacity(total_entries);
+    let mut mapped_bases: std::vec::Vec<Name> = std::vec::Vec::with_capacity(total_entries);
 
     // Step A: Build item table & symbol indexes from `FileItemsView` headers (0 body lexing!).
     for (fi, file) in files.iter().enumerate() {
@@ -365,7 +358,7 @@ use hashbrown::HashSet;
                             scan_idents_in_slice(full, &mut |name| {
                                 if name != unraw {
                                     aliases_by_target.entry(name)
-                                        .or_insert_with(|| GuardedVec::new_in(alloc))
+                                        .or_insert_with(|| std::vec::Vec::new())
                                         .push(unraw);
                                 }
                             });
@@ -384,7 +377,7 @@ use hashbrown::HashSet;
                     if let Some(use_slice) = item.range.get(file.text) {
                         // Program demand can span crates. A same-named trait elsewhere
                         // in the input doesn't prove an imported trait is local.
-                        extract_use_aliases(use_slice, &mut use_aliases, frame, |name| {
+                        extract_use_aliases(use_slice, &mut use_aliases, |name| {
                             imported.insert((fi, name));
                         });
                     }
@@ -398,8 +391,8 @@ use hashbrown::HashSet;
     mapped_bases.dedup();
     if mapped_bases.is_empty() {
         return Some(ReachablePlan {
-            root_bases: GuardedVec::new_in(alloc),
-            reachable_bases: GuardedVec::new_in(alloc),
+            root_bases: std::vec::Vec::new(),
+            reachable_bases: std::vec::Vec::new(),
             mapped_bases,
         });
     }
@@ -409,14 +402,14 @@ use hashbrown::HashSet;
     use_aliases.sort_unstable();
     use_aliases.dedup();
     for &(alias, target) in &use_aliases {
-        aliases_by_target.entry(target).or_insert_with(|| GuardedVec::new_in(alloc)).push(alias);
+        aliases_by_target.entry(target).or_insert_with(|| std::vec::Vec::new()).push(alias);
     }
 
     // A header can wait for a type event iff it names a concrete local type
     // or an alias leading to one. Compute this once, even for cyclic renames.
-    let mut pending_types: GuardedVec<'f, &'a str> = GuardedVec::new_in(alloc);
-    pending_types.extend_from_iter(defined_types.iter().copied());
-    let mut local_types = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
+    let mut pending_types: std::vec::Vec<&'a str> = std::vec::Vec::new();
+    pending_types.extend(defined_types.iter().copied());
+    let mut local_types = HashSet::with_hasher(foldhash::fast::FixedState::default());
     while let Some(name) = pending_types.pop() {
         if local_types.insert(name) {
             if let Some(aliases) = aliases_by_target.get(name) {
@@ -428,18 +421,18 @@ use hashbrown::HashSet;
     // Index `impl` blocks by header type/trait names (lexing ONLY the tiny impl signature!),
     // resolving trait aliases through `use_aliases` so `use core::ops::Drop as Cleanup; impl Cleanup for Guard`
     // is still classified as an implicit trait.
-    let mut impl_infos: GuardedVec<'f, ImplInfo> = GuardedVec::with_capacity_in(impl_nodes.len(), alloc);
-    let mut impls_by_type: HashMap<&'a str, GuardedVec<'f, usize>, foldhash::fast::FixedState, &'f Frame> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
-    let mut impls_by_trait: GuardedVec<'f, (&'a str, usize)> = GuardedVec::with_capacity_in(impl_nodes.len(), alloc);
-    let mut header_types: GuardedVec<'f, &'a str> = GuardedVec::new_in(frame.arena().alloc());
-    let mut alias_stack: GuardedVec<'f, &'a str> = GuardedVec::with_capacity_in(use_aliases.len() + 1, alloc);
+    let mut impl_infos: std::vec::Vec<ImplInfo> = std::vec::Vec::with_capacity(impl_nodes.len());
+    let mut impls_by_type: HashMap<&'a str, std::vec::Vec<usize>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut impls_by_trait: std::vec::Vec<(&'a str, usize)> = std::vec::Vec::with_capacity(impl_nodes.len());
+    let mut header_types: std::vec::Vec<&'a str> = std::vec::Vec::new();
+    let mut alias_stack: std::vec::Vec<&'a str> = std::vec::Vec::with_capacity(use_aliases.len() + 1);
     let mut alias_seen = std::collections::BTreeSet::new();
     for &node_id in impl_nodes.iter() {
         let node = nodes.get(node_id)?;
         let file = files.get(node.file_idx)?;
         let sig_slice = node.item.in_file(node.item.signature).get(file.text)?;
         header_types.clear();
-        let parsed = parse_impl_header(sig_slice, &mut header_types, frame);
+        let parsed = parse_impl_header(sig_slice, &mut header_types);
         let trait_name = parsed.trait_name;
         let impl_idx = impl_infos.len();
         // A dependency can call these methods without any local call-site token.
@@ -468,7 +461,7 @@ use hashbrown::HashSet;
         for &ident in &header_types {
             if local_types.contains(ident) {
                 has_local_type = true;
-                impls_by_type.entry(ident).or_insert_with(|| GuardedVec::new_in(alloc)).push(impl_idx);
+                impls_by_type.entry(ident).or_insert_with(|| std::vec::Vec::new()).push(impl_idx);
             }
         }
         impl_infos.push(ImplInfo {
@@ -482,16 +475,16 @@ use hashbrown::HashSet;
     impls_by_trait.dedup();
 
     // Step B: Seed Wave 0 (entry points + linker/runtime soundness roots).
-    let mut visited_nodes = GuardedVec::with_capacity_in(nodes.len(), alloc);
+    let mut visited_nodes = std::vec::Vec::with_capacity(nodes.len());
     visited_nodes.resize(nodes.len(), false);
-    let mut visited_idents: std::collections::BTreeSet<&'a str, &'f Frame> = std::collections::BTreeSet::new();
+    let mut visited_idents: std::collections::BTreeSet<&'a str> = std::collections::BTreeSet::new();
     // Now the local closure doubles as the set of type events still to fire.
     let mut unreached_types = local_types;
-    let mut frontier: GuardedVec<'f, usize> = GuardedVec::with_capacity_in(nodes.len(), alloc);
-    let mut next_frontier: GuardedVec<'f, usize> = GuardedVec::with_capacity_in(nodes.len(), alloc);
-    let mut pending_idents: GuardedVec<'f, &'a str> = GuardedVec::new_in(alloc);
+    let mut frontier: std::vec::Vec<usize> = std::vec::Vec::with_capacity(nodes.len());
+    let mut next_frontier: std::vec::Vec<usize> = std::vec::Vec::with_capacity(nodes.len());
+    let mut pending_idents: std::vec::Vec<&'a str> = std::vec::Vec::new();
 
-    let seed_node = |node_id: usize, visited_nodes: &mut [bool], frontier: &mut GuardedVec<'f, usize>| {
+    let seed_node = |node_id: usize, visited_nodes: &mut [bool], frontier: &mut std::vec::Vec<usize>| {
         if let Some(slot) = visited_nodes.get_mut(node_id).filter(|slot| !**slot) {
             *slot = true;
             frontier.push(node_id);
@@ -500,7 +493,7 @@ use hashbrown::HashSet;
 
     // Each side becomes ready at most once. An impl with no concrete local
     // type (including a blanket impl) has no type event to wait for.
-    let activate_impl = |info: &ImplInfo, visited: &mut [bool], wave: &mut GuardedVec<'f, usize>| -> Option<()> {
+    let activate_impl = |info: &ImplInfo, visited: &mut [bool], wave: &mut std::vec::Vec<usize>| -> Option<()> {
         if info.trait_ready && info.type_ready {
             let id = info.node_id;
             seed_node(id, visited, wave);
@@ -513,7 +506,7 @@ use hashbrown::HashSet;
         Some(())
     };
 
-    let mut entry_items = GuardedVec::from_slice_in(entry_items, alloc);
+    let mut entry_items = (entry_items).to_vec();
     entry_items.sort_unstable();
     let mut entry_file_has_bodies = false;
     let mut entry_fn_seeded = false;
@@ -536,7 +529,7 @@ use hashbrown::HashSet;
             let has_root_attr = file.view.attrs(&node.item).any(|attr| {
                 !attr.inner
                     && !matches!(attr.kind, blaze_surface::AttrKind::Doc | blaze_surface::AttrKind::Cfg)
-                    && is_soundness_root_attr(node.item.text(file.text, attr.range), frame)
+                    && is_soundness_root_attr(node.item.text(file.text, attr.range))
             });
             let is_anon_const = node.item.kind() == ItemKind::Const && node.item.name.is_none();
             let is_macro_call = node.item.kind() == ItemKind::MacroCall;
@@ -574,7 +567,7 @@ use hashbrown::HashSet;
         return None;
     }
 
-    let mut root_bases = GuardedVec::new_in(alloc);
+    let mut root_bases = std::vec::Vec::new();
     for &id in &frontier {
         if let Some(name) = nodes.get(id)?.base_body_name {
             root_bases.push(name);
@@ -678,7 +671,7 @@ use hashbrown::HashSet;
     }
 
     // Step D: Collect sorted base `Kind::BodyCheck` names for every reached body-bearing node.
-    let mut reachable_bases: GuardedVec<'f, Name> = GuardedVec::new_in(alloc);
+    let mut reachable_bases: std::vec::Vec<Name> = std::vec::Vec::new();
     for (node, &visited) in nodes.iter().zip(visited_nodes.iter()) {
         if let Some(base_name) = node.base_body_name.filter(|_| visited) {
             reachable_bases.push(base_name);

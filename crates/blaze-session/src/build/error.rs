@@ -4,13 +4,7 @@ use core::fmt;
 
 use blaze_export::ExportError;
 use std::string::String as CapString;
-use blaze_own::Alloc;
 use std::boxed::Box;
-use blaze_own::SharedAlloc;
-use blaze_text::{Show, Writes as _};
-
-use crate::guarded::format_scratch;
-use blaze_mem::Frame;
 use blaze_typeck::ItemKey;
 
 use crate::run_ids::NotRunnable;
@@ -29,8 +23,6 @@ pub(crate) enum ExportCliError {
         triple: &'static str,
         abi: &'static str,
     },
-    /// Could not reserve the export scratch frame.
-    Frame,
     /// The target package's completeness check failed before linking.
     Completeness {
         shown: ErrorText,
@@ -86,11 +78,6 @@ pub(crate) enum ExportCliError {
     AssembleRow {
         row: usize,
         what: &'static str,
-    },
-    /// Parallel code worker `worker`'s epoch frame could not be reserved: as `WorkerNames`.
-    WorkerFrame {
-        worker: usize,
-        why: blaze_mem::MemError,
     },
     /// Parallel code worker `worker`'s result for walk row `row` was not taken by the dispatcher
     /// within `EXPORT_HAND_WAIT` (`stopped`): the row has no result, so the export stops.
@@ -168,8 +155,6 @@ pub(crate) enum ExportCliError {
     BundleImage(crate::boot_image::BootImageError),
     /// The launcher beside the running blaze could not be named (own_process.rs `launcher_beside`).
     LauncherBeside(crate::own_process::OwnError),
-    /// Reading the cross-run `BPG1` PGO profile failed: the store's refusal or the record's.
-    Pgo(crate::pgo_store::PgoStoreError),
     /// Persisting the closing program or toolchain store root failed (Rule 3: never silently drop roots).
     KeepRoots {
         class: &'static str,
@@ -258,9 +243,6 @@ impl fmt::Display for ExportCliError {
                 f.write_str(abi)?;
                 f.write_str("`; currently AArch64 Darwin/Linux codegen is wired) (build/mod.rs)")
             }
-            ExportCliError::Frame => f.write_str(
-                "blaze build: could not reserve the build scratch frame (engine_export.rs)",
-            ),
             ExportCliError::Completeness { shown } => {
                 f.write_str("blaze build: target completeness check failed: ")?;
                 f.write_str(shown.as_str())
@@ -314,10 +296,6 @@ impl fmt::Display for ExportCliError {
             ExportCliError::AssembleRow { row, what } => {
                 write!(f, "blaze build: parallel assembly: {what} at index {row}")
             }
-            ExportCliError::WorkerFrame { worker, why } => write!(
-                f,
-                "blaze build: code worker {worker} could not reserve its frame, so it compiles nothing: {why} (engine_export.rs `run_export_code_worker`)"
-            ),
             ExportCliError::WorkerHand { worker, row, stopped } => write!(
                 f,
                 "blaze build: code worker {worker}'s result for walk row {row} was not taken by the dispatcher: {stopped} (engine_export.rs `run_export_worker_epoch`)"
@@ -382,27 +360,16 @@ impl fmt::Display for ExportCliError {
             }
             ExportCliError::BundleRecord { symbol, why } => write!(
                 f,
-                "{}",
-                blaze_text::adapt::Shown(blaze_text::show_with(|out| {
-                    use blaze_text::adapt::PutDisplay as _;
-                    out.str("blaze build: JIT bundle: preparing ")
-                        .hex_bytes(symbol)
-                        .str(": ")
-                        .put_display(why);
-                }))
+                "blaze build: JIT bundle: preparing {}: {why}",
+                const_hex::display(symbol),
             ),
             ExportCliError::BundleImage(why) => write!(
                 f,
-                "{}",
-                blaze_text::adapt::Shown(blaze_text::show_with(|out| {
-                    use blaze_text::adapt::PutDisplay as _;
-                    out.str("blaze build: JIT bundle: building BZEX01: ").put_display(why);
-                }))
+                "blaze build: JIT bundle: building BZEX01: {why}",
             ),
             ExportCliError::LauncherBeside(why) => {
                 write!(f, "blaze build: jit launcher: {why} (engine_export.rs)")
             }
-            ExportCliError::Pgo(why) => write!(f, "blaze build: {why} (pgo_store.rs)"),
             ExportCliError::KeepRoots { class, why } => {
                 write!(f, "blaze build: keeping {class} root failed: {why} (engine_export.rs)")
             }
@@ -447,17 +414,11 @@ impl fmt::Display for ExportCliError {
 
 impl core::error::Error for ExportCliError {}
 
-pub(crate) struct ErrorText(CapString);
+pub(crate) struct ErrorText(pub(super) CapString);
 
 impl ErrorText {
-    pub(super) fn show(what: impl Show, frame: &Frame, alloc: Alloc<'static>) -> Self {
-        let mut text = String::new();
-        what.show(&mut text);
-        owned_str(text.as_str(), alloc)
-    }
-
-    pub(super) fn format(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> Self {
-        Self(format_scratch(alloc, args))
+    pub(super) fn format(args: fmt::Arguments<'_>, alloc: std::alloc::Global) -> Self {
+        Self(std::fmt::format(args))
     }
 
     pub(super) fn as_str(&self) -> &str {
@@ -477,26 +438,25 @@ impl fmt::Debug for ErrorText {
     }
 }
 
-pub(super) fn owned_str(text: &str, alloc: Alloc<'static>) -> ErrorText {
+pub(super) fn owned_str(text: &str, alloc: std::alloc::Global) -> ErrorText {
     let _ = alloc;
     ErrorText(str::to_owned(text))
 }
 
 pub(crate) fn owned_fmt(
     args: fmt::Arguments<'_>,
-    _frame: &Frame,
-    alloc: Alloc<'static>,
+    alloc: std::alloc::Global,
 ) -> ErrorText {
     ErrorText::format(args, alloc)
 }
 
-pub(super) fn box_err(error: ExportCliError, heap: &'static blaze_own::Heap) -> CliError {
+pub(super) fn box_err(error: ExportCliError, heap: std::alloc::Global) -> CliError {
     CliError::Export(Box::new(error))
 }
 
 pub(super) fn export_err_string(
     why: fmt::Arguments<'_>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 ) -> String {
     use core::fmt::Write as _;
     let mut s = String::new();

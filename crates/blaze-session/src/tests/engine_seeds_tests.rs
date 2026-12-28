@@ -27,14 +27,9 @@ fn printed_heads_from(world: &TestWorld, workers: u32, fresh: bool, from: HeadsF
 
 /// The request's frozen heads as the profile says them (engine_seeds.rs `profile`).
 pub(super) fn seeds_line(checked: &engine_check::Checked) -> std::string::String {
-    let mut text = blaze_own::String::new_in(cx_frame_for_text());
+    let mut text = String::new();
     crate::engine_seeds::profile(&checked.seeds, &mut text);
     std::string::String::from(text.as_str())
-}
-
-/// A frame for a test's few lines of text (leaked, as `opts` leaks its request frame).
-fn cx_frame_for_text() -> &'static blaze_mem::Frame {
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("a text frame")))
 }
 
 /// [`three_crates`] whose bodies read the toolchain's heads too (blaze-world fixture.rs `CORE`:

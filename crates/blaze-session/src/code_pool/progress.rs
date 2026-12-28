@@ -5,8 +5,7 @@ use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use blaze_ladder::front2::source::{NamesSource as _, Records};
-use blaze_own::CachePadded;
-use blaze_own::SharedAlloc;
+use crossbeam_utils::CachePadded;
 use std::vec::Vec;
 use blaze_cli_core::status::{
     ActiveGroupRef, ActiveItemRef, Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind,
@@ -41,7 +40,7 @@ pub(crate) struct ActiveWorkerSlots {
 }
 
 impl ActiveWorkerSlots {
-    pub(crate) fn new_in(workers: usize, enabled: bool, alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(workers: usize, enabled: bool, alloc: std::alloc::Global) -> Self {
         let cap = if enabled { workers.min(MAX_WORKERS) } else { 0 };
         let mut slots = Vec::with_capacity(cap);
         for _ in 0..cap {
@@ -375,7 +374,6 @@ mod tests {
     use core::time::Duration;
 
     use blaze_engine::Stage;
-    use blaze_own::testing::heap;
     use blaze_cli_core::status::{Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind};
 
     use super::{ActiveWorkerSlots, ProgressReporter, WalkProgress, format_slot_label, write_short_path};
@@ -383,7 +381,7 @@ mod tests {
 
     #[test]
     fn active_worker_slots_ranks_slowest_three_and_noop_when_disabled() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
 
         // Enabled slots rank slowest-first with deterministic lowest-worker tie-breaking.
         let slots = ActiveWorkerSlots::new_in(6, true, shared);
@@ -445,7 +443,7 @@ mod tests {
 
     #[test]
     fn walk_progress_slot_updates_board_in_place_and_preserves_start_time() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let board = Board::new(&Asking::NONE, Duration::ZERO);
         let running = board.show_kind(
             Stage::Scripts,
@@ -509,7 +507,7 @@ mod tests {
 
     #[test]
     fn walk_progress_screen_emits_top_three_with_extra_and_throttles_to_run_every_ms() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let watch = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
         let slots = ActiveWorkerSlots::new_in(5, true, shared);
         slots.begin(0, 0, 0);
@@ -565,7 +563,7 @@ mod tests {
 
     #[test]
     fn walk_progress_screen_caps_in_flight_to_worker_slots_capacity() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
 
         // 4-vCPU Linux runner: 3 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 12 in-flight jobs
         // must report at most 3 active workers (never 12).

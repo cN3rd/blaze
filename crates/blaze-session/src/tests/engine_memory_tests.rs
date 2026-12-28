@@ -65,10 +65,7 @@ fn engine_memory_names_reads_exports_in_place() {
     assert_eq!(in_place.bodies.0, copying.bodies.0, "the body notes are the copying route's");
 }
 
-/// THE MEMORY LINES: one `memory (Stage)` line for every stage that entered a task, and for
-/// `Names` the wave's frame, the tasks' scratch, the ten largest tasks and what the names world
-/// keeps, each non-zero on the chain (the chain resolves three crates in three waves, each task
-/// committing scratch in its own frame).
+/// Record byte accounting is reported per stage, with retained results reported for Names.
 #[test]
 fn engine_memory_prints_a_line_for_every_stage() {
     let (checked, text) = chain();
@@ -82,25 +79,15 @@ fn engine_memory_prints_a_line_for_every_stage() {
         }
         let head = format!("memory ({stage:?}) (bytes): ");
         let Some(line) = lines.iter().find(|line| line.starts_with(head.as_str())) else { panic!("a memory line for {stage:?}:\n{text}") };
-        assert!(number_after(line, "at its end regions") > 0, "{stage:?}: the process holds regions at its end: {line}");
-        assert!(number_after(line, "frames") > 0, "{stage:?}: the frames' high water is counted: {line}");
+        assert!(line.contains("records put") && line.contains("records read"), "{stage:?}: record bytes are reported: {line}");
     }
     let Some(names) = lines.iter().find(|line| line.starts_with("memory (Names) (bytes): ")) else { panic!("a memory line for Names:\n{text}") };
     let reads = after(names, "records read");
     assert!(number_after(reads, "records read") > 0, "the names stage read its dependencies' records: {names}");
     assert_eq!(number_after(reads, "(copied"), 0, "and copied none of them: {names}");
-    assert!(number_after(names, "the wave's frame most") > 0, "a wave's frame committed its jobs: {names}");
-    assert!(number_after(names, "task scratch at once at most") > 0, "the tasks' scratch is counted: {names}");
-    let summed = after(names, "tasks' scratch");
-    assert!(number_after(summed, "tasks' scratch") > 0, "the tasks' scratch summed: {names}");
-    assert!(number_after(summed, " in ") >= 2, "the chain's names stage ran in waves: {names}");
-    assert!(names.contains("the largest") && names.contains("crate `"), "the largest task is named by its crate: {names}");
-    let Some(largest) = lines.iter().find(|line| line.starts_with("memory (Names) task scratch, the 10 largest (bytes):")) else { panic!("the largest tasks' line:\n{text}") };
-    assert!(largest.matches("crate `").count() >= 3, "each of the chain's crates listed by its scratch: {largest}");
     let Some(kept) = lines.iter().find(|line| line.starts_with("memory (Names) kept to the command's end (bytes): ")) else { panic!("the kept line:\n{text}") };
     assert!(number_after(kept, "(bytes):") >= 3, "the three crates resolved are kept: {kept}");
     assert_eq!(number_after(kept, "their payloads not yet put"), 0, "every payload was handed to its record: {kept}");
-    assert!(number_after(kept, "the names world's frame") > 0, "the names world's frame is in use: {kept}");
 }
 
 /// COLD CHECK PINS NO SHARED ARENAS: `Names` and `Heads` stage boundaries delegate to

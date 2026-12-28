@@ -4,8 +4,6 @@
 use blaze_build::compiled_world::{
     EnqueueError, ShardId, ShardItem, ShardSet, ShardSetBuilder,
 };
-use blaze_own::Alloc;
-use crate::guarded::Scratch;
 use blaze_typeck::ItemKey;
 
 use crate::CliError;
@@ -15,9 +13,9 @@ use crate::CliError;
 pub(super) fn build<'a>(
     old: &[&[u8]],
     updated: &[(ItemKey, u128, &[u8])],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
     mut enqueue: impl FnMut(ShardId, &[u8]) -> Result<(), CliError>,
-) -> Result<ShardSet<Alloc<'a>>, CliError> {
+) -> Result<ShardSet<std::alloc::Global>, CliError> {
     if old.is_empty() {
         let mut builder = ShardSetBuilder::new_in(alloc);
         for &(key, hash, payload) in updated {
@@ -33,14 +31,14 @@ pub(super) fn build<'a>(
     let mut set = ShardSet::from_existing_shards_in(old, alloc)
         .map_err(|error| super::EngineCheckError::Shard { what: "invalid standing Names/Heads shard partition", error })?;
     let hashes = {
-        let mut hashes = Scratch::with_capacity(updated.len(), alloc);
+        let mut hashes = Vec::with_capacity(updated.len());
         hashes.extend(updated.iter().map(|&(key, hash, _)| (key, hash)));
         hashes
     };
     let plan = set.manifest().diff(&hashes)
         .map_err(|error| super::EngineCheckError::Shard { what: "cannot compare Names/Heads shard manifests", error })?;
     let upserts = {
-        let mut upserts = Scratch::with_capacity(plan.added_items.len() + plan.changed_items.len(), alloc);
+        let mut upserts = Vec::with_capacity(plan.added_items.len() + plan.changed_items.len());
         for &(key, content_hash, payload) in updated {
             if plan.changed_items.binary_search(&key).is_ok() || plan.added_items.binary_search(&key).is_ok() {
                 upserts.push(ShardItem { key, content_hash, payload });

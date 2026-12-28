@@ -7,14 +7,12 @@
 //! every waiting worker immediately so early exits or panics never deadlock.
 
 use core::cell::OnceCell;
-use core::fmt::{self, Write as _};
+use core::fmt;
 use core::num::NonZeroUsize;
 use core::time::Duration;
 
 use std::sync::Arc;
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
-use blaze_mem::Frame;
 use blaze_core::linked::channel::WakePipe;
 use std::time::Instant;
 
@@ -32,9 +30,6 @@ pub(crate) const PROCS_WAIT: Duration = Duration::from_secs(60);
 
 /// Default bounded wait for the coordinator handing a proc-macro runner reply to a worker (Rule 18).
 pub(crate) const PROCS_HAND_WAIT: Duration = Duration::from_secs(5);
-
-/// `'static` answer transmitted from coordinator to worker over [`WorkerProcsRelay`].
-pub(crate) type ProcsAnswer = Result<&'static ProcRunner<'static>, String>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PoolClock(Instant);
@@ -100,25 +95,18 @@ impl fmt::Display for ProcsRelayError {
 
 impl core::error::Error for ProcsRelayError {}
 
-fn shared_fmt(args: fmt::Arguments<'_>, alloc: SharedAlloc<'static>) -> String {
-    let mut s = String::new();
-    let _ = write!(s, "{args}");
-    s
-}
-
 /// Bounded, lifetime-free channel relay bridging `ProcsByNeed` asks from any pool worker thread
 /// (walk, Tier-0 JIT, Tier-1 opt, or multi-suite test) onto the coordinator thread.
 pub(crate) struct WorkerProcsRelay {
     asked: PoolQueue<usize>,
-    answers: Vec<PoolQueue<ProcsAnswer>>,
+    answers: Vec<PoolQueue<MadeProcs>>,
     wake: Option<Arc<WakePipe>>,
-    shared: SharedAlloc<'static>,
 }
 
 impl WorkerProcsRelay {
     /// Allocates relay channels for `worker_slots` workers (clamped to `1..=MAX_RELAY_SLOTS`).
-    pub(crate) fn new(worker_slots: usize, shared: SharedAlloc<'static>) -> Self {
-        Self::with_wake(worker_slots, None, shared)
+    pub(crate) fn new(worker_slots: usize) -> Self {
+        Self::with_wake(worker_slots, None)
     }
 
     /// Allocates relay channels with an optional coalesced [`WakePipe`] notified whenever a worker
@@ -126,20 +114,19 @@ impl WorkerProcsRelay {
     pub(crate) fn with_wake(
         worker_slots: usize,
         wake: Option<Arc<WakePipe>>,
-        shared: SharedAlloc<'static>,
     ) -> Self {
         let cap = worker_slots.clamp(1, MAX_RELAY_SLOTS);
         let cap_nz = NonZeroUsize::new(cap).unwrap_or(NonZeroUsize::MIN);
-        let asked = pool_queue("blaze code_pool: worker procs asks", cap_nz, shared);
+        let asked = pool_queue("blaze code_pool: worker procs asks", cap_nz, std::alloc::Global);
         let mut answers = Vec::with_capacity(cap);
         for _ in 0..cap {
             answers.push(pool_queue(
                 "blaze code_pool: worker procs answer",
                 NonZeroUsize::MIN,
-                shared,
+                std::alloc::Global,
             ));
         }
-        Self { asked, answers, wake, shared }
+        Self { asked, answers, wake }
     }
 
     #[cfg(test)]
@@ -148,17 +135,15 @@ impl WorkerProcsRelay {
         self.answers.len()
     }
 
-    /// Creates a worker-side memoized [`WorkerProcsClient`] for slot `worker`, copying any
-    /// coordinator refusal string into `frame`.
+    /// Creates a worker-side memoized [`WorkerProcsClient`] for slot `worker`.
     #[inline]
-    pub(crate) fn client<'r, 'f>(
-        &'r self,
+    pub(crate) fn client(
+        &self,
         worker: usize,
         clock: PoolClock,
         wait: Duration,
-        frame: &'f Frame,
-    ) -> WorkerProcsClient<'r, 'f> {
-        WorkerProcsClient { worker, clock, wait, frame, relay: self, got: OnceCell::new() }
+    ) -> WorkerProcsClient<'_> {
+        WorkerProcsClient { worker, clock, wait, relay: self, got: OnceCell::new() }
     }
 
     /// Resolves `side` into the [`Procs`] handle handed to `run_names::names_in` on a worker.
@@ -166,7 +151,7 @@ impl WorkerProcsRelay {
     pub(crate) fn procs_for<'r, 'f>(
         &'r self,
         side: ProcsSide<'r>,
-        client: &'f WorkerProcsClient<'r, 'f>,
+        client: &'f WorkerProcsClient<'r>,
     ) -> Procs<'f>
     where
         'r: 'f,
@@ -188,20 +173,10 @@ impl WorkerProcsRelay {
     ) -> Result<usize, ProcsRelayError> {
         let mut answered = 0usize;
         while let Ok(worker) = self.asked.try_recv() {
-            let reply: ProcsAnswer = match procs {
-                Procs::ByNeed(maker) => {
-                    maker.procs().map_err(|why| shared_fmt(format_args!("{why}"), self.shared))
-                }
-                Procs::Made(_) => Err(shared_fmt(
-                    format_args!(
-                        "proc-macro runner already handed directly to workers via ProcsSide::Made (code_pool/procs.rs)"
-                    ),
-                    self.shared,
-                )),
-                Procs::None => Err(shared_fmt(
-                    format_args!("no proc-macro runner configured for this command (code_pool/procs.rs)"),
-                    self.shared,
-                )),
+            let reply = match procs {
+                Procs::ByNeed(maker) => maker.procs().clone(),
+                Procs::Made(_) => Err("proc-macro runner already handed directly to workers via ProcsSide::Made (code_pool/procs.rs)".into()),
+                Procs::None => Err("no proc-macro runner configured for this command (code_pool/procs.rs)".into()),
             };
             let Some(ch) = self.answers.get(worker) else {
                 return Err(ProcsRelayError { worker, why: "answer channel slot out of range" });
@@ -237,11 +212,11 @@ impl WorkerProcsRelay {
     #[cfg(test)]
     /// Convenience wrapper for callers that always hold `&dyn ProcsByNeed`.
     #[inline]
-    pub(crate) fn poll_coordinator_by_need<'p>(
+    pub(crate) fn poll_coordinator_by_need(
         &self,
         clock: PoolClock,
         hand_wait: Duration,
-        procs: &'p dyn ProcsByNeed<'p>,
+        procs: &dyn ProcsByNeed,
     ) -> Result<usize, ProcsRelayError> {
         self.poll_coordinator(clock, hand_wait, Procs::ByNeed(procs))
     }
@@ -259,36 +234,34 @@ impl WorkerProcsRelay {
 /// Worker-side [`ProcsByNeed`] client backed by [`WorkerProcsRelay`].
 ///
 /// Memoizes the coordinator's answer in a [`OnceCell`] so each worker epoch asks at most once.
-pub(crate) struct WorkerProcsClient<'r, 'f> {
+pub(crate) struct WorkerProcsClient<'r> {
     worker: usize,
     clock: PoolClock,
     wait: Duration,
-    frame: &'f Frame,
     relay: &'r WorkerProcsRelay,
-    got: OnceCell<MadeProcs<'f>>,
+    got: OnceCell<MadeProcs>,
 }
 
-impl<'f> ProcsByNeed<'f> for WorkerProcsClient<'_, 'f> {
-    fn procs(&self) -> MadeProcs<'f> {
-        *self.got.get_or_init(|| {
+impl ProcsByNeed for WorkerProcsClient<'_> {
+    fn procs(&self) -> &MadeProcs {
+        self.got.get_or_init(|| {
             let Some(answer_ch) = self.relay.answers.get(self.worker) else {
                 return Err(
-                    "no proc-macro runner: worker slot has no answer channel (code_pool/procs.rs)",
+                    "no proc-macro runner: worker slot has no answer channel (code_pool/procs.rs)".into(),
                 );
             };
             if self.relay.asked.send(self.clock.deadline_after(self.wait), self.worker).is_err() {
                 return Err(
-                    "no proc-macro runner: worker relay channel closed or timed out before request was taken (code_pool/procs.rs)",
+                    "no proc-macro runner: worker relay channel closed or timed out before request was taken (code_pool/procs.rs)".into(),
                 );
             }
             if let Some(wake) = self.relay.wake.as_ref() {
                 wake.notify();
             }
             match answer_ch.recv(self.clock.deadline_after(self.wait)) {
-                Ok(Ok(runner)) => Ok(runner),
-                Ok(Err(why)) => Err(self.frame.alloc_str(why.as_str())),
+                Ok(answer) => answer,
                 Err(_) => Err(
-                    "no proc-macro runner: worker relay channel closed or timed out awaiting answer (code_pool/procs.rs)",
+                    "no proc-macro runner: worker relay channel closed or timed out awaiting answer (code_pool/procs.rs)".into(),
                 ),
             }
         })
@@ -299,37 +272,38 @@ impl<'f> ProcsByNeed<'f> for WorkerProcsClient<'_, 'f> {
 mod tests {
     use core::cell::Cell;
 
-    use blaze_own::testing::heap;
-    use blaze_mem::Tag;
-
     use super::{
-        Frame, MadeProcs, PROCS_HAND_WAIT, PROCS_WAIT, PoolClock, Procs, ProcsByNeed, ProcsSide,
+        MadeProcs, PROCS_HAND_WAIT, PROCS_WAIT, PoolClock, Procs, ProcsByNeed, ProcsSide,
         WorkerProcsRelay,
     };
 
     struct CountingFailProcs {
         calls: Cell<usize>,
+        answer: MadeProcs,
     }
 
-    impl<'a> ProcsByNeed<'a> for CountingFailProcs {
-        fn procs(&self) -> MadeProcs<'a> {
+    impl CountingFailProcs {
+        fn new() -> Self {
+            Self { calls: Cell::new(0), answer: Err("simulated proc-macro runner refusal".into()) }
+        }
+    }
+
+    impl ProcsByNeed for CountingFailProcs {
+        fn procs(&self) -> &MadeProcs {
             self.calls.set(self.calls.get().saturating_add(1));
-            Err("simulated proc-macro runner refusal")
+            &self.answer
         }
     }
 
     #[test]
     fn procs_relay_memoizes_and_propagates_refusal_words() {
         let pool_clock = PoolClock::new();
-        let shared = heap().shared();
-
-        let relay = WorkerProcsRelay::new(2, shared);
+        let relay = WorkerProcsRelay::new(2);
         assert_eq!(relay.slots(), 2);
 
         // Pre-enqueue one ask from slot 1, service it on the coordinator, then verify memoization.
-        let frame = Frame::new(Tag::Other).expect("frame");
-        let client = relay.client(1, pool_clock, PROCS_WAIT, &frame);
-        let counting = CountingFailProcs { calls: Cell::new(0) };
+        let client = relay.client(1, pool_clock, PROCS_WAIT);
+        let counting = CountingFailProcs::new();
 
         // Queue ask directly and poll coordinator before client reads answer (single-threaded sim).
         relay.asked.try_send(1).expect("enqueue ask");
@@ -338,13 +312,16 @@ mod tests {
             .expect("poll_coordinator");
         assert_eq!(served, 1);
         assert_eq!(counting.calls.get(), 1);
+        let original = counting.answer.as_ref().err().unwrap().clone();
+        drop(counting);
 
         // First client.procs() sends slot 1 again (buffered in asked of cap 2) and receives the
         // pre-populated refusal from answers[1]; second call hits OnceCell with zero extra asks.
         let first = client.procs();
         let second = client.procs();
-        assert_eq!(first.err(), Some("simulated proc-macro runner refusal"));
-        assert_eq!(second.err(), Some("simulated proc-macro runner refusal"));
+        assert_eq!(first.as_ref().err().map(AsRef::as_ref), Some("simulated proc-macro runner refusal"));
+        assert!(std::ptr::eq(first, second));
+        assert!(std::sync::Arc::ptr_eq(first.as_ref().err().unwrap(), &original));
 
         // Drain the queued ask from first call and verify no second ask was ever enqueued.
         assert_eq!(relay.asked.try_recv().ok(), Some(1));
@@ -355,7 +332,7 @@ mod tests {
 
     #[test]
     fn procs_side_maps_none_and_by_need() {
-        let counting = CountingFailProcs { calls: Cell::new(0) };
+        let counting = CountingFailProcs::new();
         assert!(matches!(ProcsSide::of(Procs::None), ProcsSide::None));
         assert!(matches!(ProcsSide::of(Procs::ByNeed(&counting)), ProcsSide::ByNeed));
     }

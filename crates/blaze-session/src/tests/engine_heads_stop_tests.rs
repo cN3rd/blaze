@@ -19,11 +19,11 @@ fn a_status_asked_in_heads_counts_the_head_tasks() {
         plant: Plant::StatusAfter { stage: Stage::Heads, done: 1, by: By::User1 },
     };
     let mut phases = boxed(crate::phases::Phases::new);
+    let render_storage = crate::print::RenderStorage::default();
     let mut shown = crate::print::Shown::new(
         blaze_report::frame::Caps::LINES,
         blaze_report::frame::plain::View::Person,
-        "/ws",
-        options.frame,
+        "/ws", &render_storage
     );
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let checked =

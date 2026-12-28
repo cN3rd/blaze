@@ -10,7 +10,6 @@ use blaze_ladder::run::OverflowChecks;
 use blaze_manifest::layout::panic;
 use blaze_manifest::layout::profile::{self, BuiltinProfile};
 use blaze_manifest::layout::ManifestId;
-use blaze_mem::Frame;
 use std::path::Path;
 
 use crate::CliError;
@@ -22,7 +21,6 @@ pub(crate) struct Launch<'a> {
     pub(crate) select: crate::run_package::Select<'a>,
     pub(crate) open: blaze_run::viewer::OpenExplore,
     pub(crate) live: bool,
-    pub(crate) pgo_profile: Option<&'a str>,
     pub(crate) args: &'a [&'a str],
     pub(crate) grants_wire: Option<&'a str>,
 }
@@ -30,33 +28,31 @@ pub(crate) struct Launch<'a> {
 pub(crate) fn encode_launch_grants_wire_parts(
     grants_specs: &[&str],
     raw_grants: &[&str],
-    alloc: blaze_own::Alloc<'_>,
 ) -> Result<Option<std::string::String>, crate::grant_spec::GrantSpecError> {
     if grants_specs.is_empty() && raw_grants.is_empty() {
         return Ok(None);
     }
-    let mut spec = crate::grant_spec::GrantSpec::new_in(alloc);
+    let mut spec = crate::grant_spec::GrantSpec::new();
     for raw in grants_specs {
-        let loaded = crate::grant_spec::load_grants_spec(raw, alloc)?;
+        let loaded = crate::grant_spec::load_grants_spec(raw)?;
         spec.try_merge(&loaded)?;
     }
     for raw in raw_grants {
         spec.parse_shorthand(raw)?;
     }
-    spec.encode_wire(alloc).map(Some)
+    spec.encode_wire().map(Some)
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn encode_grants_wire_encodes_capabilities() {
-        let alloc = blaze_own::testing::heap().alloc();
-        assert_eq!(super::encode_launch_grants_wire_parts(&[], &[], alloc).unwrap(), None);
-        let cap = super::encode_launch_grants_wire_parts(&[], &["fs=ro:.", "net=example.com:443"], alloc)
+        assert_eq!(super::encode_launch_grants_wire_parts(&[], &[]).unwrap(), None);
+        let cap = super::encode_launch_grants_wire_parts(&[], &["fs=ro:.", "net=example.com:443"])
             .unwrap().expect("capability wire");
         assert_eq!(cap.as_str(), "1:fs-read=.,net=example.com:443");
         let combined = super::encode_launch_grants_wire_parts(
-            &[r#"{"fs":{"ro":["."]},"env":["PATH"]}"#], &["time"], alloc,
+            &[r#"{"fs":{"ro":["."]},"env":["PATH"]}"#], &["time"]
         ).unwrap().expect("merged capability wire");
         assert_eq!(combined.as_str(), "1:fs-read=.,env=PATH,time");
     }
@@ -92,12 +88,10 @@ pub(crate) fn run_builder(
     root: &Path,
     edition: &str,
     producer: blaze_ids::producer::ProducerId<blaze_ids::producer::CodeBuilder>,
-    heap: &'static blaze_own::Heap,
-    frame: &Frame,
 ) -> Result<blaze_ladder::code_records::Builder, CliError> {
-    let overflow = dev_overflow(root, frame)?;
-    let panic = dev_panic(root, frame)?;
-    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
+    let overflow = dev_overflow(root)?;
+    let panic = dev_panic(root)?;
+    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), std::alloc::Global));
     let isa = crate::run_parent::isa().map_err(parent)?;
     crate::run_parent::builder_for(edition, overflow, panic, producer, isa).map_err(parent)
 }
@@ -118,9 +112,7 @@ pub(crate) fn run<'h>(
     // The request's certificate and the start list's name (start_list.rs): own_process.rs reads
     // and writes the list under them.
     today: crate::start_list::Today,
-    // Canonical witness-specialization-aware `(CodeBuilder, ListName)` pair (Rule 30, Rule 54).
-    pgo_keys: &crate::pgo_store::PgoKeyBundle,
-    // Optional overrides (`blaze jit-exec` launcher/arg0/store_home + PGO pointer key).
+    // Optional overrides (`blaze jit-exec` launcher/arg0/store_home).
     overrides: crate::own_process::OwnOverrides<'_>,
     // The names records the roots and the maker read, opened on the first need of them, and
     // the body ids (run_ids.rs) made on the first function stepped: main.rs's, each called at
@@ -144,15 +136,14 @@ pub(crate) fn run<'h>(
     // The sink the run's events go to: main.rs's progress renderer on a
     // terminal, else `Unwatched`.
     watch: &dyn blaze_cli_core::status::Watch,
-    heap: &'static blaze_own::Heap,
-    frame: &Frame,
+    heap: std::alloc::Global,
 ) -> Result<u8, CliError> {
-    let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &pgo_keys.start_list().id().0);
-    let mut verified = crate::test_cache::VerifiedCache::new(heap.alloc());
+    let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &today.name.id().0);
+    let mut verified = crate::test_cache::VerifiedCache::new(std::alloc::Global);
     if let Err(why) = verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
         return Err(CliError::OwnProcess(std::boxed::Box::new_in(
             crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(why)),
-            heap.alloc(),
+            std::alloc::Global,
         )));
     }
     // EVERY program runs in its own process under the lazy parent (own_process.rs, D103, D124;
@@ -162,16 +153,13 @@ pub(crate) fn run<'h>(
     // not give it, and each function is found or made at its first call. Its status is the
     // program's, unchanged; a failure of the parent's own is `CliError::OwnProcess`, which
     // `run` ends with `NOT_RUN` (main.rs).
-    let roots = blaze_own::Erased::new(frame);
     // The Rust fns the program's C calls are roots of its walk (run_parent.rs `CommandFront`).
     let exports = native.map_or(&[][..], |send| send.items);
     // The make watch's clock starts here, at the command's edge (rule 75).
     let make_watch = crate::run_parent::command_make_watch();
     let snapshot = crate::store::StoreSnapshot::from_lent_lazy(lent).map_err(crate::store::plain_place::PlaceError::Snapshot)?;
-    let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, heap.shared());
-    let mut front_builder = builder;
-    front_builder.producer = pgo_keys.producer();
-    let front = crate::run_parent::CommandFront::new(root, names, ids, typed, front_builder, heap, roots.handle(), watch, exports, make_watch, Some(verified), backing_heads, Some(backing_poly_code), impl_shelf);
+    let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, std::alloc::Global);
+    let front = crate::run_parent::CommandFront::new(root, names, ids, typed, builder, heap, std::alloc::Global, watch, exports, make_watch, Some(verified), backing_heads, Some(backing_poly_code), impl_shelf);
     crate::own_process::run_own(
         launch,
         picked,
@@ -182,16 +170,14 @@ pub(crate) fn run<'h>(
         native,
         lent,
         today,
-        pgo_keys,
         overrides,
         run_verified_id,
         closed_crates_digest,
         counted,
         top_compile,
         heap,
-        frame,
     )
-    .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new_in(error, heap.alloc())))
+    .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new_in(error, std::alloc::Global)))
 }
 
 /// The `dev` profile's `overflow-checks` (decision D101), which `blaze run` builds the program
@@ -199,19 +185,18 @@ pub(crate) fn run<'h>(
 /// manifest (`Cargo.toml` at `root`, the checkout's root, where the layout reads the workspace
 /// from; a member's own `[profile]` is not read, as cargo reads only the root's) says otherwise
 /// under `[profile.dev]` (blaze-manifest `layout::profile`).
-pub(crate) fn dev_overflow(root: &Path, frame: &Frame) -> Result<OverflowChecks, CliError> {
-    profile_overflow(root, BuiltinProfile::Dev, frame)
+pub(crate) fn dev_overflow(root: &Path) -> Result<OverflowChecks, CliError> {
+    profile_overflow(root, BuiltinProfile::Dev)
 }
 
-fn profile_overflow(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<OverflowChecks, CliError> {
-    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
-    let root_manifest = crate::units::active_root_manifest(frame);
+fn profile_overflow(root: &Path, which: BuiltinProfile) -> Result<OverflowChecks, CliError> {
+    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
+    let root_manifest = crate::units::active_root_manifest();
     let mut bytes = std::vec::Vec::new();
-    crate::sweep::read_checkout_file(root, root_manifest, &mut bytes)?;
+    crate::sweep::read_checkout_file(root, &root_manifest, &mut bytes)?;
     let text = core::str::from_utf8(bytes.as_slice())
         .map_err(|why| refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}")))?;
-    let erased = blaze_own::Erased::new(frame);
-    let on = profile::overflow_checks(text, ManifestId(0), root_manifest, which, erased.handle()).map_err(|e| refused(&e))?;
+    let on = profile::overflow_checks(text, ManifestId(0), &root_manifest, which).map_err(|e| refused(&e))?;
     Ok(if on { OverflowChecks::On } else { OverflowChecks::Off })
 }
 
@@ -220,23 +205,22 @@ fn profile_overflow(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result
 /// root's manifest says `[profile.dev] panic = "abort"` (Rust's rule: no `panic` key unwinds;
 /// blaze-manifest `layout::panic`, which refuses any other value naming the manifest, the
 /// profile and the value). Not read for a test build (blaze-world `panic::TEST_PROFILE`).
-pub(crate) fn dev_profile_panic(root: &Path, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
-    profile_panic(root, BuiltinProfile::Dev, frame)
+pub(crate) fn dev_profile_panic(root: &Path) -> Result<panic::ProfilePanic, CliError> {
+    profile_panic(root, BuiltinProfile::Dev)
 }
 
-fn profile_panic(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
-    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
-    let root_manifest = crate::units::active_root_manifest(frame);
+fn profile_panic(root: &Path, which: BuiltinProfile) -> Result<panic::ProfilePanic, CliError> {
+    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
+    let root_manifest = crate::units::active_root_manifest();
     let mut bytes = std::vec::Vec::new();
-    crate::sweep::read_checkout_file(root, root_manifest, &mut bytes)?;
+    crate::sweep::read_checkout_file(root, &root_manifest, &mut bytes)?;
     let text = core::str::from_utf8(bytes.as_slice())
         .map_err(|why| refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}")))?;
-    let erased = blaze_own::Erased::new(frame);
-    panic::panic_strategy(text, ManifestId(0), root_manifest, which, erased.handle()).map_err(|e| refused(&e))
+    panic::panic_strategy(text, ManifestId(0), &root_manifest, which).map_err(|e| refused(&e))
 }
 
 /// The program's strategy for the record run of `blaze run` (`own_process::run_own`'s caller
 /// passes it): the target-side program unit's, a binary, by blaze-world's one function.
-pub(crate) fn dev_panic(root: &Path, frame: &Frame) -> Result<blaze_ladder::run::Panic, CliError> {
-    Ok(blaze_ladder::panic_strategy::of_profile(dev_profile_panic(root, frame)?))
+pub(crate) fn dev_panic(root: &Path) -> Result<blaze_ladder::run::Panic, CliError> {
+    Ok(blaze_ladder::panic_strategy::of_profile(dev_profile_panic(root)?))
 }

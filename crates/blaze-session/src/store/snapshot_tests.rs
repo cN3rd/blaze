@@ -32,16 +32,14 @@ fn value(n: u32) -> std::vec::Vec<u8> {
 fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
     let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
     let home = Home::of(Some(crate::store::HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path")))).expect("the home");
-    let heap = blaze_own::testing::heap();
-    let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 31 }, heap.alloc()).expect("the store opens");
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("the command's store");
+    let heap = std::alloc::Global;
+    let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 31 }, std::alloc::Global).expect("the store opens");
+    let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("the command's store");
     for n in 0..RECORDS {
         store.put(key(n), &value(n)).expect("a put");
     }
     store.commit_puts().expect("the phase's commit");
-    let snapshot = store.snapshot_in(heap.shared()).expect("a snapshot after the phase's commit");
+    let snapshot = store.snapshot_in(std::alloc::Global).expect("a snapshot after the phase's commit");
     // What `Store::get` reads on the command's thread: what every thread must read.
     let mut want: std::vec::Vec<std::vec::Vec<u8>> = std::vec::Vec::new();
     for n in 0..RECORDS {

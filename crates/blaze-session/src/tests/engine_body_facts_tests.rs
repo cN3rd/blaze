@@ -61,14 +61,14 @@ fn one_crate(io: &TestWorld, good: &str) {
 fn stored_facts(io: &TestWorld) -> std::vec::Vec<(Name, std::vec::Vec<u8>)> {
     with_store(io, |store, opts, _| {
         let frame = opts.frame;
-        let name = crate::engine_answer::root_name(opts.place.checkout, frame);
+        let name = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = match crate::engine_answer::load_pointer(store, &name) {
             Ok(Some(Ok(p))) => p,
             Ok(Some(Err(e))) => panic!("its pointer reads: {e:?}"),
             Ok(None) => panic!("a stored answer"),
             Err(e) => panic!("the store reads: {e:?}"),
         };
-        let (kept, _) = match crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()) {
+        let (kept, _) = match crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global) {
             Ok(Ok(ans)) => ans,
             Ok(Err(e)) => panic!("its pages read: {e:?}"),
             Err(e) => panic!("the store reads: {e:?}"),

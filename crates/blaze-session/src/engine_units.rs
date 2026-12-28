@@ -55,8 +55,6 @@
 //! merged one), so a stage's tasks are planned from the merged records of the stage before
 //! instead of by the planner ahead of the first phase.
 
-use blaze_own::BoxCompat;
-use blaze_own::BoxSliceCompat;
 use core::cell::Cell;
 use core::fmt;
 
@@ -65,15 +63,13 @@ use blaze_engine::{Row, SMap, Stage};
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
 use std::vec::Vec;
-use blaze_mem::Frame;
 use std::path::Path;
 
 use crate::fetch::FetchEnv;
 use crate::graph_payload::PayloadError;
-use crate::guarded::Scratch;
 use crate::names::{Names, NamesError};
 use crate::units::Laid;
-use crate::work::{Did, Made};
+use crate::work::{Did, Record};
 use crate::{CliError, engine_check::EngineCheckError};
 
 /// What the stage did this request (`Checked.units`): the graph read back, or discovered, and
@@ -95,7 +91,7 @@ pub(crate) trait StoredUnits<'a> {
     /// The name of every units-stage row the stored answer holds (pages.rs `Root::units`).
     fn names(&self) -> &[Name];
     /// The stored row of `name`; `None` when the answer holds none.
-    fn row(&self, name: Name) -> Result<Option<Row<'a>>, CliError>;
+    fn row(&self, name: Name) -> Result<Option<Row>, CliError>;
     /// The record key the stored answer names for `name`'s row (pages.rs `records`).
     fn record(&self, name: Name) -> Result<Option<Key>, CliError>;
 }
@@ -117,7 +113,7 @@ impl<'b, 'a> Back<'b, 'a> {
     }
 
     /// One stored row, counted.
-    fn row(&self, name: Name) -> Result<Option<Row<'a>>, CliError> {
+    fn row(&self, name: Name) -> Result<Option<Row>, CliError> {
         self.read.set(self.read.get().saturating_add(1));
         self.stored.row(name)
     }
@@ -129,8 +125,8 @@ impl<'b, 'a> Back<'b, 'a> {
 
     /// The stored answer's `Fetch` names, sorted (so the first fetch that moved is the same on
     /// every machine, rule 25). Names only: no row is read.
-    fn fetches<'f>(&self, frame: &'f Frame) -> GuardedVec<Name> {
-        let mut fetches = GuardedVec::new_in(frame.arena().alloc());
+    fn fetches(&self) -> GuardedVec<Name> {
+        let mut fetches = GuardedVec::new();
         fetches.extend(self.stored.names().iter().copied().filter(|name| name.kind == Kind::Fetch));
         fetches.sort_unstable();
         fetches
@@ -156,7 +152,7 @@ pub(crate) struct Stood {
 impl Stood {
     /// The proof, when the sweep `followed` the last answer's rows and no layout row moved (the
     /// sweep's `layout_moved`, which a moved manifest, listing, home listing or macro crate sets).
-    pub(crate) fn of(followed: &crate::sweep::Followed<'_>) -> Option<Stood> {
+    pub(crate) fn of(followed: &crate::sweep::Followed) -> Option<Stood> {
         (!followed.layout_moved).then_some(Stood { _sealed: () })
     }
 }
@@ -227,21 +223,21 @@ fn planted(stood: Option<Stood>) -> Option<Stood> {
 
 /// The list bytes the graph's record is sealed with: as written.
 #[cfg(not(test))]
-fn sealed<'b>(list: &'b [u8], _frame: &'b Frame) -> &'b [u8] {
-    list
+fn sealed(list: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    std::borrow::Cow::Borrowed(list)
 }
 
 /// The list bytes the graph's record is sealed with: as written, or under
 /// [`PlanPlant::SealsFlipped`] a copy whose first member row has its flag flipped.
 #[cfg(test)]
-fn sealed<'b>(list: &'b [u8], frame: &'b Frame) -> &'b [u8] {
+fn sealed(list: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     use blaze_world::crate_list::{CrateGraph, CrateList, FLAGS_AT, HEADER_LEN, ROW};
-    let PlanPlant::SealsFlipped { flag } = PLAN_PLANT.with(Cell::get) else { return list };
+    let PlanPlant::SealsFlipped { flag } = PLAN_PLANT.with(Cell::get) else { return list.into() };
     let opened = CrateList::open(list).expect("SealsFlipped: the list written opens");
     let row = (0..CrateGraph::len(&opened)).find(|r| opened.member(*r)).expect("SealsFlipped: the world has a member row to plant in");
-    let planted = frame.alloc_slice_copy(list);
+    let mut planted = list.to_vec();
     planted[HEADER_LEN + row * ROW + FLAGS_AT] ^= flag;
-    planted
+    planted.into()
 }
 
 /// The plan's reads of the stored answer, the profile's `plan:` line: the units stage's rows read
@@ -421,23 +417,23 @@ impl fmt::Display for BackRefused {
 pub(crate) const LEVELS: u32 = 1 << 12;
 
 /// Why a published task failed, with its own words when it said any.
-pub(crate) struct Failure<'f> {
+pub(crate) struct Failure {
     pub(crate) failure: TaskFailure,
-    pub(crate) words: Option<&'f str>,
+    pub(crate) words: Option<String>,
 }
 
 /// One record the planner made, published by its task: its name, source, wave in the stage,
 /// and the record or why it failed.
-pub(crate) struct Published<'f> {
+pub(crate) struct Published {
     pub(crate) name: Name,
     pub(crate) source: ContentId,
     pub(crate) wave: u16,
-    pub(crate) made: Result<Made<'f>, Failure<'f>>,
+    pub(crate) made: Result<Record, Failure>,
 }
 
 /// What the stage found: every record, sorted by name, and the names world.
 pub(crate) struct Discovered<'f> {
-    pub(crate) published: Scratch<Published<'f>>,
+    pub(crate) published: Vec<Published>,
     /// Absent without a graph, on the ready path, or when the graph task failed.
     /// A failed world publishes the graph's failure and diagnostic instead of a record.
     pub(crate) names: Option<Names<'f>>,
@@ -451,7 +447,7 @@ pub(crate) struct Discovered<'f> {
     /// again on every command until it succeeds (fetch.md, "The rule for a failure outside the
     /// checkout"), so the Units phase puts it on the engine's owed list (engine_check.rs) and
     /// the answer's certificate does not stand while one is.
-    pub(crate) owed: Scratch<Name>,
+    pub(crate) owed: Vec<Name>,
 }
 
 impl<'f> Discovered<'f> {
@@ -459,26 +455,26 @@ impl<'f> Discovered<'f> {
     /// read back, and no names here (the setup reads them from the crate list itself). Taken
     /// only under the sweep's `Stood`, which the setup takes by value: the plan row says the
     /// proof held.
-    pub(crate) fn ready(_stood: &Stood, frame: &'f Frame) -> Discovered<'f> {
+    pub(crate) fn ready(_stood: &Stood) -> Discovered<'f> {
         Discovered {
-            published: { let alloc = frame.arena().alloc(); Scratch::new(alloc) },
+            published: Vec::new(),
             names: None,
             units: Units::default(),
             cause: UnitsCause::ReadBack,
             plan: PlanRows { stood: true, ..PlanRows::default() },
-            owed: { let alloc = frame.arena().alloc(); Scratch::new(alloc) },
+            owed: Vec::new(),
         }
     }
 }
 
 impl<'f> Discovered<'f> {
     /// The record of `name`, if it was made.
-    pub(crate) fn get(&self, name: Name) -> Option<&Published<'f>> {
+    pub(crate) fn get(&self, name: Name) -> Option<&Published> {
         self.published.binary_search_by(|one| one.name.cmp(&name)).ok().and_then(|at| self.published.get(at))
     }
 
     /// Mutable reference to the record of `name`, if it was made.
-    pub(crate) fn get_mut(&mut self, name: Name) -> Option<&mut Published<'f>> {
+    pub(crate) fn get_mut(&mut self, name: Name) -> Option<&mut Published> {
         self.published.binary_search_by(|one| one.name.cmp(&name)).ok().and_then(|at| self.published.get_mut(at))
     }
 
@@ -494,7 +490,7 @@ impl<'f> Discovered<'f> {
 
 /// A drive task for an old function: entered once (`entry` 0), under no condition, its inputs
 /// handed whole.
-pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input>, failed: std::vec::Vec<Name>, alloc: blaze_own::Alloc<'a>) -> Task<'a> {
+pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input>, failed: std::vec::Vec<Name>) -> Task {
     Task {
         name,
         base: name,
@@ -515,7 +511,7 @@ pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: st
 
 /// What a wrapped function answered, as a published record: `Need` is the planner's bug, named
 /// with the read it did not see (never a second entry).
-pub(crate) fn published<'f>(name: Name, did: Did<'f>) -> Result<Result<Made<'f>, Failure<'f>>, CliError> {
+pub(crate) fn published(name: Name, did: Did) -> Result<Result<Record, Failure>, CliError> {
     match did {
         Did::Done(made) => Ok(Ok(made)),
         Did::Failed(failure) => Ok(Err(Failure { failure, words: None })),
@@ -531,7 +527,7 @@ pub(crate) fn published<'f>(name: Name, did: Did<'f>) -> Result<Result<Made<'f>,
 /// (built without `fetch`: cargo's cache, its read list, is no stamp of the sweep's,
 /// [`fetch_row_stands`]'s `Unfetched`). A failure of the bytes or of the checkout's own text
 /// stands by its key and reads.
-fn owes(name: Name, did: &Did<'_>) -> bool {
+fn owes(name: Name, did: &Did) -> bool {
     #[cfg(test)]
     if OWES_NOTHING.with(Cell::get) {
         return false;
@@ -562,15 +558,15 @@ struct Sources {
 #[expect(clippy::too_many_arguments, reason = "fetch standing helper taking lockfile and graph to map once")]
 fn fetch_stands<'f>(
     name: Name,
-    row: &Row<'_>,
+    row: &Row,
     tools: blaze_engine::Tools,
     sources: &mut Sources,
     lockfile: &mut crate::fetch::Lockfile<'f>,
-    graph: &mut crate::graph::Graph<'f>,
+    mapped: &mut crate::graph::MappedSources<'f>,
     env: &FetchEnv<'_>,
 ) -> Result<Result<ContentId, UnitsCause>, CliError> {
     match fetch_row_stands(name, row, tools) {
-        Ok(Fetched::Held) => held_stands(name, sources, lockfile, graph, env),
+        Ok(Fetched::Held) => held_stands(name, sources, lockfile, mapped, env),
         Ok(Fetched::Refused(out)) => Ok(Ok(out)),
         Err(why) => Ok(Err(why)),
     }
@@ -589,7 +585,7 @@ enum Fetched {
 /// reader that maps it (names.rs `Folder`, the world's placing of its package), never by a stat
 /// beside it (rule 74). A record gone by hand is no mapping there, so the world is not made and
 /// the stage discovers ([`UnitsCause::World`]), where [`held_stands`] finds it gone and fetches it.
-fn fetch_row_stands(name: Name, row: &Row<'_>, tools: blaze_engine::Tools) -> Result<Fetched, UnitsCause> {
+fn fetch_row_stands(name: Name, row: &Row, tools: blaze_engine::Tools) -> Result<Fetched, UnitsCause> {
     if row.failed {
         return Err(UnitsCause::Failed { name });
     }
@@ -610,13 +606,13 @@ fn held_stands<'f>(
     name: Name,
     sources: &mut Sources,
     lockfile: &mut crate::fetch::Lockfile<'f>,
-    graph: &mut crate::graph::Graph<'f>,
+    mapped: &mut crate::graph::MappedSources<'f>,
     env: &FetchEnv<'_>,
 ) -> Result<Result<ContentId, UnitsCause>, CliError> {
     sources.statted = sources.statted.saturating_add(1);
     match lockfile.try_map_source(env, &name.subject)? {
         Some(mapping) => {
-            graph.record_mapped(name.subject, mapping, env.heap.alloc());
+            mapped.remember(name.subject, mapping);
             Ok(Ok(name.subject))
         }
         None => Ok(Err(UnitsCause::SourceGone { name })),
@@ -638,14 +634,13 @@ struct Standing {
 /// `Fetch` row by its row alone ([`fetch_row_stands`]: no stat, the world's map of each held
 /// record is its one look). Else the first input that moved. The proof is taken, not looked at:
 /// its existence is the check (rule 74).
-fn stood<'f>(
+fn stood(
     proof: Stood,
-    records: &[Published<'_>],
+    records: &[Published],
     back: &Back<'_, '_>,
     units: ContentId,
     graph_key: Key,
     tools: blaze_engine::Tools,
-    frame: &'f Frame,
 ) -> Result<Result<Standing, UnitsCause>, CliError> {
     let Stood { _sealed: () } = proof;
     if back.is_empty() {
@@ -666,10 +661,10 @@ fn stood<'f>(
         None => return Ok(Err(UnitsCause::GraphMoved)),
     };
     let Some(graph_record) = back.record(name)? else { return Ok(Err(UnitsCause::Refused(BackRefused::NoKey))) };
-    let mut graph_reads = GuardedVec::with_capacity_in(row.reads.len(), frame.arena().alloc());
+    let mut graph_reads = GuardedVec::with_capacity(row.reads.len());
     graph_reads.extend(row.reads.iter().map(|(id, out)| (id.of, *out)));
-    let stored_fetches = back.fetches(frame);
-    let mut fetches = GuardedVec::with_capacity_in(stored_fetches.len(), frame.arena().alloc());
+    let stored_fetches = back.fetches();
+    let mut fetches = GuardedVec::with_capacity(stored_fetches.len());
     for fetch in stored_fetches.iter() {
         let Some(row) = back.row(*fetch)? else {
             return Err(crate::engine_check::EngineCheckError::MissingIndexedRow { name: *fetch }.into());
@@ -697,9 +692,8 @@ fn read_back<'f>(
     standing: Standing,
     lockfile: &crate::fetch::Lockfile<'f>,
     graph: &crate::graph::Graph<'f>,
-    records: &mut Scratch<Published<'f>>,
+    records: &mut Vec<Published>,
     env: &FetchEnv<'_>,
-    frame: &'f Frame,
 ) -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> {
     let name = Name::unit_graph();
     let refused = |why: BackRefused| -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> { Ok(Err(UnitsCause::Refused(why))) };
@@ -721,10 +715,9 @@ fn read_back<'f>(
     // `made_or_make`). A list of an old home (version 5) is refused by its version and the graph
     // discovered in full (D160).
     let names = {
-        let held = std::boxed::Box::from_slice_in(sections.list, env.heap.alloc());
-        let held: &'static [u8] = std::boxed::Box::leak_static(held);
-        let maker = crate::names::Maker::new(key, view.out, lockfile.lock, graph.member_dirs(), frame);
-        crate::names::Names::of_list(held, Some(maker), env.heap.alloc())
+        let held = lockfile.storage.keep_crate_list(sections.list.to_vec());
+        let maker = crate::names::Maker::new(key, view.out, lockfile.lock, graph.member_dirs());
+        crate::names::Names::of_list(held, Some(maker), env.heap)
     };
     let made = match names {
         Ok(made) => made,
@@ -740,14 +733,14 @@ fn read_back<'f>(
     }
     // The module lookups' parts, as graph.rs `run` names them from the same bytes, from the
     // list's proc-macro table: the graph section is not decoded.
-    let parts = crate::macros::parts_of_subjects(graph.source, made.list().macros().map(ContentId), frame.arena().alloc());
+    let parts = crate::macros::parts_of_subjects(graph.source, made.list().macros().map(ContentId), std::alloc::Global);
     crate::names::tell_public(store, &made);
     for (fetch, out) in standing.fetches.iter() {
-        let mut record = Made::new_in(*fetch, frame);
+        let mut record = Record::new(*fetch);
         record.out = *out;
         {  records.push(Published { name: *fetch, source: fetch.subject, wave: 0, made: Ok(record) }); }
     }
-    let mut record = Made::new_in(name, frame);
+    let mut record = Record::new(name);
     record.out = view.out;
     // Its reads as its stored row holds them (none, for a graph made whole: `graph::run` records
     // none), so the row put again equals the row stored.
@@ -780,9 +773,8 @@ fn fetch_fallbacks(
     pending: &[Name],
     _env: &FetchEnv<'_>,
     _workers: core::num::NonZeroU32,
-    frame: &Frame,
 ) -> Result<GuardedVec<PreAdopt>, CliError> {
-    let mut out = GuardedVec::with_capacity_in(pending.len(), frame.arena().alloc());
+    let mut out = GuardedVec::with_capacity(pending.len());
     out.resize(pending.len(), PreAdopt::Fallback);
     Ok(out)
 }
@@ -796,22 +788,20 @@ pub(crate) fn discover<'f>(
     tools: blaze_engine::Tools,
     back: &Back<'_, '_>,
     stood_proof: Option<Stood>,
-    env: &FetchEnv<'_>,
+    env: &FetchEnv<'f>,
     board: &crate::engine_status::Board<'_>,
     _workers: core::num::NonZeroU32,
     clock: &std::time::Instant,
-    frame: &'f Frame,
 ) -> Result<Discovered<'f>, CliError> {
-    let alloc = env.heap.alloc();
     let initial_records = laid.members.len() + 2; // root, members and unit graph
-    let mut records: Scratch<Published<'f>> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records, alloc) };
+    let mut records: Vec<Published> = Vec::with_capacity(initial_records);
     let mut counts = Units::default();
     // The tasks owed to the next command ([`owes`]), each pushed where its result is made.
-    let mut owed: Scratch<Name> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records, alloc) };
+    let mut owed: Vec<Name> = Vec::with_capacity(initial_records);
     // The units records, the root's and each member's.
     for unit in core::iter::once(&laid.root).chain(laid.members.iter().map(|(_, made)| made)) {
         let name = unit.name;
-        let did = crate::units::copy_units(laid, unit, units, frame)?;
+        let did = crate::units::copy_units(laid, unit, units)?;
         if owes(name, &did) {
             {  owed.push(name); }
         }
@@ -830,11 +820,11 @@ pub(crate) fn discover<'f>(
             // No answer to plan from says so before the missing proof does.
             None if back.is_empty() => Ok(Err(UnitsCause::NoAnswer)),
             None => Ok(Err(UnitsCause::NotSwept)),
-            Some(proof) => stood(proof, &records, back, units, key, tools, frame),
+            Some(proof) => stood(proof, &records, back, units, key, tools),
         };
         cause = match standing? {
             Err(why) => why,
-            Ok(standing) => match read_back(root, store, standing, lockfile, graph, &mut records, env, frame)? {
+            Ok(standing) => match read_back(root, store, standing, lockfile, graph, &mut records, env)? {
                 Ok(world) => {
                     names = world;
                     UnitsCause::ReadBack
@@ -859,35 +849,26 @@ pub(crate) fn discover<'f>(
         let mut inputs: Vec<Input> = Vec::new();
         let mut failed: Vec<Name> = Vec::new();
         // A fetch is accepted at most once, across both successes and failures in all waves.
-        let mut requested = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut requested = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut level = 0u32;
-        let erased_frame = blaze_own::Erased::new(frame);
-        let frame_alloc = erased_frame.handle();
-        let mut git_dirs: crate::guarded::Scratch<(blaze_manifest::lock::LockId, &'f str)> = { let alloc = frame_alloc;
-            crate::guarded::Scratch::new(alloc)
-        };
-        // Stateful multi-wave discovery in one bump scratch frame: `plan::plan(lock)`, every
-        // crate's manifest layout, and every git workspace layout (`reth`) run once instead of
-        // once per dependency level, with zero global heap churn for transient parse/layout data.
+        let mut git_dirs = Vec::new();
+        // Keep graph discovery state across fetch waves so manifests are parsed only once.
         let made = {
-            let scratch = Frame::new(blaze_mem::Tag::Other)
-                .map_err(|_| CliError::Text { what: "a scratch frame for unit-graph discovery could not be reserved" })?;
-            let erased = blaze_own::Erased::new(&scratch);
-            let scratch_alloc = erased.handle();
+            let source = graph.source;
+            let (graph_inputs, mapped, told) = graph.inputs_and_mappings();
             match blaze_drive::unit_graph_task::UnitGraphSession::new(
-                graph.inputs_ref(),
+                &graph_inputs,
                 lockfile.lock,
                 blaze_fetch::pack::PackView::open_source_put,
-                scratch_alloc,
             ) {
                 Err(error) => {
-                    let words = blaze_own::text::format(frame, core::format_args!("the dependency graph: {error}"));
+                    let words = std::fmt::format(core::format_args!("the dependency graph: {error}"));
                     let did = Did::FailedSaying(
                         TaskFailure {
                             name,
                             why: blaze_drive::Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" },
                         },
-                        crate::work::held_str(words.as_str(), frame.arena()),
+                        words,
                     );
                     if owes(name, &did) {
                         {  owed.push(name); }
@@ -900,8 +881,8 @@ pub(crate) fn discover<'f>(
                         if level > LEVELS {
                             return Err(EngineCheckError::Levels { levels: LEVELS }.into());
                         }
-                        let task = drive_task(name, key, graph.source, inputs.clone(), failed.clone(), alloc);
-                        let did = crate::graph::run_session(lockfile, graph, &mut session, &task, env, frame, scratch_alloc)?;
+                        let task = drive_task(name, key, source, inputs.clone(), failed.clone());
+                        let did = crate::graph::run_session(lockfile, mapped, &mut session, &task, env, told)?;
                         let wants = match did {
                             Did::Need(wants) => wants,
                             did => {
@@ -920,9 +901,8 @@ pub(crate) fn discover<'f>(
                             Standing(ContentId),
                             NeedFetch(UnitsCause),
                         }
-                        let (mut states, mut pending_fetches) = { let alloc = frame_alloc;
-                            (crate::guarded::Scratch::with_capacity(wants.len(), alloc), crate::guarded::Scratch::new(alloc))
-                        };
+                        let mut states = Vec::with_capacity(wants.len());
+                        let mut pending_fetches = Vec::new();
                         for want in wants.iter() {
                             let fetch = want.name;
                             if fetch.kind != Kind::Fetch || !requested.insert(fetch) {
@@ -933,7 +913,7 @@ pub(crate) fn discover<'f>(
                             // A fetch whose stored row stands is handed as it was (rule 77): only a fetch
                             // one of whose inputs moved, one never made, or one the last command owed runs.
                             let stands = match back.row(fetch)? {
-                                Some(row) => fetch_stands(fetch, &row, tools, &mut sources, lockfile, graph, env)?,
+                                Some(row) => fetch_stands(fetch, &row, tools, &mut sources, lockfile, mapped, env)?,
                                 None => Err(UnitsCause::NoAnswer),
                             };
                             match stands {
@@ -944,7 +924,7 @@ pub(crate) fn discover<'f>(
                                 },
                             }
                         }
-                        let pre_adopted = fetch_fallbacks(lockfile, &pending_fetches, env, _workers, frame)?;
+                        let pre_adopted = fetch_fallbacks(lockfile, &pending_fetches, env, _workers)?;
                         // Queuing before verification would make the first missing unit repeat
                         // the lookups for all standing and already adopted records in this level.
                         let pending = pending_fetches.iter().zip(pre_adopted.iter()).filter_map(|(&name, state)| {
@@ -960,7 +940,7 @@ pub(crate) fn discover<'f>(
                         for (fetch, fetch_key, state) in states.into_iter() {
                             let made = match state {
                                 WantState::Standing(out) => {
-                                    let mut record = Made::new_in(fetch, frame);
+                                    let mut record = Record::new(fetch);
                                     record.out = out;
                                     Ok(record)
                                 }
@@ -972,7 +952,7 @@ pub(crate) fn discover<'f>(
                                     plan.owed_again = plan.owed_again.saturating_add(u32::from(again));
                                     match adopted {
                                         PreAdopt::Ready(out) => {
-                                            let mut record = Made::new_in(fetch, frame);
+                                            let mut record = Record::new(fetch);
                                             record.out = out;
                                             Ok(record)
                                         }
@@ -988,7 +968,7 @@ pub(crate) fn discover<'f>(
                                                 0,
                                                 board.now(clock),
                                             );
-                                            let did = crate::fetch::run(lockfile, env, fetch, frame);
+                                            let did = crate::fetch::run(lockfile, env, fetch);
                                             shown.end(board.now(clock));
                                             let did = did?;
                                             if owes(fetch, &did) {
@@ -1009,7 +989,7 @@ pub(crate) fn discover<'f>(
                         board.phase_ended(fetch_mark, u64::try_from(wants.len()).unwrap_or(u64::MAX), board.now(clock));
                     };
                     for (id, dir) in session.located_git_dirs() {
-                        {  git_dirs.push((id, frame.alloc_str(dir))); }
+                        git_dirs.push((id, dir.to_owned()));
                     }
                     made
                 }
@@ -1019,18 +999,19 @@ pub(crate) fn discover<'f>(
             Ok(record) => {
                 // The names world: every crate of the build.
                 // Reuses the already-mapped source packs and git package dirs from discovery.
+                let dirs: Vec<_> = git_dirs.iter().map(|(id, dir)| (*id, dir.as_str())).collect();
                 let world = {
                     crate::names::world_with_mapped(
                         root,
                         record.payload_bytes()?,
                         Some(lockfile.lock),
                         Some(graph.member_dirs()),
-                        graph.mapped_slice(),
-                        &git_dirs,
+                        graph.mapped.entries(),
+                        &dirs,
                         env,
                     )
                 };
-                seal_world(record, world, &mut owed, frame).map(|(record, made)| {
+                seal_world(record, world, &mut owed).map(|(record, made)| {
                     crate::names::tell_public(store, &made);
                     names = Some(made);
                     record
@@ -1053,34 +1034,33 @@ pub(crate) fn discover<'f>(
 
 /// Only a complete world can supply the list hashed into the graph's out (rule 21).
 fn seal_world<'f>(
-    mut record: Made<'f>,
+    mut record: Record,
     world: Result<Names<'f>, NamesError>,
-    owed: &mut Scratch<Name>,
-    frame: &'f Frame,
-) -> Result<(Made<'f>, Names<'f>), Failure<'f>> {
+    owed: &mut Vec<Name>,
+) -> Result<(Record, Names<'f>), Failure> {
     let name = record.name;
     let made = match world {
         Ok(made) => made,
         Err(error) => {
             match &error {
                 NamesError::List(_) | NamesError::ListFact { .. } | NamesError::ListDiffers(_) => {
-                    let words = blaze_own::text::format(frame, core::format_args!("the crate list of the world could not be written: {error}"));
+                    let words = std::fmt::format(core::format_args!("the crate list of the world could not be written: {error}"));
                     let failure = TaskFailure { name, why: blaze_drive::Why::Refused { what: "the crate list", rule: "crate_list.rs" } };
-                    return Err(Failure { failure, words: Some(crate::work::held_str(words.as_str(), frame.arena())) });
+                    return Err(Failure { failure, words: Some(words) });
                 }
                 // World also carries script and dependency file I/O errors as text. Without
                 // a typed distinction, no such failure can certify the next command.
-                NamesError::NoHome | NamesError::Frame | NamesError::Shelf(_) | NamesError::Toolchain(_)
+                NamesError::NoHome | NamesError::Shelf(_) | NamesError::Toolchain(_)
                 | NamesError::Sources(_) | NamesError::SourcesDir(_) | NamesError::World(_) => {  owed.push(name) },
                 NamesError::Graph(_) | NamesError::NoLock | NamesError::NoMembers
                 | NamesError::SharedDirectory { .. } | NamesError::PathNotMember { .. } => {}
             }
-            let words = blaze_own::text::format(frame, core::format_args!("names not resolved: {error}"));
+            let words = std::fmt::format(core::format_args!("names not resolved: {error}"));
             let failure = TaskFailure { name, why: blaze_drive::Why::Refused { what: "the names world", rule: "names.rs" } };
-            return Err(Failure { failure, words: Some(crate::work::held_str(words.as_str(), frame.arena())) });
+            return Err(Failure { failure, words: Some(words) });
         }
     };
-    record.out = crate::work::seal_graph(&mut record, sealed(made.list_bytes(), frame))
+    record.out = crate::work::seal_graph(&mut record, &sealed(made.list_bytes()))
         .map_err(|why| Failure { failure: TaskFailure { name, why }, words: None })?;
     Ok((record, made))
 }
@@ -1092,7 +1072,7 @@ fn seal_world<'f>(
 type StoredGraph<'m> = (Key, blaze_drive::record::WholeView<'m>, crate::graph_payload::Sections<'m>);
 
 #[cfg(test)]
-fn stored_graph<'m>(store: &mut dyn crate::store::Store<'m>, records: &SMap<'_, Name, Key>) -> Result<Result<StoredGraph<'m>, BackRefused>, CliError> {
+fn stored_graph<'m>(store: &mut dyn crate::store::Store<'m>, records: &SMap<Name, Key>) -> Result<Result<StoredGraph<'m>, BackRefused>, CliError> {
     let Some(&key) = records.get(&Name::unit_graph()) else { return Ok(Err(BackRefused::NoKey)) };
     Ok(stored_graph_at(store, key)?.map(|(view, sections)| (key, view, sections)))
 }
@@ -1117,16 +1097,16 @@ pub(crate) fn stored_graph_at<'m>(store: &mut dyn crate::store::Store<'m>, key: 
 /// its `/`; empty for a crate whose root is at the checkout's top) and its package's edition,
 /// from the stored unit graph: the member crate enclosing each outlined file,
 /// never an edition chosen for it.
-pub(crate) struct Editions<'f> {
-    roots: GuardedVec<(&'f str, blaze_surface::Edition)>,
+pub(crate) struct Editions {
+    roots: GuardedVec<(String, blaze_surface::Edition)>,
 }
 
-impl Editions<'_> {
+impl Editions {
     #[cfg(test)]
     /// The edition of the crate whose root folder is the deepest one holding `path`; `None`
     /// when no member crate's folder holds it.
     pub(crate) fn of(&self, path: &str) -> Option<blaze_surface::Edition> {
-        self.roots.iter().filter(|(folder, _)| path.starts_with(folder)).max_by_key(|(folder, _)| folder.len()).map(|(_, edition)| *edition)
+        self.roots.iter().filter(|(folder, _)| path.starts_with(folder.as_str())).max_by_key(|(folder, _)| folder.len()).map(|(_, edition)| *edition)
     }
 }
 
@@ -1136,17 +1116,16 @@ impl Editions<'_> {
 /// package's name and version) joined with the graph's units of that package, whose edition it
 /// takes. A list with no rows gives none. `Err` names why the record
 /// was not read (rule 3).
-pub(crate) fn stored_editions<'f>(store: &mut dyn crate::store::Store<'_>, records: &SMap<'_, Name, Key>, frame: &'f Frame) -> Result<Result<Editions<'f>, BackRefused>, CliError> {
+pub(crate) fn stored_editions(store: &mut dyn crate::store::Store<'_>, records: &SMap<Name, Key>) -> Result<Result<Editions, BackRefused>, CliError> {
     let (key, _, sections) = match stored_graph(store, records)? {
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
     };
-    let erased = blaze_own::Erased::new(frame);
-    let decoded = match blaze_unit_graph::record::decode(sections.graph, erased.handle()) {
+    let decoded = match blaze_unit_graph::record::decode(sections.graph) {
         Ok(decoded) => decoded,
         Err(why) => return Ok(Err(BackRefused::Graph { key, why })),
     };
-    let mut roots: GuardedVec<(&'f str, blaze_surface::Edition)> = GuardedVec::new_in(frame.arena().alloc());
+    let mut roots = GuardedVec::new();
     let list = match sections.crates() {
         Ok(Some(list)) => list,
         Ok(None) => return Ok(Ok(Editions { roots })),
@@ -1161,8 +1140,8 @@ pub(crate) fn stored_editions<'f>(store: &mut dyn crate::store::Store<'_>, recor
         // `/0/a/src/lib.rs`: the checkout's tree, then the file; its folder is the crate's.
         let Some(file) = list.root(r).strip_prefix("/0/") else { continue };
         let folder = match file.rsplit_once('/') {
-            Some((folder, _)) => crate::work::held_str(blaze_own::text::format(frame, core::format_args!("{folder}/")).as_str(), frame.arena()),
-            None => "",
+            Some((folder, _)) => format!("{folder}/"),
+            None => String::new(),
         };
         roots.push((folder, crate::units::syntax_of(unit.edition.syntax)));
     }
@@ -1216,7 +1195,7 @@ pub(crate) fn crate_cell_id(key: &blaze_id::CrateItemKey) -> blaze_engine::CellI
 /// the record's `out`) and each crate's ([`crate_cell`]), appended to `into` (the caller sorts
 /// its defines once, `Defines::sorted`'s rule). `payload` is the graph record's payload
 /// (graph_payload.rs `sections`). Even a zero-row crate list has a header.
-pub(crate) fn crate_cells<'a>(payload: &[u8], out: ContentId, into: &mut blaze_engine::SVec<'a, (blaze_drive::cells::Cell, ContentId)>) -> Result<(), PayloadError> {
+pub(crate) fn crate_cells<'a>(payload: &[u8], out: ContentId, into: &mut blaze_engine::SVec<(blaze_drive::cells::Cell, ContentId)>) -> Result<(), PayloadError> {
     use blaze_world::crate_list::CrateGraph;
     let Some(list) = crate::graph_payload::sections(payload)?.crates()? else {
         return Err(PayloadError::Form("missing crate list"));
@@ -1257,16 +1236,15 @@ pub(crate) fn crate_cells<'a>(payload: &[u8], out: ContentId, into: &mut blaze_e
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, Frame, Made, Name, NamesError, PayloadError, Scratch, TaskFailure, crate_cells,
+        ContentId, Record, Name, NamesError, PayloadError, TaskFailure, crate_cells,
         seal_world,
     };
 
     #[test]
     fn failed_world_refuses_the_graph_and_keeps_the_workspace_diagnostic() {
-        let frame = Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("test frame");
-        let mut owed = { let alloc = frame.arena().alloc(); Scratch::new(alloc) };
+        let mut owed = Vec::new();
         let name = Name::unit_graph();
-        let error = seal_world(Made::new_in(name, &frame), Err(NamesError::NoMembers), &mut owed, &frame)
+        let error = seal_world(Record::new(name), Err(NamesError::NoMembers), &mut owed)
             .err().expect("no record without a world");
         assert_eq!(error.failure, TaskFailure { name, why: blaze_drive::Why::Refused { what: "the names world", rule: "names.rs" } });
         assert!(error.words.expect("diagnostic").contains("no member's directory"));
@@ -1275,18 +1253,17 @@ mod tests {
 
     #[test]
     fn missing_home_leaves_the_graph_owed() {
-        let frame = Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("test frame");
-        let mut owed = { let alloc = frame.arena().alloc(); Scratch::new(alloc) };
+        let mut owed = Vec::new();
         let name = Name::unit_graph();
-        assert!(seal_world(Made::new_in(name, &frame), Err(NamesError::NoHome), &mut owed, &frame).is_err());
+        assert!(seal_world(Record::new(name), Err(NamesError::NoHome), &mut owed).is_err());
         assert_eq!(owed.as_slice(), &[name]);
     }
 
     #[test]
     fn graph_cells_refuse_a_payload_without_a_crate_list() {
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
         let payload = crate::graph_payload::join(b"graph", &[]);
-        let mut cells = blaze_engine::SVec::new_in(heap.shared());
+        let mut cells = blaze_engine::SVec::new();
         assert_eq!(crate_cells(&payload, ContentId([0; 32]), &mut cells), Err(PayloadError::Form("missing crate list")));
         assert!(cells.is_empty());
     }

@@ -12,30 +12,21 @@
 
 use blaze_drive::{Kind, Name};
 use blaze_ids::ContentId;
-use blaze_mem::Frame;
 
 use super::CRATES_SHOWN;
 use crate::CliError;
-use crate::guarded::Scratch;
 
 /// The hex digits of a cause's name: its kind's byte, then its subject's 32.
 const NAME_DIGITS: usize = 66;
 const LABEL_SEPARATOR: u8 = 0x1f;
 
-/// A `WAITED` finding's words, in `held`: the name of the task it needs that failed, as
+/// A `WAITED` finding's words: the name of the task it needs that failed, as
 /// [`NAME_DIGITS`] hex digits, then 0x1F, then its crate as printed (`a`, or `a (macro side)`;
 /// empty for a task that is no crate's scope).
-pub(crate) fn words<'b>(
-    on: Name,
-    label: Option<(&str, bool)>,
-    held: &'b Frame,
-) -> blaze_own::text::String<&'b Frame> {
+pub(crate) fn words(on: Name, label: Option<(&str, bool)>) -> String {
     let (label, macro_side) = label.unwrap_or(("", false));
     let suffix = if macro_side { " (macro side)" } else { "" };
-    let mut words = blaze_own::text::String::with_capacity_in(
-        NAME_DIGITS + 1 + label.len() + suffix.len(),
-        held,
-    );
+    let mut words = String::with_capacity(NAME_DIGITS + 1 + label.len() + suffix.len());
     for byte in core::iter::once(on.kind.wire_byte()).chain(on.subject.0) {
         let mut pair = [0u8; 2];
         const_hex::encode_to_slice([byte], &mut pair).expect("one byte takes two hex digits");
@@ -91,9 +82,9 @@ pub(crate) struct Group<'f> {
     /// The task whose chain of waits ends here: it failed on its own, or was not filed.
     pub(crate) cause: Name,
     /// The waiting crates, by name, each once.
-    pub(crate) crates: Scratch<&'f str>,
+    pub(crate) crates: Vec<&'f str>,
     /// The files of the waiting items, each once, in index order.
-    pub(crate) files: Scratch<u32>,
+    pub(crate) files: Vec<u32>,
     /// The waiting tasks of an item in a file.
     pub(crate) items: u32,
     /// Every waiting task.
@@ -105,8 +96,7 @@ pub(crate) struct Group<'f> {
 /// cause can be named.
 pub(crate) fn groups<'f>(
     waits: &mut std::vec::Vec<Wait<'f>>,
-    frame: &'f Frame,
-) -> Result<Scratch<Group<'f>>, CliError> {
+) -> Result<Vec<Group<'f>>, CliError> {
     waits.sort_unstable();
     crate::guarded::dedup_sorted_by_key(waits, |wait| wait.name);
     let waits = waits.as_slice();
@@ -118,11 +108,10 @@ pub(crate) fn groups<'f>(
     }
     // Only the current path is visiting. Resolve it before starting another walk,
     // so every edge costs at most one binary search, even for shared tails.
-    let alloc = blaze_own::Alloc::of(frame);
-    let mut roots = { Scratch::new(alloc) };
+    let mut roots = { Vec::new() };
     roots.resize(waits.len(), Root::Unseen);
-    let mut path = { Scratch::new(alloc) };
-    let mut caused = { Scratch::with_capacity(waits.len(), alloc) };
+    let mut path = { Vec::new() };
+    let mut caused = { Vec::with_capacity(waits.len()) };
     let invalid = || CliError::Text { what: "waited task index outside the recorded waits" };
     for at in 0..waits.len() {
         let mut index = at;
@@ -154,13 +143,13 @@ pub(crate) fn groups<'f>(
         }
     }
     caused.sort_unstable();
-    let mut out = { Scratch::new(alloc) };
+    let mut out = { Vec::new() };
     for group in crate::adjacent_runs(caused.as_slice(), |a, b| a.0 == b.0) {
         let Some(&(cause, _)) = group.first() else { continue };
         let tasks = u32::try_from(group.len())
             .map_err(|_| CliError::Text { what: "more than 2^32 tasks waited on one cause" })?;
-        let mut crates = { Scratch::with_capacity(group.len(), alloc) };
-        let mut files = { Scratch::with_capacity(group.len(), alloc) };
+        let mut crates = { Vec::with_capacity(group.len()) };
+        let mut files = { Vec::with_capacity(group.len()) };
         let mut items = 0u32;
         for &(_, i) in group {
             let wait = waits.get(i).ok_or_else(invalid)?;
@@ -184,13 +173,10 @@ pub(crate) fn groups<'f>(
 /// The line under a cause: "3 crates, 2 files, 9 items not checked because of it (12 tasks in
 /// all): `a`, `b`, `c`", the first [`CRATES_SHOWN`] crates named and "and N more" past them.
 /// Counts of none are left out.
-pub(crate) fn line<'f>(
-    group: &Group<'_>,
-    frame: &'f Frame,
-) -> Result<blaze_own::text::String<&'f Frame>, CliError> {
+pub(crate) fn line(group: &Group<'_>) -> Result<String, CliError> {
     let text = |_: core::fmt::Error| CliError::Text { what: "a waited line's words" };
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
-    let mut words = blaze_own::text::String::new_in(frame);
+    let mut words = String::new();
     let n = group.crates.len();
     for (count, one, many) in [
         (n, "crate", "crates"),
@@ -237,18 +223,15 @@ mod tests {
     use super::{Wait, groups, line, read, words};
     use blaze_drive::{Kind, Name};
     use blaze_ids::ContentId;
-    use blaze_mem::{Frame, Tag};
 
     #[test]
     fn a_chain_entering_a_cycle_has_no_root() {
-        let frame = Frame::with_reserve(1 << 20, Tag::Other).unwrap();
-        let alloc = frame.arena().alloc();
-        let mut waits = { crate::guarded::Scratch::new(alloc) };
+        let mut waits = { std::vec::Vec::new() };
         let task = |n| Name::new(Kind::BodyCheck, ContentId([n; 32]));
         for (from, to) in [(1, 2), (2, 3), (3, 2)] {
             waits.push(Wait { name: task(from), on: task(to), label: "", file: None });
         }
-        let Err(error) = groups(&mut waits, &frame) else {
+        let Err(error) = groups(&mut waits) else {
             panic!("a cycle cannot have a root");
         };
         assert!(matches!(&error, crate::CliError::Text { .. }));
@@ -257,7 +240,6 @@ mod tests {
 
     #[test]
     fn every_waited_kind_round_trips_with_a_nonuniform_digest() {
-        let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("a test frame");
         let subject =
             ContentId(core::array::from_fn(|i| u8::try_from(i * 7).expect("digest byte")));
         for kind in Kind::ALL {
@@ -265,7 +247,7 @@ mod tests {
             for (label, expected) in
                 [(None, ""), (Some(("a", false)), "a"), (Some(("a", true)), "a (macro side)")]
             {
-                let said = words(cause, label, &frame);
+                let said = words(cause, label);
                 assert_eq!(read(said.as_bytes()).expect("a waited finding"), (cause, expected));
             }
         }
@@ -277,9 +259,8 @@ mod tests {
     /// loop) and the bodies count under the crate's scope, two groups, and the assertion fails.
     #[test]
     fn a_chain_of_waits_counts_under_its_root() {
-        let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("a test frame");
         let root = Name::new(Kind::Script, ContentId([7; 32]));
-        let said = words(root, Some(("a", true)), &frame);
+        let said = words(root, Some(("a", true)));
         assert_eq!(read(said.as_str().as_bytes()).expect("its own form"), (root, "a (macro side)"));
         match read(b"not a name\x1fa") {
             Err(crate::CliError::Text { .. }) => {}
@@ -287,8 +268,7 @@ mod tests {
         }
         let scope = |n: u8| Name::new(Kind::CrateScope, ContentId([n; 32]));
         let body = |n: u8| Name::new(Kind::BodyCheck, ContentId([n; 32]));
-        let alloc = frame.arena().alloc();
-        let mut waits = { crate::guarded::Scratch::new(alloc) };
+        let mut waits = { std::vec::Vec::new() };
         for wait in [
             Wait { name: scope(1), on: root, label: "b", file: None },
             Wait { name: scope(2), on: root, label: "a", file: None },
@@ -299,7 +279,7 @@ mod tests {
         ] {
             waits.push(wait);
         }
-        let all = groups(&mut waits, &frame).expect("no ring");
+        let all = groups(&mut waits).expect("no ring");
         assert_eq!(all.len(), 1, "{all:?}");
         assert_eq!(
             (
@@ -312,7 +292,7 @@ mod tests {
             (root, &["a", "b"][..], &[4, 5][..], 3, 5)
         );
         assert_eq!(
-            line(&all[0], &frame).expect("words").as_str(),
+            line(&all[0]).expect("words").as_str(),
             "2 crates, 2 files, 3 items not checked because of it (5 tasks in all): `a`, `b`"
         );
     }

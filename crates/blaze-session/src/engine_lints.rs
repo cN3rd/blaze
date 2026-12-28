@@ -46,22 +46,16 @@ use blaze_drive::{Kind, Locate, Name, Part, TaskFailure, Why};
 use blaze_engine::{Buffer, Done, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lint::{Cost, Rule, RuleSet};
-use blaze_own::SharedAlloc;
 use std::time::Instant as Clock;
-use blaze_mem::{Frame, Tag};
 use std::path::Path;
-use blaze_own::CachePadded;
+use crossbeam_utils::CachePadded;
 use std::alloc::Global;
 
-use crate::CliError;
 use crate::engine_check::EngineCheckError;
 use crate::engine_lines::Lines;
 use crate::engine_tasks::{Outlined, WHOLE, edition_source};
 use crate::lints::{AskedUnit, LintCounts};
 use crate::work::{self, Record};
-
-/// A file's lint job's frame: its text, its outline's entries, its units' scopes and findings.
-const LINTS_FRAME: usize = 1 << 28;
 
 /// 3: one task a FILE (lints.rs `file_part`), its source the file part's; 2: one task a unit, its
 /// record ranges of its own text; 1: ranges of its whole text, holes and all.
@@ -97,8 +91,8 @@ fn rule_key(rules: Option<&RuleSet>) -> [u8; 32] {
     rules.map_or_else(|| RuleSet::only(&[]).id(), RuleSet::id)
 }
 
-pub(crate) fn plan<'h>(outlined: &[Outlined<'_>], external: &[Name], rules: Option<&RuleSet>, alloc: SharedAlloc<'h>) -> SVec<'h, Planned> {
-    let mut planned = SVec::new_in(alloc);
+pub(crate) fn plan<'h>(outlined: &[Outlined], external: &[Name], rules: Option<&RuleSet>, alloc: std::alloc::Global) -> SVec<Planned> {
+    let mut planned = SVec::new();
     let Some(rules) = rules else { return planned };
     let set = rules.id();
     for one in outlined.iter() {
@@ -244,7 +238,7 @@ impl Prior {
     /// `record` (a file's lint record, [`file_record`]'s) read back: every field checked once,
     /// keeping only the validated flat payload buffer and byte ranges of units with findings
     /// (zero per-unit `Global` `Vec` allocations).
-    pub(crate) fn of<A: core::alloc::Allocator + Copy>(record: &Record<A>) -> Result<Prior, &'static str> {
+    pub(crate) fn of(record: &Record) -> Result<Prior, &'static str> {
         let payload = record.payload_bytes().map_err(|_| UNREAD)?;
         let mut at = Fields { bytes: payload };
         if at.take(4).map_err(|_| UNFORMED)? != FILE_FORM {
@@ -325,8 +319,8 @@ fn file_record_merged(
     under: &Under,
     units: &[UnitPart],
     found: &[MergedFound<'_>],
-) -> Result<(Record<Global>, std::vec::Vec<(Option<u64>, usize, usize), Global>), &'static str> {
-    let mut made = Record::new_in(name, Global);
+) -> Result<(Record, std::vec::Vec<(Option<u64>, usize, usize), Global>), &'static str> {
+    let mut made = Record::new(name);
     let mut placed = std::vec::Vec::with_capacity(found.len());
     let payload = &mut *made.payload;
     let units_u32 = u32::try_from(units.len()).map_err(|_| "a file of more lint units than a record counts")?;
@@ -431,20 +425,20 @@ pub(crate) struct Made {
     /// Each found unit's item chain and the run of its findings in the record ([`file_record`]).
     placed: std::vec::Vec<(Option<u64>, usize, usize), Global>,
     /// Each unit this request linted, its item's name as written (`None` for the file's unit).
-    relinted: std::vec::Vec<Option<blaze_own::String<Global>>>,
+    relinted: std::vec::Vec<Option<String>>,
     /// The units the record lists.
     units: usize,
     /// What the relinted units' passes cost: their own tokens and each rule's sites.
     cost: (u64, Cost),
-    pub(crate) record: Record<Global>,
+    pub(crate) record: Record,
 }
 
 /// One file's job as the worker made it ([`lint_text`]): its record and what the request keeps
 /// of it.
 pub(crate) struct FileLinted {
-    pub(crate) record: Record<Global>,
+    pub(crate) record: Record,
     placed: std::vec::Vec<(Option<u64>, usize, usize), Global>,
-    pub(crate) relinted: std::vec::Vec<Option<blaze_own::String<Global>>>,
+    pub(crate) relinted: std::vec::Vec<Option<String>>,
     units: usize,
     cost: (u64, Cost),
 }
@@ -597,13 +591,13 @@ impl LintsStage {
     /// Task `name`'s last record (the stored answer's, engine_check.rs `lint_priors`), kept as
     /// what its units may be kept by key from. Read back here, once; one that does not read
     /// refuses the task by name when it runs (rule 3).
-    pub(crate) fn remember<A: core::alloc::Allocator + Copy>(&mut self, name: Name, record: &Record<A>) {
+    pub(crate) fn remember(&mut self, name: Name, record: &Record) {
         self.priors.insert(name, Prior::of(record));
     }
 
     /// Task `task`'s job over the planner's outlines: its file's outline, its units, its last
     /// record; or why it is refused.
-    fn job_of<'p>(&'p self, outlined: &'p [Outlined<'_>], task: &Task) -> Result<FileJob<'p>, Why> {
+    fn job_of<'p>(&'p self, outlined: &'p [Outlined], task: &Task) -> Result<FileJob<'p>, Why> {
         let one = crate::engine_bodies::outline_for(outlined, task.planned.file).ok_or(Why::Refused { what: "a `Lint` task whose file is none of the planner's outlines", rule: RULE })?;
         let record = one.made.as_ref().map_err(|_| Why::Refused { what: "a `Lint` task whose file's outline failed", rule: RULE })?;
         let name = task.planned.name;
@@ -632,12 +626,12 @@ impl LintsStage {
         Under { tool: self.tool, rules: rule_key(self.rules.as_ref()), edition: job.text.edition }
     }
 
-    /// Job `job` run here, on a worker using `frame` for scratch: its counts accumulated into the
+    /// Job `job` run here: its counts accumulated into the
     /// caller's local `counts` so workers fold counts once per batch without contending on
     /// [`LintsStage::counts`].
-    fn run_job_in(&self, frame: &Frame, root: &Path, job: &FileJob<'_>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
+    fn run_job_in(&self, root: &Path, job: &FileJob<'_>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
         let under = self.under(job);
-        let made = work::unwinding(|| lint_file_in(frame, root, job, &under, self.rules.as_ref(), counts));
+        let made = work::unwinding(|| lint_file_in(root, job, &under, self.rules.as_ref(), counts));
         match made {
             Ok(made) => made,
             Err(work::Panicked) => Err(Why::Refused { what: "its file's lint job panicked; that file's lint task alone failed", rule: RULE }),
@@ -649,27 +643,25 @@ impl LintsStage {
     pub(crate) fn run_phase<'a>(
         &mut self,
         root: &Path,
-        outlined: &[Outlined<'_>],
+        outlined: &[Outlined],
         _workers: NonZeroU32,
         _clock: &Clock,
         tasks: &[Task],
-        buffer: &mut Buffer<'a>,
+        buffer: &mut Buffer,
         times: &mut crate::engine_times::Times,
-        alloc: SharedAlloc<'a>,
-    ) -> Result<(), CliError> {
+        alloc: std::alloc::Global,
+    ) {
         if tasks.is_empty() {
-            return Ok(());
+            return;
         }
         let mut made: std::vec::Vec<Made, Global> = std::vec::Vec::new();
         let mut refused: std::vec::Vec<(Name, Why), Global> = std::vec::Vec::new();
         let mut phase_counts = LintCounts::default();
-        let mut scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other)
-            .map_err(|_| CliError::Text { what: "a lint file's frame could not be reserved (engine_lints.rs)" })?;
         for task in tasks {
             let began = Clock::now();
             let mut counts = LintCounts::default();
             let ran = self.job_of(outlined, task)
-                .and_then(|job| self.run_job_in(&scratch, root, &job, &mut counts));
+                .and_then(|job| self.run_job_in(root, &job, &mut counts));
             add_counts(&mut phase_counts, &counts);
             times.push(task.planned.name, crate::engine_times::ns(began.elapsed()));
             match ran.and_then(|linted| file_done(task, linted, alloc)) {
@@ -682,13 +674,11 @@ impl LintsStage {
                     refused.push((task.planned.name, why));
                 }
             }
-            let _ = scratch.reset();
         }
         self.counts.add(&phase_counts);
         self.made.extend(made);
         self.refused.extend(refused);
         self.made.sort_unstable_by_key(|one| one.name);
-        Ok(())
     }
 
     /// Task `name`'s block of the request's lines (engine_lines.rs): each found unit's findings
@@ -696,7 +686,7 @@ impl LintsStage {
     /// chain (none for the file's unit); a refused task's note. Nothing when it was not entered.
     /// A finding whose edition is not known is a typed stop naming the task, never dropped
     /// (rule 3).
-    pub(crate) fn lines(&self, name: Name, outlined: &[Outlined<'_>], lines: &mut Lines<'_>, frame: &Frame) -> Result<(), EngineCheckError> {
+    pub(crate) fn lines(&self, name: Name, outlined: &[Outlined], lines: &mut Lines<'_>) -> Result<(), EngineCheckError> {
         if let Some(one) = self.result(name) {
             let record = &one.record;
             // Both builders append a contiguous run per unit, including empty runs
@@ -740,7 +730,7 @@ impl LintsStage {
         }
         if let Some((_, why)) = self.refused.iter().find(|(refused, _)| *refused == name) {
             let failure = TaskFailure { name, why: *why };
-            lines.note(name, crate::engine_lines::Class::Failure, blaze_own::text::format(frame, core::format_args!("a lint task failed: {failure}")).as_bytes());
+            lines.note(name, crate::engine_lines::Class::Failure, std::fmt::format(core::format_args!("a lint task failed: {failure}")).as_bytes());
         }
         Ok(())
     }
@@ -749,7 +739,7 @@ impl LintsStage {
     /// site or found something, by its id, with its cost (the sites it tried in the units linted
     /// this request, deterministic) and its findings; then the tokens those units' lexes made,
     /// the cost every rule shares; then what the file jobs read and the rows they wrote.
-    pub(crate) fn profile(&self, into: &mut blaze_own::String<&Frame>) {
+    pub(crate) fn profile(&self, into: &mut String) {
         use core::fmt::Write as _;
         let mut cost = Cost::NONE;
         let mut tokens = 0u64;
@@ -801,7 +791,7 @@ impl LintsStage {
     }
 
     /// What the command's tests read ([`LintsSeen`]).
-    pub(crate) fn seen(&self, outlined: &[Outlined<'_>]) -> LintsSeen {
+    pub(crate) fn seen(&self, outlined: &[Outlined]) -> LintsSeen {
         let mut entered = std::vec::Vec::new();
         let mut findings = 0u32;
         for one in self.made.iter() {
@@ -832,13 +822,13 @@ struct FileText<'p> {
 /// the request keeps of it: the one conversion from a worker's [`FileLinted`] to the engine's
 /// `Done`, for the phase path's join and the `Ready` driver's [`LintsStage::lint_one`] alike
 /// (rule 30).
-fn file_done<'a>(task: &Task, linted: FileLinted, alloc: SharedAlloc<'a>) -> Result<(Done<'a>, Made), Why> {
+fn file_done<'a>(task: &Task, linted: FileLinted, alloc: std::alloc::Global) -> Result<(Done, Made), Why> {
     let FileLinted { record, placed, relinted, units, cost } = linted;
     let name = task.planned.name;
-    let mut defines = SVec::with_capacity_in(1, alloc);
+    let mut defines = SVec::with_capacity(1);
     defines.push((WHOLE, record.out));
     let findings = u32::try_from(record.findings.len()).unwrap_or(u32::MAX);
-    let done = Done { name, key: task.key, out: record.out, defines, reads: SVec::new_in(alloc), findings, failed: false };
+    let done = Done { name, key: task.key, out: record.out, defines, reads: SVec::new(), findings, failed: false };
     Ok((done, Made { name, file: task.planned.file, placed, relinted, units, cost, record }))
 }
 
@@ -853,12 +843,11 @@ pub(crate) enum UnitKept {
 impl LintsStage {
     /// One file's entered `Lint` task for the `Ready` driver (D187), run directly on a `Ready`
     /// worker concurrently with `BodyCheck`: returns the engine row and what the request keeps.
-    pub(crate) fn lint_one<'a>(&self, root: &Path, one: &Outlined<'_>, task: &Task, alloc: SharedAlloc<'a>) -> (Done<'a>, UnitKept) {
+    pub(crate) fn lint_one<'a>(&self, root: &Path, one: &Outlined, task: &Task, alloc: std::alloc::Global) -> (Done, UnitKept) {
         let outlined = core::slice::from_ref(one);
         let mut local_counts = LintCounts::default();
         let ran = self.job_of(outlined, task).and_then(|job| {
-            let scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other).map_err(|_| Why::Refused { what: "a ready lint task's frame could not be reserved", rule: RULE })?;
-            let linted = self.run_job_in(&scratch, root, &job, &mut local_counts)?;
+            let linted = self.run_job_in(root, &job, &mut local_counts)?;
             file_done(task, linted, alloc)
         });
         self.counts.add(&local_counts);
@@ -885,23 +874,22 @@ impl LintsStage {
     }
 }
 
-/// One file's lint job on a worker, in `frame`: borrows already-verified in-hand bytes from
+/// One file's lint job on a worker: borrows already-verified in-hand bytes from
 /// `outline_one` when available (avoiding a second disk read and full-file BLAKE3 hash), else
 /// reads its text once and checks it against its outline id (a difference is [`Why::Changed`]),
 /// then runs [`lint_text_in`] over the planner's outline record.
-fn lint_file_in(frame: &Frame, root: &Path, job: &FileJob<'_>, under: &Under, rules: Option<&RuleSet>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
+fn lint_file_in(root: &Path, job: &FileJob<'_>, under: &Under, rules: Option<&RuleSet>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
     let refused = |what: &'static str| Why::Refused { what, rule: RULE };
     let path = core::str::from_utf8(job.text.path).map_err(|_| refused("its file's path is not UTF-8"))?;
-    let erased = blaze_own::Erased::new(frame);
-    let units = { let alloc = erased.handle();
-        let mut units = crate::guarded::Scratch::new(alloc);
+    let units = { let alloc = std::alloc::Global;
+        let mut units = std::vec::Vec::new();
         units.extend(iter_units(job.parts, job.task.planned.name));
         units
     };
     if let Some(in_hand) = job.in_hand {
         counts.files_read += 1;
         let text = core::str::from_utf8(in_hand).map_err(|_| refused("its file is not UTF-8"))?;
-        return lint_text_in(frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts);
+        return lint_text_in(text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts);
     }
     let mut bytes = std::vec::Vec::new();
     crate::sweep::read_checkout_file(root, path, &mut bytes).map_err(|err| match err {
@@ -914,7 +902,7 @@ fn lint_file_in(frame: &Frame, root: &Path, job: &FileJob<'_>, under: &Under, ru
     if edition_source(ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), job.text.edition) != job.text.source {
         return Err(Why::Changed);
     }
-    lint_text_in(frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts)
+    lint_text_in(text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts)
 }
 
 #[cfg(test)]
@@ -925,7 +913,6 @@ fn lint_file_in(frame: &Frame, root: &Path, job: &FileJob<'_>, under: &Under, ru
 /// ([`file_record`]). A unit that fails fails the file's task, by its why.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its callers are the job and its test")]
 pub(crate) fn lint_text(
-    frame: &Frame,
     text: &str,
     path: &str,
     items: &[u8],
@@ -938,12 +925,11 @@ pub(crate) fn lint_text(
 ) -> Result<FileLinted, Why> {
     let view = blaze_surface::FileItemsView::read(items)
         .map_err(|_| Why::Refused { what: "its file's outline record holds no FileItems payload", rule: RULE })?;
-    lint_text_in(frame, text, path, view, name, units, prior, under, Some(rules), counts)
+    lint_text_in(text, path, view, name, units, prior, under, Some(rules), counts)
 }
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
 fn lint_text_in(
-    frame: &Frame,
     text: &str,
     path: &str,
     view: blaze_surface::FileItemsView<'_>,
@@ -955,10 +941,9 @@ fn lint_text_in(
     counts: &mut LintCounts,
 ) -> Result<FileLinted, Why> {
     let refused = |what: &'static str| Why::Refused { what, rule: RULE };
-    let erased = blaze_own::Erased::new(frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let entries = {
-        let mut entries = crate::guarded::Scratch::with_capacity(view.len(), alloc);
+        let mut entries = std::vec::Vec::with_capacity(view.len());
         entries.extend(view.items().map(|one| one.item));
         entries
     };
@@ -967,9 +952,9 @@ fn lint_text_in(
     let chain_of = |at: usize| work::stored_item_chain(view, blaze_surface::ItemIndex(u32::try_from(at).expect("checked lint item count")));
     // 1. Each unit kept by its key (zero-copy slice from `prior`), or asked (linear merge over
     // sorted `units` and `prior`).
-    let mut found = { crate::guarded::Scratch::new(alloc) };
-    let mut asked: crate::guarded::Scratch<AskedUnit> = {
-        crate::guarded::Scratch::new(alloc)
+    let mut found = { std::vec::Vec::new() };
+    let mut asked: std::vec::Vec<AskedUnit> = {
+        std::vec::Vec::new()
     };
     if let Some(prior) = prior.filter(|prior| prior.under == *under) {
         let mut pu = 0usize;
@@ -1006,13 +991,13 @@ fn lint_text_in(
         let mut did = {
             std::vec::Vec::with_capacity(asked.len())
         };
-        crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
+        crate::lints::lint_units_sparse::<crate::lints::Splitting>(entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
         // 3. Each linted unit's findings, its item named for the profile and the tests.
         for one in did {
             let sparse = one?;
             let entry = sparse.unit.checked_sub(1).and_then(|at| entries.get(at).map(|item| (at, item)));
-            relinted.push(entry.map(|(_, item)| blaze_own::String::from_str_in(crate::item_name::shown_name(item, text), Global)));
+            relinted.push(entry.map(|(_, item)| String::from(crate::item_name::shown_name(item, text))));
             cost.0 += u64::from(sparse.tokens);
             cost.1.add_all(&sparse.cost);
             let Some(unit_found) = sparse.found else {
@@ -1044,8 +1029,8 @@ fn part_place(parts: &[Part], name: Name) -> Option<u32> {
 #[cfg(test)]
 mod chunk_tests {
     use super::{
-        ContentId, Cost, EngineCheckError, Frame, Global, Kind, Lines,
-        LintsStage, Made, Name, Outlined, Record, SVec, Tag, UnitKept,
+        ContentId, Cost, EngineCheckError, Global, Kind, Lines,
+        LintsStage, Made, Name, Outlined, Record, SVec, UnitKept,
     };
     use crate::engine_pool::{Claims, Guided, Schedule};
 
@@ -1086,20 +1071,19 @@ mod chunk_tests {
 
     #[test]
     fn lint_findings_follow_the_source_across_reconciliation() -> Result<(), crate::CliError> {
-        let alloc = blaze_own::testing::heap().shared();
-        let frame = Frame::with_reserve(1 << 20, Tag::Query).expect("test frame");
+        let alloc = std::alloc::Global;
         let outline = |slot: u8, path: &[u8], edition: u8| {
             let name = Name::new(Kind::FileItems, ContentId([slot; 32]));
-            let mut bytes = SVec::new_in(alloc);
+            let mut bytes = SVec::new();
             bytes.extend_from_slice(path);
             Outlined {
                 name, path: bytes, edition, source: name.subject, outline_source: name.subject,
-                made: Ok(Record::new_in(name, alloc)),
+                made: Ok(Record::new(name)),
             }
         };
         let src = outline(2, b"src/lib.rs", blaze_surface::Edition::E2024.byte());
         let name = Name::new(Kind::Lint, src.name.subject);
-        let mut record = Record::new_in(name, Global);
+        let mut record = Record::new(name);
         record.messages.extend_from_slice(b"lint");
         record.findings.push((1, 0, 0, 0, 4));
         let mut stage = LintsStage::new(None, name.subject);
@@ -1109,21 +1093,21 @@ mod chunk_tests {
         }));
         let files = [outline(1, b"data.txt", blaze_drive::record::DATA_FILE), src];
         let mut lines = Lines::builder_in(alloc);
-        assert!(matches!(stage.lines(name, &files[..1], &mut lines, &frame), Err(EngineCheckError::Unplaced { .. })));
+        assert!(matches!(stage.lines(name, &files[..1], &mut lines), Err(EngineCheckError::Unplaced { .. })));
         assert!(lines.validated()?.blocks().next().is_none());
-        stage.lines(name, &files, &mut lines, &frame).expect("place lint");
+        stage.lines(name, &files, &mut lines).expect("place lint");
         let lines = lines.validated()?;
         let (_, block) = lines.blocks().next().expect("lint block");
         assert!(block.windows(b"src/lib.rs".len()).any(|bytes| bytes == b"src/lib.rs"));
 
         let mut rejected = Lines::builder_in(alloc);
         stage.made[0].record.findings[0].4 = 5;
-        assert!(matches!(stage.lines(name, &files, &mut rejected, &frame), Err(EngineCheckError::Unplaced { .. })));
+        assert!(matches!(stage.lines(name, &files, &mut rejected), Err(EngineCheckError::Unplaced { .. })));
         stage.made[0].record.findings[0].4 = 4;
         stage.made[0].placed[0].2 = 0;
-        assert!(matches!(stage.lines(name, &files, &mut rejected, &frame), Err(EngineCheckError::Unplaced { .. })));
+        assert!(matches!(stage.lines(name, &files, &mut rejected), Err(EngineCheckError::Unplaced { .. })));
         stage.made[0].record.findings.clear();
-        stage.lines(name, &files[..1], &mut rejected, &frame).expect("empty ranges need no source");
+        stage.lines(name, &files[..1], &mut rejected).expect("empty ranges need no source");
         assert!(rejected.validated()?.blocks().next().is_none());
         Ok(())
     }

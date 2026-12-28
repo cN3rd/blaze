@@ -4,7 +4,7 @@ use core::fmt::Write as _;
 
 use crate::engine_status::{Act, Asking, Board, Claim, Heading, Label, Plant, STOP_BOUND, Watch, write_status};
 use blaze_engine::Stage;
-use blaze_own::FixedString;
+use arrayvec::ArrayString;
 use blaze_core::run_signals::{By, Requests};
 
 const SEC: u64 = 1_000_000_000;
@@ -25,7 +25,8 @@ fn a_status_asked_mid_run_changes_nothing() {
     let mut options = opts(&asked_world, 2, true);
     options.status = Asking { requests: None, every: None, plant: Plant::StatusAfter { stage: Stage::Bodies, done: 1, by: By::User1 } };
     let mut phases = boxed(crate::phases::Phases::new);
-    let mut shown = crate::print::Shown::new(blaze_report::frame::Caps::LINES, blaze_report::frame::plain::View::Person, "/ws", options.frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = crate::print::Shown::new(blaze_report::frame::Caps::LINES, blaze_report::frame::plain::View::Person, "/ws", &render_storage);
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let asked = crate::engine_check::check(asked_world.root(), options, &mut shown, &mut phases, &mut out, &mut err).expect("status request");
     let stderr = std::string::String::from_utf8(err).expect("status is text");
@@ -38,7 +39,7 @@ fn a_status_asked_mid_run_changes_nothing() {
 
 /// A stage's row's counts (done, started, known), from `stage X: tasks D done / S started / K known`.
 pub(super) fn counts(text: &str, stage: Stage) -> (u64, u64, u64) {
-    let mut head = FixedString::<32>::new();
+    let mut head = ArrayString::<32>::new();
     write!(head, "stage {stage:?}").expect("a short name");
     let row = text.lines().find(|line| line.strip_prefix(head.as_str()).is_some_and(|rest| rest.starts_with(':') || rest.starts_with(" (running):"))).unwrap_or_else(|| panic!("no row of {stage:?} in\n{text}"));
     let mut numbers = row.split_once("tasks ").expect("its tasks").1.split(' ').filter_map(|word| word.parse::<u64>().ok());
@@ -68,7 +69,7 @@ fn a_stuck_worker_is_named_by_the_watcher_within_the_bound() {
     assert_eq!(watch.look(4 * SEC, board.stopping(), board.take_status(), false), Act::Nothing, "the stop is written once");
     assert!(board.claim(Claim::Watcher), "the watcher writes it");
     assert!(!board.claim(Claim::Driver), "a late driver writes nothing");
-    let mut text = FixedString::<{ 32 << 10 }>::new();
+    let mut text = ArrayString::<{ 32 << 10 }>::new();
     write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, 3 * SEC, &mut text).expect("it fits");
     let text = text.as_str();
     assert!(text.starts_with("stopped at 3.0 s by SIGTERM in stage Bodies\n"), "{text}");
@@ -80,7 +81,7 @@ fn a_stuck_worker_is_named_by_the_watcher_within_the_bound() {
     assert_eq!(early.look(3 * SEC, Some(By::Terminate), None, true), Act::Nothing, "claimed by the driver");
     stuck.end(3 * SEC);
     board.phase_ended(mark, 3, 3 * SEC);
-    let mut after = FixedString::<{ 32 << 10 }>::new();
+    let mut after = ArrayString::<{ 32 << 10 }>::new();
     write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, 3 * SEC, &mut after).expect("it fits");
     assert!(!after.as_str().contains("did not stop: `"), "CONTROL: the task ended, none named:\n{}", after.as_str());
 }
@@ -97,7 +98,7 @@ fn the_line_is_due_once_an_interval() {
     let board = Board::new(&Asking::NONE, core::time::Duration::ZERO);
     let _mark = board.phase_began(Stage::Bodies, 9120, 0);
     let _long = board.show(Stage::Bodies, Label::of("tempo_node::run"), 0, 79 * SEC);
-    let mut line = FixedString::<512>::new();
+    let mut line = ArrayString::<512>::new();
     crate::engine_status::line(&board, 120 * SEC, &mut line).expect("it fits");
     let line = line.as_str();
     assert!(line.starts_with("t 120 s · Bodies 0/9120 tasks · footprint "), "{line}");
@@ -147,7 +148,7 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_periodic_output() {
     let now_ns = 120 * SEC;
 
     // 1. Verify `--status-every` plain log line explicitly separates external work.
-    let mut periodic = FixedString::<1024>::new();
+    let mut periodic = ArrayString::<1024>::new();
     crate::engine_status::line(&board, now_ns, &mut periodic).expect("periodic fits");
     let periodic = periodic.as_str();
     assert!(
@@ -159,7 +160,7 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_periodic_output() {
     assert!(periodic.ends_with(" · longest: librocksdb-sys · cc/c++ 42 s\n"), "{periodic}");
 
     // 3. Verify `show_activity` did not alter stage task counters.
-    let mut dump = FixedString::<{ 32 << 10 }>::new();
+    let mut dump = ArrayString::<{ 32 << 10 }>::new();
     write_status(&board, Heading::End, now_ns, &mut dump).expect("dump fits");
     assert_eq!(counts(dump.as_str(), Stage::Names), (0, 1, 100), "show_activity must not alter Names started count");
     assert_eq!(counts(dump.as_str(), Stage::Bodies), (0, 1, 400), "show_activity must not alter Bodies started count");

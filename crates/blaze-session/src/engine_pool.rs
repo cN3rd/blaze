@@ -18,7 +18,6 @@
 //! out of work to the phase's end.
 //!
 
-use core::alloc::Allocator;
 use core::fmt;
 use core::marker::PhantomData;
 use core::num::NonZeroU32;
@@ -27,10 +26,7 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_engine::{Buffer, Pool, Stage, Task};
-use blaze_own::planted::{Planted, Plants};
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
-use blaze_int::Int as _;
 use std::time::Instant as Clock;
 
 use crate::engine_status::Label;
@@ -50,7 +46,7 @@ pub(crate) trait Schedule: Copy + Default + Send + Sync + 'static {
     /// The chunks of `len` tasks on `workers` workers and `buffers` buffers: each chunk's first
     /// task, ascending, then `len`, into `starts` (cleared first). A pure function of its
     /// arguments, so a plan is the same on every run of one phase.
-    fn plan<A: Allocator>(len: usize, workers: usize, buffers: usize, starts: &mut Vec<usize, A>);
+    fn plan(len: usize, workers: usize, buffers: usize, starts: &mut Vec<usize>);
 
     /// How many claimers take `chunks` chunks: at most `buffers`, one buffer each.
     fn claimers(workers: usize, buffers: usize, chunks: usize) -> usize;
@@ -63,7 +59,7 @@ pub(crate) struct Static;
 impl Schedule for Static {
     const NAME: &'static str = "static";
 
-    fn plan<A: Allocator>(len: usize, _workers: usize, buffers: usize, starts: &mut Vec<usize, A>) {
+    fn plan(len: usize, _workers: usize, buffers: usize, starts: &mut Vec<usize>) {
         starts.clear();
         let parts = buffers.max(1);
         let per = (len / parts + usize::from(len % parts != 0)).max(1);
@@ -89,7 +85,7 @@ pub(crate) struct Guided;
 impl Schedule for Guided {
     const NAME: &'static str = "guided";
 
-    fn plan<A: Allocator>(len: usize, workers: usize, _buffers: usize, starts: &mut Vec<usize, A>) {
+    fn plan(len: usize, workers: usize, _buffers: usize, starts: &mut Vec<usize>) {
         starts.clear();
         let parts = workers.max(1).saturating_mul(4);
         let mut at = 0;
@@ -155,48 +151,44 @@ impl Piece {
 }
 
 /// The bugs a control plants in [`in_chunk_order`] (`tests/engine_pool_tests.rs`).
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PoolPlant {
     /// The code as it is.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the clean run of tests/engine_pool_tests.rs's control"))]
     None,
     /// The claimers' buffers left as they are, in claimer order: the merge's input then depends
     /// on which claimer ran which chunk.
     Concatenated,
 }
 
-impl Plants for PoolPlant {}
-
 #[cfg(test)]
 /// The claimers' lists (`parts`, each its chunks' items in the order it claimed them) as one
 /// list in chunk order, which is task order: left in `parts[0]`, the others emptied. `pieces` is
 /// one a chunk, in chunk order, `count` its items in this list. Nothing moves when the claimers'
 /// lists are in chunk order already (each claimer's chunks after the one before's).
-pub(crate) fn in_chunk_order<T, A: Allocator + Copy, F: Allocator>(
-    parts: &mut [&mut Vec<T, A>],
+pub(crate) fn in_chunk_order<T>(
+    parts: &mut [&mut Vec<T>],
     pieces: &[Piece],
     count: impl Fn(&Piece) -> usize,
-    scratch: F,
-    plant: impl Planted<PoolPlant>,
+    plant: PoolPlant,
 ) {
-    let Some(first) = parts.first() else { return };
+    if parts.is_empty() {
+        return;
+    }
     let mut last = 0;
     let in_order = pieces.iter().filter(|piece| piece.claimer != usize::MAX).all(|piece| {
         let after = piece.claimer >= last;
         last = piece.claimer;
         after
     });
-    if in_order || plant.has(PoolPlant::Concatenated) {
+    if in_order || plant == PoolPlant::Concatenated {
         return;
     }
-    let alloc = *first.allocator();
     let total = parts.iter().map(|part| part.len()).sum();
-    // alloc: the phase's results once more, in the buffers' own allocator (the request's), for
-    // the merge that reads them next.
-    let mut out = Vec::with_capacity_in(total, alloc);
-    let mut taken = Vec::with_capacity_in(parts.len(), scratch);
+    let mut out = Vec::with_capacity(total);
+    let mut taken = Vec::with_capacity(parts.len());
     for part in parts.iter_mut() {
-        taken.push(core::mem::replace(&mut **part, Vec::new_in(alloc)).into_iter());
+        taken.push(core::mem::take(&mut **part).into_iter());
     }
     for piece in pieces.iter().filter(|piece| piece.claimer != usize::MAX) {
         out.extend(taken[piece.claimer].by_ref().take(count(piece)));
@@ -284,18 +276,9 @@ impl Balance {
 pub(crate) struct Workers<'c, S: Schedule = Chosen> {
     workers: NonZeroU32,
     clock: &'c Clock,
-    /// One a task of the last phase: in the request's arena (engine_phase_mem.rs), as the pool
-    /// lives to the request's end.
+    /// One per task of the last phase.
     times: Vec<u64>,
-    /// What each task of the last phase used on its worker (D169): beside `times`, by task; a
-    /// task whose two snapshots were refused (it moved threads between them) says why.
-    used: Vec<Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>>,
-    /// Every task's use over every phase this pool ran, all on its workers' threads, none on
-    /// the command's: what the profile's reconciliation counts beside the command's phases.
-    used_all: blaze_mem::meter::Spread,
     board: &'c crate::engine_status::Board<'c>,
-    /// The request's arena: the claimers' logs.
-    alloc: SharedAlloc<'c>,
     balance: Balance,
     schedule: PhantomData<S>,
 }
@@ -309,9 +292,6 @@ pub(crate) struct WorkersOpts<'c> {
     /// Where each task says it runs (engine_status.rs): its start is the workers' scheduling
     /// point, refused once a stop is asked. The pool runs the `Outlines` phases alone.
     pub(crate) board: &'c crate::engine_status::Board<'c>,
-    /// The request's arena's handle (engine_phase_mem.rs `RequestMem::shared`): the tasks'
-    /// times.
-    pub(crate) alloc: SharedAlloc<'c>,
 }
 
 impl<'c> Workers<'c, Chosen> {
@@ -328,10 +308,7 @@ impl<'c, S: Schedule> Workers<'c, S> {
             workers: opts.workers,
             clock: opts.clock,
             times: Vec::new(),
-            used: Vec::new(),
-            used_all: blaze_mem::meter::Spread::NONE,
             board: opts.board,
-            alloc: opts.alloc,
             balance: Balance::default(),
             schedule: PhantomData,
         }
@@ -342,10 +319,6 @@ impl<'c, S: Schedule> Workers<'c, S> {
         &self.times
     }
 
-    /// Every task's use over every [`Pool::run`] so far: its sum, each counter's most, how many.
-    pub(crate) fn used_all(&self) -> blaze_mem::meter::Spread {
-        self.used_all
-    }
 
     /// The profile's pool line, for the phases so far.
     pub(crate) fn balance_line(&self, into: &mut impl fmt::Write) -> fmt::Result {
@@ -368,9 +341,8 @@ impl<'c, S: Schedule> Workers<'c, S> {
 impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
     type Cx = ();
 
-    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer<'a>], work: &(dyn Fn(&(), &Task, &mut Buffer<'a>) + Sync)) {
+    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer], work: &(dyn Fn(&(), &Task, &mut Buffer) + Sync)) {
         self.times.clear();
-        self.used.clear();
         if tasks.is_empty() || buffers.is_empty() {
             return;
         }
@@ -379,17 +351,14 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
         S::plan(tasks.len(), workers, buffers.len(), &mut starts);
         let chunks = starts.len().saturating_sub(1);
         self.times.resize(tasks.len(), 0);
-        self.used.resize(tasks.len(), Ok(blaze_mem::meter::Used::ZERO));
         let began = Clock::now();
-        let mut phase = PhaseBalance { tasks: tasks.len().widen_to::<u64>(), chunks: chunks.widen_to::<u64>(), workers: 1, ..PhaseBalance::default() };
+        let mut phase = PhaseBalance { tasks: (tasks.len() as u64), chunks: (chunks as u64), workers: 1, ..PhaseBalance::default() };
         for (at, task) in tasks.iter().enumerate() {
             let Some(running) = self.board.start(Stage::Outlines, || Label::debug(&task.planned.name), 0, self.board.now(self.clock)) else { break };
-            let metered = blaze_mem::meter::Meter::now();
             let task_began = Clock::now();
             work(&(), task, &mut buffers[0]);
             let time = crate::engine_times::ns(task_began.elapsed());
             self.times[at] = time;
-            self.used[at] = metered.used();
             phase.busy_ns = phase.busy_ns.saturating_add(time);
             phase.longest_ns = phase.longest_ns.max(time);
             running.end(self.board.now(self.clock));
@@ -399,8 +368,5 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
         self.balance.add(phase);
         // A task not run (a stop) left `Used::ZERO`: counted as nothing used, its time 0 too.
         // A refused pair is counted as refused beside the stretches, never as a zero one.
-        for used in self.used.iter() {
-            self.used_all.take_since(used);
-        }
     }
 }

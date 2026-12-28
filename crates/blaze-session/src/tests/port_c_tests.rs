@@ -554,22 +554,21 @@ fn open_flag_is_opt_in_for_run_and_refused_on_check() {
 
 #[test]
 fn flags_rerun_command_preserves_subcommand_flags_and_passthrough() {
-    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("frame");
     for sub in ["check", "build", "run", "test"] {
         let flags = crate::Flags { subcommand: sub, ..crate::Flags::empty() };
-        assert_eq!(flags.rerun_command_in(&frame), sub);
+        assert_eq!(flags.rerun_command(), sub);
     }
     let mut run = crate::RunOpts::default();
     run.check.checkout = Some("app");
     run.check.offline = true;
     run.args = vec!["--offline"];
     let flags = run.engine_flags().expect("run flags");
-    assert_eq!(flags.rerun_command_in(&frame), "run app --offline -- --offline");
+    assert_eq!(flags.rerun_command(), "run app --offline -- --offline");
     let mut test = crate::TestOpts::default();
     test.run.check.packages = vec!["grep", "ignore"];
     test.run.args = vec!["my_test"];
     assert_eq!(
-        test.engine_flags().expect("test flags").rerun_command_in(&frame),
+        test.engine_flags().expect("test flags").rerun_command(),
         "test -p grep -p ignore -- my_test"
     );
 }
@@ -705,8 +704,6 @@ fn build_and_check_parse_repeated_and_comma_separated_targets() {
 #[test]
 fn build_routes_binaries_under_their_target_directories() {
     use crate::graph::TargetTriple::{Aarch64UnknownLinuxGnu, X86_64UnknownLinuxGnu};
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("output paths frame");
     let both = || crate::BuildOpts {
         run: crate::RunOpts {
             check: crate::CheckOpts {
@@ -722,33 +719,33 @@ fn build_routes_binaries_under_their_target_directories() {
     let flags = specified.engine_flags().expect("multi-target build with directory");
     assert_eq!(flags.targets(), &[X86_64UnknownLinuxGnu, Aarch64UnknownLinuxGnu]);
     assert_eq!(
-        crate::build::output_path_in(&flags, X86_64UnknownLinuxGnu, "app", &frame),
+        crate::build::output_path(&flags, X86_64UnknownLinuxGnu, "app").as_deref(),
         Some("target/release/x86_64-unknown-linux-gnu/app")
     );
     assert_eq!(
-        crate::build::output_path_in(&flags, Aarch64UnknownLinuxGnu, "app", &frame),
+        crate::build::output_path(&flags, Aarch64UnknownLinuxGnu, "app").as_deref(),
         Some("target/release/aarch64-unknown-linux-gnu/app")
     );
     let defaults = both().engine_flags().expect("multi-target build without directory");
     assert_eq!(
-        crate::build::output_path_in(&defaults, X86_64UnknownLinuxGnu, "app", &frame),
+        crate::build::output_path(&defaults, X86_64UnknownLinuxGnu, "app").as_deref(),
         Some("target/blaze/x86_64-unknown-linux-gnu/app")
     );
     let mut one = crate::BuildOpts::default();
     one.run.check.targets = vec!["x86_64-unknown-linux-gnu,x86_64-unknown-linux-gnu"];
     let flags = one.engine_flags().expect("one distinct target");
-    assert_eq!(crate::build::output_path_in(&flags, X86_64UnknownLinuxGnu, "app", &frame), None);
+    assert_eq!(crate::build::output_path(&flags, X86_64UnknownLinuxGnu, "app"), None);
     one.output = Some("./existing");
     let flags = one.engine_flags().expect("single-target explicit output");
     assert_eq!(
-        crate::build::output_path_in(&flags, X86_64UnknownLinuxGnu, "app", &frame),
+        crate::build::output_path(&flags, X86_64UnknownLinuxGnu, "app").as_deref(),
         Some("./existing")
     );
     one.output = None;
     one.out_dir = Some("./artifacts");
     let flags = one.engine_flags().expect("single-target directory");
     assert_eq!(
-        crate::build::output_path_in(&flags, X86_64UnknownLinuxGnu, "app", &frame),
+        crate::build::output_path(&flags, X86_64UnknownLinuxGnu, "app").as_deref(),
         Some("./artifacts/app")
     );
 }
@@ -761,10 +758,10 @@ fn directory_read_hint_parses_without_consuming_program_arguments() {
     assert_eq!(parsed.pre_passthrough_positionals(), ["."]);
     assert_eq!(parsed.passthrough(), ["ends up underfull"]);
     assert_eq!(parsed.opt_all("grant"), ["fs-read=."]);
-    let mut grants = crate::grant_spec::GrantSpec::new_in(blaze_own::testing::heap().alloc());
+    let mut grants = crate::grant_spec::GrantSpec::new();
     grants.parse_shorthand("fs-read=.").expect("shorthand");
     assert_eq!(
-        grants.encode_wire(blaze_own::testing::heap().alloc()).expect("grant wire").as_str(),
+        grants.encode_wire().expect("grant wire").as_str(),
         "1:fs-read=."
     );
 }

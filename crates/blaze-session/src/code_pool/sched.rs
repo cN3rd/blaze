@@ -9,7 +9,7 @@
 //!    `test_drive` (test suites) and `test_bins` (`CARGO_BIN_EXE_*` helper binaries) sharing one
 //!    worker pool.
 
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::fmt;
 use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -18,17 +18,12 @@ use core::time::Duration;
 use blaze_engine::code_pool::relay::{self as code_relay, Relay as PoolRelay, RelayError, Reply};
 use blaze_engine::code_pool::{Affinity, Child, CodeKey as EngineCodeKey, Time, Worker};
 use blaze_engine::SMap;
-use crate::guarded::Scratch;
 use blaze_ladder::code_records::CodeKey;
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::closure::AffinityScheduler;
 use blaze_ladder::run::make_one::export_lto::ExportLtoMachine;
-use blaze_mem::Arena;
-use blaze_own::Alloc;
 use std::sync::Arc;
-use blaze_own::CachePadded;
-use blaze_own::Heap;
-use blaze_own::SharedAlloc;
+use crossbeam_utils::CachePadded;
 use std::vec::Vec;
 use blaze_run::jit_sched::{JitConfig, JitWorkerId, TierUpWorkerId};
 use std::path::Path;
@@ -38,7 +33,7 @@ use blaze_core::linked::channel::{ChannelError, WakePipe};
 use blaze_core::run_signals::By;
 use super::channel::{RecvError, SendError};
 
-use super::{PoolQueue, pool_queue};
+use super::{PoolQueue, TierStorage, pool_queue};
 use crate::engine_body_record::SyncTypedFrom;
 use crate::engine_status::Label;
 use crate::job_texts::Procs;
@@ -101,7 +96,7 @@ fn report_join(what: &'static str, err: &TaskError) {
 
 /// Consume every task even on failure. Return the first error and report
 /// additional failures that cannot be returned through this single result.
-fn join_workers(tasks: &mut Scratch<Task<'_>>) -> Result<(), TaskError> {
+fn join_workers(tasks: &mut Vec<Task<'_>>) -> Result<(), TaskError> {
     let mut joined = Ok(());
     while let Some(task) = tasks.pop() {
         let outcome = task.join().map(|_| ()).map_err(|_| TaskError {
@@ -120,7 +115,7 @@ fn join_workers(tasks: &mut Scratch<Task<'_>>) -> Result<(), TaskError> {
 
 /// An early return can bypass explicit shutdown. Once the channels are
 /// closed, consume each remaining linear task, even during unwinding.
-fn join_on_drop(tasks: &mut Scratch<Task<'_>>) {
+fn join_on_drop(tasks: &mut Vec<Task<'_>>) {
     if tasks.is_empty() {
         return;
     }
@@ -205,14 +200,14 @@ impl BatchWalkDriver {
         next_row: &mut usize,
         progress: WalkProgress<'_>,
         host: &mut H,
-        alloc: Alloc<'_>,
-        heap: &'static Heap,
+        alloc: std::alloc::Global,
+        heap: std::alloc::Global,
     ) -> Result<(), H::Error>
     where
         S: WorkerSource,
         H: BatchWalkHost<S::Grant, S::PendingBatch>,
     {
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         let pool_clock = PoolClock::new();
         let max_workers = config.worker_budget.min(MAX_WORKERS);
         let mut reporter = ProgressReporter::new(progress);
@@ -246,8 +241,8 @@ impl BatchWalkDriver {
         let inbox_cap = NonZeroUsize::new(per_worker.saturating_mul(2)).unwrap_or(NonZeroUsize::MIN);
         let done_cap = NonZeroUsize::new(max_workers.saturating_mul(per_worker).max(16))
             .unwrap_or(NonZeroUsize::MIN);
-        let inboxes = { let alloc = shared.local();
-            let mut inboxes: Scratch<PoolQueue<CompileRequest<S::Grant>>> = Scratch::with_capacity(max_workers, alloc);
+        let inboxes = { let alloc = std::alloc::Global;
+            let mut inboxes: Vec<PoolQueue<CompileRequest<S::Grant>>> = Vec::with_capacity(max_workers);
             for _ in 0..max_workers {
                 inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap, shared));
             }
@@ -255,12 +250,12 @@ impl BatchWalkDriver {
         };
         let done_ch =
             pool_queue::<WorkerDone<S::PendingBatch>>("blaze code_pool: walk done", done_cap, shared);
-        let procs_relay = WorkerProcsRelay::new(max_workers, shared);
+        let procs_relay = WorkerProcsRelay::new(max_workers);
         let procs_side = ProcsSide::of(procs);
         let active_slots = ActiveWorkerSlots::new_in(max_workers, reporter.is_active(), shared);
 
         std::thread::scope(|scope| {
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(max_workers, alloc) };
+        let mut tasks = { let alloc = std::alloc::Global; Vec::with_capacity(max_workers) };
         for worker_id in 0..max_workers {
             let Some(jobs_ref) = inboxes.get(worker_id) else {
                 break;
@@ -524,7 +519,7 @@ impl core::error::Error for TieredJitError {}
 /// A failed scratch reservation cancels the scope but returns an Ok task.
 /// Join newest first to recover that task's error before sibling cancellations.
 fn check_jit_start(
-    tasks: &mut Scratch<Task<'_>>,
+    tasks: &mut Vec<Task<'_>>,
     close: impl FnOnce(),
 ) -> Result<(), TieredJitError> {
     if let Err(stopped) = crate::check_cancelled() {
@@ -579,7 +574,7 @@ impl TierAdmission {
 
     fn for_pool(
         cache: Option<&super::body_cache::BlzlirBodyCache>,
-        shared: SharedAlloc<'static>,
+        shared: std::alloc::Global,
     ) -> Self {
         let budget = match cache {
             Some(cache) => Arc::clone(&cache.admission),
@@ -721,12 +716,12 @@ pub(crate) struct TieredJitPool<'s, 'n, 't, G, B> {
     clock: PoolClock,
     hand_wait: Duration,
     procs: Procs<'n>,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
     channels: Arc<TieredJitChannels<'t, G, B>>,
     admission: TierAdmission,
     compile_spawned: usize,
     tier_up_spawned: usize,
-    tasks: Scratch<Task<'s>>,
+    tasks: Vec<Task<'s>>,
 }
 
 impl<G, B> Drop for TieredJitPool<'_, '_, '_, G, B> {
@@ -908,19 +903,19 @@ impl TieredJitDriver {
         shared_front: &'s SharedLazyFrontHandle,
         procs: Procs<'n>,
         config: JitConfig,
-        tier_arena: &'t Arena,
+        tier_storage: &'t TierStorage,
         blzlir_cache: Option<&'s super::body_cache::BlzlirBodyCache>,
         machine: ExportLtoMachine,
         collect_sizes: bool,
         wake_override: Option<Arc<WakePipe>>,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
         S: WorkerSource + 's,
         'n: 's,
         't: 's,
     {
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         let (compile_want, tier_up_want) = Self::worker_split(config, wake_override.is_none());
         let total_slots = compile_want.saturating_add(tier_up_want).max(1);
 
@@ -950,7 +945,7 @@ impl TieredJitDriver {
                 compile_done: pool_queue("blaze code_pool: Tier-0 done", compile_done_cap, shared),
                 tier_up_inboxes,
                 tier_up_done: pool_queue("blaze code_pool: Tier-1 opt done", tier_done_cap, shared),
-                procs_relay: WorkerProcsRelay::with_wake(total_slots, Some(Arc::clone(&wake)), shared),
+                procs_relay: WorkerProcsRelay::with_wake(total_slots, Some(Arc::clone(&wake))),
                 wake,
                 stop: CachePadded::new(AtomicBool::new(false)),
             },
@@ -960,7 +955,7 @@ impl TieredJitDriver {
         let procs_side = ProcsSide::of(procs);
         let started_ns = clock.now_ns();
         let hand_wait = INTERACTIVE_HAND_WAIT;
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(total_slots, alloc) };
+        let mut tasks = { let alloc = std::alloc::Global; Vec::with_capacity(total_slots) };
 
         let mut compile_spawned = 0usize;
         for w in 0..compile_want {
@@ -1031,7 +1026,7 @@ impl TieredJitDriver {
                         &chans.tier_up_done,
                         Some(&chans.wake),
                         Some(&chans.stop),
-                        tier_arena,
+                        tier_storage,
                         blzlir_cache,
                         machine,
                         heap,
@@ -1100,11 +1095,11 @@ impl CachedLirChannels<'_> {
 pub(crate) struct CachedLirTierPool<'s, 't> {
     clock: PoolClock,
     hand_wait: Duration,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
     channels: Arc<CachedLirChannels<'t>>,
     admission: TierAdmission,
     spawned: usize,
-    tasks: Scratch<Task<'s>>,
+    tasks: Vec<Task<'s>>,
 }
 
 impl Drop for CachedLirTierPool<'_, '_> {
@@ -1199,16 +1194,16 @@ impl CachedLirTierDriver {
         scope: &'s Scope<'s, 'p>,
         clock: PoolClock,
         worker_want: usize,
-        tier_arena: &'t Arena,
+        tier_storage: &'t TierStorage,
         blzlir_cache: Option<&'s super::body_cache::BlzlirBodyCache>,
         machine: ExportLtoMachine,
         wake: Arc<WakePipe>,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where
         't: 's,
     {
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         let want = worker_want.clamp(1, MAX_WORKERS);
         let inbox_cap = NonZeroUsize::new(8).unwrap_or(NonZeroUsize::MIN);
         let done_cap = NonZeroUsize::new(want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
@@ -1225,7 +1220,7 @@ impl CachedLirTierDriver {
             },
             shared,
         );
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(want, alloc) };
+        let mut tasks = { let alloc = std::alloc::Global; Vec::with_capacity(want) };
         let mut spawned = 0usize;
         for tw in 0..want {
             let chans = Arc::clone(&channels);
@@ -1242,7 +1237,7 @@ impl CachedLirTierDriver {
                         &chans.done,
                         Some(&chans.wake),
                         &chans.stop,
-                        tier_arena,
+                        tier_storage,
                         blzlir_cache,
                         machine,
                     )
@@ -1333,7 +1328,7 @@ struct MultiSuiteChannels {
 }
 
 impl MultiSuiteChannels {
-    fn new(count: usize, shared: SharedAlloc<'static>) -> Self {
+    fn new(count: usize, shared: std::alloc::Global) -> Self {
         let cap = count.clamp(1, MAX_WORKERS);
         let cap_nz = NonZeroUsize::new(cap).unwrap_or(NonZeroUsize::MIN);
         let mut inboxes = Vec::with_capacity(cap);
@@ -1343,7 +1338,7 @@ impl MultiSuiteChannels {
         Self {
             inboxes,
             done: pool_queue("blaze code_pool: suite workers done", cap_nz, shared),
-            procs_relay: WorkerProcsRelay::new(cap, shared),
+            procs_relay: WorkerProcsRelay::new(cap),
         }
     }
 
@@ -1408,11 +1403,11 @@ pub(crate) struct MultiSuitePool<'s, 'n> {
     busy: Cell<usize>,
     asks_above_reserve: Cell<usize>,
     channels: Arc<MultiSuiteChannels>,
-    relay: RefCell<PoolRelay<'static, SuiteRequest, CodeRefusal, SuiteMade>>,
-    entry_suite: RefCell<SMap<'static, EngineCodeKey, SuiteId>>,
-    children: RefCell<Scratch<SuiteSlot>>,
-    fault: Cell<Option<RelayError>>,
-    tasks: Scratch<Task<'s>>,
+    relay: RefCell<PoolRelay<SuiteRequest, CodeRefusal, SuiteMade>>,
+    entry_suite: RefCell<SMap<EngineCodeKey, SuiteId>>,
+    children: RefCell<Vec<SuiteSlot>>,
+    fault: OnceCell<RelayError>,
+    tasks: Vec<Task<'s>>,
 }
 
 impl Drop for MultiSuitePool<'_, '_> {
@@ -1443,7 +1438,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
     /// Non-blockingly pumps worker proc-macro runner asks, completed entries, relay deadlines, and
     /// queued dispatches. Returns `true` if at least one finished entry was drained.
     pub(crate) fn pump(&self) -> Result<bool, MultiSuiteError> {
-        if let Some(fault) = self.fault.get() {
+        if let Some(fault) = self.fault.get().cloned() {
             return Err(MultiSuiteError::Relay(fault));
         }
         self.channels
@@ -1508,7 +1503,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
         key: Option<CodeKey>,
         job: SuiteRequest,
     ) -> Result<(), MultiSuiteError> {
-        if let Some(fault) = self.fault.get() {
+        if let Some(fault) = self.fault.get().cloned() {
             return Err(MultiSuiteError::Relay(fault));
         }
         let engine_key = key.map(|k| EngineCodeKey(k.0));
@@ -1540,7 +1535,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
         child: Child,
         with: impl FnOnce(Option<SuiteId>, Reply<'_, CodeRefusal, SuiteMade>) -> R,
     ) -> Result<Option<R>, MultiSuiteError> {
-        if let Some(fault) = self.fault.get() {
+        if let Some(fault) = self.fault.get().cloned() {
             return Err(MultiSuiteError::Relay(fault));
         }
         let producer = match self.children.borrow().get(child.0) {
@@ -1571,7 +1566,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
     /// owns `child`, while allowing sequential reuse of bounded slots (such as `test_bins`'s
     /// `MAX_CONNS` helper-binary peers) once the prior guard has dropped.
     pub(crate) fn asker(&self, child: Child) -> Result<SuiteAsker<'_, 's, 'n>, MultiSuiteError> {
-        if let Some(fault) = self.fault.get() {
+        if let Some(fault) = self.fault.get().cloned() {
             return Err(MultiSuiteError::Relay(fault));
         }
         self.children
@@ -1589,7 +1584,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
         self.channels.close();
         let joined = join_workers(&mut self.tasks);
         let dropped = self.channels.drain();
-        (joined.map(|()| dropped), self.fault.get())
+        (joined.map(|()| dropped), self.fault.take())
     }
 }
 
@@ -1611,9 +1606,7 @@ impl Drop for SuiteAsker<'_, '_, '_> {
         if let Err(fault) = result {
             // Relay::exited may already have withdrawn the ask before its pool step
             // fails. Keep the first fault sticky so no caller reuses a partial exit.
-            if self.pool.fault.get().is_none() {
-                self.pool.fault.set(Some(fault));
-            }
+            let _ = self.pool.fault.set(fault);
         }
     }
 }
@@ -1634,19 +1627,19 @@ impl MultiSuiteDriver {
         typed: SyncTypedFrom<'t>,
         procs: Procs<'n>,
         config: MultiSuiteConfig,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<MultiSuitePool<'s, 'n>, MultiSuiteError>
     where
         'n: 's,
         't: 's,
     {
-        let shared = heap.shared();
+        let shared = std::alloc::Global;
         let want_workers = config.workers.clamp(1, MAX_WORKERS);
         let channels = Arc::new_in(MultiSuiteChannels::new(want_workers, shared), shared);
         let procs_side = ProcsSide::of(procs);
         let hand_wait = config.hand_wait;
 
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(want_workers, alloc) };
+        let mut tasks = { let alloc = std::alloc::Global; Vec::with_capacity(want_workers) };
         for w in 0..want_workers {
             let chans = Arc::clone(&channels);
             match std::thread::Builder::new().name("blaze code_pool: multi-suite worker".into())
@@ -1686,7 +1679,6 @@ impl MultiSuiteDriver {
         // entire original budget for demand.
         let asks = if worker_count > 1 { config.most_asks.saturating_mul(2) } else { config.most_asks };
         let opts = code_relay::Options {
-            alloc: shared,
             hash_seed: config.hash_seed,
             children: config.children,
             workers: worker_count,
@@ -1705,8 +1697,8 @@ impl MultiSuiteDriver {
                 return Err(MultiSuiteError::Relay(err));
             }
         };
-        let children = { let alloc = heap.alloc();
-            let mut slots = Scratch::with_capacity(config.children, alloc);
+        let children = { let alloc = std::alloc::Global;
+            let mut slots = Vec::with_capacity(config.children);
             slots.resize(config.children, SuiteSlot::Fresh);
             slots
         };
@@ -1720,9 +1712,9 @@ impl MultiSuiteDriver {
             asks_above_reserve: Cell::new(asks - config.most_asks),
             channels,
             relay: RefCell::new(relay),
-            entry_suite: RefCell::new(SMap::new_in(shared)),
+            entry_suite: RefCell::new(SMap::new()),
             children: RefCell::new(children),
-            fault: Cell::new(None),
+            fault: OnceCell::new(),
             tasks,
         })
     }
@@ -1730,14 +1722,13 @@ impl MultiSuiteDriver {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_run::first_call::Symbol as RunSymbol;
     use blaze_run::jit_sched::{JitEffect, JitEvent, JitScheduler, JobClass, RunId, Waiter};
     use blaze_run::{Nanos, ThreadId};
     use blaze_typeck::ItemKey;
 
     use super::{
-        Affinity, Arc, Arena, AtomicBool, CachePadded, CachedLirChannels, CachedLirTierDriver,
+        Affinity, Arc, TierStorage, AtomicBool, CachePadded, CachedLirChannels, CachedLirTierDriver,
         CachedLirWork, Child, CompileRequest, Duration, JitConfig, JitWorkerId,
         MAX_WORKERS, NonZeroUsize, Ordering, PoolClock, PoolRelay, Procs, RecvError, RelayError,
         SharedLazyFrontHandle, SuiteSlot, TierAdmission, TierUpWorkerId, TieredJitDriver,
@@ -1750,7 +1741,6 @@ mod tests {
         const COUNT: usize = 128;
         let now = Time(0);
         let mut relay = PoolRelay::<(), ()>::new(now, code_relay::Options {
-            alloc: heap().shared(),
             hash_seed: 1,
             children: COUNT,
             workers: 1,
@@ -1796,8 +1786,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn guest_exit_cancels_queued_cached_lir_without_closing_replies() {
-            let shared = heap().shared();
-            let arena = Arena::new(blaze_mem::Tag::Other);
+            let shared = std::alloc::Global;
+            let arena = TierStorage::default();
             let mut inboxes = Vec::new();
             inboxes.push(pool_queue("cached ticket", NonZeroUsize::MIN, shared));
             let channels = CachedLirChannels {
@@ -1837,11 +1827,11 @@ mod tests {
             (MAX_WORKERS - 1, 1)
         );
 
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let mut actual = cfg;
         actual.compile_workers = u32::try_from(compile).expect("worker count fits u32");
         actual.tier_up_workers = u32::try_from(opt).expect("worker count fits u32");
-        let mut sched = JitScheduler::new(actual, alloc).expect("scheduler");
+        let mut sched = JitScheduler::new(actual).expect("scheduler");
         let mut effects = Vec::new();
         let run = RunId(0);
         for (id, proactive, priority) in [(1u8, true, 500), (2, true, 900), (3, false, 64), (4, false, 128)] {
@@ -1877,7 +1867,7 @@ mod tests {
 
     #[test]
     fn demand_blocks_both_opt_paths_until_the_last_completion() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let cache = crate::code_pool::body_cache::BlzlirBodyCache::new_in(shared);
         let cached = TierAdmission::for_pool(Some(&cache), shared);
         let full = TierAdmission::for_pool(Some(&cache), shared);
@@ -1905,7 +1895,7 @@ mod tests {
 
     #[test]
     fn abandoning_one_pool_releases_only_its_own_admissions() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let cache = crate::code_pool::body_cache::BlzlirBodyCache::new_in(shared);
         let cached = TierAdmission::for_pool(Some(&cache), shared);
         let full = TierAdmission::for_pool(Some(&cache), shared);
@@ -1922,7 +1912,7 @@ mod tests {
 
     #[test]
     fn threshold_flood_preserves_cached_lir_budget_and_stops_refilling() {
-        let gate = TierAdmission::for_pool(None, heap().shared());
+        let gate = TierAdmission::for_pool(None, std::alloc::Global);
         let failed = gate.dispatch_opt(true, || {
             Err(TieredJitError::InvalidTierUpWorker { worker: 1, spawned: 1 })
         });
@@ -1941,9 +1931,9 @@ mod tests {
 
     #[test]
     fn tiered_jit_scheduler_reserves_demand_worker_and_routes_affinity() {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         let cfg = JitConfig::new(2, 1, Nanos(10_000_000_000));
-        let mut sched = JitScheduler::new(cfg, alloc).expect("scheduler");
+        let mut sched = JitScheduler::new(cfg).expect("scheduler");
         let mut effects = Vec::new();
 
         // Speculative work may occupy at most 1 of 2 workers (1 reserved for Demand).
@@ -2004,11 +1994,11 @@ mod tests {
         use blaze_ladder::body_ids::{LocalEnclosers, Order, RowKind};
         use blaze_ladder::code_records::{Builder, export_machine};
         use blaze_ladder::front2::program::lazy::SharedLazyFront;
-        use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
-        use blaze_ladder::run::make_one::{NamesRecords, SecondCheck};
+        use blaze_ladder::front2::source::{Load, LoadedExpansion};
+        use blaze_ladder::run::make_one::SecondCheck;
+        use crate::run_names::NamesStorage;
         use blaze_ladder::run::special::MakerStart;
         use blaze_ladder::run::OverflowChecks;
-        use blaze_mem::Frame;
         use blaze_run::SlotId;
         use crate::code_pool::worker::{WorkerEpochParts, WorkerInitError};
 
@@ -2025,28 +2015,26 @@ mod tests {
         }
         impl WorkerSource for StubSource {
             type Grant = ();
+            type EpochScratch = ();
+            type EpochStorage<'e> = ();
             type Typing<'w> = SecondCheck where Self: 'w;
             type PendingBatch = ();
 
-            fn open_epoch<'w>(
+            fn epoch_storage<'e>(&'e self, _: &'e ()) {}
+
+            fn open_epoch<'w, 'e: 'w>(
                 &'w self,
                 _worker: usize,
-                frame: &'w Frame,
+                _epoch: &'w (),
+                storage: &'w NamesStorage<'w>,
                 _shared_front: &SharedLazyFrontHandle,
                 _procs: Procs<'w>,
-            ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError> {
-                let alloc = frame.alloc(blaze_own::Erased::new(frame)).handle();
-                let load: &'w StubLoad = frame.alloc(StubLoad);
-                let log: &'w Log<'w> = frame.alloc(Log::new(&[], alloc));
-                let records: &'w Records<'w> = frame.alloc(Records::new(&[], load, log, frame, alloc));
+            ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError>
+            where
+                Self: 'e,
+            {
                 Ok(WorkerEpochParts {
-                    names: NamesRecords {
-                        records,
-                        frame,
-                        lang_crates: &[],
-                        body_sources: None,
-                        impl_shelf: None,
-                    },
+                    names: storage.empty_test_records(&StubLoad),
                     typing: SecondCheck,
                 })
             }
@@ -2057,12 +2045,12 @@ mod tests {
 
         }
 
-        let heap = heap();
-        let alloc = heap.alloc();
-        let shared = heap.shared();
+        let heap = std::alloc::Global;
+        let alloc = std::alloc::Global;
+        let shared = std::alloc::Global;
         let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
         let machine = export_machine(isa);
-        let tier_arena = Arena::new(blaze_mem::Tag::Other);
+        let tier_storage = TierStorage::default();
         let cache = crate::code_pool::body_cache::BlzlirBodyCache::new_in(shared);
         let builder = match crate::run_parent::builder_for(
             "2024",
@@ -2089,7 +2077,7 @@ mod tests {
                 scope,
                 pool_clock,
                 usize::try_from(tier_up_want).unwrap_or(usize::MAX),
-                &tier_arena,
+                &tier_storage,
                 Some(&cache),
                 machine,
                 Arc::clone(&wake),
@@ -2129,7 +2117,7 @@ mod tests {
                 &shared_front,
                 Procs::None,
                 pool_cfg,
-                &tier_arena,
+                &tier_storage,
                 Some(&cache),
                 machine,
                 false,
@@ -2169,7 +2157,7 @@ mod tests {
             // 3. Drive `JitScheduler` with affinity landing on the HIGHEST worker ID
             //    `JitWorkerId(compile_want - 1)` and prove it completes cleanly with 0
             //    `CompileWorkerIdle` / `CompileWorkerMismatch` errors!
-            let mut sched = JitScheduler::new(sched_cfg, alloc).expect("scheduler");
+            let mut sched = JitScheduler::new(sched_cfg).expect("scheduler");
             let mut effects = Vec::new();
             let run = RunId(0);
             let sym = [0x42u8; 32];

@@ -15,6 +15,12 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
+bytemuck = "1"
+crossbeam-utils = "0.8"
+elsa = "1.11.2"
+self_cell = "1.3.0"
+rustc_lexer.workspace = true
 tempfile.workspace = true
 papaya.workspace = true
 indexmap.workspace = true
@@ -69,16 +75,12 @@ blaze-ids.workspace = true
 # The macOS SDK, resolved once at the command's edge (`SDKROOT`, else xcrun): the native
 # build-script runner takes its folder, and the scripts' keys its identity (sdk.rs, scripts.rs).
 blaze-apple-sdk.workspace = true
-# Vec, SortedMap, VecDeque in the command's frame.
-# `syscalls::snapshot`: the memory layer's own system calls, counted and timed, for the profile's
-# `memory` line (rule 17).
-# D169's meter: what each phase, stage, task and body used (phases.rs, engine_pool.rs), and the
-# store's asks and puts (engine_records.rs, engine_store.rs).
 # `blaze run`'s program after its check: the walking skeleton's straight line, lower to call
 # (tests/ladder/README.md).
 blaze-ladder.workspace = true
+blaze-comptime-sys.workspace = true
 blaze-tier.workspace = true
-# Persisted cross-run `BPG1` PGO profiles (`pgo_store.rs`, shared by primary JIT runs/builds and `--aot-experimental`).
+# Encoded LIR and static profile weights.
 blaze-lir.workspace = true
 # `blaze build --aot-experimental` (engine_export.rs): experimental standalone native AArch64 executable writer (Mach-O on macOS,
 # ELF PIE on Linux), pure `#![no_std]` with zero third-party deps.
@@ -99,7 +101,6 @@ sha2.workspace = true
 object.workspace = true
 rand = { workspace = true, features = ["sys_rng"] }
 glob.workspace = true
-# Strict JSON build/check/run/test specs and emit-mode parsing.
 # Shared no_std runtime helpers for core `blaze` and `git`-style sibling tool binaries (`tool_dispatch.rs`, `guarded`, `checkout`).
 blaze-tool-rt = { workspace = true, features = ["auth", "pkg-index"] }
 # Canonical dynamic data `Value` / `ToValue` for structured encoding (`bin_shelf.rs`, `engine_heads_once.rs`).
@@ -192,8 +193,6 @@ blaze-sim.workspace = true
 flate2.workspace = true
 # world_run.rs: a program's LIR run on the reference evaluator, with fuel.
 blaze-lir = { workspace = true, features = ["eval"] }
-# world_comptime.rs: the D175 rung compared by `first_difference`.
-blaze-comptime-sys.workspace = true
 
 [lints]
 workspace = true

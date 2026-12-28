@@ -30,7 +30,6 @@ use blaze_drive::Key;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 use blaze_keyed::store::StoreError;
 
-use crate::guarded::Scratch;
 use super::roots::{Answer, Rooted};
 
 pub(crate) use blaze_cli_core::store_consts::StoreAlloc;
@@ -71,7 +70,7 @@ pub(crate) const SMALL_COMMIT_BYTES: u64 = 256 << 10;
 /// `InArena`: the one copy a put makes is read in place by every reader and snapshot; a phase
 /// boundary is a checkpoint ([`PlainPlace::checkpoint`]: staging only past [`COMMIT_BYTES`] or
 /// [`CHECKPOINT_AGE_NS`]), and the commit after the answer writes the rest.
-pub(crate) const VISIBILITY: Visibility = Visibility::InArena { shared: blaze_mem::Kept(blaze_mem::Tag::Store) };
+pub(crate) const VISIBILITY: Visibility = Visibility::InArena { shared: std::alloc::Global };
 
 /// Under `Visibility::InArena`, a phase boundary stages a batch once its oldest put has waited
 /// this long. A short incremental command generally writes one segment per namespace after
@@ -350,7 +349,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// Parallel phase checkpoint.
     pub(crate) fn checkpoint_par<P: Par>(&mut self, par: &P) -> Result<bool, PlaceError> {
         let uncommitted = self.lent.uncommitted_bytes();
-        if self.lent.visibility() == Visibility::AfterCommit {
+        if matches!(self.lent.visibility(), Visibility::AfterCommit) {
             self.flush_intermediate_par(par)?;
             return Ok(true);
         }
@@ -455,7 +454,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// Parallel stage-boundary flush.
     pub(crate) fn flush_puts_if_large_par<P: Par>(&mut self, par: &P) -> Result<bool, PlaceError> {
         let uncommitted = self.lent.uncommitted_bytes();
-        if self.lent.visibility() == Visibility::AfterCommit {
+        if matches!(self.lent.visibility(), Visibility::AfterCommit) {
             if uncommitted > 0 {
                 self.flush_intermediate_par(par)?;
                 return Ok(true);
@@ -542,9 +541,9 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         }
         let tag = ReservedTag::Drive.tag();
         let alloc = *lent.alloc();
-        let mut with_crc = { Scratch::with_capacity(items.len(), alloc) };
+        let mut with_crc = { Vec::with_capacity(items.len()) };
         if items.len() >= 32 && par.workers() > 1 {
-            let mut crcs = { Scratch::with_capacity(items.len(), alloc) };
+            let mut crcs = { Vec::with_capacity(items.len()) };
             crcs.resize(items.len(), 0);
             let partitions = par.workers().saturating_mul(2);
             let grain = (1 + (items.len() - 1) / partitions).max(8);
@@ -652,7 +651,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
             return Ok(Rooted::new(CasKey(blaze_ids::ContentId([0; 32]))));
         }
         let alloc = *self.lent.alloc();
-        let mut cas = { Scratch::with_capacity(keys.len(), alloc) };
+        let mut cas = { Vec::with_capacity(keys.len()) };
         cas.extend(keys.iter().map(|key| CasKey(key.0)));
         Ok(Rooted::new(self.lent.root_for(name, cas.as_slice(), ROOT_LIFE_NS)?))
     }
@@ -668,9 +667,9 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
             return Ok(Rooted::new(CasKey(blaze_ids::ContentId([0; 32]))));
         }
         let alloc = *self.lent.alloc();
-        let mut cas = { Scratch::with_capacity(keys.len(), alloc) };
+        let mut cas = { Vec::with_capacity(keys.len()) };
         cas.extend(keys.iter().map(|key| CasKey(key.0)));
-        let mut indexes = { Scratch::with_capacity(owners.len().saturating_add(1), alloc) };
+        let mut indexes = { Vec::with_capacity(owners.len().saturating_add(1)) };
         indexes.push(self.lent.index(cas.as_slice())?);
         for owner in owners {
             if let Some(beside) = self.beside(*owner)? {
@@ -702,7 +701,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// `Plain::index_beside`): put with its owner, before any root names it.
     pub(crate) fn index_beside(&self, owner: Key, keys: &[Key]) -> Result<CasKey, PlaceError> {
         let alloc = *self.lent.alloc();
-        let mut cas = { Scratch::with_capacity(keys.len(), alloc) };
+        let mut cas = { Vec::with_capacity(keys.len()) };
         cas.extend(keys.iter().map(|key| CasKey(key.0)));
         Ok(self.lent.index_beside(CasKey(owner.0), cas.as_slice())?)
     }

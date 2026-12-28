@@ -32,9 +32,7 @@ fn sharing_for(crate_public: bool, ran_as: RanAs, crate_subject: ContentId, scri
 #[test]
 fn a_native_script_record_and_its_reader_stay_local() -> Result<(), EncodeError> {
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let script_subject = ContentId([1; 32]);
     let crate_subject = ContentId([2; 32]);
     let dep_subject = ContentId([3; 32]);
@@ -44,8 +42,8 @@ fn a_native_script_record_and_its_reader_stay_local() -> Result<(), EncodeError>
     let script_out = ContentId([4; 32]);
     // The `Script` record (its payload's first byte says how it ran: a fact for `--stats`, which
     // sharing does not read) and the crate's `CrateScope` reading it and a public dependency.
-    let script_record = write_plain(script, ContentId([6; 32]), script_out, &[], &[RanAs::Native.wire_byte()], alloc);
-    let reader_record = write_plain(reader, ContentId([7; 32]), ContentId([8; 32]), &[(dep, ContentId([5; 32])), (script, script_out)], &[], alloc);
+    let script_record = write_plain(script, ContentId([6; 32]), script_out, &[], &[RanAs::Native.wire_byte()]);
+    let reader_record = write_plain(reader, ContentId([7; 32]), ContentId([8; 32]), &[(dep, ContentId([5; 32])), (script, script_out)], &[]);
 
     let script_bytes = script_record.try_as_slice()?;
     let reader_bytes = reader_record.try_as_slice()?;
@@ -80,9 +78,7 @@ fn native_placement_with_different_sdk_ids_are_two_keys() {
 
 #[test]
 fn public_impl_bucket_record_is_publishable_and_private_stays_local() -> Result<(), EncodeError> {
-    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let scope_subject = ContentId([10; 32]);
     let tables_subject = ContentId([11; 32]);
     let private_subject = ContentId([12; 32]);
@@ -90,8 +86,8 @@ fn public_impl_bucket_record_is_publishable_and_private_stays_local() -> Result<
     let tables_name = Name::new(Kind::ImplBucket, tables_subject);
     let private_name = Name::new(Kind::CrateScope, private_subject);
 
-    let public_tables = write_plain(tables_name, ContentId([1; 32]), ContentId([2; 32]), &[(scope_name, ContentId([3; 32]))], &[], alloc);
-    let tainted_tables = write_plain(tables_name, ContentId([1; 32]), ContentId([2; 32]), &[(private_name, ContentId([4; 32]))], &[], alloc);
+    let public_tables = write_plain(tables_name, ContentId([1; 32]), ContentId([2; 32]), &[(scope_name, ContentId([3; 32]))], &[]);
+    let tainted_tables = write_plain(tables_name, ContentId([1; 32]), ContentId([2; 32]), &[(private_name, ContentId([4; 32]))], &[]);
 
     let mut sharing = ToolchainCrates::new();
     sharing.add_public(&[scope_subject, tables_subject]);

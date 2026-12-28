@@ -20,17 +20,15 @@ use blaze_ladder::body_ids::{BodyId, DeclaredList, EntryBuffer, Make, Read, RowK
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::EntryForm as LineForm;
 use blaze_ladder::run::special::EntryLine;
-use blaze_ladder::format_covariant;
 use std::string::String as CapString;
 use blaze_tier::record::{self, BasicDeclares, Emitted, Reloc, RelocKind};
-use blaze_mem::{Frame, Tag};
 
 use super::{
-    Alloc, BodyIds, Builder, Built, ByHash, COLD_DEPTH2_MAX_TEXT_BYTES, COLD_PREFETCH_FANOUT,
-    COLD_SPEC_MAX_TEXT_BYTES, CapScratch, CapVec, CodeBuilder, CodeKey, CodeRefusal, CodeStore,
+    BodyIds, Builder, Built, ByHash, COLD_DEPTH2_MAX_TEXT_BYTES, COLD_PREFETCH_FANOUT,
+    COLD_SPEC_MAX_TEXT_BYTES, CapVec, CodeBuilder, CodeKey, CodeRefusal, CodeStore,
     CodeSymbol, Codes, Datum, Down, EntryError, ExecutedSym, Exit, Folder, Form, Front, Gate, Isa,
     ItemKey, Kept, Lazy, List, ListHeld, Met, Needed, Needs, NotRunnable, OptOverride, Os,
-    OverflowChecks, ParentError, PgoWeights, PooledJob, PooledLookup, Publication, RecordId,
+    OverflowChecks, ParentError, PooledJob, PooledLookup, Publication, RecordId,
     Resolve, Resolved, Row, RunError, Runnable, Sent, Settings, Slot, SpecGroup, SpecialMade,
     SpeculatedSym, Start, StartHead, Symbol, Tally, Tier, TierName, TodayGroup, TodayRows, Up,
     VerifiedRecordBytes, WireOut, ahead_of, ahead_of_closed, cold_spec_limit, content_key, split,
@@ -50,22 +48,22 @@ fn list_head() -> StartHead {
 }
 
 /// Encode individual test rows under [`LISTED`].
-fn listed<'a>(lines: &[Line], alloc: Alloc<'a>) -> CapScratch<u8> {
+fn listed<'a>(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
     {
-        let mut bytes = CapScratch::new(alloc);
+        let mut bytes = std::vec::Vec::new();
         start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes).expect("a small list");
         bytes
     }
 }
 
 /// The list in `bytes` read back under its own certificate: today's rows.
-pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> TodayRows<'b> {
+pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: std::alloc::Global) -> TodayRows<'b> {
     let start_list::Held::Today(rows) = start_list::read(bytes, alloc).expect("the list reads").under(&LISTED) else { panic!("the list under its own certificate is not today's") };
     rows
 }
 
 /// The groups of the list in `bytes`, under its own certificate.
-fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> CapVec<TodayGroup<'b>> {
+fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: std::alloc::Global) -> CapVec<TodayGroup<'b>> {
     let mut out = CapVec::new();
     out.extend(today_rows(bytes, alloc).groups());
     out
@@ -132,16 +130,14 @@ impl Resolve for Fixed {
 /// an unknown symbol with a record fails it.
 #[test]
 fn a_symbol_is_declared_once_and_an_unknown_one_refused() {
-    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut needs = Needs::new(alloc);
     let mut inbox = need(Needed::Symbol(Symbol([1; 32])));
     inbox.extend_from_slice(&need(Needed::Slot(Slot(0))));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([9; 32]))));
     let half = need(Needed::Symbol(Symbol([2; 32])));
     inbox.extend_from_slice(&half[..3]);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     let taken = needs.serve(&mut Fixed, &inbox, &mut out).expect("served");
     assert_eq!(taken, inbox.len() - 3, "a frame not all here is left for the next read");
     assert_eq!(frames(&out), ["Declare [(1, 0)]", "Publish 0 10", "Publish 0 10", "Failed Unresolved"]);
@@ -184,9 +180,7 @@ impl Resolve for Counting {
 /// Prints "run_parent resolve: 1, 2 and 9 asked once each; Declare before Publish; ahead rows ask nothing".
 #[test]
 fn a_symbol_is_resolved_once_and_declared_before_published() {
-    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut counting = Counting { asks: CapVec::new(), one: [Symbol([2; 32]), Symbol([3; 32])], two: [Symbol([1; 32])] };
     let mut needs = Needs::new(alloc);
     let mut inbox = need(Needed::Symbol(Symbol([1; 32])));
@@ -196,7 +190,7 @@ fn a_symbol_is_resolved_once_and_declared_before_published() {
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([9; 32]))));
     inbox.extend_from_slice(&need(Needed::Slot(Slot(1))));
     inbox.extend_from_slice(&need(Needed::Slot(Slot(1))));
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     let taken = needs.serve(&mut counting, &inbox, &mut out).expect("served");
     assert_eq!(taken, inbox.len());
     assert_eq!(
@@ -216,7 +210,7 @@ fn a_symbol_is_resolved_once_and_declared_before_published() {
     ];
     let mut ahead = Needs::new(alloc);
     let mut none = Counting { asks: CapVec::new(), one: [Symbol([2; 32]), Symbol([3; 32])], two: [Symbol([1; 32])] };
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     let list = listed(&rows, alloc);
     ahead.place_ahead(&today_groups(&list, alloc), &mut out).expect("placed");
     ahead.serve(&mut none, &need(Needed::Symbol(Symbol([6; 32]))), &mut out).expect("served");
@@ -397,7 +391,7 @@ impl Start for ToyStart {
         Some(ItemKey(self.root))
     }
 
-    fn special(&self, _symbol: &CodeSymbol, _builder: &Builder, _store: &mut dyn CodeStore, _alloc: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> {
+    fn special(&self, _symbol: &CodeSymbol, _builder: &Builder, _store: &mut dyn CodeStore, _alloc: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
         Ok(None)
     }
 }
@@ -659,9 +653,7 @@ fn symbols(declares: &[Symbol]) -> std::vec::Vec<Symbol> {
 /// Prints "lazy parent: first run made 1 of 4 reached-or-declared, second run found 1 made 0".
 #[test]
 fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -702,9 +694,7 @@ fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
 /// Prints "lazy parent: an unchecked body refused by name, an unknown symbol Unknown".
 #[test]
 fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -736,9 +726,7 @@ fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
 /// Prints "lazy parent: a body with no typed record is refused by the gate before the reader".
 #[test]
 fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -768,16 +756,14 @@ fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
 /// Prints "lazy parent: the personality named before the first publish; none for abort".
 #[test]
 fn the_personality_is_named_before_the_first_publish() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut kept = { CapScratch::new(alloc) };
-    let mut out = wire_out(alloc);
+    let mut kept = { std::vec::Vec::new() };
+    let mut out = wire_out();
     let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut out).expect("the roots");
     assert_eq!(head.personality, Some(CodeSymbol(symbol_of(PERSONALITY).0)), "the roots' head names no routine");
     needs.serve(&mut lazy, &need(Needed::Symbol(symbol_of(MAIN))), &mut out).expect("served");
@@ -787,7 +773,7 @@ fn the_personality_is_named_before_the_first_publish() {
     assert!(published > 1, "a record was published before the personality was named: {said:?}");
     assert!(said[published].starts_with("Publish 1 "), "main was not published under the slot after the routine's: {said:?}");
     let mut abort = Needs::new(alloc);
-    let mut nothing = wire_out(alloc);
+    let mut nothing = wire_out();
     abort.name_personality(None, &mut nothing).expect("nothing to name");
     assert!(nothing.is_empty(), "a program built to abort was told a personality: {:?}", frames(&nothing));
     println!("lazy parent: the personality named before the first publish; none for abort");
@@ -802,9 +788,7 @@ fn the_personality_is_named_before_the_first_publish() {
 /// Prints "lazy parent: today's list placed cold; a row without its file resolved; a placed row's callee made alone".
 #[test]
 fn a_list_under_todays_certificate_starts_cold() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -812,14 +796,14 @@ fn a_list_under_todays_certificate_starts_cold() {
     let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let line = first.head().expect("the roots");
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     needs.serve(&mut first, &need(Needed::Symbol(symbol_of(MAIN))), &mut out).expect("served");
     drop(first);
     let mut rows = first_lines(&needs);
     // A row whose file is gone: b, with a record never filed.
     let gone = Row { symbol: symbol_of(B), key: CodeKey(blaze_ids::ContentId([0xb; 32])), record: RecordId([0xee; 32]) };
     rows.push(Line::Code(gone));
-    let mut bytes = { CapScratch::new(alloc) };
+    let mut bytes = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes) }).expect("two rows");
     let start_list::Held::Today(placed) = start_list::read(bytes.as_slice(), alloc).expect("a list").under(&LISTED) else { panic!("today's list read as another's") };
 
@@ -827,8 +811,8 @@ fn a_list_under_todays_certificate_starts_cold() {
     calls.set(0);
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut kept = { CapScratch::new(alloc) };
-    let mut out = wire_out(alloc);
+    let mut kept = { std::vec::Vec::new() };
+    let mut out = wire_out();
     let entry = ahead_of(Some(placed), &mut lazy, &mut needs, &mut kept, &mut out).expect("placed");
     assert_eq!(entry, line, "the list's head is not the one written");
     let mut kept_lines = CapVec::new();
@@ -863,9 +847,7 @@ fn a_list_under_todays_certificate_starts_cold() {
 /// Prints "lazy parent: an unreached callee walked to from the roots; rows stepped ahead served once".
 #[test]
 fn an_unreached_callee_is_walked_to_from_the_roots() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -910,9 +892,7 @@ fn an_unreached_callee_is_walked_to_from_the_roots() {
 /// Prints "lazy parent: statics told once with the first record, Declare Data Publish; second run found 3".
 #[test]
 fn a_records_statics_are_told_once_before_its_publish() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -945,7 +925,7 @@ fn a_records_statics_are_told_once_before_its_publish() {
 
     let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     needs.serve(&mut again, &need(Needed::Symbol(symbol_of(SHOUT))), &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = CapVec::new();
@@ -1000,15 +980,13 @@ impl Resolve for TwoNamers {
 /// Prints "run_parent: a record naming a static sent before is a group after the datum's; one never sent is refused".
 #[test]
 fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
-    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut namers = TwoNamers { told: [Datum { symbol: Symbol([0x51; 32]), record: RecordId([0x52; 32]) }], s: [Symbol([0x51; 32])], rogue: [Symbol([0x77; 32])] };
     let mut needs = Needs::new(alloc);
     let mut inbox = need(Needed::Symbol(Symbol([1; 32])));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([2; 32]))));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([3; 32]))));
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     needs.serve(&mut namers, &inbox, &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = CapVec::new();
@@ -1025,7 +1003,7 @@ fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
         "the first answers are not each a group in order, the datum once before its first namer"
     );
 
-    let mut rogue = wire_out(alloc);
+    let mut rogue = wire_out();
     match needs.serve(&mut namers, &need(Needed::Symbol(Symbol([4; 32]))), &mut rogue) {
         Err(ParentError::StaticUnsent { record, symbol, touches_tls: false, .. }) if record == [40; 32] && symbol == [0x77; 32] => {}
         refused => panic!("a record naming a static never sent was not refused by name: {refused:?}"),
@@ -1098,22 +1076,20 @@ pub(super) fn statics_before_publish(bytes: &[u8], folder: &ToyFolder) -> Result
 /// Prints "wire checker: a Publish before its Data is caught".
 #[test]
 fn the_wire_checker_catches_a_publish_before_its_data() {
-    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut folder = ToyFolder::default();
     let mut entry: CapVec<u8> = CapVec::new();
     static_rows(SHOUT, |bytes| entry.extend_from_slice(bytes));
     entry.extend_from_slice(&SHOUT.to_le_bytes());
     let record = (&mut folder).file(&entry).expect("filed");
     let data = [Datum { symbol: static_of(S), record: RecordId([1; 32]) }, Datum { symbol: static_of(T), record: RecordId([2; 32]) }];
-    let publish = |out: &mut WireOut<Alloc<'_>>| Down::Publish { slot: Slot(0), tier: Tier::Zero, record }.encode(0, out).expect("Publish encodes");
-    let send = |out: &mut WireOut<Alloc<'_>>| Down::Data { data: List::of(&data) }.encode(1, out).expect("Data encodes");
-    let mut wrong = wire_out(alloc);
+    let publish = |out: &mut WireOut| Down::Publish { slot: Slot(0), tier: Tier::Zero, record }.encode(0, out).expect("Publish encodes");
+    let send = |out: &mut WireOut| Down::Data { data: List::of(&data) }.encode(1, out).expect("Data encodes");
+    let mut wrong = wire_out();
     publish(&mut wrong);
     send(&mut wrong);
     assert!(statics_before_publish(&wrong, &folder).is_err(), "a Publish before its Data passed the checker");
-    let mut right = wire_out(alloc);
+    let mut right = wire_out();
     send(&mut right);
     publish(&mut right);
     assert_eq!(statics_before_publish(&right, &folder), Ok(1));
@@ -1140,14 +1116,12 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
 /// Prints "wire: every Publish stands on its statics; 5 + 7 + 1 publishes checked; the descriptor told once, before its first namer".
 #[test]
 fn every_publish_stands_on_its_statics_on_the_wire() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     let mut needs = Needs::new(alloc);
     let first = {
         let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
@@ -1167,7 +1141,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     rows.extend(first.iter().filter_map(Line::code).map(|row| row.symbol));
     assert_eq!(rows.as_slice(), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "the start list lost a first answer, a namer of a static or not");
 
-    let mut again = wire_out(alloc);
+    let mut again = wire_out();
     let list = listed(&first, alloc);
     {
         let groups = today_groups(&list, alloc);
@@ -1184,7 +1158,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     // rows published again.
     assert_eq!(statics_before_publish(&again, &folder), Ok(7), "run 2: {:?}", frames(&again));
 
-    let mut thready = wire_out(alloc);
+    let mut thready = wire_out();
     {
         let mut needs = Needs::new(alloc);
         let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: THREADY }, &mut folder, &mut store, builder(), alloc);
@@ -1219,13 +1193,11 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
 /// Prints "wire: a vtable's datum is sent before its first namer, once; a cut `Data` is caught".
 #[test]
 fn a_record_naming_a_vtable_stands_on_its_datum() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     let first = {
         let mut needs = Needs::new(alloc);
         let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN }, &mut folder, &mut store, builder(), alloc);
@@ -1310,7 +1282,7 @@ impl Start for Headed {
         self.toy.maker_entry()
     }
 
-    fn special(&self, symbol: &CodeSymbol, builder: &Builder, store: &mut dyn CodeStore, alloc: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> {
+    fn special(&self, symbol: &CodeSymbol, builder: &Builder, store: &mut dyn CodeStore, alloc: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
         self.toy.special(symbol, builder, store, alloc)
     }
 }
@@ -1374,9 +1346,7 @@ impl<'t> Front for Landing<'t> {
 /// Prints "lazy parent: no routine, `main` runs and `a` is refused: <error>".
 #[test]
 fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN };
 
@@ -1421,9 +1391,9 @@ struct Recorder {
 impl blaze_cli_core::status::Watch for Recorder {
     fn see(&self, step: blaze_cli_core::status::Step<'_>) {
         let mut seen = self.seen.borrow_mut();
-        let owner = Alloc::global();
+        let owner = std::alloc::Global;
         { 
-            seen.push(format_covariant(owner, format_args!("{step:?}")));
+            seen.push(std::fmt::format(format_args!("{step:?}")));
         }
     }
 
@@ -1440,8 +1410,8 @@ struct Watched<'t> {
     named: &'t Cell<usize>,
 }
 
-fn toy_path<'a>(item: u128, alloc: Alloc<'a>) -> CapString {
-    format_covariant(alloc, format_args!("toy::{item:#x}"))
+fn toy_path<'a>(item: u128, alloc: std::alloc::Global) -> CapString {
+    std::fmt::format(format_args!("toy::{item:#x}"))
 }
 
 impl Publication for Watched<'_> {
@@ -1485,7 +1455,7 @@ impl<'t> Front for Watched<'t> {
 
     fn path_of(&mut self, item: ItemKey) -> Option<Box<str>> {
         self.named.set(self.named.get() + 1);
-        Some(Box::from(toy_path(item.0, Alloc::global()).as_str()))
+        Some(Box::from(toy_path(item.0, std::alloc::Global).as_str()))
     }
 
     fn watch(&self) -> &dyn blaze_cli_core::status::Watch {
@@ -1502,14 +1472,12 @@ impl<'t> Front for Watched<'t> {
 /// Prints "run events: first run [..]; second run [..]".
 #[test]
 fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts, named) = (Cell::new(0), Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN };
-    let resolving = |item: u128| format_covariant(alloc, format_args!("Resolving {{ path: Some({:?}) }}", toy_path(item, alloc).as_str()));
+    let resolving = |item: u128| std::fmt::format(format_args!("Resolving {{ path: Some({:?}) }}", toy_path(item, alloc).as_str()));
 
     let first = Recorder { seen: core::cell::RefCell::new(CapVec::new()), paths: true };
     let mut lazy = Lazy::new(Watched { toy: toy(), watch: &first, named: &named }, &mut folder, &mut store, builder(), alloc);
@@ -1547,12 +1515,10 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
 /// Prints "native: the library told first, its words slots 0 and 1; told late refused".
 #[test]
 fn the_native_library_is_the_first_frame() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let words = [Symbol([7; 32]), Symbol([8; 32])];
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     needs.tell_native(RecordId([5; 32]), &words, &mut out).expect("told first");
     needs.name_personality(Some(CodeSymbol([9; 32])), &mut out).expect("the personality named");
     let said = frames(&out);
@@ -1564,9 +1530,9 @@ fn the_native_library_is_the_first_frame() {
     assert_eq!(pairs.as_slice(), [(words[0], 0), (words[1], 1)], "the words were not numbered in word order");
 
     let mut late = Needs::new(alloc);
-    let mut before = wire_out(alloc);
+    let mut before = wire_out();
     late.name_personality(Some(CodeSymbol([9; 32])), &mut before).expect("the personality named");
-    let mut after = wire_out(alloc);
+    let mut after = wire_out();
     match late.tell_native(RecordId([5; 32]), &words, &mut after) {
         Err(ParentError::NativeLate { slots: 1 }) => {}
         refused => panic!("a late library was not refused: {refused:?}"),
@@ -1581,9 +1547,7 @@ fn the_native_library_is_the_first_frame() {
 /// sends `Down::Native` at most once even if multiple foreign publications follow.
 #[test]
 fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let word_a = Symbol([1; 32]);
     let word_b = Symbol([2; 32]);
     let foreign_1 = Symbol([3; 32]);
@@ -1622,7 +1586,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
 
     let mut needs = Needs::new(alloc);
     needs.arm_lazy_native(library, &words);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     needs.name_personality(Some(CodeSymbol([9; 32])), &mut out).expect("personality");
 
     let mut model = LazyModel { foreign_1, foreign_2 };
@@ -1664,11 +1628,9 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
 
 #[test]
 fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_without_resolving() {
-    let frame = Frame::with_reserve(1 << 18, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
 
     let fn_sym = Symbol([0x11; 32]);
     let callee_sym = Symbol([0x22; 32]);
@@ -1739,7 +1701,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
             panic!("pre-published symbol must not hit the resolver");
         }
     }
-    let mut reply = wire_out(alloc);
+    let mut reply = wire_out();
     needs.serve(&mut NeverResolve, &need(Needed::Symbol(fn_sym)), &mut reply).expect("answered from cache");
     let (item, _) = split(&reply).expect("whole frame").expect("one reply");
     assert!(matches!(Down::decode(item).expect("valid"), (_, Down::Publish { record, .. }) if record == fn_rec));
@@ -1753,9 +1715,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
 /// `closed_crates_digest` moved), places ZERO groups.
 #[test]
 fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -1764,7 +1724,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let old_head = StartHead { line: EntryLine { form: blaze_ladder::run::special::EntryForm::Unit, symbol: CodeSymbol([0xee; 32]) }, personality: None };
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     needs.serve(&mut first, &need(Needed::Symbol(symbol_of(MAIN))), &mut out).expect("main served");
     needs.serve(&mut first, &need(Needed::Symbol(symbol_of(A))), &mut out).expect("a served");
     drop(first);
@@ -1773,7 +1733,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     assert_eq!(rows.len(), 2, "expected MAIN and A rows");
     let Line::Code(main_row) = rows[0] else { panic!("expected code row for MAIN") };
     let Line::Code(a_row) = rows[1] else { panic!("expected code row for A") };
-    let mut bytes = { CapScratch::new(alloc) };
+    let mut bytes = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes) }).expect("encoded list");
 
     // Read under a DIFFERENT certificate -> Held::Other(symbols).
@@ -1789,8 +1749,8 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     calls.set(0);
     let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs2 = Needs::new(alloc);
-    let mut kept = { CapScratch::new(alloc) };
-    let mut out2 = wire_out(alloc);
+    let mut kept = { std::vec::Vec::new() };
+    let mut out2 = wire_out();
     let head = ahead_of_closed(symbols, &closed, &mut lazy, &mut needs2, &mut kept, &mut out2).expect("ahead_of_closed");
     assert_eq!(starts.get(), 1, "ahead_of_closed must build today's fresh StartHead from roots");
     assert_ne!(head, old_head, "ahead_of_closed must never reuse the old certificate's StartHead");
@@ -1809,133 +1769,17 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let empty_closed = crate::test_cache::VerifiedClosedContents::empty(alloc);
     let mut lazy3 = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs3 = Needs::new(alloc);
-    let mut kept3 = { CapScratch::new(alloc) };
-    let mut out3 = wire_out(alloc);
+    let mut kept3 = { std::vec::Vec::new() };
+    let mut out3 = wire_out();
     let _ = ahead_of_closed(symbols, &empty_closed, &mut lazy3, &mut needs3, &mut kept3, &mut out3).expect("empty closed");
     assert!(kept3.is_empty(), "empty VerifiedClosedContents must place zero groups");
 }
 
 #[test]
-fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculative_errors() {
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
-
-    let mut store = MemoryStore::new_in(alloc);
-    let mut folder = ToyFolder::default();
-    let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-    lazy.make_by(Codes::Pooled);
-
-    // 1. Begin MAIN on demand, verify duplicate demand returns AlreadyInFlight with 0 duplicate makes.
-    let main_sym = symbol_of(MAIN);
-    let PooledLookup::Begun(main_job) = lazy.begin_pooled_demand(&main_sym, shared).expect("begin MAIN") else {
-        panic!("expected Begun(MAIN)");
-    };
-    assert_eq!(main_job.symbol, main_sym.0);
-    assert_eq!(lazy.in_flight_len(), 1);
-    let PooledLookup::AlreadyInFlight { waiting_on } = lazy.begin_pooled_demand(&main_sym, shared).expect("dup MAIN") else {
-        panic!("expected AlreadyInFlight(MAIN)");
-    };
-    assert_eq!(waiting_on, main_sym.0);
-    assert_eq!(calls.get(), 0, "main thread maker must not run under Codes::Pooled");
-
-    // 2. Finish MAIN with PGO weights ranking B (1000) above A (50); verify callees returned in B, A order!
-    let worker_calls = Cell::new(0);
-    let mut worker_maker = ToyMaker { calls: &worker_calls, typed: true };
-    let mut main_entry = EntryBuffer::new();
-    main_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(main_job.proof), main_job.name.as_slice(), &mut main_entry).expect("make MAIN");
-    let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    pgo.insert(symbol_of(A).0, 50);
-    pgo.insert(symbol_of(B).0, 1000);
-    let mut callees = CapVec::new();
-    let mut cached_ready = CapVec::new();
-    assert!(
-        lazy.finish_pooled_symbol(main_sym.0, main_entry.as_slice(), None, None, Some(&pgo), 64, shared, &mut callees, &mut cached_ready)
-            .expect("finish MAIN")
-    );
-    assert_eq!(callees.len(), 2, "MAIN declares both B and A");
-    assert_eq!(callees[0].0.symbol, symbol_of(B).0, "higher-PGO callee B must be ranked first");
-    assert_eq!(callees[0].1, 1000);
-    assert_eq!(callees[1].0.symbol, symbol_of(A).0, "lower-PGO callee A must be ranked second");
-    assert_eq!(callees[1].1, 50);
-    // Both A and B are concurrently in_flight now!
-    assert_eq!(lazy.in_flight_len(), 2);
-
-    // 3. Publish MAIN while A and B are BOTH still in_flight (zero head-of-line blocking!).
-    let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
-    assert!(needs.answer(Needed::Symbol(main_sym), &mut lazy, &mut out).expect("answer MAIN"));
-
-    // 4. Demand B (upgrades in-place from Speculative -> Demand) and finish B while A stays in_flight!
-    let b_sym = symbol_of(B);
-    let PooledLookup::AlreadyInFlight { waiting_on } = lazy.begin_pooled_demand(&b_sym, shared).expect("demand B") else {
-        panic!("expected AlreadyInFlight(B)");
-    };
-    assert_eq!(waiting_on, b_sym.0);
-    let b_job = callees.remove(0).0;
-    let a_job = callees.remove(0).0;
-    let mut b_entry = EntryBuffer::new();
-    b_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(b_job.proof), b_job.name.as_slice(), &mut b_entry).expect("make B");
-    let mut b_callees = CapVec::new();
-    let mut b_cached_ready = CapVec::new();
-    assert!(
-        lazy.finish_pooled_symbol(b_sym.0, b_entry.as_slice(), None, None, Some(&pgo), 64, shared, &mut b_callees, &mut b_cached_ready)
-            .expect("finish B")
-    );
-    assert!(matches!(lazy.begin_pooled_demand(&b_sym, shared).expect("B ready"), PooledLookup::Ready));
-    assert!(needs.answer(Needed::Symbol(b_sym), &mut lazy, &mut out).expect("answer B while A still in_flight"));
-
-    // 5. Fail speculative A: held until actually demanded (returns Ok(None)); demanding A surfaces CodeRefused!
-    let make_refusal = |msg: &str| {
-        let mut s = blaze_own::String::new_in(shared);
-        s.push_str(msg);
-        CodeRefusal { at: None, cause: None, walk: s, instance: None, site: None, whole: true }
-    };
-    match lazy.fail_pooled_demand(a_job.symbol, make_refusal("speculative failure")).unwrap() {
-        None => {}
-        Some(err) => panic!("speculative refusal must be held, not surfaced immediately: {err:?}"),
-    }
-    assert!(!lazy.has_in_flight(a_job.symbol));
-    match lazy.begin_pooled_demand(&symbol_of(A), shared) {
-        Err(ParentError::CodeRefused { symbol, .. }) => assert_eq!(symbol, a_job.symbol),
-        Err(other) => panic!("demanding A after held speculative refusal must surface CodeRefused, got Err({other:?})"),
-        Ok(PooledLookup::Ready) => panic!("demanding A after held speculative refusal must surface CodeRefused, got Ok(Ready)"),
-        Ok(PooledLookup::Unknown) => panic!("demanding A after held speculative refusal must surface CodeRefused, got Ok(Unknown)"),
-        Ok(PooledLookup::Begun(_)) => panic!("demanding A after held speculative refusal must surface CodeRefused, got Ok(Begun)"),
-        Ok(PooledLookup::AlreadyInFlight { waiting_on }) => {
-            panic!("demanding A after held speculative refusal must surface CodeRefused, got Ok(AlreadyInFlight({waiting_on:?}))")
-        }
-    }
-
-    // 6. Now begin A on Demand and fail it: must return Ok(Some(CodeRefused)) immediately!
-    let PooledLookup::Begun(a_demand_job) = lazy.begin_pooled_demand(&symbol_of(A), shared).expect("re-begin A") else {
-        panic!("expected Begun(A)");
-    };
-    let surfaced = lazy.fail_pooled_demand(a_demand_job.symbol, make_refusal("demand failure")).unwrap();
-    match surfaced {
-        Some(ParentError::CodeRefused { symbol, .. }) => assert_eq!(symbol, a_demand_job.symbol, "demand refusal must surface immediately"),
-        other => panic!("demand refusal must surface immediately, got {other:?}"),
-    }
-    assert_eq!(lazy.in_flight_len(), 0);
-}
-
-/// Regression for Root Cause B (`run_parent.rs::begin_pooled_demand`): probing an unknown symbol
-/// while speculative jobs are in flight must NOT upgrade those speculative jobs to `Demand`, and
-/// must settle `PooledLookup::Unknown` (and `Needs::answer` -> `Resolved::Unknown`) promptly once
-/// the in-flight window drains instead of re-chaining indefinitely onto unrelated speculative work.
-#[test]
 fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_drains() {
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let frame = match Frame::with_reserve(1 << 20, Tag::Other) {
-        Ok(f) => f,
-        Err(err) => panic!("frame: {err:?}"),
-    };
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let heap = std::alloc::Global;
+    let shared = std::alloc::Global;
+    let alloc = std::alloc::Global;
 
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
@@ -1956,7 +1800,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     let mut cached_ready = CapVec::new();
     assert!(
         must_ok(
-            lazy.finish_pooled_symbol(main_sym.0, main_entry.as_slice(), None, None, None, 64, shared, &mut callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(main_sym.0, main_entry.as_slice(), None, None, 64, shared, &mut callees, &mut cached_ready),
             "finish MAIN",
         )
     );
@@ -1987,7 +1831,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     cached_ready.clear();
     assert!(
         must_ok(
-            lazy.finish_pooled_symbol(first_wait, first_entry.as_slice(), None, None, None, 64, shared, &mut next_callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(first_wait, first_entry.as_slice(), None, None, 64, shared, &mut next_callees, &mut cached_ready),
             "finish first",
         )
     );
@@ -2009,7 +1853,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     cached_ready.clear();
     assert!(
         must_ok(
-            lazy.finish_pooled_symbol(second_sym, second_entry.as_slice(), None, None, None, 64, shared, &mut second_callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(second_sym, second_entry.as_slice(), None, None, 64, shared, &mut second_callees, &mut cached_ready),
             "finish second",
         )
     );
@@ -2021,7 +1865,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     for (job, _) in next_callees.into_iter().chain(second_callees.into_iter()) {
         let sym = job.symbol;
         let _ = must_ok(lazy.begin_pooled_demand(&unknown_sym, shared), "probe with leaf in_flight");
-        let mut msg = blaze_own::String::new_in(shared);
+        let mut msg = String::new();
         msg.push_str("speculative dead-code refusal");
         match lazy.fail_pooled_demand(
             sym,
@@ -2050,7 +1894,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
         let mut r3 = CapVec::new();
         assert!(
             must_ok(
-                lazy.finish_pooled_symbol(sym, leaf_entry.as_slice(), None, None, None, 64, shared, &mut c3, &mut r3),
+                lazy.finish_pooled_symbol(sym, leaf_entry.as_slice(), None, None, 64, shared, &mut c3, &mut r3),
                 "finish leaf",
             )
         );
@@ -2063,7 +1907,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
         "unknown symbol must settle PooledLookup::Unknown once original in-flight window drains"
     );
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     assert!(
         must_ok(needs.answer(Needed::Symbol(unknown_sym), &mut lazy, &mut out), "answer unknown"),
         "Needs::answer must emit Unknown failure immediately instead of returning Waiting"
@@ -2072,11 +1916,9 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
 
 #[test]
 fn needs_o1_symbol_slot_key_try_answer_settled_and_fail_overran() {
-    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
 
     let sym1 = Symbol([1; 32]);
     let sym9 = Symbol([9; 32]);
@@ -2109,317 +1951,6 @@ fn needs_o1_symbol_slot_key_try_answer_settled_and_fail_overran() {
     );
 }
 
-#[test]
-fn prewarm_pgo_frontier_cold_start_bfs_and_publish_unsolicited() {
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
-
-    let mut store = MemoryStore::new_in(alloc);
-    // Warm ONLY `MAIN` and `A` in `store` (leaving `B` and `LEAF` as cache misses), then start
-    // a cold `Lazy` with NO prior `start_list` (`prior_symbols = None`).
-    {
-        let mut folder = ToyFolder::default();
-        let (calls, starts) = (Cell::new(0), Cell::new(0));
-        let mut seed_lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-        let mut seed_needs = Needs::new(alloc);
-        let mut seed_out = wire_out(alloc);
-        assert!(seed_needs.answer(Needed::Symbol(symbol_of(MAIN)), &mut seed_lazy, &mut seed_out).expect("seed MAIN"));
-        assert!(seed_needs.answer(Needed::Symbol(symbol_of(A)), &mut seed_lazy, &mut seed_out).expect("seed A"));
-    }
-
-    let mut folder = ToyFolder::default();
-    let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-    lazy.make_by(Codes::Pooled);
-
-    let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    pgo.insert(symbol_of(MAIN).0, 100);
-    pgo.insert(symbol_of(A).0, 900);
-    pgo.insert(symbol_of(B).0, 500);
-    pgo.insert(symbol_of(LEAF).0, 1200);
-
-    let mut jobs: CapVec<(PooledJob, u64)> = CapVec::new();
-    let mut cached_ready: CapVec<([u8; 32], u64)> = CapVec::new();
-    let enqueued = lazy.prewarm_pgo_frontier(None, &[], Some(&pgo), 64, shared, &mut jobs, &mut cached_ready);
-    assert_eq!(calls.get(), 0, "cold-start PGO frontier warm-up must not compile on the main thread");
-    assert_eq!(enqueued, 2, "must enqueue both uncached B and transitive uncached LEAF");
-
-    // Cached ancestors `MAIN` and `A` are stepped via BFS into `ahead` and reported in `cached_ready`.
-    assert_eq!(
-        cached_ready.as_slice(),
-        &[(symbol_of(MAIN).0, 100), (symbol_of(A).0, 900)],
-        "cached MAIN then cached A must be staged in BFS weight order"
-    );
-    // Uncached misses are begun in descending PGO weight order (`LEAF` 1200 before `B` 500).
-    assert_eq!(jobs.len(), 2);
-    assert_eq!(jobs[0].0.symbol, symbol_of(LEAF).0);
-    assert_eq!(jobs[0].1, 1200);
-    assert_eq!(jobs[1].0.symbol, symbol_of(B).0);
-    assert_eq!(jobs[1].1, 500);
-
-    // Proactively publish `cached_ready` via `Needs::publish_unsolicited` without any `Up::Need`.
-    let mut needs = Needs::new(alloc);
-    let mut out = wire_out(alloc);
-    for &(sym, _) in cached_ready.iter() {
-        assert!(
-            needs.publish_unsolicited(SpeculatedSym(Symbol(sym)), &mut lazy, &mut out).expect("publish cached"),
-            "settled ahead symbol must publish unsolicited"
-        );
-    }
-    assert!(needs.symbol_slot_key(&symbol_of(MAIN).0).is_some(), "MAIN slot/key bound by publish_unsolicited");
-    assert!(needs.symbol_slot_key(&symbol_of(A).0).is_some(), "A slot/key bound by publish_unsolicited");
-    assert!(
-        first_lines(&needs).is_empty(),
-        "unsolicited speculative publications MUST NOT pollute first_answer/start_list until actually executed"
-    );
-    assert!(!needs.is_executed(&symbol_of(MAIN).0));
-    assert!(!needs.is_executed(&symbol_of(A).0));
-
-    // Marking symbols as actually executed (demand trap or non-zero TierUpUp::Heat) commits them to start_list.
-    assert!(needs.mark_executed(ExecutedSym(symbol_of(MAIN))).expect("mark MAIN"));
-    assert!(needs.mark_executed(ExecutedSym(symbol_of(A))).expect("mark A"));
-    assert!(!needs.mark_executed(ExecutedSym(symbol_of(MAIN))).expect("repeat MAIN"), "second mark_executed is idempotent");
-    assert_eq!(first_lines(&needs).len(), 2, "executed symbols must commit to first_answer rows");
-
-    // Repeat call for already-published symbol, in-flight symbol, or unknown symbol is a non-blocking no-op.
-    let before = out.len();
-    assert!(!needs.publish_unsolicited(SpeculatedSym(symbol_of(MAIN)), &mut lazy, &mut out).expect("repeat MAIN"));
-    assert!(!needs.publish_unsolicited(SpeculatedSym(symbol_of(B)), &mut lazy, &mut out).expect("in-flight B"));
-    assert!(!needs.publish_unsolicited(SpeculatedSym(Symbol([0xEE; 32])), &mut lazy, &mut out).expect("unknown"));
-    assert_eq!(out.len(), before, "no-op publish_unsolicited calls must emit zero wire bytes");
-}
-
-#[test]
-fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
-    const FAN_ROOT: u128 = 0x7000;
-    const FAN_COUNT: usize = 24;
-    const FAN_BASE: u128 = 0x7100;
-
-    fn fan_name(item: u128) -> [u8; 20] {
-        name_of(item)
-    }
-    fn fan_sym(item: u128) -> Symbol {
-        symbol_of(item)
-    }
-
-    struct FanForm;
-    impl Form for FanForm {
-        fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
-            let mut at = 0;
-            while at + 20 <= entry.len() {
-                let item = u128::from_le_bytes(entry[at..at + 16].try_into().expect("item"));
-                let len = usize::try_from(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len"))).unwrap_or(usize::MAX);
-                let name = &entry[at + 20..at + 20 + len];
-                out.push(ItemKey(item), name);
-                at += 20 + len;
-            }
-            Ok(())
-        }
-    }
-    static FAN_FORM: FanForm = FanForm;
-
-    struct FanStart {
-        root_name: [u8; 20],
-    }
-    impl Start for FanStart {
-        fn head(&self) -> StartHead {
-            StartHead {
-                line: EntryLine { form: LineForm::Unit, symbol: CodeSymbol(fan_sym(FAN_ROOT).0) },
-                personality: None,
-            }
-        }
-        fn root_count(&self) -> usize {
-            1
-        }
-        fn root_row(&self, _i: usize) -> (ItemKey, &[u8]) {
-            (ItemKey(FAN_ROOT), &self.root_name)
-        }
-        fn maker_entry(&self) -> Option<ItemKey> {
-            Some(ItemKey(FAN_ROOT))
-        }
-        fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> {
-            Ok(None)
-        }
-    }
-
-    struct FanIds {
-        reads: [Read; 1],
-    }
-    impl BodyIds for FanIds {
-        fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-            Some(BodyId {
-                key: blaze_ids::ContentId::of("fanout test body", &item.0.to_le_bytes()),
-                reads: &self.reads,
-            })
-        }
-        fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
-            (*fact == FACT).then_some(DIGEST)
-        }
-        fn crate_fact(&self, _item: ItemKey) -> Option<Read> {
-            Some(self.reads[0])
-        }
-    }
-    impl Gate for FanIds {
-        fn runnable(&self, item: ItemKey) -> Result<Runnable, NotRunnable> {
-            Checked::Clean.runs(item)
-        }
-    }
-
-    struct FanMaker;
-    impl Make for FanMaker {
-        type Error = RunError;
-        type Grant = crate::code_pool::PoolGrant<Runnable>;
-        fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            { 
-                if tabled.0 == FAN_ROOT {
-                    for i in 0..FAN_COUNT {
-                        let callee = FAN_BASE + (i as u128);
-                        let n = fan_name(callee);
-                        entry.extend_from_slice(&callee.to_le_bytes());
-                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
-                        entry.extend_from_slice(&n);
-                    }
-                }
-                entry.extend_from_slice(&tabled.0.to_le_bytes());
-            }
-            Ok(())
-        }
-        fn make_static(&mut self, _: &Self::Grant, _: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            Ok(())
-        }
-        fn make_thread_local(&mut self, _: &Self::Grant, _: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            Ok(())
-        }
-        fn verify(&mut self, _: ItemKey, _: &[u8], _: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, RunError> {
-            Ok(None)
-        }
-    }
-
-    struct FanFront;
-    impl Publication for FanFront {
-        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
-            Ok(false)
-        }
-    }
-    impl Front for FanFront {
-        type Start = FanStart;
-        type Ids = FanIds;
-        type Maker = FanMaker;
-        fn start(&mut self) -> Result<FanStart, ParentError> {
-            Ok(FanStart { root_name: fan_name(FAN_ROOT) })
-        }
-        fn ids(&mut self) -> Result<FanIds, ParentError> {
-            Ok(FanIds { reads: [Read { fact: FACT, digest: DIGEST }] })
-        }
-        fn maker(&mut self, _: &FanStart, _: &FanIds) -> Result<FanMaker, ParentError> {
-            Ok(FanMaker)
-        }
-        fn form(&self) -> &dyn Form {
-            &FAN_FORM
-        }
-        fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
-            Ok(entry)
-        }
-        fn statics_named(&self, _: &[u8], _: &mut CapVec<Symbol>) -> Result<(), EntryError> {
-            Ok(())
-        }
-        fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
-            Ok(())
-        }
-    }
-
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
-
-    let mut store = MemoryStore::new_in(alloc);
-    // 1. Test `finish_pooled_symbol` prefetching > 16 PGO-weighted direct callees (24 callees with `spec_limit = 24`).
-    {
-        let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(FanFront, &mut folder, &mut store, builder(), alloc);
-        lazy.make_by(Codes::Pooled);
-        let root_sym = fan_sym(FAN_ROOT);
-        let PooledLookup::Begun(root_job) = lazy.begin_pooled_demand(&root_sym, shared).expect("begin root") else {
-            panic!("expected Begun(FAN_ROOT)");
-        };
-        let mut root_entry = EntryBuffer::new();
-        let mut worker = FanMaker;
-        root_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(root_job.proof), root_job.name.as_slice(), &mut root_entry).expect("make root");
-        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        for i in 0..FAN_COUNT {
-            pgo.insert(
-                fan_sym(FAN_BASE + (i as u128)).0,
-                crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD + (i as u64),
-            );
-        }
-        let mut callees = CapVec::new();
-        let mut cached_ready = CapVec::new();
-        assert!(
-            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, Some(&pgo), FAN_COUNT, shared, &mut callees, &mut cached_ready)
-                .expect("finish root")
-        );
-        assert_eq!(callees.len(), FAN_COUNT, "hot PGO-weighted spec_limit=24 must prefetch all 24 callees (past old cap of 16)");
-        assert_eq!(lazy.in_flight_len(), FAN_COUNT);
-        lazy.withdraw_all_in_flight().expect("withdraw");
-
-        // Only half a deeper hop fits before cumulative credit runs out.
-        // Return its rows to Waiting so restarting from edge zero would duplicate them.
-        let mut wave = crate::code_pool::ReachableWave::for_run(false, alloc).expect("cold wave");
-        wave.ready(root_sym.0, 1);
-        let cold = crate::code_pool::ReachableRoots(None);
-        let half = COLD_PREFETCH_FANOUT / 2;
-        let limit = FAN_COUNT + half;
-        callees.clear();
-        for pass in 0..2 {
-            let (parent, depth) = wave.next_parent(limit).expect("remaining edges");
-            assert_eq!((parent, depth), (root_sym.0, 2));
-            lazy.prefetch_wave(parent, depth, &cold, limit, shared, None, &mut wave, &mut callees, &mut cached_ready);
-            assert_eq!(callees.len(), (pass + 1) * half);
-            assert_eq!(lazy.tally().wave_resumed_jobs, pass * half);
-            lazy.withdraw_all_in_flight().expect("release wave permits");
-            if pass == 0 {
-                assert!(!lazy.can_prefetch_wave(limit));
-                for _ in 0..half {
-                    lazy.note_executed_speculative();
-                }
-            }
-        }
-        assert_eq!(wave.next_parent(limit), None, "resume must preserve deeper-hop fanout");
-        let unique: BTreeSet<_> = callees.iter().map(|(job, _)| job.symbol).collect();
-        assert_eq!(unique.len(), COLD_PREFETCH_FANOUT);
-    }
-
-    // 2. Now `FAN_ROOT` is cached in `store`: test `prewarm_pgo_frontier` with `prior_symbols = None`
-    // and `spec_limit = 20` (> 16, < 24) picks the top 20 callees in strict descending PGO weight order.
-    {
-        let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(FanFront, &mut folder, &mut store, builder(), alloc);
-        lazy.make_by(Codes::Pooled);
-        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        pgo.insert(fan_sym(FAN_ROOT).0, 5000);
-        for i in 0..FAN_COUNT {
-            pgo.insert(fan_sym(FAN_BASE + (i as u128)).0, (i as u64) + 10);
-        }
-        let mut jobs = CapVec::new();
-        let mut cached_ready = CapVec::new();
-        let enqueued = lazy.prewarm_pgo_frontier(None, &[], Some(&pgo), 20, shared, &mut jobs, &mut cached_ready);
-        assert_eq!(cached_ready.len(), 1);
-        assert_eq!(cached_ready[0].0, fan_sym(FAN_ROOT).0);
-        assert_eq!(enqueued, 20, "spec_limit=20 must enqueue 20 speculative jobs (> 16)");
-        assert_eq!(jobs.len(), 20);
-        assert_eq!(jobs[0].1, (FAN_COUNT as u64 - 1) + 10, "highest-weight callee must be scheduled first");
-        assert_eq!(jobs[19].1, (FAN_COUNT as u64 - 20) + 10, "20th callee must match exact top-20 cutoff");
-        for pair in jobs.as_slice().windows(2) {
-            assert!(pair[0].1 >= pair[1].1, "enqueued jobs must be in non-increasing weight order");
-        }
-    }
-}
-
 fn must_ok<T>(r: Result<T, ParentError>, msg: &str) -> T {
     match r {
         Ok(v) => v,
@@ -2429,16 +1960,14 @@ fn must_ok<T>(r: Result<T, ParentError>, msg: &str) -> T {
 
 #[test]
 fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees() {
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let heap = std::alloc::Global;
+    let shared = std::alloc::Global;
+    let alloc = std::alloc::Global;
 
-    // 1. Cold run (`pgo_weights = None`): bounded 2-hop wavefront (`COLD_SPEC_MAX_DEPTH = 2`):
+    // 1. Cold run: bounded 4-hop wavefront (`COLD_SPEC_MAX_DEPTH = 4`):
     //    - Demand `MAIN` (depth 0) prefetches direct callees `A` and `B` at depth 1;
     //    - Finishing depth-1 speculative `A` prefetches small depth-2 `LEAF`;
-    //    - Finishing depth-2 speculative `LEAF` MUST NOT prefetch depth-3 `DEEP` (zero unbounded
+    //    - Finishing depth-4 speculative work MUST NOT prefetch depth-5 callees (zero unbounded
     //      snowball); and a cached wrapper in `HomeCodeStore` passes through to `out_cached_ready`
     //      while still discovering uncached callees behind it.
     {
@@ -2475,7 +2004,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             fn root_count(&self) -> usize { 1 }
             fn root_row(&self, _: usize) -> (ItemKey, &[u8]) { (ItemKey(self.root.0), &self.root.1) }
             fn maker_entry(&self) -> Option<ItemKey> { Some(ItemKey(D0)) }
-            fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> { Ok(None) }
+            fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> { Ok(None) }
         }
 
         struct ChainIds { reads: [Read; 1] }
@@ -2556,7 +2085,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             d0_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d0_job.proof), d0_job.name.as_slice(), &mut d0_entry).expect("make D0");
             let mut d0_callees = CapVec::new();
             let mut cached_ready = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d0_job.symbol, d0_entry.as_slice(), None, None, None, 136, shared, &mut d0_callees, &mut cached_ready), "finish D0"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d0_job.symbol, d0_entry.as_slice(), None, None, 136, shared, &mut d0_callees, &mut cached_ready), "finish D0"));
             assert_eq!(d0_callees.len(), 1, "Demand D0 (depth 0) must prefetch depth-1 D1");
             let d1_job = d0_callees.remove(0).0;
             assert_eq!(d1_job.symbol, symbol_of(D1).0);
@@ -2565,7 +2094,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d1_entry = EntryBuffer::new();
             d1_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d1_job.proof), d1_job.name.as_slice(), &mut d1_entry).expect("make D1");
             let mut d1_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d1_job.symbol, d1_entry.as_slice(), None, None, None, 136, shared, &mut d1_callees, &mut cached_ready), "finish D1"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d1_job.symbol, d1_entry.as_slice(), None, None, 136, shared, &mut d1_callees, &mut cached_ready), "finish D1"));
             assert_eq!(d1_callees.len(), 1, "depth-1 cold speculative D1 must prefetch small depth-2 D2 only");
             let d2_job = d1_callees.remove(0).0;
             assert_eq!(d2_job.symbol, symbol_of(D2).0);
@@ -2576,7 +2105,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d2_entry = EntryBuffer::new();
             d2_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d2_job.proof), d2_job.name.as_slice(), &mut d2_entry).expect("make D2");
             let mut d2_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d2_job.symbol, d2_entry.as_slice(), None, None, None, 136, shared, &mut d2_callees, &mut cached_ready), "finish D2"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d2_job.symbol, d2_entry.as_slice(), None, None, 136, shared, &mut d2_callees, &mut cached_ready), "finish D2"));
             assert_eq!(d2_callees.len(), 1, "depth-2 cold speculative D2 must prefetch depth-3 D3 under COLD_SPEC_MAX_DEPTH = 4");
             let d3_job = d2_callees.remove(0).0;
             assert_eq!(d3_job.symbol, symbol_of(D3).0);
@@ -2584,7 +2113,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d3_entry = EntryBuffer::new();
             d3_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d3_job.proof), d3_job.name.as_slice(), &mut d3_entry).expect("make D3");
             let mut d3_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d3_job.symbol, d3_entry.as_slice(), None, None, None, 136, shared, &mut d3_callees, &mut cached_ready), "finish D3"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d3_job.symbol, d3_entry.as_slice(), None, None, 136, shared, &mut d3_callees, &mut cached_ready), "finish D3"));
             assert_eq!(d3_callees.len(), 1, "depth-3 cold speculative D3 must prefetch depth-4 D4 under COLD_SPEC_MAX_DEPTH = 4");
             let d4_job = d3_callees.remove(0).0;
             assert_eq!(d4_job.symbol, symbol_of(D4).0);
@@ -2592,20 +2121,20 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d4_entry = EntryBuffer::new();
             d4_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d4_job.proof), d4_job.name.as_slice(), &mut d4_entry).expect("make D4");
             let mut d4_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d4_job.symbol, d4_entry.as_slice(), None, None, None, 136, shared, &mut d4_callees, &mut cached_ready), "finish D4"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d4_job.symbol, d4_entry.as_slice(), None, None, 136, shared, &mut d4_callees, &mut cached_ready), "finish D4"));
             assert!(d4_callees.is_empty(), "depth-4 cold speculative completion must NOT prefetch depth-5 D5");
             assert!(!lazy.has_in_flight(symbol_of(D5).0), "D5 must not be started speculatively");
 
             // Once D4 is confirmed executed (`prefetch_executed_symbol`), depth resets to 0 and D5 prefetches!
             lazy.note_executed_speculative();
-            lazy.prefetch_executed_symbol(symbol_of(D4).0, None, 136, shared, &mut d4_callees, &mut cached_ready);
+            lazy.prefetch_executed_symbol(symbol_of(D4).0, 136, shared, &mut d4_callees, &mut cached_ready);
             assert_eq!(d4_callees.len(), 1, "confirmed-executed D4 resets depth to 0 and prefetches D5");
             assert_eq!(d4_callees[0].0.symbol, symbol_of(D5).0);
             must_ok(lazy.withdraw_all_in_flight(), "withdraw");
         }
 
-        // Second fresh Lazy over the same store where D1 and D2 are now cached, D3 is uncached:
-        // finishing D0 must pass through cached D1 & D2 into `cached_ready` AND discover uncached D3!
+        // A fresh Lazy sees cached D1 through D4 from the first wave. The cold path
+        // passes through those wrappers and may start an uncached callee at depth 1.
         {
             let mut lazy2 = Lazy::new(ChainFront, &mut folder, &mut store, builder(), alloc);
             lazy2.make_by(Codes::Pooled);
@@ -2613,76 +2142,21 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut out_cached = CapVec::new();
             assert!(matches!(must_ok(lazy2.begin_pooled_demand(&symbol_of(D0), shared), "D0 cached"), PooledLookup::Ready));
             let mut needs2 = Needs::new(alloc);
-            let mut wire2 = wire_out(alloc);
+            let mut wire2 = wire_out();
             assert!(must_ok(needs2.answer(Needed::Symbol(symbol_of(D0)), &mut lazy2, &mut wire2), "answer D0"));
-            lazy2.prefetch_last_served(None, 136, shared, &mut out_jobs, &mut out_cached);
-            assert_eq!(out_cached.as_slice(), &[symbol_of(D1).0, symbol_of(D2).0], "cached wrapper callees must emit to out_cached_ready");
-            assert_eq!(out_jobs.len(), 2, "pass-through across cached D1->D2 must uncover uncached D2_BIG (<= 32 KiB) and D3");
-            assert_eq!(out_jobs[0].0.symbol, symbol_of(D2_BIG).0);
-            assert_eq!(out_jobs[1].0.symbol, symbol_of(D3).0);
+            lazy2.prefetch_last_served(136, shared, &mut out_jobs, &mut out_cached);
+            assert_eq!(out_cached.as_slice(), &[symbol_of(D1).0, symbol_of(D2).0, symbol_of(D3).0, symbol_of(D4).0], "cached wrapper callees must emit to out_cached_ready");
+            assert_eq!(out_jobs.len(), 1, "pass-through across cached wrappers must uncover one uncached callee");
+            assert_eq!(out_jobs[0].0.symbol, symbol_of(D5).0);
             must_ok(lazy2.withdraw_all_in_flight(), "withdraw2");
         }
     }
 
-    // 2. Partial PGO map (`pgo_weights = Some`): finishing speculative `A` skips unweighted `LEAF`
-    //    (weight 0) AND cold-weight `LEAF` (weight 250 < `PGO_OPT_PROMOTE_THRESHOLD`), preventing
-    //    exponential speculative-from-speculative fan-out; ONLY hot PGO weight (`>= threshold`)
-    //    fans out from a speculative completion!
-    for leaf_weight in [0u64, 250u64, crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD] {
-        let mut store = MemoryStore::new_in(alloc);
-        let mut folder = ToyFolder::default();
-        let (calls, starts) = (Cell::new(0), Cell::new(0));
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-        lazy.make_by(Codes::Pooled);
 
-        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        pgo.insert(symbol_of(A).0, 100);
-        pgo.insert(symbol_of(B).0, 50);
-        if leaf_weight > 0 {
-            pgo.insert(symbol_of(LEAF).0, leaf_weight);
-        }
-
-        let main_sym = symbol_of(MAIN);
-        let PooledLookup::Begun(main_job) = must_ok(lazy.begin_pooled_demand(&main_sym, shared), "begin MAIN") else {
-            panic!("expected Begun(MAIN)");
-        };
-        let worker_calls = Cell::new(0);
-        let mut worker_maker = ToyMaker { calls: &worker_calls, typed: true };
-        let mut main_entry = EntryBuffer::new();
-        main_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(main_job.proof), main_job.name.as_slice(), &mut main_entry).expect("make MAIN");
-        let mut callees = CapVec::new();
-        let mut cached_ready = CapVec::new();
-        assert!(must_ok(
-            lazy.finish_pooled_symbol(main_sym.0, main_entry.as_slice(), None, None, Some(&pgo), 136, shared, &mut callees, &mut cached_ready),
-            "finish MAIN",
-        ));
-        let a_pos = callees.iter().position(|(j, _)| j.symbol == symbol_of(A).0).expect("A prefetched");
-        let a_job = callees.remove(a_pos).0;
-
-        let mut a_entry = EntryBuffer::new();
-        a_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(a_job.proof), a_job.name.as_slice(), &mut a_entry).expect("make A");
-        let mut a_callees = CapVec::new();
-        assert!(must_ok(
-            lazy.finish_pooled_symbol(a_job.symbol, a_entry.as_slice(), None, None, Some(&pgo), 136, shared, &mut a_callees, &mut cached_ready),
-            "finish speculative A",
-        ));
-        if leaf_weight < crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD {
-            assert!(
-                a_callees.is_empty(),
-                "speculative completion must skip weight={leaf_weight} (< PGO_OPT_PROMOTE_THRESHOLD) LEAF"
-            );
-            assert!(!lazy.has_in_flight(symbol_of(LEAF).0));
-        } else {
-            assert_eq!(a_callees.len(), 1, "speculative completion must prefetch hot PGO-weighted LEAF");
-            assert_eq!(a_callees[0].0.symbol, symbol_of(LEAF).0);
-            assert_eq!(a_callees[0].1, leaf_weight);
-        }
-        must_ok(lazy.withdraw_all_in_flight(), "withdraw");
-    }
 }
 
 #[test]
-fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate() {
+fn cold_prefetch_caps_fanout_and_skips_giant_items() {
     const ROOT: u128 = 0x8000;
     const BASE: u128 = 0x8100;
     const TOTAL_CALLEES: usize = 10;
@@ -2730,7 +2204,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         fn maker_entry(&self) -> Option<ItemKey> {
             Some(ItemKey(ROOT))
         }
-        fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> {
+        fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
             Ok(None)
         }
     }
@@ -2840,11 +2314,9 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         }
     }
 
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let heap = std::alloc::Global;
+    let shared = std::alloc::Global;
+    let alloc = std::alloc::Global;
 
     // 1. Cold run (`pgo_weights = None`): giant callees 0 & 1 are skipped (> 4096 bytes),
     //    boundary callee 2 (4096 bytes) is included, fanout stops at COLD_PREFETCH_FANOUT = 4,
@@ -2866,7 +2338,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         let mut callees = CapVec::new();
         let mut cached_ready = CapVec::new();
         assert!(must_ok(
-            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, None, 4, shared, &mut callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, 4, shared, &mut callees, &mut cached_ready),
             "finish ROOT",
         ));
         assert_eq!(callees.len(), 4, "cold demand prefetch must cap fanout at cold_spec_limit(4)=4");
@@ -2891,7 +2363,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         second_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(second_job.proof), second_job.name.as_slice(), &mut second_entry).expect("make SECOND_ROOT");
         let mut second_callees = CapVec::new();
         assert!(must_ok(
-            lazy.finish_pooled_symbol(second_sym.0, second_entry.as_slice(), None, None, None, 4, shared, &mut second_callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(second_sym.0, second_entry.as_slice(), None, None, 4, shared, &mut second_callees, &mut cached_ready),
             "finish SECOND_ROOT",
         ));
         assert!(second_callees.is_empty(), "total cold in-flight speculative jobs must respect cold_spec_limit");
@@ -2917,55 +2389,14 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         let mut callees = CapVec::new();
         let mut cached_ready = CapVec::new();
         assert!(must_ok(
-            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, None, 136, shared, &mut callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, 136, shared, &mut callees, &mut cached_ready),
             "finish ROOT 18-core",
         ));
         assert_eq!(callees.len(), TOTAL_CALLEES - 2, "18-core cold Demand must fan out up to cold_spec_limit(136)=17, skipping only giant callees 0 & 1");
         must_ok(lazy.withdraw_all_in_flight(), "withdraw");
     }
 
-    // 2. PGO-weighted run (`pgo_weights = Some`): hot giant callee 0 (`5000 >= threshold`)
-    //    bypasses the cold size gate, whereas cold giant callee 1 (`100 < threshold`)
-    //    stays gated by `COLD_SPEC_MAX_TEXT_BYTES`!
-    {
-        let mut store = MemoryStore::new_in(alloc);
-        let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder(), alloc);
-        lazy.make_by(Codes::Pooled);
 
-        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        pgo.insert(symbol_of(BASE).0, 5000);
-        pgo.insert(symbol_of(BASE + 1).0, 100);
-        for i in 2..TOTAL_CALLEES {
-            pgo.insert(
-                symbol_of(BASE + (i as u128)).0,
-                crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD + (i as u64) * 100,
-            );
-        }
-
-        let root_sym = symbol_of(ROOT);
-        let PooledLookup::Begun(root_job) = must_ok(lazy.begin_pooled_demand(&root_sym, shared), "begin ROOT") else {
-            panic!("expected Begun(ROOT)");
-        };
-        let mut worker = SizedMaker;
-        let mut root_entry = EntryBuffer::new();
-        root_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(root_job.proof), root_job.name.as_slice(), &mut root_entry).expect("make ROOT");
-
-        let mut callees = CapVec::new();
-        let mut cached_ready = CapVec::new();
-        assert!(must_ok(
-            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, Some(&pgo), 136, shared, &mut callees, &mut cached_ready),
-            "finish ROOT with PGO",
-        ));
-        assert_eq!(callees.len(), TOTAL_CALLEES - 1, "hot PGO callees bypass cold cap while cold giant callee 1 is skipped");
-        assert_eq!(callees[0].0.symbol, symbol_of(BASE).0, "highest-PGO giant callee 0 must be ranked #1");
-        assert_eq!(callees[0].1, 5000);
-        assert!(
-            !callees.iter().any(|(j, _)| j.symbol == symbol_of(BASE + 1).0),
-            "cold-weight (< PGO_OPT_PROMOTE_THRESHOLD) giant callee 1 must remain gated by COLD_SPEC_MAX_TEXT_BYTES"
-        );
-        must_ok(lazy.withdraw_all_in_flight(), "withdraw");
-    }
 }
 
 struct OptFront<'t> {
@@ -3042,7 +2473,7 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     use crate::run_bytes::RunBytes;
     use blaze_ladder::code_records::CodeClass;
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
@@ -3070,8 +2501,8 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
     const C: u128 = 0xA010;
     const D: u128 = 0xA011;
-    let frame = Frame::new(Tag::Other).expect("frame");
-    let alloc = blaze_own::testing::heap().alloc();
+    let image_opt_storage = crate::own_process::ImageOptStorage::default();
+    let alloc = std::alloc::Global;
     let settings = StoreSettings { trusted_writer: crate::store::TRUSTED_BUILDER, ..StoreSettings::default() };
     let mut cfg = config(FileName::new("store").expect("dir"), &settings, Facts { boot: Some(1), nonce: 19 }, alloc);
     cfg.liveness = Liveness::Reached;
@@ -3082,7 +2513,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = |id| TierUpFront::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: A }, &lent, isa, machine, id, alloc);
     let mut store = MemoryStore::new_in(alloc);
-    let declare_call = |code: &mut Emitted<'_>, target| {
+    let declare_call = |code: &mut Emitted, target| {
         code.relro.resize(8, 0);
         let symbol = CodeSymbol(symbol_of(target).0);
         code.targets.push(Target { space: Space::Func, symbol });
@@ -3091,7 +2522,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         code.text.extend_from_slice(&name_of(target));
     };
     let mut baseline = |item, instruction: u32| {
-        let mut code = Emitted::new_in(alloc);
+        let mut code = Emitted::new();
         code.code.extend_from_slice(&instruction.to_le_bytes());
         code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         if item == A {
@@ -3099,7 +2530,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         } else if item == D {
             declare_call(&mut code, SHOUT);
         }
-        let bytes = record::encoded(&record::seal(code).expect("baseline"), alloc);
+        let bytes = record::encoded(&record::seal(code).expect("baseline"));
         let key = CodeKey(blaze_ids::ContentId::of("startup test baseline", bytes.as_slice()));
         store.put(CodeClass::Program, key, bytes.as_slice()).expect("put baseline");
         Row { symbol: symbol_of(item), key, record: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()) }
@@ -3116,10 +2547,10 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // A retains a recursive edge to inlined B. Both LEAF and SHOUT are cold.
     // D declares SHOUT in its baseline. C's opt-only LEAF edge must fail.
     for (row, target) in [(a, B), (b, A), (c, LEAF), (d, SHOUT), (changed_b, A)] {
-        let mut code = Emitted::new_in(alloc);
+        let mut code = Emitted::new();
         code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         declare_call(&mut code, target);
-        let bytes = record::encoded(&record::seal(code).expect("optimized function"), alloc);
+        let bytes = record::encoded(&record::seal(code).expect("optimized function"));
         let deps = [(b.symbol.0, [0x55; 32])];
         assert!(save_opt_cas_with_inlined(
             &lent, row.symbol.0, row.key.0.0, isa, machine.features, producer, bytes.as_slice(),
@@ -3147,7 +2578,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         let mut lazy = Lazy::new(front(producer), folder, &mut store, builder(), alloc);
         let mut selected = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         assert!(crate::own_process::scan_exit_image(
-            &mut lazy, &mut needs, &frame, &mut roots, &mut selected,
+            &mut lazy, &mut needs, &image_opt_storage, &mut roots, &mut selected,
         ).expect("close inline and cold edges"));
         assert_eq!(selected.len(), 3);
         assert_eq!(selected.get(&a.symbol.0).expect("caller").inlined, &[(b.symbol.0, b.key.0.0)]);
@@ -3159,7 +2590,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         selected
     };
     let encode = |lines: &[Line]| {
-        let mut bytes = { CapScratch::new(alloc) };
+        let mut bytes = { std::vec::Vec::new() };
         ({ start_list::encode_lines(&LISTED, head, lines, &mut bytes) }).expect("encode baseline list");
         bytes
     };
@@ -3169,8 +2600,8 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         let list = encode(&current.map(Line::Code));
         let mut lazy = Lazy::new(front(id), crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
-        let mut kept = { CapScratch::new(alloc) };
-        let mut out = wire_out(alloc);
+        let mut kept = { std::vec::Vec::new() };
+        let mut out = wire_out();
         ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut out).expect("wire placement");
         let loaded = lazy.image_sources().0;
         assert_eq!(loaded.loaded_opt_count(), preloaded);
@@ -3196,7 +2627,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     overrides.insert(c.symbol.0, boot_image::OptOverride::new(c, &[], proof, &[]));
     let geometry = Geometry::for_page_size(16_384).expect("geometry");
     // A can declare a cold call to B, but that cannot prove B's inlined body.
-    let mut prefix = { crate::guarded::Scratch::new(alloc) };
+    let mut prefix = { std::vec::Vec::new() };
     let projected = boot_image::build_from_today_groups_with_opt(
         head, &groups[..1], &reader, &store, Some(&overrides), None, geometry, true, alloc, &mut prefix,
     ).expect("build A without B's proof");
@@ -3206,13 +2637,13 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     assert_eq!(projected.slot(0).record_id, a.record.0);
     let changed = encode(&[Line::Code(a), Line::Code(changed_b)]);
     let changed_groups = today_groups(&changed, alloc);
-    let mut stale = { crate::guarded::Scratch::new(alloc) };
+    let mut stale = { std::vec::Vec::new() };
     boot_image::build_from_today_groups_with_opt(
         head, &changed_groups, &reader, &store, Some(&overrides), None, geometry, false, alloc, &mut stale,
     ).expect("project onto changed baselines");
     let stale = ImageView::verify(&stale).expect("verify changed image");
     assert_eq!(stale.header.opt_slot_count, 0, "neither an old caller nor an old inline proof may cross keys");
-    let mut image = { crate::guarded::Scratch::new(alloc) };
+    let mut image = { std::vec::Vec::new() };
     let built = boot_image::build_from_today_groups_with_opt(
         head, &groups, &reader, &store, Some(&overrides), None, geometry, false, alloc, &mut image,
     ).expect("build image");
@@ -3253,14 +2684,12 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
 #[test]
 fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
-    let mut opt = Emitted::new_in(alloc);
+    let mut opt = Emitted::new();
     {
         opt.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         opt.relro.extend_from_slice(&[0; 8]);
@@ -3268,7 +2697,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
         opt.relocs.push(Reloc { at: 0, in_relro: true, kind: RelocKind::Abs64, target, addend: 0 });
     }
     record::declare(&mut opt, &BasicDeclares).expect("declare opt static");
-    let opt_bytes = record::encoded(&record::seal(opt).expect("seal opt static"), alloc);
+    let opt_bytes = record::encoded(&record::seal(opt).expect("seal opt static"));
     let opt_id = RecordId(*blake3::hash(opt_bytes.as_slice()).as_bytes());
 
     let front = || OptFront {
@@ -3278,7 +2707,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
         hits: Cell::new(0),
         probed: RefCell::new(std::vec::Vec::new()),
     };
-    let mut out = wire_out(alloc);
+    let mut out = wire_out();
     let lines = {
         let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
@@ -3308,11 +2737,11 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     assert_eq!(statics_before_publish(&out, &folder), Ok(3));
 
     let list = listed(&lines, alloc);
-    let mut replay = wire_out(alloc);
+    let mut replay = wire_out();
     {
         let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
-        let mut kept = { CapScratch::new(alloc) };
+        let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut replay).expect("replay");
         assert_eq!(lazy.image_sources().0.hits.get(), 3);
         assert_eq!(first_lines(&needs), lines);
@@ -3323,9 +2752,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
 
 #[test]
 fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_start_list() {
-    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut store = MemoryStore::new_in(alloc);
 
     // 1. Seed `-O0` entries for `MAIN`, `A`, and `B` into `store` and capture their canonical `Row`s.
@@ -3339,7 +2766,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
             alloc,
         );
         let mut needs = Needs::new(alloc);
-        let mut out = wire_out(alloc);
+        let mut out = wire_out();
         assert!(needs.answer(Needed::Symbol(symbol_of(MAIN)), &mut lazy, &mut out).expect("answer MAIN"));
         assert!(needs.answer(Needed::Symbol(symbol_of(A)), &mut lazy, &mut out).expect("answer A"));
         assert!(needs.answer(Needed::Symbol(symbol_of(B)), &mut lazy, &mut out).expect("answer B"));
@@ -3359,10 +2786,10 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     // 2. Provide real sealed opt `CodeRecord`s for BOTH position-free `MAIN` AND positioned `B`
     //    (with a `Position` row resolved via `for_publication`); leave `A` without opt.
     let opt_main_bytes = {
-        let mut rec = blaze_tier::record::Emitted::new_in(alloc);
+        let mut rec = blaze_tier::record::Emitted::new();
         rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes()); // mov x0, #42
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
-        let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal main opt"), alloc);
+        let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal main opt"));
         out.as_slice().to_vec()
     };
     let opt_main_id = RecordId(*blake3::hash(&opt_main_bytes).as_bytes());
@@ -3370,7 +2797,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
 
     let opt_b_values = [99u32.to_le_bytes()].concat();
     let opt_b_bytes = {
-        let mut rec = blaze_tier::record::Emitted::new_in(alloc);
+        let mut rec = blaze_tier::record::Emitted::new();
         rec.code.extend_from_slice(&0xd280_0100u32.to_le_bytes()); // mov x0, #8
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         rec.relro.extend_from_slice(&0u32.to_le_bytes());
@@ -3381,7 +2808,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
             site: 1,
             field: blaze_code::record::PositionField::Line,
         });
-        let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal positioned b opt"), alloc);
+        let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal positioned b opt"));
         out.as_slice().to_vec()
     };
     let opt_b_id = RecordId(*blake3::hash(&opt_b_bytes).as_bytes());
@@ -3403,8 +2830,8 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     };
     let mut lazy = Lazy::new(front, crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut kept = { CapScratch::new(alloc) };
-    let mut out = wire_out(alloc);
+    let mut kept = { std::vec::Vec::new() };
+    let mut out = wire_out();
 
     let _head = ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut out).expect("ahead_of");
     assert!(lazy.is_cold(), "place_groups opt replay must not build the front end");
@@ -3453,7 +2880,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
 
     // Persisted start list keeps canonical -O0 RecordIds AND canonical -O0 pos_values for B!
     assert_eq!(first_lines(&needs), lines, "start_list recorded by place_groups must retain canonical -O0 RecordIds and values");
-    let mut repeat = wire_out(alloc);
+    let mut repeat = wire_out();
     assert!(needs.try_answer_settled(Needed::Slot(Slot(0)), &mut repeat).expect("repeat MAIN"));
     let (item, _) = split(&repeat).expect("repeat frame").expect("one frame");
     let (_, down) = Down::decode(item).expect("decode repeat");
@@ -3470,7 +2897,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         named: CapVec::new(),
     };
     let mut same = Needs::new(alloc);
-    let mut wire = wire_out(alloc);
+    let mut wire = wire_out();
     same.place_ahead_with_records(kept.as_slice(), &[None, None, Some(same_record)], &mut wire)
         .expect("same-record placement");
     assert_eq!(same.start_tally(Built::No, ListHeld::Today).positioned, 1);
@@ -3482,327 +2909,3 @@ const S_A: u128 = 0x9101;
 const S_B: u128 = 0x9102;
 const S_LEAF: u128 = 0x9103;
 const S_STATIC: u128 = 0x9199;
-
-fn snow_static_symbol() -> Symbol {
-    Symbol(blaze_ladder::symbols::static_symbol(ItemKey(S_STATIC)).0)
-}
-
-struct SnowForm;
-impl Form for SnowForm {
-    fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
-        let item = u128::from_le_bytes(entry[..16].try_into().expect("item"));
-        match item {
-            S_MAIN => {
-                out.push(ItemKey(S_A), &name_of(S_A));
-                out.push(ItemKey(S_B), &name_of(S_B));
-            }
-            S_A | S_B => {
-                out.push(ItemKey(S_LEAF), &name_of(S_LEAF));
-                out.push_static(ItemKey(S_STATIC));
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-}
-static SNOW_FORM: SnowForm = SnowForm;
-
-struct SnowStart {
-    root_name: [u8; 20],
-}
-impl Start for SnowStart {
-    fn head(&self) -> StartHead {
-        StartHead {
-            line: EntryLine { form: LineForm::Unit, symbol: CodeSymbol(symbol_of(S_MAIN).0) },
-            personality: None,
-        }
-    }
-    fn root_count(&self) -> usize {
-        1
-    }
-    fn root_row(&self, _: usize) -> (ItemKey, &[u8]) {
-        (ItemKey(S_MAIN), &self.root_name)
-    }
-    fn maker_entry(&self) -> Option<ItemKey> {
-        Some(ItemKey(S_MAIN))
-    }
-    fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError> {
-        Ok(None)
-    }
-}
-
-struct SnowIds {
-    reads: [Read; 1],
-}
-impl BodyIds for SnowIds {
-    fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId {
-            key: blaze_ids::ContentId::of("snowball test body", &item.0.to_le_bytes()),
-            reads: &self.reads,
-        })
-    }
-    fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
-        (*fact == FACT).then_some(DIGEST)
-    }
-    fn crate_fact(&self, _: ItemKey) -> Option<Read> {
-        Some(self.reads[0])
-    }
-}
-impl Gate for SnowIds {
-    fn runnable(&self, item: ItemKey) -> Result<Runnable, NotRunnable> {
-        Checked::Clean.runs(item)
-    }
-}
-
-struct SnowMaker;
-impl Make for SnowMaker {
-    type Error = RunError;
-    type Grant = crate::code_pool::PoolGrant<Runnable>;
-    fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        { 
-            entry.extend_from_slice(&tabled.0.to_le_bytes());
-        }
-        Ok(())
-    }
-    fn make_static(&mut self, _: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        { 
-            entry.extend_from_slice(&item.0.to_le_bytes());
-        }
-        Ok(())
-    }
-    fn make_thread_local(&mut self, _: &Self::Grant, _: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        Ok(())
-    }
-    fn verify(&mut self, _: ItemKey, _: &[u8], _: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, RunError> {
-        Ok(None)
-    }
-}
-
-struct SnowFront;
-impl Publication for SnowFront {
-    fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
-        Ok(false)
-    }
-}
-impl Front for SnowFront {
-    type Start = SnowStart;
-    type Ids = SnowIds;
-    type Maker = SnowMaker;
-    fn start(&mut self) -> Result<SnowStart, ParentError> {
-        Ok(SnowStart { root_name: name_of(S_MAIN) })
-    }
-    fn ids(&mut self) -> Result<SnowIds, ParentError> {
-        Ok(SnowIds { reads: [Read { fact: FACT, digest: DIGEST }] })
-    }
-    fn maker(&mut self, _: &SnowStart, _: &SnowIds) -> Result<SnowMaker, ParentError> {
-        Ok(SnowMaker)
-    }
-    fn form(&self) -> &dyn Form {
-        &SNOW_FORM
-    }
-    fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
-        Ok(entry)
-    }
-    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
-        let item = u128::from_le_bytes(entry[..16].try_into().expect("item"));
-        if item == S_A || item == S_B {
-            {  out.push(snow_static_symbol()); }
-        }
-        Ok(())
-    }
-    fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
-        Ok(())
-    }
-}
-
-/// Multi-run anti-snowball regression test (5 consecutive runs with speculative prefetching +
-/// `BPG1` PGO recording enabled):
-/// - Program graph: `MAIN` -> (`A`, `B`), `A` -> `LEAF`, `B` -> `LEAF`; both `A` and `B` reference
-///   a shared static `S`.
-/// - On every run, ONLY `MAIN` and `A` actually execute (`B` and `LEAF` are speculatively
-///   prefetched and published unsolicited on the wire, with `B` published BEFORE `A` so `S` is
-///   first emitted alongside unexecuted `SpeculatedSym(B)`!).
-/// - Proves across ALL 5 runs:
-///   1. `start_list` (`needs.first()`) stays flat at `[MAIN, S, A]` (NEVER includes `B` or `LEAF`),
-///   2. `BPG1` PGO stays flat at `{MAIN, A}` (NEVER snowballs to `B` or `LEAF`),
-///   3. Topological static pull-in preserves static `S` before `A` in `start_list` even though `S`
-///      originally rode on unexecuted `SpeculatedSym(B)`'s wire batch (zero `StaticUnsent`!),
-///   4. Per-run total speculative compiles remain bounded by `<= spec_limit + 2 * need_rpcs`.
-#[test]
-fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() {
-    let heap = blaze_own::testing::heap();
-    let shared = heap.shared();
-    let alloc = heap.alloc();
-
-    let sim = Sim::new(78, Faults::default());
-    let mut cfg = config(
-        FileName::new("store").expect("dir"),
-        &StoreSettings::default(),
-        Facts { boot: Some(1), nonce: 7 },
-        alloc,
-    );
-    cfg.liveness = Liveness::Reached;
-    let lent = match open(sim, cfg, alloc) {
-        Ok(l) => l,
-        Err(e) => panic!("open store: {e:?}"),
-    };
-    let pgo_ptr = crate::pgo_store::pgo_ptr_key(blaze_ids::ContentId::of("snowball test", b"shape"));
-
-    let mut code_store = MemoryStore::new_in(alloc);
-    let mut folder = ToyFolder::default();
-    let mut saved_start_list: Option<std::vec::Vec<u8>> = None;
-    let spec_limit = 8usize;
-
-    for run_idx in 0..5usize {
-        let mut lazy = Lazy::new(SnowFront, &mut folder, &mut code_store, builder(), alloc);
-        lazy.make_by(Codes::Pooled);
-
-        // Load persisted BPG1 weights from previous runs.
-        let pgo: Option<ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>>> = match crate::pgo_store::load_pgo(&lent, &pgo_ptr) {
-            Ok(Some((_, bytes))) => match crate::pgo_store::hot_symbols_in(bytes, alloc) {
-                Ok(m) => Some(m),
-                Err(e) => panic!("decode pgo: {e:?}"),
-            },
-            Ok(None) => None,
-            Err(e) => panic!("load pgo: {e:?}"),
-        };
-
-        let mut needs = Needs::new(alloc);
-        let mut out = wire_out(alloc);
-
-        // Replay prior start_list if present (proving static S precedes A with zero StaticUnsent!).
-        if let Some(ref sl_bytes) = saved_start_list {
-            let mut kept = { CapScratch::new(alloc) };
-            let today = today_rows(sl_bytes.as_slice(), alloc);
-            let _head = match ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut out) {
-                Ok(h) => h,
-                Err(e) => panic!("run {run_idx}: ahead_of replay failed: {e:?}"),
-            };
-        }
-
-        // Run startup PGO prewarm + publish settled speculative items unsolicited.
-        let pgo_ref: Option<&dyn PgoWeights> = pgo.as_ref().map(|p| p as &dyn PgoWeights);
-        let mut pre_jobs = CapVec::new();
-        let mut cached_ready = CapVec::new();
-        let _ = lazy.prewarm_pgo_frontier(None, &[], pgo_ref, spec_limit, shared, &mut pre_jobs, &mut cached_ready);
-        for &(sym, _) in cached_ready.iter() {
-            let _ = must_ok(needs.publish_unsolicited(SpeculatedSym(Symbol(sym)), &mut lazy, &mut out), "pub prewarm");
-        }
-
-        let mut worker = SnowMaker;
-        let mut finish_job = |job: PooledJob, lazy: &mut Lazy<'_, '_, SnowFront, &mut ToyFolder>, out_callees: &mut CapVec<(PooledJob, u64)>| {
-            let mut entry = EntryBuffer::new();
-            match job.order.kind {
-                RowKind::Instance => {
-                    job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(job.proof), job.name.as_slice(), &mut entry).expect("make fn");
-                }
-                RowKind::Static => {
-                    job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(job.proof), job.name.as_slice(), &mut entry).expect("make static");
-                }
-                RowKind::ThreadLocal => {}
-            }
-            let mut cached_ready = CapVec::new();
-            let _ = must_ok(
-                lazy.finish_pooled_symbol(job.symbol, entry.as_slice(), None, None, pgo_ref, spec_limit, shared, out_callees, &mut cached_ready),
-                "finish pooled",
-            );
-        };
-
-        // Run 0: demand MAIN -> speculatively finishes B (which emits static S FIRST!) and A,
-        // publishes B unsolicited, then child executes A (which shares static S!).
-        let mut need_rpcs = 0usize;
-        if !must_ok(needs.try_answer_settled(Needed::Symbol(symbol_of(S_MAIN)), &mut out), "try MAIN") {
-            need_rpcs += 1;
-            let PooledLookup::Begun(main_job) = must_ok(lazy.begin_pooled_demand(&symbol_of(S_MAIN), shared), "begin MAIN") else {
-                panic!("run {run_idx}: expected Begun(MAIN)");
-            };
-            let mut callees = CapVec::new();
-            finish_job(main_job, &mut lazy, &mut callees);
-            assert!(must_ok(needs.answer(Needed::Symbol(symbol_of(S_MAIN)), &mut lazy, &mut out), "answer MAIN"));
-
-            // Complete B BEFORE A, including static S, and publish B unsolicited!
-            let b_idx = callees.iter().position(|(j, _)| j.symbol == symbol_of(S_B).0).expect("B prefetched");
-            let b_job = callees.remove(b_idx).0;
-            let mut b_callees = CapVec::new();
-            finish_job(b_job, &mut lazy, &mut b_callees);
-            // Make static S (discovered by demanding B's readiness) so B can publish unsolicited
-            // (sending S on the wire first, BEFORE A!).
-            while let PooledLookup::Begun(dep_job) = must_ok(lazy.begin_pooled_demand(&symbol_of(S_B), shared), "begin B dep") {
-                let mut dep_callees = CapVec::new();
-                finish_job(dep_job, &mut lazy, &mut dep_callees);
-            }
-            assert!(
-                must_ok(needs.publish_unsolicited(SpeculatedSym(symbol_of(S_B)), &mut lazy, &mut out), "pub B unsolicited"),
-                "run {run_idx}: B publishes unsolicited with static S"
-            );
-            assert!(!needs.is_executed(&symbol_of(S_B).0), "run {run_idx}: unsolicited B must NOT be executed");
-            assert_eq!(needs.image_datum_owner(&snow_static_symbol().0), Some(symbol_of(S_B).0));
-
-            // Now complete speculative A and publish it unsolicited too, then child executes A!
-            if let Some(a_idx) = callees.iter().position(|(j, _)| j.symbol == symbol_of(S_A).0) {
-                let a_job = callees.remove(a_idx).0;
-                let mut a_callees = CapVec::new();
-                finish_job(a_job, &mut lazy, &mut a_callees);
-            }
-            let _ = must_ok(needs.publish_unsolicited(SpeculatedSym(symbol_of(S_A)), &mut lazy, &mut out), "pub A unsolicited");
-            assert!(!needs.is_executed(&symbol_of(S_A).0));
-            // Child executes A (simulated via demand or TierUpUp::Heat -> mark_executed).
-            assert!(must_ok(needs.mark_executed(ExecutedSym(symbol_of(S_A))), "mark A"));
-            assert_eq!(needs.image_datum_owner(&snow_static_symbol().0), None);
-        }
-
-        // Verify speculative compile budget invariant.
-        assert!(
-            lazy.speculative_begun <= spec_limit + 2 * need_rpcs.max(1),
-            "run {run_idx}: speculative_begun={} exceeded budget",
-            lazy.speculative_begun
-        );
-
-        // Verify start_list stays FLAT across all 5 runs: ONLY MAIN, static S (before A), and A!
-        let lines = first_lines(&needs);
-        let code_syms: std::vec::Vec<[u8; 32]> = lines
-            .iter()
-            .filter_map(|l| match l {
-                Line::Code(r) => Some(r.symbol.0),
-                Line::Datum(_) | Line::Named(_) | Line::Values(_) => None,
-            })
-            .collect();
-        assert_eq!(
-            code_syms,
-            vec![symbol_of(S_MAIN).0, symbol_of(S_A).0],
-            "run {run_idx}: start_list code rows must stay flat at [MAIN, A] (never snowballing B or LEAF)"
-        );
-        let s_pos = lines.iter().position(|l| matches!(l, Line::Datum(r) if r.symbol == snow_static_symbol()));
-        let a_pos = lines.iter().position(|l| matches!(l, Line::Code(r) if r.symbol == symbol_of(S_A)));
-        assert!(
-            s_pos.is_some() && s_pos < a_pos,
-            "run {run_idx}: static S pulled from unexecuted B's wire batch must precede A in start_list"
-        );
-
-        // Encode start_list for the next run.
-        let next_sl = listed(lines.as_slice(), alloc);
-        saved_start_list = Some(next_sl.as_slice().to_vec());
-
-        // Persist BPG1 using ONLY `needs.first()` (executed symbols) — identical to `own_process.rs`.
-        let executed_for_pgo: std::vec::Vec<([u8; 32], u32)> = code_syms.iter().map(|&s| (s, 1)).collect();
-        if let Err(e) = crate::pgo_store::record_jit_pgo_call_counts(&lent, &pgo_ptr, executed_for_pgo.as_slice(), &[], alloc) {
-            panic!("record pgo: {e:?}");
-        }
-        let pgo_bytes = match crate::pgo_store::load_pgo(&lent, &pgo_ptr) {
-            Ok(Some((_, b))) => b,
-            Ok(None) => panic!("reload pgo: missing"),
-            Err(e) => panic!("reload pgo: {e:?}"),
-        };
-        let pgo_after = match crate::pgo_store::hot_symbols_in(pgo_bytes, alloc) {
-            Ok(m) => m,
-            Err(e) => panic!("decode pgo: {e:?}"),
-        };
-        assert_eq!(pgo_after.len(), 2, "run {run_idx}: BPG1 must stay flat at 2 executed symbols");
-        assert!(pgo_after.contains_key(&symbol_of(S_MAIN).0));
-        assert!(pgo_after.contains_key(&symbol_of(S_A).0));
-        assert!(!pgo_after.contains_key(&symbol_of(S_B).0), "run {run_idx}: unexecuted B must NEVER enter BPG1");
-        assert!(!pgo_after.contains_key(&symbol_of(S_LEAF).0), "run {run_idx}: unexecuted LEAF must NEVER enter BPG1");
-
-        must_ok(lazy.withdraw_all_in_flight(), "withdraw");
-    }
-}

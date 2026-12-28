@@ -27,16 +27,14 @@
 //! `test test_loop::tests::control_a_kept_failure_is_caught ... ok`,
 //! `test test_loop::tests::control_a_pass_for_a_test_not_run_is_caught ... ok`.
 
-use blaze_own::Alloc;
 
-use crate::guarded::Scratch;
 use blaze_run::guarded::GuardedVec;
 use blaze_run::plan::{Address, Config, Exit, Filter, Ignored, Ran};
 use blaze_run::postings::{Ask, FnName};
 use blaze_run::report::Style;
 use blaze_run::result::{self, AtAddress, Captured, Slot, Verdict};
 use blaze_run::{CheckoutKey, Nanos, TestId};
-use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
+use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
 use super::{CannotRun, Detail, Effect, Event, LoopConfig, LoopError, Plant, Status, SuiteId, TestEnded, TestLoop};
 
@@ -64,9 +62,9 @@ fn asks_of(i: usize) -> [usize; 2] {
     [i % FNS, (i * 7 + 1) % FNS]
 }
 
-fn holders(f: usize) -> Scratch<usize> {
-    { let alloc = Alloc::global();
-        let mut out = Scratch::new(alloc);
+fn holders(f: usize) -> Vec<usize> {
+    { let alloc = std::alloc::Global;
+        let mut out = Vec::new();
         out.extend((0..TESTS).filter(|&i| asks_of(i).contains(&f)));
         out
     }
@@ -90,16 +88,16 @@ fn put32(out: &mut std::vec::Vec<u8>, n: u32) {
 /// (`BZTS`, version 1, the row count, the strings' place and length, the crate key at 32), ten
 /// 64-byte rows sorted by path (the item key, the path's place and length, no expected text, no
 /// ignore reason, no flags), then the paths.
-fn tests_record() -> &'static [u8] {
-    { let alloc = Alloc::global();
-        let mut strings = crate::guarded::Scratch::new(alloc);
+fn tests_record<'a>(storage: &'a blaze_scope::resolve::ScopeStorage<'_>) -> &'a [u8] {
+    {
+        let mut strings = std::vec::Vec::new();
         let mut spans = [(0u32, 0u32); TESTS];
         for (i, span) in spans.iter_mut().enumerate() {
             let path = format!("m::t{i}");
             *span = (u32::try_from(strings.len()).expect("fixture size fits u32"), u32::try_from(path.len()).expect("fixture size fits u32"));
             strings.extend_from_slice(path.as_bytes());
         }
-        let mut out = crate::guarded::Scratch::new(alloc);
+        let mut out = std::vec::Vec::new();
         out.extend_from_slice(b"BZTS");
         put32(&mut out, 1);
         put32(&mut out, u32::try_from(TESTS).expect("fixture size fits u32"));
@@ -114,7 +112,7 @@ fn tests_record() -> &'static [u8] {
             }
         }
         out.extend_from_slice(&strings);
-        blaze_scope::resolve::aligned(&out, blaze_own::testing::bump())
+        blaze_scope::resolve::aligned(&out, storage)
     }
 }
 
@@ -136,7 +134,7 @@ struct World {
     seen: [u64; FNS],
     head: Option<GuardedVec<u8>>,
     postings: Option<GuardedVec<u8>>,
-    store: Scratch<(Address, Slot, GuardedVec<u8>)>,
+    store: Vec<(Address, Slot, GuardedVec<u8>)>,
     fail: Option<usize>,
     hang: Option<usize>,
     unbuilt: Option<usize>,
@@ -147,13 +145,13 @@ struct World {
 
 impl World {
     fn new() -> World {
-        let g = Alloc::global();
+        let g = std::alloc::Global;
         World {
             versions: [1; FNS],
             seen: [1; FNS],
             head: None,
             postings: None,
-            store: { let alloc = g; Scratch::new(alloc) },
+            store: { let alloc = g; Vec::new() },
             fail: None,
             hang: None,
             unbuilt: None,
@@ -182,12 +180,12 @@ impl World {
 
 /// What one request did, as the runner saw it.
 struct Seen {
-    runs: Scratch<usize>,
-    ended: Scratch<usize>,
-    killed: Scratch<usize>,
-    not_run: Scratch<usize>,
-    flaky: Scratch<TestId>,
-    text: Scratch<u8>,
+    runs: Vec<usize>,
+    ended: Vec<usize>,
+    killed: Vec<usize>,
+    not_run: Vec<usize>,
+    flaky: Vec<TestId>,
+    text: Vec<u8>,
     status: Status,
 }
 
@@ -201,9 +199,9 @@ fn harness(error: LoopError) -> Broke {
     Broke::Harness(format!("the loop refused: {error}"))
 }
 
-fn sorted(values: &[usize]) -> Scratch<usize> {
-    { let alloc = Alloc::global();
-        let mut out = Scratch::with_capacity(values.len(), alloc);
+fn sorted(values: &[usize]) -> Vec<usize> {
+    { let alloc = std::alloc::Global;
+        let mut out = Vec::with_capacity(values.len());
         out.extend_from_slice(values);
         out.sort_unstable();
         out
@@ -213,8 +211,9 @@ fn sorted(values: &[usize]) -> Scratch<usize> {
 /// One `blaze test` request against `world`, every answer and every run's end in an order the
 /// tape draws, at a width it draws.
 fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> {
-    let g = Alloc::global();
-    let tests = tests_record();
+    let g = std::alloc::Global;
+    let storage = blaze_scope::resolve::ScopeStorage::default();
+    let tests = tests_record(&storage);
     let ids: [TestId; TESTS] = core::array::from_fn(id);
     let skip: [&str; 0] = [];
     let width = 1 + u32::try_from(tape.index(4, "width")).expect("fixture size fits u32");
@@ -231,24 +230,24 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
     let postings = world.postings.take();
     let (mut new_head, mut new_postings) = (None, None);
     let mut seen = Seen {
-        runs: { let alloc = g; Scratch::new(alloc) },
-        ended: { let alloc = g; Scratch::new(alloc) },
-        killed: { let alloc = g; Scratch::new(alloc) },
-        not_run: { let alloc = g; Scratch::new(alloc) },
-        flaky: { let alloc = g; Scratch::new(alloc) },
-        text: { let alloc = g; Scratch::new(alloc) },
+        runs: { let alloc = g; Vec::new() },
+        ended: { let alloc = g; Vec::new() },
+        killed: { let alloc = g; Vec::new() },
+        not_run: { let alloc = g; Vec::new() },
+        flaky: { let alloc = g; Vec::new() },
+        text: { let alloc = g; Vec::new() },
         status: Status { execution: Default::default(), passed: 0, failed: 0, ignored: 0, not_run: 0, check_errors: 0, matched_none: false },
     };
     let mut status = None;
     {
         let mut machine = TestLoop::new(config, g).map_err(harness)?;
         machine.plant = plant;
-        let mut out: Scratch<Effect> = { let alloc = g; Scratch::new(alloc) };
+        let mut out: Vec<Effect> = { let alloc = g; Vec::new() };
         machine.begin(&mut out).map_err(harness)?;
-        let mut inbox = { let alloc = g; Scratch::new(alloc) };
+        let mut inbox = { let alloc = g; Vec::new() };
         {  inbox.push(Pending::Checked) };
         // (test, started, ends; `None`: it never ends by itself)
-        let mut running = { let alloc = g; Scratch::new(alloc) };
+        let mut running = { let alloc = g; Vec::new() };
         let mut now = Nanos(0);
         let mut steps = 0;
         loop {
@@ -256,7 +255,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             if steps > 10_000 {
                 return Err(Broke::Harness("the request did not end in 10,000 steps".into()));
             }
-            let mut effects = core::mem::replace(&mut out, { let alloc = g; Scratch::new(alloc) });
+            let mut effects = core::mem::replace(&mut out, { let alloc = g; Vec::new() });
             effects.reverse();
             while let Some(effect) = effects.pop() {
                 match effect {
@@ -317,7 +316,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         machine.step(event, now, &mut out).map_err(harness)?;
                     }
                     Pending::Moved => {
-                        let mut moved = { let alloc = g; Scratch::new(alloc) };
+                        let mut moved = { let alloc = g; Vec::new() };
                         for f in 0..FNS {
                             if world.versions[f] != world.seen[f] {
                                 {  moved.push(Ask::Fn(function(f))) };
@@ -363,7 +362,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             match (next_end, deadline) {
                 (Some(end), deadline) if deadline.map_or(true, |deadline| end <= deadline) => {
                     let ending = { let alloc = g;
-                        let mut at = Scratch::new(alloc);
+                        let mut at = Vec::new();
                         for (k, run) in running.iter().enumerate() {
                             if run.2 == Some(end) {
                                 at.push(k);
@@ -483,7 +482,7 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     if fifth.killed.as_slice() != [hung] {
         return Err(Broke::Oracle(format!("the deadline: want m::t{hung} killed alone, got {:?}", fifth.killed.as_slice())));
     }
-    let mut others = { let alloc = Alloc::global(); Scratch::new(alloc) };
+    let mut others = { let alloc = std::alloc::Global; Vec::new() };
     for i in moved.iter() {
         if *i != hung {
             {  others.push(*i) };
@@ -582,11 +581,37 @@ fn a_refused_first_call_invalidates_the_previous_pass() {
 /// Planted: the loop hands the plan a kept FAILURE as a kept pass. Caught by (iv).
 #[test]
 fn control_a_kept_failure_is_caught() {
-    control(SimConfig::cases(200), Plant::None, Plant::KeepFailures, "a failing test was not asked again", scenario);
+    {
+        let config = SimConfig::cases(200);
+        let run = scenario;
+        let expected = "a failing test was not asked again";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::None))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::KeepFailures) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }
 
 /// Planted: the loop reports a test that could not be run as a pass. Caught by (vii).
 #[test]
 fn control_a_pass_for_a_test_not_run_is_caught() {
-    control(SimConfig::cases(200), Plant::None, Plant::NotRunAsPass, "printed a pass for a test that cannot be run yet", scenario);
+    {
+        let config = SimConfig::cases(200);
+        let run = scenario;
+        let expected = "printed a pass for a test that cannot be run yet";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::None))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::NotRunAsPass) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }

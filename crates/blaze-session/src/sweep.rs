@@ -17,20 +17,15 @@
 //! [`probe_slot`], [`opened`]); each read or probe becomes a row ([`Rows`]). Stamps come from a [`Stamps`]
 //! strategy (rule 78): [`FromMeta`] at the command edge.
 
-use blaze_own::cap::VecCompat;
-use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{WireError, WireWhy};
 pub(crate) use blaze_driver::edition::source_slot::{AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem};
 pub(crate) use blaze_driver::edition::source_slot::{
     alternate_paths, both_id, real_path, real_path_parts, split_above,
 };
 use blaze_ids::ContentId;
-use blaze_own::AllocFailure;
-use blaze_own::Arena;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::vec::Vec;
-use blaze_own::cap;
-use blaze_mem::Frame;
 use std::io::{self, Read};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -75,12 +70,11 @@ fn read_c_probe_reply(
     key_hex: &str,
     active_answerer: &ContentId,
     active_sdk: &[u8; 32],
-    alloc: blaze_own::Alloc<'_>,
 ) -> Result<ContentId, CliError> {
     let Some(active_pin) = blaze_proc_macro::probe_clang::active_clang_pin(crate::graph::TRIPLE) else {
         return Ok(crate::engine_script_reads::NONE);
     };
-    read_c_probe_reply_with(home, parsed, key_hex, active_answerer, &active_pin, active_sdk, alloc)
+    read_c_probe_reply_with(home, parsed, key_hex, active_answerer, &active_pin, active_sdk)
 }
 
 fn read_c_probe_reply_with(
@@ -90,7 +84,6 @@ fn read_c_probe_reply_with(
     active_answerer: &ContentId,
     active_pin: &[u8; 32],
     active_sdk: &[u8; 32],
-    alloc: blaze_own::Alloc<'_>,
 ) -> Result<ContentId, CliError> {
     if parsed.answerer != *active_answerer || parsed.clang != *active_pin || parsed.sdk != *active_sdk {
         return Ok(crate::engine_script_reads::NONE);
@@ -124,7 +117,7 @@ fn read_c_probe_reply_with(
     let Some(body) = blaze_proc_macro::record::unseal_record(&raw) else {
         return Ok(crate::engine_script_reads::NONE);
     };
-    let Ok(answer) = blaze_build_script::c_tasks_probe::decode_answer(body, alloc) else {
+    let Ok(answer) = blaze_build_script::c_tasks_probe::decode_answer(body) else {
         return Ok(crate::engine_script_reads::NONE);
     };
     Ok(blaze_build_script::c_tasks_probe::canonical_reply_digest(&answer))
@@ -143,14 +136,14 @@ impl<'a> FactFiles<'a> {
         Ok(digest)
     }
 
-    fn active_answerer_id(&mut self, alloc: blaze_own::Alloc<'_>) -> Result<ContentId, CliError> {
+    fn active_answerer_id(&self) -> Result<ContentId, CliError> {
         #[cfg(target_os = "linux")]
         {
             // Recompute live for every saved probe: the Nix runtime closure can change during a sweep.
             let id = match self.home_path {
                 Some(home) if self.home.is_some() => {
                     blaze_proc_macro::probe_clang::HermeticClangProbe::strategy_id_for_home(
-                        home, crate::graph::TRIPLE, alloc,
+                        home, crate::graph::TRIPLE
                     )
                         .map_err(|_| CliError::Text { what: "cannot compute active c-probe runtime closure identity" })?
                         .unwrap_or_else(blaze_proc_macro::probe_clang::HermeticClangProbe::strategy_id)
@@ -161,18 +154,17 @@ impl<'a> FactFiles<'a> {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = alloc;
             Ok(blaze_proc_macro::probe_clang::default_answerer_strategy_id())
         }
     }
 
-    fn read(&mut self, path: &str, alloc: blaze_own::Alloc<'_>) -> Result<ContentId, CliError> {
+    fn read(&mut self, path: &str) -> Result<ContentId, CliError> {
         if let Some(subject) = path.strip_prefix(REPLY_FILES) {
             if let Some(parsed) = blaze_build_script::facts::parse_cc_probe_subject(subject) {
                 if let Some(key_hex) = subject.rsplit('\n').next() {
                     let active_sdk = self.active_sdk_digest()?;
-                    let active_answerer = self.active_answerer_id(alloc)?;
-                    return read_c_probe_reply(self.home, parsed, key_hex, &active_answerer, &active_sdk, alloc);
+                    let active_answerer = self.active_answerer_id()?;
+                    return read_c_probe_reply(self.home, parsed, key_hex, &active_answerer, &active_sdk);
                 }
             }
         }
@@ -202,7 +194,7 @@ impl<'a> FactFiles<'a> {
         let setting = if let Some(setting) = &mut self.setting {
             setting
         } else {
-            let from_host = || command_spawn_setting(crate::graph::TRIPLE, alloc)
+            let from_host = || command_spawn_setting(crate::graph::TRIPLE)
                 .map_err(|_| CliError::Text { what: "cannot obtain the command's pinned userland and clang setting to replay a build-script fact" });
             #[cfg(test)]
             let read = TEST_FACT_INPUTS.with_borrow(|inputs| inputs.as_ref().map(|(pins, _)| blaze_proc_macro::spawn_route::SpawnSetting::facts_only(pins.clone())))
@@ -212,13 +204,13 @@ impl<'a> FactFiles<'a> {
             self.setting.insert(read)
         };
         if path == PINS_FILE {
-            return Ok(blaze_proc_macro::native_facts::pins_digest(setting.pins.as_ref(), alloc));
+            return Ok(blaze_proc_macro::native_facts::pins_digest(setting.pins.as_ref()));
         }
         if path == EXECUTOR_FILE {
-            return Ok(setting.executor_id(alloc).unwrap_or(crate::engine_script_reads::NONE));
+            return Ok(setting.executor_id().unwrap_or(crate::engine_script_reads::NONE));
         }
         let subject = path.strip_prefix(REPLY_FILES).ok_or_else(|| CliError::Text { what: "unknown file in the saved build-script fact mount" })?;
-        match fact_now(subject, setting.pins.as_ref(), alloc) {
+        match fact_now(subject, setting.pins.as_ref()) {
             FactNow::Answer(Some(answer)) => Ok(answer),
             FactNow::Answer(None) | FactNow::NoPins => Ok(crate::engine_script_reads::NONE),
             FactNow::NotAFact => Err(CliError::Text { what: "saved build-script reply names no question in the pinned fact table" }),
@@ -272,7 +264,7 @@ impl Stamp {
         self.mtime_ns.max(self.ctime_ns).saturating_add(granularity_ns) < swept_at_ns
     }
 
-    fn put(self, out: &mut Vec<u8, &Frame>) {
+    fn put(self, out: &mut Vec<u8>) {
         for part in [self.len, self.mtime_ns, self.ctime_ns, self.ino, self.dev] {
             out.extend_from_slice(&part.to_le_bytes());
         }
@@ -335,12 +327,12 @@ pub(crate) const FILE_DOMAIN: &str = blaze_zir::FILE_ITEMS_DOMAIN;
 #[derive(Clone)]
 pub(crate) struct SourceSnapshot {
     pub(crate) digest: ContentId,
-    pub(crate) text: blaze_own::ThinStr<std::alloc::Global>,
+    pub(crate) text: String,
 }
 
 impl SourceSnapshot {
     fn new(digest: ContentId, text: &str) -> Self {
-        Self { digest, text: blaze_own::ThinStr::from_str_in(text, std::alloc::Global) }
+        Self { digest, text: String::from(text) }
     }
 
     pub(crate) fn verified(path: &str, digest: ContentId, text: &str) -> Self {
@@ -397,7 +389,7 @@ fn cached_source(path: &[u8], matches: impl Fn(ContentId) -> bool) -> Option<Sou
     })
 }
 
-pub(crate) fn outlined_source(one: &crate::engine_tasks::Outlined<'_>) -> Option<SourceSnapshot> {
+pub(crate) fn outlined_source(one: &crate::engine_tasks::Outlined) -> Option<SourceSnapshot> {
     cached_source(&one.path, |digest| crate::engine_tasks::edition_source(digest, one.edition) == one.source)
 }
 
@@ -463,7 +455,7 @@ pub(crate) const DEP_PROBES_LEAF: &str = "native-dep-probes";
 
 /// Records the active dependency-probe identity leaf onto `rows` (`POST_GRAPH_MACRO` so it
 /// invalidates certificates and ready wakes on drift without invalidating `Stood` graph read-back).
-pub(crate) fn record_dep_probes(rows: &mut Rows<'_>, id: ContentId) {
+pub(crate) fn record_dep_probes(rows: &mut Rows, id: ContentId) {
     rows.push(LeafKind::DepProbes, POST_GRAPH_MACRO, DEP_PROBES_LEAF, None, id);
 }
 
@@ -551,51 +543,36 @@ pub(crate) enum Plant {
     AbsentForgotten,
 }
 
-/// UTF-8 runs in one frame slab. Only the matching frame may grow either column.
-/// The lifetime keeps both buffers inside that frame without storing an allocator.
-pub(crate) struct CapTexts<'f> {
-    bytes: cap::Vec<u8>,
+/// UTF-8 runs and their contiguous 32-bit offsets.
+pub(crate) struct CapTexts {
+    bytes: std::vec::Vec<u8>,
     // Bound the count as well as each offset, even for a run of empty strings.
-    ends: cap::Vec<u32>,
-    frame: core::marker::PhantomData<blaze_own::Brand<'f>>,
+    ends: std::vec::Vec<u32>,
 }
 
-impl Drop for CapTexts<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.ends, cap::Vec::new()));
-    }
-}
-
-impl<'f> CapTexts<'f> {
+impl CapTexts {
     pub(crate) fn new() -> Self {
-        Self { bytes: cap::Vec::new(), ends: cap::Vec::new(), frame: core::marker::PhantomData }
+        Self { bytes: Vec::new(), ends: Vec::new() }
     }
 
     pub(crate) fn len(&self) -> usize {
         self.ends.len()
     }
 
-    pub(crate) fn try_push(&mut self, text: &str) -> Result<u32, AllocFailure> {
-        let len = self.bytes.len();
-        let overflow = AllocFailure::CapacityOverflow { what: "sweep UTF-8 bytes", len, additional: text.len() };
-        let end = u32::try_from(len.checked_add(text.len()).ok_or(overflow)?).map_err(|_| overflow)?;
-        let index = u32::try_from(self.len()).map_err(|_| AllocFailure::CapacityOverflow {
-            what: "sweep text index", len: self.len(), additional: 1,
-        })?;
-        { 
-            self.ends.try_reserve(1)?;
-            self.bytes.try_extend_from_slice(text.as_bytes())?;
-            self.ends.push(end);
-        }
+    pub(crate) fn try_push(&mut self, text: &str) -> Result<u32, &'static str> {
+        let end = self.bytes.len().checked_add(text.len())
+            .and_then(|end| u32::try_from(end).ok())
+            .ok_or("sweep text exceeds 4 GiB")?;
+        let index = u32::try_from(self.len()).map_err(|_| "too many sweep text entries")?;
+        self.ends.try_reserve(1).map_err(|_| "cannot reserve sweep text offsets")?;
+        self.bytes.try_reserve(text.len()).map_err(|_| "cannot reserve sweep text bytes")?;
+        self.bytes.extend_from_slice(text.as_bytes());
+        self.ends.push(end);
         Ok(index)
     }
 
-    pub(crate) fn push(&mut self, arena: &Arena<'f>, text: &str) -> u32 {
-        match self.try_push(text) {
-            Ok(index) => index,
-            Err(failure) => arena.fail(failure),
-        }
+    pub(crate) fn push(&mut self, text: &str) -> u32 {
+        self.try_push(text).expect("cannot append to the sweep text table")
     }
 
     pub(crate) fn get(&self, i: usize) -> Option<&str> {
@@ -621,10 +598,10 @@ impl<'f> CapTexts<'f> {
     }
 }
 
-/// Rows in a frame: the paths in one buffer.
-pub(crate) struct Rows<'f> {
-    pub(crate) names: CapTexts<'f>,
-    pub(crate) rows: Vec<Leaf, &'f Frame>,
+/// Sweep rows, with paths stored separately in one buffer.
+pub(crate) struct Rows {
+    pub(crate) names: CapTexts,
+    pub(crate) rows: Vec<Leaf>,
     /// The checkout's workspace, when this request read its lock's bytes (the layout's
     /// [`read_manifest`] of it, or the follow of its row when its stamp did not prove it): what
     /// the save keys the home's bases by (engine_answer.rs `BASES_ROOT`). `None` when the lock
@@ -635,8 +612,8 @@ pub(crate) struct Rows<'f> {
 /// The checkout's lock, at its root: the one manifest row whose bytes name the workspace.
 const LOCK_ROW: &str = "Cargo.lock";
 
-impl<'f> Rows<'f> {
-    pub(crate) fn new_in(frame: &'f Frame) -> Rows<'f> {
+impl Rows {
+    pub(crate) fn new() -> Rows {
         Rows { names: CapTexts::new(), rows: Vec::new(), workspace: None }
     }
 
@@ -646,16 +623,16 @@ impl<'f> Rows<'f> {
     }
 
     /// The workspace of the lock read as `text`, when `path` is the checkout's lock.
-    fn lock_read(&mut self, path: &str, text: &[u8], frame: &Frame) {
+    fn lock_read(&mut self, path: &str, text: &[u8]) {
         if Self::is_lock_row(path) {
-            self.workspace = crate::engine_answer::Workspace::of_lock(text, frame);
+            self.workspace = crate::engine_answer::Workspace::of_lock(text);
         }
     }
 
     /// The workspace of the members' own lock (graph.rs `members_lock`), for a layout that reads
     /// no `Cargo.lock` (nothing outside the workspace, units.rs `lay`).
-    pub(crate) fn members_read(&mut self, members_lock: &[u8], frame: &Frame) {
-        self.workspace = crate::engine_answer::Workspace::of_lock(members_lock, frame);
+    pub(crate) fn members_read(&mut self, members_lock: &[u8]) {
+        self.workspace = crate::engine_answer::Workspace::of_lock(members_lock);
     }
 
     /// The id of the checkout's lock row, when there is one and a file was there.
@@ -672,8 +649,7 @@ impl<'f> Rows<'f> {
     }
 
     pub(crate) fn push(&mut self, kind: LeafKind, flags: u8, path: &str, stamp: Option<Stamp>, id: ContentId) {
-        let arena = (*self.rows.allocator()).arena();
-        let path = self.names.push(&arena, path);
+        let path = self.names.push(path);
         self.rows.push(Leaf { kind, flags, path, stamp, id });
     }
 
@@ -692,11 +668,11 @@ impl<'f> Rows<'f> {
 
 /// The units' source: every manifest and listing row (path, where found, id), in path order.
 /// What the layout read: equal sources, equal layouts.
-pub(crate) fn units_source<'r>(rows: impl Iterator<Item = (&'r str, &'r Leaf)>, frame: &Frame) -> ContentId {
-    let mut sorted = GuardedVec::new_in(frame.arena().alloc());
+pub(crate) fn units_source<'r>(rows: impl Iterator<Item = (&'r str, &'r Leaf)>) -> ContentId {
+    let mut sorted = std::vec::Vec::new();
     // A build script's read is a cell its script reads, and a post-graph macro closure row is
     // tracked per `MacroModule` task: neither enters the layout's source.
-    sorted.extend_from_iter(rows.filter(|(_, leaf)| leaf.kind != LeafKind::Slot && !leaf.kind.by_script() && !leaf.post_graph_macro()));
+    sorted.extend(rows.filter(|(_, leaf)| leaf.kind != LeafKind::Slot && !leaf.kind.by_script() && !leaf.post_graph_macro()));
     sorted.sort_unstable_by(|a, b| (a.1.kind, a.0).cmp(&(b.1.kind, b.0)));
     let mut h = blaze_ids::Hasher::new(UNITS_SOURCE_DOMAIN);
     for (path, leaf) in sorted.iter() {
@@ -834,23 +810,18 @@ fn look_at(
 
 /// The two conflicting candidate files currently present on disk for a [`BOTH`] module slot.
 /// Falls back to `(slot, x/mod.rs)` if disk state changed between sweep and outline.
-pub(crate) fn both_paths<'f>(
-    root: &Path,
-    slot: &str,
-    frame: &'f Frame,
-) -> Result<(&'f str, &'f str), Unread> {
-    let slot_in: &str = frame.alloc_str(slot);
-    let [mod_rs, bl, mod_bl] = alternate_paths(slot, frame);
+pub(crate) fn both_paths<'s>(root: &Path, slot: &'s str) -> Result<(Cow<'s, str>, Cow<'s, str>), Unread> {
+    let [mod_rs, bl, mod_bl] = alternate_paths(slot);
     let mut first = None;
-    for candidate in [bl, slot_in, mod_bl, mod_rs] {
-        if file_meta(root, candidate)?.is_some() {
+    for candidate in [bl, Cow::Borrowed(slot), mod_bl, mod_rs] {
+        if file_meta(root, &candidate)?.is_some() {
             if let Some(previous) = first {
                 return Ok((previous, candidate));
             }
             first = Some(candidate);
         }
     }
-    Ok((slot_in, mod_rs))
+    Ok((Cow::Borrowed(slot), real_path(slot, AT_MOD_RS)))
 }
 
 /// Where a slot is today: its flags and stamp and id, or absent. `old` is its last row.
@@ -862,7 +833,6 @@ fn slot_now(
     module: bool,
     old: Option<&Leaf>,
     bytes: &mut std::vec::Vec<u8>,
-    frame: &Frame,
 ) -> Result<(u8, Option<Stamp>, ContentId), Unread> {
     let was = |at_mod_rs: bool, at_bl: bool| {
         old.filter(|leaf| {
@@ -887,10 +857,10 @@ fn slot_now(
     }
     // The planted bug: a probe absent last time is not looked at again.
     let forgotten = plant == Plant::AbsentForgotten && old.map_or(false, |leaf| leaf.flags & (AT_MOD_RS | AT_BL | BOTH) == 0);
-    let [mod_rs, bl, mod_bl] = alternate_paths(slot, frame);
+    let [mod_rs, bl, mod_bl] = alternate_paths(slot);
     let (at_mod_rs, at_bl, at_mod_bl) = match forgotten {
         true => (None, None, None),
-        false => (file_meta(root, mod_rs)?, file_meta(root, bl)?, file_meta(root, mod_bl)?),
+        false => (file_meta(root, &mod_rs)?, file_meta(root, &bl)?, file_meta(root, &mod_bl)?),
     };
     // Each probe stats; only the one file found is read (and only when its stamp does not
     // prove it). Two or more found is the finding whatever they hold: none is read.
@@ -899,9 +869,9 @@ fn slot_now(
     let mut mask = 0u8;
     for (bit, (path, meta, is_mod, is_bl)) in [
         (slot, rs, false, false),
-        (mod_rs, at_mod_rs, true, false),
-        (bl, at_bl, false, true),
-        (mod_bl, at_mod_bl, true, true),
+        (mod_rs.as_ref(), at_mod_rs, true, false),
+        (bl.as_ref(), at_bl, false, true),
+        (mod_bl.as_ref(), at_mod_bl, true, true),
     ]
     .into_iter()
     .enumerate()
@@ -928,18 +898,17 @@ fn slot_now(
     Ok(found.unwrap_or(absent))
 }
 
-/// What a slot the drive asks for (`Effect::Open`) holds: its flags, stamp and id, read in
-/// `frame` (a pool worker's: the opens of a round run together, `work::open_all`).
-pub(crate) fn probe_slot(root: &Path, stamps: &impl Stamps, slot: &str, module: bool, frame: &Frame) -> Result<Probed, Unread> {
+/// A slot's flags, stamp and id as requested by the drive (`Effect::Open`).
+pub(crate) fn probe_slot(root: &Path, stamps: &impl Stamps, slot: &str, module: bool) -> Result<Probed, Unread> {
     let mut bytes = std::vec::Vec::new();
-    slot_now(root, stamps, Plant::None, slot, module, None, &mut bytes, frame)
+    slot_now(root, stamps, Plant::None, slot, module, None, &mut bytes)
 }
 
 /// A slot's flags, stamp and id, as [`slot_now`] found them.
 pub(crate) type Probed = (u8, Option<Stamp>, ContentId);
 
 /// A probed slot's row, pushed onto `rows`; its id, or none when nothing is there.
-pub(crate) fn opened(slot: &str, (flags, stamp, id): Probed, rows: &mut Rows<'_>) -> Option<ContentId> {
+pub(crate) fn opened(slot: &str, (flags, stamp, id): Probed, rows: &mut Rows) -> Option<ContentId> {
     rows.push(LeafKind::Slot, flags, slot, stamp, id);
     (flags & ABSENT == 0).then_some(id)
 }
@@ -950,15 +919,14 @@ pub(crate) fn read_manifest(
     root: &Path,
     stamps: &impl Stamps,
     path: &str,
-    rows: &mut Rows<'_>,
+    rows: &mut Rows,
     text: &mut std::vec::Vec<u8>,
-    frame: &Frame,
 ) -> Result<bool, CliError> {
     match look(root, stamps, Plant::None, path, None, text)? {
         Some((stamp, id)) => {
             rows.push(LeafKind::Manifest, 0, path, stamp, id);
             // No `old` was given: the bytes were read, so `text` holds them.
-            rows.lock_read(path, text.as_slice(), frame);
+            rows.lock_read(path, text.as_slice());
             Ok(true)
         }
         None => {
@@ -996,9 +964,8 @@ pub(crate) fn cargo_target_tagged(root: &Path) -> Result<bool, CliError> {
     Ok(tagged(Some(&head)))
 }
 
-pub(crate) fn list_dir<'f>(root: &Path, dir: &str, frame: &'f Frame) -> Result<Option<Listing<'f>>, CliError> {
-    let arena = frame.arena();
-    let mut listing = Listing::new(&arena);
+pub(crate) fn list_dir(root: &Path, dir: &str) -> Result<Option<Listing>, CliError> {
+    let mut listing = Listing::new();
     if let Some(tree) = crate::source_tree::active_source_tree() {
         if let crate::source_tree::Lookup::Hit(entries_opt) = tree.list_dir(dir) {
             let Some(entries) = entries_opt else {
@@ -1075,15 +1042,15 @@ pub(crate) fn wanted(last: &str, name: &str, is_dir: bool, target_tagged: bool) 
 }
 
 /// A directory's entries as the layout is handed them, in name order.
-pub(crate) struct Listing<'f> {
-    names: CapTexts<'f>,
+pub(crate) struct Listing {
+    names: CapTexts,
     /// Whether entry `i` is a directory.
-    dirs: crate::guarded::Scratch<bool>,
+    dirs: std::vec::Vec<bool>,
 }
 
-impl<'f> Listing<'f> {
-    pub(crate) fn new(arena: &Arena<'f>) -> Self {
-        Self { names: CapTexts::new(), dirs: { let alloc = arena.alloc(); crate::guarded::Scratch::new(alloc) } }
+impl Listing {
+    pub(crate) fn new() -> Self {
+        Self { names: CapTexts::new(), dirs: Vec::new() }
     }
 
     pub(crate) fn try_push(&mut self, name: &str, is_dir: bool) -> Result<(), CliError> {
@@ -1136,15 +1103,14 @@ pub(crate) fn dir_stamp(root: &Path, stamps: &impl Stamps, plant: Plant, dir: &s
 }
 
 /// A listing for the layout: its entries, and its row onto `rows`.
-pub(crate) fn read_listing<'f>(
+pub(crate) fn read_listing(
     root: &Path,
     stamps: &impl Stamps,
     dir: &str,
-    rows: &mut Rows<'_>,
-    frame: &'f Frame,
-) -> Result<Option<Listing<'f>>, CliError> {
+    rows: &mut Rows,
+) -> Result<Option<Listing>, CliError> {
     let stamp = dir_stamp(root, stamps, Plant::None, dir)?.flatten();
-    let entries = list_dir(root, dir, frame)?;
+    let entries = list_dir(root, dir)?;
     let (flags, id) = listing_id(entries.as_ref().map(Listing::entries));
     rows.push(LeafKind::Listing, flags, dir, if entries.is_some() { stamp } else { None }, id);
     Ok(entries)
@@ -1153,8 +1119,8 @@ pub(crate) fn read_listing<'f>(
 /// The row of `dir` under blaze's folder in the home (`home`; none with no home, or no such
 /// folder: an absent row), onto `rows`: a [`LeafKind::HomeListing`]. Read once per layout; the
 /// sweep follows it as it follows a listing in the checkout.
-pub(crate) fn read_home_listing(home: Option<&Path>, stamps: &impl Stamps, dir: &str, rows: &mut Rows<'_>, frame: &Frame) -> Result<(), CliError> {
-    let (flags, stamp, id) = home_listing_now(home, stamps, Plant::None, dir, None, frame)?;
+pub(crate) fn read_home_listing(home: Option<&Path>, stamps: &impl Stamps, dir: &str, rows: &mut Rows) -> Result<(), CliError> {
+    let (flags, stamp, id) = home_listing_now(home, stamps, Plant::None, dir, None)?;
     rows.push(LeafKind::HomeListing, flags, dir, stamp, id);
     Ok(())
 }
@@ -1166,7 +1132,6 @@ fn home_listing_now(
     plant: Plant,
     dir: &str,
     old: Option<&Leaf>,
-    frame: &Frame,
 ) -> Result<(u8, Option<Stamp>, ContentId), CliError> {
     let Some(home) = home else { return Ok((ABSENT, None, ContentId([0; 32]))) };
     // The virtual checkout cannot answer questions about the user's module store.
@@ -1175,7 +1140,7 @@ fn home_listing_now(
         (None, _) => (ABSENT, None, ContentId([0; 32])),
         (Some(Some(stamp)), Some(old)) if old.stamp == Some(stamp) && !old.absent() => (0, Some(stamp), old.id),
         (Some(stamp), _) => {
-            let entries = list_dir(home, dir, frame)?;
+            let entries = list_dir(home, dir)?;
             let (flags, id) = listing_id(entries.as_ref().map(Listing::entries));
             (flags, stamp.filter(|_| flags & ABSENT == 0), id)
         }
@@ -1199,18 +1164,18 @@ pub(crate) struct Follow<S> {
 }
 
 /// The last answer's reads as they are today.
-pub(crate) struct Followed<'f> {
+pub(crate) struct Followed {
     /// Today's rows, one per row of the table, in its order.
-    pub(crate) now: Rows<'f>,
+    pub(crate) now: Rows,
     /// Each row's state in the table: what changed is what differs.
-    pub(crate) was: GuardedVec<'f, (u8, ContentId)>,
+    pub(crate) was: std::vec::Vec<(u8, ContentId)>,
     /// A manifest or a listing moved: the layout is read again.
     pub(crate) layout_moved: bool,
     /// Legacy profile counters (the serial full-stat sweep does not batch looks).
     pub(crate) looks: LookCounts,
 }
 
-impl Followed<'_> {
+impl Followed {
     /// Row `i` changed since the table.
     pub(crate) fn changed(&self, i: usize) -> bool {
         self.now.rows.get(i).zip(self.was.get(i)).map_or(true, |(row, old)| row.state() != *old)
@@ -1220,8 +1185,8 @@ impl Followed<'_> {
 impl<S: Stamps> Follow<S> {
     #[cfg(test)]
     /// Follow the last answer's rows on disk. `home` is Blaze's folder in the home.
-    pub(crate) fn follow<'f>(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, frame: &'f Frame) -> Result<Followed<'f>, CliError> {
-        self.follow_marked(root, home, last, None, frame).map(|(followed, _)| followed)
+    pub(crate) fn follow(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>) -> Result<Followed, CliError> {
+        self.follow_marked(root, home, last, None).map(|(followed, _)| followed)
     }
 
     #[cfg(test)]
@@ -1230,40 +1195,38 @@ impl<S: Stamps> Follow<S> {
     /// it (journal_sweep.rs says why that is sound: the journal named no change to it since
     /// its read). A [`LeafKind::MacroFiles`] row is decided by its files' and folders' rows
     /// either way, and not counted.
-    pub(crate) fn follow_marked<'f>(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, marked: Option<&[bool]>, frame: &'f Frame) -> Result<(Followed<'f>, u32), CliError> {
-        self.follow_served(root, home, last, marked, None, frame)
+    pub(crate) fn follow_marked(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, marked: Option<&[bool]>) -> Result<(Followed, u32), CliError> {
+        self.follow_served(root, home, last, marked, None)
     }
 
     #[cfg(test)]
     /// Follow the script's served tree.
-    pub(crate) fn follow_served<'f>(
+    pub(crate) fn follow_served(
         &self,
         root: &Path,
         home: Option<&Path>,
         last: &Leaves<'_>,
         marked: Option<&[bool]>,
-        served: Option<&mut crate::engine_script_reads::CheckoutSweep<'_, '_>>,
-        frame: &'f Frame,
-    ) -> Result<(Followed<'f>, u32), CliError> {
-        self.follow_served_with_sdk(root, home, None, last, marked, served, None, None, frame)
+        served: Option<&mut crate::engine_script_reads::CheckoutSweep>,
+    ) -> Result<(Followed, u32), CliError> {
+        self.follow_served_with_sdk(root, home, None, last, marked, served, None, None)
     }
 
     /// [`Follow::follow_served`] carrying lazy active SDK identity and dependency-probe resolvers
     /// (each invoked at most once, only if `last` contains a `cc-probe` or `DepProbes` leaf).
     #[expect(clippy::too_many_arguments, reason = "sweep follow: each input one capability or proof")]
-    pub(crate) fn follow_served_with_sdk<'f>(
+    pub(crate) fn follow_served_with_sdk(
         &self,
         root: &Path,
         home: Option<&Path>,
         home_path: Option<&str>,
         last: &Leaves<'_>,
         marked: Option<&[bool]>,
-        served: Option<&mut crate::engine_script_reads::CheckoutSweep<'_, '_>>,
+        served: Option<&mut crate::engine_script_reads::CheckoutSweep>,
         sdk_digest: Option<&dyn Fn() -> Result<[u8; 32], CliError>>,
         dep_probes: Option<&dyn Fn() -> Result<ContentId, CliError>>,
-        frame: &'f Frame,
-    ) -> Result<(Followed<'f>, u32), CliError> {
-        self.follow_served_rows(root, home, home_path, last, marked, served, sdk_digest, dep_probes, frame)
+    ) -> Result<(Followed, u32), CliError> {
+        self.follow_served_rows(root, home, home_path, last, marked, served, sdk_digest, dep_probes)
     }
 
     /// A served script observation can depend on paths beyond its recorded name, including
@@ -1272,24 +1235,22 @@ impl<S: Stamps> Follow<S> {
     /// here as any other. Each served row's ask is bracketed by two events in a span naming its
     /// kind, so the profile says what the served reads cost.
     #[expect(clippy::too_many_arguments, reason = "sweep follow: each input one capability or proof")]
-    fn follow_served_rows<'f>(
+    fn follow_served_rows(
         &self,
         root: &Path,
         home: Option<&Path>,
         home_path: Option<&str>,
         last: &Leaves<'_>,
         marked: Option<&[bool]>,
-        mut served: Option<&mut crate::engine_script_reads::CheckoutSweep<'_, '_>>,
+        mut served: Option<&mut crate::engine_script_reads::CheckoutSweep>,
         sdk_digest: Option<&dyn Fn() -> Result<[u8; 32], CliError>>,
         dep_probes: Option<&dyn Fn() -> Result<ContentId, CliError>>,
-        frame: &'f Frame,
-    ) -> Result<(Followed<'f>, u32), CliError> {
+    ) -> Result<(Followed, u32), CliError> {
         let mut statted = 0u32;
-        let mut now = Rows::new_in(frame);
-        let mut was = GuardedVec::with_capacity_in(last.len(), frame.arena().alloc());
+        let mut now = Rows::new();
+        let mut was = std::vec::Vec::with_capacity(last.len());
         let mut bytes = std::vec::Vec::new();
         let mut layout_moved = false;
-        let erased = blaze_own::Erased::new(frame);
         let mut fact_files = FactFiles {
             setting: None,
             exe_dir: None,
@@ -1300,7 +1261,7 @@ impl<S: Stamps> Follow<S> {
         };
         // The `MacroFiles` rows, decided after the loop: their files' and folders' rows come
         // after them in the table's (kind, path) order.
-        let mut crates = GuardedVec::new_in(frame.arena().alloc());
+        let mut crates = std::vec::Vec::new();
         if marked.map_or(false, |marks| marks.len() != last.len()) {
             return Err(CliError::Text { what: "sweep journal marks do not match the leaf table length" });
         }
@@ -1344,7 +1305,7 @@ impl<S: Stamps> Follow<S> {
                 statted = statted.saturating_add(1);
             }
             if let Some(tree) = snapshot.filter(|_| self.plant == Plant::None) {
-                if let crate::source_tree::Lookup::Hit((flags, stamp, id)) = tree.follow_leaf(old.kind, old.flags, path, frame) {
+                if let crate::source_tree::Lookup::Hit((flags, stamp, id)) = tree.follow_leaf(old.kind, old.flags, path) {
                     now.push(old.kind, flags, path, stamp, id);
                     was.push(old_state);
                     if old.kind != LeafKind::Slot
@@ -1358,7 +1319,7 @@ impl<S: Stamps> Follow<S> {
                 }
             }
             let (flags, stamp, id) = match old.kind {
-                LeafKind::Slot => slot_now(root, &self.stamps, self.plant, path, old.flags & MODULE != 0, Some(&old), &mut bytes, frame)?,
+                LeafKind::Slot => slot_now(root, &self.stamps, self.plant, path, old.flags & MODULE != 0, Some(&old), &mut bytes)?,
                 LeafKind::Manifest if old.absent() && self.plant == Plant::AbsentForgotten => (ABSENT, None, old.id),
                 LeafKind::Manifest | LeafKind::MacroFile => {
                     let post_graph = old.flags & POST_GRAPH_MACRO;
@@ -1368,7 +1329,7 @@ impl<S: Stamps> Follow<S> {
                     match look(root, &self.stamps, self.plant, path, reuse, &mut bytes)? {
                         Some((stamp, id)) => {
                             if old.kind == LeafKind::Manifest && !bytes.as_slice().is_empty() {
-                                now.lock_read(path, bytes.as_slice(), frame);
+                                now.lock_read(path, bytes.as_slice());
                             }
                             (post_graph, stamp, id)
                         }
@@ -1380,12 +1341,12 @@ impl<S: Stamps> Follow<S> {
                     None => (ABSENT, None, ContentId([0; 32])),
                     Some(Some(stamp)) if old.stamp == Some(stamp) && !old.absent() => (0, Some(stamp), old.id),
                     Some(stamp) => {
-                        let entries = list_dir(root, path, frame)?;
+                        let entries = list_dir(root, path)?;
                         let (flags, id) = listing_id(entries.as_ref().map(Listing::entries));
                         (flags, stamp.filter(|_| flags & ABSENT == 0), id)
                     }
                 },
-                LeafKind::HomeListing => home_listing_now(home, &self.stamps, self.plant, path, Some(&old), frame)?,
+                LeafKind::HomeListing => home_listing_now(home, &self.stamps, self.plant, path, Some(&old))?,
                 // Kept here and decided below, when its files' and folders' rows are followed.
                 LeafKind::MacroFiles => {
                     crates.push(i);
@@ -1400,7 +1361,7 @@ impl<S: Stamps> Follow<S> {
                     // A virtual directory's synthetic inode hashes only its
                     // path, so it cannot vouch for the package listing.
                     let prior = snapshot.is_none().then_some(&old);
-                    let (flags, stamp, id) = crate::macro_files::folder_now(root, &self.stamps, self.plant, path, place, prior, frame)?;
+                    let (flags, stamp, id) = crate::macro_files::folder_now(root, &self.stamps, self.plant, path, place, prior)?;
                     (flags | post_graph, stamp, id)
                 }
                 LeafKind::DepProbes => {
@@ -1410,9 +1371,9 @@ impl<S: Stamps> Follow<S> {
                     };
                     (old.flags, None, id)
                 }
-                LeafKind::ScriptFile if fact_file => (0, None, fact_files.read(path, erased.handle())?),
+                LeafKind::ScriptFile if fact_file => (0, None, fact_files.read(path)?),
                 LeafKind::ScriptFile if split_above(path).is_some() => {
-                    crate::engine_script_reads::now(root, &self.stamps, self.plant, crate::engine_script_reads::ReadKind::File, path, Some((old.stamp, old.id)), frame)?
+                    crate::engine_script_reads::now(root, &self.stamps, self.plant, crate::engine_script_reads::ReadKind::File, path, Some((old.stamp, old.id)))?
                 }
                 LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat | LeafKind::ScriptGit => {
                     let kind = crate::engine_script_reads::ReadKind::of_leaf(old.kind).ok_or_else(|| CliError::Text { what: "a script read's leaf row has no read kind (sweep.rs `follow_served`)" })?;
@@ -1481,7 +1442,7 @@ impl<S: Stamps> Follow<S> {
                             // A simulated read may consult the live overlay. Its
                             // directory inode is path-derived, not a listing proof.
                             let prior = (snapshot.is_none() && !from_virtual).then_some((old.stamp, old.id));
-                            crate::engine_script_reads::now(root, &self.stamps, self.plant, kind, path, prior, frame)?
+                            crate::engine_script_reads::now(root, &self.stamps, self.plant, kind, path, prior)?
                         }
                     }
                 }
@@ -1508,8 +1469,8 @@ impl<S: Stamps> Follow<S> {
         } else {
             0
         };
-        let mut changed = GuardedVec::with_capacity_in(macro_rows, frame.arena().alloc());
-        let mut folders = GuardedVec::with_capacity_in(macro_rows, frame.arena().alloc());
+        let mut changed = std::vec::Vec::with_capacity(macro_rows);
+        let mut folders = std::vec::Vec::with_capacity(macro_rows);
         if macro_rows != 0 {
             for (i, leaf) in now.rows.iter().enumerate() {
                 if leaf.kind == LeafKind::MacroFolder {
@@ -1769,11 +1730,11 @@ impl<'f> Leaves<'f> {
     }
 
     /// The table of `rows`: sorted by (kind, path), one row a path of a kind (the last pushed).
-    pub(crate) fn bytes_in<'g>(rows: &Rows<'_>, frame: &'g Frame) -> Result<Vec<u8, &'g Frame>, CliError> {
+    pub(crate) fn bytes(rows: &Rows) -> Result<Vec<u8>, CliError> {
         let too_big = |_| CliError::Text { what: "a leaf table past 4 GiB" };
         u32::try_from(rows.rows.len()).map_err(too_big)?;
-        let mut order = GuardedVec::with_capacity_in(rows.rows.len(), frame.arena().alloc());
-        order.extend_from_iter(rows.rows.iter().rev());
+        let mut order: Vec<&Leaf> = Vec::with_capacity(rows.rows.len());
+        order.extend(rows.rows.iter().rev());
         // Stable, from the last pushed: the dedup below keeps a path's newest row.
         order.sort_by(|a, b| {
             (a.kind, rows.path(a)).cmp(&(b.kind, rows.path(b)))
@@ -1796,7 +1757,7 @@ impl<'f> Leaves<'f> {
                 if !leaf.kind.in_snapshot(path) {
                     continue;
                 }
-                match tree.follow_leaf(leaf.kind, leaf.flags, path, frame) {
+                match tree.follow_leaf(leaf.kind, leaf.flags, path) {
                     crate::source_tree::Lookup::Hit((flags, _, id)) if flags == leaf.flags && id == leaf.id => {}
                     crate::source_tree::Lookup::Hit(_) | crate::source_tree::Lookup::Miss => return None,
                 }
@@ -1839,12 +1800,12 @@ impl<'f> Leaves<'f> {
 
 /// The slots found at `x/mod.rs` or at both, by their file name's subject: where a slot's file
 /// is read and printed from.
-pub(crate) struct Found<'f> {
-    flags: BTreeMap<ContentId, u8, &'f Frame>,
+pub(crate) struct Found {
+    flags: BTreeMap<ContentId, u8>,
 }
 
-impl<'f> Found<'f> {
-    pub(crate) fn new_in(frame: &'f Frame) -> Found<'f> {
+impl Found {
+    pub(crate) fn new() -> Found {
         Found { flags: BTreeMap::new() }
     }
 }
@@ -1877,6 +1838,24 @@ mod tests {
     }
 
     #[test]
+    fn module_conflicts_keep_the_reported_order_and_disappearing_path_fallback() {
+        let temp = workspace();
+        let root = temp.path();
+        let slot = "src/child.rs";
+        for path in [slot, "src/child.bl", "src/child/mod.rs", "src/child/mod.bl"] {
+            write(root, path, b"");
+        }
+        let (first, second) = both_paths(root, slot).unwrap_or_else(|_| panic!("module conflict"));
+        assert_eq!((first.as_ref(), second.as_ref()), ("src/child.bl", slot));
+
+        for path in ["src/child.bl", "src/child/mod.rs", "src/child/mod.bl"] {
+            std::fs::remove_file(root.join(path)).expect("remove alternate");
+        }
+        let (first, second) = both_paths(root, slot).unwrap_or_else(|_| panic!("changed module"));
+        assert_eq!((first.as_ref(), second.as_ref()), (slot, "src/child/mod.rs"));
+    }
+
+    #[test]
     fn a_stamp_with_no_inode_is_none() {
         let stamps = FromMeta { swept_at_ns: 0 };
         let stamp = Stamp { len: 3, mtime_ns: 1, ctime_ns: 1, ino: 9, dev: 1 };
@@ -1905,9 +1884,8 @@ mod tests {
     fn the_home_a_command_writes_does_not_move_the_root_listing() {
         let temp = workspace();
         let root = temp.path();
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let id = || {
-            let listing = list_dir(root, "", &frame).expect("list");
+            let listing = list_dir(root, "").expect("list");
             listing_id(listing.as_ref().map(Listing::entries)).1
         };
         write(root, "Cargo.toml", b"x");
@@ -1924,16 +1902,15 @@ mod tests {
         let temp = workspace();
         let clone = temp.path().join("clone");
         let worktree = temp.path().join("worktree");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let stamps = FromMeta { swept_at_ns: 0 };
         let source = |root: &Path, manifests: &[&str]| {
-            let mut rows = Rows::new_in(&frame);
+            let mut rows = Rows::new();
             let mut text = std::vec::Vec::new();
             for manifest in manifests {
-                read_manifest(root, &stamps, manifest, &mut rows, &mut text, &frame).expect("manifest");
+                read_manifest(root, &stamps, manifest, &mut rows, &mut text).expect("manifest");
             }
-            read_listing(root, &stamps, "", &mut rows, &frame).expect("listing");
-            units_source(rows.rows.iter().map(|row| (rows.path(row), row)), &frame)
+            read_listing(root, &stamps, "", &mut rows).expect("listing");
+            units_source(rows.rows.iter().map(|row| (rows.path(row), row)))
         };
         for root in [&clone, &worktree] {
             write(root, "Cargo.toml", b"x");
@@ -1963,14 +1940,13 @@ mod tests {
         let home = temp.path().join("home/.blaze");
         write(&root, "Cargo.toml", b"x");
         write(&home, "proc-macro/modules/aaaa/wasm-sha256", b"x");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let stamps = FromMeta { swept_at_ns: 0 };
-        let mut rows = Rows::new_in(&frame);
-        read_home_listing(Some(&home), &stamps, crate::macros::MODULE_LISTING, &mut rows, &frame).expect("listing");
-        let source = |rows: &Rows<'_>| units_source(rows.rows.iter().map(|row| (rows.path(row), row)), &frame);
-        let bytes = Leaves::bytes_in(&rows, &frame).expect("seal");
+        let mut rows = Rows::new();
+        read_home_listing(Some(&home), &stamps, crate::macros::MODULE_LISTING, &mut rows).expect("listing");
+        let source = |rows: &Rows| units_source(rows.rows.iter().map(|row| (rows.path(row), row)));
+        let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
-        let follow = || Follow { stamps, plant: Plant::None }.follow(&root, Some(&home), &last, &frame).expect("follow");
+        let follow = || Follow { stamps, plant: Plant::None }.follow(&root, Some(&home), &last).expect("follow");
         let same = follow();
         assert!(!same.layout_moved);
         assert_eq!(source(&same.now), source(&rows));
@@ -1992,16 +1968,15 @@ mod tests {
         }
         let temp = workspace();
         let root = temp.path();
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let stamp = Stamp { len: 1, mtime_ns: 1, ctime_ns: 1, ino: 7, dev: 1 };
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
         rows.push(LeafKind::Slot, 0, "main.rs", Some(stamp), ContentId::of(FILE_DOMAIN, b"a"));
         for text in [b"b", b"c"] {
             write(root, "main.rs", text);
-            let bytes = Leaves::bytes_in(&rows, &frame).expect("seal");
+            let bytes = Leaves::bytes(&rows).expect("seal");
             let (last, _) = Leaves::of(&bytes).expect("parse");
             let (edited, count) = Follow { stamps: Fixed, plant: Plant::None }
-                .follow_marked(root, None, &last, None, &frame).expect("follow");
+                .follow_marked(root, None, &last, None).expect("follow");
             assert_eq!(count, 1);
             assert!(edited.changed(0));
             assert_eq!(edited.now.rows[0].id, ContentId::of(FILE_DOMAIN, text));
@@ -2017,18 +1992,17 @@ mod tests {
         write(root, "Cargo.toml", b"[package]\nname = \"a\"\n");
         write(root, "src/main.rs", b"fn main() {}\n");
         write(root, "notes.txt", b"unread");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let stamps = FromMeta { swept_at_ns: u64::MAX };
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
         let mut text = std::vec::Vec::new();
-        read_manifest(root, &stamps, "Cargo.toml", &mut rows, &mut text, &frame).expect("manifest");
-        read_manifest(root, &stamps, "m/Cargo.toml", &mut rows, &mut text, &frame).expect("absent manifest");
-        read_listing(root, &stamps, "src", &mut rows, &frame).expect("listing");
-        opened("src/main.rs", probe_slot(root, &stamps, "src/main.rs", false, &frame).unwrap_or_else(|_| panic!("slot")), &mut rows);
-        opened("src/a.rs", probe_slot(root, &stamps, "src/a.rs", true, &frame).unwrap_or_else(|_| panic!("absent module")), &mut rows);
-        let bytes = Leaves::bytes_in(&rows, &frame).expect("seal");
+        read_manifest(root, &stamps, "Cargo.toml", &mut rows, &mut text).expect("manifest");
+        read_manifest(root, &stamps, "m/Cargo.toml", &mut rows, &mut text).expect("absent manifest");
+        read_listing(root, &stamps, "src", &mut rows).expect("listing");
+        opened("src/main.rs", probe_slot(root, &stamps, "src/main.rs", false).unwrap_or_else(|_| panic!("slot")), &mut rows);
+        opened("src/a.rs", probe_slot(root, &stamps, "src/a.rs", true).unwrap_or_else(|_| panic!("absent module")), &mut rows);
+        let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
-        let sweep = || Follow { stamps, plant: Plant::None }.follow(root, None, &last, &frame).expect("follow");
+        let sweep = || Follow { stamps, plant: Plant::None }.follow(root, None, &last).expect("follow");
         assert!((0..last.len()).all(|i| !sweep().changed(i)));
         write(root, "notes.txt", b"an unrelated edit");
         assert!((0..last.len()).all(|i| !sweep().changed(i)));
@@ -2068,12 +2042,11 @@ mod tests {
 
     #[test]
     fn leaves_round_trip_and_refuse_a_torn_table() {
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
         let stamp = Stamp { len: 1, mtime_ns: 2, ctime_ns: 3, ino: 4, dev: 5 };
         rows.push(LeafKind::Slot, MODULE, "src/a.rs", Some(stamp), ContentId([1; 32]));
         rows.push(LeafKind::Listing, 0, "src", None, ContentId([3; 32]));
-        let bytes = Leaves::bytes_in(&rows, &frame).expect("seal");
+        let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, older) = Leaves::of(&bytes).expect("read");
         assert!(older.is_none());
         assert_eq!(last.len(), 2);
@@ -2092,22 +2065,21 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).expect("src");
         std::fs::write(root.join("src/main.rs"), b"fn main() {}
 ").expect("source");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let stamps = FromMeta { swept_at_ns: u64::MAX };
-        let mut rows = Rows::new_in(&frame);
-        opened("src/main.rs", probe_slot(root, &stamps, "src/main.rs", false, &frame).unwrap_or_else(|_| panic!("main")), &mut rows);
-        opened("src/extra.rs", probe_slot(root, &stamps, "src/extra.rs", true, &frame).unwrap_or_else(|_| panic!("absent")), &mut rows);
-        let bytes = Leaves::bytes_in(&rows, &frame).expect("seal");
+        let mut rows = Rows::new();
+        opened("src/main.rs", probe_slot(root, &stamps, "src/main.rs", false).unwrap_or_else(|_| panic!("main")), &mut rows);
+        opened("src/extra.rs", probe_slot(root, &stamps, "src/extra.rs", true).unwrap_or_else(|_| panic!("absent")), &mut rows);
+        let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
         let follow = Follow { stamps, plant: Plant::None };
-        let unchanged = follow.follow(root, None, &last, &frame).expect("first follow");
+        let unchanged = follow.follow(root, None, &last).expect("first follow");
         assert!((0..last.len()).all(|i| !unchanged.changed(i)));
         std::fs::write(root.join("unread.txt"), b"ignored").expect("unread");
-        let unrelated = follow.follow(root, None, &last, &frame).expect("unrelated follow");
+        let unrelated = follow.follow(root, None, &last).expect("unrelated follow");
         assert!((0..last.len()).all(|i| !unrelated.changed(i)));
         std::fs::write(root.join("src/extra.rs"), b"pub fn new() {}
 ").expect("new module");
-        let changed = follow.follow(root, None, &last, &frame).expect("module follow");
+        let changed = follow.follow(root, None, &last).expect("module follow");
         let extra = (0..last.len()).find(|&i| last.path(i) == "src/extra.rs").expect("extra row");
         let main = (0..last.len()).find(|&i| last.path(i) == "src/main.rs").expect("main row");
         assert!(changed.changed(extra));
@@ -2118,54 +2090,46 @@ mod tests {
     fn probe_record_checks_pin_and_size_before_decoding() {
         use blaze_build_script::c_tasks_probe::{ProbeAnswer, ProbeKey, encode_answer, canonical_reply_digest};
         use blaze_build_script::facts::cc_probe_subject;
-        use blaze_build_script::guarded::GuardedString;
         let home = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("home");
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
         let key = ProbeKey(ContentId([0x11; 32]));
-        let answer = ProbeAnswer { code: 0, stdout: GuardedString::from_str_in("ok", alloc), stderr: GuardedString::new_in(alloc) };
-        let mut raw = crate::guarded::Scratch::new(alloc);
+        let answer = ProbeAnswer { code: 0, stdout: std::string::String::from("ok"), stderr: std::string::String::new() };
+        let mut raw = std::vec::Vec::new();
         encode_answer(&answer, &mut raw);
         let mut sealed = raw.as_slice().to_vec();
         sealed.extend_from_slice(&ContentId::of("blaze expansion record seal 1", raw.as_slice()).0);
         let active_answerer = blaze_proc_macro::probe_clang::default_answerer_strategy_id();
         let pin = [0x55; 32];
         let sdk = blaze_build_script::facts::sdk_id_digest("");
-        let subject = cc_probe_subject(&active_answerer, &pin, &sdk, &key, alloc);
+        let subject = cc_probe_subject(&active_answerer, &pin, &sdk, &key);
         let key_hex = subject.as_str().rsplit('\n').next().expect("key");
         let path = home.path().join("build-script/records/c-probe");
         std::fs::create_dir_all(&path).expect("probe folder");
         std::fs::write(path.join(key_hex), &sealed).expect("sealed answer");
         let parsed = blaze_build_script::facts::parse_cc_probe_subject(subject.as_str()).expect("subject");
-        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &pin, &sdk, alloc).expect("valid"), canonical_reply_digest(&answer));
-        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &[0x77; 32], &sdk, alloc).expect("stale"), crate::engine_script_reads::NONE);
+        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &pin, &sdk).expect("valid"), canonical_reply_digest(&answer));
+        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &[0x77; 32], &sdk).expect("stale"), crate::engine_script_reads::NONE);
         std::fs::write(path.join(key_hex), vec![0u8; blaze_proc_macro::probe_clang::MAX_RECORD_BYTES as usize + 1]).expect("oversize");
-        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &pin, &sdk, alloc).expect("oversize"), crate::engine_script_reads::NONE);
+        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &pin, &sdk).expect("oversize"), crate::engine_script_reads::NONE);
     }
 
     #[test]
     fn sweep_c_probe_reply_validates_selectively_through_home_dir() {
         use blaze_build_script::c_tasks_probe::{ProbeAnswer, ProbeKey, canonical_reply_digest, encode_answer};
         use blaze_build_script::facts::cc_probe_subject;
-        use blaze_build_script::guarded::GuardedString;
         let home = workspace();
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
         let answerer = blaze_proc_macro::probe_clang::default_answerer_strategy_id();
         let pin = [0x55; 32];
         let sdk = blaze_build_script::facts::sdk_id_digest("");
         let keys = [ProbeKey(ContentId([0x11; 32])), ProbeKey(ContentId([0x22; 32]))];
         let answers = [
-            ProbeAnswer { code: 0, stdout: GuardedString::from_str_in("first", alloc), stderr: GuardedString::new_in(alloc) },
-            ProbeAnswer { code: 0, stdout: GuardedString::from_str_in("second", alloc), stderr: GuardedString::new_in(alloc) },
+            ProbeAnswer { code: 0, stdout: std::string::String::from("first"), stderr: std::string::String::new() },
+            ProbeAnswer { code: 0, stdout: std::string::String::from("second"), stderr: std::string::String::new() },
         ];
-        let subjects = keys.map(|key| cc_probe_subject(&answerer, &pin, &sdk, &key, alloc));
+        let subjects = keys.map(|key| cc_probe_subject(&answerer, &pin, &sdk, &key));
         let path = home.path().join("build-script/records/c-probe");
         std::fs::create_dir_all(&path).expect("folder");
-        let put = |index: usize, answer: &ProbeAnswer<'_>| {
-            let mut bytes = crate::guarded::Scratch::new(alloc);
+        let put = |index: usize, answer: &ProbeAnswer| {
+            let mut bytes = std::vec::Vec::new();
             encode_answer(answer, &mut bytes);
             let mut sealed = bytes.as_slice().to_vec();
             sealed.extend_from_slice(&ContentId::of("blaze expansion record seal 1", bytes.as_slice()).0);
@@ -2175,14 +2139,14 @@ mod tests {
         let read = |index: usize| {
             let key = subjects[index].as_str().rsplit('\n').next().expect("key");
             let parsed = blaze_build_script::facts::parse_cc_probe_subject(subjects[index].as_str()).expect("subject");
-            read_c_probe_reply_with(Some(home.path()), parsed, key, &answerer, &pin, &sdk, alloc).expect("reply")
+            read_c_probe_reply_with(Some(home.path()), parsed, key, &answerer, &pin, &sdk).expect("reply")
         };
         for (index, answer) in answers.iter().enumerate() {
             put(index, answer);
             assert_eq!(read(index), canonical_reply_digest(answer));
         }
         let before_b = read(1);
-        let changed = ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("changed", alloc) };
+        let changed = ProbeAnswer { code: 1, stdout: std::string::String::new(), stderr: std::string::String::from("changed") };
         put(0, &changed);
         assert_eq!(read(0), canonical_reply_digest(&changed));
         assert_ne!(read(0), canonical_reply_digest(&answers[0]));
@@ -2209,21 +2173,19 @@ mod tests {
         let dir_stamp = settled_meta_stamp(root, &settled, Plant::None, ReadKind::Listing, "crates/pkg", dir_id).expect("settled directory");
         assert_eq!(settled_meta_stamp(root, &settled, Plant::None, ReadKind::File, "crates/pkg/data.txt", NOT_A_FILE), None);
         assert_eq!(settled_meta_stamp(root, &settled, Plant::None, ReadKind::File, "crates/pkg/data.txt", NONE), None);
-        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
-        let mut rows = Rows::new_in(&frame);
+        let mut rows = Rows::new();
         rows.push(LeafKind::ScriptFile, DIRECT_PATH, "crates/pkg/data.txt", Some(file_stamp), file_id);
         rows.push(LeafKind::ScriptListing, DIRECT_PATH, "crates/pkg", Some(dir_stamp), dir_id);
-        let bytes = Leaves::bytes_in(&rows, &frame).expect("seal");
+        let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
-        let erased = blaze_own::Erased::new(&frame);
         let canary = Tree::Mem {
             files: std::sync::Arc::new(vec![("crates/pkg/data.txt".to_owned(), b"CANARY-MUST-NOT-BE-READ".to_vec())]),
             submodules: std::sync::Arc::from([]),
             git: None,
         };
-        let mut canary_sweep = CheckoutSweep::new(canary, erased.handle(), &frame);
+        let mut canary_sweep = CheckoutSweep::new(canary);
         let follow = Follow { stamps: FromMeta::now(), plant: Plant::None };
-        let (unchanged, _) = follow.follow_served(root, None, &last, None, Some(&mut canary_sweep), &frame).expect("unchanged");
+        let (unchanged, _) = follow.follow_served(root, None, &last, None, Some(&mut canary_sweep)).expect("unchanged");
         assert!(!unchanged.changed(0) && !unchanged.changed(1));
         assert_eq!(unchanged.now.rows[0].id, file_id, "a settled stamp must not read canary bytes");
 
@@ -2233,9 +2195,9 @@ mod tests {
             submodules: std::sync::Arc::from([]),
             git: None,
         };
-        let mut edited_sweep = CheckoutSweep::new(edited, erased.handle(), &frame);
+        let mut edited_sweep = CheckoutSweep::new(edited);
         let (changed, _) = Follow { stamps: FromMeta::now(), plant: Plant::None }
-            .follow_served(root, None, &last, None, Some(&mut edited_sweep), &frame).expect("edited");
+            .follow_served(root, None, &last, None, Some(&mut edited_sweep)).expect("edited");
         assert!(changed.changed(0));
         assert_eq!(changed.now.rows[0].id, script_sandbox::file_answer(second));
         assert!(!changed.changed(1));

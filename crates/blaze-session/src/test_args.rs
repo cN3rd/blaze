@@ -26,12 +26,10 @@
 //! `harness = false` target is given the same words as its own arguments ([`TestArgs::passed`]),
 //! which are in its result's key.
 
-use blaze_own::Alloc;
 use blaze_run::Nanos;
 use blaze_run::plan::{Config, FailFast, Filter, Ignored};
 use blaze_run::report::Format;
 use blaze_run::zygote::{self, PoolError, ProcessMode};
-use blaze_tool_rt::guarded::Scratch;
 
 /// A test's bound when `--deadline` is not given (test.md, "One process per test": 60 s).
 pub(crate) const DEFAULT_DEADLINE: Nanos = Nanos(60_000_000_000);
@@ -110,7 +108,7 @@ pub(crate) enum OutputMode {
 #[derive(Debug)]
 pub(crate) struct TestArgs<'w> {
     pub(crate) filter: Filter<'w>,
-    pub(crate) skip: Scratch<&'w str>,
+    pub(crate) skip: Vec<&'w str>,
     pub(crate) ignored: Ignored,
     pub(crate) benches: bool,
     pub(crate) list: bool,
@@ -260,12 +258,11 @@ fn once<'w, T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(),
     }
 }
 
-/// Parses `words` (the words after `--`). See the module's table. The skip list is built in
-/// `alloc`; everything else borrows `words`.
-pub(crate) fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<'w>, TestWordError<'w>> {
+/// Parses the words after `--`, borrowing their text.
+pub(crate) fn parse<'w>(words: &'w [&'w str]) -> Result<TestArgs<'w>, TestWordError<'w>> {
     let mut filter: Option<&'w str> = None;
     let mut exact = false;
-    let mut skip = { Scratch::new(alloc) };
+    let mut skip = { Vec::new() };
     let (mut only_ignored, mut include_ignored) = (false, false);
     let (mut fail_fast, mut no_fail_fast) = (false, false);
     let (mut benches, mut list, mut nocapture) = (false, false, false);
@@ -458,9 +455,6 @@ mod tests {
     #[test]
     fn the_argument_table() {
         // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
         let rows = [
             Row { words: &[], want: Ok(PLAIN) },
             Row { words: &["parse"], want: Ok(Want { filter: Filter::Substring("parse"), ..PLAIN }) },
@@ -518,7 +512,7 @@ mod tests {
             Row { words: &["--nocapture", "--test-threads", "4"], want: Err(TestWordError::NocaptureThreads { threads: 4 }) },
         ];
         for row in rows {
-            let got = parse(row.words, alloc).map(|args| {
+            let got = parse(row.words).map(|args| {
                 let config = args.config(8).unwrap();
                 Want {
                     // `args.filter` is `Filter<'static>`; `config.filter` would borrow `args`,
@@ -541,11 +535,11 @@ mod tests {
         }
         // Every word is handed on as given, for a `harness = false` target's key.
         let words: &'static [&'static str] = &["x", "--list"];
-        let args = parse(words, alloc).unwrap();
+        let args = parse(words).unwrap();
         assert_eq!(args.passed, words);
         // A refusal's words name the flag.
-        let refused = parse(&["--shuffle"], alloc).unwrap_err();
-        let text = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{refused}"));
+        let refused = parse(&["--shuffle"]).unwrap_err();
+        let text = std::fmt::format(format_args!("{refused}"));
         let text = text.as_str();
         assert!(text.starts_with("`blaze test` does not take `--shuffle`"), "{text}");
     }
@@ -612,12 +606,9 @@ mod tests {
 
     #[test]
     fn blaze_test_processes_and_timeout_env_apply_and_refuse_conflicts() {
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap();
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
 
         // Default: process-per-test across all 8 cores, keep-going (FailFast::Off).
-        let mut args = parse(&[], alloc).unwrap();
+        let mut args = parse(&[]).unwrap();
         let mode = apply_env(&mut args, None, None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(!args.explicit_process_mode);
@@ -627,14 +618,14 @@ mod tests {
         assert_eq!(cfg.deadline, DEFAULT_DEADLINE);
 
         // Explicit `BLAZE_TEST_PROCESSES=per-test` keeps full multi-core width.
-        let mut args = parse(&[], alloc).unwrap();
+        let mut args = parse(&[]).unwrap();
         let mode = apply_env(&mut args, Some("per-test"), None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(args.explicit_process_mode);
         assert_eq!(args.config(8).unwrap().width, 8);
 
         // Opt-out `BLAZE_TEST_PROCESSES=one` caps execution to width 1.
-        let mut args = parse(&[], alloc).unwrap();
+        let mut args = parse(&[]).unwrap();
         let mode = apply_env(&mut args, Some("one"), Some("15s"), Some(FailFast::On)).unwrap();
         assert_eq!(mode, ProcessMode::One);
         let cfg = args.config(8).unwrap();
@@ -648,7 +639,7 @@ mod tests {
         assert_eq!(args.config(8).unwrap().width, 8);
 
         // Explicit `--deadline` overrides `BLAZE_TEST_TIMEOUT`, while invalid `BLAZE_TEST_TIMEOUT` is still refused (Rule 3).
-        let mut args = parse(&["--deadline", "500ms"], alloc).unwrap();
+        let mut args = parse(&["--deadline", "500ms"]).unwrap();
         apply_env(&mut args, None, Some("15s"), None).unwrap();
         assert_eq!(args.deadline, Nanos(500_000_000));
         assert_eq!(
@@ -661,14 +652,14 @@ mod tests {
         );
 
         // `BLAZE_TEST_PROCESSES=one` + `--test-threads 4` is refused by name, never silently ignored.
-        let mut args = parse(&["--test-threads", "4"], alloc).unwrap();
+        let mut args = parse(&["--test-threads", "4"]).unwrap();
         assert_eq!(
             apply_env(&mut args, Some("one"), None, None),
             Err(TestWordError::ProcessesOneThreads { threads: 4 })
         );
 
         // Unknown `BLAZE_TEST_PROCESSES` value is refused by name.
-        let mut args = parse(&[], alloc).unwrap();
+        let mut args = parse(&[]).unwrap();
         assert_eq!(
             apply_env(&mut args, Some("threads"), None, None),
             Err(TestWordError::BadEnv {
@@ -679,7 +670,7 @@ mod tests {
         );
 
         // Conflicting pre-`--` `--fail-fast` and post-`--` `--no-fail-fast` is refused by name.
-        let mut args = parse(&["--no-fail-fast"], alloc).unwrap();
+        let mut args = parse(&["--no-fail-fast"]).unwrap();
         assert_eq!(
             apply_env(&mut args, None, None, Some(FailFast::On)),
             Err(TestWordError::FailFastBoth)

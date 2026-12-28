@@ -14,8 +14,8 @@ fn home() -> (tempfile::TempDir, Home) {
 #[test]
 fn std_s_code_outlives_the_program_that_made_it() {
     let (_dir, home) = home();
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
     let key = blaze_cas::Key(ContentId::of("std code of a program", b"core::fmt"));
     let lent = home.open_store_with_liveness(&Settings::default(), Facts { boot: Some(1), nonce: 1 }, Liveness::Reached, alloc).expect("store");
     lent.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"std code").expect("put");
@@ -36,8 +36,8 @@ fn std_s_code_outlives_the_program_that_made_it() {
 #[test]
 fn keep_toolchain_with_empty_puts_renews_in_o1_and_keeps_std_alive() {
     let (_dir, home) = home();
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
     let key = blaze_cas::Key(ContentId::of("toolchain renewable code", b"std"));
     let lent = home.open_store_with_liveness(&Settings::default(), Facts { boot: Some(1), nonce: 3 }, Liveness::Reached, alloc).expect("store");
     lent.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"std bytecode").expect("put");
@@ -61,8 +61,8 @@ fn keep_toolchain_with_empty_puts_renews_in_o1_and_keeps_std_alive() {
 #[test]
 fn every_record_a_later_run_reads_is_reached_from_a_root() {
     let (_dir, home) = home();
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = std::alloc::Global;
+    let alloc = std::alloc::Global;
     let keys: Vec<_> = (0u32..32).map(|n| blaze_cas::Key(ContentId::of("run code", &n.to_le_bytes()))).collect();
     let lent = home.open_store_with_liveness(&Settings::default(), Facts { boot: Some(1), nonce: 6 }, Liveness::Reached, alloc).expect("store");
     for (n, &key) in keys.iter().enumerate() {

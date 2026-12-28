@@ -18,20 +18,15 @@ use blaze_keyed::kind::ReservedTag;
 use blaze_ladder::front2::tables::head::{FrozenHead, WANT_BYTES, want_bytes};
 use std::sync::Arc;
 use std::collections::BTreeMap;
-use blaze_own::Bump;
-use blaze_own::Heap;
-use blaze_own::Share;
-use blaze_own::SharedAlloc;
 use blaze_run::guarded::GuardedVec;
 use blaze_scope::public_api::PublicApiSlice;
-use blaze_mem::Frame;
 use std::alloc::Global;
 
 use crate::CliError;
 use crate::engine_seeds::{CrateAt, dependency_key};
 use crate::store::{CommandLent, CommandStore, PlaceError, Sharing, Store as _, StoreAlloc};
 
-type Shared = SharedAlloc<'static>;
+type Shared = std::alloc::Global;
 
 pub(crate) const GLOBAL_SHARDS_DIR_ROOT: &str = "global-shards.dir.v1";
 // CAS roots sort and deduplicate keys. Keep the directory pointer a singleton and
@@ -254,9 +249,10 @@ fn public_exports(bytes: &[u8]) -> Result<PublicApiSlice<'_>, &'static str> {
 
 /// Only the private row depends on the generation key covering the full Names head and payload.
 pub(crate) fn split_names_api(
-    exports: &[u8], generation: Key, bump: Bump<'_>,
+    exports: &[u8], generation: Key,
 ) -> Result<CrateShardSplit<Global>, &'static str> {
-    let api = public_exports(blaze_scope::resolve::aligned_ref(exports, bump))?;
+    let storage = blaze_scope::resolve::ScopeStorage::default();
+    let api = public_exports(blaze_scope::resolve::aligned_ref(exports, &storage))?;
     let rows = [
         VisibleShardItem {
             visibility: ShardVisibility::PublicApi,
@@ -288,9 +284,9 @@ pub(crate) struct MountedUpstreamApi<'f> {
     pub(crate) exports: &'f [u8],
 }
 
-pub(crate) fn mount_upstream_api<'a, 'f>(
-    summary: CrateApiSummary, fetch: impl FnOnce(ContentId) -> Option<&'a [u8]>, frame: &'f Frame,
-) -> Result<MountedUpstreamApi<'f>, CliError> {
+pub(crate) fn mount_upstream_api<'a, 's>(
+    summary: CrateApiSummary, fetch: impl FnOnce(ContentId) -> Option<&'a [u8]>, storage: &'s blaze_scope::resolve::ScopeStorage<'_>,
+) -> Result<MountedUpstreamApi<'s>, CliError> {
     if summary.api_item_count != 1 || summary.priv_item_count != 1 {
         return Err(CliError::Text { what: "expected one public and one private row in the Names shard summary" });
     }
@@ -312,7 +308,7 @@ pub(crate) fn mount_upstream_api<'a, 'f>(
     let item = mounts.item(MountedItemRef { mount, local: LocalShardId(0) })
         .ok_or_else(|| CliError::Text { what: "missing BZCS row in the upstream Names API shard" })?;
     // The fetched image can be transient and its row offset need not be 16-aligned.
-    let api = public_exports(blaze_scope::resolve::aligned(item.payload, Bump::of(frame)))
+    let api = public_exports(blaze_scope::resolve::aligned(item.payload, storage))
         .map_err(|what| CliError::Text { what })?;
     if item.key != item_key_from_content_id(exports_row()) || item.content_hash != api.api_digest().fingerprint().0 {
         return Err(CliError::Text { what: "wrong BZCS row key or public digest in the upstream Names API shard" });
@@ -324,7 +320,7 @@ pub(crate) fn mount_upstream_api<'a, 'f>(
 pub(crate) struct Globals {
     target: ContentId,
     tool: Tool,
-    heap: &'static Heap,
+    heap: std::alloc::Global,
     triple: std::sync::Arc<str>,
     std_cache: Option<std::sync::Arc<StdCache>>,
     units: Arc<BTreeMap<Key, Unit, Shared>, Shared>,
@@ -346,7 +342,7 @@ struct Unit {
 // with its owner so looking up a row never needs to probe those segments again.
 #[expect(unsafe_code, reason = "the snapshot pins its immutable mapped bytes for the lifetime of Stored")]
 mod pinned {
-    use super::{Arc, CliError, Entry, ExtentFamily, Key, PlaceError, ShardSlot, Share, Shared, Snapshot, invalid, verify_extent};
+    use super::{Arc, CliError, Entry, ExtentFamily, Key, PlaceError, ShardSlot, Shared, Snapshot, invalid, verify_extent};
 
     enum Projection {
         Extent(*const [u8]),
@@ -382,7 +378,7 @@ mod pinned {
                 Projection::Record(key) => owner.get(&blaze_cas::Key(key.0)).map_err(PlaceError::Snapshot)?
                     .ok_or_else(|| invalid("missing global shard record"))?,
             };
-            Ok(Stored { _owner: owner.share(), bytes })
+            Ok(Stored { _owner: owner.clone(), bytes })
         }).collect()
     }
 
@@ -519,11 +515,11 @@ fn payload_hash(bytes: &[u8]) -> u128 {
 }
 
 impl Globals {
-    pub(crate) fn new(target: &str, tool: Tool, heap: &'static Heap) -> Self {
+    pub(crate) fn new(target: &str, tool: Tool, heap: std::alloc::Global) -> Self {
         Self {
             target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool, heap,
             triple: target.into(), std_cache: None,
-            units: Arc::new_in(BTreeMap::new(), heap.shared()),
+            units: Arc::new_in(BTreeMap::new(), std::alloc::Global),
         }
     }
 
@@ -551,7 +547,7 @@ impl Globals {
         named: impl Fn(&str) -> Result<Option<&'m [u8]>, CliError>,
         open: impl FnOnce(Shared) -> Result<Snapshot<Shared>, CliError>,
     ) -> Result<(), CliError> {
-        let alloc = self.heap.shared();
+        let alloc = std::alloc::Global;
         let mut pending = BTreeMap::new();
         for krate in crates.iter().filter(|one| one.closed) {
             if krate.member {
@@ -624,7 +620,7 @@ impl Globals {
     }
 
     fn sysroot_error(&self, why: crate::std_image::StdImageError) -> CliError {
-        CliError::StdImage(std::boxed::Box::new_in(why, self.heap.alloc()))
+        CliError::StdImage(std::boxed::Box::new_in(why, std::alloc::Global))
     }
 
     fn open_std(&mut self, paths: crate::std_image::StdPaths) -> Result<(), CliError> {
@@ -642,7 +638,7 @@ impl Globals {
         }
         let physical = Key(spec.key().map_err(|error| invalid(shard_refusal(error, "invalid external shard extent spec")))?.0);
         let mounted = Mounted::open(
-            Key(generation), physical, backing, names, self.tool, unit, self.heap.shared(),
+            Key(generation), physical, backing, names, self.tool, unit, std::alloc::Global,
         )?;
         unit.mounted = Some(mounted);
         Ok(())
@@ -655,8 +651,8 @@ impl Globals {
     /// Merge new demands with the previous generation. Identical repeated publications
     /// (e.g. successive waves using one HeadsOnce) do not reseal a crate.
     pub(crate) fn seal(&mut self, pending: &[(Key, Key, &[u8])]) -> Result<(), CliError> {
-        let alloc = self.heap.shared();
-        let scratch = self.heap.alloc();
+        let alloc = std::alloc::Global;
+        let scratch = std::alloc::Global;
         let mut batches = BTreeMap::new();
         for &(key, names, raw) in pending {
             if let Some(old) = self.get(names, key) {
@@ -666,17 +662,17 @@ impl Globals {
                 continue;
             }
             let len = raw.len().checked_add(32).ok_or_else(|| invalid("dependency payload length overflow"))?;
-            let mut payload = GuardedVec::new_in(scratch);
+            let mut payload = GuardedVec::new();
             payload.try_reserve(len)
                 .map_err(|_| invalid("cannot allocate dependency payload"))?;
             payload.extend_from_slice(&names.0.0);
             payload.extend_from_slice(raw);
-            batches.entry(names).or_insert_with(|| GuardedVec::new_in(scratch)).push((key, payload));
+            batches.entry(names).or_insert_with(|| GuardedVec::new()).push((key, payload));
         }
         for (names, batch) in batches {
             let unit = Arc::make_mut(&mut self.units).get_mut(&names)
                 .ok_or_else(|| CliError::Text { what: "a dependency head was frozen before probing its closed crate" })?;
-            let mut items = GuardedVec::new_in(scratch);
+            let mut items = GuardedVec::new();
             if let Some(previous) = &unit.mounted {
                 let bytes = previous.bytes()?;
                 for (key, range) in previous.rows.iter() {
@@ -858,8 +854,8 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
         }
     }
 
-    let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Nameres).expect("Names shard test");
-    let bump = Bump::of(&frame);
+    let storage = blaze_scope::resolve::ScopeStorage::default();
+    let prepares = blaze_scope::prepares::Prepares::new();
     let input = CrateInput {
         key: blaze_id::CrateItemKey(ContentId::of("Names shard test", b"demo")),
         name: "demo",
@@ -872,10 +868,10 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
     let split = |text: &'static str| {
         let scope = blaze_scope::crate_scope::resolve_crate(
             &input, &[], blaze_scope::graph::Sysroot::default(), &File(text), 0,
-            &blaze_scope::task::Serial, blaze_scope::prepares::Prepares::new_in(bump), bump,
+            &blaze_scope::task::Serial, &prepares, &storage,
         ).expect("resolve demo");
         let generation = Key(ContentId::of("Names shard test generation", text.as_bytes()));
-        split_names_api(&scope.record, generation, bump).expect("split demo")
+        split_names_api(&scope.record, generation).expect("split demo")
     };
     let first = split("#![no_core]\npub struct Api; fn helper() -> u32 { 1 }");
     let edited = split("#![no_core]\npub struct Api; fn helper() -> u32 { 2 }");
@@ -888,7 +884,7 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
     let mounted = {
         // Force an unaligned BZCS row and drop the fetched image before using the mount.
         let bytes = first.api.as_bytes();
-        let mut image = GuardedVec::<u8>::with_capacity_in(bytes.len() + 1, blaze_own::Alloc::global());
+        let mut image = GuardedVec::<u8>::with_capacity(bytes.len() + 1);
         if image.as_ptr().wrapping_add(offset).align_offset(16) == 0 {
             image.push(0);
         }
@@ -898,17 +894,17 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
         mount_upstream_api(edited.summary, |id| {
             assert_eq!(id, edited.summary.api_digest);
             Some(&image[start..])
-        }, &frame).expect("mount unchanged API")
+        }, &storage).expect("mount unchanged API")
     };
     assert_eq!(mounted.exports.as_ptr().align_offset(16), 0);
     assert_eq!(mounted.exports, payload);
-    expect_refusal(mount_upstream_api(edited.summary, |_| None, &frame),
+    expect_refusal(mount_upstream_api(edited.summary, |_| None, &storage),
         "the Names summary references a missing API shard");
-    expect_refusal(mount_upstream_api(edited.summary, |_| Some(edited.priv_impl.as_bytes()), &frame),
+    expect_refusal(mount_upstream_api(edited.summary, |_| Some(edited.priv_impl.as_bytes()), &storage),
         "invalid upstream Names API shard frame");
     let changed = split("#![no_core]\npub struct NewApi;");
     assert!(first.summary.api_changed(&changed.summary));
-    expect_refusal(mount_upstream_api(changed.summary, |_| Some(first.api.as_bytes()), &frame),
+    expect_refusal(mount_upstream_api(changed.summary, |_| Some(first.api.as_bytes()), &storage),
         "the upstream API shard digest differs from its Names summary");
 }
 
@@ -924,7 +920,7 @@ fn fixture_crate(id: &[u8], toolchain: bool) -> CrateAt {
 
 #[cfg(test)]
 fn fixture_globals() -> Globals {
-    Globals::new("aarch64-apple-darwin", Tool(ContentId([43; 32])), blaze_own::testing::heap())
+    Globals::new("aarch64-apple-darwin", Tool(ContentId([43; 32])), std::alloc::Global)
 }
 
 #[cfg(test)]
@@ -957,7 +953,7 @@ fn fixture_store(dir: &tempfile::TempDir) -> CommandLent {
     use crate::store::{Facts, Home, HomeRoot};
     let home = Home::of(Some(HomeRoot::BlazeHome(dir.path().to_str().expect("utf-8 test path")))).expect("home");
     home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 101 },
-        blaze_own::testing::heap().alloc()).expect("test store")
+        std::alloc::Global).expect("test store")
 }
 
 #[cfg(test)]
@@ -1006,9 +1002,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     let fresh = fixture_seal(&first);
     let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("isolated store");
     let lent = fixture_store(&dir);
-    let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("store frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let mut command = CommandStore::new(&lent, false, 0, erased.handle())
+    let mut command = CommandStore::new(&lent, false, 0, std::alloc::Global)
         .expect("command store");
     let staged = Key(ContentId::of("global shard test", b"previous phase"));
     command.put_local(staged, b"previous phase").expect("put");
@@ -1029,7 +1023,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     assert_eq!(entries.len(), 2);
     let keys: std::collections::BTreeSet<_> = fresh.keys().collect();
     let mut probe = fixture_globals();
-    let mut snap = lent.open_lazy_snapshot_in(fresh.heap.shared()).expect("snapshot");
+    let mut snap = lent.open_lazy_snapshot_in(Global).expect("snapshot");
     let mut pointers = std::collections::BTreeMap::new();
     for entry in &entries {
         assert!(matches!(entry.slot, ShardSlot::Extent(key) if keys.contains(&key)));
@@ -1068,7 +1062,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     // commit path. Both existing extent addresses must survive unchanged.
     let extra = fixture_crate(b"registry/new-1", false);
     drop(command);
-    let mut command = CommandStore::new(&lent, false, 0, erased.handle())
+    let mut command = CommandStore::new(&lent, false, 0, std::alloc::Global)
         .expect("command store");
     let added = fixture_seal(&[extra]);
     assert_eq!(added.commit(&mut command).expect("commit registry"), 1);
@@ -1116,9 +1110,7 @@ fn portable_std_maps_once_and_only_mounts_verified_generations() {
     source.open_std(paths).unwrap();
     assert!(source.std_cache.as_ref().unwrap().image.is_none());
     let lent = fixture_store(&dir);
-    let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("store frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let mut store = CommandStore::new(&lent, false, 0, erased.handle()).unwrap();
+    let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).unwrap();
     assert_eq!(source.commit(&mut store).unwrap(), 2);
     let paths = StdPaths::new(Some(dir.path()), &source.triple, source.tool.0).unwrap();
     // A second writer with a different demand set must preserve the first image.

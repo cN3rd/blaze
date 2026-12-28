@@ -2,8 +2,6 @@
 //! global key covers its inputs. Package its expansion records as well so that
 //! a different checkout never depends on the original answer's reach indexes.
 
-use blaze_own::BoxSliceCompat;
-use blaze_own::cap::VecInCompat;
 use std::alloc::Global;
 
 use blaze_build::compiled_world::{
@@ -14,7 +12,6 @@ use blaze_drive::{Key, Name, record::Stored};
 use blaze_engine::Task;
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
 use blaze_scope::expansion_records::Directory;
 
@@ -42,8 +39,8 @@ fn scope(bytes: &[u8], name: Name, source: ContentId) -> Result<(ContentId, &[u8
     Ok((record.out, record.payload, directory))
 }
 
-fn children(directory: &Directory<'_>, alloc: SharedAlloc<'static>) -> Result<GuardedVec<ContentId>, CliError> {
-    let mut keys = GuardedVec::with_capacity_in(directory.len(), alloc.local());
+fn children(directory: &Directory<'_>, alloc: std::alloc::Global) -> Result<GuardedVec<ContentId>, CliError> {
+    let mut keys = GuardedVec::with_capacity(directory.len());
     for at in 0..directory.len() {
         let child = directory.entry_at(at).map_err(|_| CliError::Text { what: "invalid global Names expansion entry" })?;
         keys.push(child.record);
@@ -57,7 +54,7 @@ fn children(directory: &Directory<'_>, alloc: SharedAlloc<'static>) -> Result<Gu
 }
 
 pub(crate) fn probe(
-    store: &mut dyn Store<'_>, key: Key, task: &Task, kept: SharedAlloc<'static>,
+    store: &mut dyn Store<'_>, key: Key, task: &Task, kept: std::alloc::Global,
 ) -> Result<Option<Resolved>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(None) };
     let view = SealedShardView::from_bytes(held.bytes)
@@ -84,9 +81,9 @@ pub(crate) fn probe(
         if blaze_scope::expansion_records::record_key(bytes) != child {
             return Err(CliError::Text { what: "wrong expansion record key in global Names shard" });
         }
-        extras.records.push((child, Vec::from_slice_in(bytes, Global)));
+        extras.records.push((child, (bytes).to_vec()));
     }
-    Ok(Some(crate::names::resolved_from_host_sysroot(std::boxed::Box::from_slice_in(payload, Global), out, extras, kept)))
+    Ok(Some(crate::names::resolved_from_host_sysroot(std::boxed::Box::<[_]>::from(payload), out, extras, kept)))
 }
 
 /// A fresh global scope is mounted before its dependents are released. The
@@ -102,12 +99,12 @@ impl Fresh {
     ) -> Result<Self, CliError> {
         let len = head.len().checked_add(payload.len()).filter(|&n| isize::try_from(n).is_ok())
             .ok_or_else(|| CliError::Text { what: "global Names record exceeds the address space" })?;
-        let mut record = GuardedVec::with_capacity_in(len, blaze_own::Alloc::global());
+        let mut record = GuardedVec::with_capacity(len);
         record.extend_from_slice(head);
         record.extend_from_slice(payload);
         let count = extras.records.len().checked_add(1)
             .ok_or_else(|| CliError::Text { what: "global Names record count overflow" })?;
-        let mut rows = GuardedVec::with_capacity_in(count, blaze_own::Alloc::global());
+        let mut rows = GuardedVec::with_capacity(count);
         rows.push(item(key.0, &record));
         for (id, bytes) in extras.records.iter() {
             rows.push(item(*id, bytes));

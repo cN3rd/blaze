@@ -38,7 +38,6 @@ use core::fmt;
 use core::time::Duration;
 
 use blaze_launch::wire::LONGEST_FRAME;
-use blaze_own::Alloc;
 use blaze_core::{Command, Sandbox};
 use blaze_core::interrupt::ForegroundGuard;
 use blaze_core::linked::{Exit, LinkError, LinkedChild, Waited};
@@ -158,7 +157,7 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
     needs: &mut Needs<'a>,
     resolve: &mut R,
     ahead: &[u8],
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Ran, LoopError> {
     let command = Command {
         program: launch.launcher.into(),
@@ -198,7 +197,7 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
 /// parent's SIGTERM read from `signals`: see the module's doc. The child is taken: its wait
 /// and its kill take it in turn, so nothing steps it after its end.
 #[expect(clippy::too_many_arguments, reason = "the loop's edge: each argument one handle or buffer of it")]
-pub(crate) fn drive<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
+pub(crate) fn drive<S: ParentSignals, R: Resolve + ?Sized>(
     child: LinkedChild,
     channel: &mut Channel,
     needs: &mut Needs<'_>,
@@ -206,8 +205,8 @@ pub(crate) fn drive<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
     ahead: &[u8],
     bounds: &Bounds,
     signals: &mut S,
-    inbox: &mut std::vec::Vec<u8, A>,
-    out: &mut std::vec::Vec<u8, A>,
+    inbox: &mut std::vec::Vec<u8>,
+    out: &mut std::vec::Vec<u8>,
 ) -> Result<Ran, LoopError> {
     drive_with(child, channel, needs, resolve, ahead, bounds, signals, inbox, out, Plant::None)
 }
@@ -234,10 +233,10 @@ impl OutFlush {
     }
 
     /// Validates that `ahead` holds only whole frames and stages it into `out`.
-    pub(crate) fn queue_ahead<A: Allocator>(
+    pub(crate) fn queue_ahead(
         &mut self,
         ahead: &[u8],
-        out: &mut std::vec::Vec<u8, A>,
+        out: &mut std::vec::Vec<u8>,
     ) -> Result<(), LoopError> {
         out.clear();
         self.out_at = 0;
@@ -253,7 +252,7 @@ impl OutFlush {
     }
 
     /// Compacts already-sent prefix bytes out of `out` before appending new frames.
-    pub(crate) fn compact<A: Allocator>(&mut self, out: &mut std::vec::Vec<u8, A>) {
+    pub(crate) fn compact(&mut self, out: &mut std::vec::Vec<u8>) {
         if self.out_at > 0 {
             let rem = out.len().saturating_sub(self.out_at);
             out.copy_within(self.out_at.., 0);
@@ -274,11 +273,11 @@ impl OutFlush {
 
     /// Attempts one non-blocking `send_some` of pending bytes in `out` to `child`.
     /// When `check_deadline` is `true`, enforces `bounds.until` and `bounds.write` on backpressure.
-    pub(crate) fn flush<A: Allocator>(
+    pub(crate) fn flush(
         &mut self,
         channel: &mut Channel,
         clock: &impl Clock,
-        out: &mut std::vec::Vec<u8, A>,
+        out: &mut std::vec::Vec<u8>,
         bounds: &Bounds,
         open: &mut bool,
         check_deadline: bool,
@@ -332,7 +331,7 @@ impl OutFlush {
 }
 
 #[expect(clippy::too_many_arguments, reason = "`drive` and the test's plant")]
-fn drive_with<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
+fn drive_with<S: ParentSignals, R: Resolve + ?Sized>(
     mut child: LinkedChild,
     channel: &mut Channel,
     needs: &mut Needs<'_>,
@@ -340,8 +339,8 @@ fn drive_with<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
     ahead: &[u8],
     bounds: &Bounds,
     signals: &mut S,
-    inbox: &mut std::vec::Vec<u8, A>,
-    out: &mut std::vec::Vec<u8, A>,
+    inbox: &mut std::vec::Vec<u8>,
+    out: &mut std::vec::Vec<u8>,
     plant: Plant,
 ) -> Result<Ran, LoopError> {
     let mut open = true;
@@ -543,7 +542,7 @@ mod tests {
             until,
             grace,
         };
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mut needs = Needs::new(alloc);
         let mut inbox = std::vec::Vec::new();
         let mut out = std::vec::Vec::new();

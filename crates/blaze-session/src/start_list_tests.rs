@@ -4,7 +4,6 @@
 //! named by what they are; and writing a list equal to the one held writes nothing. The oracle is
 //! the model rows `row(n)` (rule 8), never another reader's answer.
 
-use crate::guarded::Scratch;
 use blaze_cas::plain::{Lent, Settings as StoreSettings};
 use blaze_core::FileName;
 use blaze_core::sim::{Faults, Sim};
@@ -34,7 +33,7 @@ fn rows(count: u32) -> std::vec::Vec<Row> {
 }
 
 fn process(sim: Sim, n: u64) -> Lent<Sim, StoreAlloc> {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = std::alloc::Global;
     let cfg = config(
         FileName::new("store").expect("a name"),
         &StoreSettings::default(),
@@ -63,18 +62,15 @@ const ENTRY: StartHead = StartHead {
 /// Prints "start list: 300 rows round trip, equal bytes on rewrite; another certificate yields 300 symbols only".
 #[test]
 fn rows_round_trip_and_another_certificate_yields_symbols_only() {
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let model = rows(300);
-    let mut bytes = { Scratch::new(alloc) };
+    let mut bytes = { Vec::new() };
     ({ encode_lines(&TODAY, ENTRY, &model, &mut bytes) }).expect("300 rows fit");
     assert_eq!(bytes.len(), HEAD + 300 * ROW);
     let view = read(bytes.as_slice(), alloc).expect("a list reads");
     let back: std::vec::Vec<Row> = view.iter().collect();
     assert_eq!(back, model, "the rows read are not the rows written");
-    let mut again = { Scratch::new(alloc) };
+    let mut again = { Vec::new() };
     // The certificate written is read back: the list is today's under it (below), another's
     // under any other (the last match).
     let entry = match view.under(&TODAY) {
@@ -107,10 +103,7 @@ fn rows_round_trip_and_another_certificate_yields_symbols_only() {
 /// Prints "start list: 8192 rows kept, row 8193 refused by its symbol".
 #[test]
 fn the_cap_refuses_row_8193_by_name() {
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 24, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let mut kept = Rows::new_in(alloc);
     let limit = u32::try_from(MOST_ROWS).expect("row limit");
     for n in 0..limit {
@@ -125,7 +118,7 @@ fn the_cap_refuses_row_8193_by_name() {
     );
     let mut over = rows(limit);
     over.push(past);
-    let mut bytes = { Scratch::new(alloc) };
+    let mut bytes = { Vec::new() };
     let refused = { encode_lines(&TODAY, ENTRY, &over, &mut bytes) };
     assert_eq!(refused, Err(CapError::Full { symbol: past.symbol }));
     assert!(bytes.is_empty(), "a refused encode wrote bytes");
@@ -143,11 +136,8 @@ fn the_cap_refuses_row_8193_by_name() {
 /// Prints "start list: every truncation and overlong input refused by kind".
 #[test]
 fn truncated_or_oversized_input_is_a_typed_error() {
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 23, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
-    let mut bytes = { Scratch::new(alloc) };
+    let alloc = std::alloc::Global;
+    let mut bytes = { Vec::new() };
     ({ encode_lines(&TODAY, ENTRY, &rows(3), &mut bytes) }).expect("3 rows");
     let whole = bytes.as_slice();
     for cut in 0..whole.len() {
@@ -211,7 +201,7 @@ fn truncated_or_oversized_input_is_a_typed_error() {
         "no routine with a symbol that is not zero was read"
     );
     let none = StartHead { personality: None, ..ENTRY };
-    let mut unnamed = { Scratch::new(alloc) };
+    let mut unnamed = { Vec::new() };
     ({ encode_lines(&TODAY, none, &rows(1), &mut unnamed) }).expect("1 row");
     match read(unnamed.as_slice(), alloc).expect("a list naming no routine").under(&TODAY) {
         Held::Today(today) => {
@@ -219,7 +209,7 @@ fn truncated_or_oversized_input_is_a_typed_error() {
         }
         Held::Other(_) => panic!("today's certificate read as another"),
     }
-    let mut twice = { Scratch::new(alloc) };
+    let mut twice = { Vec::new() };
     ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice) })
         .expect("the encoder does not dedup");
     assert_eq!(
@@ -237,10 +227,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     use blaze_ids::producer::Producers;
     use blaze_ladder::run::{OverflowChecks, Panic};
 
-    let frame =
-        blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
+    let alloc = std::alloc::Global;
     let isa = Isa { arch: Arch::Arm64, os: Os::MacOs, lse: true };
     let producer = Producers::for_tests(b"launch test").get();
     let builder =
@@ -256,7 +243,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     changed = builder;
     changed.producer = Producers::for_tests(b"another builder").get();
     assert_ne!(name, ListName::for_launch(root, &TODAY, &changed));
-    let mut first = { Scratch::new(alloc) };
+    let mut first = { Vec::new() };
     ({ encode_lines(&TODAY, ENTRY, &rows(5), &mut first) }).expect("5 rows");
     let lent = process(Sim::new(1, Faults::default()), 1);
     assert_eq!(held(&lent, &name).expect("a read"), None, "a list before any was written");
@@ -268,7 +255,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     let puts = lent.counts().puts;
     assert_eq!(write(&lent, &name, Some(kept), first.as_slice()).expect("a write"), Wrote::Nothing);
     assert_eq!((lent.counts().puts, lent.uncommitted_bytes()), (puts, 0), "an equal list wrote");
-    let mut second = { Scratch::new(alloc) };
+    let mut second = { Vec::new() };
     ({ encode_lines(&OTHER, ENTRY, &rows(2), &mut second) }).expect("2 rows");
     assert_eq!(held(&lent, &other).expect("a read"), None, "B inherited A's descriptor");
     assert_eq!(write(&lent, &other, None, second.as_slice()).expect("a write"), Wrote::Written);

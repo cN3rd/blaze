@@ -35,8 +35,6 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_keyed::kind::{Kind as _, TestIndex, TestPostings, TestRun};
 use blaze_ladder::body_ids::{BodyIds as _, each_item, instance_key};
 use blaze_ladder::code_records::{Builder, CodeKey, EntryView, PanicStrategy, TierName, statics::{STATIC_ENTRY_MAGIC, StaticEntryView}, triple};
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
 use blaze_run::head::{Head, ReadDigest};
 use blaze_run::oscall::{ReadKind, is_valid_checkout_rel_path};
 use blaze_run::plan::{Address, Last, NotKept};
@@ -47,7 +45,7 @@ use blaze_scope::tests_record::{ShouldPanic, TestRow};
 use blaze_typeck::ItemKey;
 
 use crate::engine_listing_record::dedup_sorted_by_key;
-use crate::guarded::{Scratch, dedup_sorted};
+use crate::guarded::dedup_sorted;
 use crate::run_ids::RunIds;
 use crate::run_names::TestUnit;
 use crate::store::plain_place::StoreAlloc;
@@ -115,33 +113,33 @@ pub(crate) struct SuiteDigests {
 /// [`compute_suite_digests_with_ctx`] avoids O(suites × total_files) `root.places` scans and
 /// redundant `root.units` sorting while producing byte-for-byte identical [`SuiteDigests`].
 pub(crate) struct SuiteDigestContext {
-    settled_units: Option<Scratch<(blaze_drive::Name, Option<ContentId>)>>,
+    settled_units: Option<Vec<(blaze_drive::Name, Option<ContentId>)>>,
     /// Sorted by `(unit_subject, file_name)` for O(log F) lookup of files owned by each workspace
     /// crate's root unit.
-    places_by_unit: Scratch<([u8; 32], blaze_drive::Name)>,
+    places_by_unit: Vec<([u8; 32], blaze_drive::Name)>,
 }
 
 impl<'a> SuiteDigestContext {
     pub(crate) fn new(
-        engine_root: Option<&blaze_engine::pages::Root<'_>>,
+        engine_root: Option<&blaze_engine::pages::Root>,
         standing_errors: u32,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     ) -> SuiteDigestContext {
         let Some(root) = engine_root.filter(|root| {
             standing_errors == 0 && root.owed_tasks.is_empty() && root.owed_cells.is_empty()
         }) else {
-            return SuiteDigestContext { settled_units: None, places_by_unit: { Scratch::new(alloc) } };
+            return SuiteDigestContext { settled_units: None, places_by_unit: { Vec::new() } };
         };
         {
-            let mut unit_names = Scratch::with_capacity(root.units.len(), alloc);
+            let mut unit_names = Vec::with_capacity(root.units.len());
             unit_names.extend_from_slice(root.units.as_slice());
             unit_names.sort_unstable();
             dedup_sorted(&mut unit_names);
-            let mut settled_units = Scratch::with_capacity(unit_names.len(), alloc);
+            let mut settled_units = Vec::with_capacity(unit_names.len());
             for &u in unit_names.iter() {
                 settled_units.push((u, root.files.get(&u).copied().flatten()));
             }
-            let mut places_by_unit = Scratch::with_capacity(root.places.len(), alloc);
+            let mut places_by_unit = Vec::with_capacity(root.places.len());
             for (&file_name, place) in root.places.iter() {
                 places_by_unit.push((place.unit.subject.0, file_name));
             }
@@ -160,9 +158,9 @@ pub(crate) fn compute_suite_digests_with_ctx(
     ids: &RunIds<'_>,
     tools_digest: [u8; 32],
     standing_root: ContentId,
-    engine_root: Option<&blaze_engine::pages::Root<'_>>,
+    engine_root: Option<&blaze_engine::pages::Root>,
     ctx: &SuiteDigestContext,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> SuiteDigests {
     compute_unit_closure_digest(unit.at, unit.key, builder, list, ids, tools_digest, standing_root, engine_root, ctx, alloc)
 }
@@ -179,17 +177,17 @@ pub(crate) fn compute_unit_closure_digest(
     ids: &RunIds<'_>,
     tools_digest: [u8; 32],
     standing_root: ContentId,
-    engine_root: Option<&blaze_engine::pages::Root<'_>>,
+    engine_root: Option<&blaze_engine::pages::Root>,
     ctx: &SuiteDigestContext,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> SuiteDigests {
     use blaze_world::crate_list::CrateGraph as _;
 
     let n = list.len();
-    let mut visited: Scratch<bool> = { Scratch::with_capacity(n, alloc) };
+    let mut visited: Vec<bool> = { Vec::with_capacity(n) };
     visited.resize(n, false);
-    let mut stack: Scratch<usize> = { Scratch::new(alloc) };
-    let mut closure: Scratch<usize> = { Scratch::new(alloc) };
+    let mut stack: Vec<usize> = { Vec::new() };
+    let mut closure: Vec<usize> = { Vec::new() };
     if let Some(slot) = visited.get_mut(unit_at) {
         *slot = true;
         stack.push(unit_at);
@@ -233,9 +231,9 @@ pub(crate) fn compute_unit_closure_digest(
                 }
             }
 
-            let mut root_subjects: Scratch<[u8; 32]> = { Scratch::new(alloc) };
-            let mut fstack: Scratch<blaze_drive::Name> = { Scratch::new(alloc) };
-            let mut seen_files: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
+            let mut root_subjects: Vec<[u8; 32]> = { Vec::new() };
+            let mut fstack: Vec<blaze_drive::Name> = { Vec::new() };
+            let mut seen_files: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
                 Set::with_hasher_in(BuildKeyHasher::default(), alloc);
             let mut member_count = 0u64;
             for &at in closure.iter() {
@@ -285,7 +283,7 @@ pub(crate) fn compute_unit_closure_digest(
                     }
                 }
             }
-            let mut files: Scratch<blaze_drive::Name> = { Scratch::new(alloc) };
+            let mut files: Vec<blaze_drive::Name> = { Vec::new() };
             while let Some(file) = fstack.pop() {
                 files.push(file);
                 if let Some(children) = ids.children(file) {
@@ -428,10 +426,10 @@ pub(crate) fn closed_crates_digest_of_list(
     list: &blaze_world::crate_list::CrateList<'_>,
     ids: &RunIds<'_>,
     tools: &[blaze_drive::Tool; blaze_drive::key::KINDS],
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> [u8; 32] {
     use blaze_world::crate_list::CrateGraph as _;
-    let mut closure: Scratch<usize> = { Scratch::with_capacity(list.len(), alloc) };
+    let mut closure: Vec<usize> = { Vec::with_capacity(list.len()) };
     for at in 0..list.len() {
         if crate_is_closed_in_ids(list, at, ids) {
             closure.push(at);
@@ -599,13 +597,13 @@ pub(crate) fn is_closed_verified_entry(
 ///   while `closed_crates_digest` stands;
 /// - `workspace`: entries touching workspace items, valid while `cert` stands.
 pub(crate) struct VerifiedCache {
-    pub(crate) closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
-    pub(crate) workspace: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
+    pub(crate) closed: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    pub(crate) workspace: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
     pub(crate) dirty: bool,
 }
 
 impl VerifiedCache {
-    pub(crate) fn new(alloc: Alloc<'static>) -> Self {
+    pub(crate) fn new(alloc: std::alloc::Global) -> Self {
         Self {
             closed: Set::with_hasher_in(FixedState::default(), alloc),
             workspace: Set::with_hasher_in(FixedState::default(), alloc),
@@ -649,7 +647,7 @@ impl VerifiedCache {
         under: CodeKey,
         ids: &RunIds<'_>,
         builder: &Builder,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) {
         if let Some(ik) = instance_key(symbol, tabled, name, ids, builder, &builder.producer, alloc) {
             self.record_verified(ik, under, tabled, name, entry, ids, None);
@@ -658,7 +656,7 @@ impl VerifiedCache {
 
     /// Returns the proof set of verified closed entry content keys (`under`), for O(1) filtering
     /// of closed groups in `start_list::Symbols::closed_groups`.
-    pub(crate) fn closed_contents<'a>(&self, alloc: Alloc<'a>) -> VerifiedClosedContents<'a> {
+    pub(crate) fn closed_contents<'a>(&self, alloc: std::alloc::Global) -> VerifiedClosedContents {
         let mut out = Set::with_capacity_and_hasher_in(self.closed.len(), BuildKeyHasher::default(), alloc);
         for &(_, under) in self.closed.iter() {
             out.insert(under);
@@ -688,19 +686,19 @@ impl VerifiedCache {
         id: ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<(), CacheError> {
         if !self.dirty || (self.closed.is_empty() && self.workspace.is_empty()) {
             return Ok(());
         }
-        let mut closed_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+        let mut closed_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
         for &pair in self.closed.iter() {
             if closed_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
             { closed_list.push(pair); }
         }
-        let mut ws_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+        let mut ws_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
         for &pair in self.workspace.iter() {
             if ws_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
@@ -711,7 +709,7 @@ impl VerifiedCache {
         dedup_sorted(&mut closed_list);
         ws_list.sort_unstable();
         dedup_sorted(&mut ws_list);
-        let mut vbytes: Scratch<u8> = { Scratch::new(alloc) };
+        let mut vbytes: Vec<u8> = { Vec::new() };
         encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
@@ -725,10 +723,10 @@ impl VerifiedCache {
 /// Proof set of `CodeKey` content digests verified under today's `closed_crates_digest` as
 /// touching ONLY settled `Toolchain`/`Dependency` items (`is_closed_verified_entry`), constructed
 /// only from [`VerifiedCache::closed_contents`] (rules 21, 73, 74).
-pub(crate) struct VerifiedClosedContents<'a>(Set<[u8; 32], BuildKeyHasher, Alloc<'a>>);
+pub(crate) struct VerifiedClosedContents(Set<[u8; 32], BuildKeyHasher, std::alloc::Global>);
 
-impl<'a> VerifiedClosedContents<'a> {
-    pub(crate) fn empty(alloc: Alloc<'a>) -> Self {
+impl<'a> VerifiedClosedContents {
+    pub(crate) fn empty(alloc: std::alloc::Global) -> Self {
         Self(Set::with_hasher_in(BuildKeyHasher::default(), alloc))
     }
 
@@ -741,7 +739,7 @@ impl<'a> VerifiedClosedContents<'a> {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_tests(keys: &[[u8; 32]], alloc: Alloc<'a>) -> Self {
+    pub(crate) fn for_tests(keys: &[[u8; 32]], alloc: std::alloc::Global) -> Self {
         let mut out = Set::with_capacity_and_hasher_in(keys.len(), BuildKeyHasher::default(), alloc);
         for &k in keys {
             out.insert(k);
@@ -773,7 +771,7 @@ pub(crate) struct EnteredFn {
     pub(crate) symbol: FnName,
     pub(crate) code_key: [u8; 32],
     pub(crate) tabled: ItemKey,
-    pub(crate) name: Scratch<u8>,
+    pub(crate) name: Vec<u8>,
 }
 
 /// Deterministic digest of the `--grant`/`--grants` wire specification (`None` = default sandbox
@@ -818,14 +816,14 @@ pub(crate) fn compute_changed_items<'a>(
     curr_ids: &RunIds<'_>,
     oracle: &dyn crate::run_ids::ReuseOracle,
     previous_reads: Option<&dyn crate::run_ids::BodyReads>,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<ItemKey>, crate::run_ids::TableError> {
+    alloc: std::alloc::Global,
+) -> Result<Vec<ItemKey>, crate::run_ids::TableError> {
     use blaze_ladder::body_ids::BodyIds as _;
 
     let prev = prev_ids.workspace_delta_rows(curr_ids, oracle, alloc)?;
     let curr = curr_ids.workspace_delta_rows(prev_ids, oracle, alloc)?;
 
-    let mut changed: Scratch<ItemKey> = { Scratch::new(alloc) };
+    let mut changed: Vec<ItemKey> = { Vec::new() };
     let (mut i, mut j) = (0usize, 0usize);
     while i < prev.len() && j < curr.len() {
         let p = prev[i];
@@ -914,8 +912,8 @@ pub(crate) fn load_verified_by_id<D: Driver>(
     lent: &Lent<D, StoreAlloc>,
     id: ContentId,
     certificate: &crate::start_list::Certificate,
-    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
-    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
+    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
 ) -> Result<(usize, usize), DriveError> {
     let cert = *certificate.bytes();
     let read = read_verified(lent, id, cert, cert, into_closed, into_workspace)
@@ -941,8 +939,8 @@ fn read_verified<D: Driver>(
     id: ContentId,
     cert: [u8; 32],
     closed_crates_digest: [u8; 32],
-    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
-    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
+    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
 ) -> Result<Option<VerifiedRead>, CacheError> {
     let ptr_key = verified_ptr_key(id);
     let Some(state_key) = lent.pointed(TestIndex::TAG, &ptr_key).map_err(CacheError::Store)? else {
@@ -1000,11 +998,11 @@ pub(crate) fn save_verified_by_id<D: Driver>(
     closed_pairs: impl Iterator<Item = ([u8; 32], [u8; 32])>,
     workspace_pairs: impl Iterator<Item = ([u8; 32], [u8; 32])>,
     extra_code_keys: impl Iterator<Item = CasKey>,
-    alloc: Alloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<(), DriveError> {
     let store_err = |e: LentError| DriveError::CacheStore { what: "writing binary stub verified cache", why: CacheError::Store(e) };
     let root_err = |e: RootError| DriveError::CacheStore { what: "pinning binary stub verified cache", why: CacheError::Root(e) };
-    let mut closed_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+    let mut closed_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
     for pair in closed_pairs {
         if closed_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
@@ -1013,7 +1011,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
             closed_list.push(pair);
         }
     }
-    let mut ws_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+    let mut ws_list: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
     for pair in workspace_pairs {
         if ws_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
@@ -1022,7 +1020,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
             ws_list.push(pair);
         }
     }
-    let mut extra_held: Scratch<CasKey> = { Scratch::new(alloc) };
+    let mut extra_held: Vec<CasKey> = { Vec::new() };
     for key in extra_code_keys {
         if cas_key_held(lent, &key).map_err(store_err)? {
             extra_held.push(key);
@@ -1035,11 +1033,11 @@ pub(crate) fn save_verified_by_id<D: Driver>(
     dedup_sorted(&mut closed_list);
     ws_list.sort_unstable();
     dedup_sorted(&mut ws_list);
-    let mut pinned: Scratch<CasKey> =
-        { Scratch::with_capacity(2 + (closed_list.len() + ws_list.len()) * 2 + extra_held.len(), alloc) };
+    let mut pinned: Vec<CasKey> =
+        { Vec::with_capacity(2 + (closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
     if !closed_list.is_empty() || !ws_list.is_empty() {
         let cert = *certificate.bytes();
-        let mut vbytes: Scratch<u8> = { Scratch::new(alloc) };
+        let mut vbytes: Vec<u8> = { Vec::new() };
         encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
@@ -1049,8 +1047,8 @@ pub(crate) fn save_verified_by_id<D: Driver>(
         pinned.push(vstate_key);
     }
     let base_len = pinned.len();
-    let mut code_pins: Scratch<CasKey> =
-        { Scratch::with_capacity((closed_list.len() + ws_list.len()) * 2 + extra_held.len(), alloc) };
+    let mut code_pins: Vec<CasKey> =
+        { Vec::with_capacity((closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
     for &(ik, ck) in closed_list.iter().chain(ws_list.iter()) {
         code_pins.push(CasKey(ContentId(ik)));
         code_pins.push(CasKey(ContentId(ck)));
@@ -1146,7 +1144,7 @@ impl CheckoutHash {
 
 /// Formats the logical per-checkout head name `test.head.<checkout_hash>.<suite_id>`.
 #[cfg_attr(not(test), allow(dead_code, reason = "diagnostic and cache-naming helper"))]
-pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, _alloc: Alloc<'a>) -> String {
+pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, _alloc: std::alloc::Global) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     {
         let mut out = String::with_capacity(10 + 64 + 1 + 64);
@@ -1215,9 +1213,9 @@ fn read_pass<D: Driver>(lent: &Lent<D, StoreAlloc>, test: TestId, address: Addre
 const PASS_OUTPUT_HEADER: usize = 44;
 const PASS_OUTPUT_MAGIC: &[u8; 4] = b"BZTO";
 
-pub(crate) fn encode_pass_output<'a>(output: result::Captured<'_>, alloc: Alloc<'a>) -> Scratch<u8> {
+pub(crate) fn encode_pass_output<'a>(output: result::Captured<'_>, alloc: std::alloc::Global) -> Vec<u8> {
     {
-        let mut bytes = Scratch::with_capacity(PASS_OUTPUT_HEADER + output.tail.len(), alloc);
+        let mut bytes = Vec::with_capacity(PASS_OUTPUT_HEADER + output.tail.len());
         bytes.extend_from_slice(PASS_OUTPUT_MAGIC);
         bytes.extend_from_slice(&output.total.to_le_bytes());
         bytes.extend_from_slice(&output.digest);
@@ -1309,11 +1307,11 @@ pub(crate) fn digest_file_stat(stat: Option<(StatKind, u64, bool)>) -> ReadDiges
 }
 
 /// Deterministic digest for [`ReadKind::DirListing`] over sorted entry names (`None` = absent).
-pub(crate) fn digest_dir_listing(entries: Option<&[&str]>, alloc: Alloc<'_>) -> ReadDigest {
+pub(crate) fn digest_dir_listing(entries: Option<&[&str]>, alloc: std::alloc::Global) -> ReadDigest {
     let mut h = Hasher::new(READ_DIR_LISTING_DOMAIN);
     match entries {
         Some(names) => {
-            let mut sorted: Scratch<&str> = { Scratch::with_capacity(names.len(), alloc) };
+            let mut sorted: Vec<&str> = { Vec::with_capacity(names.len()) };
             sorted.extend_from_slice(names);
             sorted.sort_unstable();
             dedup_sorted(&mut sorted);
@@ -1376,7 +1374,7 @@ pub(crate) struct FsEnvReadSource<'a> {
     pub(crate) checkout: Option<&'a std::path::Path>,
     pub(crate) env_secret: &'a crate::store::env_secret::EnvSecret,
     pub(crate) bins: &'a [(&'a str, [u8; 32])],
-    pub(crate) alloc: Alloc<'a>,
+    pub(crate) alloc: std::alloc::Global,
 }
 
 impl ReadSource for FsEnvReadSource<'_> {
@@ -1489,18 +1487,18 @@ pub(crate) enum PurityDetail<'a> {
 }
 
 /// Formats a [`PurityDetail`] into an owned display string for `not kept` diagnostics.
-pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, _alloc: Alloc<'static>) -> String {
+pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, _alloc: std::alloc::Global) -> String {
     {
         let mut out = String::new();
         match detail {
             PurityDetail::Symbol(name) => out.push_str(name),
             PurityDetail::WeakOutside(name) => {
-                blaze_own::text::format_into(&mut out, format_args!("weak extern `{name}`"));
+                std::fmt::write(&mut out, format_args!("weak extern `{name}`")).expect("formatting into a String");
             }
             PurityDetail::UnnamedOutside => out.push_str("unnamed foreign symbol"),
             PurityDetail::Svc => out.push_str("aarch64 svc"),
             PurityDetail::Mrs(sysreg) => {
-                blaze_own::text::format_into(&mut out, format_args!("aarch64 mrs(0x{sysreg:08x})"));
+                std::fmt::write(&mut out, format_args!("aarch64 mrs(0x{sysreg:08x})")).expect("formatting into a String");
             }
             PurityDetail::Malformed => out.push_str("malformed record"),
         }
@@ -2128,9 +2126,9 @@ struct ReadEntry {
 /// Reverse CSR index (`ItemKey -> [fn_idx]`) persisted inside `BZTS` v4 so `TestCache::open_with`
 /// re-hashes ONLY functions touched by `changed_items` (`O(edited_items)`).
 struct ItemToFnsCsr {
-    item_keys: Scratch<ItemKey>,
-    offsets: Scratch<u32>,
-    fn_indices: Scratch<u32>,
+    item_keys: Vec<ItemKey>,
+    offsets: Vec<u32>,
+    fn_indices: Vec<u32>,
 }
 
 impl ItemToFnsCsr {
@@ -2195,7 +2193,7 @@ struct FnEntry {
     old_key: [u8; 32],
     now_key: Option<[u8; 32]>,
     tabled: ItemKey,
-    name: Scratch<u8>,
+    name: Vec<u8>,
     /// True iff `tabled` and every item referenced in `name` belong exclusively to `Toolchain` or
     /// `Dependency` crates (zero `Workspace` items), allowing `TestCache::open` to skip re-hashing
     /// when all recorded `closed_crates` facts and `tools_digest` are unchanged.
@@ -2205,7 +2203,7 @@ struct FnEntry {
     indexed_in_csr: bool,
 }
 
-struct SuiteSlot<'a, 'm> {
+struct SuiteSlot<'m> {
     id: ContentId,
     suite_cert: [u8; 32],
     closed_crates_digest: [u8; 32],
@@ -2216,17 +2214,17 @@ struct SuiteSlot<'a, 'm> {
     loaded_postings_key: Option<CasKey>,
     /// Existing pinned keys loaded for this suite (ptr, state, head, postings, results) so a
     /// verified-only commit preserves them under the per-checkout suite root.
-    loaded_root_keys: Scratch<CasKey>,
-    fns: Scratch<FnEntry>,
-    fn_index: Map<[u8; 32], usize, BuildKeyHasher, Alloc<'a>>,
+    loaded_root_keys: Vec<CasKey>,
+    fns: Vec<FnEntry>,
+    fn_index: Map<[u8; 32], usize, BuildKeyHasher, std::alloc::Global>,
     /// Persisted and newly recorded checkout-relative / logical reads (`ReadCatalog`).
-    reads: Scratch<ReadEntry>,
-    read_index: Map<[u8; 32], usize, BuildKeyHasher, Alloc<'a>>,
+    reads: Vec<ReadEntry>,
+    read_index: Map<[u8; 32], usize, BuildKeyHasher, std::alloc::Global>,
     /// Historical result keys loaded from previous `SuiteState` (oldest..newest).
-    result_keys: Scratch<CasKey>,
+    result_keys: Vec<CasKey>,
     /// Result keys newly filed during this command invocation.
-    new_result_keys: Scratch<CasKey>,
-    new_head: Option<(CasKey, Scratch<u8>)>,
+    new_result_keys: Vec<CasKey>,
+    new_head: Option<(CasKey, Vec<u8>)>,
     new_postings: Option<CasKey>,
     dirty: bool,
     /// Existing persisted `(verified_ptr, verified_state)` keys if already in CAS for today's
@@ -2235,17 +2233,17 @@ struct SuiteSlot<'a, 'm> {
     /// Code pointer & content keys referenced by `loaded_verified_keys` so a commit that updates
     /// `SuiteState` or `extra_code_keys` without rewriting `BZTV` still keeps all previously
     /// verified code records pinned.
-    loaded_verified_code_keys: Scratch<CasKey>,
+    loaded_verified_code_keys: Vec<CasKey>,
     /// Newly verified `(closed_pairs, workspace_pairs)` to persist under today's
     /// `(suite_cert, closed_crates_digest)` on [`TestCache::commit`].
-    verified_to_save: Option<(Scratch<([u8; 32], [u8; 32])>, Scratch<([u8; 32], [u8; 32])>)>,
+    verified_to_save: Option<(Vec<([u8; 32], [u8; 32])>, Vec<([u8; 32], [u8; 32])>)>,
     /// Non-toolchain CAS keys reached or written via `HomeCodeStore` during this command
     /// (captures special non-pointer entries like `getter`/`ender`/personality/datums alongside
     /// verified `(code_key, content_key)` pairs).
-    extra_code_keys: Scratch<CasKey>,
+    extra_code_keys: Vec<CasKey>,
 }
 
-impl SuiteSlot<'_, '_> {
+impl SuiteSlot<'_> {
     /// No cache read or write may be issued for an omitted suite.
     fn active(slots: &mut [Option<Self>], suite: SuiteId) -> Result<&mut Self, DriveError> {
         usize::try_from(suite.0).ok().and_then(|idx| slots.get_mut(idx))
@@ -2260,17 +2258,17 @@ pub(crate) struct TestCache<'a, 'm, D: Driver> {
     cert: [u8; 32],
     tools_digest: [u8; 32],
     toolchain: Option<blaze_toolchain::ToolchainId>,
-    toolchain_code_keys: Scratch<CasKey>,
+    toolchain_code_keys: Vec<CasKey>,
     /// Preserve the inventory's SuiteId numbering without opening filtered suites.
-    suites: Scratch<Option<SuiteSlot<'a, 'm>>>,
+    suites: Vec<Option<SuiteSlot<'m>>>,
     /// Sorted `(TestId, SuiteId)` mapping for resolving the owning suite when the shared
     /// inventory pool (`SuiteId(u32::MAX)`) calls `Answers::answer`.
-    owners: Scratch<(TestId, SuiteId)>,
+    owners: Vec<(TestId, SuiteId)>,
     read_source: &'a dyn ReadSource,
     rehashed_fns: usize,
     #[cfg(test)]
     plant: TestCachePlant,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 }
 
 impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
@@ -2285,14 +2283,14 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         certificate: &crate::start_list::Certificate,
         tools_digest: [u8; 32],
         opts: OpenOpts<'a, '_>,
-        alloc: Alloc<'a>,
-    ) -> Result<(TestCache<'a, 'm, D>, Scratch<Head<'m>>, Scratch<Postings<'m>>, Scratch<Ask>), DriveError> {
+        alloc: std::alloc::Global,
+    ) -> Result<(TestCache<'a, 'm, D>, Vec<Head<'m>>, Vec<Postings<'m>>, Vec<Ask>), DriveError> {
         let store_err = |e: LentError| DriveError::CacheStore { what: "reading test suite cache", why: CacheError::Store(e) };
         let cert = *certificate.bytes();
-        let mut suites = { Scratch::with_capacity(suite_specs.len(), alloc) };
-        let mut heads = { Scratch::with_capacity(suite_specs.len(), alloc) };
-        let mut postings_list = { Scratch::with_capacity(suite_specs.len(), alloc) };
-        let mut moved = { Scratch::new(alloc) };
+        let mut suites = { Vec::with_capacity(suite_specs.len()) };
+        let mut heads = { Vec::with_capacity(suite_specs.len()) };
+        let mut postings_list = { Vec::with_capacity(suite_specs.len()) };
+        let mut moved = { Vec::new() };
         let mut rehashed_fns = 0usize;
 
         for spec in suite_specs {
@@ -2319,20 +2317,20 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 closed_crates_digest: digests.closed_crates_digest,
                 head: Head::EMPTY,
                 loaded_postings_key: None,
-                loaded_root_keys: { Scratch::new(alloc) },
-                fns: { Scratch::new(alloc) },
+                loaded_root_keys: { Vec::new() },
+                fns: { Vec::new() },
                 fn_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
-                reads: { Scratch::new(alloc) },
+                reads: { Vec::new() },
                 read_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
-                result_keys: { Scratch::new(alloc) },
-                new_result_keys: { Scratch::new(alloc) },
+                result_keys: { Vec::new() },
+                new_result_keys: { Vec::new() },
                 new_head: None,
                 new_postings: None,
                 dirty: false,
                 loaded_verified_keys: None,
-                loaded_verified_code_keys: { Scratch::new(alloc) },
+                loaded_verified_code_keys: { Vec::new() },
                 verified_to_save: None,
-                extra_code_keys: { Scratch::new(alloc) },
+                extra_code_keys: { Vec::new() },
             };
             let mut postings = Postings::EMPTY;
 
@@ -2382,9 +2380,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 // CSR to re-hash ONLY the `FnEntry`s referencing a changed `ItemKey`!
                 let ws_crates_ok = closed_ok
                     && workspace_crates_unchanged(loaded.workspace_crates.as_slice(), ids);
-                let mut csr_touched: Option<Scratch<bool>> = None;
+                let mut csr_touched: Option<Vec<bool>> = None;
                 if let Some(changed) = opts.changed_items.filter(|_| ws_crates_ok).and_then(|items| items(loaded.cert)) {
-                    let mut touched: Scratch<bool> = { Scratch::with_capacity(loaded.fns.len(), alloc) };
+                    let mut touched: Vec<bool> = { Vec::with_capacity(loaded.fns.len()) };
                     touched.resize(loaded.fns.len(), false);
                     #[cfg(test)]
                     let skip_csr = opts.plant == TestCachePlant::SkipChangedItemIndex;
@@ -2457,9 +2455,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 cert,
                 tools_digest,
                 toolchain,
-                toolchain_code_keys: { Scratch::new(alloc) },
+                toolchain_code_keys: { Vec::new() },
                 suites,
-                owners: { Scratch::new(alloc) },
+                owners: { Vec::new() },
                 read_source: opts.reads,
                 rehashed_fns,
                 #[cfg(test)]
@@ -2510,8 +2508,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     pub(crate) fn load_verified(
         &mut self,
         suite: SuiteId,
-        into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
-        into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
+        into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+        into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
     ) -> Result<(usize, usize), DriveError> {
         let slot = SuiteSlot::active(&mut self.suites, suite)?;
         let read = read_verified(self.lent, slot.id, slot.suite_cert, slot.closed_crates_digest, into_closed, into_workspace)
@@ -2558,14 +2556,14 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     ) {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
-        let mut closed = { let alloc = self.alloc; Scratch::new(alloc) };
+        let mut closed = { let alloc = self.alloc; Vec::new() };
         for pair in closed_pairs {
             if closed.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
             {  closed.push(pair); }
         }
-        let mut workspace = { let alloc = self.alloc; Scratch::new(alloc) };
+        let mut workspace = { let alloc = self.alloc; Vec::new() };
         for pair in workspace_pairs {
             if workspace.len() >= MOST_VERIFIED_PERSISTED {
                 break;
@@ -2592,7 +2590,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     {  entry.name.extend_from_slice(e.name.as_slice()); }
                 }
             } else {
-                let mut name = { let alloc = self.alloc; Scratch::with_capacity(e.name.len(), alloc) };
+                let mut name = { let alloc = self.alloc; Vec::with_capacity(e.name.len()) };
                 {  name.extend_from_slice(e.name.as_slice()); }
                 let at = slot.fns.len();
                 slot.fn_index.insert(e.symbol.0, at);
@@ -2659,8 +2657,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         let Ok(idx) = usize::try_from(suite.0) else { return Ok(None) };
         let Some(Some(slot)) = self.suites.get(idx) else { return Ok(None) };
         let Some(row) = slot.head.row(test) else { return Ok(None) };
-        let mut fn_pairs: Scratch<(FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::new(alloc) };
-        let mut read_pairs: Scratch<(ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::new(alloc) };
+        let mut fn_pairs: Vec<(FnName, [u8; 32])> = { let alloc = self.alloc; Vec::new() };
+        let mut read_pairs: Vec<(ReadName, ReadDigest)> = { let alloc = self.alloc; Vec::new() };
         for ask in slot.head.asks(row) {
             match ask {
                 Ask::Fn(name) => {
@@ -2726,7 +2724,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             let root_id = checkout_suite_root_id(self.checkout, slot.id);
             let mut verified_keys = slot.loaded_verified_keys;
             let mut verified_changed = false;
-            let mut code_pins: Scratch<CasKey> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut code_pins: Vec<CasKey> = { let alloc = self.alloc; Vec::new() };
             if let Some((mut closed_pairs, mut ws_pairs)) = slot.verified_to_save.take()
                 .filter(|(closed, ws)| !closed.is_empty() || !ws.is_empty())
             {
@@ -2737,7 +2735,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     dedup_sorted(&mut closed_pairs);
                     ws_pairs.sort_unstable();
                     dedup_sorted(&mut ws_pairs);
-                    let mut vbytes: Scratch<u8> = { let alloc = self.alloc; Scratch::new(alloc) };
+                    let mut vbytes: Vec<u8> = { let alloc = self.alloc; Vec::new() };
                     { 
                         encode_verified(
                             slot.suite_cert,
@@ -2789,8 +2787,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
 
             if !slot.dirty {
                 if verified_changed || has_extra_code {
-                    let mut pinned: Scratch<CasKey> =
-                        { let alloc = self.alloc; Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len(), alloc) };
+                    let mut pinned: Vec<CasKey> =
+                        { let alloc = self.alloc; Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
                     {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                     if let Some((vptr_key, vstate_key)) = verified_keys {
                         {  pinned.push(vptr_key); }
@@ -2810,8 +2808,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 Some((key, bytes)) => (*key, bytes.as_slice()),
                 None => {
                     if verified_changed || has_extra_code {
-                        let mut pinned: Scratch<CasKey> =
-                            { let alloc = self.alloc; Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len(), alloc) };
+                        let mut pinned: Vec<CasKey> =
+                            { let alloc = self.alloc; Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
                         {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                         if let Some((vptr_key, vstate_key)) = verified_keys {
                             {  pinned.push(vptr_key); }
@@ -2829,9 +2827,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             // Keep only `FnEntry` and `ReadEntry` rows still referenced by the new head, and
             // collect live head result keys (`Last::Passed` and `Last::Unsettled` stay pinned for
             // undo lookups).
-            let mut live_fns: Scratch<FnName> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut live_reads: Scratch<ReadName> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut head_results: Scratch<CasKey> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut live_fns: Vec<FnName> = { let alloc = self.alloc; Vec::new() };
+            let mut live_reads: Vec<ReadName> = { let alloc = self.alloc; Vec::new() };
+            let mut head_results: Vec<CasKey> = { let alloc = self.alloc; Vec::new() };
             if let Ok(head) = Head::open(head_bytes_slice) {
                 for row in head.rows() {
                     if let Last::Passed { address } | Last::Unsettled { address } = row.kept.last {
@@ -2859,7 +2857,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 self.alloc,
             );
 
-            let mut kept_fns: Scratch<usize> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut kept_fns: Vec<usize> = { let alloc = self.alloc; Vec::new() };
             for (i, f) in slot.fns.iter().enumerate() {
                 if live_fns.binary_search(&f.symbol).is_ok() && f.now_key.is_some() {
                     {  kept_fns.push(i); }
@@ -2867,10 +2865,10 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             }
             kept_fns.sort_unstable_by_key(|&i| slot.fns.get(i).map(|f| f.symbol));
 
-            let mut closed_crates: Scratch<CrateFactRow> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut workspace_crates: Scratch<CrateFactRow> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut kept_flags: Scratch<(usize, u8)> = { let alloc = self.alloc; Scratch::with_capacity(kept_fns.len(), alloc) };
-            let mut raw_csr_edges: Scratch<(ItemKey, u32)> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut closed_crates: Vec<CrateFactRow> = { let alloc = self.alloc; Vec::new() };
+            let mut workspace_crates: Vec<CrateFactRow> = { let alloc = self.alloc; Vec::new() };
+            let mut kept_flags: Vec<(usize, u8)> = { let alloc = self.alloc; Vec::with_capacity(kept_fns.len()) };
+            let mut raw_csr_edges: Vec<(ItemKey, u32)> = { let alloc = self.alloc; Vec::new() };
             for (out_idx, &i) in kept_fns.iter().enumerate() {
                 let Some(f) = slot.fns.get(i) else { continue };
                 let closed = {  classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
@@ -2898,7 +2896,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             dedup_sorted(&mut workspace_crates);
             let csr = build_item_to_fns_csr(raw_csr_edges, self.alloc);
 
-            let mut kept_reads: Scratch<usize> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut kept_reads: Vec<usize> = { let alloc = self.alloc; Vec::new() };
             for (i, r) in slot.reads.iter().enumerate() {
                 if live_reads.binary_search(&r.name).is_ok() {
                     {  kept_reads.push(i); }
@@ -2907,7 +2905,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             kept_reads.sort_unstable_by_key(|&i| slot.reads.get(i).map(|r| r.name));
 
             // Encode SuiteState v4 deterministically (sorted by `symbol`, `ReadName`, `ItemKey`, rule 25).
-            let mut state_bytes: Scratch<u8> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut state_bytes: Vec<u8> = { let alloc = self.alloc; Vec::new() };
             { 
                 encode_suite_state(
                     self.cert,
@@ -2932,8 +2930,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             self.lent.put(&state_key, Namespace::LOCAL, TestIndex::TAG, state_bytes.as_slice()).map_err(store_err)?;
             self.lent.point(TestIndex::TAG, &ptr_key, &state_key).map_err(store_err)?;
 
-            let mut pinned: Scratch<CasKey> =
-                { let alloc = self.alloc; Scratch::with_capacity(6 + live_results.len() + code_pins.len(), alloc) };
+            let mut pinned: Vec<CasKey> =
+                { let alloc = self.alloc; Vec::with_capacity(6 + live_results.len() + code_pins.len()) };
             { 
                 pinned.push(ptr_key);
                 pinned.push(state_key);
@@ -2990,13 +2988,13 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         entered: &[FnName],
         reads: &[ReadName],
         digests: &mut Vec<(ReadName, ReadDigest)>,
-        _alloc: Alloc<'_>,
+        _alloc: std::alloc::Global,
     ) -> Result<(Address, AtAddress<'s>), RunError> {
         let suite = self.resolve_suite(suite, test);
         let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
             return Ok((Address(ContentId::of(ADDRESS_DOMAIN, &test.0).0), AtAddress::EMPTY));
         };
-        let mut fn_pairs: Scratch<(FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::with_capacity(entered.len(), alloc) };
+        let mut fn_pairs: Vec<(FnName, [u8; 32])> = { let alloc = self.alloc; Vec::with_capacity(entered.len()) };
         for &name in entered {
             if let Some(key) = slot.fn_index.get(&name.0).and_then(|&at| slot.fns.get(at)).and_then(|f| f.now_key) {
                 {  fn_pairs.push((name, key)); }
@@ -3005,7 +3003,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         fn_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut fn_pairs, |pair| pair.0);
 
-        let mut read_pairs: Scratch<(ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::with_capacity(reads.len(), alloc) };
+        let mut read_pairs: Vec<(ReadName, ReadDigest)> = { let alloc = self.alloc; Vec::with_capacity(reads.len()) };
         for &rname in reads {
             let Some(&at) = slot.read_index.get(&rname.0) else {
                 return Err(RunError::Seam { call: "missing catalog entry for outside read", errno: 0, suite: Some(suite) });
@@ -3079,7 +3077,7 @@ impl<D: Driver> Filed for TestCache<'_, '_, D> {
         let key = CasKey(ContentId::of(HEAD_KEY_DOMAIN, bytes));
         let store_err = |e: LentError| DriveError::CacheStore { what: "writing test head record", why: CacheError::Store(e) };
         self.lent.put(&key, Namespace::LOCAL, TestIndex::TAG, bytes).map_err(store_err)?;
-        let mut copy = { let alloc = self.alloc; Scratch::with_capacity(bytes.len(), alloc) };
+        let mut copy = { let alloc = self.alloc; Vec::with_capacity(bytes.len()) };
         {  copy.extend_from_slice(bytes); }
         s.new_head = Some((key, copy));
         s.dirty = true;
@@ -3107,11 +3105,11 @@ struct LoadedState<'m> {
     postings_key: CasKey,
     head: Head<'m>,
     postings: Postings<'m>,
-    fns: Scratch<FnEntry>,
-    closed_crates: Scratch<CrateFactRow>,
-    workspace_crates: Scratch<CrateFactRow>,
-    result_keys: Scratch<CasKey>,
-    reads: Scratch<ReadEntry>,
+    fns: Vec<FnEntry>,
+    closed_crates: Vec<CrateFactRow>,
+    workspace_crates: Vec<CrateFactRow>,
+    result_keys: Vec<CasKey>,
+    reads: Vec<ReadEntry>,
     item_to_fns: ItemToFnsCsr,
 }
 
@@ -3122,11 +3120,11 @@ struct DecodedSuiteState {
     tools_digest: [u8; 32],
     head_key: CasKey,
     postings_key: CasKey,
-    fns: Scratch<FnEntry>,
-    closed_crates: Scratch<CrateFactRow>,
-    workspace_crates: Scratch<CrateFactRow>,
-    result_keys: Scratch<CasKey>,
-    reads: Scratch<ReadEntry>,
+    fns: Vec<FnEntry>,
+    closed_crates: Vec<CrateFactRow>,
+    workspace_crates: Vec<CrateFactRow>,
+    result_keys: Vec<CasKey>,
+    reads: Vec<ReadEntry>,
     item_to_fns: ItemToFnsCsr,
 }
 
@@ -3238,13 +3236,13 @@ fn workspace_crates_unchanged(workspace_crates: &[CrateFactRow], ids: &RunIds<'_
 }
 
 /// Builds a canonical, strictly sorted [`ItemToFnsCsr`] from raw `(ItemKey, fn_idx)` pairs.
-fn build_item_to_fns_csr<'a>(mut edges: Scratch<(ItemKey, u32)>, alloc: Alloc<'a>) -> ItemToFnsCsr {
+fn build_item_to_fns_csr<'a>(mut edges: Vec<(ItemKey, u32)>, alloc: std::alloc::Global) -> ItemToFnsCsr {
     edges.sort_unstable();
     dedup_sorted(&mut edges);
     {
-        let mut item_keys: Scratch<ItemKey> = Scratch::new(alloc);
-        let mut offsets: Scratch<u32> = Scratch::new(alloc);
-        let mut fn_indices: Scratch<u32> = Scratch::with_capacity(edges.len(), alloc);
+        let mut item_keys: Vec<ItemKey> = Vec::new();
+        let mut offsets: Vec<u32> = Vec::new();
+        let mut fn_indices: Vec<u32> = Vec::with_capacity(edges.len());
         offsets.push(0);
         let mut i = 0usize;
         while i < edges.len() {
@@ -3277,20 +3275,20 @@ fn prune_result_keys<'a>(
     newly_filed: &[CasKey],
     head_results: &[CasKey],
     cap: usize,
-    alloc: Alloc<'a>,
-) -> Scratch<CasKey> {
-    let mut head_sorted: Scratch<CasKey> = { Scratch::with_capacity(head_results.len(), alloc) };
+    alloc: std::alloc::Global,
+) -> Vec<CasKey> {
+    let mut head_sorted: Vec<CasKey> = { Vec::with_capacity(head_results.len()) };
     head_sorted.extend_from_slice(head_results);
     head_sorted.sort_unstable();
     dedup_sorted(&mut head_sorted);
 
-    let mut new_sorted: Scratch<CasKey> = { Scratch::with_capacity(newly_filed.len(), alloc) };
+    let mut new_sorted: Vec<CasKey> = { Vec::with_capacity(newly_filed.len()) };
     new_sorted.extend_from_slice(newly_filed);
     new_sorted.sort_unstable();
     dedup_sorted(&mut new_sorted);
 
-    let mut history: Scratch<CasKey> = { Scratch::new(alloc) };
-    let mut seen: Set<[u8; 32], BuildKeyHasher, Alloc<'a>> = Set::with_capacity_and_hasher_in(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default(), alloc);
+    let mut history: Vec<CasKey> = { Vec::new() };
+    let mut seen: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> = Set::with_capacity_and_hasher_in(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default(), alloc);
     for &k in prior {
         if head_sorted.binary_search(&k).is_err()
             && new_sorted.binary_search(&k).is_err()
@@ -3308,7 +3306,7 @@ fn prune_result_keys<'a>(
     let tail = history.get(drop_n..).unwrap_or(&[]);
 
     {
-        let mut out: Scratch<CasKey> = Scratch::with_capacity(tail.len().saturating_add(head_sorted.len()), alloc);
+        let mut out: Vec<CasKey> = Vec::with_capacity(tail.len().saturating_add(head_sorted.len()));
         out.extend_from_slice(tail);
         out.extend_from_slice(head_sorted.as_slice());
         out
@@ -3399,7 +3397,7 @@ fn encode_suite_state(
     }
 }
 
-fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuiteState> {
+fn decode_suite_state<'a>(bytes: &[u8], alloc: std::alloc::Global) -> Option<DecodedSuiteState> {
     let read_u32 = |buf: &[u8], off: usize| -> Option<u32> {
         let slice: [u8; 4] = buf.get(off..off.checked_add(4)?)?.try_into().ok()?;
         Some(u32::from_le_bytes(slice))
@@ -3441,7 +3439,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if fn_count > bytes.len().checked_sub(at)? / fixed_fn {
         return None;
     }
-    let mut fns = { Scratch::with_capacity(fn_count, alloc) };
+    let mut fns = { Vec::with_capacity(fn_count) };
     for _ in 0..fn_count {
         if bytes.len().checked_sub(at)? < fixed_fn {
             return None;
@@ -3459,7 +3457,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         at = at.checked_add(fixed_fn)?;
         let end = at.checked_add(nlen)?;
         let name_slice = bytes.get(at..end)?;
-        let mut name = { Scratch::with_capacity(nlen, alloc) };
+        let mut name = { Vec::with_capacity(nlen) };
         name.extend_from_slice(name_slice);
         at = end;
         fns.push(FnEntry {
@@ -3480,7 +3478,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if bytes.len().checked_sub(at)? < fixed_tail {
         return None;
     }
-    let mut closed_crates = { Scratch::with_capacity(crate_count, alloc) };
+    let mut closed_crates = { Vec::with_capacity(crate_count) };
     for _ in 0..crate_count {
         let prefix = read_8(bytes, at)?;
         let fact = read_32(bytes, at.checked_add(8)?)?;
@@ -3488,7 +3486,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         at = at.checked_add(72)?;
         closed_crates.push((prefix, fact, digest));
     }
-    let mut workspace_crates = { Scratch::with_capacity(ws_crate_count, alloc) };
+    let mut workspace_crates = { Vec::with_capacity(ws_crate_count) };
     for _ in 0..ws_crate_count {
         let prefix = read_8(bytes, at)?;
         let fact = read_32(bytes, at.checked_add(8)?)?;
@@ -3496,7 +3494,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         at = at.checked_add(72)?;
         workspace_crates.push((prefix, fact, digest));
     }
-    let mut result_keys = { Scratch::with_capacity(res_count, alloc) };
+    let mut result_keys = { Vec::with_capacity(res_count) };
     for _ in 0..res_count {
         let k = CasKey(ContentId(read_32(bytes, at)?));
         at = at.checked_add(32)?;
@@ -3507,7 +3505,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if read_count > bytes.len().checked_sub(at)? / fixed_read {
         return None;
     }
-    let mut reads = { Scratch::with_capacity(read_count, alloc) };
+    let mut reads = { Vec::with_capacity(read_count) };
     let mut prev_read: Option<ReadName> = None;
     for _ in 0..read_count {
         if bytes.len().checked_sub(at)? < fixed_read {
@@ -3547,7 +3545,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if bytes.len().checked_sub(at)? != csr_bytes {
         return None;
     }
-    let mut item_keys = { Scratch::with_capacity(csr_item_count, alloc) };
+    let mut item_keys = { Vec::with_capacity(csr_item_count) };
     let mut prev_item: Option<ItemKey> = None;
     for _ in 0..csr_item_count {
         let item = ItemKey(read_u128(bytes, at)?);
@@ -3558,7 +3556,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         at = at.checked_add(16)?;
         item_keys.push(item);
     }
-    let mut offsets = { Scratch::with_capacity(csr_offsets_count, alloc) };
+    let mut offsets = { Vec::with_capacity(csr_offsets_count) };
     let mut prev_off = 0u32;
     for idx in 0..csr_offsets_count {
         let off = read_u32(bytes, at)?;
@@ -3575,7 +3573,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if usize::try_from(prev_off).ok()? != csr_edge_count {
         return None;
     }
-    let mut fn_indices = { Scratch::with_capacity(csr_edge_count, alloc) };
+    let mut fn_indices = { Vec::with_capacity(csr_edge_count) };
     for _ in 0..csr_edge_count {
         let fn_idx = read_u32(bytes, at)?;
         if usize::try_from(fn_idx).ok()? >= fn_count {
@@ -3638,8 +3636,8 @@ pub(crate) fn decode_verified_status(
     bytes: &[u8],
     suite_cert: [u8; 32],
     closed_crates_digest: [u8; 32],
-    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
-    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
+    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
 ) -> VerifiedDecode {
     let header_len = 4 + 4 + 32 + 32 + 4 + 4;
     if bytes.len() < header_len || bytes.get(0..4) != Some(&VERIFIED_MAGIC) {
@@ -3755,7 +3753,7 @@ fn load_suite_state<'a, 'm, D: Driver>(
     lent: &'m Lent<D, StoreAlloc>,
     checkout: CheckoutHash,
     suite: ContentId,
-    alloc: Alloc<'a>,
+    alloc: std::alloc::Global,
 ) -> Result<Option<LoadedState<'m>>, LentError> {
     let ptr_key = suite_head_ptr_key(checkout, suite);
     let Some((state_key, bytes)) = suite_state_bytes(lent, &ptr_key)? else { return Ok(None) };
@@ -3792,12 +3790,12 @@ fn load_suite_state<'a, 'm, D: Driver>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Address, Alloc, Answers, Ask, AtAddress, BuildKeyHasher, Builder, CacheError, CasKey, CheckoutHash,
+        Address, Answers, Ask, AtAddress, BuildKeyHasher, Builder, CacheError, CasKey, CheckoutHash,
         CodeKey, CodeSymbol, ContentId, EMPTY_READ_SOURCE, EnteredFn, FN_FLAG_CLOSED,
         FN_FLAG_INDEXED_IN_CSR, Filed, FixedState, FnEntry, FnName, Head, ItemKey, Last,
         MOST_EXTRA_RESULT_KEYS, Map, Namespace, NotKept, OpenOpts, PURE_OUTSIDE_SYMBOLS,
         PurityDetail, ReadDigest, ReadEntry, ReadKind, ReadSource, RecordedRead, RelocKind, RunError, RunIds,
-        STATE_MAGIC, Scratch, Set, ShouldPanic, Slot, StatKind, StdPurityGrant, SuiteDigests, SuiteId,
+        STATE_MAGIC, Set, ShouldPanic, Slot, StatKind, StdPurityGrant, SuiteDigests, SuiteId,
         SuiteSlot, TestCache, TestCachePlant, TestId, TestIndex, TestRow, TestRun, TestUnit, VERIFIED_MAGIC,
         VERIFIED_STATE_DOMAIN, Verdict, VerifiedCache, VerifiedDecode, VerifiedRead, build_item_to_fns_csr,
         check_datum_purity, check_datum_purity_detail, check_record_purity, check_record_purity_detail,
@@ -3820,7 +3818,7 @@ mod tests {
             checkout: Some(root.path()),
             env_secret: &secret,
             bins: &[],
-            alloc: blaze_own::testing::heap().alloc(),
+            alloc: std::alloc::Global,
         };
         assert_eq!(source.eval(ReadKind::FileBytes, "data.txt"), Some(digest_file_bytes(Some(b"hello"))));
         assert_eq!(source.eval(ReadKind::FileBytes, "missing.txt"), Some(digest_file_bytes(None)));
@@ -3890,7 +3888,7 @@ mod tests {
 
     #[test]
     fn prune_result_keys_keeps_all_head_rows_and_caps_undo_history() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let mk_key = |v: u16| -> CasKey {
             let mut b = [0u8; 32];
             let le = v.to_le_bytes();
@@ -3900,15 +3898,15 @@ mod tests {
         };
 
         // 80 prior historical keys (0..80) + 20 newly filed keys (80..100) + 3 live head keys (200..203).
-        let mut prior: Scratch<CasKey> = { Scratch::new(alloc) };
+        let mut prior: Vec<CasKey> = { Vec::new() };
         for i in 0u16..80 {
             prior.push(mk_key(i));
         }
-        let mut newly_a: Scratch<CasKey> = { Scratch::new(alloc) };
+        let mut newly_a: Vec<CasKey> = { Vec::new() };
         for i in 80u16..100 {
             newly_a.push(mk_key(i));
         }
-        let mut newly_b: Scratch<CasKey> = { Scratch::new(alloc) };
+        let mut newly_b: Vec<CasKey> = { Vec::new() };
         for i in (80u16..100).rev() {
             newly_b.push(mk_key(i));
         }
@@ -3928,7 +3926,7 @@ mod tests {
             assert!(pruned_a.as_slice().contains(&h), "every head key must remain pinned");
         }
         // Even if Head has more than cap rows (e.g., 100 live tests), NONE of the head rows are pruned.
-        let mut big_head: Scratch<CasKey> = { Scratch::new(alloc) };
+        let mut big_head: Vec<CasKey> = { Vec::new() };
         for i in 500u16..600 {
             big_head.push(mk_key(i));
         }
@@ -3941,17 +3939,17 @@ mod tests {
 
     #[test]
     fn suite_state_v4_round_trips_read_catalog_item_to_fns_csr_and_rejects_v3() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let cert = [0x11u8; 32];
         let suite_cert = [0x12u8; 32];
         let tools = [0x22u8; 32];
         let head_key = CasKey(ContentId([0x33u8; 32]));
         let postings_key = CasKey(ContentId([0x44u8; 32]));
-        let mut name0 = { Scratch::new(alloc) };
+        let mut name0 = { Vec::new() };
         name0.extend_from_slice(&[1, 2, 3, 4]);
-        let mut name1 = { Scratch::new(alloc) };
+        let mut name1 = { Vec::new() };
         name1.extend_from_slice(&[5, 6, 7, 8, 9]);
-        let mut fns = { Scratch::new(alloc) };
+        let mut fns = { Vec::new() };
         fns.push(FnEntry {
             symbol: FnName([0x55; 32]),
             old_key: [0x66; 32],
@@ -3977,7 +3975,7 @@ mod tests {
 
         let r0_name = ReadKind::FileBytes.read_name("tests/fixtures/a.json");
         let r1_name = ReadKind::EnvVar.read_name("MY_FIXTURE");
-        let mut reads: Scratch<ReadEntry> = { Scratch::new(alloc) };
+        let mut reads: Vec<ReadEntry> = { Vec::new() };
         reads.push(ReadEntry {
             name: r0_name,
             kind: ReadKind::FileBytes,
@@ -3993,11 +3991,11 @@ mod tests {
         let mut kept_reads = [0usize, 1usize];
         kept_reads.sort_unstable_by_key(|&i| reads[i].name);
 
-        let mut edges = { Scratch::new(alloc) };
+        let mut edges = { Vec::new() };
         edges.push((ItemKey(0x5678), 1u32));
         let csr = build_item_to_fns_csr(edges, alloc);
 
-        let mut bytes: Scratch<u8> = { Scratch::new(alloc) };
+        let mut bytes: Vec<u8> = { Vec::new() };
         encode_suite_state(
             cert,
             suite_cert,
@@ -4041,7 +4039,7 @@ mod tests {
         }
 
         // Planted control: v3 version byte must be rejected cleanly so old homes rebuild.
-        let mut v3 = { Scratch::new(alloc) };
+        let mut v3 = { Vec::new() };
         v3.extend_from_slice(bytes.as_slice());
         if let Some(ver) = v3.get_mut(4..8) {
             ver.copy_from_slice(&3u32.to_le_bytes());
@@ -4058,9 +4056,9 @@ mod tests {
         use blaze_tier::record::{Emitted, Reloc, encoded, seal};
         use RelocKind::{Abs64, Branch26, GotPage21, GotPageOff12};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let verify = |name: &str, code: &[u32], sites: &[(u32, RelocKind)], taken: bool, pure: bool| {
-            let mut rec = Emitted::new_in(alloc);
+            let mut rec = Emitted::new();
             let target = rec.outside(name);
             for inst in code {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
@@ -4073,7 +4071,7 @@ mod tests {
                 rec.words.push(Word { at: 0, target, addend: 0 });
             }
             let sealed = seal(rec).expect("valid synthetic libc call");
-            let bytes = encoded(&sealed, alloc);
+            let bytes = encoded(&sealed);
             let expected = if pure { Ok(()) } else { Err((NotKept::Foreign, PurityDetail::Symbol(name))) };
             assert_eq!(check_record_purity_with_grant(bytes.as_slice(), StdPurityGrant::None), expected, "{name} {code:x?}");
         };
@@ -4109,7 +4107,7 @@ mod tests {
         // A branch into another import's BLR lets the incoming x16 jump
         // straight to sysconf, bypassing the selector assignment.
         {
-            let mut rec = Emitted::new_in(alloc);
+            let mut rec = Emitted::new();
             for inst in [0xb400_00a1, page, bl, 0x9000_0010, 0xf940_0210, arm::BLR_X16] {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
             }
@@ -4118,7 +4116,7 @@ mod tests {
             for (at, kind, target) in [(8, Branch26, query), (12, GotPage21, other), (16, GotPageOff12, other)] {
                 rec.relocs.push(Reloc { at, kind, target, in_relro: false, addend: 0 });
             }
-            let bytes = encoded(&seal(rec).expect("valid mixed import record"), alloc);
+            let bytes = encoded(&seal(rec).expect("valid mixed import record"));
             assert_eq!(check_record_purity_detail(bytes.as_slice()), Err((NotKept::Foreign, PurityDetail::Symbol("sysconf"))));
         }
         // ORR SP, XZR, #0xffffffff changes the base of the apparent reload.
@@ -4150,15 +4148,15 @@ mod tests {
     fn check_record_purity_rejects_bad_bytes_and_aarch64_impure_instructions() {
         assert_eq!(check_record_purity(b"not a code record"), Err(NotKept::Untraced));
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let build_record = |code: &[u8], outside: Option<&str>| {
-            let mut rec = blaze_tier::record::Emitted::new_in(alloc);
+            let mut rec = blaze_tier::record::Emitted::new();
             rec.code.extend_from_slice(code);
             if let Some(name) = outside {
                 let _ = rec.outside(name);
             }
             let sealed = blaze_tier::record::seal(rec).expect("seal synthetic bzcode10 record");
-            blaze_tier::record::encoded(&sealed, alloc)
+            blaze_tier::record::encoded(&sealed)
         };
 
         // Pure `ret` (0xd65f03c0) + 3 trailing rodata bytes (non-4-aligned total length).
@@ -4169,7 +4167,7 @@ mod tests {
         assert_eq!(check_record_purity(build_record(&pure_with_rodata, Some("open")).as_slice()), Err(NotKept::Foreign));
 
         // `mrs x11, tpidrro_el0` (macOS TLS) + `mrs x11, tpidr_el0` (Linux TLS) + `ret`
-        let mut tls_code = { Scratch::new(alloc) };
+        let mut tls_code = { Vec::new() };
         tls_code.extend_from_slice(&0xD53B_D06Bu32.to_le_bytes());
         tls_code.extend_from_slice(&0xD53B_D04Bu32.to_le_bytes());
         tls_code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
@@ -4188,13 +4186,13 @@ mod tests {
         use blaze_code::datum::{Datum, Place};
         use blaze_tier::record::{Emitted, encoded, seal_x86_64};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         {
             // Pure x86-64 code containing an aligned 4-byte immediate equal to AArch64 `svc #0x80`
             // (`0xd400_1001`) must never trigger AArch64 instruction scanning.
-            let mut pure_x86 = Emitted::new_in(alloc);
+            let mut pure_x86 = Emitted::new();
             pure_x86.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0x01, 0x10, 0x00, 0xd4, 0xc3]);
-            let pure_bytes = encoded(&seal_x86_64(pure_x86).expect("seal pure x86 leaf"), alloc);
+            let pure_bytes = encoded(&seal_x86_64(pure_x86).expect("seal pure x86 leaf"));
             assert!(read_record(pure_bytes.as_slice()).expect("read pure x86 leaf").is_x86_64());
             assert_eq!(check_record_purity_with_grant(pure_bytes.as_slice(), StdPurityGrant::None), Ok(()));
 
@@ -4207,11 +4205,11 @@ mod tests {
                 ("__blaze_x86_64_xgetbv", NotKept::Foreign),
                 ("__blaze_x86_64_impure_asm", NotKept::Foreign),
             ] {
-                let mut rec = Emitted::new_in(alloc);
+                let mut rec = Emitted::new();
                 rec.code.push(0xc3); // ret
                 let _ = rec.outside("memcpy");
                 let _ = rec.weak_outside(name);
-                let bytes = encoded(&seal_x86_64(rec).expect("seal x86 leaf"), alloc);
+                let bytes = encoded(&seal_x86_64(rec).expect("seal x86 leaf"));
                 let view = read_record(bytes.as_slice()).expect("read x86 leaf");
                 assert!(view.is_x86_64());
                 assert_eq!((view.targets(), view.relocs(), view.words()), (2, 0, 0));
@@ -4227,11 +4225,11 @@ mod tests {
                     assert_eq!(format_purity_detail(error.1, alloc).as_str(), std::format!("weak extern `{name}`").as_str());
                 }
 
-                let mut datum = Datum::new_in(Place::ReadOnly, 8, alloc);
+                let mut datum = Datum::new(Place::ReadOnly, 8);
                 datum.bytes.extend_from_slice(&[0; 8]);
                 let _ = datum.weak_outside(name);
-                let mut data = Scratch::new(alloc);
-                datum.seal().expect("seal unreferenced weak target").encode(&mut (&mut *data, alloc));
+                let mut data = Vec::new();
+                datum.seal().expect("seal unreferenced weak target").encode(&mut &mut *data);
                 assert_eq!(check_datum_purity_detail(&data), Err(expected));
             }
         }
@@ -4239,21 +4237,21 @@ mod tests {
 
     #[test]
     fn check_record_purity_with_grant_allows_only_audited_std_symbols_and_names_foreign_offender() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let ret = [0xc0, 0x03, 0x5f, 0xd6];
         let build_record = |outside: &str| {
-            let mut rec = blaze_tier::record::Emitted::new_in(alloc);
+            let mut rec = blaze_tier::record::Emitted::new();
             rec.code.extend_from_slice(&ret);
             let _ = rec.outside(outside);
             let sealed = blaze_tier::record::seal(rec).expect("seal bzcode10 record");
-            blaze_tier::record::encoded(&sealed, alloc)
+            blaze_tier::record::encoded(&sealed)
         };
         let build_weak_record = |outside: &str| {
-            let mut rec = blaze_tier::record::Emitted::new_in(alloc);
+            let mut rec = blaze_tier::record::Emitted::new();
             rec.code.extend_from_slice(&ret);
             let _ = rec.weak_outside(outside);
             let sealed = blaze_tier::record::seal(rec).expect("seal weak bzcode10 record");
-            blaze_tier::record::encoded(&sealed, alloc)
+            blaze_tier::record::encoded(&sealed)
         };
 
         // 1. Pure memory/allocator/sync primitives are ALWAYS allowed without any grant.
@@ -4385,14 +4383,14 @@ mod tests {
 
     #[test]
     fn verified_cache_v2_preserves_closed_across_workspace_edit_and_invalidates_on_closed_change() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let suite_a = [0xaa; 32];
         let suite_edited = [0xbb; 32];
         let closed_a = [0xcc; 32];
         let closed_moved = [0xdd; 32];
         let closed_pairs = [([1u8; 32], [2u8; 32]), ([3u8; 32], [4u8; 32])];
         let ws_pairs = [([5u8; 32], [6u8; 32])];
-        let mut bytes = { Scratch::new(alloc) };
+        let mut bytes = { Vec::new() };
         encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes);
 
         // 1. Exact match: both closed and workspace verified pairs load.
@@ -4428,8 +4426,8 @@ mod tests {
 
     #[test]
     fn decode_verified_refuses_previous_v1_layout() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut raw = { Scratch::new(alloc) };
+        let alloc = std::alloc::Global;
+        let mut raw = { Vec::new() };
         raw.extend_from_slice(&VERIFIED_MAGIC);
         raw.extend_from_slice(&1u32.to_le_bytes());
         raw.extend_from_slice(&[0xaa; 32]);
@@ -4451,13 +4449,13 @@ mod tests {
         use blaze_run::result::Passed;
         use crate::store::plain_place::{Facts, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let cfg = config(FileName::new("store").expect("a store name"), &Settings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
         let lent = open(Sim::new(42, Faults::default()), cfg, alloc).unwrap();
         let test = TestId([7; 32]);
         let address = Address([1; 32]);
         assert_eq!(read_pass(&lent, test, address).unwrap(), None);
-        let bytes = Verdict::Pass(Passed::KEPT).encode(alloc).unwrap();
+        let bytes = Verdict::Pass(Passed::KEPT).encode().unwrap();
         let key = result_slot_key(address, Slot::Pass);
         let _put = lent.put(&key, Namespace::LOCAL, TestRun::TAG, bytes.as_slice()).unwrap();
         assert_eq!(read_pass(&lent, test, address).unwrap(), Some(Passed::KEPT));
@@ -4471,7 +4469,7 @@ mod tests {
         }
 
         let unkept = Passed::canonical(Err(NotKept::Clock));
-        let rejected = Verdict::Pass(unkept).encode(alloc).unwrap();
+        let rejected = Verdict::Pass(unkept).encode().unwrap();
         for (at, tag, payload) in [
             (Address([3; 32]), TestIndex::TAG, bytes.as_slice()),
             (Address([4; 32]), TestRun::TAG, rejected.as_slice()),
@@ -4498,7 +4496,7 @@ mod tests {
         use blaze_core::sim::{Faults, Sim};
         use crate::store::plain_place::{Facts, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let cfg = config(FileName::new("store").expect("a store name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
         let lent = open(Sim::new(41, Faults::default()), cfg, alloc).unwrap();
         let id = ContentId([0x5a; 32]);
@@ -4522,7 +4520,7 @@ mod tests {
             other => panic!("a record that does not decode must be refused, not read as nothing verified: {:?}", other.map(|read| read.is_some())),
         }
 
-        let mut good = { Scratch::new(alloc) };
+        let mut good = { Vec::new() };
         encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good);
         let good_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, good.as_slice()));
         let _put = lent.put(&good_key, Namespace::LOCAL, TestIndex::TAG, good.as_slice()).unwrap();
@@ -4539,17 +4537,17 @@ mod tests {
     fn check_datum_purity_separates_pure_and_foreign_datums() {
         assert_eq!(check_datum_purity(b"not a datum"), Err(NotKept::Untraced));
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let build_datum = |outside: Option<&str>| {
-            let mut d = blaze_code::datum::Datum::new_in(blaze_code::datum::Place::ReadOnly, 8, alloc);
+            let mut d = blaze_code::datum::Datum::new(blaze_code::datum::Place::ReadOnly, 8);
             d.bytes.extend_from_slice(&[0u8; 8]);
             if let Some(name) = outside {
                 let target = d.outside(name);
                 d.words.push(blaze_code::record::Word { at: 0, target, addend: 0 });
             }
             let sealed = d.seal().expect("seal synthetic Datum");
-            let mut out = Scratch::new(alloc);
-            sealed.encode(&mut (&mut *out, alloc));
+            let mut out = Vec::new();
+            sealed.encode(&mut &mut *out);
             out
         };
 
@@ -4561,11 +4559,11 @@ mod tests {
 
     #[test]
     fn check_purity_rejects_weak_outside_even_when_allowlisted() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         // Pure `ret` (0xd65f03c0).
         let pure_code = 0xD65F_03C0u32.to_le_bytes();
         let build_record = |name: &str, weak: bool| {
-            let mut rec = blaze_tier::record::Emitted::new_in(alloc);
+            let mut rec = blaze_tier::record::Emitted::new();
             rec.code.extend_from_slice(&pure_code);
             if weak {
                 let _ = rec.weak_outside(name);
@@ -4573,16 +4571,16 @@ mod tests {
                 let _ = rec.outside(name);
             }
             let sealed = blaze_tier::record::seal(rec).expect("seal synthetic bzcode10 record");
-            blaze_tier::record::encoded(&sealed, alloc)
+            blaze_tier::record::encoded(&sealed)
         };
         let build_datum = |name: &str, weak: bool| {
-            let mut d = blaze_code::datum::Datum::new_in(blaze_code::datum::Place::ReadOnly, 8, alloc);
+            let mut d = blaze_code::datum::Datum::new(blaze_code::datum::Place::ReadOnly, 8);
             d.bytes.extend_from_slice(&[0u8; 8]);
             let target = if weak { d.weak_outside(name) } else { d.outside(name) };
             d.words.push(blaze_code::record::Word { at: 0, target, addend: 0 });
             let sealed = d.seal().expect("seal synthetic Datum");
-            let mut out = Scratch::new(alloc);
-            sealed.encode(&mut (&mut *out, alloc));
+            let mut out = Vec::new();
+            sealed.encode(&mut &mut *out);
             out
         };
 
@@ -4638,8 +4636,8 @@ mod tests {
 
     #[test]
     fn decode_state_refuses_previous_v1_layout() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut raw = { Scratch::new(alloc) };
+        let alloc = std::alloc::Global;
+        let mut raw = { Vec::new() };
         raw.extend_from_slice(&STATE_MAGIC);
         raw.extend_from_slice(&1u32.to_le_bytes());
         raw.extend_from_slice(&0u32.to_le_bytes());
@@ -4648,8 +4646,8 @@ mod tests {
 
     #[test]
     fn decode_state_refuses_previous_v2_layout() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut raw = { Scratch::new(alloc) };
+        let alloc = std::alloc::Global;
+        let mut raw = { Vec::new() };
         raw.extend_from_slice(&STATE_MAGIC);
         raw.extend_from_slice(&2u32.to_le_bytes());
         // Full 152-byte v2 header with 0 fns, 0 results, 0 closed crates.
@@ -4659,7 +4657,7 @@ mod tests {
 
     #[test]
     fn verified_cache_split_preserves_closed_across_cert_edits_and_invalidates_on_closed_digest_change() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let closed_pair = ([0x11; 32], [0x22; 32]);
         let ws_pair = ([0x33; 32], [0x44; 32]);
         let cert1 = [0xa1; 32];
@@ -4667,7 +4665,7 @@ mod tests {
         let closed_digest1 = [0xb1; 32];
         let closed_digest2 = [0xb2; 32];
 
-        let mut encoded = { Scratch::new(alloc) };
+        let mut encoded = { Vec::new() };
         encode_verified(cert1, closed_digest1, &[closed_pair], &[ws_pair], &mut encoded);
 
         // 1. Exact cert + closed_digest: loads BOTH closed and workspace pairs.
@@ -4713,7 +4711,7 @@ mod tests {
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let run_case = |pin_code: bool| -> (usize, usize, usize) {
-            let alloc = blaze_own::testing::heap().alloc();
+            let alloc = std::alloc::Global;
             let open_proc = |sim: Sim, nonce: u64| {
                 let mut cfg = config(
                     FileName::new("store").expect("dir"),
@@ -4734,8 +4732,8 @@ mod tests {
             let lent = open_proc(sim, 1);
 
             let mut codes = HomeCodeStore::new(&lent);
-            let mut ws_pairs: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
-            let mut closed_pairs: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+            let mut ws_pairs: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
+            let mut closed_pairs: Vec<([u8; 32], [u8; 32])> = { Vec::new() };
             for i in 0..6u32 {
                 let bytes = payload(i);
                 let ck = content_key(&bytes);
@@ -4772,28 +4770,28 @@ mod tests {
                     closed_crates_digest: [0x66; 32],
                     head: Head::EMPTY,
                     loaded_postings_key: None,
-                    loaded_root_keys: { Scratch::new(alloc) },
-                    fns: { Scratch::new(alloc) },
+                    loaded_root_keys: { Vec::new() },
+                    fns: { Vec::new() },
                     fn_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
-                    reads: { Scratch::new(alloc) },
+                    reads: { Vec::new() },
                     read_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
-                    result_keys: { Scratch::new(alloc) },
-                    new_result_keys: { Scratch::new(alloc) },
+                    result_keys: { Vec::new() },
+                    new_result_keys: { Vec::new() },
                     new_head: None,
                     new_postings: None,
                     dirty: false,
                     loaded_verified_keys: None,
-                    loaded_verified_code_keys: { Scratch::new(alloc) },
+                    loaded_verified_code_keys: { Vec::new() },
                     verified_to_save: None,
-                    extra_code_keys: { Scratch::new(alloc) },
+                    extra_code_keys: { Vec::new() },
                 };
                 // Also include a pre-swept/absent pair to prove `cas_key_held` skips it cleanly
                 // without triggering a holed-root refusal.
-                let mut closed_with_absent = { Scratch::new(alloc) };
+                let mut closed_with_absent = { Vec::new() };
                 closed_with_absent.extend_from_slice(closed_pairs.as_slice());
                 closed_with_absent.push(([0xde; 32], [0xad; 32]));
                 slot.verified_to_save = Some((closed_with_absent, ws_pairs));
-                let mut suites = { Scratch::new(alloc) };
+                let mut suites = { Vec::new() };
                 suites.push(Some(slot));
                 let mut tc = TestCache {
                     lent: &lent,
@@ -4801,9 +4799,9 @@ mod tests {
                     cert: *cert.bytes(),
                     tools_digest: [0x77; 32],
                     toolchain: Some(blaze_toolchain::PINNED),
-                    toolchain_code_keys: { Scratch::new(alloc) },
+                    toolchain_code_keys: { Vec::new() },
                     suites,
-                    owners: { Scratch::new(alloc) },
+                    owners: { Vec::new() },
                     read_source: &EMPTY_READ_SOURCE,
                     rehashed_fns: 0,
                     plant: TestCachePlant::None,
@@ -4815,7 +4813,7 @@ mod tests {
             } else {
                 // Control (rule 23): pre-fix behavior that pinned ONLY `[vptr_key, vstate_key]`
                 // without pinning any code records.
-                let mut vbytes: Scratch<u8> = { Scratch::new(alloc) };
+                let mut vbytes: Vec<u8> = { Vec::new() };
                 encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes);
                 let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                 let vptr_key = verified_ptr_key(suite_id);
@@ -4876,7 +4874,7 @@ mod tests {
         dirs: &'a [(&'a str, &'a [&'a str])],
         envs: &'a [(&'a str, &'a str)],
         bins: &'a [(&'a str, [u8; 32])],
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
     }
 
     impl ReadSource for MemReadSource<'_> {
@@ -4946,7 +4944,7 @@ mod tests {
         use blaze_run::result::Passed;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store name") };
             let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
@@ -4969,11 +4967,11 @@ mod tests {
         let slot_key = result_slot_key(address, Slot::Pass);
 
         // Worktree A encodes & puts pass with CheckoutKey(0xAA), micros=123.
-        let Ok(bytes_a) = Verdict::Pass(Passed { run: CheckoutKey([0xAA; 32]), micros: 123, kept: Ok(()), output: None }).encode(alloc) else {
+        let Ok(bytes_a) = Verdict::Pass(Passed { run: CheckoutKey([0xAA; 32]), micros: 123, kept: Ok(()), output: None }).encode() else {
             panic!("encode wt_a pass");
         };
         // Worktree B encodes & puts pass with CheckoutKey(0xBB), micros=999_999.
-        let Ok(bytes_b) = Verdict::Pass(Passed { run: CheckoutKey([0xBB; 32]), micros: 999_999, kept: Ok(()), output: None }).encode(alloc) else {
+        let Ok(bytes_b) = Verdict::Pass(Passed { run: CheckoutKey([0xBB; 32]), micros: 999_999, kept: Ok(()), output: None }).encode() else {
             panic!("encode wt_b pass");
         };
         assert_eq!(bytes_a.len(), result::PASS_LEN);
@@ -4985,13 +4983,13 @@ mod tests {
 
         // Commit distinct per-checkout heads (`wt_a` has micros=123, `wt_b` has micros=999_999).
         let asks = [Ask::Fn(fn_sym)];
-        let Ok(head_a) = encode_head(&[HeadRow { test: test_id, last: Last::Passed { address }, micros: 123, asks: &asks }], &[], alloc) else {
+        let Ok(head_a) = encode_head(&[HeadRow { test: test_id, last: Last::Passed { address }, micros: 123, asks: &asks }], &[]) else {
             panic!("head_a");
         };
-        let Ok(head_b) = encode_head(&[HeadRow { test: test_id, last: Last::Passed { address }, micros: 999_999, asks: &asks }], &[], alloc) else {
+        let Ok(head_b) = encode_head(&[HeadRow { test: test_id, last: Last::Passed { address }, micros: 999_999, asks: &asks }], &[]) else {
             panic!("head_b");
         };
-        let Ok(postings) = encode_postings(&[(Ask::Fn(fn_sym), test_id)], alloc) else { panic!("postings") };
+        let Ok(postings) = encode_postings(&[(Ask::Fn(fn_sym), test_id)]) else { panic!("postings") };
 
         let commit_head = |checkout: CheckoutHash, head_bytes: &[u8]| {
             let mut slot = SuiteSlot {
@@ -5000,20 +4998,20 @@ mod tests {
                 closed_crates_digest: [0x22; 32],
                 head: Head::EMPTY,
                 loaded_postings_key: None,
-                loaded_root_keys: { Scratch::new(alloc) },
-                fns: { Scratch::new(alloc) },
+                loaded_root_keys: { Vec::new() },
+                fns: { Vec::new() },
                 fn_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
-                reads: { Scratch::new(alloc) },
+                reads: { Vec::new() },
                 read_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
-                result_keys: { Scratch::new(alloc) },
-                new_result_keys: { Scratch::new(alloc) },
+                result_keys: { Vec::new() },
+                new_result_keys: { Vec::new() },
                 new_head: None,
                 new_postings: None,
                 dirty: false,
                 loaded_verified_keys: None,
-                loaded_verified_code_keys: { Scratch::new(alloc) },
+                loaded_verified_code_keys: { Vec::new() },
                 verified_to_save: None,
-                extra_code_keys: { Scratch::new(alloc) },
+                extra_code_keys: { Vec::new() },
             };
             slot.fn_index.insert(fn_sym.0, 0);
             slot.fns.push(FnEntry {
@@ -5021,11 +5019,11 @@ mod tests {
                 old_key: fn_key,
                 now_key: Some(fn_key),
                 tabled: ItemKey(1),
-                name: Scratch::new(alloc),
+                name: Vec::new(),
                 closed: false,
                 indexed_in_csr: false,
             });
-            let mut suites = { Scratch::new(alloc) };
+            let mut suites = { Vec::new() };
             suites.push(Some(slot));
             let mut cache = TestCache {
                 lent: &lent,
@@ -5033,9 +5031,9 @@ mod tests {
                 cert: [0x11; 32],
                 tools_digest: [0x33; 32],
                 toolchain: None,
-                toolchain_code_keys: { Scratch::new(alloc) },
+                toolchain_code_keys: { Vec::new() },
                 suites,
-                owners: { Scratch::new(alloc) },
+                owners: { Vec::new() },
                 read_source: &EMPTY_READ_SOURCE,
                 rehashed_fns: 0,
                 plant: TestCachePlant::None,
@@ -5081,7 +5079,7 @@ mod tests {
         use crate::run_names::TestRows;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store name") };
             let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
@@ -5155,7 +5153,7 @@ mod tests {
             symbol,
             code_key,
             tabled: ItemKey(id),
-            name: { Scratch::new(alloc) },
+            name: { Vec::new() },
         };
         cache1.record_entered(
             SuiteId(0),
@@ -5172,16 +5170,16 @@ mod tests {
                 RecordedRead { kind: ReadKind::EnvVar, target: { str::to_owned("FIXTURE_MODE") } },
             ],
         );
-        let mut reader_digests = { Scratch::new(alloc) };
+        let mut reader_digests = { Vec::new() };
         let (addr_reader_v1, _) = {
             cache1.answer(SuiteId(0), test_reader, &[fn_reader], &[r_file, r_env], &mut reader_digests, alloc).expect("answer test_reader")
         };
         assert_eq!(reader_digests.len(), 2, "both read digests must be answered");
-        let mut pure_digests = { Scratch::new(alloc) };
+        let mut pure_digests = { Vec::new() };
         let (addr_pure, _) = {
             cache1.answer(SuiteId(0), test_pure, &[fn_pure], &[], &mut pure_digests, alloc).expect("answer test_pure")
         };
-        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("encode pass") };
+        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("encode pass") };
         cache1.file(SuiteId(0), test_reader, addr_reader_v1, Slot::Pass, pass_bytes.as_slice()).unwrap();
         cache1.file(SuiteId(0), test_pure, addr_pure, Slot::Pass, pass_bytes.as_slice()).unwrap();
 
@@ -5201,7 +5199,6 @@ mod tests {
                 HeadRow { test: test_clock, last: Last::NotKept(NotKept::Clock), micros: 7, asks: &clock_asks },
             ],
             reader_digests.as_slice(),
-            alloc,
         ) else {
             panic!("encode head");
         };
@@ -5213,7 +5210,6 @@ mod tests {
                 (Ask::Fn(fn_pure), test_pure),
                 (Ask::Fn(fn_clock), test_clock),
             ],
-            alloc,
         ) else {
             panic!("encode postings");
         };
@@ -5244,7 +5240,7 @@ mod tests {
         )
         .expect("open_with v2");
         assert_eq!(moved2.as_slice(), &[Ask::Read(r_file)], "only edited fixture file ask must move");
-        let mut affected = blaze_run::guarded::GuardedVec::new_in(alloc);
+        let mut affected = blaze_run::guarded::GuardedVec::new();
         postings2[0].tests_of(Ask::Read(r_file), &mut affected);
         assert_eq!(affected.as_slice(), &[test_reader], "only reading test is affected by fixture edit");
         assert!(!cache2.look(SuiteId(0), test_reader).unwrap(), "edited fixture misses BZTR cache");
@@ -5291,7 +5287,7 @@ mod tests {
         // 5. Planted-bug control (`IgnoreReadDigest`): when read digests are dropped from
         //    `compute_address`, editing `tests/data.json` falsely produces the SAME address!
         let addr_planted_v1 = compute_address(test_reader, &[(fn_reader, [0xC1; 32])], &[]);
-        let ok_pass = Verdict::Pass(Passed::KEPT).encode(alloc);
+        let ok_pass = Verdict::Pass(Passed::KEPT).encode();
         if let Ok(bytes) = ok_pass {
             lent2.put(&result_slot_key(addr_planted_v1, Slot::Pass), Namespace::LOCAL, TestRun::TAG, bytes.as_slice()).unwrap();
         }
@@ -5398,7 +5394,7 @@ mod tests {
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
         let td = tools_digest(&tools);
         let builder = test_builder_for_cache();
@@ -5411,11 +5407,11 @@ mod tests {
             edited_idx: Option<usize>,
             proofs: &'a StandingProofs,
             asked: &'a IdsAsked,
-            alloc: Alloc<'a>,
-            bump: blaze_own::Bump<'a>,
+            alloc: std::alloc::Global,
+            storage: &'a crate::run_ids::RunIdsStorage<'a>,
         ) -> ReadableRunIds<'a> {
             let file = Name::file(b"src/lib.rs");
-            let mut bodies = { Scratch::with_capacity(N_FNS, alloc) };
+            let mut bodies = { Vec::with_capacity(N_FNS) };
             for i in 0..N_FNS {
                 let mut chk_bytes = [0x40u8; 32];
                 chk_bytes[0] = u8::try_from(i).unwrap_or(0);
@@ -5434,15 +5430,16 @@ mod tests {
                 }
             }
             let mut ans = CleanAns;
-            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, bump) else {
+            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, storage) else {
                 panic!("RunIds::new");
             };
             let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else { panic!("reading") };
             ids
         }
 
-        let ids1 = mk_ids(&tools, None, &proofs, &asked1, alloc, blaze_own::testing::bump());
-        let ids2 = mk_ids(&tools, Some(17), &proofs, &asked2, alloc, blaze_own::testing::bump());
+        let storage = crate::run_ids::RunIdsStorage::default();
+        let ids1 = mk_ids(&tools, None, &proofs, &asked1, alloc, &storage);
+        let ids2 = mk_ids(&tools, Some(17), &proofs, &asked2, alloc, &storage);
 
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
@@ -5488,10 +5485,10 @@ mod tests {
             alloc,
         )
         .expect("open_with csr1");
-        let mut asks_storage: Scratch<[Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
-        let mut head_rows = { Scratch::with_capacity(N_FNS, alloc) };
-        let mut post_pairs = { Scratch::with_capacity(N_FNS, alloc) };
-        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
+        let mut asks_storage: Vec<[Ask; 1]> = { Vec::with_capacity(N_FNS) };
+        let mut head_rows = { Vec::with_capacity(N_FNS) };
+        let mut post_pairs = { Vec::with_capacity(N_FNS) };
+        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         for i in 0..N_FNS {
             let item = item_of(i);
             let mut sym_b = [0u8; 32];
@@ -5502,7 +5499,7 @@ mod tests {
             let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer, alloc).map(|k| k.0.0) else {
                 panic!("instance_key {i}");
             };
-            let mut name_vec = { Scratch::with_capacity(iname.len(), alloc) };
+            let mut name_vec = { Vec::with_capacity(iname.len()) };
             name_vec.extend_from_slice(&iname);
             cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }]);
             let mut tid_b = [0u8; 32];
@@ -5531,8 +5528,8 @@ mod tests {
             let addr = compute_address(tid, &[(sym, ck)], &[]);
             head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &asks_storage[i] });
         }
-        let Ok(hbytes) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("head") };
-        let Ok(pbytes) = encode_postings(post_pairs.as_slice(), alloc) else { panic!("postings") };
+        let Ok(hbytes) = encode_head(head_rows.as_slice(), &[]) else { panic!("head") };
+        let Ok(pbytes) = encode_postings(post_pairs.as_slice()) else { panic!("postings") };
         cache1.head(SuiteId(0), hbytes.as_slice()).unwrap();
         cache1.postings(SuiteId(0), pbytes.as_slice()).unwrap();
         cache1.commit(&ids1).unwrap();
@@ -5670,7 +5667,7 @@ mod tests {
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
         let td = tools_digest(&tools);
         let builder = test_builder_for_cache();
@@ -5684,11 +5681,11 @@ mod tests {
             edited_idx: Option<usize>,
             proofs: &'a StandingProofs,
             asked: &'a IdsAsked,
-            alloc: Alloc<'a>,
-            bump: blaze_own::Bump<'a>,
+            alloc: std::alloc::Global,
+            storage: &'a crate::run_ids::RunIdsStorage<'a>,
         ) -> ReadableRunIds<'a> {
             let file = Name::file(b"src/lib.rs");
-            let mut bodies = { Scratch::with_capacity(N_FNS, alloc) };
+            let mut bodies = { Vec::with_capacity(N_FNS) };
             for i in 0..N_FNS {
                 let mut chk_bytes = [0x45u8; 32];
                 chk_bytes[0] = u8::try_from(i).unwrap_or(0);
@@ -5707,16 +5704,17 @@ mod tests {
                 }
             }
             let mut ans = CleanAns;
-            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, bump) else {
+            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, storage) else {
                 panic!("RunIds::new");
             };
             let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else { panic!("reading") };
             ids
         }
 
-        let ids1 = mk_ids(&tools, None, &proofs, &asked1, alloc, blaze_own::testing::bump());
-        let ids2 = mk_ids(&tools, Some(9), &proofs, &asked2, alloc, blaze_own::testing::bump());
-        let ids3 = mk_ids(&tools, None, &proofs, &asked3, alloc, blaze_own::testing::bump());
+        let storage = crate::run_ids::RunIdsStorage::default();
+        let ids1 = mk_ids(&tools, None, &proofs, &asked1, alloc, &storage);
+        let ids2 = mk_ids(&tools, Some(9), &proofs, &asked2, alloc, &storage);
+        let ids3 = mk_ids(&tools, None, &proofs, &asked3, alloc, &storage);
 
         let mut chk9 = [0x45u8; 32];
         chk9[0] = 9;
@@ -5757,17 +5755,17 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
             alloc,
         ).expect("open v1");
-        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
+        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         let output = result::Captured::of([0x61; 32], b"stdout\nstderr\n");
         let blob = encode_pass_output(output, alloc);
         let output_digest = pass_output_key(blob.as_slice()).0.0;
-        let Ok(pass_with_output) = Verdict::Pass(Passed { output: Some(output_digest), ..Passed::KEPT }).encode(alloc) else {
+        let Ok(pass_with_output) = Verdict::Pass(Passed { output: Some(output_digest), ..Passed::KEPT }).encode() else {
             panic!("pass with output");
         };
         cache1.put_pass_output(blob.as_slice()).unwrap();
-        let mut asks_storage: Scratch<[Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
-        let mut head_rows = { Scratch::with_capacity(N_FNS, alloc) };
-        let mut post_pairs = { Scratch::with_capacity(N_FNS, alloc) };
+        let mut asks_storage: Vec<[Ask; 1]> = { Vec::with_capacity(N_FNS) };
+        let mut head_rows = { Vec::with_capacity(N_FNS) };
+        let mut post_pairs = { Vec::with_capacity(N_FNS) };
         let mut addr9_v1 = Address([0u8; 32]);
         let mut sym9 = FnName([0u8; 32]);
         let mut tid9 = TestId([0u8; 32]);
@@ -5779,7 +5777,7 @@ mod tests {
             let sym = FnName(sym_b);
             let iname = inst_name(item);
             let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer, alloc).map(|k| k.0.0) else { panic!("ck") };
-            let mut name_vec = { Scratch::with_capacity(iname.len(), alloc) };
+            let mut name_vec = { Vec::with_capacity(iname.len()) };
             name_vec.extend_from_slice(&iname);
             cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }]);
             let mut tid_b = [0u8; 32];
@@ -5801,8 +5799,8 @@ mod tests {
         for i in 0..N_FNS {
             head_rows[i].asks = &asks_storage[i];
         }
-        let Ok(h1) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("h1") };
-        let Ok(p1) = encode_postings(post_pairs.as_slice(), alloc) else { panic!("p1") };
+        let Ok(h1) = encode_head(head_rows.as_slice(), &[]) else { panic!("h1") };
+        let Ok(p1) = encode_postings(post_pairs.as_slice()) else { panic!("p1") };
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&ids1).unwrap();
@@ -5817,7 +5815,7 @@ mod tests {
         ).expect("open v2");
         assert_eq!(cache2.rehashed_fns(), 1);
         assert_eq!(moved2.as_slice(), &[Ask::Fn(sym9)]);
-        let mut digs2 = { Scratch::new(alloc) };
+        let mut digs2 = { Vec::new() };
         let (addr9_v2, at_v2) = {
             cache2.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs2, alloc).expect("answer v2")
         };
@@ -5825,7 +5823,7 @@ mod tests {
         assert!(at_v2.pass.is_none(), "edited item 9 must miss v1 BZTR");
         cache2.file(SuiteId(0), tid9, addr9_v2, Slot::Pass, pass_bytes.as_slice()).unwrap();
         head_rows[9].last = Last::Passed { address: addr9_v2 };
-        let Ok(h2) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("h2") };
+        let Ok(h2) = encode_head(head_rows.as_slice(), &[]) else { panic!("h2") };
         cache2.head(SuiteId(0), h2.as_slice()).unwrap();
         cache2.commit(&ids2).unwrap();
         after_answer(&lent2, 0).unwrap();
@@ -5839,7 +5837,7 @@ mod tests {
         ).expect("open v3");
         assert_eq!(cache3.rehashed_fns(), 1);
         assert_eq!(moved3.as_slice(), &[Ask::Fn(sym9)]);
-        let mut digs3 = { Scratch::new(alloc) };
+        let mut digs3 = { Vec::new() };
         let (addr9_reverted, at_reverted) = {
             cache3.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs3, alloc).expect("answer revert")
         };
@@ -5863,7 +5861,7 @@ mod tests {
         use crate::run_names::TestRows;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let open_store = |sim: Sim, boot: u64, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
             let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
@@ -5902,17 +5900,17 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &bin_v1, plant: TestCachePlant::None },
             alloc,
         ).expect("open bin v1");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: { Scratch::new(alloc) } }]);
+        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: { Vec::new() } }]);
         cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { str::to_owned("my_tool") } }]);
-        let mut digs1 = { Scratch::new(alloc) };
+        let mut digs1 = { Vec::new() };
         let (addr_v1, _) = {
             cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1, alloc).expect("answer v1")
         };
-        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
+        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         cache1.file(SuiteId(0), tid, addr_v1, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let asks = [Ask::Fn(fn_sym), Ask::Read(r_bin)];
-        let Ok(h1) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v1 }, micros: 1, asks: &asks }], digs1.as_slice(), alloc) else { panic!("h1") };
-        let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid), (Ask::Read(r_bin), tid)], alloc) else { panic!("p1") };
+        let Ok(h1) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v1 }, micros: 1, asks: &asks }], digs1.as_slice()) else { panic!("h1") };
+        let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid), (Ask::Read(r_bin), tid)]) else { panic!("p1") };
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&empty_ids).unwrap();
@@ -5926,14 +5924,14 @@ mod tests {
             alloc,
         ).expect("open bin v2");
         assert!(moved2.contains(&Ask::Read(r_bin)), "changed WorkspaceBin digest must appear in moved");
-        let mut digs2 = { Scratch::new(alloc) };
+        let mut digs2 = { Vec::new() };
         let (addr_v2, at_v2) = {
             cache2.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs2, alloc).expect("answer v2")
         };
         assert_ne!(addr_v2, addr_v1, "WorkspaceBin edit must change Address");
         assert!(at_v2.pass.is_none(), "WorkspaceBin edit must miss v1 BZTR");
         cache2.file(SuiteId(0), tid, addr_v2, Slot::Pass, pass_bytes.as_slice()).unwrap();
-        let Ok(h2) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v2 }, micros: 1, asks: &asks }], digs2.as_slice(), alloc) else { panic!("h2") };
+        let Ok(h2) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v2 }, micros: 1, asks: &asks }], digs2.as_slice()) else { panic!("h2") };
         cache2.head(SuiteId(0), h2.as_slice()).unwrap();
         cache2.commit(&empty_ids).unwrap();
         after_answer(&lent2, 0).unwrap();
@@ -5946,7 +5944,7 @@ mod tests {
             alloc,
         ).expect("open bin v1 revert");
         assert!(moved3.contains(&Ask::Read(r_bin)));
-        let mut digs3 = { Scratch::new(alloc) };
+        let mut digs3 = { Vec::new() };
         let (addr_rev, at_rev) = {
             cache3.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs3, alloc).expect("answer rev")
         };
@@ -5991,9 +5989,9 @@ mod tests {
             bench: false,
         };
         let builder = test_builder_for_cache();
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let id = |args: &[&str]| {
-            let Ok(parsed) = crate::test_args::parse(args, alloc) else { panic!("output mode parses") };
+            let Ok(parsed) = crate::test_args::parse(args) else { panic!("output mode parses") };
             test_id(unit, row, &builder, grants_digest(None), args, parsed.output_mode())
         };
         let quiet = id(&[]);
@@ -6019,7 +6017,7 @@ mod tests {
         use crate::run_names::TestRows;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let builder = test_builder_for_cache();
         let unit = TestUnit {
             at: 0,
@@ -6068,13 +6066,13 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
             alloc,
         ).expect("open grants none");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: { Scratch::new(alloc) } }]);
+        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: { Vec::new() } }]);
         let addr_none = compute_address(tid_none, &[(fn_sym, [0xC9; 32])], &[]);
-        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
+        let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         cache1.file(SuiteId(0), tid_none, addr_none, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let asks = [Ask::Fn(fn_sym)];
-        let Ok(h1) = encode_head(&[HeadRow { test: tid_none, last: Last::Passed { address: addr_none }, micros: 1, asks: &asks }], &[], alloc) else { panic!("h1") };
-        let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid_none)], alloc) else { panic!("p1") };
+        let Ok(h1) = encode_head(&[HeadRow { test: tid_none, last: Last::Passed { address: addr_none }, micros: 1, asks: &asks }], &[]) else { panic!("h1") };
+        let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid_none)]) else { panic!("p1") };
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&empty_ids).unwrap();

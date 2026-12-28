@@ -44,7 +44,7 @@ use crate::engine_check::EngineCheckError;
 /// `reach`: which member units reach each file (engine_body_plan.rs `Reach`, D191), made once a
 /// request by engine_bodies.rs `BodiesStage::plan_reach`: a body's row is planned at each unit
 /// that reaches its file; `None` (no crate list) plans each body's base row alone.
-pub(crate) fn file_tasks<'h>(outlined: &[crate::engine_tasks::Outlined<'_>], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, alloc: blaze_own::SharedAlloc<'h>, into: &mut SVec<'h, blaze_engine::Planned>) -> Result<(), EngineCheckError> {
+pub(crate) fn file_tasks<'h>(outlined: &[crate::engine_tasks::Outlined], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, alloc: std::alloc::Global, into: &mut SVec<blaze_engine::Planned>) -> Result<(), EngineCheckError> {
     for one in outlined.iter() {
         into.push(blaze_engine::Planned { name: one.name, phase: blaze_engine::Phase::new(blaze_engine::Stage::Outlines, 0), source: one.outline_source, file: one.name });
     }
@@ -137,17 +137,17 @@ pub(crate) struct Changed {
 /// The sweep's changed leaves ([`choose_driver`]'s input): each row of the stored table whose state
 /// today differs (sweep.rs `Followed::changed`), by its kind, and whether it is present both in
 /// the table and today. A moved layout with no row of its own moved is a manifest's change.
-pub(crate) fn changed_leaves<'h>(followed: &crate::sweep::Followed<'_>, alloc: blaze_own::SharedAlloc<'h>) -> SVec<'h, Changed> {
+pub(crate) fn changed_leaves<'h>(followed: &crate::sweep::Followed, alloc: std::alloc::Global) -> SVec<Changed> {
     changed_at(followed, 0..followed.now.rows.len(), alloc)
 }
 
 /// Compact the journal's mark column without loading the corresponding leaf metadata.
 /// Follow also recomputes three ranges even without a mark (sweep.rs
 /// `follow_served_by_with_sdk`). The wire table verifies (kind, path) order.
-pub(crate) fn dirty_rows<'f>(
-    followed: &crate::sweep::Followed<'_>,
+pub(crate) fn dirty_rows(
+    followed: &crate::sweep::Followed,
     marked: Option<&[bool]>,
-    frame: &'f blaze_mem::Frame,
+
 ) -> Result<(bool, Option<blaze_run::guarded::GuardedVec<usize>>), CliError> {
     use crate::sweep::{FACT_MOUNT, LeafKind};
     let rows = &followed.now;
@@ -160,7 +160,7 @@ pub(crate) fn dirty_rows<'f>(
     if marks.len() != rows.rows.len() {
         return Err(CliError::Text { what: "the journal mark count differs from the sweep's leaf count" });
     }
-    let mut ids = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
+    let mut ids = blaze_run::guarded::GuardedVec::new();
     for (kind, prefix) in [(LeafKind::MacroFiles, ""), (LeafKind::ScriptFile, FACT_MOUNT), (LeafKind::DepProbes, "")] {
         let start = rows.rows.partition_point(|leaf| (leaf.kind, rows.path(leaf)) < (kind, prefix));
         for (at, leaf) in rows.rows.iter().enumerate().skip(start) {
@@ -178,11 +178,11 @@ pub(crate) fn dirty_rows<'f>(
 
 /// Row IDs belong to exactly one sweep. Journal candidates may include unchanged rows.
 pub(crate) fn changed_at<'h>(
-    followed: &crate::sweep::Followed<'_>,
+    followed: &crate::sweep::Followed,
     ids: impl IntoIterator<Item = usize>,
-    alloc: blaze_own::SharedAlloc<'h>,
-) -> SVec<'h, Changed> {
-    let mut changed = SVec::new_in(alloc);
+    alloc: std::alloc::Global,
+) -> SVec<Changed> {
+    let mut changed = SVec::new();
     for at in ids {
         if !followed.changed(at) {
             continue;
@@ -490,11 +490,11 @@ impl core::fmt::Display for EditPath<'_> {
 /// The override, base and sweep proofs. A sibling scope also needs a complete
 /// comparison of the planned files and their producers before driver admission.
 #[derive(Clone, Copy)]
-pub(crate) struct DriverFacts<'r, 'a> {
+pub(crate) struct DriverFacts<'r> {
     /// `--driver=ready|phases` (main.rs `Flags::driver`), or `None`: chosen from the facts.
     pub(crate) forced: Option<Driver>,
     /// The stored answer's root (`None`: none stored).
-    pub(crate) root: Option<&'r blaze_engine::pages::Root<'a>>,
+    pub(crate) root: Option<&'r blaze_engine::pages::Root>,
     /// What that answer is to this request.
     pub(crate) base: StoredBase,
     /// The sweep's changed leaves ([`changed_leaves`]).
@@ -514,7 +514,7 @@ pub(crate) struct DriverFacts<'r, 'a> {
 /// admit it, else the phase path and why; under `--driver=ready` the wake, or the refusal that
 /// stops the request (`Ok(Err(`[`ReadyRefused::Root`]`))`), never the phase path in its place.
 /// The decision is the profile's `driver:` line (engine_check.rs `DriverLine`) every request.
-pub(crate) fn choose_driver(facts: &DriverFacts<'_, '_>, script_wakes: impl FnOnce() -> Result<bool, CliError>) -> Result<Result<Chosen, ReadyRefused>, CliError> {
+pub(crate) fn choose_driver(facts: &DriverFacts<'_>, script_wakes: impl FnOnce() -> Result<bool, CliError>) -> Result<Result<Chosen, ReadyRefused>, CliError> {
     if facts.forced == Some(Driver::Phases) {
         return Ok(Ok(Chosen::Phases(PhasesWhy::Chosen)));
     }
@@ -569,18 +569,18 @@ pub(crate) fn choose_driver(facts: &DriverFacts<'_, '_>, script_wakes: impl FnOn
 pub(crate) fn cold_candidates<'a>(
     planned: &[blaze_engine::Planned],
     tools: &blaze_engine::Tools,
-    alloc: blaze_own::SharedAlloc<'a>,
-) -> Result<(SVec<'a, Name>, SVec<'a, blaze_engine::Task>), ReadyRefused> {
+    alloc: std::alloc::Global,
+) -> Result<(SVec<Name>, SVec<blaze_engine::Task>), ReadyRefused> {
     use blaze_drive::Kind;
     if let Some(one) = planned.iter().find(|one| {
         !matches!(one.name.kind, Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::Lint | Kind::BodyCheck)
     }) {
         return Err(ReadyRefused::Kind { name: one.name });
     }
-    let mut tasks = SVec::with_capacity_in(planned.len(), alloc);
+    let mut tasks = SVec::with_capacity(planned.len());
     tasks.extend(planned.iter().map(|&one| blaze_engine::Task { planned: one, key: tools.key(one.name, &one.source) }));
     tasks.sort_unstable_by_key(|task| task.planned.name);
-    let mut names = SVec::with_capacity_in(tasks.len(), alloc);
+    let mut names = SVec::with_capacity(tasks.len());
     names.extend(tasks.iter().map(|task| task.planned.name));
     Ok((names, tasks))
 }
@@ -604,15 +604,15 @@ pub(crate) fn decide_ready(forced: Option<Driver>, refused: ReadyRefused) -> Res
 /// dropped by keep_rows has no readers, so it cannot wake a script.
 pub(crate) fn wakes_script(
     stored: &Stored<'_>,
-    followed: &crate::sweep::Followed<'_>,
+    followed: &crate::sweep::Followed,
     dirty: Option<&[usize]>,
-    alloc: blaze_own::SharedAlloc<'_>,
+    alloc: std::alloc::Global,
 ) -> Result<bool, CliError> {
-    let mut moved = SVec::new_in(alloc);
+    let mut moved = SVec::new();
     for (file, answer) in changed_questions(followed, dirty) {
         moved_given(stored, file, answer, &mut moved)?;
     }
-    let mut scripts = SVec::new_in(alloc);
+    let mut scripts = SVec::new();
     for change in &moved {
         scripts.clear();
         visit_readers(stored, change, |name| {
@@ -639,7 +639,7 @@ pub(crate) fn wakes_script(
 }
 
 fn changed_questions<'a>(
-    followed: &'a crate::sweep::Followed<'_>,
+    followed: &'a crate::sweep::Followed,
     dirty: Option<&'a [usize]>,
 ) -> impl Iterator<Item = (Name, ContentId)> + 'a {
     let count = dirty.map_or(followed.now.rows.len(), |ids| ids.len());
@@ -654,7 +654,7 @@ fn changed_questions<'a>(
     })
 }
 
-fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut SVec<'_, Moved>) -> Result<(), CliError> {
+fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut SVec<Moved>) -> Result<(), CliError> {
     let now = [(crate::engine_tasks::WHOLE, answer)];
     if let Some(row) = row_for(stored, file)? {
         moved_cells(file, row.defines(), &now, moved);
@@ -668,11 +668,9 @@ fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut S
 #[test]
 fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts() -> Result<(), CliError> {
     use crate::sweep::{Followed, LeafKind, Rows};
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Query)
-        .map_err(|_| CliError::Text { what: "could not reserve the sparse feed test frame" })?;
-    let alloc = blaze_own::testing::heap().shared();
-    let mut now = Rows::new_in(&frame);
-    let mut was = blaze_build_script::guarded::GuardedVec::new_in(frame.arena().alloc());
+    let alloc = std::alloc::Global;
+    let mut now = Rows::new();
+    let mut was = Vec::new();
     let old = ContentId([1; 32]);
     let new = ContentId([2; 32]);
     for path in ["/blaze/facts/pins", "a", "b", "c"] {
@@ -680,7 +678,7 @@ fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts(
         was.push((0, old));
     }
     let followed = Followed { now, was, layout_moved: false, looks: Default::default() };
-    let (moved, ids) = dirty_rows(&followed, Some(&[false, true, true, true]), &frame)?;
+    let (moved, ids) = dirty_rows(&followed, Some(&[false, true, true, true]))?;
     assert!(moved);
     let ids = ids.ok_or_else(|| CliError::Text { what: "expected journal row IDs for a marked feed" })?;
     assert_eq!(ids.as_slice(), &[0, 2, 3]);
@@ -774,7 +772,7 @@ pub(crate) fn row_for<'a>(stored: &Stored<'a>, name: Name) -> Result<Option<blaz
 /// Step 1: `file`'s cells that moved, `stored` its stored row's defines and `today` the ones its
 /// outline defines now, both sorted by cell. Appended to `into` sorted by cell id (one definer),
 /// so [`forward`] can binary-search them.
-pub(crate) fn moved_cells(file: Name, stored: impl Iterator<Item = (Cell, ContentId)>, today: &[(Cell, ContentId)], into: &mut SVec<'_, Moved>) {
+pub(crate) fn moved_cells(file: Name, stored: impl Iterator<Item = (Cell, ContentId)>, today: &[(Cell, ContentId)], into: &mut SVec<Moved>) {
     moved_cells_masked(file, stored, today, &[], into);
 }
 
@@ -785,7 +783,7 @@ pub(crate) fn moved_cells_masked(
     stored: impl Iterator<Item = (Cell, ContentId)>,
     today: &[(Cell, ContentId)],
     masks: &[(Cell, u128)],
-    into: &mut SVec<'_, Moved>,
+    into: &mut SVec<Moved>,
 ) {
     let mut stored = stored.peekable();
     let mut today = today.iter().copied().peekable();
@@ -825,7 +823,7 @@ pub(crate) fn moved_cells_masked(
 /// and today's (`new`), each once, appended as [`Woken::Keyed`]. A part only in one of them
 /// moved (a body added or removed). Linear merge when both slices are sorted by name (always true
 /// for outline records), falling back to a scan otherwise.
-pub(crate) fn keyed(old: &[Part], new: &[Part], into: &mut SVec<'_, (Name, Woken)>) {
+pub(crate) fn keyed(old: &[Part], new: &[Part], into: &mut SVec<(Name, Woken)>) {
     let sorted = |parts: &[Part]| parts.windows(2).all(|w| matches!(w, [a, b] if a.name <= b.name));
     if sorted(old) && sorted(new) {
         let mut old_it = old.iter().peekable();
@@ -884,7 +882,7 @@ pub(crate) struct ReaderCount {
 /// Step 3: every reader of each `moved` cell, from the readers section of the cell's own page
 /// (blaze-engine pages.rs `readers_slot`), appended to `woken` as [`Woken::Reader`]; then
 /// `woken` sorted by name, each name once (its keyed entry kept).
-pub(crate) fn readers(stored: &Stored<'_>, moved: &[Moved], woken: &mut SVec<'_, (Name, Woken)>) -> Result<ReaderCount, CliError> {
+pub(crate) fn readers(stored: &Stored<'_>, moved: &[Moved], woken: &mut SVec<(Name, Woken)>) -> Result<ReaderCount, CliError> {
     let mut count = ReaderCount::default();
     for moved in moved {
         let entries = visit_readers(stored, moved, |name| woken.push((name, Woken::Reader)))?;
@@ -949,15 +947,15 @@ pub(crate) fn wake<'a>(
     store: &mut dyn crate::store::Store<'_>,
     stored: &Stored<'_>,
     tools: &blaze_engine::Tools,
-    outlined: &[crate::engine_tasks::Outlined<'_>],
+    outlined: &[crate::engine_tasks::Outlined],
     given: &[(Name, ContentId)],
     files: &[(Name, &[blaze_engine::Planned])],
     uncovered: &[Name],
-    alloc: blaze_own::SharedAlloc<'a>,
-) -> Result<(SVec<'a, Name>, Woke), CliError> {
+    alloc: std::alloc::Global,
+) -> Result<(SVec<Name>, Woke), CliError> {
     let mut woke = Woke::default();
-    let mut moved: SVec<'a, Moved> = SVec::new_in(alloc);
-    let mut woken: SVec<'a, (Name, Woken)> = SVec::new_in(alloc);
+    let mut moved: SVec<Moved> = SVec::new();
+    let mut woken: SVec<(Name, Woken)> = SVec::new();
     for &(file, group) in files.iter() {
         // A moved checkout read (`Kind::Given`): its `WHOLE` cell moves to today's answer digest,
         // waking its stored readers (bodies reading an `include_str!` data file stay on `ready`;
@@ -999,7 +997,7 @@ pub(crate) fn wake<'a>(
         moved_cells(file, row.defines(), &today.defines, &mut moved);
         let record_key = stored.record_on(row_page, file).map_err(crate::engine_answer::page_error)?.ok_or(EngineCheckError::ReadyHost { task: file, what: "an edited file whose stored outline row names no record (engine_ready_edit.rs `wake`)" })?;
         let held = store.get(record_key)?.ok_or(EngineCheckError::OutlineBack(crate::engine_store::OutlineBack::Missing { name: file, key: record_key }))?;
-        let old = crate::engine_store::outline_from(file, record_key, held.bytes, alloc).map_err(EngineCheckError::OutlineBack)?;
+        let old = crate::engine_store::outline_from(file, record_key, held.bytes).map_err(EngineCheckError::OutlineBack)?;
         if let Ok(new_record) = &outlined[at].made {
             if let (Ok(old_bytes), Ok(new_bytes)) = (old.payload_bytes(), new_record.payload_bytes()) {
                 if !old_bytes.is_empty() && !new_bytes.is_empty() {
@@ -1007,8 +1005,8 @@ pub(crate) fn wake<'a>(
                         blaze_surface::FileItemsView::read(old_bytes),
                         blaze_surface::FileItemsView::read(new_bytes),
                     ) {
-                        let cutoff = { let alloc = alloc.local();
-                            blaze_zir::fingerprint::verify_file_items_cutoff(old_view, new_view, alloc)
+                        let cutoff = { let alloc = std::alloc::Global;
+                            blaze_zir::fingerprint::verify_file_items_cutoff(old_view, new_view)
                         };
                         woke.zir_cutoff.merge(cutoff);
                     }
@@ -1040,9 +1038,9 @@ pub(crate) fn wake<'a>(
     woke.readers = readers(stored, &moved, &mut woken)?;
     woke.woken = woken.len();
     // 4. Each woken task's read list, forward.
-    let mut entering: SVec<'a, (Name, Woken)> = SVec::new_in(alloc);
+    let mut entering: SVec<(Name, Woken)> = SVec::new();
     woke.forward = forward(stored, &moved, &woken, &mut entering, |_| {})?;
-    let mut names: SVec<'a, Name> = SVec::with_capacity_in(entering.len(), alloc);
+    let mut names: SVec<Name> = SVec::with_capacity(entering.len());
     names.extend(entering.iter().map(|(name, _)| *name));
     names.sort_unstable();
     names.dedup();
@@ -1075,10 +1073,10 @@ pub(crate) fn entering_tasks<'a>(
     tools: &blaze_engine::Tools,
     files: &[(Name, &[blaze_engine::Planned])],
     names: &[Name],
-    alloc: blaze_own::SharedAlloc<'a>,
-) -> Result<SVec<'a, blaze_engine::Task>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<SVec<blaze_engine::Task>, CliError> {
     let task_of = |planned: blaze_engine::Planned| blaze_engine::Task { planned, key: tools.key(planned.name, &planned.source) };
-    let mut tasks: SVec<'a, blaze_engine::Task> = SVec::with_capacity_in(names.len(), alloc);
+    let mut tasks: SVec<blaze_engine::Task> = SVec::with_capacity(names.len());
     let mut edited_files = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for &(file, group) in files.iter() {
         edited_files.insert(file);
@@ -1116,7 +1114,7 @@ pub(crate) struct Forward {
 /// Step 4: of `woken` (sorted, each name once), the tasks that enter, appended to `entering`:
 /// a keyed one always; a reader when one of its reads of a `moved` cell (sorted by id) saw
 /// another digest than today's. `each_read` sees every read scanned (the dry run's grain count).
-pub(crate) fn forward(stored: &Stored<'_>, moved: &[Moved], woken: &[(Name, Woken)], entering: &mut SVec<'_, (Name, Woken)>, mut each_read: impl FnMut(CellId)) -> Result<Forward, CliError> {
+pub(crate) fn forward(stored: &Stored<'_>, moved: &[Moved], woken: &[(Name, Woken)], entering: &mut SVec<(Name, Woken)>, mut each_read: impl FnMut(CellId)) -> Result<Forward, CliError> {
     let mut count = Forward::default();
     for &(name, why) in woken {
         let Some(row) = row_for(stored, name)? else {
@@ -1161,19 +1159,19 @@ pub(crate) fn forward(stored: &Stored<'_>, moved: &[Moved], woken: &[(Name, Woke
 pub(crate) fn wake_from_moved<'a>(
     stored: &Stored<'_>,
     moved: &[Moved],
-    alloc: blaze_own::SharedAlloc<'a>,
-) -> Result<SVec<'a, Name>, CliError> {
+    alloc: std::alloc::Global,
+) -> Result<SVec<Name>, CliError> {
     if moved.is_empty() {
-        return Ok(SVec::new_in(alloc));
+        return Ok(SVec::new());
     }
-    let mut woken: SVec<'a, (Name, Woken)> = SVec::new_in(alloc);
+    let mut woken: SVec<(Name, Woken)> = SVec::new();
     let _ = readers(stored, moved, &mut woken)?;
     if woken.is_empty() {
-        return Ok(SVec::new_in(alloc));
+        return Ok(SVec::new());
     }
-    let mut entering: SVec<'a, (Name, Woken)> = SVec::new_in(alloc);
+    let mut entering: SVec<(Name, Woken)> = SVec::new();
     let _ = forward(stored, moved, &woken, &mut entering, |_| {})?;
-    let mut names: SVec<'a, Name> = SVec::with_capacity_in(entering.len(), alloc);
+    let mut names: SVec<Name> = SVec::with_capacity(entering.len());
     names.extend(entering.iter().map(|(name, _)| *name));
     names.sort_unstable();
     names.dedup();

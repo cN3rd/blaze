@@ -41,14 +41,12 @@
 //! names the program in its start list (engine_start.rs `RUN_SHAPE`), so two choices never
 //! share one (rule 21).
 
-use blaze_own::cap::VecInCompat;
 use blaze_drive::Name;
 use blaze_manifest::layout::{Entry, Layout, Member, Need, Pass, Units};
-use blaze_own::Alloc;
+use std::borrow::Cow;
 use std::vec::Vec;
 use std::vec::Vec as CapVec;
-use crate::guarded::{Scratch, dedup_sorted_by_key};
-use blaze_mem::Frame;
+use crate::guarded::dedup_sorted_by_key;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -83,54 +81,70 @@ impl Select<'_> {
 }
 
 /// Where the command's workspace is ([`locate`]).
-pub(crate) struct Located<'f> {
+pub(crate) struct Located {
     /// The checkout anchor folder: the workspace root, or an enclosing folder when the workspace
     /// reaches path packages above its root (`manifest` then names the nested workspace's
     /// `Cargo.toml` relative to `root`).
     pub(crate) root: PathBuf,
     /// The anchor's path beneath the start folder (`""` for the start folder itself), what a
     /// shown path is joined to (engine_check.rs `Place::checkout`).
-    pub(crate) at: &'f str,
+    pub(crate) at: String,
     /// The package's folder the command was given, relative to `root` (`""` at the workspace root):
     /// [`Select::member`].
-    pub(crate) member: &'f str,
+    pub(crate) member: String,
     /// Anchor-relative manifest path when `root` is an enclosing anchor above the workspace root
     /// (e.g. `Some("workspaces/w/Cargo.toml")`); `None` when `root` IS the workspace root.
-    pub(crate) manifest: Option<&'f str>,
+    pub(crate) manifest: Option<String>,
 }
 
 /// The program chosen: its package, binary target name, the package's manifest, the binary's crate
 /// root (each checkout-relative) and the package's edition as a manifest writes it (`2024`,
 /// `blaze-2026.11`), what the runner's front end is given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Program<'f> {
-    pub(crate) package: &'f str,
-    pub(crate) bin: &'f str,
-    pub(crate) manifest: &'f str,
-    pub(crate) root: &'f str,
-    pub(crate) edition: &'f str,
+pub(crate) struct ProgramFields<T> {
+    pub(crate) package: T,
+    pub(crate) bin: T,
+    pub(crate) manifest: T,
+    pub(crate) root: T,
+    pub(crate) edition: T,
 }
 
-impl<'f> Program<'f> {
+pub(crate) type Program<'a> = ProgramFields<&'a str>;
+pub(crate) type PickedProgram = ProgramFields<String>;
+
+impl PickedProgram {
+    pub(crate) fn view(&self) -> Program<'_> {
+        Program {
+            package: &self.package,
+            bin: &self.bin,
+            manifest: &self.manifest,
+            root: &self.root,
+            edition: &self.edition,
+        }
+    }
+}
+
+impl<T: AsRef<str>> ProgramFields<T> {
     #[cfg(test)]
     /// The units of the program's package: where `run`'s closure starts (units.rs names each
     /// member's units by its manifest's path).
     pub(crate) fn units(&self) -> Name {
-        Name::manifest(self.manifest.as_bytes())
+        Name::manifest(self.manifest.as_ref().as_bytes())
     }
 
     /// The folder of the binary's crate root, with its slash (`src/`, `bin/tempo/src/`): where
     /// the program's own files are (program.rs `sources`).
-    pub(crate) fn sources(&self) -> &'f str {
-        match self.root.rfind('/') {
-            Some(at) => &self.root[..=at],
+    pub(crate) fn sources(&self) -> &str {
+        let root = self.root.as_ref();
+        match root.rfind('/') {
+            Some(at) => &root[..=at],
             None => "",
         }
     }
 }
 
-type Owned = std::boxed::Box<str, std::alloc::Global>;
-type Owneds = std::vec::Vec<Owned, std::alloc::Global>;
+type Owned = Box<str>;
+type Owneds = Vec<Owned>;
 
 /// Why no program was chosen: each names what was asked and what the workspace has.
 #[derive(Debug, PartialEq, Eq)]
@@ -327,8 +341,7 @@ fn owned(text: &str) -> Owned {
     Owned::from(text)
 }
 
-/// A binary target of a workspace member, kept in the request frame or decoded from the
-/// stat-validated workspace package index record (`BPI1`).
+/// A binary target borrowed from the layout or the stat-validated package index (`BPI1`).
 #[derive(Clone, Copy)]
 struct IndexedBin<'f> {
     name: &'f str,
@@ -348,18 +361,18 @@ struct IndexedMember<'f> {
 }
 
 /// Resolved `workspace.default-members` state in a [`WorkspaceSnapshot`].
-enum IndexedDefaults<'f> {
+enum IndexedDefaults {
     Absent,
     Empty,
-    Listed(&'f [u32]),
+    Listed(Vec<u32>),
     Invalid(Option<PickError>),
 }
 
 /// Workspace member table + default-members state used by both [`pick_with_manifest`] and
 /// [`test_selection_with_manifest`].
 struct WorkspaceSnapshot<'f> {
-    members: &'f [IndexedMember<'f>],
-    defaults: IndexedDefaults<'f>,
+    members: Vec<IndexedMember<'f>>,
+    defaults: IndexedDefaults,
 }
 
 fn named<'u, 'f>(members: &'u [IndexedMember<'f>], asked: &str) -> Result<&'u IndexedMember<'f>, PickError> {
@@ -373,7 +386,6 @@ fn named<'u, 'f>(members: &'u [IndexedMember<'f>], asked: &str) -> Result<&'u In
 fn select_named<'u, 'f>(
     members: &'u [IndexedMember<'f>],
     packages: &[&str],
-    frame: &Frame,
     selected: &mut CapVec<&'u IndexedMember<'f>>,
 ) -> Result<(), PickError> {
     let mut by_name = std::collections::BTreeMap::new();
@@ -407,14 +419,14 @@ fn at_dir<'u, 'f>(members: &'u [IndexedMember<'f>], dir: &str) -> Result<Option<
 }
 
 /// The package and binary `select` chooses from the workspace snapshot.
-fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, frame: &Frame) -> Result<(&'u IndexedMember<'f>, &'u IndexedBin<'f>), PickError> {
-    let members = snapshot.members;
+fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>) -> Result<(&'u IndexedMember<'f>, &'u IndexedBin<'f>), PickError> {
+    let members = snapshot.members.as_slice();
     if select.test_packages.len() > 1 {
         let Some(asked) = select.bin else {
             return Err(PickError::SeveralPackages { asked: select.test_packages.iter().map(|asked| owned(asked)).collect() });
         };
-        let mut selected: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::with_capacity(select.test_packages.len(), alloc) };
-        select_named(members, select.test_packages, frame, &mut selected)?;
+        let mut selected: Vec<&IndexedMember<'f>> = Vec::with_capacity(select.test_packages.len());
+        select_named(members, select.test_packages, &mut selected)?;
         let mut matches = selected.iter().copied().filter_map(|member| {
             member.bins.iter().find(|bin| bin.name == asked).map(|bin| (member, bin))
         });
@@ -432,7 +444,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
                 let bins = selected
                     .iter()
                     .flat_map(|member| member.bins.iter().map(move |bin| (member, bin)))
-                    .map(|(member, bin)| owned(blaze_own::text::format(frame, core::format_args!("{}/{}", member.name, bin.name)).as_str()))
+                    .map(|(member, bin)| owned(std::fmt::format(core::format_args!("{}/{}", member.name, bin.name)).as_str()))
                     .collect();
                 Err(PickError::NoSuchBin { asked: owned(asked), package: None, bins })
             }
@@ -455,7 +467,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
                 }
                 (None, _) => {
                     let bins = members.iter().flat_map(|member| member.bins.iter().map(move |bin| (member, bin)));
-                    let bins = bins.map(|(member, bin)| owned(blaze_own::text::format(frame, core::format_args!("{}/{}", member.name, bin.name)).as_str())).collect();
+                    let bins = bins.map(|(member, bin)| owned(std::fmt::format(core::format_args!("{}/{}", member.name, bin.name)).as_str())).collect();
                     return Err(PickError::NoSuchBin { asked: owned(asked), package: None, bins });
                 }
             }
@@ -466,11 +478,11 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
             None => {
                 // The members `default-members` names that have a binary (each once); with none
                 // written, every member.
-                let mut programs: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+                let mut programs: Vec<&IndexedMember<'f>> = Vec::new();
                 match &mut snapshot.defaults {
                     IndexedDefaults::Listed(indices) => {
                         let mut seen = std::collections::BTreeSet::new();
-                        for &idx in *indices {
+                        for &idx in indices.iter() {
                             let Some(member) = u32_to_usize(idx).and_then(|at| members.get(at)) else { continue };
                             if !member.bins.is_empty() && seen.insert(idx) {
                                 {  programs.push(member); }
@@ -498,7 +510,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
         Some(asked) => match member.bins.iter().find(|bin| bin.name == asked) {
             Some(bin) => bin,
             None => {
-                let bins = member.bins.iter().map(|bin| owned(blaze_own::text::format(frame, core::format_args!("{}/{}", member.name, bin.name)).as_str())).collect();
+                let bins = member.bins.iter().map(|bin| owned(std::fmt::format(core::format_args!("{}/{}", member.name, bin.name)).as_str())).collect();
                 return Err(PickError::NoSuchBin { asked: owned(asked), package: Some(owned(member.name)), bins });
             }
         },
@@ -506,7 +518,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
             [] => return Err(PickError::NoBinary { package: owned(member.name) }),
             [bin] => bin,
             bins => {
-                let bins = bins.iter().map(|bin| owned(blaze_own::text::format(frame, core::format_args!("{} ({})", bin.name, bin.root)).as_str())).collect();
+                let bins = bins.iter().map(|bin| owned(std::fmt::format(core::format_args!("{} ({})", bin.name, bin.root)).as_str())).collect();
                 return Err(PickError::WhichBin { package: owned(member.name), bins });
             }
         },
@@ -522,10 +534,10 @@ enum DefaultPaths {
 }
 
 /// Anchor-relative directory of `units.root` (`""` for `"Cargo.toml"`, `"apps"` for `"apps/Cargo.toml"`).
-fn root_dir_of<'a>(units: &'a Units<'_>) -> &'a str {
+fn root_dir_of<'a>(units: &'a Units) -> &'a str {
     units
         .manifests
-        .get(blaze_own::Int::widen_to::<usize>(units.root.0))
+        .get((units.root.0 as usize))
         .and_then(|m| m.as_str().strip_suffix(MANIFEST))
         .map(|dir| dir.strip_suffix('/').unwrap_or(dir))
         .unwrap_or("")
@@ -534,7 +546,7 @@ fn root_dir_of<'a>(units: &'a Units<'_>) -> &'a str {
 /// Visit the members named by the root's `workspace.default-members`. An explicitly empty
 /// array selects zero test packages. The existing single-program picker treats it as absent.
 fn for_defaults(
-    root_dir: &str, root_text: &str, members: &[Member<'_>], frame: &Frame, mut visit: impl FnMut(u32),
+    root_dir: &str, root_text: &str, members: &[Member], mut visit: impl FnMut(u32),
 ) -> Result<DefaultPaths, PickError> {
     let doc = toml_edit::Document::parse(root_text).map_err(PickError::RootToml)?;
     let line_col = |at: usize| {
@@ -564,18 +576,8 @@ fn for_defaults(
                 path = rest;
             }
             let path = if path == "." { "" } else { path };
-            let mut joined = String::new_in(frame);
-            let full_path = if root_dir.is_empty() {
-                path
-            } else if path.is_empty() {
-                root_dir
-            } else {
-                joined.push_str(root_dir);
-                joined.push('/');
-                joined.push_str(path);
-                joined.as_str()
-            };
-            let index = by_dir.get(full_path).copied()
+            let full_path = join_rel(root_dir, path);
+            let index = by_dir.get(full_path.as_ref()).copied()
                 .ok_or_else(|| PickError::DefaultNotMember { path: owned(path) })?;
             visit(index);
             paths = DefaultPaths::Listed;
@@ -595,9 +597,9 @@ fn for_defaults(
 /// zero file reads or error allocations on missing ancestors) with zero `Layout` or directory
 /// listings; only a member inside a workspace beneath the start folder (or a manifest needing
 /// `Layout`'s refusal) walks the layout.
-pub(crate) fn locate<'f>(checkout: &Checkout, frame: &'f Frame) -> Result<Located<'f>, CliError> {
-    let manifest_path = crate::units::active_manifest_path(frame);
-    locate_with_manifest(checkout, manifest_path, frame)
+pub(crate) fn locate(checkout: &Checkout) -> Result<Located, CliError> {
+    let manifest_path = crate::units::active_manifest_path();
+    locate_with_manifest(checkout, manifest_path.as_deref())
 }
 
 /// Verifies that an explicit positional checkout path (`Checkout::Under(dir)`) actually exists as
@@ -619,24 +621,22 @@ pub(crate) fn validate_checkout_dir(checkout: &Checkout) -> Result<(), CliError>
 
 /// Like [`locate`], with an explicit optional `--manifest-path` (e.g. `Some("apps/Cargo.toml")`).
 /// When `manifest_path` is `Some`, keeps the checkout root anchored at the repository root (`.`)
-/// so sibling path dependencies (`../crates/*`) remain inside the anchor while `Layout::new(start, alloc)`
+/// so sibling path dependencies (`../crates/*`) remain inside the anchor while `Layout::new(start)`
 /// starts at the manifest's parent directory.
-pub(crate) fn locate_with_manifest<'f>(
+pub(crate) fn locate_with_manifest(
     checkout: &Checkout,
     manifest_path: Option<&str>,
-    frame: &'f Frame,
-) -> Result<Located<'f>, CliError> {
+) -> Result<Located, CliError> {
     let here = std::env::current_dir().map_err(CliError::Fs)?;
-    locate_at(&here, None, checkout, manifest_path, frame)
+    locate_at(&here, None, checkout, manifest_path)
 }
 
-fn locate_at<'f>(
+fn locate_at(
     here: &Path,
     ceiling: Option<&Path>,
     checkout: &Checkout,
     manifest_path: Option<&str>,
-    frame: &'f Frame,
-) -> Result<Located<'f>, CliError> {
+) -> Result<Located, CliError> {
     if let Checkout::Under(dir) = checkout {
         match std::fs::metadata(here.join(dir)) {
             Ok(meta) if meta.is_dir() => {}
@@ -647,53 +647,55 @@ fn locate_at<'f>(
         }
     }
     if let Some(raw) = manifest_path {
-        let start = crate::units::manifest_start_dir(raw, frame)?;
-        let (anchor_dir, at): (PathBuf, &'f str) = match checkout {
-            Checkout::Here => (here.to_path_buf(), ""),
-            Checkout::Under(dir) => (here.join(dir), kept(&dir.to_string_lossy(), frame)?),
+        let start = crate::units::manifest_start_dir(raw)?;
+        let start = start.as_str();
+        let (anchor_dir, at) = match checkout {
+            Checkout::Here => (here.to_path_buf(), Cow::Borrowed("")),
+            Checkout::Under(dir) => (here.join(dir), dir.to_string_lossy()),
         };
-        let manifest = manifest_in(start, frame);
+        let manifest = manifest_in(start);
         let mut text = std::vec::Vec::new();
-        match crate::sweep::read_checkout_file(&anchor_dir, manifest, &mut text) {
+        match crate::sweep::read_checkout_file(&anchor_dir, &manifest, &mut text) {
             Ok(_) => {}
             Err(crate::work::Unread::Fs(error)) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory) => {
-                return Err(CliError::RunPackage(PickError::NoManifest { start: owned(manifest) }));
+                return Err(CliError::RunPackage(PickError::NoManifest { start: owned(&manifest) }));
             }
             Err(error) => return Err(error.into()),
         }
         if starts_with_workspace_header(&text) {
-            return finish_manifest_located(ceiling, checkout, anchor_dir, at, start, "", manifest, &text, frame);
+            return finish_manifest_located(ceiling, checkout, anchor_dir, &at, start, "", &manifest, &text);
         }
         if let Ok(text_str) = core::str::from_utf8(&text) {
             if toml::from_str::<toml::Value>(text_str).is_ok_and(|doc| doc.get("workspace").is_some()) {
-                return finish_manifest_located(ceiling, checkout, anchor_dir, at, start, "", manifest, &text, frame);
+                return finish_manifest_located(ceiling, checkout, anchor_dir, &at, start, "", &manifest, &text);
             }
         }
-        let is_root = with_layout(&anchor_dir, start, frame, |units, _| {
+        let is_root = with_layout(&anchor_dir, start, |units, _| {
             let root_manifest = units
                 .manifests
-                .get(blaze_own::Int::widen_to::<usize>(units.root.0))
+                .get((units.root.0 as usize))
                 .ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
-            Ok(root_manifest.as_str() == manifest)
+            Ok(root_manifest.as_str() == manifest.as_ref())
         })?;
         let member = if is_root { "" } else { start };
-        return finish_manifest_located(ceiling, checkout, anchor_dir, at, start, member, manifest, &text, frame);
+        return finish_manifest_located(ceiling, checkout, anchor_dir, &at, start, member, &manifest, &text);
     }
-    let start: &'f str = match checkout {
-        Checkout::Here => "",
-        Checkout::Under(dir) => kept(&dir.to_string_lossy(), frame)?,
+    let start = match checkout {
+        Checkout::Here => Cow::Borrowed(""),
+        Checkout::Under(dir) => dir.to_string_lossy(),
     };
+    let start = start.as_ref();
     // The package's folder: the nearest at or above `start` beneath the start folder with a
     // manifest (cargo's `find_root_manifest_for_wd`). Read directly so the found manifest is not
     // `stat`'d twice before its bytes are parsed.
     let mut package = None;
-    let mut package_manifest = MANIFEST;
+    let mut package_manifest = Cow::Borrowed(MANIFEST);
     let mut dir = start;
     let mut text = std::vec::Vec::new();
     loop {
         text.clear();
-        let manifest_path = manifest_in(dir, frame);
-        match crate::sweep::read_checkout_file(here, manifest_path, &mut text) {
+        let manifest_path = manifest_in(dir);
+        match crate::sweep::read_checkout_file(here, &manifest_path, &mut text) {
             Ok(_) => {
                 package = Some(dir);
                 package_manifest = manifest_path;
@@ -709,7 +711,7 @@ fn locate_at<'f>(
     }
     let picked = |why: PickError| CliError::RunPackage(why);
     let Some(package) = package else {
-        return Err(match above(here, ceiling, start, Want::Manifest, frame)? {
+        return Err(match above(here, ceiling, start, Want::Manifest)? {
             Some(manifest) => picked(PickError::ManifestAboveStart { manifest }),
             None => picked(PickError::NoManifest { start: owned(start) }),
         });
@@ -718,7 +720,7 @@ fn locate_at<'f>(
     // `src/` with `getattrlistbulk` and maps a 2 MiB buffer on every edit):
     // 1. Leading `[workspace]` header: no multiline string or array can be open before the first
     //    non-comment line, so cargo's `find_root` stops here without parsing a large root
-    //    manifest (e.g. thousands of `[workspace.dependencies]`) into a TOML DOM in `frame`.
+    //    manifest (e.g. thousands of `[workspace.dependencies]`) into a TOML DOM.
     // 2. `[workspace]` anywhere else in a valid TOML manifest: cargo's `find_root` stops here.
     // 3. Standalone package: no `[workspace]`, no `package.workspace`, no `[workspace]` in any
     //    parent folder beneath the start folder, and no `[workspace]` above the start folder that
@@ -726,7 +728,7 @@ fn locate_at<'f>(
     //    alone as its own root with zero directory listings; otherwise `with_layout` refuses it
     //    with its manifest span.
     if starts_with_workspace_header(text.as_slice()) {
-        return finish_located(here, ceiling, package, "", Some(&text), frame);
+        return finish_located(here, ceiling, package, "", Some(&text));
     }
     let mut checked_above_none = false;
     if let Ok(text_str) = core::str::from_utf8(&text) {
@@ -740,25 +742,25 @@ fn locate_at<'f>(
                 (has_workspace, has_pkg, pkg_workspace, inherits)
             }) {
             if has_workspace {
-                return finish_located(here, ceiling, package, "", Some(&text), frame);
+                return finish_located(here, ceiling, package, "", Some(&text));
             }
-            if !pkg_workspace && (package.is_empty() || !workspace_beneath(&here, package, frame)?) {
-                if let Some(manifest) = above(here, ceiling, package, Want::Workspace, frame)? {
+            if !pkg_workspace && (package.is_empty() || !workspace_beneath(&here, package)?) {
+                if let Some(manifest) = above(here, ceiling, package, Want::Workspace)? {
                     return Err(picked(PickError::RootAboveStart { manifest, package: owned(shown_dir(package)) }));
                 }
                 checked_above_none = true;
                 if has_pkg && !inherits {
-                    return finish_located(here, ceiling, package, "", Some(&text), frame);
+                    return finish_located(here, ceiling, package, "", Some(&text));
                 }
             }
         }
     }
-    let laid = with_layout(&here, package, frame, |units, root_text| {
-        let root_manifest = units.manifests.get(blaze_own::Int::widen_to::<usize>(units.root.0)).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
+    let laid = with_layout(&here, package, |units, root_text| {
+        let root_manifest = units.manifests.get((units.root.0 as usize)).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
         let root = match root_manifest.as_str().strip_suffix(MANIFEST) {
-            Some("") => "",
+            Some("") => String::new(),
             Some(dir) => match dir.strip_suffix('/') {
-                Some(dir) => kept(dir, frame)?,
+                Some(dir) => dir.to_owned(),
                 None => return Err(CliError::Text { what: "the layout's root manifest is not a folder's `Cargo.toml` (run_package.rs)" }),
             },
             None => return Err(CliError::Text { what: "the layout's root manifest is not a folder's `Cargo.toml` (run_package.rs)" }),
@@ -766,15 +768,15 @@ fn locate_at<'f>(
         // The root is a workspace's when the layout found one away from the package, or the
         // package's own manifest has `[workspace]`; else the package stands alone, under the
         // start folder at least.
-        let workspace = root_manifest.as_str() != package_manifest || has(root_text, &["workspace"], frame).map_err(picked)?;
+        let workspace = root_manifest.as_str() != package_manifest.as_ref() || has(root_text, &["workspace"]).map_err(picked)?;
         Ok((root, workspace))
     });
     let root = match laid {
-        Ok((root, true)) => root,
-        Ok((_, false)) if checked_above_none => package,
-        Ok((_, false)) => match above(here, ceiling, package, Want::Workspace, frame)? {
+        Ok((root, true)) => Cow::Owned(root),
+        Ok((_, false)) if checked_above_none => Cow::Borrowed(package),
+        Ok((_, false)) => match above(here, ceiling, package, Want::Workspace)? {
             Some(manifest) => return Err(picked(PickError::RootAboveStart { manifest, package: owned(shown_dir(package)) })),
-            None => package,
+            None => Cow::Borrowed(package),
         },
         // A refusal of the layout's (a key `workspace = true` with no root to offer it, say):
         // when nothing beneath the start folder names a root, the root above that claims the
@@ -782,9 +784,9 @@ fn locate_at<'f>(
         Err(refused) => {
             let cause = match checked_above_none {
                 true => Ok(None),
-                false => match root_beneath(&here, package, frame) {
+                false => match root_beneath(&here, package) {
                     Ok(true) => Ok(None),
-                    Ok(false) => above(here, ceiling, package, Want::Workspace, frame),
+                    Ok(false) => above(here, ceiling, package, Want::Workspace),
                     Err(probe) => Err(probe),
                 },
             };
@@ -801,13 +803,14 @@ fn locate_at<'f>(
             });
         }
     };
+    let root = root.as_ref();
     let member = match package.strip_prefix(root) {
         Some(_) | None if root.is_empty() => package,
         Some("") => "",
         Some(rest) if rest.starts_with('/') => &rest[1..],
         Some(_) | None => return Err(picked(PickError::OutsideRoot { package: owned(shown_dir(package)), root: owned(shown_dir(root)) })),
     };
-    finish_located(here, ceiling, root, member, None, frame)
+    finish_located(here, ceiling, root, member, None)
 }
 
 /// Hard upper bound on ancestor ascent when no enclosing `.git` repository exists (Rule 18).
@@ -819,16 +822,16 @@ const MAX_ENCLOSING_MANIFESTS: usize = 256;
 /// Plan to widen a command's checkout anchor `up` levels above `here` when the workspace
 /// or package reaches sibling `path = "../..."` dependencies (or repo-internal `#[path = "../..."]`
 /// module files) outside the start folder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WidenedAnchor<'f> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WidenedAnchor {
     /// How many directory levels above `here` the widened anchor sits (`>= 1`).
     pub(crate) up: u8,
     /// Relative path from `here` to the widened anchor (`".."`, `"../.."`, ...).
-    pub(crate) at: &'f str,
+    pub(crate) at: String,
     /// Workspace root directory relative to the widened anchor (e.g. `"verify-worker"` or `"storage/router"`).
-    pub(crate) root: &'f str,
+    pub(crate) root: String,
     /// Selected member directory relative to the widened anchor (`""` at workspace root).
-    pub(crate) member: &'f str,
+    pub(crate) member: String,
 }
 
 /// Finishes `--manifest-path` location: when started at `Checkout::Here` and the selected
@@ -836,29 +839,28 @@ pub(crate) struct WidenedAnchor<'f> {
 /// module files) above `here`, widens the anchor within the enclosing repository / valid
 /// manifest closure so every path stays anchor-relative.
 #[expect(clippy::too_many_arguments, reason = "manifest-path locate context")]
-fn finish_manifest_located<'f>(
+fn finish_manifest_located(
     ceiling: Option<&Path>,
     checkout: &Checkout,
     anchor_dir: PathBuf,
-    at: &'f str,
-    start: &'f str,
-    member: &'f str,
-    manifest: &'f str,
+    at: &str,
+    start: &str,
+    member: &str,
+    manifest: &str,
     manifest_bytes: &[u8],
-    frame: &'f Frame,
-) -> Result<Located<'f>, CliError> {
+) -> Result<Located, CliError> {
     if matches!(checkout, Checkout::Here) {
-        if let Some(plan) = plan_enclosing_anchor(&anchor_dir, ceiling, start, member, Some(manifest_bytes), frame)? {
-            let widened = open_ancestor_anchor(&anchor_dir, plan.at, frame)?;
+        if let Some(plan) = plan_enclosing_anchor(&anchor_dir, ceiling, start, member, Some(manifest_bytes))? {
+            let widened = open_ancestor_anchor(&anchor_dir, &plan.at)?;
             return Ok(Located {
                 root: widened,
                 at: plan.at,
                 member: plan.member,
-                manifest: Some(manifest_in(plan.root, frame)),
+                manifest: Some(manifest_in(&plan.root).into_owned()),
             });
         }
     }
-    Ok(Located { root: anchor_dir, at, member, manifest: Some(manifest) })
+    Ok(Located { root: anchor_dir, at: at.to_owned(), member: member.to_owned(), manifest: Some(manifest.to_owned()) })
 }
 
 /// Builds a [`Located`] for workspace root `root` beneath `here`, with `member`
@@ -872,41 +874,36 @@ fn finish_manifest_located<'f>(
 ///    outside `root` while staying beneath `here`, keeps `here` as the anchor (`at = ""`,
 ///    `manifest = Some("<root>/Cargo.toml")`) so every sibling package resolves anchor-relative
 ///    without `PathOutsideAnchor`.
-fn finish_located<'f>(
+fn finish_located(
     here: &Path,
     ceiling: Option<&Path>,
-    root: &'f str,
-    member: &'f str,
+    root: &str,
+    member: &str,
     root_manifest_bytes: Option<&[u8]>,
-    frame: &'f Frame,
-) -> Result<Located<'f>, CliError> {
-    if let Some(plan) = plan_enclosing_anchor(here, ceiling, root, member, root_manifest_bytes, frame)? {
-        let widened = open_ancestor_anchor(here, plan.at, frame)?;
+) -> Result<Located, CliError> {
+    if let Some(plan) = plan_enclosing_anchor(here, ceiling, root, member, root_manifest_bytes)? {
+        let widened = open_ancestor_anchor(here, &plan.at)?;
         return Ok(Located {
             root: widened,
             at: plan.at,
             member: plan.member,
-            manifest: Some(manifest_in(plan.root, frame)),
+            manifest: Some(manifest_in(&plan.root).into_owned()),
         });
     }
     if root.is_empty() {
-        return Ok(Located { root: here.to_path_buf(), at: "", member, manifest: None });
+        return Ok(Located { root: here.to_path_buf(), at: String::new(), member: member.to_owned(), manifest: None });
     }
-    if workspace_reaches_parent(here, root, frame)? || target_roots_climb_out_of_root(here, root, frame)? {
-        let anchor_member = if member.is_empty() {
-            ""
-        } else {
-            join_rel_in(root, member, frame)
-        };
-        return Ok(Located { root: here.to_path_buf(), at: "", member: anchor_member, manifest: Some(manifest_in(root, frame)) });
+    if workspace_reaches_parent(here, root)? || target_roots_climb_out_of_root(here, root)? {
+        let anchor_member = if member.is_empty() { String::new() } else { join_rel(root, member).into_owned() };
+        return Ok(Located { root: here.to_path_buf(), at: String::new(), member: anchor_member, manifest: Some(manifest_in(root).into_owned()) });
     }
     let root_dir = here.join(root);
-    Ok(Located { root: root_dir, at: root, member, manifest: None })
+    Ok(Located { root: root_dir, at: root.to_owned(), member: member.to_owned(), manifest: None })
 }
 
 /// Resolves the enclosing anchor at relative path `at` (`".."`, `"../.."`), refusing the
 /// filesystem root via `HomeRoot::split_for_fs`.
-fn open_ancestor_anchor(here: &Path, at: &str, frame: &Frame) -> Result<PathBuf, CliError> {
+fn open_ancestor_anchor(here: &Path, at: &str) -> Result<PathBuf, CliError> {
     let real = std::fs::canonicalize(here.join(at)).map_err(CliError::Fs)?;
     let abs = real.to_str().ok_or_else(|| {
         CliError::RunPackage(PickError::EnclosingAnchor {
@@ -915,7 +912,7 @@ fn open_ancestor_anchor(here: &Path, at: &str, frame: &Frame) -> Result<PathBuf,
         })
     })?;
     let _ = crate::store::HomeRoot::BlazeHome(abs).split_for_fs().map_err(|e| {
-        let msg = blaze_own::text::format(frame, core::format_args!("{e}"));
+        let msg = std::fmt::format(core::format_args!("{e}"));
         CliError::RunPackage(PickError::EnclosingAnchor {
             at: owned(at),
             why: owned(msg.as_str()),
@@ -935,15 +932,14 @@ fn open_ancestor_anchor(here: &Path, at: &str, frame: &Frame) -> Result<PathBuf,
 /// - Without `.git`, ascent stops strictly below the filesystem root (`/` on native), caps at
 ///   [`MAX_NO_GIT_UP`], and only widens to the lowest common ancestor of verified sibling packages
 ///   whose `Cargo.toml` actually exists and contains `[package]`.
-fn plan_enclosing_anchor<'f>(
+fn plan_enclosing_anchor(
     here: &Path,
     // Native fixtures cannot control ancestors outside the checkout; production always uses None.
     ceiling: Option<&Path>,
-    root: &'f str,
-    member: &'f str,
+    root: &str,
+    member: &str,
     root_manifest_bytes: Option<&[u8]>,
-    frame: &'f Frame,
-) -> Result<Option<WidenedAnchor<'f>>, CliError> {
+) -> Result<Option<WidenedAnchor>, CliError> {
     // Hard ceiling 0: `here` is already a git repository root.
     if here.join(".git").try_exists().map_err(CliError::Fs)? {
         return Ok(None);
@@ -953,7 +949,7 @@ fn plan_enclosing_anchor<'f>(
     // and no `[workspace]` with `members`, the manifest itself cannot reach above `here`. We only
     // proceed further if an enclosing `.git` exists (to check target roots for `#[path = "../..."]`).
     let manifest_may_climb = match root_manifest_bytes {
-        Some(bytes) => bytes.windows(2).any(|w| w == b"..") || workspace_has_members_hint(bytes, frame),
+        Some(bytes) => bytes.windows(2).any(|w| w == b"..") || workspace_has_members_hint(bytes),
         None => true,
     };
 
@@ -995,75 +991,69 @@ fn plan_enclosing_anchor<'f>(
     let Some(bounded_ancestors) = ancestors.get(..max_up) else {
         return Ok(None);
     };
-    let ceiling_prefix = prefix_from_ancestors(here, bounded_ancestors, frame)?;
-    let start_dir = join_rel_in(ceiling_prefix, root, frame);
+    let ceiling_prefix = prefix_from_ancestors(here, bounded_ancestors)?;
+    let start_dir = join_rel(ceiling_prefix, root);
 
-    let mut verified_outside: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
+    let mut verified_outside = Vec::new();
     let mut any_inside_ceiling_outside_here = false;
 
     if manifest_may_climb {
         // Seed BFS with `start_dir` (and any workspace members beneath `here`).
         // Tuple: `(dir_from_ceiling, is_workspace_member, is_root_manifest)`.
-        let mut queue: Scratch<(&'f str, bool, bool)> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
-        let mut seen: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new();
-        {  queue.push((start_dir, true, true)); }
-        seen.insert(start_dir);
+        let mut seen = std::collections::BTreeSet::from([start_dir.as_ref().to_owned()]);
+        let mut queue = std::collections::VecDeque::from([(start_dir.into_owned(), true, true)]);
 
         // If `root` is a multi-member workspace beneath `here`, include its members so member-level
         // `path = "../../..."` dependencies are discovered too.
         let root_has_members = match root_manifest_bytes {
-            Some(bytes) => workspace_has_members_hint(bytes, frame),
+            Some(bytes) => workspace_has_members_hint(bytes),
             None => true,
         };
         if root_has_members {
-            let mut member_dirs = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-            collect_local_workspace_members(here, root, &mut member_dirs, frame)?;
-            for mdir in member_dirs.iter().copied() {
-                let full = join_rel_in(ceiling_prefix, mdir, frame);
-                if seen.insert(full) {
-                    {  queue.push((full, true, false)); }
+            let mut member_dirs = Vec::new();
+            collect_local_workspace_members(here, root, &mut member_dirs)?;
+            for mdir in &member_dirs {
+                let full = join_rel(ceiling_prefix, mdir).into_owned();
+                if seen.insert(full.clone()) {
+                    queue.push_back((full, true, false));
                 }
             }
         }
 
         let mut bytes = std::vec::Vec::new();
         let mut head = 0usize;
-        while let Some(&(dir, is_member, is_root_manifest)) = queue.get(head) {
+        while let Some((dir, is_member, is_root_manifest)) = queue.pop_front() {
+            let dir = dir.as_str();
             head += 1;
             if head > MAX_ENCLOSING_MANIFESTS {
                 break;
             }
-            let manifest_rel = manifest_in(dir, frame);
-            let Some(()) = read_above_or_here(here, bounded_ancestors, manifest_rel, &mut bytes)? else {
+            let manifest_rel = manifest_in(dir);
+            let Some(()) = read_above_or_here(here, bounded_ancestors, &manifest_rel, &mut bytes)? else {
                 continue;
             };
             let Ok(text) = core::str::from_utf8(bytes.as_slice()) else {
                 continue;
             };
-            let mut extracted: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-            let has_package = toml::from_str::<toml::Value>(text).map(|doc| {
-                extract_manifest_dep_paths(&doc, is_member, is_root_manifest, &mut extracted, frame);
-                doc.get("package").is_some()
-            })
-            .unwrap_or(false);
-
-            if has_package && !is_within(dir, ceiling_prefix) {
-                {  verified_outside.push(dir); }
+            let Ok(doc) = toml::from_str::<toml::Value>(text) else { continue };
+            if doc.get("package").is_some() && !is_within(dir, ceiling_prefix) {
+                verified_outside.push(dir.to_owned());
             }
-
-            for raw_path in extracted.iter().copied() {
+            let mut extracted = Vec::new();
+            extract_manifest_dep_paths(&doc, is_member, is_root_manifest, &mut extracted);
+            for raw_path in extracted {
                 if raw_path.is_empty() || raw_path.starts_with('/') || raw_path.starts_with('\\') {
                     continue;
                 }
-                let Some(target) = join_within_ceiling(dir, raw_path, frame) else {
+                let Some(target) = join_within_ceiling(dir, raw_path) else {
                     // Climbs past the security ceiling (`git_up` or `max_up`): refused by construction.
                     continue;
                 };
-                if !is_within(target, ceiling_prefix) {
+                if !is_within(&target, ceiling_prefix) {
                     any_inside_ceiling_outside_here = true;
                 }
-                if seen.len() < MAX_ENCLOSING_MANIFESTS && seen.insert(target) {
-                    {  queue.push((target, false, false)); }
+                if seen.len() < MAX_ENCLOSING_MANIFESTS && seen.insert(target.clone()) {
+                    queue.push_back((target, false, false));
                 }
             }
         }
@@ -1073,7 +1063,7 @@ fn plan_enclosing_anchor<'f>(
         Some(g) => {
             if !verified_outside.is_empty()
                 || any_inside_ceiling_outside_here
-                || target_roots_climb_into_ceiling(here, root, ceiling_prefix, frame)?
+                || target_roots_climb_into_ceiling(here, root, ceiling_prefix)?
             {
                 g
             } else {
@@ -1085,7 +1075,7 @@ fn plan_enclosing_anchor<'f>(
                 return Ok(None);
             }
             let mut lca_depth = max_up;
-            for dir in verified_outside.iter().copied() {
+            for dir in &verified_outside {
                 let common = common_segment_count(ceiling_prefix, dir);
                 if common < lca_depth {
                     lca_depth = common;
@@ -1102,16 +1092,16 @@ fn plan_enclosing_anchor<'f>(
     let Ok(up) = u8::try_from(chosen_up) else {
         return Ok(None);
     };
-    let at = dots_up_in(chosen_up, frame);
+    let at = dots_up(chosen_up);
     let Some(chosen_ancestors) = ancestors.get(..chosen_up) else {
         return Ok(None);
     };
-    let anchor_prefix = prefix_from_ancestors(here, chosen_ancestors, frame)?;
-    let new_root = join_rel_in(anchor_prefix, root, frame);
+    let anchor_prefix = prefix_from_ancestors(here, chosen_ancestors)?;
+    let new_root = join_rel(anchor_prefix, root).into_owned();
     let new_member = if member.is_empty() {
-        ""
+        String::new()
     } else {
-        join_rel_in(new_root, member, frame)
+        join_rel(&new_root, member).into_owned()
     };
     Ok(Some(WidenedAnchor { up, at, root: new_root, member: new_member }))
 }
@@ -1119,7 +1109,7 @@ fn plan_enclosing_anchor<'f>(
 /// Whether `bytes` is a TOML manifest with a `[workspace]` table that declares a non-empty `members`
 /// list (a single-package `[workspace]` like `grim-replay-infra`'s `replay-reader` returns `false`,
 /// avoiding directory listings).
-fn workspace_has_members_hint(bytes: &[u8], _frame: &Frame) -> bool {
+fn workspace_has_members_hint(bytes: &[u8]) -> bool {
     let Ok(text) = core::str::from_utf8(bytes) else {
         return false;
     };
@@ -1132,14 +1122,12 @@ fn workspace_has_members_hint(bytes: &[u8], _frame: &Frame) -> bool {
 }
 
 /// Collects workspace member directories beneath `here` for a workspace rooted at `root`.
-fn collect_local_workspace_members<'f>(
+fn collect_local_workspace_members(
     here: &Path,
     root: &str,
-    out: &mut CapVec<&'f str>,
-    frame: &'f Frame,
+    out: &mut Vec<String>,
 ) -> Result<(), CliError> {
-    let erased = blaze_own::Erased::new(frame);
-    let Ok(mut layout) = Layout::new(root, erased.handle()) else {
+    let Ok(mut layout) = Layout::new(root) else {
         return Ok(());
     };
     for _ in 0..MOST_PASSES {
@@ -1149,9 +1137,7 @@ fn collect_local_workspace_members<'f>(
         let needs = match pass {
             Pass::Need(needs) => needs,
             Pass::Done(units) => {
-                for m in units.members.iter() {
-                    {  out.push(kept(m.dir.as_str(), frame)?); }
-                }
+                out.extend(units.members.iter().map(|m| m.dir.as_str().to_owned()));
                 return Ok(());
             }
         };
@@ -1164,7 +1150,7 @@ fn collect_local_workspace_members<'f>(
                             let Ok(text) = core::str::from_utf8(&bytes) else {
                                 return Ok(());
                             };
-                            Some(kept(text, frame)?)
+                            Some(text)
                         }
                         Err(crate::work::Unread::Fs(error)) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory) => None,
                         Err(error) => return Err(error.into()),
@@ -1174,9 +1160,9 @@ fn collect_local_workspace_members<'f>(
                     }
                 }
                 Need::Listing(dir) => {
-                    let listing = crate::sweep::list_dir(here, dir.as_str(), frame)?;
-                    let listed_entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
-                        let mut dir_entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
+                    let listing = crate::sweep::list_dir(here, dir.as_str())?;
+                    let listed_entries: Option<Vec<Entry<'_>>> = listing.as_ref().map(|listing| {
+                        let mut dir_entries = Vec::with_capacity(listing.len());
                         {  dir_entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         dir_entries
                     });
@@ -1190,19 +1176,18 @@ fn collect_local_workspace_members<'f>(
 
 /// Extracts all relative `path = "..."` strings from a parsed `Cargo.toml` dependency, workspace
 /// dependency, and (for root manifests) `[patch.*]` tables.
-fn extract_manifest_dep_paths<'f>(
-    doc: &toml::Value,
+fn extract_manifest_dep_paths<'d>(
+    doc: &'d toml::Value,
     include_dev: bool,
     include_patches: bool,
-    out: &mut CapVec<&'f str>,
-    frame: &'f Frame,
+    out: &mut Vec<&'d str>,
 ) {
     let root = doc;
-    let mut collect_table = |table: &toml::Value| {
+    let mut collect_table = |table: &'d toml::Value| {
         for dep in table.as_table().into_iter().flat_map(|table| table.values()) {
             if dep.is_table() {
                 if let Some(p) = dep.get("path").and_then(|v| v.as_str()) {
-                    {  out.push(frame.alloc_str(p)); }
+                    out.push(p);
                 }
             }
         }
@@ -1278,72 +1263,53 @@ fn read_above_or_here(
 
 /// Joins relative `rel` onto normalized ceiling-relative directory `base`. Returns `None` if `rel`
 /// is absolute or climbs above the ceiling (security boundary).
-pub(crate) fn join_within_ceiling<'f>(base: &str, rel: &str, frame: &'f Frame) -> Option<&'f str> {
+pub(crate) fn join_within_ceiling(base: &str, rel: &str) -> Option<String> {
     if rel.starts_with('/') || rel.starts_with('\\') {
         return None;
     }
-    let mut segs: Scratch<&str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    for seg in base.split('/').filter(|s| !s.is_empty() && *s != ".") {
-        {  segs.push(seg); }
-    }
+    let mut segs: Vec<&str> = base.split('/').filter(|s| !s.is_empty() && *s != ".").collect();
     for seg in rel.split(['/', '\\']) {
         match seg {
             "" | "." => {}
             ".." => {
                 segs.pop()?;
             }
-            part => {  segs.push(part) },
+            part => segs.push(part),
         }
     }
-    if segs.is_empty() {
-        return Some("");
-    }
-    let total = segs.iter().map(|s| s.len()).sum::<usize>() + segs.len().saturating_sub(1);
-    let mut out = String::with_capacity_in(total, frame);
-    for (i, seg) in segs.iter().enumerate() {
-        if i > 0 {
-            out.push('/');
-        }
-        out.push_str(seg);
-    }
-    Some(out.into_bump_str())
+    Some(segs.join("/"))
 }
 
 /// Joins two normalized `/`-separated relative paths (`""` is identity).
-fn join_rel_in<'f>(a: &'f str, b: &'f str, frame: &'f Frame) -> &'f str {
+fn join_rel<'a>(a: &'a str, b: &'a str) -> Cow<'a, str> {
     if a.is_empty() {
-        return b;
+        return b.into();
     }
     if b.is_empty() {
-        return a;
+        return a.into();
     }
-    let mut out = String::with_capacity_in(a.len() + 1 + b.len(), frame);
-    out.push_str(a);
-    out.push('/');
-    out.push_str(b);
-    out.into_bump_str()
+    format!("{a}/{b}").into()
 }
 
 /// Builds the path from `ancestors.last()` down to `here` (`ancestors` is nearest-first).
-fn prefix_from_ancestors<'f>(here: &Path, ancestors: &[&Path], frame: &'f Frame) -> Result<&'f str, CliError> {
+fn prefix_from_ancestors<'a>(here: &'a Path, ancestors: &[&Path]) -> Result<&'a str, CliError> {
     let top = ancestors.last().copied().unwrap_or(here);
     let relative = here.strip_prefix(top).expect("ancestor of start folder");
-    let text = relative.to_str().ok_or(CliError::Text {
+    relative.to_str().ok_or(CliError::Text {
         what: "an ancestor's folder name is not UTF-8 (run_package.rs)",
-    })?;
-    Ok(frame.alloc_str(text))
+    })
 }
 
 /// Formats `up` repetitions of `".."` separated by `'/'` (`1` -> `".."`, `2` -> `"../.."`).
-fn dots_up_in<'f>(up: usize, frame: &'f Frame) -> &'f str {
-    let mut out = String::with_capacity_in(up.saturating_mul(3), frame);
+fn dots_up(up: usize) -> String {
+    let mut out = String::with_capacity(up.saturating_mul(3));
     for i in 0..up {
         if i > 0 {
             out.push('/');
         }
         out.push_str("..");
     }
-    out.into_bump_str()
+    out
 }
 
 /// Number of shared leading `/`-separated segments between two normalized paths.
@@ -1364,15 +1330,14 @@ fn target_roots_climb_into_ceiling(
     here: &Path,
     root: &str,
     ceiling_prefix: &str,
-    frame: &Frame,
 ) -> Result<bool, CliError> {
-    let pkg_from_ceiling = join_rel_in(ceiling_prefix, root, frame);
+    let pkg_from_ceiling = join_rel(ceiling_prefix, root);
     for rel_file in ["src/lib.rs", "src/main.rs"] {
-        let here_path = join_rel_in(root, rel_file, frame);
+        let here_path = join_rel(root, rel_file);
         let mut bytes = std::vec::Vec::new();
-        match crate::sweep::read_checkout_file(here, here_path, &mut bytes) {
+        match crate::sweep::read_checkout_file(here, &here_path, &mut bytes) {
             Ok(_) => {
-                if source_has_climbing_path_attr(&bytes, "src", pkg_from_ceiling, frame) {
+                if source_has_climbing_path_attr(&bytes, "src", &pkg_from_ceiling) {
                     return Ok(true);
                 }
             }
@@ -1388,22 +1353,21 @@ fn target_roots_climb_into_ceiling(
 fn target_roots_climb_out_of_root(
     here: &Path,
     root: &str,
-    frame: &Frame,
 ) -> Result<bool, CliError> {
-    target_roots_climb_into_ceiling(here, root, "", frame)
+    target_roots_climb_into_ceiling(here, root, "")
 }
 
 /// Scans Rust source bytes for `#[path = "..."]` literals whose target climbs above `pkg_file_dir`
 /// (relative to the package root, e.g. `"src"`) while remaining inside the enclosing ceiling
 /// (`pkg_from_ceiling` + `pkg_file_dir`).
-fn source_has_climbing_path_attr(bytes: &[u8], pkg_file_dir: &str, pkg_from_ceiling: &str, frame: &Frame) -> bool {
+fn source_has_climbing_path_attr(bytes: &[u8], pkg_file_dir: &str, pkg_from_ceiling: &str) -> bool {
     if !bytes.windows(2).any(|w| w == b"..") || !bytes.windows(4).any(|w| w == b"path") {
         return false;
     }
     let Ok(text) = core::str::from_utf8(bytes) else {
         return false;
     };
-    let ceiling_file_dir = join_rel_in(pkg_from_ceiling, pkg_file_dir, frame);
+    let ceiling_file_dir = join_rel(pkg_from_ceiling, pkg_file_dir);
     let mut rest = text;
     while let Some(at) = rest.find("#[") {
         let Some(after_attr) = rest.get(at + 2..) else {
@@ -1429,8 +1393,8 @@ fn source_has_climbing_path_attr(bytes: &[u8], pkg_file_dir: &str, pkg_from_ceil
         }
         // Must climb out of the package root (`join_within_ceiling(pkg_file_dir, literal)` is `None`)
         // AND stay inside the security ceiling (`join_within_ceiling(ceiling_file_dir, literal)` is `Some`).
-        if join_within_ceiling(pkg_file_dir, literal, frame).is_none()
-            && join_within_ceiling(ceiling_file_dir, literal, frame).is_some()
+        if join_within_ceiling(pkg_file_dir, literal).is_none()
+            && join_within_ceiling(&ceiling_file_dir, literal).is_some()
         {
             return true;
         }
@@ -1468,9 +1432,8 @@ fn is_within(path: &str, dir: &str) -> bool {
 
 /// Whether the workspace rooted at `root` (strictly beneath `here`) references any local path
 /// package outside `root` (via member/workspace `path` dependencies or root `[patch.*]`).
-fn workspace_reaches_parent(here: &Path, root: &str, frame: &Frame) -> Result<bool, CliError> {
-    let erased = blaze_own::Erased::new(frame);
-    let Ok(mut layout) = Layout::new(root, erased.handle()).map(Layout::with_path_packages) else {
+fn workspace_reaches_parent(here: &Path, root: &str) -> Result<bool, CliError> {
+    let Ok(mut layout) = Layout::new(root).map(Layout::with_path_packages) else {
         return Ok(false);
     };
     for _ in 0..MOST_PASSES {
@@ -1502,7 +1465,7 @@ fn workspace_reaches_parent(here: &Path, root: &str, frame: &Frame) -> Result<bo
                     let mut bytes = std::vec::Vec::new();
                     let text = match crate::sweep::read_checkout_file(here, path.as_str(), &mut bytes) {
                         Ok(_) => match core::str::from_utf8(&bytes) {
-                            Ok(text) => Some(kept(text, frame)?),
+                            Ok(text) => Some(text),
                             Err(_) => return Ok(false),
                         },
                         Err(crate::work::Unread::Fs(error)) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory) => None,
@@ -1513,9 +1476,9 @@ fn workspace_reaches_parent(here: &Path, root: &str, frame: &Frame) -> Result<bo
                     }
                 }
                 Need::Listing(dir) => {
-                    let listing = crate::sweep::list_dir(here, dir.as_str(), frame)?;
-                    let entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
-                        let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
+                    let listing = crate::sweep::list_dir(here, dir.as_str())?;
+                    let entries: Option<Vec<Entry<'_>>> = listing.as_ref().map(|listing| {
+                        let mut entries = Vec::with_capacity(listing.len());
                         {  entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         entries
                     });
@@ -1536,16 +1499,9 @@ fn up(dir: &str) -> Option<&str> {
     }
 }
 
-/// `dir`'s manifest (`Cargo.toml` for the start folder, `a/Cargo.toml` beneath it), in `frame`.
-fn manifest_in<'f>(dir: &str, frame: &'f Frame) -> &'f str {
-    if dir.is_empty() {
-        return MANIFEST;
-    }
-    let mut joined = String::with_capacity_in(dir.len() + 1 + MANIFEST.len(), frame);
-    joined.push_str(dir);
-    joined.push('/');
-    joined.push_str(MANIFEST);
-    joined.into_bump_str()
+/// `dir`'s manifest (`Cargo.toml` for the start folder, `a/Cargo.toml` beneath it).
+fn manifest_in(dir: &str) -> Cow<'_, str> {
+    join_rel(dir, MANIFEST)
 }
 
 /// Trim leading ASCII horizontal whitespace (TOML `ws`: space and tab).
@@ -1593,18 +1549,18 @@ fn shown_dir(dir: &str) -> &str {
 }
 
 /// Format an ancestor manifest path (`../../Cargo.toml`) for `up` levels above the start folder.
-fn shown_above(up: u8, frame: &Frame) -> Owned {
-    let mut shown = String::with_capacity_in(usize::from(up) * 3 + MANIFEST.len(), frame);
+fn shown_above(up: u8) -> Owned {
+    let mut shown = String::with_capacity(usize::from(up) * 3 + MANIFEST.len());
     for _ in 0..up {
         shown.push_str("../");
     }
     shown.push_str(MANIFEST);
-    owned(shown.as_str())
+    shown.into_boxed_str()
 }
 
 /// Whether `text` (a manifest) has the key at `path` (`["workspace"]`, `["package",
 /// "workspace"]`).
-fn has(text: &str, path: &[&str], _frame: &Frame) -> Result<bool, PickError> {
+fn has(text: &str, path: &[&str]) -> Result<bool, PickError> {
     toml_edit::Document::parse(text).map(|doc| {
         let mut keys = path.iter();
         let mut item = keys.next().and_then(|key| doc.as_table().get(key));
@@ -1652,17 +1608,17 @@ fn uses_workspace_inheritance(doc: &toml::Value) -> bool {
 
 /// Whether any folder strictly above `package` beneath the start folder has a `Cargo.toml` with
 /// `[workspace]` (or a manifest that cannot be read as UTF-8/TOML, which `Layout` should refuse).
-fn workspace_beneath(here: &Path, package: &str, frame: &Frame) -> Result<bool, CliError> {
+fn workspace_beneath(here: &Path, package: &str) -> Result<bool, CliError> {
     let mut dir = up(package);
     while let Some(at) = dir {
         let mut bytes = std::vec::Vec::new();
-        match crate::sweep::read_checkout_file(here, manifest_in(at, frame), &mut bytes) {
+        match crate::sweep::read_checkout_file(here, &manifest_in(at), &mut bytes) {
             Ok(_) => {
                 if starts_with_workspace_header(&bytes) {
                     return Ok(true);
                 }
                 let Ok(text) = core::str::from_utf8(&bytes) else { return Ok(true) };
-                match has(text, &["workspace"], frame) {
+                match has(text, &["workspace"]) {
                     Ok(true) | Err(_) => return Ok(true),
                     Ok(false) => {}
                 }
@@ -1679,18 +1635,18 @@ fn workspace_beneath(here: &Path, package: &str, frame: &Frame) -> Result<bool, 
 /// with `[workspace]` or `package.workspace`, or one in a folder above it (up to the start
 /// folder) with `[workspace]`. A manifest that is no TOML counts as naming it: the layout's
 /// refusal is about it. Read only when the layout refused, so its reads are not kept.
-fn root_beneath(here: &Path, package: &str, frame: &Frame) -> Result<bool, CliError> {
+fn root_beneath(here: &Path, package: &str) -> Result<bool, CliError> {
     let mut dir = Some(package);
     while let Some(at) = dir {
         let mut bytes = std::vec::Vec::new();
-        match crate::sweep::read_checkout_file(here, manifest_in(at, frame), &mut bytes) {
+        match crate::sweep::read_checkout_file(here, &manifest_in(at), &mut bytes) {
             Ok(_) => {
                 if starts_with_workspace_header(&bytes) {
                     return Ok(true);
                 }
                 let Ok(text) = core::str::from_utf8(&bytes) else { return Ok(true) };
-                let names = match has(text, &["workspace"], frame) {
-                    Ok(workspace) => workspace || (at == package && has(text, &["package", "workspace"], frame).unwrap_or(true)),
+                let names = match has(text, &["workspace"]) {
+                    Ok(workspace) => workspace || (at == package && has(text, &["package", "workspace"]).unwrap_or(true)),
                     Err(_) => true,
                 };
                 if names {
@@ -1728,7 +1684,7 @@ fn ancestors_until<'a>(here: &'a Path, ceiling: Option<&Path>) -> std::vec::Vec<
     ancestors
 }
 
-fn above(here: &Path, ceiling: Option<&Path>, package: &str, want: Want, frame: &Frame) -> Result<Option<Owned>, CliError> {
+fn above(here: &Path, ceiling: Option<&Path>, package: &str, want: Want) -> Result<Option<Owned>, CliError> {
     let failed = |error: std::io::Error| CliError::RunPackage(PickError::Above(owned(&error.to_string())));
     let ancestors = ancestors_until(here, ceiling);
     for (at, ancestor) in ancestors.iter().enumerate() {
@@ -1739,7 +1695,7 @@ fn above(here: &Path, ceiling: Option<&Path>, package: &str, want: Want, frame: 
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => return Err(failed(error)),
             Ok(meta) if meta.is_file() && want == Want::Manifest => {
-                return Ok(Some(shown_above(u8::try_from(at + 1).unwrap_or(u8::MAX), frame)));
+                return Ok(Some(shown_above(u8::try_from(at + 1).unwrap_or(u8::MAX))));
             }
             Ok(_) => {}
         }
@@ -1750,7 +1706,7 @@ fn above(here: &Path, ceiling: Option<&Path>, package: &str, want: Want, frame: 
         };
         let text = core::str::from_utf8(&bytes).map_err(|_| CliError::Text { what: "a manifest above the start folder is not UTF-8 (run_package.rs)" })?;
         let doc = toml::from_str::<toml::Value>(text)
-            .map_err(|error| CliError::RunPackage(PickError::AboveToml { manifest: shown_above(u8::try_from(at + 1).unwrap_or(u8::MAX), frame), error }))?;
+            .map_err(|error| CliError::RunPackage(PickError::AboveToml { manifest: shown_above(u8::try_from(at + 1).unwrap_or(u8::MAX)), error }))?;
         let matches = (|| -> Result<bool, CliError> {
             let Some(workspace) = doc.get("workspace") else { return Ok(false) };
             let path = here.strip_prefix(ancestor).expect("ancestor of start folder").join(package);
@@ -1758,7 +1714,7 @@ fn above(here: &Path, ceiling: Option<&Path>, package: &str, want: Want, frame: 
             Ok(!left_out(workspace, path))
         })()?;
         if matches {
-            return Ok(Some(shown_above(u8::try_from(at + 1).unwrap_or(u8::MAX), frame)));
+            return Ok(Some(shown_above(u8::try_from(at + 1).unwrap_or(u8::MAX))));
         }
     }
     Ok(None)
@@ -1785,45 +1741,44 @@ fn beneath(path: &str, entry: &str) -> bool {
 }
 
 /// The program `select` chooses in the checkout at `root` (the workspace's root, [`locate`]),
-/// read by the workspace's manifest reader (blaze-manifest `Layout`) through `root`, every text
-/// kept in `frame`.
-pub(crate) fn pick<'f>(root: &Path, select: Select<'_>, frame: &'f Frame) -> Result<Program<'f>, CliError> {
-    let manifest_path = crate::units::active_manifest_path(frame);
-    pick_with_manifest(root, select, manifest_path, frame)
+/// read by the workspace's manifest reader (blaze-manifest `Layout`) through `root`.
+pub(crate) fn pick(root: &Path, select: Select<'_>) -> Result<PickedProgram, CliError> {
+    let manifest_path = crate::units::active_manifest_path();
+    pick_with_manifest(root, select, manifest_path.as_deref())
 }
 
 /// Like [`pick`], starting `Layout` at `manifest_path`'s parent directory when given.
-pub(crate) fn pick_with_manifest<'f>(
+pub(crate) fn pick_with_manifest(
     root: &Path,
     select: Select<'_>,
     manifest_path: Option<&str>,
-    frame: &'f Frame,
-) -> Result<Program<'f>, CliError> {
+) -> Result<PickedProgram, CliError> {
     let start = match manifest_path {
-        Some(path) => crate::units::manifest_start_dir(path, frame)?,
-        None => "",
+        Some(path) => crate::units::manifest_start_dir(path)?,
+        None => String::new(),
     };
     let needs_defaults = select.test_packages.is_empty()
         && select.package.is_none()
         && select.bin.is_none()
         && select.member.is_empty();
-    let mut snapshot = load_or_build_workspace(root, start, needs_defaults, frame)?;
-    let (member, bin) = choose(&mut snapshot, select, frame).map_err(CliError::RunPackage)?;
-    Ok(Program {
-        package: member.name,
-        bin: bin.name,
-        manifest: member.manifest,
-        root: bin.root,
-        edition: member.edition,
+    with_workspace(root, &start, needs_defaults, |mut snapshot| {
+        let (member, bin) = choose(&mut snapshot, select).map_err(CliError::RunPackage)?;
+        Ok(PickedProgram {
+            package: member.name.to_owned(),
+            bin: bin.name.to_owned(),
+            manifest: member.manifest.to_owned(),
+            root: bin.root.to_owned(),
+            edition: member.edition.to_owned(),
+        })
     })
 }
 
 /// Fast-path classification of default `blaze test` selection from reading ONLY the root
 /// `Cargo.toml` (1 read, 0 `getattrlistbulk`, 0 member manifest reads), avoiding `with_layout()`.
-pub(crate) enum FastTestSelection<'f> {
+pub(crate) enum FastTestSelection {
     /// Standalone single-package checkout (no `[workspace]`, has `[package]` with literal name
     /// and no `*.workspace = true` inheritance): `total_members == 1` -> `CheckScope::Whole`.
-    Standalone(&'f str),
+    Standalone(String),
     /// Virtual workspace without `workspace.default-members` (`[workspace]`, no `[package]`):
     /// default selection ALWAYS covers every member (`packages.len() == total_members`) ->
     /// `CheckScope::Whole`, and member package names come from `Standing`'s `CrateList`.
@@ -1831,7 +1786,7 @@ pub(crate) enum FastTestSelection<'f> {
     /// Root-package workspace without `workspace.default-members` (`[workspace]` + `[package]`):
     /// default selection is always `[package]`; total member count (1 vs >1) can be resolved from
     /// a standing stored `CrateList` when root `Cargo.toml` has not moved.
-    RootPackage(&'f str),
+    RootPackage(String),
     /// Explicit `-p`, `--bin`, subdir `member`, `workspace.default-members`, or a manifest needing
     /// full layout / error diagnostics.
     NeedsMembers,
@@ -1841,11 +1796,11 @@ pub(crate) enum FastTestSelection<'f> {
 /// running `with_layout()` (0 directory listings, 0 member manifest reads). Returns
 /// [`FastTestSelection::NeedsMembers`] whenever member manifests, `default-members`, `--bin`,
 /// `-p`, subdir `member`, or full layout error diagnostics are needed.
-pub(crate) fn fast_test_selection<'f>(root: &Path, select: Select<'_>, frame: &'f Frame) -> Result<FastTestSelection<'f>, CliError> {
+pub(crate) fn fast_test_selection(root: &Path, select: Select<'_>) -> Result<FastTestSelection, CliError> {
     if !select.test_packages.is_empty()
         || select.bin.is_some()
         || !select.member.is_empty()
-        || crate::units::active_manifest_path(frame).is_some()
+        || crate::units::active_manifest_path().is_some()
     {
         return Ok(FastTestSelection::NeedsMembers);
     }
@@ -1866,43 +1821,43 @@ pub(crate) fn fast_test_selection<'f>(root: &Path, select: Select<'_>, frame: &'
             (None, Some(pkg)) => {
                 if let Some(name) = pkg.get("name").and_then(|item| item.as_str()) {
                     if !name.is_empty() && !uses_workspace_inheritance(&doc) {
-                        return Ok(FastTestSelection::Standalone(kept(name, frame)?));
+                        return FastTestSelection::Standalone(name.to_owned());
                     }
                 }
-                Ok(FastTestSelection::NeedsMembers)
+                FastTestSelection::NeedsMembers
             }
             (Some(ws), None) => {
                 if ws.get("default-members").is_some() {
-                    return Ok(FastTestSelection::NeedsMembers);
+                    return FastTestSelection::NeedsMembers;
                 }
-                Ok(FastTestSelection::AllWorkspaceMembers)
+                FastTestSelection::AllWorkspaceMembers
             }
             (Some(ws), Some(pkg)) => {
                 if ws.get("default-members").is_some() {
-                    return Ok(FastTestSelection::NeedsMembers);
+                    return FastTestSelection::NeedsMembers;
                 }
                 if let Some(name) = pkg.get("name").and_then(|item| item.as_str()) {
                     if !name.is_empty() {
-                        return Ok(FastTestSelection::RootPackage(kept(name, frame)?));
+                        return FastTestSelection::RootPackage(name.to_owned());
                     }
                 }
-                Ok(FastTestSelection::NeedsMembers)
+                FastTestSelection::NeedsMembers
             }
-            (None, None) => Ok(FastTestSelection::NeedsMembers),
+            (None, None) => FastTestSelection::NeedsMembers,
         }
     }) else {
         return Ok(FastTestSelection::NeedsMembers);
     };
-    selection
+    Ok(selection)
 }
 
 /// What `blaze test` selected in the workspace: the sorted, deduplicated package names, any
 /// `--bin <name>` crate roots (checkout-relative, sorted, deduplicated), and how many members the
 /// workspace has in total (so a selection of every member with no `--bin` runs the whole-workspace
 /// check while a strict subset or `--bin` scopes the check to its transitive unit closure).
-pub(crate) struct TestSelection<'f> {
-    pub(crate) packages: &'f [&'f str],
-    pub(crate) bin_roots: &'f [&'f str],
+pub(crate) struct TestSelection {
+    pub(crate) packages: Vec<String>,
+    pub(crate) bin_roots: Vec<String>,
     pub(crate) total_members: usize,
 }
 
@@ -1911,35 +1866,37 @@ pub(crate) struct TestSelection<'f> {
 /// ([`Select::member`]), else the root's `default-members`, else the root's package of a real
 /// workspace and every member of a virtual one. With `--bin <name>`, the selected packages that
 /// have that binary, at least one.
-pub(crate) fn test_selection<'f>(root: &Path, select: Select<'_>, frame: &'f Frame) -> Result<TestSelection<'f>, CliError> {
-    let manifest_path = crate::units::active_manifest_path(frame);
-    test_selection_with_manifest(root, select, manifest_path, frame)
+pub(crate) fn test_selection(root: &Path, select: Select<'_>) -> Result<TestSelection, CliError> {
+    let manifest_path = crate::units::active_manifest_path();
+    test_selection_with_manifest(root, select, manifest_path.as_deref())
 }
 
 /// Like [`test_selection`], starting `Layout` at `manifest_path`'s parent directory when given.
-pub(crate) fn test_selection_with_manifest<'f>(
+pub(crate) fn test_selection_with_manifest(
     root: &Path,
     select: Select<'_>,
     manifest_path: Option<&str>,
-    frame: &'f Frame,
-) -> Result<TestSelection<'f>, CliError> {
+) -> Result<TestSelection, CliError> {
     let start = match manifest_path {
-        Some(path) => crate::units::manifest_start_dir(path, frame)?,
-        None => "",
+        Some(path) => crate::units::manifest_start_dir(path)?,
+        None => String::new(),
     };
     let needs_defaults = select.test_packages.is_empty() && select.member.is_empty();
-    let mut snapshot = load_or_build_workspace(root, start, needs_defaults, frame)?;
-    let members = snapshot.members;
+    with_workspace(root, &start, needs_defaults, |snapshot| select_tests(snapshot, select))
+}
+
+fn select_tests(mut snapshot: WorkspaceSnapshot<'_>, select: Select<'_>) -> Result<TestSelection, CliError> {
+    let members = snapshot.members.as_slice();
     let total_members = members.len();
-    let mut selected: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut selected = Vec::new();
     if !select.test_packages.is_empty() {
-        select_named(members, select.test_packages, frame, &mut selected).map_err(CliError::RunPackage)?;
+        select_named(members, select.test_packages, &mut selected).map_err(CliError::RunPackage)?;
     } else if let Some(member) = at_dir(members, select.member).map_err(CliError::RunPackage)? {
         {  selected.push(member); }
     } else {
         match &mut snapshot.defaults {
             IndexedDefaults::Listed(indices) => {
-                for &idx in *indices {
+                for &idx in indices.iter() {
                     if let Some(member) = u32_to_usize(idx).and_then(|at| members.get(at)) {
                         {  selected.push(member); }
                     }
@@ -1962,10 +1919,10 @@ pub(crate) fn test_selection_with_manifest<'f>(
     }
     let mut bin_roots = Vec::new();
     if let Some(asked) = select.bin {
-        let has_bin = |member: &&IndexedMember<'f>| member.bins.iter().any(|bin| bin.name == asked);
+        let has_bin = |member: &&IndexedMember<'_>| member.bins.iter().any(|bin| bin.name == asked);
         if !selected.iter().any(has_bin) {
             let bins = selected.iter().flat_map(|member| member.bins.iter().map(move |bin| (member, bin)));
-            let bins = bins.map(|(member, bin)| owned(blaze_own::text::format(frame, core::format_args!("{}/{}", member.name, bin.name)).as_str())).collect();
+            let bins = bins.map(|(member, bin)| owned(std::fmt::format(core::format_args!("{}/{}", member.name, bin.name)).as_str())).collect();
             return Err(CliError::RunPackage(PickError::TestBin { asked: owned(asked), bins }));
         }
         selected.retain_mut(|member| has_bin(member));
@@ -1981,18 +1938,17 @@ pub(crate) fn test_selection_with_manifest<'f>(
     }
     selected.sort_unstable_by(|a, b| a.name.cmp(b.name));
     dedup_sorted_by_key(&mut selected, |member| core::ptr::from_ref(*member));
-    let packages = frame.alloc_slice_from_iter(selected.iter().map(|member| member.name));
-    Ok(TestSelection { packages, bin_roots: bin_roots.into_bump_slice(), total_members })
+    Ok(TestSelection {
+        packages: selected.iter().map(|member| member.name.to_owned()).collect(),
+        bin_roots: bin_roots.into_iter().map(str::to_owned).collect(),
+        total_members,
+    })
 }
 
 /// The packages `blaze test` runs the tests of, by name, sorted, each once (run_names.rs
 /// `tests_of` selects the unit graph's units by them).
-pub(crate) fn test_packages<'f>(root: &Path, select: Select<'_>, frame: &'f Frame) -> Result<&'f [&'f str], CliError> {
-    Ok(test_selection(root, select, frame)?.packages)
-}
-
-fn kept<'f>(text: &str, frame: &'f Frame) -> Result<&'f str, CliError> {
-    Ok(frame.alloc_str(text))
+pub(crate) fn test_packages(root: &Path, select: Select<'_>) -> Result<Vec<String>, CliError> {
+    Ok(test_selection(root, select)?.packages)
 }
 
 // ---- Stat-validated workspace package index record (`BPI1`, rule 51: outputs are records) ----
@@ -2035,13 +1991,13 @@ fn pkg_index_counts() -> (u64, u64) {
     (PKG_INDEX_HITS.with(core::cell::Cell::get), PKG_INDEX_MISSES.with(core::cell::Cell::get))
 }
 
-fn pkg_index_path(start: &str, frame: &Frame) -> Result<PathBuf, CliError> {
+fn pkg_index_path(start: &str) -> Result<PathBuf, CliError> {
     if start.is_empty() {
         return Ok(PathBuf::from(PKG_INDEX_DEFAULT.as_str()));
     }
     let id = Name::manifest(start.as_bytes()).subject.0;
     let prefix = u64::from_le_bytes([id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7]]);
-    let path = blaze_own::text::format(frame, core::format_args!("{}/pkg-index-{prefix:016x}", blaze_paths::checkout::RECORDS));
+    let path = std::fmt::format(core::format_args!("{}/pkg-index-{prefix:016x}", blaze_paths::checkout::RECORDS));
     Ok(PathBuf::from(path.as_str()))
 }
 
@@ -2074,14 +2030,14 @@ fn push_stamp(out: &mut CapVec<u8>, stamp: Stamp) {
 }
 
 fn u32_to_usize(value: u32) -> Option<usize> {
-    Some(blaze_own::Int::widen_to::<usize>(value))
+    Some((value as usize))
 }
 
 fn usize_to_u32(value: usize) -> Option<u32> {
-    if value > blaze_own::Int::widen_to::<usize>(u32::MAX) {
+    if value > (u32::MAX as usize) {
         return None;
     }
-    Some(blaze_own::Int::truncate_to::<u32>(value))
+    Some((value as u32))
 }
 
 fn slice_str<'a>(strings: &'a str, off: u32, len: u32) -> Option<&'a str> {
@@ -2099,14 +2055,14 @@ struct GuardRow {
 /// Attempts to load and stat-validate the persisted `BPI1` workspace package index record.
 /// Returns `Ok(None)` on any miss (absent, older magic, malformed, racy/unsettled stamp, or any
 /// moved manifest/directory), so the caller rebuilds from `Layout` and refreshes the record.
-fn try_load_workspace_index<'f>(
+fn try_load_workspace_index<T>(
     root: &Path,
     start: &str,
     stamps: &FromMeta,
     needs_defaults: bool,
-    frame: &'f Frame,
-) -> Result<Option<WorkspaceSnapshot<'f>>, CliError> {
-    let index_path = pkg_index_path(start, frame)?;
+    select: &impl Fn(WorkspaceSnapshot<'_>) -> Result<T, CliError>,
+) -> Result<Option<T>, CliError> {
+    let index_path = pkg_index_path(start)?;
     let index_file = root.join(&index_path);
     let parent = index_file.parent().ok_or(CliError::Text { what: "package index has no parent" })?;
     if !std::fs::symlink_metadata(root.join(".blaze")).is_ok_and(|meta| meta.file_type().is_dir())
@@ -2131,7 +2087,7 @@ fn try_load_workspace_index<'f>(
     if raw.len() as u64 > MAX_PKG_INDEX_BYTES {
         return Ok(None);
     }
-    let bytes: &'f [u8] = frame.alloc_slice_copy(&raw);
+    let bytes = raw.as_slice();
     if bytes.len() < PKG_INDEX_HEADER || bytes.get(0..4) != Some(PKG_INDEX_MAGIC.as_slice()) {
         return Ok(None);
     }
@@ -2171,7 +2127,7 @@ fn try_load_workspace_index<'f>(
 
     // Validate root directory listing if `Layout` listed `""`.
     if root_listed == 1 {
-        let listing = crate::sweep::list_dir(root, "", frame)?;
+        let listing = crate::sweep::list_dir(root, "")?;
         let (_, id) = crate::sweep::listing_id(listing.as_ref().map(crate::sweep::Listing::entries));
         if id.0.as_slice() != root_listing_id {
             return Ok(None);
@@ -2179,8 +2135,8 @@ fn try_load_workspace_index<'f>(
     }
 
     // Parse & pre-check every guard row (strictly sorted by path bytes, settled stamps).
-    let mut guards: Scratch<GuardRow> = { let alloc = Alloc::of(frame); Scratch::with_capacity(guards_count, alloc) };
-    let mut guard_paths: Scratch<&str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(guards_count, alloc) };
+    let mut guards: Vec<GuardRow> = Vec::with_capacity(guards_count);
+    let mut guard_paths: Vec<&str> = Vec::with_capacity(guards_count);
     let mut prev_path: Option<&[u8]> = None;
     for i in 0..guards_count {
         let at = guards_off + i * PKG_INDEX_GUARD_ROW;
@@ -2224,8 +2180,7 @@ fn try_load_workspace_index<'f>(
         }
     }
 
-    // All guards proved unchanged: decode bins, members, and defaults in-place into `frame`.
-    let mut all_bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity(bins_count);
+    let mut all_bins = Vec::with_capacity(bins_count);
     for i in 0..bins_count {
         let at = bins_off + i * PKG_INDEX_BIN_ROW;
         let Some(name_off) = read_u32_le(bytes, at) else { return Ok(None) };
@@ -2236,9 +2191,7 @@ fn try_load_workspace_index<'f>(
         let Some(root_str) = slice_str(strings, root_off, root_len) else { return Ok(None) };
         all_bins.push(IndexedBin { name, root: root_str });
     }
-    let bins_slice: &'f [IndexedBin<'f>] = all_bins.into_bump_slice();
-
-    let mut members: Vec<IndexedMember<'f>, &'f Frame> = Vec::with_capacity(members_count);
+    let mut members = Vec::with_capacity(members_count);
     for i in 0..members_count {
         let at = members_off + i * PKG_INDEX_MEMBER_ROW;
         let Some(name_off) = read_u32_le(bytes, at) else { return Ok(None) };
@@ -2254,7 +2207,7 @@ fn try_load_workspace_index<'f>(
         let is_root = (bins_word & MEMBER_IS_ROOT_BIT) != 0;
         let Some(bcount) = u32_to_usize(bins_word & !MEMBER_IS_ROOT_BIT) else { return Ok(None) };
         let Some(bins_end) = bins_start.checked_add(bcount) else { return Ok(None) };
-        let Some(member_bins) = bins_slice.get(bins_start..bins_end) else { return Ok(None) };
+        let Some(member_bins) = all_bins.get(bins_start..bins_end) else { return Ok(None) };
         let Some(name) = slice_str(strings, name_off, name_len) else { return Ok(None) };
         let Some(dir) = slice_str(strings, dir_off, dir_len) else { return Ok(None) };
         let Some(manifest) = slice_str(strings, manifest_off, manifest_len) else { return Ok(None) };
@@ -2266,7 +2219,7 @@ fn try_load_workspace_index<'f>(
         DEFAULTS_ABSENT => IndexedDefaults::Absent,
         DEFAULTS_EMPTY => IndexedDefaults::Empty,
         DEFAULTS_LISTED => {
-            let mut indices: Vec<u32, &'f Frame> = Vec::with_capacity(defaults_count);
+            let mut indices: Vec<u32> = Vec::with_capacity(defaults_count);
             for i in 0..defaults_count {
                 let Some(idx) = read_u32_le(bytes, defaults_off + i * 4) else { return Ok(None) };
                 let Some(idx_usize) = u32_to_usize(idx) else { return Ok(None) };
@@ -2275,7 +2228,7 @@ fn try_load_workspace_index<'f>(
                 }
                 indices.push(idx);
             }
-            IndexedDefaults::Listed(indices.into_bump_slice())
+            IndexedDefaults::Listed(indices)
         }
         _ => IndexedDefaults::Invalid(None),
     };
@@ -2283,11 +2236,11 @@ fn try_load_workspace_index<'f>(
     #[cfg(test)]
     PKG_INDEX_HITS.with(|c| c.set(c.get().saturating_add(1)));
 
-    Ok(Some(WorkspaceSnapshot { members: members.into_bump_slice(), defaults }))
+    select(WorkspaceSnapshot { members, defaults }).map(Some)
 }
 
-struct RecordedLayout<'f> {
-    guards: Scratch<(u8, &'f str)>,
+struct RecordedLayout {
+    guards: Vec<(u8, String)>,
     root_listed: bool,
     root_listing_id: [u8; 32],
 }
@@ -2306,25 +2259,21 @@ fn write_workspace_index(
     start: &str,
     stamps: &FromMeta,
     snapshot: &WorkspaceSnapshot<'_>,
-    recorded: &mut RecordedLayout<'_>,
-    frame: &Frame,
+    recorded: &mut RecordedLayout,
 ) -> Result<(), CliError> {
     // Deduplicate guards by path (keeping the last observation per path) and sort strictly by path bytes.
     recorded.guards.reverse();
     recorded.guards.sort_by(|a, b| a.1.as_bytes().cmp(b.1.as_bytes()));
-    dedup_sorted_by_key(&mut recorded.guards, |row| row.1);
+    recorded.guards.dedup_by(|a, b| a.1 == b.1);
 
-    let mut guard_paths: Scratch<&str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(recorded.guards.len(), alloc) };
-    for &(_, path_str) in recorded.guards.iter() {
-        if blaze_tool_rt::checkout::checked_path(path_str).is_err() {
-            return Ok(());
-        }
-        {  guard_paths.push(path_str); }
+    if recorded.guards.iter().any(|(_, path)| blaze_tool_rt::checkout::checked_path(path).is_err()) {
+        return Ok(());
     }
 
     let zero_stamp = Stamp { len: 0, mtime_ns: 0, ctime_ns: 0, ino: 0, dev: 0 };
-    let mut guard_stamps: Scratch<Stamp> = { let alloc = Alloc::of(frame); Scratch::with_capacity(recorded.guards.len(), alloc) };
-    for (&path, &(kind, _)) in guard_paths.iter().zip(recorded.guards.iter()) {
+    let mut guard_stamps = Vec::with_capacity(recorded.guards.len());
+    for (kind, path) in &recorded.guards {
+        let kind = *kind;
         let Ok(look) = crate::sweep::stat_checkout_entry(root, path) else { return Ok(()) };
         let stamp = look.and_then(|look| {
             (matches!(kind, GUARD_PRESENT_FILE | GUARD_PRESENT_DIR)
@@ -2335,8 +2284,7 @@ fn write_workspace_index(
         {  guard_stamps.push(stamp); }
     }
 
-    let alloc = Alloc::of(frame);
-    let mut strings = { Scratch::new(alloc) };
+    let mut strings = { Vec::new() };
     let mut member_rows = { CapVec::with_capacity(snapshot.members.len() * PKG_INDEX_MEMBER_ROW) };
     let total_bins: usize = snapshot.members.iter().map(|m| m.bins.len()).sum();
     let mut bin_rows = { CapVec::with_capacity(total_bins * PKG_INDEX_BIN_ROW) };
@@ -2375,9 +2323,9 @@ fn write_workspace_index(
     };
 
     let mut guard_rows = { CapVec::with_capacity(recorded.guards.len() * PKG_INDEX_GUARD_ROW) };
-    for (&(kind, path_str), &stamp) in recorded.guards.iter().zip(guard_stamps.iter()) {
+    for ((kind, path_str), &stamp) in recorded.guards.iter().zip(&guard_stamps) {
         let Some((path_off, path_len)) = ({ push_interned(&mut strings, path_str) }) else { return Ok(()) };
-        guard_rows.extend_from_slice(&[kind, 0, 0, 0]);
+        guard_rows.extend_from_slice(&[*kind, 0, 0, 0]);
         guard_rows.extend_from_slice(&path_off.to_le_bytes());
         guard_rows.extend_from_slice(&path_len.to_le_bytes());
         push_stamp(&mut guard_rows, stamp);
@@ -2417,7 +2365,7 @@ fn write_workspace_index(
     out.extend_from_slice(guard_rows.as_slice());
 
     crate::print::ensure_checkout_ignore(root)?;
-    let index_path = pkg_index_path(start, frame)?;
+    let index_path = pkg_index_path(start)?;
     let full_path = root.join(index_path);
     let parent = full_path.parent().ok_or(CliError::Text { what: "package index has no parent" })?;
     match std::fs::create_dir(parent) {
@@ -2435,12 +2383,12 @@ fn write_workspace_index(
 
 /// Loads the stat-validated workspace package index record when warm, or runs `Layout` once,
 /// captures all manifest/directory guards, and publishes the updated `BPI1` record.
-fn load_or_build_workspace<'f>(
+fn with_workspace<T>(
     root: &Path,
     start: &str,
     needs_defaults: bool,
-    frame: &'f Frame,
-) -> Result<WorkspaceSnapshot<'f>, CliError> {
+    select: impl Fn(WorkspaceSnapshot<'_>) -> Result<T, CliError>,
+) -> Result<T, CliError> {
     // A PACK checkout's disk anchor only holds metadata. Its file stamps cannot
     // validate a BPI1 selection against the active in-memory manifests.
     let stamps = if crate::source_tree::active_source_tree().is_some_and(|tree| !tree.has_disk_backing()) {
@@ -2449,7 +2397,7 @@ fn load_or_build_workspace<'f>(
         Some(FromMeta::now())
     };
     if let Some(stamps) = &stamps {
-        if let Some(hit) = try_load_workspace_index(root, start, stamps, needs_defaults, frame)? {
+        if let Some(hit) = try_load_workspace_index(root, start, stamps, needs_defaults, &select)? {
             return Ok(hit);
         }
     }
@@ -2457,80 +2405,77 @@ fn load_or_build_workspace<'f>(
     PKG_INDEX_MISSES.with(|c| c.set(c.get().saturating_add(1)));
 
     let mut recorded = RecordedLayout {
-        guards: { let alloc = Alloc::of(frame); Scratch::new(alloc) },
+        guards: Vec::new(),
         root_listed: false,
         root_listing_id: [0u8; 32],
     };
     let guards = stamps.as_ref().map(|_| &mut recorded);
-    let snapshot = with_layout_inner(root, start, guards, frame, |units, root_text| {
+    with_layout_inner(root, start, guards, |units, root_text, recorded| {
         let raw_members = units.members.as_slice();
         usize_to_u32(raw_members.len()).ok_or_else(|| CliError::Text { what: "too many workspace members for the package index" })?;
-        let mut members: Vec<IndexedMember<'f>, &'f Frame> = Vec::with_capacity(raw_members.len());
-        for member in raw_members.iter() {
+        let sidecars: Vec<_> = raw_members.iter().map(|member| {
+            let edition = member.edition.syntax.to_string();
+            let bins: Vec<_> = member.bins.iter().map(|bin| IndexedBin {
+                name: bin.name.as_str(),
+                root: bin.root.as_str(),
+            }).collect();
+            (edition, bins)
+        }).collect();
+        let mut members = Vec::with_capacity(raw_members.len());
+        for (member, (edition, bins)) in raw_members.iter().zip(&sidecars) {
             let manifest = u32_to_usize(member.manifest.0)
                 .and_then(|at| units.manifests.get(at))
                 .ok_or_else(|| CliError::Text { what: "the layout names a manifest it did not read (run_package.rs)" })?;
-            let edition = &*blaze_own::text::format(frame, core::format_args!("{}", member.edition.syntax)).into_bump_str();
-            let mut bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity(member.bins.len());
-            for bin in member.bins.iter() {
-                bins.push(IndexedBin {
-                    name: kept(bin.name.as_str(), frame)?,
-                    root: kept(bin.root.as_str(), frame)?,
-                });
-            }
             members.push(IndexedMember {
-                name: kept(member.name.as_str(), frame)?,
-                dir: kept(member.dir.as_str(), frame)?,
-                manifest: kept(manifest.as_str(), frame)?,
+                name: member.name.as_str(),
+                dir: member.dir.as_str(),
+                manifest: manifest.as_str(),
                 edition,
                 is_root: member.manifest == units.root,
-                bins: bins.into_bump_slice(),
+                bins,
             });
         }
-        let mut default_indices: Vec<u32, &'f Frame> = Vec::new();
-        let defaults = match for_defaults(root_dir_of(units), root_text, raw_members, frame, |idx| default_indices.push(idx)) {
+        let mut default_indices: Vec<u32> = Vec::new();
+        let defaults = match for_defaults(root_dir_of(units), root_text, raw_members, |idx| default_indices.push(idx)) {
             Ok(DefaultPaths::Absent) => IndexedDefaults::Absent,
             Ok(DefaultPaths::Empty) => IndexedDefaults::Empty,
-            Ok(DefaultPaths::Listed) => IndexedDefaults::Listed(default_indices.into_bump_slice()),
+            Ok(DefaultPaths::Listed) => IndexedDefaults::Listed(default_indices),
             Err(err) => IndexedDefaults::Invalid(Some(err)),
         };
-        Ok(WorkspaceSnapshot { members: members.into_bump_slice(), defaults })
-    })?;
-
-    if let Some(stamps) = &stamps {
-        write_workspace_index(root, start, stamps, &snapshot, &mut recorded, frame)?;
-    }
-    Ok(snapshot)
+        let snapshot = WorkspaceSnapshot { members, defaults };
+        if let (Some(stamps), Some(recorded)) = (&stamps, recorded) {
+            write_workspace_index(root, start, stamps, &snapshot, recorded)?;
+        }
+        select(snapshot)
+    })
 }
 
 /// The layout of the workspace of the package in `start` (beneath `root`; `""` for `root`
 /// itself), then `select` over it and the root manifest's text.
-fn with_layout<'f, T>(
-    root: &Path, start: &str, frame: &'f Frame, select: impl FnOnce(&Units<'_>, &str) -> Result<T, CliError>,
+fn with_layout<T>(
+    root: &Path, start: &str, select: impl FnOnce(&Units, &str) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
-    with_layout_inner(root, start, None, frame, select)
+    with_layout_inner(root, start, None, |units, text, _| select(units, text))
 }
 
-fn with_layout_inner<'f, T>(
+fn with_layout_inner<T>(
     root: &Path,
     start: &str,
-    mut recorded: Option<&mut RecordedLayout<'f>>,
-    frame: &'f Frame,
-    select: impl FnOnce(&Units<'_>, &str) -> Result<T, CliError>,
+    mut recorded: Option<&mut RecordedLayout>,
+    select: impl FnOnce(&Units, &str, Option<&mut RecordedLayout>) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
-    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
+    let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
     // Each manifest read (path, text), for the root's `default-members`.
-    let mut read: Scratch<(&'f str, &'f str)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    let erased = blaze_own::Erased::new(frame);
-    let mut layout = Layout::new(start, erased.handle()).map_err(|e| refused(&e))?;
+    let mut read: Vec<(String, String)> = Vec::new();
+    let mut layout = Layout::new(start).map_err(|e| refused(&e))?;
     for _ in 0..MOST_PASSES {
         let needs = match layout.pass().map_err(|e| refused(&e))? {
             Pass::Need(needs) => needs,
             Pass::Done(units) => {
-                let root_path = units.manifests.get(blaze_own::Int::widen_to::<usize>(units.root.0)).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
-                let (_, text) = read.iter().find(|(path, _)| *path == root_path.as_str())
+                let root_path = units.manifests.get((units.root.0 as usize)).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
+                let (_, text) = read.iter().find(|(path, _)| path == root_path.as_str())
                     .ok_or_else(|| CliError::Text { what: "the root manifest is absent from the layout's reads (run_package.rs)" })?;
-                return select(&units, text);
+                return select(&units, text, recorded);
             }
         };
         for need in needs.iter() {
@@ -2538,34 +2483,34 @@ fn with_layout_inner<'f, T>(
                 Need::Manifest(path) => {
                     let mut bytes = std::vec::Vec::new();
                     let text = match crate::sweep::read_checkout_file(root, path.as_str(), &mut bytes) {
-                        Ok(_) => Some(kept(core::str::from_utf8(&bytes).map_err(|_| CliError::Text { what: "a manifest is not UTF-8" })?, frame)?),
+                        Ok(_) => Some(String::from_utf8(bytes).map_err(|_| CliError::Text { what: "a manifest is not UTF-8" })?),
                         Err(crate::work::Unread::Fs(error)) if error.kind() == ErrorKind::NotFound => None,
                         Err(error) => return Err(error.into()),
                     };
                     if let Some(rec) = recorded.as_deref_mut() {
                         let kind = if text.is_some() { GUARD_PRESENT_FILE } else { GUARD_ABSENT_FILE };
-                        {  rec.guards.push((kind, kept(path.as_str(), frame)?)); }
+                        rec.guards.push((kind, path.as_str().to_owned()));
                     }
+                    layout.manifest(path.as_str(), text.as_deref()).map_err(|e| refused(&e))?;
                     if let Some(text) = text {
-                        {  read.push((kept(path.as_str(), frame)?, text)); }
+                        read.push((path.as_str().to_owned(), text));
                     }
-                    layout.manifest(path.as_str(), text).map_err(|e| refused(&e))?;
                 }
                 Need::Listing(dir) => {
                     // Direct entries of `dir` (one level, same filter as `units::lay`), never
                     // `Dir::list` (which walks recursively and can truncate or emit nested paths).
-                    let listing = crate::sweep::list_dir(root, dir.as_str(), frame)?;
+                    let listing = crate::sweep::list_dir(root, dir.as_str())?;
                     if let Some(rec) = recorded.as_deref_mut() {
                         if dir.as_str().is_empty() {
                             rec.root_listed = true;
                             rec.root_listing_id = crate::sweep::listing_id(listing.as_ref().map(crate::sweep::Listing::entries)).1.0;
                         } else {
                             let kind = if listing.is_some() { GUARD_PRESENT_DIR } else { GUARD_ABSENT_DIR };
-                            {  rec.guards.push((kind, kept(dir.as_str(), frame)?)); }
+                            rec.guards.push((kind, dir.as_str().to_owned()));
                         }
                     }
-                    let entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
-                        let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
+                    let entries: Option<Vec<Entry<'_>>> = listing.as_ref().map(|listing| {
+                        let mut entries = Vec::with_capacity(listing.len());
                         {  entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         entries
                     });
@@ -2579,7 +2524,6 @@ fn with_layout_inner<'f, T>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_mem::{Frame, Tag};
     use std::path::Path;
 
     use super::{
@@ -2610,22 +2554,21 @@ mod tests {
         }
     }
 
-    fn checkout<T>(files: &[(&str, &str)], read: impl FnOnce(&Frame, &Path) -> T) -> T {
+    fn checkout<T>(files: &[(&str, &str)], read: impl FnOnce(&Path) -> T) -> T {
         let dir = tempfile::Builder::new().prefix("pkg-choice-").tempdir_in(".").expect("tempdir");
-        let frame = Frame::new(Tag::Other).expect("frame");
         let root = dir.path();
         for (path, text) in files {
             let full = root.join(path);
             std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
             std::fs::write(full, text.as_bytes()).expect("write");
         }
-        read(&frame, root)
+        read(root)
     }
 
     /// The choice `select` makes in a simulated checkout of `files` (path, text), its texts
-    /// copied out of the command's frame.
+    /// returned by the package picker.
     fn picked(files: &[(&str, &str)], select: Select<'_>) -> Result<(std::string::String, std::string::String, std::string::String), PickError> {
-        checkout(files, |frame, root| match pick(root, select, frame) {
+        checkout(files, |root| match pick(root, select) {
             Ok(program) => Ok((program.package.into(), program.manifest.into(), program.root.into())),
             Err(CliError::RunPackage(why)) => Err(why),
             Err(other) => panic!("a refusal that is not the choice's: {other}"),
@@ -2638,18 +2581,19 @@ mod tests {
 
     #[test]
     fn remote_pick_reads_virtual_manifest_and_bin_without_disk_index() {
-        checkout(&[], |frame, root| {
-            let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(blaze_own::testing::heap()));
+        checkout(&[], |root| {
+            let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(std::alloc::Global));
             let manifest = package("ripgrep") + "\n[[bin]]\nname = \"rg\"\npath = \"crates/core/main.rs\"\n";
             tree.apply_workspace_edit(MANIFEST, manifest.as_bytes(), None).expect("manifest");
             tree.apply_workspace_edit("crates/core/main.rs", b"fn main() {}", None).expect("binary");
             let _guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(tree.clone()));
             for bin in [None, Some("rg")] {
-                let program = pick(root, Select { bin, ..Select::NONE }, frame).expect("virtual pick");
+                let program = pick(root, Select { bin, ..Select::NONE }).expect("virtual pick");
+                let program = program.view();
                 assert_eq!((program.package, program.bin, program.root), ("ripgrep", "rg", "crates/core/main.rs"));
             }
             assert_eq!(tree.stats_snapshot().disk_fallbacks, 0);
-            assert!(!root.join(pkg_index_path("", frame).expect("path")).exists());
+            assert!(!root.join(pkg_index_path("").expect("path")).exists());
         });
     }
 
@@ -2693,13 +2637,13 @@ mod tests {
             virtual_three(manifest, |files| {
                 let mut files = files.to_vec();
                 files.push(("src/main.rs", "fn main() {}"));
-                checkout(&files, |frame, root| {
-                    let defaults = test_packages(root, Select::NONE, frame).expect("test's default packages");
+                checkout(&files, |root| {
+                    let defaults = test_packages(root, Select::NONE).expect("test's default packages");
                     assert_eq!(defaults, expected);
-                    let explicit = test_packages(root, asked(&["tool", "app", "tool"]), frame).expect("the named packages");
+                    let explicit = test_packages(root, asked(&["tool", "app", "tool"])).expect("the named packages");
                     assert_eq!(explicit, ["app", "tool"]);
                     refused_as(
-                        test_packages(root, asked(&["absent", "app"]), frame),
+                        test_packages(root, asked(&["absent", "app"])),
                         |e| matches!(e, CliError::RunPackage(PickError::NoSuchPackage { .. })),
                         "an absent `-p` is refused by name",
                     );
@@ -2800,9 +2744,8 @@ mod tests {
     }
 
     /// A native start folder holding `files`, with the folders `above` it, read by `read`.
-    fn started<T>(files: &[(&str, &str)], above: std::vec::Vec<blaze_core::sim::SimAbove>, read: impl FnOnce(&Frame, &Path, &Path) -> T) -> T {
+    fn started<T>(files: &[(&str, &str)], above: std::vec::Vec<blaze_core::sim::SimAbove>, read: impl FnOnce(&Path, &Path) -> T) -> T {
         let sandbox = tempfile::Builder::new().prefix("pkg-start-").tempdir_in(".").expect("tempdir");
-        let frame = Frame::new(Tag::Other).expect("frame");
         for (idx, ancestor) in above.iter().enumerate() {
             let mut dir = sandbox.path().to_path_buf();
             for farther in above[idx + 1..].iter().rev() {
@@ -2828,7 +2771,7 @@ mod tests {
             std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
             std::fs::write(full, text.as_bytes()).expect("write");
         }
-        read(&frame, &root, sandbox.path())
+        read(&root, sandbox.path())
     }
 
     /// One folder above the start folder, holding a `Cargo.toml` of `manifest`; the start
@@ -2871,25 +2814,26 @@ mod tests {
     #[test]
     fn a_member_folder_reads_the_roots_workspace_package() {
         let files = two_members();
-        started(&as_files(&files), std::vec::Vec::new(), |frame, root, ceiling| {
+        started(&as_files(&files), std::vec::Vec::new(), |root, ceiling| {
             for given in ["a", "a/src"] {
                 let checkout = Checkout::Under(given.into());
-                let located = locate_at(root, Some(ceiling), &checkout, None, frame).unwrap_or_else(|error| panic!("{given}: {error}"));
-                assert_eq!((located.at, located.member), ("", "a"), "given {given}");
-                let here = Select { member: located.member, ..Select::NONE };
-                let tested = test_packages(&located.root, here, frame).unwrap_or_else(|error| panic!("{error}"));
+                let located = locate_at(root, Some(ceiling), &checkout, None).unwrap_or_else(|error| panic!("{given}: {error}"));
+                assert_eq!((located.at.as_str(), located.member.as_str()), ("", "a"), "given {given}");
+                let here = Select { member: &located.member, ..Select::NONE };
+                let tested = test_packages(&located.root, here).unwrap_or_else(|error| panic!("{error}"));
                 assert_eq!(tested, ["a"]);
-                let program = pick(&located.root, here, frame).unwrap_or_else(|error| panic!("{error}"));
+                let program = pick(&located.root, here).unwrap_or_else(|error| panic!("{error}"));
+                let program = program.view();
                 assert_eq!((program.package, program.manifest, program.root, program.edition), ("a", "a/Cargo.toml", "a/src/main.rs", "2021"));
             }
             // The start folder is the root: no member, the virtual root's defaults (both).
-            let located = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!((located.at, located.member), ("", ""));
-            let tested = test_packages(&located.root, Select::NONE, frame).unwrap_or_else(|error| panic!("{error}"));
+            let located = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""));
+            let tested = test_packages(&located.root, Select::NONE).unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(tested, ["a", "b"]);
             // Control: the member's folder as the checkout itself.
             let alone = root.join("a");
-            match pick(&alone, Select::NONE, frame) {
+            match pick(&alone, Select::NONE) {
                 Err(CliError::Program(crate::ManifestRefused { why })) => assert!(why.contains("does not offer it"), "{why}"),
                 Err(other) => panic!("the member read alone is refused by its layout, not: {other}"),
                 Ok(program) => panic!("the member read alone was chosen: {program:?}"),
@@ -2908,22 +2852,22 @@ mod tests {
         for root in [TWO, rooted.as_str()] {
             let mut files = two_members();
             files[0].1 = root.into();
-            started(&as_files(&files), std::vec::Vec::new(), |frame, root, ceiling| {
-                let located = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|error| panic!("{error}"));
-                let laid = with_layout(root, "", frame, |units, _| Ok(units.manifests[usize::try_from(units.root.0).unwrap_or(usize::MAX)].as_str() == MANIFEST)).expect("the layout");
+            started(&as_files(&files), std::vec::Vec::new(), |root, ceiling| {
+                let located = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|error| panic!("{error}"));
+                let laid = with_layout(root, "", |units, _| Ok(units.manifests[usize::try_from(units.root.0).unwrap_or(usize::MAX)].as_str() == MANIFEST)).expect("the layout");
                 assert!(laid, "the oracle: the layout's root is the start folder's manifest");
-                assert_eq!((located.at, located.member), ("", ""));
+                assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""));
             });
         }
         // `b`'s manifest is no TOML: the root is still found, and the layout refuses it.
         let mut files = two_members();
         files[3].1 = "[package\n".into();
-        started(&as_files(&files), std::vec::Vec::new(), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!((located.at, located.member), ("", ""));
-            refused(with_layout(root, "", frame, |_, _| Ok(())), "the layout refuses `b`");
+        started(&as_files(&files), std::vec::Vec::new(), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""));
+            refused(with_layout(root, "", |_, _| Ok(())), "the layout refuses `b`");
             // CONTROL: from `a`, the layout is walked, and it refuses.
-            refused(locate_at(root, Some(ceiling), &Checkout::Under("a".into()), None, frame), "a member's folder reads the layout");
+            refused(locate_at(root, Some(ceiling), &Checkout::Under("a".into()), None), "a member's folder reads the layout");
         });
     }
 
@@ -2934,10 +2878,10 @@ mod tests {
         let files = two_members();
         let placed: std::vec::Vec<(std::string::String, &str)> = files.iter().map(|(path, text)| (std::format!("ws/{path}"), text.as_str())).collect();
         let placed: std::vec::Vec<(&str, &str)> = placed.iter().map(|(path, text)| (path.as_str(), *text)).collect();
-        started(&placed, std::vec::Vec::new(), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Under("ws/b".into()), None, frame).unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!((located.at, located.member), ("ws", "b"));
-            let tested = test_packages(&located.root, Select { member: located.member, ..Select::NONE }, frame).unwrap_or_else(|error| panic!("{error}"));
+        started(&placed, std::vec::Vec::new(), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Under("ws/b".into()), None).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("ws", "b"));
+            let tested = test_packages(&located.root, Select { member: &located.member, ..Select::NONE }).unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(tested, ["b"]);
         });
     }
@@ -2947,12 +2891,12 @@ mod tests {
     #[test]
     fn packages_are_selected_by_every_p() {
         let files = two_members();
-        started(&as_files(&files), std::vec::Vec::new(), |frame, root, _| {
-            let both = test_packages(root, asked(&["b", "a", "b"]), frame).unwrap_or_else(|error| panic!("{error}"));
+        started(&as_files(&files), std::vec::Vec::new(), |root, _| {
+            let both = test_packages(root, asked(&["b", "a", "b"])).unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(both, ["a", "b"]);
-            let over = test_packages(root, Select { member: "a", ..asked(&["b"]) }, frame).unwrap_or_else(|error| panic!("{error}"));
+            let over = test_packages(root, Select { member: "a", ..asked(&["b"]) }).unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(over, ["b"]);
-            match test_packages(root, asked(&["c"]), frame) {
+            match test_packages(root, asked(&["c"])) {
                 Err(CliError::RunPackage(why)) => {
                     assert_eq!(why, PickError::NoSuchPackage { asked: owned("c"), packages: strings(&["a", "b"]) });
                     let words = why.to_string();
@@ -2961,14 +2905,15 @@ mod tests {
                 other => panic!("an unknown `-p` is refused by name: {:?}", other.map(|names| names.len())),
             }
             let two = Select { package: Some("b"), ..asked(&["a", "b"]) };
-            refused_as(pick(root, two, frame), |e| matches!(e, CliError::RunPackage(PickError::SeveralPackages { .. })), "one program picked from two packages");
+            refused_as(pick(root, two), |e| matches!(e, CliError::RunPackage(PickError::SeveralPackages { .. })), "one program picked from two packages");
             // Multi-package `-p` with `--bin` resolves the unique matching binary across the selected set.
             let multi_bin = Select { bin: Some("a"), ..asked(&["a", "b"]) };
-            let picked_bin = pick(root, multi_bin, frame).unwrap_or_else(|error| panic!("{error}"));
+            let picked_bin = pick(root, multi_bin).unwrap_or_else(|error| panic!("{error}"));
+            let picked_bin = picked_bin.view();
             assert_eq!((picked_bin.package, picked_bin.bin), ("a", "a"));
             let missing_bin = Select { bin: Some("nope"), ..asked(&["a", "b"]) };
             refused_as(
-                pick(root, missing_bin, frame),
+                pick(root, missing_bin),
                 |e| matches!(e, CliError::RunPackage(PickError::NoSuchBin { .. })),
                 "missing bin across multi-package selection",
             );
@@ -2979,7 +2924,7 @@ mod tests {
             );
             // A member folder no member is at is refused with the members.
             refused_as(
-                test_packages(root, Select { member: "c", ..Select::NONE }, frame),
+                test_packages(root, Select { member: "c", ..Select::NONE }),
                 |e| matches!(e, CliError::RunPackage(PickError::NotAMember { .. })),
                 "a member folder no member is at",
             );
@@ -2991,10 +2936,10 @@ mod tests {
     #[test]
     fn test_bin_keeps_the_packages_with_it() {
         let files = two_members();
-        started(&as_files(&files), std::vec::Vec::new(), |frame, root, _| {
-            let kept = test_packages(root, Select { bin: Some("a"), ..Select::NONE }, frame).unwrap_or_else(|error| panic!("{error}"));
+        started(&as_files(&files), std::vec::Vec::new(), |root, _| {
+            let kept = test_packages(root, Select { bin: Some("a"), ..Select::NONE }).unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(kept, ["a"]);
-            match test_packages(root, Select { bin: Some("nope"), ..Select::NONE }, frame) {
+            match test_packages(root, Select { bin: Some("nope"), ..Select::NONE }) {
                 Err(CliError::RunPackage(why)) => assert_eq!(why, PickError::TestBin { asked: owned("nope"), bins: strings(&["a/a"]) }),
                 other => panic!("an unknown `--bin` is refused: {:?}", other.map(|names| names.len())),
             }
@@ -3010,24 +2955,24 @@ mod tests {
         let member = inheriting("a");
         let files = [("Cargo.toml", member.as_str()), ("src/lib.rs", "")];
         let claims = "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nedition = \"2021\"\n";
-        started(&files, above_with("a", claims), |frame, root, ceiling| match locate_at(root, Some(ceiling), &Checkout::Here, None, frame) {
+        started(&files, above_with("a", claims), |root, ceiling| match locate_at(root, Some(ceiling), &Checkout::Here, None) {
             Err(CliError::RunPackage(why)) => assert_eq!(why, PickError::RootAboveStart { manifest: owned("../Cargo.toml"), package: owned(".") }),
             Err(other) => panic!("the root above is named, not: {other}"),
             Ok(located) => panic!("a root above was taken as {:?}", (located.at, located.member)),
         });
         let excludes = "[workspace]\nmembers = []\nexclude = [\"a\"]\n";
-        started(&files, above_with("a", excludes), |frame, root, ceiling| {
-            refused_as(locate_at(root, Some(ceiling), &Checkout::Here, None, frame), |e| matches!(e, CliError::Program(crate::ManifestRefused { .. })), "a member the root above excludes");
+        started(&files, above_with("a", excludes), |root, ceiling| {
+            refused_as(locate_at(root, Some(ceiling), &Checkout::Here, None), |e| matches!(e, CliError::Program(crate::ManifestRefused { .. })), "a member the root above excludes");
         });
         let lone = package("a");
         let files = [("Cargo.toml", lone.as_str()), ("src/main.rs", "fn main() {}")];
-        started(&files, std::vec::Vec::new(), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!((located.at, located.member), ("", ""));
+        started(&files, std::vec::Vec::new(), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""));
         });
         // No manifest anywhere: refused by the start folder.
-        started(&[("src/main.rs", "fn main() {}")], std::vec::Vec::new(), |frame, root, ceiling| {
-            refused_as(locate_at(root, Some(ceiling), &Checkout::Here, None, frame), |e| matches!(e, CliError::RunPackage(PickError::NoManifest { .. })), "no manifest anywhere");
+        started(&[("src/main.rs", "fn main() {}")], std::vec::Vec::new(), |root, ceiling| {
+            refused_as(locate_at(root, Some(ceiling), &Checkout::Here, None), |e| matches!(e, CliError::RunPackage(PickError::NoManifest { .. })), "no manifest anywhere");
         });
     }
 
@@ -3041,26 +2986,26 @@ mod tests {
     fn standalone_package_locate_preserves_workspace_discovery_rules() {
         let lone = package("solo");
         let files = [("Cargo.toml", lone.as_str()), ("src/lib.rs", "pub fn f() {}")];
-        started(&files, std::vec::Vec::new(), |frame, root, ceiling| {
-            let here = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((here.at, here.member), ("", ""));
-            let from_src = locate_at(root, Some(ceiling), &Checkout::Under("src".into()), None, frame).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((from_src.at, from_src.member), ("", ""));
+        started(&files, std::vec::Vec::new(), |root, ceiling| {
+            let here = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((here.at.as_str(), here.member.as_str()), ("", ""));
+            let from_src = locate_at(root, Some(ceiling), &Checkout::Under("src".into()), None).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((from_src.at.as_str(), from_src.member.as_str()), ("", ""));
         });
         // Standalone package nested beneath the start folder with no parent workspace.
         let nested = [("sub/Cargo.toml", lone.as_str()), ("sub/src/lib.rs", "")];
-        started(&nested, std::vec::Vec::new(), |frame, root, ceiling| {
+        started(&nested, std::vec::Vec::new(), |root, ceiling| {
             for given in ["sub", "sub/src"] {
-                let located = locate_at(root, Some(ceiling), &Checkout::Under(given.into()), None, frame).unwrap_or_else(|e| panic!("{given}: {e}"));
-                assert_eq!((located.at, located.member), ("sub", ""), "given {given}");
+                let located = locate_at(root, Some(ceiling), &Checkout::Under(given.into()), None).unwrap_or_else(|e| panic!("{given}: {e}"));
+                assert_eq!((located.at.as_str(), located.member.as_str()), ("sub", ""), "given {given}");
             }
         });
         // A comment `# [workspace]` must NOT fool the `[workspace]` fast path: parent workspace
         // above the start folder is still discovered.
         let commented = std::format!("# [workspace]\n{lone}");
         let claims = "[workspace]\nmembers = [\"solo\"]\n";
-        started(&[("Cargo.toml", commented.as_str()), ("src/lib.rs", "")], above_with("solo", claims), |frame, root, ceiling| {
-            match locate_at(root, Some(ceiling), &Checkout::Here, None, frame) {
+        started(&[("Cargo.toml", commented.as_str()), ("src/lib.rs", "")], above_with("solo", claims), |root, ceiling| {
+            match locate_at(root, Some(ceiling), &Checkout::Here, None) {
                 Err(CliError::RunPackage(why)) => assert_eq!(why, PickError::RootAboveStart { manifest: owned("../Cargo.toml"), package: owned(".") }),
                 Err(other) => panic!("the root above is named, not: {other}"),
                 Ok(located) => panic!("a root above was taken as {:?}", (located.at, located.member)),
@@ -3068,15 +3013,15 @@ mod tests {
         });
         // Excluded by parent workspace above: standalone without inheritance succeeds.
         let excludes = "[workspace]\nmembers = []\nexclude = [\"solo\"]\n";
-        started(&files, above_with("solo", excludes), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((located.at, located.member), ("", ""));
+        started(&files, above_with("solo", excludes), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""));
         });
         // Excluded by parent workspace above, but inherits a dependency: falls through to `Layout`
         // and refuses with `ManifestRefused`.
         let dep_inherit = std::format!("{lone}\n[dependencies]\nfoo = {{ workspace = true }}\n");
-        started(&[("Cargo.toml", dep_inherit.as_str()), ("src/lib.rs", "")], above_with("solo", excludes), |frame, root, ceiling| {
-            refused_as(locate_at(root, Some(ceiling), &Checkout::Here, None, frame), |e| matches!(e, CliError::Program(crate::ManifestRefused { .. })), "an excluded package that inherits a dependency");
+        started(&[("Cargo.toml", dep_inherit.as_str()), ("src/lib.rs", "")], above_with("solo", excludes), |root, ceiling| {
+            refused_as(locate_at(root, Some(ceiling), &Checkout::Here, None), |e| matches!(e, CliError::Program(crate::ManifestRefused { .. })), "an excluded package that inherits a dependency");
         });
         // Explicit `package.workspace = ".."` beneath start resolves the named workspace root.
         let explicit_ws = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\nworkspace = \"..\"\n";
@@ -3085,9 +3030,9 @@ mod tests {
             ("a/Cargo.toml", explicit_ws),
             ("a/src/lib.rs", ""),
         ];
-        started(&ws_files, std::vec::Vec::new(), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Under("a".into()), None, frame).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((located.at, located.member), ("", "a"));
+        started(&ws_files, std::vec::Vec::new(), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Under("a".into()), None).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", "a"));
         });
     }
 
@@ -3095,32 +3040,32 @@ mod tests {
     fn fast_test_selection_classifies_root_manifests_without_layout() {
         // 1. Standalone package -> Standalone(name) for default select; NeedsMembers for -p/--bin/member.
         let solo = package("solo");
-        checkout(&[("Cargo.toml", solo.as_str())], |frame, root| {
-            let f = fast_test_selection(root, Select::NONE, frame).expect("fast solo");
-            assert!(matches!(f, FastTestSelection::Standalone("solo")));
-            let with_p = fast_test_selection(root, Select { test_packages: &["solo"], ..Select::NONE }, frame).expect("with -p");
+        checkout(&[("Cargo.toml", solo.as_str())], |root| {
+            let f = fast_test_selection(root, Select::NONE).expect("fast solo");
+            assert!(matches!(f, FastTestSelection::Standalone(name) if name == "solo"));
+            let with_p = fast_test_selection(root, Select { test_packages: &["solo"], ..Select::NONE }).expect("with -p");
             assert!(matches!(with_p, FastTestSelection::NeedsMembers));
-            let with_bin = fast_test_selection(root, Select { bin: Some("app"), ..Select::NONE }, frame).expect("with --bin");
+            let with_bin = fast_test_selection(root, Select { bin: Some("app"), ..Select::NONE }).expect("with --bin");
             assert!(matches!(with_bin, FastTestSelection::NeedsMembers));
-            let with_member = fast_test_selection(root, Select { member: "sub", ..Select::NONE }, frame).expect("with member");
+            let with_member = fast_test_selection(root, Select { member: "sub", ..Select::NONE }).expect("with member");
             assert!(matches!(with_member, FastTestSelection::NeedsMembers));
         });
 
         // 2. Virtual workspace without default-members -> AllWorkspaceMembers; with default-members -> NeedsMembers.
-        checkout(&[("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")], |frame, root| {
-            let f = fast_test_selection(root, Select::NONE, frame).expect("fast virtual");
+        checkout(&[("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")], |root| {
+            let f = fast_test_selection(root, Select::NONE).expect("fast virtual");
             assert!(matches!(f, FastTestSelection::AllWorkspaceMembers));
         });
-        checkout(&[("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\ndefault-members = [\"crates/a\"]\n")], |frame, root| {
-            let f = fast_test_selection(root, Select::NONE, frame).expect("fast virtual defaults");
+        checkout(&[("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\ndefault-members = [\"crates/a\"]\n")], |root| {
+            let f = fast_test_selection(root, Select::NONE).expect("fast virtual defaults");
             assert!(matches!(f, FastTestSelection::NeedsMembers));
         });
 
         // 3. Root-package workspace (ripgrep shape) -> RootPackage(name).
         let rg_root = std::format!("{}\n[workspace]\nmembers = [\"crates/*\"]\n", package("ripgrep"));
-        checkout(&[("Cargo.toml", rg_root.as_str())], |frame, root| {
-            let f = fast_test_selection(root, Select::NONE, frame).expect("fast ripgrep");
-            assert!(matches!(f, FastTestSelection::RootPackage("ripgrep")));
+        checkout(&[("Cargo.toml", rg_root.as_str())], |root| {
+            let f = fast_test_selection(root, Select::NONE).expect("fast ripgrep");
+            assert!(matches!(f, FastTestSelection::RootPackage(name) if name == "ripgrep"));
         });
     }
 
@@ -3138,9 +3083,9 @@ mod tests {
         // Leading BOM + comments + `[workspace]` locates directly without scanning parent dirs.
         let bom_ws = "\u{FEFF}# leading comment\n\n[ workspace ] # root\nmembers = [\"a\"]\n";
         let files = [("Cargo.toml", bom_ws), ("a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")];
-        started(&files, above_with("child", "[workspace]\nmembers = [\"child\"]\n"), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Here, None, frame).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((located.at, located.member), ("", ""));
+        started(&files, above_with("child", "[workspace]\nmembers = [\"child\"]\n"), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Here, None).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""));
         });
     }
 
@@ -3176,29 +3121,30 @@ shared.workspace = true
             ("apps/helper/Cargo.toml", helper_toml.as_str()),
             ("apps/helper/src/lib.rs", ""),
         ];
-        started(&files, std::vec::Vec::new(), |frame, root, ceiling| {
-            let located = locate_at(root, Some(ceiling), &Checkout::Here, Some("apps/Cargo.toml"), frame)
+        started(&files, std::vec::Vec::new(), |root, ceiling| {
+            let located = locate_at(root, Some(ceiling), &Checkout::Here, Some("apps/Cargo.toml"))
                 .unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((located.at, located.member), ("", ""), "anchor stays at repo root");
+            assert_eq!((located.at.as_str(), located.member.as_str()), ("", ""), "anchor stays at repo root");
 
-            let picked = pick_with_manifest(&located.root, Select::NONE, Some("apps/Cargo.toml"), frame)
+            let picked = pick_with_manifest(&located.root, Select::NONE, Some("apps/Cargo.toml"))
                 .unwrap_or_else(|e| panic!("{e}"));
+            let picked = picked.view();
             assert_eq!(
                 (picked.package, picked.bin, picked.manifest, picked.root),
                 ("demo", "demo", "apps/demo/Cargo.toml", "apps/demo/src/main.rs")
             );
 
-            let sel = test_selection_with_manifest(&located.root, Select::NONE, Some("apps/Cargo.toml"), frame)
+            let sel = test_selection_with_manifest(&located.root, Select::NONE, Some("apps/Cargo.toml"))
                 .unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(sel.packages, &["demo"]);
             assert_eq!(sel.total_members, 2);
 
-            let member_loc = locate_at(root, Some(ceiling), &Checkout::Here, Some("apps/demo/Cargo.toml"), frame)
+            let member_loc = locate_at(root, Some(ceiling), &Checkout::Here, Some("apps/demo/Cargo.toml"))
                 .unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((member_loc.at, member_loc.member), ("", "apps/demo"));
+            assert_eq!((member_loc.at.as_str(), member_loc.member.as_str()), ("", "apps/demo"));
 
             refused_as(
-                locate_at(root, Some(ceiling), &Checkout::Here, Some("missing/Cargo.toml"), frame),
+                locate_at(root, Some(ceiling), &Checkout::Here, Some("missing/Cargo.toml")),
                 |e| matches!(e, CliError::RunPackage(PickError::NoManifest { .. })),
                 "missing --manifest-path is refused",
             );
@@ -3232,34 +3178,34 @@ inner = { path = \"../../../libs/inner\" }
             ("isolated/solo/Cargo.toml", solo_toml.as_str()),
             ("isolated/solo/src/lib.rs", ""),
         ];
-        started(&files, std::vec::Vec::new(), |frame, root, ceiling| {
-            let loc = locate_at(root, Some(ceiling), &Checkout::Under("workspaces/w".into()), None, frame)
+        started(&files, std::vec::Vec::new(), |root, ceiling| {
+            let loc = locate_at(root, Some(ceiling), &Checkout::Under("workspaces/w".into()), None)
                 .unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((loc.at, loc.member, loc.manifest), ("", "", Some("workspaces/w/Cargo.toml")));
+            assert_eq!((loc.at.as_str(), loc.member.as_str(), loc.manifest.as_deref()), ("", "", Some("workspaces/w/Cargo.toml")));
 
-            let member_loc = locate_at(root, Some(ceiling), &Checkout::Under("workspaces/w/app".into()), None, frame)
+            let member_loc = locate_at(root, Some(ceiling), &Checkout::Under("workspaces/w/app".into()), None)
                 .unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(
-                (member_loc.at, member_loc.member, member_loc.manifest),
+                (member_loc.at.as_str(), member_loc.member.as_str(), member_loc.manifest.as_deref()),
                 ("", "workspaces/w/app", Some("workspaces/w/Cargo.toml"))
             );
 
             // Control: a nested workspace without parent path deps still narrows to its own dir.
-            let iso = locate_at(root, Some(ceiling), &Checkout::Under("isolated".into()), None, frame)
+            let iso = locate_at(root, Some(ceiling), &Checkout::Under("isolated".into()), None)
                 .unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((iso.at, iso.member, iso.manifest), ("isolated", "", None));
+            assert_eq!((iso.at.as_str(), iso.member.as_str(), iso.manifest.as_deref()), ("isolated", "", None));
         });
     }
 
     #[test]
     fn nonexistent_positional_dir_fails_immediately_with_remote_hint() {
         let files = two_members();
-        started(&as_files(&files), std::vec::Vec::new(), |frame, root, ceiling| {
+        started(&as_files(&files), std::vec::Vec::new(), |root, ceiling| {
             // `blaze run github` / `crate` / `https` inside a workspace root MUST fail immediately
             // with `NoSuchDir` + remote-spec hint, NEVER walking up into the enclosing workspace!
             for raw in ["github", "crate", "https"] {
                 let checkout = Checkout::Under(raw.into());
-                match locate_at(root, Some(ceiling), &checkout, None, frame) {
+                match locate_at(root, Some(ceiling), &checkout, None) {
                     Err(CliError::RunPackage(PickError::NoSuchDir { dir })) => {
                         assert_eq!(dir.as_ref(), raw);
                         let rendered = PickError::NoSuchDir { dir }.to_string();
@@ -3276,7 +3222,7 @@ inner = { path = \"../../../libs/inner\" }
             }
             // Any ordinary missing directory fails cleanly naming the path without falling back to `.`.
             let missing = Checkout::Under("does-not-exist".into());
-            match locate_at(root, Some(ceiling), &missing, None, frame) {
+            match locate_at(root, Some(ceiling), &missing, None) {
                 Err(CliError::RunPackage(PickError::NoSuchDir { dir })) => {
                     assert_eq!(dir.as_ref(), "does-not-exist");
                     let rendered = PickError::NoSuchDir { dir }.to_string();
@@ -3288,7 +3234,7 @@ inner = { path = \"../../../libs/inner\" }
             }
             // Passing a regular file path fails cleanly with `NotADirectory`.
             let file_path = Checkout::Under("Cargo.toml".into());
-            match locate_at(root, Some(ceiling), &file_path, None, frame) {
+            match locate_at(root, Some(ceiling), &file_path, None) {
                 Err(CliError::RunPackage(PickError::NotADirectory { path })) => {
                     assert_eq!(path.as_ref(), "Cargo.toml");
                 }
@@ -3306,7 +3252,6 @@ inner = { path = \"../../../libs/inner\" }
     fn package_index_hits_invalidates_and_rejects_previous_magic() {
         let sandbox = tempfile::Builder::new().prefix("pkg-index-").tempdir_in(".").expect("tempdir");
         let root = sandbox.path();
-        let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
         let write = |path: &str, text: &str| {
             let full = root.join(path);
             std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
@@ -3323,7 +3268,7 @@ inner = { path = \"../../../libs/inner\" }
 
         // A cold call misses and builds the workspace package index.
         let (h0, m0) = pkg_index_counts();
-        let sel1 = test_selection(root, asked(&["alpha"]), &frame).expect("cold -p alpha");
+        let sel1 = test_selection(root, asked(&["alpha"])).expect("cold -p alpha");
         let (h1, m1) = pkg_index_counts();
         assert_eq!(sel1.packages, ["alpha"]);
         assert_eq!(sel1.total_members, 2);
@@ -3332,13 +3277,13 @@ inner = { path = \"../../../libs/inner\" }
 
         // Let the native filesystem stamps settle before asking for a validated hit.
         std::thread::sleep(core::time::Duration::from_millis(50));
-        let sel_settle = test_selection(root, asked(&["beta"]), &frame).expect("settle -p beta");
+        let sel_settle = test_selection(root, asked(&["beta"])).expect("settle -p beta");
         assert_eq!(sel_settle.packages, ["beta"]);
         let (h3, m3) = pkg_index_counts();
         assert_eq!(h3 - h1, 0, "re-indexing after racy write misses once to write settled stamps");
         assert_eq!(m3 - m1, 1);
 
-        let sel_hit = test_selection(root, asked(&["alpha"]), &frame).expect("warm hit -p alpha");
+        let sel_hit = test_selection(root, asked(&["alpha"])).expect("warm hit -p alpha");
         let (h4, m4) = pkg_index_counts();
         assert_eq!(sel_hit.packages, ["alpha"]);
         assert_eq!(sel_hit.total_members, 2);
@@ -3346,7 +3291,8 @@ inner = { path = \"../../../libs/inner\" }
         assert_eq!(m4 - m3, 0, "warm settled repeat must not miss");
 
         // `pick` also shares the exact same validated BPI1 index and hits!
-        let picked_hit = pick(root, Select { package: Some("alpha"), ..Select::NONE }, &frame).expect("warm hit pick");
+        let picked_hit = pick(root, Select { package: Some("alpha"), ..Select::NONE }).expect("warm hit pick");
+        let picked_hit = picked_hit.view();
         let (h5, m5) = pkg_index_counts();
         assert_eq!((picked_hit.package, picked_hit.bin, picked_hit.root), ("alpha", "alpha", "crates/a/src/main.rs"));
         assert_eq!(h5 - h4, 1, "warm pick MUST hit BPI1 index");
@@ -3356,14 +3302,14 @@ inner = { path = \"../../../libs/inner\" }
         let renamed = package("alpha-renamed");
         write("crates/a/Cargo.toml", &renamed);
         std::thread::sleep(core::time::Duration::from_millis(50));
-        let sel_renamed = test_selection(root, asked(&["alpha-renamed"]), &frame).expect("renamed pkg");
+        let sel_renamed = test_selection(root, asked(&["alpha-renamed"])).expect("renamed pkg");
         let (h6, m6) = pkg_index_counts();
         assert_eq!(sel_renamed.packages, ["alpha-renamed"]);
         assert_eq!(h6 - h5, 0, "manifest edit MUST invalidate BPI1 index");
         assert_eq!(m6 - m5, 1);
 
         // Next call after settled refresh hits again.
-        let sel_hit2 = test_selection(root, asked(&["alpha-renamed"]), &frame).expect("warm hit after rename");
+        let sel_hit2 = test_selection(root, asked(&["alpha-renamed"])).expect("warm hit after rename");
         let (h7, m7) = pkg_index_counts();
         assert_eq!(sel_hit2.packages, ["alpha-renamed"]);
         assert_eq!(h7 - h6, 1);
@@ -3374,7 +3320,7 @@ inner = { path = \"../../../libs/inner\" }
         write("crates/c/Cargo.toml", &c_toml);
         write("crates/c/src/lib.rs", "");
         std::thread::sleep(core::time::Duration::from_millis(50));
-        let sel_gamma = test_selection(root, asked(&["gamma"]), &frame).expect("new glob member");
+        let sel_gamma = test_selection(root, asked(&["gamma"])).expect("new glob member");
         let (h8, m8) = pkg_index_counts();
         assert_eq!(sel_gamma.packages, ["gamma"]);
         assert_eq!(sel_gamma.total_members, 3);
@@ -3384,7 +3330,7 @@ inner = { path = \"../../../libs/inner\" }
         // Edit root Cargo.toml `default-members` -> immediate invalidation.
         write("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\ndefault-members = [\"crates/b\"]\n");
         std::thread::sleep(core::time::Duration::from_millis(50));
-        let sel_defaults = test_selection(root, Select::NONE, &frame).expect("default-members");
+        let sel_defaults = test_selection(root, Select::NONE).expect("default-members");
         let (h9, m9) = pkg_index_counts();
         assert_eq!(sel_defaults.packages, ["beta"]);
         assert_eq!(sel_defaults.total_members, 3);
@@ -3393,7 +3339,7 @@ inner = { path = \"../../../libs/inner\" }
 
         // Corrupt/older magic on disk -> cleanly misses and rebuilds.
         std::fs::write(root.join(PKG_INDEX_DEFAULT.as_str()), b"BPI0corrupt").expect("corrupt index");
-        let sel_rebuilt = test_selection(root, asked(&["gamma"]), &frame).expect("rebuilt after corrupt");
+        let sel_rebuilt = test_selection(root, asked(&["gamma"])).expect("rebuilt after corrupt");
         let (h10, m10) = pkg_index_counts();
         assert_eq!(sel_rebuilt.packages, ["gamma"]);
         assert_eq!(h10 - h9, 0, "corrupt/older magic must miss and rebuild");
@@ -3403,7 +3349,7 @@ inner = { path = \"../../../libs/inner\" }
             .expect("oversized index")
             .set_len(super::MAX_PKG_INDEX_BYTES + 1)
             .expect("sparse oversized index");
-        let sel_bounded = test_selection(root, asked(&["gamma"]), &frame).expect("rebuilt after oversized index");
+        let sel_bounded = test_selection(root, asked(&["gamma"])).expect("rebuilt after oversized index");
         let (h11, m11) = pkg_index_counts();
         assert_eq!(sel_bounded.packages, ["gamma"]);
         assert_eq!(h11 - h10, 0, "oversized index must miss without reading it");
@@ -3423,7 +3369,7 @@ inner = { path = \"../../../libs/inner\" }
     fn started_above<T>(
         files: &[(&str, &str)],
         above: &[(&str, &[(&str, &str)])],
-        read: impl FnOnce(&Frame, &Path, &Path) -> T,
+        read: impl FnOnce(&Path, &Path) -> T,
     ) -> T {
         started(
             files,
@@ -3479,11 +3425,11 @@ grimrply = { path = \"vendor/grimrply\" }
             ("reencode/v5/Cargo.toml", v5_toml),
             ("reencode/v5/vendor/grimrply/Cargo.toml", grimrply_toml.as_str()),
         ];
-        started_above(&files, &[("verify-worker", above_files)], |frame, root, ceiling| {
-            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(verify_toml.as_bytes()), frame)
+        started_above(&files, &[("verify-worker", above_files)], |root, ceiling| {
+            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(verify_toml.as_bytes()))
                 .expect("plan enclosing anchor");
             assert_eq!(plan,
-            Some(WidenedAnchor { up: 1, at: "..", root: "verify-worker", member: "" }));
+            Some(WidenedAnchor { up: 1, at: "..".to_owned(), root: "verify-worker".to_owned(), member: "".to_owned() }));
         });
 
         // 2. 2-level sub-package (`storage/router` depending on `../dependencies` and `../../reencode/v5`).
@@ -3504,11 +3450,11 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
             (".git/HEAD", "ref: refs/heads/main\n"),
             ("reencode/v5/Cargo.toml", v5_toml),
         ];
-        started_above(&router_files, &[("router", router_up1), ("storage", router_up2)], |frame, root, ceiling| {
-            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(router_toml.as_bytes()), frame)
+        started_above(&router_files, &[("router", router_up1), ("storage", router_up2)], |root, ceiling| {
+            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(router_toml.as_bytes()))
                 .expect("plan 2-level enclosing anchor");
             assert_eq!(plan,
-            Some(WidenedAnchor { up: 2, at: "../..", root: "storage/router", member: "" }));
+            Some(WidenedAnchor { up: 2, at: "../..".to_owned(), root: "storage/router".to_owned(), member: "".to_owned() }));
         });
 
         // 3. Intermediate dir (`storage/`) with `Checkout::Under("router")` climbing above `storage/`.
@@ -3518,11 +3464,11 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
             ("dependencies/Cargo.toml", deps_toml.as_str()),
             ("dependencies/src/lib.rs", ""),
         ];
-        started_above(&storage_files, &[("storage", router_up2)], |frame, root, ceiling| {
-            let plan = plan_enclosing_anchor(root, Some(ceiling), "router", "", Some(router_toml.as_bytes()), frame)
+        started_above(&storage_files, &[("storage", router_up2)], |root, ceiling| {
+            let plan = plan_enclosing_anchor(root, Some(ceiling), "router", "", Some(router_toml.as_bytes()))
                 .expect("plan intermediate enclosing anchor");
             assert_eq!(plan,
-            Some(WidenedAnchor { up: 1, at: "..", root: "storage/router", member: "" }));
+            Some(WidenedAnchor { up: 1, at: "..".to_owned(), root: "storage/router".to_owned(), member: "".to_owned() }));
         });
 
         // 4. Standalone crate with NO `path = "../..."` in Cargo.toml, ONLY repo-internal `#[path = "../../..."]`.
@@ -3533,11 +3479,11 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
             (".git/HEAD", "ref: refs/heads/main\n"),
             ("coordinator/src/credentials.rs", "pub const OK: u32 = 1;\n"),
         ];
-        started_above(&solo_files, &[("solo-tool", solo_up)], |frame, root, ceiling| {
-            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(solo_toml.as_bytes()), frame)
+        started_above(&solo_files, &[("solo-tool", solo_up)], |root, ceiling| {
+            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(solo_toml.as_bytes()))
                 .expect("plan #[path] enclosing anchor");
             assert_eq!(plan,
-            Some(WidenedAnchor { up: 1, at: "..", root: "solo-tool", member: "" }));
+            Some(WidenedAnchor { up: 1, at: "..".to_owned(), root: "solo-tool".to_owned(), member: "".to_owned() }));
         });
 
         // 5. Same standalone `#[path]` crate invoked via `Checkout::Under("solo-tool")` from repo root.
@@ -3546,10 +3492,10 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
             ("solo-tool/Cargo.toml", solo_toml.as_str()),
             ("solo-tool/src/main.rs", solo_main),
         ];
-        started_above(&repo_files, &[], |frame, root, ceiling| {
-            let loc = locate_at(root, Some(ceiling), &Checkout::Under("solo-tool".into()), None, frame)
+        started_above(&repo_files, &[], |root, ceiling| {
+            let loc = locate_at(root, Some(ceiling), &Checkout::Under("solo-tool".into()), None)
                 .unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!((loc.at, loc.member, loc.manifest), ("", "", Some("solo-tool/Cargo.toml")));
+            assert_eq!((loc.at.as_str(), loc.member.as_str(), loc.manifest.as_deref()), ("", "", Some("solo-tool/Cargo.toml")));
         });
     }
 
@@ -3585,18 +3531,18 @@ leaf = { path = \"../../leaf\" }
         let up1_trans: &[(&str, &str)] = &[("mid/Cargo.toml", mid_with_leaf)];
         let up2_leaf: &[(&str, &str)] = &[("leaf/Cargo.toml", leaf_toml.as_str())];
         let up3_unrel: &[(&str, &str)] = &[("unrelated/Cargo.toml", "[package]\nname = \"u\"\nversion = \"0.1.0\"\n")];
-        started_above(&app_files, &[("app", up1_trans), ("b", up2_leaf), ("a", up3_unrel)], |frame, root, ceiling| {
-            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(app_toml.as_bytes()), frame)
+        started_above(&app_files, &[("app", up1_trans), ("b", up2_leaf), ("a", up3_unrel)], |root, ceiling| {
+            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(app_toml.as_bytes()))
                 .expect("plan non-git transitive");
-            assert_eq!(plan, Some(WidenedAnchor { up: 2, at: "../..", root: "b/app", member: "" }));
+            assert_eq!(plan, Some(WidenedAnchor { up: 2, at: "../..".to_owned(), root: "b/app".to_owned(), member: "".to_owned() }));
         });
 
         // Control: 1-level sibling dep without transitive climb picks exact LCA `up = 1` (NOT `up = 2`).
         let up1_solo: &[(&str, &str)] = &[("mid/Cargo.toml", mid_solo.as_str())];
-        started_above(&app_files, &[("app", up1_solo), ("b", up2_leaf)], |frame, root, ceiling| {
-            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(app_toml.as_bytes()), frame)
+        started_above(&app_files, &[("app", up1_solo), ("b", up2_leaf)], |root, ceiling| {
+            let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(app_toml.as_bytes()))
                 .expect("plan non-git 1-level");
-            assert_eq!(plan, Some(WidenedAnchor { up: 1, at: "..", root: "app", member: "" }));
+            assert_eq!(plan, Some(WidenedAnchor { up: 1, at: "..".to_owned(), root: "app".to_owned(), member: "".to_owned() }));
         });
     }
 
@@ -3650,8 +3596,8 @@ outside = { path = \"../outside-repo\" }
         started_above(
             &[("Cargo.toml", escape_toml), ("src/lib.rs", "")],
             &[("evil", git_head)],
-            |frame, root, ceiling| {
-                let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(escape_toml.as_bytes()), frame)
+            |root, ceiling| {
+                let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(escape_toml.as_bytes()))
                     .expect("escape inside git");
                 assert_eq!(plan, None, "escaping path past .git must not widen");
             },
@@ -3661,8 +3607,8 @@ outside = { path = \"../outside-repo\" }
         started_above(
             &[(".git/HEAD", "ref: refs/heads/main\n"), ("Cargo.toml", sibling_toml), ("src/lib.rs", "")],
             &[("repo", outside_files)],
-            |frame, root, ceiling| {
-                let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(sibling_toml.as_bytes()), frame)
+            |root, ceiling| {
+                let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(sibling_toml.as_bytes()))
                     .expect("escape past local git root");
                 assert_eq!(plan, None, "must never widen above a checkout that already contains .git");
             },
@@ -3674,8 +3620,8 @@ outside = { path = \"../outside-repo\" }
         started_above(
             &[("Cargo.toml", plain_toml.as_str()), ("src/main.rs", evil_src)],
             &[("evil-attr", git_head)],
-            |frame, root, ceiling| {
-                let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(plain_toml.as_bytes()), frame)
+            |root, ceiling| {
+                let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(plain_toml.as_bytes()))
                     .expect("escape #[path] inside git");
                 assert_eq!(plan, None, "escaping #[path] past .git must not widen");
             },
@@ -3690,8 +3636,8 @@ outside = { path = \"../outside-repo\" }
             started_above(
                 &[("Cargo.toml", toml), ("src/lib.rs", "")],
                 &[("app", unrelated_files)],
-                |frame, root, ceiling| {
-                    let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(toml.as_bytes()), frame)
+                |root, ceiling| {
+                    let plan = plan_enclosing_anchor(root, Some(ceiling), "", "", Some(toml.as_bytes()))
                         .expect(label);
                     assert_eq!(plan, None, "{label} must not widen");
                 },

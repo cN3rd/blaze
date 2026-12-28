@@ -7,7 +7,6 @@ use core::fmt::{self, Write as _};
 use core::time::Duration;
 
 use blaze_ladder::run::make_one::{LowerBreakdown, MakeSizes};
-use blaze_own::SharedAlloc;
 use std::vec::Vec;
 
 /// Maximum number of entries retained in each per-worker and merged top-N compile profile table
@@ -139,7 +138,7 @@ pub(crate) struct FnCompileStat {
 }
 
 impl FnCompileStat {
-    pub(crate) fn from_key(key: &FnCompileKey<'_>, alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn from_key(key: &FnCompileKey<'_>, alloc: std::alloc::Global) -> Self {
         let mut name = String::with_capacity(key.name.len());
         name.push_str(key.name);
         Self {
@@ -206,11 +205,11 @@ fn insert_bounded(
 pub(crate) struct CompileTopStats {
     pub(crate) slowest: Vec<FnCompileStat>,
     pub(crate) largest: Vec<FnCompileStat>,
-    alloc: SharedAlloc<'static>,
+    alloc: std::alloc::Global,
 }
 
 impl CompileTopStats {
-    pub(crate) fn new_in(alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
         Self {
             slowest: Vec::with_capacity(TOP_FN_LIMIT),
             largest: Vec::with_capacity(TOP_FN_LIMIT),
@@ -456,17 +455,14 @@ pub(crate) fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopSt
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Erased;
-    use blaze_mem::{Frame, Tag};
-
     use super::{
-        CompileTopStats, Duration, FnCompileKey, LowerBreakdown, SharedAlloc, String, TOP_FN_LIMIT,
+        CompileTopStats, Duration, FnCompileKey, LowerBreakdown, TOP_FN_LIMIT,
         Vec, format_lower_top_col, format_top_fn_tables, zero_lower_breakdown,
     };
 
     #[test]
     fn top_slow_and_large_bounds_eviction_and_tie_breaking() {
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
         let mut top = CompileTopStats::new_in(shared);
 
         // Insert 25 functions with distinct compile times and LIR sizes.
@@ -552,7 +548,7 @@ mod tests {
 
     #[test]
     fn breakdown_breaks_cutoff_ties_in_both_rankings() {
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
         let mut key = FnCompileKey {
             name: "tied", lower_ns: 10, lower_breakdown: zero_lower_breakdown(),
             build_ns: 10, emit_ns: 10, insts: 1, blocks: 1, frame_estimate: 0, entry_bytes: 1,
@@ -579,7 +575,7 @@ mod tests {
 
     #[test]
     fn top_slow_parallel_worker_merge_matches_sequential_for_all_schedules() {
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
         blaze_sim::check(blaze_sim::Config::cases(80), |tape| {
             let worker_count = tape.int_in(1..=8usize, "workers");
             let fn_count = tape.int_in(0..=64usize, "fns");
@@ -667,11 +663,7 @@ mod tests {
 
     #[test]
     fn top_fn_tables_render_dominant_lower_subphase() -> core::fmt::Result {
-        let Ok(frame) = Frame::with_reserve(1 << 20, Tag::Other) else {
-            panic!("could not reserve a frame for the table test");
-        };
-        let erased = Erased::new(&frame);
-        let shared = blaze_own::testing::heap().shared();
+        let shared = std::alloc::Global;
 
         let mut top = CompileTopStats::new_in(shared);
         let mut empty_tables = String::new();

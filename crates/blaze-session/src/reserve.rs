@@ -25,7 +25,6 @@
 
 use core::fmt;
 
-use blaze_own::Share;
 
 use blaze_core::{Done, Effect, FileName, IoError, MappingWrite, Tag};
 
@@ -146,7 +145,7 @@ impl Reserve {
         let tmp = FileName::new(&format!("{key}{PART}{}", tag.0))
             .expect("a valid key and numeric suffix make a valid scratch name");
         // clone: a refcount, the name the effect carries.
-        let ask = Effect::MapWrite { file: tmp.share(), len: room, tag };
+        let ask = Effect::MapWrite { file: tmp.clone(), len: room, tag };
         let reserve = Reserve {
             tmp,
             key,
@@ -174,7 +173,7 @@ impl Reserve {
 
     fn error(&self, why: Why) -> ReserveError {
         // clone: a refcount, the name the error carries.
-        ReserveError { file: self.tmp.share(), step: self.step, why }
+        ReserveError { file: self.tmp.clone(), step: self.step, why }
     }
 
     /// The completion of the effect last asked.
@@ -195,12 +194,12 @@ impl Reserve {
             (Step::Cutting, Done::Truncated) if planted => {
                 self.step = Step::Renaming;
                 // clone: refcounts, the names the effect carries.
-                Ok(Next::Ask(Effect::Rename { from: self.tmp.share(), to: self.key.share(), tag: self.tag }))
+                Ok(Next::Ask(Effect::Rename { from: self.tmp.clone(), to: self.key.clone(), tag: self.tag }))
             }
             (Step::Renaming, Done::Renamed) if planted => {
                 self.step = Step::Syncing;
                 // clone: a refcount, the name the effect carries.
-                Ok(Next::Ask(Effect::SyncExisting { file: self.key.share(), tag: self.tag }))
+                Ok(Next::Ask(Effect::SyncExisting { file: self.key.clone(), tag: self.tag }))
             }
             (Step::Syncing, Done::Synced) if planted => {
                 self.step = Step::Stored;
@@ -209,12 +208,12 @@ impl Reserve {
             (Step::Cutting, Done::Truncated) => {
                 self.step = Step::Syncing;
                 // clone: a refcount, the name the effect carries.
-                Ok(Next::Ask(Effect::SyncExisting { file: self.tmp.share(), tag: self.tag }))
+                Ok(Next::Ask(Effect::SyncExisting { file: self.tmp.clone(), tag: self.tag }))
             }
             (Step::Syncing, Done::Synced) => {
                 self.step = Step::Renaming;
                 // clone: refcounts, the names the effect carries.
-                Ok(Next::Ask(Effect::Rename { from: self.tmp.share(), to: self.key.share(), tag: self.tag }))
+                Ok(Next::Ask(Effect::Rename { from: self.tmp.clone(), to: self.key.clone(), tag: self.tag }))
             }
             (Step::Renaming, Done::Renamed) => {
                 self.step = Step::Stored;
@@ -253,7 +252,7 @@ impl Reserve {
         drop(mapping);
         self.step = Step::Cutting;
         // clone: a refcount, the name the effect carries.
-        Ok(Effect::TruncateExisting { file: self.tmp.share(), len, tag: self.tag })
+        Ok(Effect::TruncateExisting { file: self.tmp.clone(), len, tag: self.tag })
     }
 
     /// Undo the reservation, at any step before the record is stored: the mapping (if the
@@ -267,7 +266,7 @@ impl Reserve {
             Step::Mapping | Step::Mapped | Step::Cutting | Step::Syncing | Step::Renaming => {
                 self.step = Step::Removing;
                 // clone: a refcount, the name the effect carries.
-                Some(Effect::Remove { file: self.tmp.share(), tag: self.tag })
+                Some(Effect::Remove { file: self.tmp.clone(), tag: self.tag })
             }
         }
     }
@@ -275,8 +274,7 @@ impl Reserve {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
-    use super::{Done, Effect, FileName, Next, Plant, Reserve, Share, Tag, Why};
+    use super::{Done, Effect, FileName, Next, Plant, Reserve, Tag, Why};
     use blaze_core::{
         Completion, run_until_idle,
         sim::{Faults, Sim},
@@ -348,17 +346,19 @@ mod tests {
     /// number of effects (or never), the faults of `seed` failing effects at random; then what
     /// the key holds.
     fn run(seed: u64, plant: Option<Plant>) -> Ran {
+        use rand::{RngExt as _, SeedableRng as _};
+
         let fail_one_in = if seed % 3 == 0 { 0 } else { 6 };
         let mut sim = Sim::new(seed, Faults { fail_one_in, ..Faults::default() });
-        let mut rng = blaze_core::sim::Rng::new(seed);
+        let mut rng = blaze_core::sim::Rng::seed_from_u64(seed);
         let key = name("records/k");
         // Rooms around a sector and a page, and up to a few of them.
-        let room = 1u64 + rng.below(40_000);
-        let len = rng.below(room + 1);
-        let fill = ok(u8::try_from(rng.below(255))) + 1;
+        let room = rng.random_range(1u64..=40_000);
+        let len = rng.random_range(0..=room);
+        let fill = rng.random_range(1u8..=255);
         let record: Vec<u8> = (0..len).map(|i| fill.wrapping_add(i.to_le_bytes()[0])).collect();
-        let crash_after = rng.below(8);
-        let (mut reserve, first) = Reserve::new(key.share(), room, Tag(7));
+        let crash_after = rng.random_range(0u64..8);
+        let (mut reserve, first) = Reserve::new(key.clone(), room, Tag(7));
         if let Some(plant) = plant {
             reserve.plant(plant);
         }

@@ -38,7 +38,7 @@ fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
     write(&io, "app/src/lib.rs", "pub fn value() -> [u8; 2] {\n    let x: [u8; 2] = dep::hex!(\"00ff\");\n    x\n}\n");
 
     let mut cold = opts(&io, 2, true);
-    let (shelf, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, STD, SHELF_CFG, cold.heap.alloc());
+    let (shelf, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, STD, SHELF_CFG);
     for (name, bytes) in files {
         let path = io.home().join(toolchain::SHELF).join(name);
         std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");

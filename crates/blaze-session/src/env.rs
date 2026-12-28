@@ -3,7 +3,6 @@
 use std::boxed::Box;
 use crate::cpu_slots::MachineCpuSlots;
 use blaze_report::frame::Choice;
-use blaze_mem::Frame;
 use core::fmt;
 use core::num::NonZeroU32;
 
@@ -21,16 +20,15 @@ pub(crate) fn show_windows_banner(subcommand: &str) -> bool {
     !matches!(subcommand, "rpc" | "mcp" | "toolchain" | "sysroot")
 }
 
-/// A manifest refusal whose diagnostic outlives the frame used to format it.
+/// An owned manifest diagnostic.
 #[derive(Debug)]
 pub(crate) struct ManifestRefused {
     pub(crate) why: Box<str>,
 }
 
 impl ManifestRefused {
-    pub(crate) fn of(why: &dyn fmt::Display, frame: &Frame) -> Self {
-        let words = blaze_own::text::format(frame, core::format_args!("{why}"));
-        Self { why: Box::from(words.as_str()) }
+    pub(crate) fn of(why: &dyn fmt::Display) -> Self {
+        Self { why: why.to_string().into_boxed_str() }
     }
 }
 
@@ -48,7 +46,7 @@ pub(crate) fn needs_shell_quote(word: &str) -> bool {
         })
 }
 
-pub(crate) fn push_shell_word(out: &mut blaze_own::String<&Frame>, word: &str) {
+pub(crate) fn push_shell_word(out: &mut String, word: &str) {
     if !needs_shell_quote(word) {
         out.push_str(word);
         return;
@@ -64,7 +62,7 @@ pub(crate) fn push_shell_word(out: &mut blaze_own::String<&Frame>, word: &str) {
     out.push('\'');
 }
 
-pub(crate) fn push_shell_arg(out: &mut blaze_own::String<&Frame>, word: &str) {
+pub(crate) fn push_shell_arg(out: &mut String, word: &str) {
     out.push(' ');
     push_shell_word(out, word);
 }

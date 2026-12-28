@@ -10,12 +10,11 @@
 //! from <line> to <line>`.
 
 use super::{
-    Class, CliError, ContentId, Frame, Kind, Lines, Name, Tally, ViewUnit, decode, head_notes, print, print_all,
+    Class, CliError, ContentId, Kind, Lines, Name, Tally, ViewUnit, decode, head_notes, print, print_all,
     print_all_each_row,
 };
 use blaze_report::frame::Caps;
 use blaze_report::frame::plain::View;
-use blaze_mem::Tag;
 use parser::token_key::{FileTokens, TokenPlace};
 
 const EDITION: blaze_surface::Edition = crate::fix::ITEM_GRAMMAR;
@@ -30,9 +29,9 @@ const B_RS: &str = "/// The one.\npub fn only() -> u8 {\n    'c'\n}\n";
 
 /// A finding's token place: the bytes of `needle` in `text`, made a place of its item's text
 /// as a body check makes it (engine_bodies.rs `FoundAt::Tokens`), and the item's chain.
-fn place_of(text: &str, needle: &str, frame: &Frame) -> (TokenPlace, u64) {
+fn place_of(text: &str, needle: &str) -> (TokenPlace, u64) {
     let at = text.find(needle).expect("the needle is in the text");
-    let (item, end, chain) = crate::fix::item_of(text, u32::try_from(at).expect("fixture size fits u32"), Some(EDITION), frame);
+    let (item, end, chain) = crate::fix::item_of(text, u32::try_from(at).expect("fixture size fits u32"), Some(EDITION));
     let item_text = &text[usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX)];
     let from = at - usize::try_from(item).unwrap_or(usize::MAX);
     let place = TokenPlace::from_bytes(item_text, PARSER_EDITION, from..from + needle.len()).expect("the needle is whole tokens");
@@ -53,19 +52,19 @@ fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std
     let world = tempfile::Builder::new().prefix("blaze-lines-replay-").tempdir_in(".").expect("test directory");
     let root = world.path();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
-    let frame = &Frame::new(Tag::Other).expect("request frame");
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     for (path, text) in now {
         std::fs::write(root.join(path), text).expect("fixture file");
     }
     let mut lines = Lines::builder_in(alloc);
     for (n, (path, made_in, needle)) in findings.iter().enumerate() {
-        let (at, chain) = place_of(made_in, needle, frame);
+        let (at, chain) = place_of(made_in, needle);
         let name = Name::new(Kind::BodyCheck, ContentId([u8::try_from(n).expect("fixture id fits u8") + 1; 32]));
         lines.placed_tokens(name, crate::work::SYNTAX, at, path.as_bytes(), chain, EDITION, b"expected an expression");
     }
-    let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
-    let tally = print_all(root, lines.validated()?.blocks(), &mut shown, alloc, frame, &out)?;
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
+    let tally = print_all(root, lines.validated()?.blocks(), &mut shown, alloc, &out)?;
     Ok((out.into_inner().expect("output lock"), tally))
 }
 
@@ -107,7 +106,7 @@ fn a_file_is_lexed_once_however_many_places_it_holds() {
     let (again, control) = print::with_a_lex_a_place(|| printed(&files, &findings)).unwrap();
     assert_eq!(control.tail.placing.lexed, 3, "IL2 CONTROL: a lex a place counts one a place: {:?}", control.tail.placing);
     assert_eq!(again, bytes, "IL2 CONTROL: the table and a lex a place print the same bytes");
-    let profile = tally.tail.line(tally.listed, &Frame::with_reserve(1 << 16, Tag::Other).unwrap()).as_str().to_owned();
+    let profile = tally.tail.lines_line().as_str().to_owned();
     assert!(profile.contains("lines: files rendered 2 (drawn 2), replayed 0, lexed 2"), "IL2: the profile's counters: {profile}");
 }
 
@@ -140,9 +139,7 @@ fn a_stored_place_prints_at_its_line_in_todays_text() {
 #[test]
 fn every_place_from_the_table_is_the_items_own_lex() {
     const TEXT: &str = "//! inner doc\n#![allow(dead_code)]\n\n// a plain comment led item\n/// doc\n#[inline]\npub fn one(x: u32) -> u32 { /* block */ x + 1 }\n\nstruct S<'a> { a: u8, b: &'a str }\n\nimpl S<'_> {\n    // a member's comment\n    fn m(&self) -> u8 { self.a >> 1 }\n}\n\nmod inner {\n    pub const C: &str = r#\"raw \"str\"\"#;\n    /* before */ pub fn deep() -> i8 { -1 }\n}\n";
-    let frame = Frame::with_reserve(1 << 24, Tag::Other).unwrap();
-    let erased = blaze_own::Erased::new(&frame);
-    let outline = blaze_zir::file_items::outline(TEXT, EDITION, erased.handle());
+    let outline = blaze_zir::file_items::outline(TEXT, EDITION);
     let table = |text: &str| {
         let (mut keys, mut comments) = (std::vec::Vec::new(), std::vec::Vec::new());
         parser::token_key::file_tokens(text, PARSER_EDITION, |start, len| keys.push((start, len)), |start, len| comments.push((start, len))).unwrap();
@@ -196,8 +193,7 @@ fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold
     let world = tempfile::Builder::new().prefix("blaze-lines-rows-").tempdir_in(".").expect("test directory");
     let root = world.path();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
-    let frame = &Frame::new(Tag::Other).expect("request frame");
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     std::fs::write(root.join("b.rs"), B_RS).expect("fixture file");
     let base = Name::new(Kind::BodyCheck, ContentId([1; 32]));
     let mut lines = Lines::builder_in(alloc);
@@ -209,14 +205,15 @@ fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold
         if viewed {
             lines.view(name, base, at, units);
         }
-        let (place, chain) = place_of(B_RS, "'c'", frame);
+        let (place, chain) = place_of(B_RS, "'c'");
         lines.placed_tokens(name, crate::work::SYNTAX, place, b"b.rs", chain, EDITION, b"expected an expression");
     }
-    let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
+    let render_storage = crate::print::RenderStorage::default();
+    let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
     let tally = match fold {
-        true => print_all(root, lines.blocks(), &mut shown, alloc, frame, &out).unwrap(),
-        false => print_all_each_row(root, lines.blocks(), &mut shown, alloc, frame, &out).unwrap(),
+        true => print_all(root, lines.blocks(), &mut shown, alloc, &out).unwrap(),
+        false => print_all_each_row(root, lines.blocks(), &mut shown, alloc, &out).unwrap(),
     };
     let bytes = out.into_inner().expect("output lock");
     (std::string::String::from_utf8(bytes).expect("UTF-8"), tally)
@@ -275,20 +272,21 @@ fn a_body_one_unit_reaches_prints_as_before() {
 /// before D191 are refused by name (rule 26).
 #[test]
 fn a_view_entry_round_trips_and_older_forms_are_refused() -> Result<(), crate::CliError> {
-    let alloc = blaze_own::testing::heap().shared();
+    let alloc = std::alloc::Global;
     let base = Name::new(Kind::BodyCheck, ContentId([1; 32]));
     let row = Name::new(Kind::BodyCheck, ContentId([2; 32]));
     let mut lines = Lines::builder_in(alloc);
     lines.view(row, base, 1, &LIB_AND_TESTS);
     lines.note(row, Class::Head, b"a head");
     let (_, bytes) = lines.validated()?.record();
-    let last = decode(&bytes, alloc).expect("the record reads back");
+    let storage = crate::engine_lines::LineStorage::new();
+    let last = decode(&bytes, &storage).expect("the record reads back");
     let block = last.block(row).expect("the row's block");
     let mut heads: std::vec::Vec<std::string::String> = std::vec::Vec::new();
     head_notes(block, &mut |words| heads.push(words.to_owned())).expect("its entries read");
     assert_eq!(heads, ["a head"], "the VIEW entry is read past, the note kept");
     let mut older = bytes.to_vec();
     older[..4].copy_from_slice(b"BEF7");
-    assert!(decode(&older, alloc).is_err(), "BEF7 is refused");
+    assert!(decode(&older, &storage).is_err(), "BEF7 is refused");
     Ok(())
 }

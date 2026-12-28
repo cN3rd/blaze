@@ -4,7 +4,6 @@ use blaze_cli_lint::lints;
 use blaze_drive::Part;
 use blaze_ids::ContentId;
 use blaze_lint::{Findings, RootMarks, Rule, RuleSet, Scope, Span, TestBits};
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 pub(crate) use blaze_cli_lint::lints::{
@@ -25,20 +24,18 @@ pub(crate) use blaze_cli_lint::lints::{Batched, ByOffsets, Serial, Split, Struct
 use blaze_drive::{Name, Why};
 #[cfg(test)]
 use crate::work::Record;
-use std::alloc::Global;
-
-pub(crate) type StepError = lints::StepError<blaze_own::String<Global>>;
+pub(crate) use lints::StepError;
 
 pub(crate) fn lints_of(manifest: &str) -> Result<Lints, StepError> {
-    lints::lints_of(manifest, Global)
+    lints::lints_of(manifest)
 }
 
 /// What the checkout at `root` lints with: its root `Cargo.toml` read (in `frame`) and
 /// [`lints_of`] it. The one reading of the step for `check` and `engine-check` alike.
-pub(crate) fn of_root(root: &std::path::Path, frame: &blaze_mem::Frame) -> Result<Lints, crate::CliError> {
+pub(crate) fn of_root(root: &std::path::Path) -> Result<Lints, crate::CliError> {
     let mut manifest = std::vec::Vec::new();
-    let root_manifest = crate::units::active_root_manifest(frame);
-    crate::sweep::read_checkout_file(root, root_manifest, &mut manifest)?;
+    let root_manifest = crate::units::active_root_manifest();
+    crate::sweep::read_checkout_file(root, &root_manifest, &mut manifest)?;
     let text = core::str::from_utf8(manifest.as_slice()).map_err(|_| crate::CliError::Text { what: "the root `Cargo.toml` is not UTF-8" })?;
     Ok(lints_of(text)?)
 }
@@ -49,32 +46,30 @@ pub(crate) fn marks_for_file(text: &str) -> RootMarks {
 }
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its one caller is the outline job")]
-pub(crate) fn parts_in<A: core::alloc::Allocator + Copy>(
+pub(crate) fn parts_in(
     outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<lints::LintFile>,
     marks: RootMarks,
     rules: &RuleSet,
-    alloc: Alloc<'_>,
-    parts: &mut Vec<Part, A>,
+    parts: &mut Vec<Part>,
 ) -> Result<(), &'static str> {
-    lints::parts_in(outline, text, path, file, marks, rules, alloc, parts, crate::work::item_chain)
+    lints::parts_in(outline, text, path, file, marks, rules, parts, crate::work::item_chain)
 }
 
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
-pub(crate) fn parts_with<K: UnitKey, A: core::alloc::Allocator + Copy>(
+pub(crate) fn parts_with<K: UnitKey>(
     outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: ContentId,
     marks: RootMarks,
     rules: &RuleSet,
-    alloc: Alloc<'_>,
-    parts: &mut Vec<Part, A>,
+    parts: &mut Vec<Part>,
 ) -> Result<(), &'static str> {
-    lints::parts_with::<K, A>(outline, text, path, file, marks, rules, alloc, parts, crate::work::item_chain)
+    lints::parts_with::<K>(outline, text, path, file, marks, rules, parts, crate::work::item_chain)
 }
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
@@ -86,24 +81,23 @@ pub(crate) fn parts_with_bindings<K: UnitKey>(
     marks: RootMarks,
     rules: &RuleSet,
     base_bindings: blaze_lint::ModuleBindings,
-    alloc: Alloc<'_>,
     push: impl FnMut(Part),
 ) -> Result<(), &'static str> {
-    lints::parts_with_bindings::<K>(outline, text, path, file, marks, rules, base_bindings, alloc, push, crate::work::item_chain)
+    lints::parts_with_bindings::<K>(outline, text, path, file, marks, rules, base_bindings, push, crate::work::item_chain)
 }
 
 // The CLI's lint hole tests compare complete driver records across batch sizes.
 #[cfg(test)]
-impl lints::RecordSink<Global> for Record<Global> {
-    fn new(name: Name, alloc: Global) -> Self {
-        Record::new_in(name, alloc)
+impl lints::RecordSink for Record {
+    fn new(name: Name) -> Self {
+        Record::new(name)
     }
 
     fn finding(&mut self, rule: u16, range: (u32, u32), words: &str) {
         self.find(rule, range, &[words]);
     }
 
-    fn fields(&mut self) -> (&mut Vec<u8, Global>, &[u8], &mut ContentId) {
+    fn fields(&mut self) -> (&mut Vec<u8>, &[u8], &mut ContentId) {
         (&mut self.payload, &self.messages, &mut self.out)
     }
 }
@@ -119,22 +113,21 @@ pub(crate) fn lint_units_in<S: Split>(
     asked: &[AskedUnit],
     rules: &RuleSet,
     marks: RootMarks,
-    alloc: Alloc<'_>,
     counts: &mut LintCounts,
-    did: &mut Vec<Result<(usize, Record<Global>), Why>, Global>,
+    did: &mut Vec<Result<(usize, Record), Why>>,
 ) -> Result<(), &'static str> {
-    lints::lint_units_in::<S, _, _>(items, chain_of, text, path, file, asked, rules, marks, alloc, Global, counts, did)
+    lints::lint_units_in::<S, _>(items, chain_of, text, path, file, asked, rules, marks, counts, did)
 }
 
 /// Mechanical single-edit fix for a lint finding at file-relative `start..end`, copied into
-/// `frame`. Runs only on files that actually produced an auto-fixable lint finding, keeping
+/// `storage`. Runs only on files that actually produced an auto-fixable lint finding, keeping
 /// clean checks at zero cost.
 pub(crate) fn fix_at<'f>(
     rule: Rule,
     text: &str,
     start: u32,
     end: u32,
-    frame: &'f blaze_mem::Frame,
+    storage: &'f crate::print::RenderStorage,
 ) -> Result<Option<crate::fix::Change<'f>>, blaze_lint::LintError> {
     if !matches!(rule, Rule::UnusedImport | Rule::UnusedMut | Rule::Renamed | Rule::VariantCount) {
         return Ok(None);
@@ -154,7 +147,7 @@ pub(crate) fn fix_at<'f>(
     let insert = if edit.text.is_empty() {
         ""
     } else {
-        frame.alloc_str(findings.text_of(edit))
+        storage.text(findings.text_of(edit).to_owned())
     };
     Ok(Some(crate::fix::Change {
         start: edit.range.start,

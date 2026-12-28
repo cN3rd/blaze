@@ -13,7 +13,6 @@ use blaze_drive::cells::Cell;
 use blaze_drive::{Name, Why};
 use blaze_engine::{Buffer, CellId, Done, SVec, Stage, Task, View};
 use blaze_ids::ContentId;
-use blaze_own::SharedAlloc;
 
 use crate::work::{self, Record};
 
@@ -64,7 +63,7 @@ pub(crate) fn member_entry(owner: Name, kind: blaze_surface::ItemKind, name: &st
 fn item_cells<'a, A: core::alloc::Allocator + Copy>(
     file: crate::signature::SignatureFile,
     view: blaze_surface::FileItemsView<'_>,
-    defines: &mut SVec<'a, (Cell, ContentId)>,
+    defines: &mut SVec<(Cell, ContentId)>,
     scratch: A,
 ) {
     item_cells_in(file, view, defines, 0, scratch).expect("item index fits in an outline");
@@ -79,13 +78,12 @@ fn member_owner(view: blaze_surface::FileItemsView<'_>, entry: &blaze_surface::F
 fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
     file: crate::signature::SignatureFile,
     view: blaze_surface::FileItemsView<'_>,
-    defines: &mut SVec<'a, (Cell, ContentId)>,
+    defines: &mut SVec<(Cell, ContentId)>,
     member_hint: usize,
     scratch: A,
 ) -> Result<(), core::num::TryFromIntError> {
     use blaze_surface::ItemIndex;
-    let erased = blaze_own::Erased::new(scratch);
-    let mut groups = { let alloc = erased.handle(); crate::guarded::Scratch::with_capacity(member_hint, alloc) };
+    let mut groups = { let alloc = std::alloc::Global; std::vec::Vec::with_capacity(member_hint) };
     let mut last_owner: Option<(ItemIndex, Name)> = None;
     for (index, entry) in view.items().enumerate() {
         let at = ItemIndex(u32::try_from(index)?);
@@ -150,7 +148,7 @@ pub(crate) const DATA: Cell = Cell([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 
 /// The surface digest an outline record lists (its `Surface` part's source), or `None` for a
 /// record with no surface (a data file).
-pub(crate) fn surface_of<A: core::alloc::Allocator + Copy>(record: &Record<A>) -> Option<ContentId> {
+pub(crate) fn surface_of(record: &Record) -> Option<ContentId> {
     record.parts.iter().find_map(|part| {
         if let (blaze_drive::Kind::Surface, blaze_drive::Locate::Source(source)) = (part.name.kind, part.locate) {
             Some(source)
@@ -166,7 +164,7 @@ pub(crate) fn surface_of<A: core::alloc::Allocator + Copy>(record: &Record<A>) -
 /// released, or a Rust outline whose payload is no `FileItems` outline, is the caller's error
 /// ([`DataDigestError`], plain and `Send`, so a pool worker carries it to the command thread):
 /// read as `None`, its reader would key the wrong cell.
-pub(crate) fn data_digest_of<A: core::alloc::Allocator + Copy>(record: &Record<A>) -> Result<Option<ContentId>, DataDigestError> {
+pub(crate) fn data_digest_of(record: &Record) -> Result<Option<ContentId>, DataDigestError> {
     if surface_of(record).is_none() {
         return Ok(None);
     }
@@ -174,7 +172,7 @@ pub(crate) fn data_digest_of<A: core::alloc::Allocator + Copy>(record: &Record<A
 }
 
 /// Once a surface is present, its item dependencies must be readable too.
-pub(crate) fn outline_items<A: core::alloc::Allocator + Copy>(record: &Record<A>) -> Result<blaze_surface::FileItemsView<'_>, DataDigestError> {
+pub(crate) fn outline_items(record: &Record) -> Result<blaze_surface::FileItemsView<'_>, DataDigestError> {
     record.file_items().map_err(DataDigestError::Released)?
         .map_err(|why| DataDigestError::Outline { name: record.name, why })
 }
@@ -202,10 +200,10 @@ impl From<DataDigestError> for crate::CliError {
 pub(crate) use blaze_driver::edition::source_slot::{edition_source, outline_source};
 
 /// One file the planner outlined, by its `FileItems` name.
-pub(crate) struct Outlined<'h> {
+pub(crate) struct Outlined {
     pub(crate) name: Name,
     /// Its path in the checkout, as read (`sweep::real_path`).
-    pub(crate) path: SVec<'h, u8>,
+    pub(crate) path: SVec<u8>,
     /// The digest used when the lint worker verifies these bytes ([`edition_source`]).
     pub(crate) source: ContentId,
     /// The `Outlines` task source, including the sweep's module-form flags
@@ -214,14 +212,14 @@ pub(crate) struct Outlined<'h> {
     /// The edition byte its crate's part gave it: the outline and every body parse by it.
     pub(crate) edition: u8,
     /// Its outline, or why it could not be made.
-    pub(crate) made: Result<Record<SharedAlloc<'h>>, Why>,
+    pub(crate) made: Result<Record, Why>,
 }
 
-impl<'h> Outlined<'h> {
+impl Outlined {
     /// Allocate the physical path directly in the shared record, without a frame copy.
-    pub(crate) fn path_in(slot: &str, flags: u8, alloc: SharedAlloc<'h>) -> SVec<'h, u8> {
+    pub(crate) fn path_in(slot: &str, flags: u8, alloc: std::alloc::Global) -> SVec<u8> {
         let (stem, suffix) = crate::sweep::real_path_parts(slot, flags);
-        let mut path = SVec::with_capacity_in(stem.len() + suffix.len(), alloc);
+        let mut path = SVec::with_capacity(stem.len() + suffix.len());
         path.extend_from_slice(stem.as_bytes());
         path.extend_from_slice(suffix.as_bytes());
         path
@@ -229,13 +227,13 @@ impl<'h> Outlined<'h> {
 }
 
 /// What every task reads besides the tables: the planner's outlines, sorted by name.
-pub(crate) struct Tasks<'p, 'h> {
-    pub(crate) outlined: &'p [Outlined<'h>],
+pub(crate) struct Tasks<'p> {
+    pub(crate) outlined: &'p [Outlined],
 }
 
-impl Tasks<'_, '_> {
+impl Tasks<'_> {
     /// Runs `task` into `buffer`, its result's lists in `alloc`; a panic is the task's failure.
-    pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, 'a>, task: &Task, buffer: &mut Buffer<'a>, alloc: SharedAlloc<'a>) {
+    pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer, alloc: std::alloc::Global) {
         let ran = work::unwinding(|| match task.planned.phase.stage {
             Stage::Outlines => self.outline_in(task, alloc, alloc),
             // Not planned yet (engine_check.rs `plan`): a task entered in a stage with no runner
@@ -252,11 +250,11 @@ impl Tasks<'_, '_> {
 
     /// The `Outlines` task: the planner's outline of the task's file, published. One code for
     /// both drivers: the phase path's [`Tasks::work`] and the `Ready` kind (engine_ready_check.rs).
-    pub(crate) fn outline<'a>(&self, task: &Task, alloc: SharedAlloc<'a>) -> Done<'a> {
+    pub(crate) fn outline<'a>(&self, task: &Task, alloc: std::alloc::Global) -> Done {
         self.outline_in(task, alloc, alloc)
     }
 
-    fn outline_in<'a, S: core::alloc::Allocator + Copy>(&self, task: &Task, alloc: SharedAlloc<'a>, scratch: S) -> Done<'a> {
+    fn outline_in<'a, S: core::alloc::Allocator + Copy>(&self, task: &Task, alloc: std::alloc::Global, scratch: S) -> Done {
         let Ok(at) = self.outlined.binary_search_by(|one| one.name.cmp(&task.planned.name)) else {
             return failed(task, alloc);
         };
@@ -281,7 +279,7 @@ impl Tasks<'_, '_> {
             else {
                 return failed(task, alloc);
             };
-            let mut defines = SVec::with_capacity_in(cap, alloc);
+            let mut defines = SVec::with_capacity(cap);
             defines.push((WHOLE, record.out));
             defines.push((SURFACE, surface));
             defines.push((DATA, view.file()));
@@ -292,7 +290,7 @@ impl Tasks<'_, '_> {
             defines
         } else {
             let Some(cap) = part_cells.checked_add(2) else { return failed(task, alloc) };
-            let mut defines = SVec::with_capacity_in(cap, alloc);
+            let mut defines = SVec::with_capacity(cap);
             defines.push((WHOLE, record.out));
             defines
         };
@@ -321,7 +319,7 @@ impl Tasks<'_, '_> {
             key: task.key,
             out: record.out,
             defines,
-            reads: SVec::new_in(alloc),
+            reads: SVec::new(),
             findings,
             failed: false,
         }
@@ -331,8 +329,8 @@ impl Tasks<'_, '_> {
 /// A failed result: no cell, one finding (the failure itself), the failure's out. It reads
 /// nothing, so it is owed: entered again by every request (a panic, a machine fault, a task with
 /// no runner); a refusal that is a function of cells is [`failed_with`]'s (plan row A8).
-pub(crate) fn failed<'a>(task: &Task, alloc: SharedAlloc<'a>) -> Done<'a> {
-    failed_with(task, SVec::new_in(alloc), alloc)
+pub(crate) fn failed<'a>(task: &Task, alloc: std::alloc::Global) -> Done {
+    failed_with(task, SVec::new(), alloc)
 }
 
 /// A failed result that stands on what its failure saw (plan row A8): `reads`, each cell with
@@ -341,7 +339,7 @@ pub(crate) fn failed<'a>(task: &Task, alloc: SharedAlloc<'a>) -> Done<'a> {
 /// read list names each cell once (rules 21, 25). The row stands until one of them moves, and is
 /// then entered again once (invariant 7); with no read it is [`failed`]'s, owed. No cell, one
 /// finding (the failure itself), the failure's out.
-pub(crate) fn failed_with<'a>(task: &Task, reads: SVec<'a, (CellId, ContentId)>, alloc: SharedAlloc<'a>) -> Done<'a> {
+pub(crate) fn failed_with<'a>(task: &Task, reads: SVec<(CellId, ContentId)>, alloc: std::alloc::Global) -> Done {
     let mut reads = reads;
     if reads.len() > 1 {
         reads.sort_unstable_by_key(|(id, _)| *id);
@@ -351,7 +349,7 @@ pub(crate) fn failed_with<'a>(task: &Task, reads: SVec<'a, (CellId, ContentId)>,
         name: task.planned.name,
         key: task.key,
         out: work::failed_out(),
-        defines: SVec::new_in(alloc),
+        defines: SVec::new(),
         reads,
         findings: 1,
         failed: true,
@@ -368,15 +366,15 @@ mod item_text_tests {
 
     #[test]
     fn restored_outline_names_the_same_text_as_the_item_record() {
-        let heap = blaze_own::testing::heap();
+        let heap = std::alloc::Global;
         let file = crate::signature::SignatureFile::new(b"src/order/mod.rs");
         let cells = |body: &str, padding: &str| {
             let text = format!("{padding}struct A; impl A {{ const fn r#width() -> usize {{ {body} }} }} impl From<A> for u8 {{ fn from(_: A) -> u8 {{ 0 }} }}");
-            let outline = blaze_zir::file_items::outline(&text, Edition::E2021, heap.alloc());
-            let bytes = outline.to_file_items(&text, ContentId::of("test file", text.as_bytes()), heap.alloc()).expect("outline serializes");
+            let outline = blaze_zir::file_items::outline(&text, Edition::E2021);
+            let bytes = outline.to_file_items(&text, ContentId::of("test file", text.as_bytes())).expect("outline serializes");
             let view = FileItemsView::read(&bytes).expect("outline opens");
-            let mut defines = SVec::new_in(heap.shared());
-            item_cells(file, view, &mut defines, heap.shared());
+            let mut defines = SVec::new();
+            item_cells(file, view, &mut defines, std::alloc::Global);
             let mut width = None;
             for (i, item) in outline.items().iter().enumerate() {
                 let chain = blaze_zir::item_chain(&outline, item, &text);

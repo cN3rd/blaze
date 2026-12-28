@@ -4,18 +4,15 @@
 pub(crate) use blaze_cli_source::sdk::{
     ANSWERS, Answers, Ask, AsyncSdk, COMMAND_LINE_TOOLS, Host, Kept, LinuxHostFs, LinuxHostSysroot,
     LinuxSysrootEnv, LinuxSysrootError, MAGIC, Machine, Read, RecordError, ResolvedLinuxHost, SELECT_LINK,
-    SHIPPED, SdkFrom, SdkHow, SdkPlant, Stat, Unseen, XCODE_DEFAULT, XcrunEnv, darwin_tree_digest,
+    SHIPPED, SdkFrom, SdkHow, SdkPlant, SdkStorage, Stat, Unseen, XCODE_DEFAULT, XcrunEnv, darwin_tree_digest,
     record_name, resolve_darwin_sdk_for_target, resolve_darwin_sdk_on, resolve_linux_host_sysroot,
     resolve_linux_host_sysroot_on, resolve_on, resolve_on_in_home,
 };
-use blaze_mem::Frame;
-
 pub(crate) fn linux_host_with_id<'f>(
     resolved: Result<Option<LinuxHostSysroot<'f>>, LinuxSysrootError<'f>>,
-    alloc: blaze_own::Alloc<'_>,
-    frame: &'f Frame,
+    storage: &'f SdkStorage<'f>,
 ) -> Result<Option<ResolvedLinuxHost<'f>>, &'f str> {
-    blaze_cli_source::sdk::linux_host_with_id(crate::graph::TRIPLE, resolved, alloc, frame)
+    blaze_cli_source::sdk::linux_host_with_id(crate::graph::TRIPLE, resolved, storage)
 }
 
 #[cfg(test)]

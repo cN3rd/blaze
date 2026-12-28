@@ -23,12 +23,10 @@ use std::vec::Vec as StdVec;
 
 use blaze_ids::ContentId;
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::testing::{TestArena, TestArenaOpts};
-use blaze_own::Alloc;
 use blaze_toolchain::{Shelf, ToolchainId};
-use blaze_unit_graph::{CfgAtom, Resolver, Scratch, Text, Unit, UnitGraph, UnitKind};
+use blaze_unit_graph::{CfgAtom, Resolver, Unit, UnitGraph, UnitKind};
 use blaze_world::lib_features_record::FeatureRecords;
-use blaze_world::{Packages, Place, Side, Tree, World, WorldError};
+use blaze_world::{Packages, Place, Side, Tree, World, WorldError, WorldStorage};
 use edition::{Edition as Syntax, PackageEdition};
 
 use super::engine_answer_rows_tests::with_store;
@@ -44,10 +42,6 @@ const OTHER_TOOL: blaze_drive::Tool = blaze_drive::Tool(ContentId([4; 32]));
 
 /// The fixture's std, staged, declaring a library feature of its own, as library/std does.
 const STAGED_STD: &str = "#![no_std]\n#![feature(staged_api)]\n#![stable(feature = \"xp_rust1\", since = \"1.0.0\")]\npub mod prelude { pub mod rust_2021 {} pub mod rust_2024 {} }\n#[unstable(feature = \"xp_probe\", issue = \"none\")]\npub struct Probe;\n";
-
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 struct Memory(StdMap<StdString, StdVec<u8>>);
 
@@ -82,15 +76,14 @@ impl Tree for NoFiles {
 }
 
 /// The unit graph of `hello` (Rust 2021, so it opens std).
-fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
+fn hello() -> (Lock, UnitGraph) {
     let text = "version = 4\n\n[[package]]\nname = \"hello\"\nversion = \"0.1.0\"\n";
-    let lock = Lock::read(text.as_bytes(), alloc).expect("the lock reads");
-    let s = |text: &str| Text::from_str_in(text, alloc);
-    let cfg = Scratch::from_iter([
-        CfgAtom::pair("target_os", "macos", alloc),
-        CfgAtom::flag("unix", alloc),
-    ],
-    alloc);
+    let lock = Lock::read(text.as_bytes()).expect("the lock reads");
+    let s = String::from;
+    let cfg = Vec::from_iter([
+        CfgAtom::pair("target_os", "macos"),
+        CfgAtom::flag("unix"),
+    ]);
     let member = Unit {
         package: lock.named("hello").next().expect("in the lock"),
         name: s("hello"),
@@ -101,17 +94,17 @@ fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
         edition: PackageEdition { syntax: Syntax::Edition2021 },
         crate_name: s("hello"),
         root: s("src/lib.rs"),
-        features: Scratch::from_iter([], alloc),
+        features: Vec::from_iter([]),
         cfg,
-        deps: Scratch::from_iter([], alloc),
+        deps: Vec::from_iter([]),
         build_script: None,
         links: None,
     };
     let graph = UnitGraph {
-        units: Scratch::from_iter([member], alloc),
+        units: Vec::from_iter([member]),
         resolver: Resolver::V2,
-        meta: Scratch::from_iter([], alloc),
-        left_out: Scratch::from_iter([], alloc),
+        meta: Vec::from_iter([]),
+        left_out: Vec::from_iter([]),
     };
     (lock, graph)
 }
@@ -149,7 +142,7 @@ fn command(io: &TestWorld, world: &World<'_>, toolchain: ToolchainId, tool: blaz
     with_store(io, |store, _, _| {
         let mut features = crate::scripts::CommandFeatures { store: &mut *store, held: StdVec::new() };
         let mut counted = Counted { inner: &mut features, hits: 0, puts: 0, put: None };
-        let rows = blaze_world::script_setting::feature_table(world, Side::Target, TRIPLE, tool.0, &mut counted, a()).unwrap_or_else(|e| panic!("the table: {e}"));
+        let rows = blaze_world::script_setting::feature_table(world, Side::Target, TRIPLE, tool.0, &mut counted).unwrap_or_else(|e| panic!("the table: {e}"));
         let rows: StdVec<StdString> = rows.iter().map(|row| std::format!("{row:?}")).collect();
         let (hits, puts, put) = (counted.hits, counted.puts, counted.put);
         drop(counted);
@@ -165,13 +158,12 @@ fn the_second_command_reads_the_library_features_record_and_never_walks() {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
-    let (lock, graph) = { let alloc = arena.arena().alloc(); hello(alloc) };
-    let (toolchain, files) = blaze_world::fixture::shelf(TRIPLE, STAGED_STD, TARGET_CFG, a());
+    let (lock, graph) = hello();
+    let (toolchain, files) = blaze_world::fixture::shelf(TRIPLE, STAGED_STD, TARGET_CFG);
     let mut shelf = Memory(files.into_iter().collect());
-    let b = arena.arena().bump();
-    let listed = blaze_world::open_list(&mut shelf, toolchain, TRIPLE, &graph, &lock, &mut Member, b).unwrap_or_else(|e| panic!("{e}"));
-    let world = blaze_world::world(&graph, &lock, &listed, &mut Member, &NoFiles, b).unwrap_or_else(|e| panic!("{e}"));
+    let storage = WorldStorage::default();
+    let listed = blaze_world::open_list(&mut shelf, toolchain, TRIPLE, &graph, &lock, &mut Member, &storage).unwrap_or_else(|e| panic!("{e}"));
+    let world = blaze_world::world(&graph, &lock, &listed, &mut Member, &NoFiles, &storage).unwrap_or_else(|e| panic!("{e}"));
     let (first, first_hits, first_puts, key) = command(&io, &world, toolchain, TOOL);
     assert_eq!((first_hits, first_puts), (0, 1), "the first command walks once and puts the record");
     let key = key.expect("the record's key");

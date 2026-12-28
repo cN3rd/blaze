@@ -7,15 +7,14 @@
 //! [`in_chunk_order`], with the workers' time a model (a worker free at the earliest time claims
 //! next) in place of real threads.
 
-use std::alloc::Global;
 
 use std::vec::Vec;
-use blaze_sim::{Broke, Config, Tape, check, control};
+use blaze_sim::{Broke, Config, Tape, check};
 
 use super::{Claims, Guided, Piece, PoolPlant, Schedule, Static, in_chunk_order};
 
 /// A plan's chunks: ascending from 0 to `len`, none empty.
-fn plan_of<S: Schedule>(len: usize, workers: usize) -> Vec<usize, Global> {
+fn plan_of<S: Schedule>(len: usize, workers: usize) -> Vec<usize> {
     let mut starts = Vec::new();
     S::plan(len, workers, workers * 4, &mut starts);
     starts
@@ -110,7 +109,7 @@ fn in_task_order<S: Schedule>(tape: &Tape, plant: PoolPlant) -> Result<(), Broke
     let starts = plan_of::<S>(len, workers);
     let claims = Claims::new(&starts);
     let claimers = S::claimers(workers, workers * 4, claims.chunks());
-    let mut lists: std::vec::Vec<Vec<(usize, usize), Global>> = (0..claimers).map(|_| Vec::new()).collect();
+    let mut lists: std::vec::Vec<Vec<(usize, usize)>> = (0..claimers).map(|_| Vec::new()).collect();
     let mut pieces = std::vec![Piece::UNCLAIMED; claims.chunks()];
     let mut active: std::vec::Vec<usize> = (0..claimers).collect();
     while !active.is_empty() {
@@ -129,8 +128,8 @@ fn in_task_order<S: Schedule>(tape: &Tape, plant: PoolPlant) -> Result<(), Broke
     if claimers > 1 && pieces.windows(2).any(|it| it[1].claimer < it[0].claimer) {
         tape.reached("a later chunk was claimed by an earlier claimer");
     }
-    let mut parts: std::vec::Vec<&mut Vec<(usize, usize), Global>> = lists.iter_mut().collect();
-    in_chunk_order(&mut parts, &pieces, |piece| piece.done, Global, plant);
+    let mut parts: std::vec::Vec<&mut Vec<(usize, usize)>> = lists.iter_mut().collect();
+    in_chunk_order(&mut parts, &pieces, |piece| piece.done, plant);
     let mut got = std::vec::Vec::new();
     for list in &lists {
         got.extend(list.iter().copied());
@@ -156,5 +155,18 @@ fn the_results_come_back_in_task_order_under_both_schedules() {
 /// The claimers' lists left in claimer order are caught.
 #[test]
 fn the_oracle_catches_results_left_in_claimer_order() {
-    control(Config::cases(2_000), PoolPlant::None, PoolPlant::Concatenated, "not in task order", in_task_order::<Guided>);
+    {
+        let config = Config::cases(2_000);
+        let run = in_task_order::<Guided>;
+        let expected = "not in task order";
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, PoolPlant::None))
+            .expect("the clean run must pass");
+        let verdict = blaze_sim::search(config, |tape| match run(tape, PoolPlant::Concatenated) {
+            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+            result => result,
+        });
+        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            if failed.failure.origin == blaze_sim::Origin::Oracle
+                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+    };
 }

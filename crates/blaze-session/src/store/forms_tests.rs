@@ -20,7 +20,7 @@ fn other_store_forms_are_reported_once_and_preserved() {
 
     let mut err = std::vec::Vec::new();
     for (nonce, expected) in [(1, 2), (2, 0)] {
-        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, blaze_own::testing::heap().alloc()).expect("store");
+        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, std::alloc::Global).expect("store");
         assert_eq!(note_once(home.dir(), &lent, &mut err).expect("note"), expected);
         super::super::after_answer(&lent, 0).expect("commit");
     }
@@ -41,7 +41,7 @@ fn a_legacy_store_is_said_once_by_size_and_kept_byte_for_byte() {
         }
         let mut err = Vec::new();
         for (nonce, expected) in [(1, 1), (2, 0)] {
-            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, blaze_own::testing::heap().alloc()).expect("store");
+            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, std::alloc::Global).expect("store");
             assert_eq!(note_once(home.dir(), &lent, &mut err).expect("note"), expected);
             super::super::after_answer(&lent, 0).expect("commit");
         }
@@ -62,7 +62,7 @@ fn a_legacy_store_is_said_once_by_size_and_kept_byte_for_byte() {
         std::fs::write(newer.join("head"), b"new head").expect("head");
         let mut err = Vec::new();
         for (nonce, expected) in [(1, 1), (2, 0)] {
-            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, blaze_own::testing::heap().alloc()).expect("store");
+            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, std::alloc::Global).expect("store");
             assert_eq!(note_once(home.dir(), &lent, &mut err).expect("note"), expected);
             super::super::after_answer(&lent, 0).expect("commit");
         }
@@ -78,7 +78,7 @@ fn a_legacy_store_is_said_once_by_size_and_kept_byte_for_byte() {
         let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
         let mut err = Vec::new();
         for nonce in [1, 2] {
-            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, blaze_own::testing::heap().alloc()).expect("store");
+            let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce }, std::alloc::Global).expect("store");
             assert_eq!(note_once(home.dir(), &lent, &mut err).expect("note"), 0);
             super::super::after_answer(&lent, 0).expect("commit");
             assert!(lent.has_root(super::OTHER_FORMS_LOOKED), "the look is not recorded");
@@ -95,7 +95,7 @@ fn a_legacy_store_is_said_once_by_size_and_kept_byte_for_byte() {
             std::fs::create_dir_all(root.join(name)).expect("not a store");
             std::fs::write(root.join(name).join("keep"), b"mine").expect("keep");
         }
-        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 1 }, blaze_own::testing::heap().alloc()).expect("store");
+        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 1 }, std::alloc::Global).expect("store");
         let mut err = Vec::new();
         assert_eq!(list(home.dir()).expect("list").len(), 0);
         assert_eq!(note_once(home.dir(), &lent, &mut err).expect("note"), 0);
@@ -122,7 +122,7 @@ fn a_legacy_store_is_said_once_by_size_and_kept_byte_for_byte() {
         use std::time::{Duration, SystemTime, UNIX_EPOCH};
         let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
         let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 1 }, blaze_own::testing::heap().alloc()).expect("store");
+        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 1 }, std::alloc::Global).expect("store");
         super::super::after_answer(&lent, 0).expect("commit");
         drop(lent);
         let root = home.dir().join(STORE_ROOT);

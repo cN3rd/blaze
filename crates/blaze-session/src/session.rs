@@ -15,13 +15,7 @@ pub enum Stream {
     Err,
 }
 
-pub struct SessionConfig {
-    pub heap: &'static blaze_own::Heap,
-}
-
-pub struct Session {
-    config: SessionConfig,
-}
+pub struct Session;
 
 pub struct Outcome {
     pub status: u8,
@@ -51,18 +45,13 @@ pub fn version_info() -> VersionInfo {
 }
 
 impl Session {
-    pub fn open(config: SessionConfig) -> Self {
-        Self { config }
-    }
-
     pub fn check(&mut self, opts: &CheckOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.offline);
-        let config = &mut self.config;
-        let _manifest = crate::units::ActiveManifestGuard::enter(opts.manifest_path, config.heap.shared());
-        let _packages = crate::units::ActivePackagesGuard::enter(opts.packages.as_slice(), config.heap.shared());
+        let _manifest = crate::units::ActiveManifestGuard::enter(opts.manifest_path);
+        let _packages = crate::units::ActivePackagesGuard::enter(opts.packages.as_slice(), std::alloc::Global);
         let mut phases = Phases::new();
         let checked = with_output(output, |out, err| {
-            engine_check::check_options(opts, out, err, &mut phases, config.heap)
+            engine_check::check_options(opts, out, err, &mut phases, std::alloc::Global)
         })?;
         Ok(Outcome {
             status: checked.status,
@@ -76,12 +65,11 @@ impl Session {
 
     pub fn run(&mut self, opts: &RunOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.check.offline);
-        let config = &mut self.config;
-        let _manifest = crate::units::ActiveManifestGuard::enter(opts.check.manifest_path, config.heap.shared());
-        let _packages = crate::units::ActivePackagesGuard::enter(opts.check.packages.as_slice(), config.heap.shared());
+        let _manifest = crate::units::ActiveManifestGuard::enter(opts.check.manifest_path);
+        let _packages = crate::units::ActivePackagesGuard::enter(opts.check.packages.as_slice(), std::alloc::Global);
         let mut phases = Phases::new();
         let started = with_output(output, |out, err| {
-            engine_start::run_options(opts, out, err, &mut phases, config.heap)
+            engine_start::run_options(opts, out, err, &mut phases, std::alloc::Global)
         })?;
         let counts = blaze_report::frame::Counts {
             errors: started.errors,
@@ -101,12 +89,11 @@ impl Session {
 
     pub fn test(&mut self, opts: &TestOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.run.check.offline);
-        let config = &mut self.config;
-        let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path, config.heap.shared());
-        let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice(), config.heap.shared());
+        let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path);
+        let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice(), std::alloc::Global);
         let mut phases = Phases::new();
         let started = with_output(output, |out, err| {
-            engine_start::test_options(opts, out, err, &mut phases, config.heap)
+            engine_start::test_options(opts, out, err, &mut phases, std::alloc::Global)
         })?;
         let execution = phases.test_stats.unwrap_or_default();
         Ok(Outcome {
@@ -123,12 +110,11 @@ impl Session {
 
     pub fn build(&mut self, opts: &BuildOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.run.check.offline);
-        let config = &mut self.config;
-        let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path, config.heap.shared());
-        let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice(), config.heap.shared());
+        let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path);
+        let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice(), std::alloc::Global);
         let mut phases = Phases::new();
         let built = with_output(output, |out, err| {
-            build::build_options(opts, out, err, &mut phases, config.heap)
+            build::build_options(opts, out, err, &mut phases, std::alloc::Global)
         })?;
         Ok(Outcome {
             status: built.status,
@@ -143,10 +129,9 @@ impl Session {
     }
 
     pub fn jit_exec(&mut self, opts: &JitExecOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let config = &mut self.config;
         let mut phases = Phases::new();
         let status = with_output(output, |out, err| {
-            jit_exec::execute(opts, out, err, &mut phases, config.heap)
+            jit_exec::execute(opts, out, err, &mut phases, std::alloc::Global)
         })?;
         Ok(Outcome {
             status,
@@ -159,10 +144,9 @@ impl Session {
     }
 
     pub fn gc(&mut self, opts: GcOpts, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let config = &mut self.config;
         let phases = Phases::new();
         let status = with_output(output, |out, err| {
-            gc::run_options(out, err, config.heap, opts)
+            gc::run_options(out, err, std::alloc::Global, opts)
         })?;
         Ok(Outcome {
             status,
@@ -175,13 +159,12 @@ impl Session {
     }
 
     pub fn clean(&mut self, opts: CleanOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let config = &mut self.config;
         let phases = Phases::new();
         let blaze_home = crate::blaze_home()?;
         let user_home = crate::user_home()?;
         let home = crate::store::HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref());
         let status = with_output(output, |out, _err| {
-            clean::run_options(opts, home, out, config.heap)
+            clean::run_options(opts, home, out, std::alloc::Global)
         })?;
         Ok(Outcome {
             status,
@@ -194,7 +177,6 @@ impl Session {
     }
 
     pub fn doctor(&mut self, opts: DoctorOpts, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let _config = &mut self.config;
         let phases = Phases::new();
         let (status, [_, warnings, errors]) = with_output(output, |out, _err| {
             doctor_command::run_options(out, opts)
@@ -212,10 +194,9 @@ impl Session {
     }
 
     pub fn warm_toolchain(&mut self, opts: &WarmToolchainOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let config = &mut self.config;
         let mut phases = Phases::new();
         let checked = with_output(output, |out, err| {
-            engine_check::warm_options(opts, out, err, &mut phases, config.heap)
+            engine_check::warm_options(opts, out, err, &mut phases, std::alloc::Global)
         })?;
         Ok(Outcome {
             status: checked.status,

@@ -3,7 +3,6 @@
 use core::alloc::Allocator;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use blaze_build::l1_tile::L1TileArena;
 use blaze_code::record::{Symbol as CodeSymbol, TrapSource};
 use papaya::HashMap as SharedMap;
 use papaya::HashSet as SharedSet;
@@ -13,7 +12,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
-use crate::guarded::{Guarded, Scratch, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 use blaze_ladder::body_ids::{DeclaredList, Grant};
 use blaze_ladder::code_records::{
     Callee, CodeClass, CodeKey, EncodedRecord, ForeignStatic, InstanceNames, emit_code_record_for_machine,
@@ -30,15 +29,11 @@ use blaze_lir::func::{RefId, RefKind};
 use blaze_lir::inline::{InlinePolicy, NoWeights, inline_guided_with_cache};
 use blaze_lir::summary::FnSummary;
 use blaze_lir::{Op, View};
-use blaze_mem::ArenaLocal;
-use blaze_own::Alloc;
+use elsa::sync::FrozenVec;
 use std::sync::Arc;
-use blaze_own::CachePadded;
-use blaze_own::Headed;
-use blaze_own::SharedAlloc;
+use crossbeam_utils::CachePadded;
 use std::vec::Vec;
 use blaze_typeck::ItemKey;
-use blaze_mem::Frame;
 
 use crate::store::StoreSnapshot;
 
@@ -82,41 +77,6 @@ impl<'a> LirKeyCtx<'a> {
 /// Maximum distinct items tracked by the dependency AIR writeback claim set.
 pub(crate) const MAX_DEP_AIR_ATTEMPTED: usize = 131_072;
 
-/// Virtual reservation for the serial run maker's reusable LIR capture frame.
-pub(crate) const LIR_SCRATCH_FRAME_RESERVE: usize = 8 << 30;
-
-/// Committed-byte trim threshold for worker scratch frames reused across functions (Rule 18).
-pub(crate) const SCRATCH_TRIM_ABOVE: usize = 32 << 20;
-pub(crate) const SCRATCH_TRIM_KEEP: usize = 4 << 20;
-
-/// Resets `frame` and trims committed backing pages above [`SCRATCH_TRIM_ABOVE`] back to
-/// [`SCRATCH_TRIM_KEEP`] so transient peak allocations never linger across jobs (Rule 18).
-#[inline]
-pub(crate) fn reset_and_trim_scratch(frame: &mut Frame) {
-    frame.reset();
-    if frame.committed() > SCRATCH_TRIM_ABOVE {
-        frame.trim(SCRATCH_TRIM_KEEP);
-    }
-}
-
-/// Serial capture uses a reserved frame. Pool workers lend the same hot
-/// slab to capture and optimization, releasing spills between stages.
-pub(crate) trait LirScratch: Headed {
-    fn recycle(&mut self);
-}
-
-impl LirScratch for Frame {
-    fn recycle(&mut self) {
-        reset_and_trim_scratch(self);
-    }
-}
-
-impl LirScratch for L1TileArena {
-    fn recycle(&mut self) {
-        self.reset();
-    }
-}
-
 #[derive(Clone)]
 /// Newly encoded `BZAIR01` Stage A record for a `core`/`std`/dependency item, produced on
 /// a parallel worker off the coordinator thread for batched post-walk CAS persistence.
@@ -144,7 +104,7 @@ pub(crate) struct DepBodyIrPool {
 }
 
 impl DepBodyIrPool {
-    pub(crate) fn new_in(_shared: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(_shared: std::alloc::Global) -> Self {
         Self {
             attempted: SharedSet::with_hasher(foldhash::fast::FixedState::default()),
             attempted_count: CachePadded::new(AtomicUsize::new(0)),
@@ -216,7 +176,7 @@ pub(crate) enum DepBodyIrWriteback {
 pub(crate) fn encode_built_lir_in<A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared: &DeclaredList,
-    scratch: Alloc<'_>,
+    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
 ) -> Option<()> {
     blaze_ladder::run::make_one::export_lto::encode_built_lir_with_declared_into(
@@ -228,14 +188,13 @@ pub(crate) fn encode_built_lir_in<A: Allocator, B: Allocator>(
     )
 }
 
-/// Decodes a 16-byte-aligned `BLZLIR03` cached LIR payload directly into a worker's bump
-/// `Alloc<'a>` via the one home in `blaze_ladder::export_lto` (Rule 11, Rule 30).
-pub(crate) fn decode_built_lir_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<BuiltLir<Alloc<'a>>> {
+/// Decodes a 16-byte-aligned `BLZLIR03` cached LIR payload into owned columns.
+pub(crate) fn decode_built_lir_in(bytes: &[u8], alloc: std::alloc::Global) -> Option<BuiltLir<std::alloc::Global>> {
     blaze_ladder::run::make_one::export_lto::decode_built_lir_body_in(bytes, alloc)
 }
 
 /// Lowers `(tabled, name)` through `maker` into a verified, libm-prepared `BLZLIR03` payload
-/// inside `scratch_frame` (reset after use), writing the encoded bytes into `out`.
+/// and writes the encoded bytes into `out`.
 ///
 /// Rejects `NORETURN` functions and any lowering/verification failure cleanly (`false`).
 pub(crate) fn capture_built_lir_in<'n, G, T, B: Allocator>(
@@ -244,35 +203,23 @@ pub(crate) fn capture_built_lir_in<'n, G, T, B: Allocator>(
     tabled: ItemKey,
     name: &[u8],
     machine: ExportLtoMachine,
-    scratch_frame: &mut impl LirScratch,
     out: &mut Vec<u8, B>,
 ) -> bool
 where
     G: Grant,
     T: Typing<RecordsProgram<'n>>,
 {
-    let ok = {
-        let scratch = Alloc::of(&*scratch_frame);
-        let mut declared = DeclaredList::new_in(scratch);
-        match maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), scratch, Some(scratch)) {
-            Ok(mut built) => {
-                let is_noreturn =
-                    (built.func.view().head.attrs & blaze_lir::func::FnAttrs::NORETURN) != 0;
-                if is_noreturn
-                    || prepare_built_lir_in_place(&mut built, machine, scratch).is_err()
-                    || blaze_lir::verify::verify_in(built.func.view(), scratch).is_err()
-                {
-                    false
-                } else {
-                    encode_built_lir_in(&built, &declared, scratch, out).is_some()
-                        && !out.is_empty()
-                }
-            }
-            Err(_) => false,
-        }
+    let scratch = std::alloc::Global;
+    let mut declared = DeclaredList::new_in(scratch);
+    let Ok(mut built) = maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), scratch, Some(scratch)) else {
+        return false;
     };
-    scratch_frame.recycle();
-    ok
+    let is_noreturn = (built.func.view().head.attrs & blaze_lir::func::FnAttrs::NORETURN) != 0;
+    !is_noreturn
+        && prepare_built_lir_in_place(&mut built, machine, scratch).is_ok()
+        && blaze_lir::verify::verify_in(built.func.view(), scratch).is_ok()
+        && encode_built_lir_in(&built, &declared, scratch, out).is_some()
+        && !out.is_empty()
 }
 
 /// Maximum total raw `BLZLIR03` bytes retained in [`BlzlirBodyCache`] for Tier-1 opt
@@ -308,7 +255,7 @@ pub(crate) struct CachedBlzlirEntry {
     /// BLAKE3 digest of `bytes` (contributes to Rule 21 opt cache keys when spliced).
     pub(crate) digest: [u8; 32],
     /// Immutable shared `BLZLIR03` wire bytes (`Arc::clone` only; zero duplicate deep-clones).
-    pub(crate) bytes: Arc<Vec<u8>, SharedAlloc<'static>>,
+    pub(crate) bytes: Arc<Vec<u8>>,
 }
 
 /// Thread-safe, bounded, lock-free-read `BLZLIR03` body cache backed by [`SharedMap`]
@@ -324,18 +271,18 @@ pub(crate) struct BlzlirBodyCache {
     total_bytes: CachePadded<AtomicUsize>,
     max_bytes: usize,
     max_entries: usize,
-    shared: SharedAlloc<'static>,
+    shared: std::alloc::Global,
 }
 
 impl BlzlirBodyCache {
-    pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(shared: std::alloc::Global) -> Self {
         Self::with_limits_in(MAX_BLZLIR_BODY_CACHE_BYTES, MAX_BLZLIR_BODY_CACHE_ENTRIES, shared)
     }
 
     pub(crate) fn with_limits_in(
         max_bytes: usize,
         max_entries: usize,
-        shared: SharedAlloc<'static>,
+        shared: std::alloc::Global,
     ) -> Self {
         Self {
             admission: Arc::new_in(super::sched::TierBudget::default(), shared),
@@ -449,6 +396,22 @@ pub(crate) fn scan_blzlir_direct_callees(
     view.scan_direct_callees(limit, |sym| out.push(sym));
 }
 
+type InlinedCallee = ([u8; 32], [u8; 32]);
+
+/// Finished worker records lent to the JIT coordinator for publication and persistence.
+#[derive(Default)]
+pub(crate) struct TierStorage {
+    lir: FrozenVec<Vec<u8>>,
+    code: FrozenVec<Vec<u8>>,
+    inlined: FrozenVec<Vec<InlinedCallee>>,
+}
+
+impl TierStorage {
+    pub(crate) fn keep_lir(&self, bytes: Vec<u8>) -> &[u8] {
+        self.lir.push_get(bytes)
+    }
+}
+
 /// Output of Tier-1 opt compilation with cross-function [`BlzlirBodyCache`] inlining.
 #[derive(Clone, Copy)]
 pub(crate) struct CompiledOpt<'t> {
@@ -456,45 +419,45 @@ pub(crate) struct CompiledOpt<'t> {
     pub(crate) code_bytes: &'t [u8],
     /// Deterministic sorted `(callee_symbol, blzlir_digest)` pairs for every callee spliced into
     /// this function by `inline_guided_with_cache` (Rule 21 cache-key inputs).
-    pub(crate) inlined_callees: &'t [([u8; 32], [u8; 32])],
+    pub(crate) inlined_callees: &'t [InlinedCallee],
 }
 
-struct DecodedBlzlirCallee<'a> {
+struct DecodedBlzlirCallee {
     sym: CodeSymbol,
     digest: [u8; 32],
-    built: BuiltLir<Alloc<'a>>,
+    built: BuiltLir<std::alloc::Global>,
 }
 
-/// Frame-scoped, read-only [`Bodies`] provider over decoded `BLZLIR03` callees from
+/// Read-only [`Bodies`] provider over decoded `BLZLIR03` callees from
 /// [`BlzlirBodyCache`] for Tier-1 opt `inline_guided_with_cache` (Rules 11, 18, 25).
-struct BlzlirBodies<'r, 'a> {
+struct BlzlirBodies<'r> {
     root_id: BodyId,
-    root: &'r BuiltLir<Alloc<'a>>,
-    callees: Scratch<DecodedBlzlirCallee<'a>>,
-    by_id: Guarded<'a, CapMap<BodyId, usize, foldhash::fast::FixedState>>,
+    root: &'r BuiltLir<std::alloc::Global>,
+    callees: Vec<DecodedBlzlirCallee>,
+    by_id: CapMap<BodyId, usize, foldhash::fast::FixedState>,
 }
 
-impl<'r, 'a> BlzlirBodies<'r, 'a> {
+impl<'r> BlzlirBodies<'r> {
     fn build(
         root_sym: CodeSymbol,
-        root: &'r BuiltLir<Alloc<'a>>,
+        root: &'r BuiltLir<std::alloc::Global>,
         cache: &BlzlirBodyCache,
         machine: ExportLtoMachine,
-        scratch: Alloc<'a>,
+        scratch: std::alloc::Global,
         is_stopped: &dyn Fn() -> bool,
     ) -> Self {
-        { let alloc = scratch;
+        {
             let root_id = BodyId(root_sym.0);
-            let mut callees = Scratch::new(alloc);
-            let mut by_id = guard(CapMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc);
-            let mut visited = guard(CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default()), alloc);
-            visited.0.insert(root_sym.0);
+            let mut callees = Vec::new();
+            let mut by_id = CapMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default());
+            let mut visited = CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default());
+            visited.insert(root_sym.0);
 
             // Bounded BFS over direct `BuiltCallee::Symbol` edges up to `TIER1_INLINE_POLICY.max_depth`.
-            let mut frontier = Scratch::new(alloc);
+            let mut frontier = Vec::new();
             for callee in root.funcs.iter() {
                 let BuiltCallee::Symbol(sym) = *callee else { continue };
-                if visited.0.insert(sym.0) {
+                if visited.insert(sym.0) {
                     frontier.push((sym, 1));
                 }
             }
@@ -528,14 +491,14 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
                 if depth < TIER1_INLINE_POLICY.max_depth {
                     for next in decoded.funcs.iter() {
                         let BuiltCallee::Symbol(next_sym) = *next else { continue };
-                        if visited.0.insert(next_sym.0) {
+                        if visited.insert(next_sym.0) {
                             frontier.push((next_sym, depth.saturating_add(1)));
                         }
                     }
                 }
                 let idx = callees.len();
                 callees.push(DecodedBlzlirCallee { sym, digest, built: decoded });
-                by_id.0.insert(BodyId(sym.0), idx);
+                by_id.insert(BodyId(sym.0), idx);
             }
 
             Self { root_id, root, callees, by_id }
@@ -543,11 +506,11 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
     }
 
     #[inline]
-    fn built_of(&self, id: BodyId) -> Option<&BuiltLir<Alloc<'a>>> {
+    fn built_of(&self, id: BodyId) -> Option<&BuiltLir<std::alloc::Global>> {
         if id == self.root_id {
             return Some(self.root);
         }
-        let &idx = self.by_id.0.get(&id)?;
+        let &idx = self.by_id.get(&id)?;
         self.callees.get(idx).map(|c| &c.built)
     }
 }
@@ -564,7 +527,7 @@ fn synthetic_item_datum_id(domain: &'static str, item: ItemKey) -> DatumId {
     DatumId(h.finish().0)
 }
 
-impl Bodies for BlzlirBodies<'_, '_> {
+impl Bodies for BlzlirBodies<'_> {
     fn callee(&self, from: BodyId, reference: RefId) -> Option<(BodyId, View<'_>)> {
         let src = self.built_of(from)?;
         let rec = src.func.view().refs.get(reference.index())?;
@@ -576,7 +539,7 @@ impl Bodies for BlzlirBodies<'_, '_> {
             return None;
         };
         let cid = BodyId(sym.0);
-        let &cidx = self.by_id.0.get(&cid)?;
+        let &cidx = self.by_id.get(&cid)?;
         self.callees.get(cidx).map(|c| (cid, c.built.func.view()))
     }
 
@@ -629,7 +592,7 @@ fn put_at_place<T: Copy>(vec: &mut std::vec::Vec<T>, place: usize, val: T, fill:
 }
 
 fn resolve_built_callee<'b, 'a>(
-    built: &'b BuiltLir<Alloc<'a>>,
+    built: &'b BuiltLir<std::alloc::Global>,
     place: usize,
 ) -> Option<Callee<'b>> {
     match *built.funcs.get(place)? {
@@ -648,9 +611,9 @@ fn emit_opt_code_record_with_cache_in<'a>(
     blzlir_bytes: &[u8],
     body_cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
-    scratch: Alloc<'a>,
+    scratch: std::alloc::Global,
     is_stopped: &dyn Fn() -> bool,
-) -> Option<([u8; 32], EncodedRecord<'a>, Scratch<([u8; 32], [u8; 32])>)> {
+) -> Option<([u8; 32], EncodedRecord<'a>, Vec<([u8; 32], [u8; 32])>)> {
     if is_stopped() {
         return None;
     }
@@ -685,29 +648,29 @@ fn emit_opt_code_record_with_cache_in<'a>(
     }
 
     { let alloc = scratch;
-        let mut funcs = Scratch::with_capacity(built.funcs.len(), alloc);
+        let mut funcs = Vec::with_capacity(built.funcs.len());
         for place in 0..built.funcs.len() {
             funcs.push(resolve_built_callee(&built, place)?);
         }
-        let mut statics = Scratch::with_capacity(built.statics.len(), alloc);
+        let mut statics = Vec::with_capacity(built.statics.len());
         statics.extend_from_slice(built.statics.as_slice());
-        let mut c_statics = Scratch::with_capacity(built.c_statics.len(), alloc);
+        let mut c_statics = Vec::with_capacity(built.c_statics.len());
         for cs in built.c_statics.iter() {
             let st = usize::try_from(cs.start).ok()?;
             let end = st.checked_add(usize::try_from(cs.len).ok()?)?;
             let cname = core::str::from_utf8(built.c_text.get(st..end)?).ok()?;
             c_statics.push(ForeignStatic { item: cs.item, name: cname, weak: cs.weak });
         }
-        let mut vtables = Scratch::with_capacity(built.vtables.len(), alloc);
+        let mut vtables = Vec::with_capacity(built.vtables.len());
         vtables.extend_from_slice(built.vtables.as_slice());
-        let mut tls = Scratch::with_capacity(built.tls.len(), alloc);
+        let mut tls = Vec::with_capacity(built.tls.len());
         tls.extend_from_slice(built.tls.as_slice());
 
-        let mut inlined_callees = Scratch::new(alloc);
-        let mut inlined_func: Option<blaze_lir::Func<Alloc<'a>>> = None;
+        let mut inlined_callees = Vec::new();
+        let mut inlined_func: Option<blaze_lir::Func<std::alloc::Global>> = None;
 
         if let Some(ref bodies) = bodies_opt {
-            let mut summaries: Map<BodyId, FnSummary, FixedState, Alloc<'a>> =
+            let mut summaries: Map<BodyId, FnSummary, FixedState, std::alloc::Global> =
                 Map::with_capacity_and_hasher_in(bodies.callees.len().saturating_add(1), FixedState::default(), scratch);
             if is_stopped() {
                 return None;
@@ -815,7 +778,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
                 if import_ok {
                     // Never seal spliced code with a partial dependency key.
                     for &read_id in guided.read.iter() {
-                        let &cidx = bodies.by_id.0.get(&read_id)?;
+                        let &cidx = bodies.by_id.get(&read_id)?;
                         let c = bodies.callees.get(cidx)?;
                         inlined_callees.push((c.sym.0, c.digest));
                     }
@@ -882,8 +845,8 @@ fn emit_opt_code_record_with_cache_in<'a>(
     }
 }
 
-/// Compiles a cached `BLZLIR03` payload to a sealed opt `CodeRecord` for `machine` inside the
-/// worker's resettable `worker_frame`, optionally inlining cross-function callees from
+/// Compiles a cached `BLZLIR03` payload to a sealed opt `CodeRecord` for `machine`,
+/// optionally inlining cross-function callees from
 /// `body_cache` via `blaze_lir::inline::inline_guided_with_cache` and returning the exact sorted
 /// `inlined_callees` (`(callee_symbol, blzlir_digest)`) for Rule 21 cache keying.
 pub(crate) fn compile_blzlir_to_opt_with_cache_in<'t>(
@@ -891,35 +854,18 @@ pub(crate) fn compile_blzlir_to_opt_with_cache_in<'t>(
     blzlir_bytes: &[u8],
     body_cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
-    worker_frame: &mut impl LirScratch,
-    out_arena: &ArenaLocal<'t>,
+    storage: &'t TierStorage,
     is_stopped: &dyn Fn() -> bool,
 ) -> Option<CompiledOpt<'t>> {
-    let result = {
-        emit_opt_code_record_with_cache_in(
-            symbol,
-            blzlir_bytes,
-            body_cache,
-            machine,
-            Alloc::of(&*worker_frame),
-            is_stopped,
-        )
-        .map(|(record_id, code, inlined)| {
-            let code_bytes: &'t [u8] = out_arena.alloc_slice_copy(code.as_slice());
-            let inlined_callees: &'t [([u8; 32], [u8; 32])] = if inlined.is_empty() {
-                &[]
-            } else {
-                out_arena.alloc_slice_copy(inlined.as_slice())
-            };
-            CompiledOpt { record_id, code_bytes, inlined_callees }
-        })
-    };
-    worker_frame.recycle();
-    result
+    let (record_id, code, inlined) = emit_opt_code_record_with_cache_in(
+        symbol, blzlir_bytes, body_cache, machine, std::alloc::Global, is_stopped,
+    )?;
+    let code_bytes = storage.code.push_get(code);
+    let inlined_callees: &[InlinedCallee] = if inlined.is_empty() { &[] } else { storage.inlined.push_get(inlined) };
+    Some(CompiledOpt { record_id, code_bytes, inlined_callees })
 }
 
-/// Compiles a cached `BLZLIR03` payload to a sealed opt `CodeRecord` for `machine` inside the
-/// worker's resettable `worker_frame`, copying only the finished record bytes into `out_arena`.
+/// Compiles a cached `BLZLIR03` payload and retains its sealed opt `CodeRecord`.
 ///
 /// Supports both position-free and positioned (`view.positions() > 0`) functions; late-bound
 /// `core::panic::Location` `values` are resolved by the parent via `for_publication` before
@@ -930,16 +876,14 @@ pub(crate) fn compile_blzlir_to_opt_with_cache_in<'t>(
 pub(crate) fn compile_blzlir_to_opt_in<'t>(
     blzlir_bytes: &[u8],
     machine: ExportLtoMachine,
-    worker_frame: &mut Frame,
-    out_arena: &ArenaLocal<'t>,
+    storage: &'t TierStorage,
 ) -> Option<([u8; 32], &'t [u8])> {
     compile_blzlir_to_opt_with_cache_in(
         CodeSymbol([0; 32]),
         blzlir_bytes,
         None,
         machine,
-        worker_frame,
-        out_arena,
+        storage,
         &|| false,
     )
     .map(|c| (c.record_id, c.code_bytes))
@@ -947,18 +891,17 @@ pub(crate) fn compile_blzlir_to_opt_in<'t>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use super::{
-        Alloc, Arc, AtomicUsize, BUILT_LIR_CACHE_MAGIC, BlzlirBodyCache, BuiltCallee, BuiltLir,
-        CodeSymbol, DeclaredList, DepBodyIrPool, ItemKey, L1TileArena, Ordering, Scratch, Vec,
+        Arc, AtomicUsize, BUILT_LIR_CACHE_MAGIC, BlzlirBodyCache, BuiltCallee, BuiltLir,
+        CodeSymbol, DeclaredList, DepBodyIrPool, ItemKey, Ordering, TierStorage, Vec,
         compile_blzlir_to_opt_with_cache_in, decode_built_lir_in, encode_built_lir_in, read_record,
         scan_blzlir_direct_callees,
     };
 
     #[test]
     fn replacement_must_fit_before_the_old_body_is_displaced() {
-        let cache = BlzlirBodyCache::with_limits_in(24, 2, heap().shared());
+        let cache = BlzlirBodyCache::with_limits_in(24, 2, std::alloc::Global);
         let first = CodeSymbol([1; 32]);
         let second = CodeSymbol([2; 32]);
         let mut large = [0u8; 16];
@@ -975,7 +918,7 @@ mod tests {
 
     #[test]
     fn sharded_dep_pool_and_blzlir_cache_handle_concurrent_access_and_exact_caps() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let pool = Arc::new_in(DepBodyIrPool::new_in(shared), shared);
         let cache = Arc::new_in(BlzlirBodyCache::with_limits_in(4096, 64, shared), shared);
         let workers = 8usize;
@@ -1012,7 +955,7 @@ mod tests {
 
     #[test]
     fn decode_built_lir_rejects_bad_magic_and_truncated_input() {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
         assert!(decode_built_lir_in(b"", alloc).is_none());
         assert!(decode_built_lir_in(b"NOTLIR02\0\0\0\0\0\0\0\0", alloc).is_none());
         assert!(decode_built_lir_in(BUILT_LIR_CACHE_MAGIC, alloc).is_none());
@@ -1025,10 +968,9 @@ mod tests {
             builder::{Builder as LirBuilder, Full, Param, Variadic},
             func::{Conv, RefKind},
         };
-        use blaze_mem::Arena;
 
-        let shared = heap().shared();
-        let alloc = heap().alloc();
+        let shared = std::alloc::Global;
+        let alloc = std::alloc::Global;
         let machine = crate::own_process::portable_opt_machine(blaze_emit::Isa {
             arch: blaze_emit::Arch::Arm64,
             os: blaze_emit::Os::MacOs,
@@ -1038,7 +980,7 @@ mod tests {
         let sym_caller = CodeSymbol(*blake3::hash(b"tier1_opt_test::caller").as_bytes());
         let sym_helper = CodeSymbol(*blake3::hash(b"tier1_opt_test::helper").as_bytes());
 
-        let encode_one = |func: blaze_lir::Func<Alloc<'static>>, funcs: &[BuiltCallee]| {
+        let encode_one = |func: blaze_lir::Func<std::alloc::Global>, funcs: &[BuiltCallee]| {
             let mut funcs_v = Vec::with_capacity(funcs.len());
             funcs_v.extend_from_slice(funcs);
             let built = BuiltLir {
@@ -1095,7 +1037,7 @@ mod tests {
         assert_ne!(helper_v1.as_slice(), helper_v2.as_slice());
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
-        let mut scanned = { Scratch::new(alloc) };
+        let mut scanned = { Vec::new() };
         scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned);
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
@@ -1110,15 +1052,13 @@ mod tests {
         assert!(Arc::ptr_eq(&e1.bytes, &e2.bytes), "lookups must share immutable Arc bytes with zero deep-clone");
 
         // Compile `caller` WITHOUT cache -> keeps external call to `sym_helper`, empty `inlined_callees`.
-        let mut wf = L1TileArena::new();
-        let arena = Arena::new(blaze_mem::Tag::Other);
-        let local = arena.local();
+        let storage = TierStorage::default();
 
         // Inject guest exit after decode. No emitter work or partial record may escape,
-        // and the next job below must be able to reuse the same scratch frame.
+        // and the next job must still complete normally.
         let checks = core::cell::Cell::new(0);
         let cancelled = compile_blzlir_to_opt_with_cache_in(
-            sym_caller, caller_blzlir.as_slice(), None, machine, &mut wf, &local,
+            sym_caller, caller_blzlir.as_slice(), None, machine, &storage,
             &|| {
                 checks.set(checks.get() + 1);
                 checks.get() >= 2
@@ -1132,8 +1072,7 @@ mod tests {
             caller_blzlir.as_slice(),
             None,
             machine,
-            &mut wf,
-            &local,
+            &storage,
             &|| false,
         )
         .expect("isolated Tier-1 opt compile succeeds");
@@ -1149,8 +1088,7 @@ mod tests {
             caller_blzlir.as_slice(),
             Some(&cache),
             machine,
-            &mut wf,
-            &local,
+            &storage,
             &|| false,
         )
         .expect("cross-function Tier-1 opt compile succeeds");
@@ -1170,8 +1108,7 @@ mod tests {
             caller_blzlir.as_slice(),
             Some(&cache),
             machine,
-            &mut wf,
-            &local,
+            &storage,
             &|| false,
         )
         .expect("recompiled cross-function Tier-1 opt succeeds");

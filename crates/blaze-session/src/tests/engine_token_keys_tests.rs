@@ -14,7 +14,6 @@ use blaze_engine::Stage;
 #[test]
 fn file_items_whole_ignores_part_placement() {
     let io = world(A_LIB);
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("test frame");
     let slot = "a/src/lib.rs";
     let outline = |text: &str| {
         write(io.root(), slot, text);
@@ -24,13 +23,13 @@ fn file_items_whole_ignores_part_placement() {
             expect: blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()),
             lints: None,
         };
-        crate::work::outline_file(io.root(), &job, &frame, std::alloc::Global)
+        crate::work::outline_file(io.root(), &job)
             .unwrap_or_else(|_| panic!("outline input")).expect("outline")
     };
     let old = outline("fn f() {}\n");
     let prefix = "// moved down\n\n";
     let new = outline(&format!("{prefix}fn f() {{}}\n"));
-    let place = |row: &crate::work::Record<std::alloc::Global>| {
+    let place = |row: &crate::work::Record| {
         row.parts.iter().find(|part| part.name.kind == blaze_drive::Kind::Signature).expect("function part").place
     };
     assert_eq!(old.out, new.out, "the file's WHOLE cell must stand");
@@ -44,7 +43,7 @@ fn private_static_initializer_does_not_move_its_head() {
     use super::engine_check_tests::{engine_opts, opts};
 
     let digest = |text: &str| {
-        let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, blaze_own::testing::heap().alloc());
+        let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
         let at = blaze_surface::ItemIndex(0);
         (crate::engine_heads::outline_head_source(&outline, at, text), outline.item(at).hash)
     };

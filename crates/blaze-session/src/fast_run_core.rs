@@ -36,12 +36,7 @@ use blaze_lir::interp::{
     CalleeProvider, EvalMem, EvalOutcome, EvalReport, InterpConfig, SimVal, UbKind, eval_with_config,
 };
 use blaze_lir::{Op, View};
-use blaze_ladder::Covariant;
-use blaze_own::cap::Box as CapBox;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use blaze_tier::record::RecordView;
-use blaze_tool_rt::guarded::Scratch;
 use crate::env::{EnvError, env_var};
 
 /// Environment override controlling in-process fast-run execution (`auto` | `1`/`inproc` | `0`/`native`).
@@ -264,7 +259,7 @@ impl fmt::Display for NativeHandoffReason {
 }
 
 /// Hard error that must never be swallowed or silently downgraded to a fallback (Rule 3).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum FastRunError {
     InvalidModeEnv,
     FunctionIndexOverflow,
@@ -276,7 +271,7 @@ pub(crate) enum FastRunError {
 
 impl FastRunError {
     /// Static diagnostic for the command-line driver.
-    pub(crate) const fn summary(self) -> &'static str {
+    pub(crate) const fn summary(&self) -> &'static str {
         match self {
             FastRunError::FunctionIndexOverflow => "Stage-B function index exceeds 32 bits",
             FastRunError::InvalidModeEnv => {
@@ -306,7 +301,7 @@ impl FastRunError {
 
 impl fmt::Display for FastRunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             FastRunError::InvalidModeEnv | FastRunError::FunctionIndexOverflow => f.write_str(self.summary()),
             FastRunError::ForceInprocRejected(reason) => {
                 write!(f, "forced in-process fast-run refused: {reason}")
@@ -348,13 +343,13 @@ pub(crate) struct StageBEntry<'a, C: CalleeProvider> {
     pub(crate) callees: &'a C,
 }
 
-type Shared = SharedAlloc<'static>;
+type Shared = std::alloc::Global;
 type Instance = (blaze_typeck::ItemKey, std::vec::Vec<u8, Shared>);
 
 /// The root has index zero. Each discovered callee gets the next function index.
 /// RefId stays local to each caller. Only the external place is relocated.
 pub(crate) struct StageBProgram {
-    functions: Scratch<blaze_lir::Func<Shared>>,
+    functions: Vec<blaze_lir::Func<Shared>>,
 }
 
 impl<'a> StageBProgram {
@@ -363,16 +358,16 @@ impl<'a> StageBProgram {
         root: blaze_ladder::run::special::RootRow<'_>,
         facts: &mut FastRunProgramFacts,
         shared: Shared,
-        alloc: Alloc<'a>,
+        alloc: std::alloc::Global,
         mut lower: impl FnMut(blaze_typeck::ItemKey, &[u8])
             -> Result<Option<(BuiltLir<Shared>, std::vec::Vec<Instance, Shared>)>, E>,
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
-        let mut work: Scratch<Instance> = { Scratch::new(alloc) };
+        let mut work: Vec<Instance> = { Vec::new() };
         let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         indices.insert(root.symbol.0, 0);
-        let mut program = Self { functions: { Scratch::new(alloc) } };
+        let mut program = Self { functions: { Vec::new() } };
         facts.functions = 1;
         while program.functions.len() < facts.functions {
             let (item, name) = match program.functions.len().checked_sub(1) {
@@ -551,7 +546,7 @@ impl FastRunGate {
         &mut self,
         facts: &FastRunProgramFacts,
         entry: Option<&StageBEntry<'_, C>>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<FastRunExecution, FastRunError> {
         match is_pure_or_sandboxed_inproc_eligible(facts, &self.policy) {
             FastRunEligibility::Ineligible(reason) => {
@@ -587,7 +582,7 @@ impl FastRunGate {
     pub(crate) fn execute_stage_b_inproc<C: CalleeProvider>(
         &mut self,
         entry: &StageBEntry<'_, C>,
-        alloc: Alloc<'_>,
+        alloc: std::alloc::Global,
     ) -> Result<FastRunExecution, FastRunError> {
         let mut mem = EvalMem::new();
         let config = InterpConfig {
@@ -718,14 +713,14 @@ impl FastRunGate {
 /// Typed hard failure during in-place `BLZSLT01` dirty-slot patching (Rule 3).
 /// Normal structural/ABI/slot-capacity mismatches return `DirtySlotPatchOutcome::RequiresFullLink`
 /// rather than aborting the run.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum DirtySlotPatchError {
     Export(ExportError),
 }
 
 impl fmt::Display for DirtySlotPatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             DirtySlotPatchError::Export(err) => write!(f, "BLZSLT01 dirty-slot patch failed: {err}"),
         }
     }
@@ -735,12 +730,12 @@ impl fmt::Display for DirtySlotPatchError {
 /// candidate updated `CodeRecord`s to patch in place without `clonefile`.
 pub(crate) struct DirtySlotPatchRequest<'img, 'rec> {
     pub(crate) image: &'img mut [u8],
-    pub(crate) slots: &'rec SlotTable<'rec>,
+    pub(crate) slots: &'rec SlotTable,
     pub(crate) records: &'rec [(Symbol, RecordView<'rec>)],
 }
 
 /// Result of [`patch_dirty_code_records`].
-pub(crate) enum DirtySlotPatchOutcome<'a> {
+pub(crate) enum DirtySlotPatchOutcome {
     /// Zero dirty slots differed from the baseline `BLZSLT01` metadata (and image identity passed).
     AlreadyUpToDate,
     /// Patched ONLY the dirty function slot spans in place with zero `clonefile`.
@@ -748,7 +743,7 @@ pub(crate) enum DirtySlotPatchOutcome<'a> {
         patched_slots: usize,
         bytes_written: usize,
         skipped_clonefile: bool,
-        updated_slots: Covariant<'a, CapBox<SlotTable<'a>>>,
+        updated_slots: Box<SlotTable>,
     },
     /// Structural/ABI/capacity change requires a full link (never corrupts `image`).
     RequiresFullLink {
@@ -757,20 +752,19 @@ pub(crate) enum DirtySlotPatchOutcome<'a> {
 }
 
 /// Status returned by [`try_patch_dirty_code_records`] at the `blaze run` native handoff seam.
-pub(crate) enum DirtySlotPatchStatus<'a> {
+pub(crate) enum DirtySlotPatchStatus {
     NoBaselineSlots,
-    Outcome(DirtySlotPatchOutcome<'a>),
+    Outcome(DirtySlotPatchOutcome),
 }
 
 /// Patches ONLY dirty `CodeRecord` slots inside `image` using a `BLZSLT01` [`SlotTable`]
 /// (skipping `clonefile` and full relinking on 1-function edits).
-pub(crate) fn patch_dirty_code_records<'a>(
+pub(crate) fn patch_dirty_code_records(
     image: &mut [u8],
-    slots: &SlotTable<'_>,
+    slots: &SlotTable,
     records: &[(Symbol, RecordView<'_>)],
     metrics: &mut FastRunMetrics,
-    alloc: Alloc<'a>,
-) -> Result<DirtySlotPatchOutcome<'a>, DirtySlotPatchError> {
+) -> Result<DirtySlotPatchOutcome, DirtySlotPatchError> {
     if slots.commit_state() == PatchCommitState::InProgress {
         return Ok(DirtySlotPatchOutcome::RequiresFullLink {
             reason: DeltaRefusal::PatchInProgress,
@@ -778,7 +772,7 @@ pub(crate) fn patch_dirty_code_records<'a>(
     }
 
     // Reject duplicate symbols BEFORE filtering unchanged records so duplicates cannot hide.
-    let mut seen_symbols = { Scratch::with_capacity(records.len(), alloc) };
+    let mut seen_symbols = { Vec::with_capacity(records.len()) };
     for &(symbol, _) in records {
         seen_symbols.push(symbol);
     }
@@ -791,7 +785,7 @@ pub(crate) fn patch_dirty_code_records<'a>(
     drop(seen_symbols);
 
     let has_meta = slots.has_full_meta();
-    let mut edits = { Scratch::with_capacity(records.len(), alloc) };
+    let mut edits = { Vec::with_capacity(records.len()) };
     for &(symbol, record) in records {
         let Ok(slot_idx) = slots.slots().binary_search_by_key(&symbol, |s| s.symbol) else {
             return Ok(DirtySlotPatchOutcome::RequiresFullLink {
@@ -820,7 +814,6 @@ pub(crate) fn patch_dirty_code_records<'a>(
         image,
         slots,
         edits.as_slice(),
-        alloc,
         &SequentialExportRunner,
     )
     .map_err(DirtySlotPatchError::Export)?;
@@ -842,7 +835,7 @@ pub(crate) fn patch_dirty_code_records<'a>(
                 patched_slots,
                 bytes_written,
                 skipped_clonefile: true,
-                updated_slots: { Covariant::new(CapBox::new(batch.updated_slots, alloc), alloc) },
+                updated_slots: Box::new(batch.updated_slots),
             })
         }
         IncrementalPatchResult::RequiresFullLink(reason) => {
@@ -852,15 +845,14 @@ pub(crate) fn patch_dirty_code_records<'a>(
 }
 
 /// Optional live entry point invoked at the native launcher handoff seam inside `engine_start.rs`.
-pub(crate) fn try_patch_dirty_code_records<'a>(
+pub(crate) fn try_patch_dirty_code_records(
     request: Option<DirtySlotPatchRequest<'_, '_>>,
     metrics: &mut FastRunMetrics,
-    alloc: Alloc<'a>,
-) -> Result<DirtySlotPatchStatus<'a>, FastRunError> {
+) -> Result<DirtySlotPatchStatus, FastRunError> {
     let Some(req) = request else {
         return Ok(DirtySlotPatchStatus::NoBaselineSlots);
     };
-    patch_dirty_code_records(req.image, req.slots, req.records, metrics, alloc)
+    patch_dirty_code_records(req.image, req.slots, req.records, metrics)
         .map(DirtySlotPatchStatus::Outcome)
         .map_err(FastRunError::DirtySlotPatch)
 }
@@ -868,7 +860,7 @@ pub(crate) fn try_patch_dirty_code_records<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, BuiltCallee, BuiltLir, DeltaRefusal, DirtySlotPatchOutcome, FastRunError,
+        BuiltCallee, BuiltLir, DeltaRefusal, DirtySlotPatchOutcome, FastRunError,
         FastRunExecution, FastRunGate, FastRunMetrics, FastRunMode, FastRunPolicy,
         FastRunProgramFacts, InprocIneligibleReason, NativeHandoffReason, Op, RefKind,
         Shared, SimVal, SlotTable, StageBEntry, StageBProgram, Symbol, patch_dirty_code_records,
@@ -881,11 +873,10 @@ mod tests {
     use blaze_lir::builder::{Builder, Param, Variadic};
     use blaze_lir::func::{BlockKind, Conv};
     use blaze_lir::{Flags, IntCond, Ty};
-    use blaze_own::testing::heap;
 
     /// Builds a verified Stage-B LIR function returning `a + b` (1-shot eligible fast-path case).
-    fn build_stage_b_add(alloc: Alloc<'_>) -> blaze_lir::VerifiedFunc<Alloc<'_>> {
-        let mut b: Builder<Alloc<'_>> = Builder::new_in(64, alloc);
+    fn build_stage_b_add(alloc: std::alloc::Global) -> blaze_lir::VerifiedFunc<std::alloc::Global> {
+        let mut b: Builder<std::alloc::Global> = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -903,8 +894,8 @@ mod tests {
     }
 
     /// Builds a verified Stage-B LIR countdown loop (`for i in 0..limit`) to test `OutOfFuel` handoff.
-    fn build_stage_b_loop(alloc: Alloc<'_>) -> blaze_lir::VerifiedFunc<Alloc<'_>> {
-        let mut b: Builder<Alloc<'_>> = Builder::new_in(64, alloc);
+    fn build_stage_b_loop(alloc: std::alloc::Global) -> blaze_lir::VerifiedFunc<std::alloc::Global> {
+        let mut b: Builder<std::alloc::Global> = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -968,8 +959,8 @@ mod tests {
         use std::vec::Vec;
         use blaze_typeck::ItemKey;
 
-        let shared = heap().shared();
-        let alloc = heap().alloc();
+        let shared = std::alloc::Global;
+        let alloc = std::alloc::Global;
         for ty in [
             Ty::vector(Scalar::I32, 16).unwrap_or_else(|| panic!("512 bits")),
             Ty::vector(Scalar::I1, 8).unwrap_or_else(|| panic!("packed predicates")),
@@ -1004,8 +995,8 @@ mod tests {
         use std::vec::Vec;
         use blaze_typeck::ItemKey;
 
-        let shared = heap().shared();
-        let alloc = heap().alloc();
+        let shared = std::alloc::Global;
+        let alloc = std::alloc::Global;
         let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
         let mut facts = FastRunProgramFacts::default();
         let mut visited = 0;
@@ -1062,7 +1053,7 @@ mod tests {
     ///    `had_side_effects == false`, exact `OutOfFuel` reason recorded).
     #[test]
     fn fast_run_gate_inproc_hit_vs_ffi_and_out_of_fuel_handoffs() -> Result<(), FastRunError> {
-        let alloc = heap().alloc();
+        let alloc = std::alloc::Global;
 
         // 1. Eligible 1-shot Stage-B program executes in-process with zero clonefile / execve.
         let add_fn = build_stage_b_add(alloc);
@@ -1157,19 +1148,18 @@ mod tests {
     /// `skipped_clonefile == true`) and leaves an unchanged re-run as `AlreadyUpToDate`.
     #[test]
     fn patch_dirty_code_records_updates_single_slot_in_place_without_clonefile() {
-        let alloc = heap().alloc();
         let main_sym = Symbol::of_name("fast_run_patch_main");
         let helper_sym = Symbol::of_name("fast_run_patch_helper");
 
         let make_a64_leaf_record = |imm: u16| {
             // `mov w0, #imm; ret` (8 bytes of AArch64 machine code, zero external relocs).
-            let mut emitted = TierEmitted::new_in(alloc);
+            let mut emitted = TierEmitted::new();
             let mov_w0 = 0x5280_0000u32 | (u32::from(imm) << 5);
             let ret_ins = 0xD65F_03C0u32;
             emitted.code.extend_from_slice(&mov_w0.to_le_bytes());
             emitted.code.extend_from_slice(&ret_ins.to_le_bytes());
             let sealed = seal_record(emitted).unwrap_or_else(|err| panic!("seal AArch64 leaf record: {err:?}"));
-            encode_record(&sealed, alloc)
+            encode_record(&sealed)
         };
         let main_rec_bytes = make_a64_leaf_record(0);
         let helper_v1_bytes = make_a64_leaf_record(7);
@@ -1200,14 +1190,12 @@ mod tests {
             producer: None,
         };
 
-        let mut image = { blaze_tool_rt::guarded::Scratch::new(alloc) };
-        let (_, maybe_slots) = {
-            export_records_with_slots(&prog, Platform::MacosArm64, &mut image, alloc)
-        }.unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
+        let mut image = Vec::new();
+        let (_, maybe_slots) = export_records_with_slots(&prog, Platform::MacosArm64, &mut image)
+            .unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
         let Some(baseline_slots) = maybe_slots else { panic!("expected a baseline SlotTable") };
-        let encoded_slots = { baseline_slots.encode(alloc) }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
-        let encoded_slots = encoded_slots;
-        let decoded_slots = SlotTable::decode(encoded_slots.as_slice(), alloc).unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
+        let encoded_slots = baseline_slots.encode().unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
+        let decoded_slots = SlotTable::decode(encoded_slots.as_slice()).unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
 
         // Patch 1 dirty function (`helper_sym` v1 -> v2) while passing unchanged `main_sym` too.
         let mut metrics = FastRunMetrics::default();
@@ -1216,7 +1204,6 @@ mod tests {
             &decoded_slots,
             &[(main_sym, main_view), (helper_sym, helper_v2_view)],
             &mut metrics,
-            alloc,
         )
         .unwrap_or_else(|err| panic!("in-place dirty-slot patch: {err:?}"));
 
@@ -1246,7 +1233,6 @@ mod tests {
             &updated_slots,
             &[(main_sym, main_view), (helper_sym, helper_v2_view)],
             &mut metrics,
-            alloc,
         )
         .unwrap_or_else(|err| panic!("idempotent dirty-slot check: {err:?}"));
         assert!(matches!(second, DirtySlotPatchOutcome::AlreadyUpToDate));
@@ -1259,7 +1245,6 @@ mod tests {
             &updated_slots,
             &[(main_sym, main_view), (helper_sym, helper_v2_view)],
             &mut metrics,
-            alloc,
         )
         .unwrap_or_else(|err| panic!("image mismatch degrades cleanly to RequiresFullLink: {err:?}"));
         assert!(matches!(

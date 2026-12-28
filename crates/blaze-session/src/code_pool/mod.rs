@@ -27,7 +27,7 @@ pub(crate) mod worker;
 pub(crate) use blaze_cli_core::{failure, telemetry};
 pub(crate) use body_cache::{
     BUILT_LIR_CACHE_MAGIC, BlzlirBodyCache, DepBodyIrPool, DepBodyIrRecord, DepBodyIrWriteback,
-    LIR_SCRATCH_FRAME_RESERVE, LirKeyCtx, decode_built_lir_in, scan_blzlir_direct_callees,
+    LirKeyCtx, TierStorage, decode_built_lir_in, scan_blzlir_direct_callees,
 };
 #[cfg(test)]
 pub(crate) use body_cache::{compile_blzlir_to_opt_in, encode_built_lir_in};
@@ -63,10 +63,6 @@ use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::make_one::export_lto::ExportLtoMachine;
 use blaze_ladder::run::make_one::{EmitMode, MakeWatch, NamesRecords, RecordsProgram, Typing};
 use blaze_ladder::run::special::{MakerStart, Roots};
-use blaze_mem::Arena;
-use blaze_own::Alloc;
-use blaze_own::Heap;
-use blaze_own::SharedAlloc;
 use blaze_run::jit_sched::JitConfig;
 use blaze_typeck::ItemKey;
 use std::path::Path;
@@ -76,14 +72,14 @@ use crate::engine_body_record::SyncTypedFrom;
 use crate::job_texts::Procs;
 
 /// Keep adjacent worker queues independent, including their parking state.
-type PoolQueue<T> = blaze_own::CachePadded<channel::Channel<T>>;
+type PoolQueue<T> = crossbeam_utils::CachePadded<channel::Channel<T>>;
 
 fn pool_queue<T>(
     name: &'static str,
     capacity: core::num::NonZeroUsize,
-    _shared: SharedAlloc<'static>,
+    _shared: std::alloc::Global,
 ) -> PoolQueue<T> {
-    blaze_own::CachePadded::new(channel::Channel::new(name, capacity.get()))
+    crossbeam_utils::CachePadded::new(channel::Channel::new(name, capacity.get()))
 }
 
 /// Narrow public facade for every codegen / JIT worker pool and serial maker in `blaze-cli`.
@@ -104,8 +100,8 @@ impl CodePool {
         next_row: &mut usize,
         progress: WalkProgress<'_>,
         host: &mut H,
-        alloc: Alloc<'_>,
-        heap: &'static Heap,
+        alloc: std::alloc::Global,
+        heap: std::alloc::Global,
     ) -> Result<(), H::Error>
     where
         S: WorkerSource,
@@ -137,12 +133,12 @@ impl CodePool {
         shared_front: &'s SharedLazyFrontHandle,
         procs: Procs<'n>,
         config: JitConfig,
-        tier_arena: &'t Arena,
+        tier_storage: &'t TierStorage,
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
         collect_sizes: bool,
         wake_override: Option<std::sync::Arc<blaze_core::linked::channel::WakePipe>>,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
         S: WorkerSource + 's,
@@ -156,7 +152,7 @@ impl CodePool {
             shared_front,
             procs,
             config,
-            tier_arena,
+            tier_storage,
             blzlir_cache,
             machine,
             collect_sizes,
@@ -175,11 +171,11 @@ impl CodePool {
         scope: &'s Scope<'s, 'p>,
         clock: PoolClock,
         worker_want: usize,
-        tier_arena: &'t Arena,
+        tier_storage: &'t TierStorage,
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
         wake: std::sync::Arc<blaze_core::linked::channel::WakePipe>,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where
         't: 's,
@@ -188,7 +184,7 @@ impl CodePool {
             scope,
             clock,
             worker_want,
-            tier_arena,
+            tier_storage,
             blzlir_cache,
             machine,
             wake,
@@ -210,7 +206,7 @@ impl CodePool {
         typed: SyncTypedFrom<'t>,
         procs: Procs<'n>,
         config: MultiSuiteConfig,
-        heap: &'static Heap,
+        heap: std::alloc::Global,
     ) -> Result<MultiSuitePool<'s, 'n>, MultiSuiteError>
     where
         'n: 's,
@@ -233,9 +229,9 @@ impl CodePool {
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,
         shared_front: Option<&SharedLazyFrontHandle>,
-        lto_lir: Option<(ExportLtoMachine, EmitMode, SharedAlloc<'static>)>,
+        lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
         export_override_crates: Option<&[usize]>,
-        tables: Alloc<'static>,
+        tables: std::alloc::Global,
     ) -> SerialMaker<'n, G, T>
     where
         T: Typing<RecordsProgram<'n>>,
@@ -262,7 +258,7 @@ impl CodePool {
         reason = "thin sealed-grant wrapper forwarding directly to Walk::one"
     )]
     pub(crate) fn walk_one<'w, 'a, G, M>(
-        walk: &'w mut Walk<'a>,
+        walk: &'w mut Walk,
         row: usize,
         ids: &dyn BodyIds,
         store: &mut dyn CodeStore,
@@ -295,9 +291,9 @@ impl CodePool {
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,
         shared_front: Option<&SharedLazyFrontHandle>,
-        lto_lir: Option<(ExportLtoMachine, EmitMode, SharedAlloc<'static>)>,
+        lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
         export_override_crates: Option<&[usize]>,
-        tables: Alloc<'static>,
+        tables: std::alloc::Global,
     ) -> SerialMaker<'n, G, T>
     where
         T: Typing<RecordsProgram<'n>>,
@@ -329,9 +325,9 @@ impl CodePool {
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,
         shared_front: Option<&SharedLazyFrontHandle>,
-        lto_lir: Option<(ExportLtoMachine, EmitMode, SharedAlloc<'static>)>,
+        lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
         export_override_crates: Option<&[usize]>,
-        tables: Alloc<'static>,
+        tables: std::alloc::Global,
         world: Option<WorldImage<'n>>,
     ) -> SerialMaker<'n, G, T>
     where
@@ -355,14 +351,11 @@ impl CodePool {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ladder::run::closure::{EpochReset, WorkerEpochBudget};
-    use blaze_own::testing::heap;
-
     use super::{BatchWalkConfig, SuiteFront};
 
     #[test]
     fn suite_front_reuses_live_arc_and_drops_when_unreferenced() {
-        let shared = heap().shared();
+        let shared = std::alloc::Global;
         let front = SuiteFront::new(shared, None, None);
         let h1 = front.handle();
         let h2 = front.handle();
@@ -375,15 +368,6 @@ mod tests {
         // After all strong handles drop, a fresh handle is allocated cleanly (Rule 50).
         let h3 = front.handle();
         assert_eq!(std::sync::Arc::strong_count(&h3), 1);
-    }
-
-    #[test]
-    fn worker_epoch_budget_distinguishes_continue_soft_and_hard() {
-        let budget = WorkerEpochBudget::EXPORT_DEFAULT;
-        let reset_at = budget.first_make_reset_at(64 << 20);
-        assert_eq!(budget.check(128 << 20, reset_at, 10, 100), EpochReset::Continue);
-        assert_eq!(budget.check(reset_at, reset_at, 10, 100), EpochReset::Soft);
-        assert_eq!(budget.check(budget.frame_hard_reset_at, reset_at, 10, 100), EpochReset::Hard);
     }
 
     #[test]

@@ -273,7 +273,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "crates/blaze-cli/src/code_pool/sched.rs",
             "crates/blaze-cli/src/code_pool/body_cache.rs",
             "crates/blaze-cli-store-ops/src/code_store.rs",
-            "crates/blaze-cli/src/pgo_store.rs",
             "crates/blaze-cli/src/program.rs",
             "crates/blaze-cli/src/code_pool/tile_worker.rs",
             "crates/blaze-cli/src/code_pool/reachable_wave.rs",
@@ -348,7 +347,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "crates/blaze-cli/src/code_pool/sched.rs",
             "crates/blaze-cli/src/code_pool/body_cache.rs",
             "crates/blaze-cli-store-ops/src/code_store.rs",
-            "crates/blaze-cli/src/pgo_store.rs",
         ],
     },
     StageSpec {

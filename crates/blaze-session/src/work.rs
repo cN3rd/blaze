@@ -9,17 +9,11 @@ use crate::store::Store;
 pub(crate) use blaze_cli_inputs::signature::parser_edition;
 use blaze_drive::{Input, Kind, Locate, Name, Part, TaskFailure, Want, Why};
 use blaze_ids::ContentId;
-use blaze_mem::Frame;
 use std::vec::Vec;
-use blaze_own::cap::VecCompat;
-use blaze_own::cap::VecInCompat;
 use blaze_run::guarded::GuardedVec;
 #[cfg(test)]
 use blaze_surface::Edition;
 use blaze_surface::{ItemDetail, ItemKind};
-pub(crate) use blaze_tool_rt::guarded::held_str;
-use core::alloc::Allocator;
-use std::alloc::Global;
 use std::path::Path;
 
 use crate::CliError;
@@ -64,8 +58,8 @@ pub(crate) const FILE_NOT_TEXT: u16 = 25;
 /// and no parts, its out a failure's so each reader waits on it and the rest goes on. Its words
 /// are `what` alone: the file is its subject, printed once beside them (print.rs
 /// `finding_about`), never repeated in the words.
-fn not_text<A: Allocator + Copy>(name: Name, held: A, what: &str) -> Record<A> {
-    let mut made = Record::new_in(name, held);
+fn not_text(name: Name, what: &str) -> Record {
+    let mut made = Record::new(name);
     made.find(FILE_NOT_TEXT, (0, 0), &[what]);
     made.out = failed_out();
     made
@@ -74,18 +68,17 @@ fn not_text<A: Allocator + Copy>(name: Name, held: A, what: &str) -> Record<A> {
 /// Keep a FileItems proof with the allocation it describes. Moving a Vec keeps its
 /// backing allocation, while every copy starts unverified.
 mod payload_owner {
-    use super::{Allocator, Vec};
     use crate::front_load::FileItemsCheck;
     use blaze_format::FormatError;
     use blaze_surface::FileItemsView;
 
-    pub(crate) struct Payload<A: Allocator + Copy> {
+    pub(crate) struct Payload {
         file_items: FileItemsCheck,
-        bytes: Vec<u8, A>,
+        bytes: Vec<u8>,
     }
 
-    impl<A: Allocator + Copy> Payload<A> {
-        pub(super) fn new(bytes: Vec<u8, A>) -> Self {
+    impl Payload {
+        pub(crate) fn new(bytes: Vec<u8>) -> Self {
             Self { bytes, file_items: FileItemsCheck::default() }
         }
 
@@ -106,15 +99,15 @@ mod payload_owner {
         }
     }
 
-    impl<A: Allocator + Copy> core::ops::Deref for Payload<A> {
-        type Target = Vec<u8, A>;
+    impl core::ops::Deref for Payload {
+        type Target = Vec<u8>;
 
         fn deref(&self) -> &Self::Target {
             &self.bytes
         }
     }
 
-    impl<A: Allocator + Copy> core::ops::DerefMut for Payload<A> {
+    impl core::ops::DerefMut for Payload {
         fn deref_mut(&mut self) -> &mut Self::Target {
             self.file_items = FileItemsCheck::default();
             &mut self.bytes
@@ -122,47 +115,41 @@ mod payload_owner {
     }
 }
 
-use payload_owner::Payload;
+pub(crate) use payload_owner::Payload;
 
-/// What one task made, in the allocator `A`: a frame on the coordinator's thread ([`Made`]), or
-/// `Global` on a pool worker, whose frame ends with its task (its payload moved into the
-/// batch's answer once joined: [`Record::into_held`]).
-pub(crate) struct Record<A: Allocator + Copy> {
+/// An owned task answer, moved from the worker to its batch.
+pub(crate) struct Record {
     pub(crate) name: Name,
     pub(crate) out: ContentId,
-    pub(crate) parts: Vec<Part, A>,
+    pub(crate) parts: Vec<Part>,
     /// (rule, start, end, message start, message end) into `messages`.
-    pub(crate) findings: Vec<(u16, u32, u32, usize, usize), A>,
-    pub(crate) messages: Vec<u8, A>,
-    /// The payload as the task built it, in `A`. Read it only through [`Record::payload_bytes`]:
+    pub(crate) findings: Vec<(u16, u32, u32, usize, usize)>,
+    pub(crate) messages: Vec<u8>,
+    /// The payload as the task built it. Read it through [`Record::payload_bytes`]:
     /// a record may instead be handed its payload whole ([`Record::hand`]).
-    pub(crate) payload: Payload<A>,
+    pub(crate) payload: Payload,
     /// Request-local spelling accepted by `verified_text`. A store hit has only the
     /// FileItems digest and must verify the checkout on first read.
     pub(crate) outlined_text: std::sync::OnceLock<Option<crate::sweep::SourceSnapshot>>,
-    /// A payload made before the task and handed to it whole, kept where it was made (rules 11
-    /// and 51): a crate's `CrateScope` payload, made by its resolution in `Global` and held by
-    /// the command's names state until its task answers. Copied into a task's frame it would
-    /// be bounded by that frame, not by the record (`core`'s is 76 MB against a 64 MiB frame,
-    /// 2026-11-16). Set only by [`Record::hand`], and then `payload` is empty; freed by
-    /// [`Record::release_handed`], after which no read of the payload answers bytes.
+    /// A payload handed to the record whole or transferred from a worker. Freed by
+    /// [`Record::release_handed`], after which the bytes must be read from the store.
     handed: Handed,
     /// The path of each `Locate::File` part: (its name, start and end in `path_bytes`, a module
     /// slot), so the drive can open it ([`PathOf`]).
-    pub(crate) paths: Vec<(Name, u32, u32, bool), A>,
-    pub(crate) path_bytes: Vec<u8, A>,
+    pub(crate) paths: Vec<(Name, u32, u32, bool)>,
+    pub(crate) path_bytes: Vec<u8>,
     /// What it read, each with the out its input had: empty for a task its source keys whole.
     /// A task keyed by an identity (a `CrateScope`) lists the records it read here, so the
     /// machine keeps its record standing while each read's out is today's.
-    pub(crate) reads: Vec<(Name, ContentId), A>,
+    pub(crate) reads: Vec<(Name, ContentId)>,
     /// The individual answers this task read from other records.
-    pub(crate) cells: Vec<blaze_drive::CellRead, A>,
+    pub(crate) cells: Vec<blaze_drive::CellRead>,
     /// The semantic facts published by the bodies this entry covers.
-    pub(crate) body_facts: Vec<(blaze_drive::Cell, u64), A>,
+    pub(crate) body_facts: Vec<(blaze_drive::Cell, u64)>,
     /// A `BodyCheck`'s covered bodies: the checker key of each fn its check covered (the
     /// entry's own fn and each fn declared in a body it reached, at any depth), filed by
     /// body_types.rs `FileTypes::check` in the order reached; empty for every other kind.
-    pub(crate) covered: Vec<blaze_typeck::ItemKey, A>,
+    pub(crate) covered: Vec<blaze_typeck::ItemKey>,
     /// The records the task made beside its own, each keyed by its own bytes and put right after
     /// it: a `CrateScope`'s expansion records (names.rs `scope_record`, blaze-scope
     /// expansion_records.rs). In `Global` with the handed payload they were made beside, moved
@@ -177,8 +164,9 @@ pub(crate) struct Record<A: Allocator + Copy> {
 /// A task's records beside its own ([`Record::extras`]): each distinct one once, sorted by key,
 /// and how many rows of the task's own record name them (a crate's macro calls that made a
 /// text), so the puts can say how many were shared.
+#[derive(Clone)]
 pub(crate) struct Extras {
-    pub(crate) records: Vec<(ContentId, Vec<u8, Global>), Global>,
+    pub(crate) records: Vec<(ContentId, Vec<u8>)>,
     pub(crate) calls: u32,
     /// The bytes of `records` freed after their put; `records` is then empty.
     pub(crate) released: Option<usize>,
@@ -194,16 +182,6 @@ impl Extras {
         self.records.iter().map(|(_, bytes)| bytes.len()).sum()
     }
 
-    /// A copy, each record's bytes copied in `Global` (a clone of a record, [`Record::clone_in`]).
-    fn copied(&self) -> Extras {
-        let mut records = Vec::with_capacity(self.records.len());
-        for (key, bytes) in self.records.iter() {
-            let mut copy = Vec::with_capacity(bytes.len());
-            copy.extend_from_slice(bytes);
-            records.push((*key, copy));
-        }
-        Extras { records, calls: self.calls, released: self.released }
-    }
 }
 
 /// [`Record::hand`] refused: the record already has a payload, built or handed (rule 3). Its own
@@ -255,74 +233,30 @@ impl From<PayloadReleased> for CliError {
 /// a reader must match it and cannot be answered empty bytes (rule 76).
 pub(crate) enum Handed {
     None,
-    Kept(Payload<Global>),
+    Kept(Payload),
     Released { bytes: usize },
 }
 
-/// What one task made, held in the frame until its batch is answered.
-pub(crate) type Made<'f> = Record<&'f Frame>;
-
-impl<A: Allocator + Copy> Record<A> {
-    pub(crate) fn new_in(name: Name, alloc: A) -> Record<A> {
+impl Record {
+    pub(crate) fn new(name: Name) -> Self {
         Record {
             name,
             out: ContentId([0; 32]),
-            parts: Vec::new_in(alloc),
-            findings: Vec::new_in(alloc),
-            messages: Vec::new_in(alloc),
-            payload: Payload::new(Vec::new_in(alloc)),
+            parts: Vec::new(),
+            findings: Vec::new(),
+            messages: Vec::new(),
+            payload: Payload::new(Vec::new()),
             outlined_text: std::sync::OnceLock::new(),
             handed: Handed::None,
-            paths: Vec::new_in(alloc),
-            path_bytes: Vec::new_in(alloc),
-            reads: Vec::new_in(alloc),
-            cells: Vec::new_in(alloc),
-            body_facts: Vec::new_in(alloc),
-            covered: Vec::new_in(alloc),
+            paths: Vec::new(),
+            path_bytes: Vec::new(),
+            reads: Vec::new(),
+            cells: Vec::new(),
+            body_facts: Vec::new(),
+            covered: Vec::new(),
             extras: Extras::none(),
             sidecars: std::vec::Vec::new(),
         }
-    }
-
-    /// A copy in `frame`, its payload too, whether built or handed: a clone of a record with a
-    /// handed payload copies those bytes. Only for a record that stays where it is after the
-    /// answer (the layout's `Units` records, units.rs `run`), copied into the batch's frame,
-    /// which is reset once the machine has taken the batch; a pool worker's record is moved
-    /// into its answer ([`Record::into_held`]) and a handed payload goes to its batch as it is.
-    /// A frame that refuses a copy is a typed failure ([`HELD_REFUSED`]), never a panic.
-    pub(crate) fn clone_in<'g>(
-        &self,
-        frame: &'g Frame,
-    ) -> Result<Made<'g>, blaze_own::AllocFailure> {
-        Ok(Record {
-            name: self.name,
-            out: self.out,
-            parts: copied_in(&self.parts, frame)?,
-            findings: copied_in(&self.findings, frame)?,
-            messages: copied_in(&self.messages, frame)?,
-            outlined_text: self.outlined_text.clone(),
-            // A handed payload is copied as the clone's built one; a released one stays released
-            // in the clone (its length only), so the clone's reads are refused as the record's.
-            payload: Payload::new(copied_in(
-                match &self.handed {
-                    Handed::Kept(handed) => handed.as_slice(),
-                    Handed::None | Handed::Released { .. } => self.payload.as_slice(),
-                },
-                frame,
-            )?),
-            handed: match self.handed {
-                Handed::Released { bytes } => Handed::Released { bytes },
-                Handed::None | Handed::Kept(_) => Handed::None,
-            },
-            paths: copied_in(&self.paths, frame)?,
-            path_bytes: copied_in(&self.path_bytes, frame)?,
-            reads: copied_in(&self.reads, frame)?,
-            cells: copied_in(&self.cells, frame)?,
-            body_facts: copied_in(&self.body_facts, frame)?,
-            covered: copied_in(&self.covered, frame)?,
-            extras: self.extras.copied(),
-            sidecars: self.sidecars.clone(),
-        })
     }
 
     /// The record's payload: the bytes handed to it ([`Record::hand`]), else those it built.
@@ -348,10 +282,9 @@ impl<A: Allocator + Copy> Record<A> {
         }
     }
 
-    /// Hands the record `bytes` as its whole payload, moved, never copied: they stay in the
-    /// allocator that made them until the record is dropped. Refused (rule 3) when the record
+    /// Hands the record `bytes` as its whole payload, moved, never copied. Refused when the record
     /// already has a payload, built or handed: two payloads would be one record's two answers.
-    pub(crate) fn hand(&mut self, bytes: Vec<u8, Global>) -> Result<(), PayloadHeld> {
+    pub(crate) fn hand(&mut self, bytes: Vec<u8>) -> Result<(), PayloadHeld> {
         if !self.payload.is_empty() || !matches!(self.handed, Handed::None) {
             return Err(PayloadHeld);
         }
@@ -361,7 +294,7 @@ impl<A: Allocator + Copy> Record<A> {
 
     /// The handed payload freed, once the record is in the store and every later reader reads
     /// it there (rule 51: engine_check.rs, after a phase's put): how many bytes went. A payload
-    /// built in the record's own allocator stays, as do its lists (findings, reads, paths). A
+    /// built in place stays, as do the record's lists (findings, reads, paths). A
     /// later [`Record::payload_bytes`] is refused ([`InputWhy::Released`]).
     pub(crate) fn release_handed(&mut self) -> usize {
         let extras = self.release_extras();
@@ -403,7 +336,7 @@ impl<A: Allocator + Copy> Record<A> {
             return 0;
         }
         let bytes = self.extras.bytes();
-        self.extras.records = Vec::new_in(Global);
+        self.extras.records = Vec::new();
         self.extras.released = Some(bytes);
         bytes
     }
@@ -432,90 +365,62 @@ impl<A: Allocator + Copy> Record<A> {
 }
 
 /// Check both offsets before extending the record so a refused path leaves it intact.
-fn append_path<A: Allocator>(
-    bytes: &mut Vec<u8, A>,
+fn append_path(
+    bytes: &mut Vec<u8>,
     path: &[u8],
 ) -> Result<(u32, u32), &'static str> {
     const TOO_LONG: &str = "record paths exceed the 32-bit offset range";
     let at = u32::try_from(bytes.len()).map_err(|_| TOO_LONG)?;
     let len = u32::try_from(path.len()).map_err(|_| TOO_LONG)?;
     let end = at.checked_add(len).ok_or(TOO_LONG)?;
-    bytes.try_extend_from_slice(path).map_err(|why| match why {
-        blaze_own::AllocFailure::CapacityOverflow { .. } => "record paths exceed the address space",
-        blaze_own::AllocFailure::Refused { .. } => "record paths exceed the task allocation",
-    })?;
+    bytes.try_reserve(path.len()).map_err(|_| "could not reserve space for record paths")?;
+    bytes.extend_from_slice(path);
     Ok((at, end))
 }
 
-impl Record<Global> {
-    /// A record a pool worker made, as its batch's answer in `frame` (the batch's, reset once
-    /// the machine has stepped on the batch: the drive copies what it keeps into its own rows
-    /// and the record's bytes into the store's put, so nothing here outlives the step): its
-    /// payload, built or handed, moved whole into the answer where the worker made it (rules 11
-    /// and 51), never copied into the batch's frame, which would bound the record by that
-    /// frame; its lists (parts, findings, paths, reads) are copied, the size of the record's
-    /// head, not its body. A frame that refuses a copy is a typed failure ([`HELD_REFUSED`]).
-    pub(crate) fn into_held<'g>(
-        self,
-        frame: &'g Frame,
-    ) -> Result<Made<'g>, blaze_own::AllocFailure> {
-        let handed = match self.handed {
-            Handed::None if self.payload.is_empty() => Handed::None,
-            Handed::None => Handed::Kept(self.payload),
-            kept_or_released => kept_or_released,
-        };
-        Ok(Record {
-            name: self.name,
-            out: self.out,
-            parts: copied_in(&self.parts, frame)?,
-            findings: copied_in(&self.findings, frame)?,
-            messages: copied_in(&self.messages, frame)?,
-            payload: Payload::new(Vec::new()),
-            outlined_text: self.outlined_text,
-            handed,
-            paths: copied_in(&self.paths, frame)?,
-            path_bytes: copied_in(&self.path_bytes, frame)?,
-            reads: copied_in(&self.reads, frame)?,
-            cells: copied_in(&self.cells, frame)?,
-            body_facts: Vec::new(), // Sealed in the worker's payload.
-            covered: copied_in(&self.covered, frame)?,
-            extras: self.extras,
-            sidecars: self.sidecars,
-        })
+impl Record {
+    /// Transfer the worker's answer, marking its payload for release after publication.
+    pub(crate) fn into_held(mut self) -> Self {
+        if matches!(self.handed, Handed::None) && !self.payload.is_empty() {
+            self.handed = Handed::Kept(core::mem::replace(&mut self.payload, Payload::new(Vec::new())));
+        }
+        self.body_facts = Vec::new(); // Sealed in the worker's payload.
+        self
     }
 }
 
-/// `values` copied into `frame`, or the frame's refusal: reserved whole first, so the copy
-/// itself allocates nothing more (rule 18: a full frame is a typed failure, never a panic).
-fn copied_in<'g, T: Copy>(
-    values: &[T],
-    frame: &'g Frame,
-) -> Result<Vec<T, &'g Frame>, blaze_own::AllocFailure> {
-    let mut copy = Vec::try_with_capacity(values.len())?;
-    copy.extend_from_slice(values);
-    Ok(copy)
-}
-
-/// Why a task whose record did not fit its batch's frame fails: a hole, never filed (the frame's
-/// size is no function of the task's inputs), so the next command runs it again.
-pub(crate) const HELD_REFUSED: &str =
-    "its record's lists did not fit the batch's frame (work.rs `into_held`)";
-
-/// A task whose record the batch's frame refused ([`HELD_REFUSED`]), as its answer: a hole. The
-/// batch's frame is full, so the words are static; its peak is the profile's batch row.
-pub(crate) fn held_refused<'f>(name: Name) -> Did<'f> {
-    Did::Hole(
-        TaskFailure { name, why: Why::Refused { what: HELD_REFUSED, rule: "blaze-cli work.rs" } },
-        HELD_REFUSED,
-    )
+impl Clone for Record {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name,
+            out: self.out,
+            parts: self.parts.clone(),
+            findings: self.findings.clone(),
+            messages: self.messages.clone(),
+            payload: Payload::new(self.payload_bytes().map_or_else(|_| Vec::new(), <[u8]>::to_vec)),
+            outlined_text: self.outlined_text.clone(),
+            handed: match self.handed {
+                Handed::Released { bytes } => Handed::Released { bytes },
+                _ => Handed::None,
+            },
+            paths: self.paths.clone(),
+            path_bytes: self.path_bytes.clone(),
+            reads: self.reads.clone(),
+            cells: self.cells.clone(),
+            body_facts: self.body_facts.clone(),
+            covered: self.covered.clone(),
+            extras: self.extras.clone(),
+            sidecars: self.sidecars.clone(),
+        }
+    }
 }
 
 /// Seals the `UnitGraph` record's payload with the crate `list` (graph_payload.rs `seal`), in
 /// place where it is: the graph's record is handed to its task's record on the heap (graph.rs
 /// `hand_graph`), so the list and trailer are appended there, never to an empty built payload
 /// beside it. Returns the record's out.
-pub(crate) fn seal_graph<A: Allocator + Copy>(
-    record: &mut Record<A>,
+pub(crate) fn seal_graph(
+    record: &mut Record,
     list: &[u8],
 ) -> Result<ContentId, Why> {
     match &mut record.handed {
@@ -530,8 +435,8 @@ pub(crate) fn seal_graph<A: Allocator + Copy>(
 /// layout's), where each slot was found, and the layout once read.
 pub(crate) struct Facts<'f, S> {
     pub(crate) stamps: S,
-    pub(crate) rows: crate::sweep::Rows<'f>,
-    pub(crate) found: crate::sweep::Found<'f>,
+    pub(crate) rows: crate::sweep::Rows,
+    pub(crate) found: crate::sweep::Found,
     pub(crate) laid: Option<crate::units::Laid<'f>>,
     pub(crate) plant: Plant,
     /// At most this many of a batch's tasks at once (`--workers`, else one per core).
@@ -560,17 +465,17 @@ pub(crate) struct Facts<'f, S> {
     pub(crate) lints: blaze_lint::RuleSet,
 }
 
-pub(crate) enum Did<'f> {
-    Done(Made<'f>),
+pub(crate) enum Did {
+    Done(Record),
     /// What the task lacks, in the batch's frame: the machine enters it again from the top with
     /// them as its inputs (`Ran::Need`), each read with [`payload`].
-    Need(Vec<Want, &'f Frame>),
+    Need(Vec<Want>),
     Failed(TaskFailure),
     /// Failed, with words of its own the closing lines print (a fetch's network failure).
-    FailedSaying(TaskFailure, &'f str),
+    FailedSaying(TaskFailure, String),
     /// Failed on a fact outside its key and its reads (a module the home's store lacks): never
     /// filed, a hole the next command runs again; printed as `FailedSaying` is.
-    Hole(TaskFailure, &'f str),
+    Hole(TaskFailure, String),
 }
 
 /// A record an input names, read whole into a task's frame: [`Input::payload`] its kind's own
@@ -645,10 +550,10 @@ pub(crate) fn payload(store: &mut dyn Store<'_>, input: &Input) -> Result<Read, 
 pub(crate) fn crate_payload(
     store: &mut dyn Store<'_>,
     input: &Input,
-    krate: &'static str,
+    krate: &str,
 ) -> Result<Read, CliError> {
     payload(store, input).map_err(|error| match error {
-        CliError::Input { name, why } => CliError::CrateInput { krate, name, why },
+        CliError::Input { name, why } => CliError::CrateInput { krate: krate.into(), name, why },
         other => other,
     })
 }
@@ -736,27 +641,17 @@ struct FailedRow {
 /// command's frame, which never frees: there a path and words a failure grew it with the
 /// failures (R4's list, wave 2311). A task that did not fail adds
 /// nothing. A refused growth is a typed error ([`Failures::keep`]), never a panic.
-pub(crate) struct Failures<'h> {
-    rows: crate::guarded::Scratch<FailedRow>,
-    text: crate::guarded::Scratch<u8>,
-    heap: blaze_own::Alloc<'h>,
+pub(crate) struct Failures {
+    rows: std::vec::Vec<FailedRow>,
+    text: std::vec::Vec<u8>,
 }
 
-/// Why a failed task could not be kept for the closing note: the heap refused the table's growth.
 pub(crate) const FAILURES_REFUSED: &str =
-    "the command's table of failed tasks could not grow: the heap refused (work.rs `Failures`)";
+    "could not reserve space for failed tasks (work.rs `Failures`)";
 
-impl<'h> Failures<'h> {
-    /// An empty table on `heap`: nothing is taken until the first failure.
-    pub(crate) fn new_in(heap: blaze_own::Alloc<'h>) -> Failures<'h> {
-        {
-            let alloc = heap;
-            Failures {
-                rows: crate::guarded::Scratch::new(alloc),
-                text: crate::guarded::Scratch::new(alloc),
-                heap,
-            }
-        }
+impl Failures {
+    pub(crate) fn new() -> Self {
+        Self { rows: Vec::new(), text: Vec::new() }
     }
 
     /// Keeps `failure` with its file's `path` and its own `detail` words, both copied into the
@@ -767,26 +662,18 @@ impl<'h> Failures<'h> {
         path: Option<&[u8]>,
         detail: Option<&str>,
     ) -> Result<(), CliError> {
-        let path = match path {
-            Some(path) => Some(self.text_of(path)?),
-            None => None,
-        };
-        let detail = match detail {
-            Some(detail) => Some(self.text_of(detail.as_bytes())?),
-            None => None,
-        };
-        {
-            self.rows.try_reserve(1).map_err(|why| CliError::Text {
-                what: match blaze_own::AllocFailure::from(why) {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => {
-                        "the failed tasks' rows exceed the address space"
-                    }
-                    blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
-                },
-            })?;
+        self.rows.try_reserve(1).map_err(|_| CliError::Text { what: FAILURES_REFUSED })?;
+        let start = self.text.len();
+        let result = (|| {
+            let path = path.map(|path| self.text_of(path)).transpose()?;
+            let detail = detail.map(|detail| self.text_of(detail.as_bytes())).transpose()?;
             self.rows.push(FailedRow { failure, path, detail });
+            Ok(())
+        })();
+        if result.is_err() {
+            self.text.truncate(start);
         }
-        Ok(())
+        result
     }
 
     /// `bytes` appended to the text, as their range there.
@@ -800,16 +687,8 @@ impl<'h> Failures<'h> {
                 what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)",
             });
         };
-        {
-            self.text.try_extend_from_slice(bytes).map_err(|why| CliError::Text {
-                what: match why {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => {
-                        "the failed tasks' words exceed the address space"
-                    }
-                    blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
-                },
-            })?;
-        }
+        self.text.try_reserve(bytes.len()).map_err(|_| CliError::Text { what: FAILURES_REFUSED })?;
+        self.text.extend_from_slice(bytes);
         Ok((from, to))
     }
 
@@ -862,17 +741,11 @@ pub(crate) struct HighWater {
     pub(crate) jobs: usize,
     /// The request's own frame at the answer.
     pub(crate) request: usize,
-    /// One crate scope's resolution on the pool, in its own frame (`names::SCOPE_FRAME`), not
-    /// a task's scratch: a crate's names are as large as the crate.
-    pub(crate) scope: usize,
     /// One file's body job on the pool, in its own frame.
     pub(crate) bodies: usize,
     /// Every task frame's used bytes at its end, by the task's kind: the profile's
     /// `task frame bytes` rows.
     pub(crate) tasks: crate::phases::byte_rows::TaskFrames,
-    /// The largest pooled crate scope frame's bytes by the stretch of the solve that took
-    /// them (names/metered.rs): the profile's `scope frame by stretch` row.
-    pub(crate) scope_bytes: crate::names::metered::ScopeBytes,
 }
 
 #[cfg(test)]
@@ -888,8 +761,7 @@ pub(crate) const SAME_SHOWN: usize = 4;
 /// line is built in `lines` (the drawing's scratch, never the command's frame), so what this
 /// takes is in proportion to the lines printed, not to the failures kept.
 pub(crate) fn failed_notes(
-    failed: &Failures<'_>,
-    lines: &Frame,
+    failed: &Failures,
     each: &mut dyn FnMut(&str) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
     let kind = |at: usize| failed.get(at).map(|entry| (entry.failure.name.kind, entry.failure.why));
@@ -902,30 +774,18 @@ pub(crate) fn failed_notes(
         let last_of_run = kind(i + 1) != kind(i);
         if same >= SAME_SHOWN {
             if last_of_run {
-                let words = blaze_own::text::format(
-                    lines,
-                    core::format_args!(
+                let words = std::fmt::format(core::format_args!(
                         "and {} more task(s) failed the same way",
                         same + 1 - SAME_SHOWN
-                    ),
-                );
+                    ));
                 each(words.as_str())?;
             }
             continue;
         }
-        let mut words = String::new_in(lines);
-        let written = match failure.path {
-            Some(path) => core::fmt::write(
-                &mut words,
-                format_args!("a task failed in {path}: {}", failure.failure),
-            ),
-            None => {
-                core::fmt::write(&mut words, format_args!("a task failed: {}", failure.failure))
-            }
+        let mut words = match failure.path {
+            Some(path) => format!("a task failed in {path}: {}", failure.failure),
+            None => format!("a task failed: {}", failure.failure),
         };
-        written.map_err(|core::fmt::Error| CliError::Text {
-            what: "could not format a failed task's words",
-        })?;
         if let Some(detail) = failure.detail {
             words.push_str(": ");
             words.push_str(detail);
@@ -981,12 +841,12 @@ pub(crate) fn unwinding<T>(work: impl FnOnce() -> T) -> Result<T, Panicked> {
 /// crash reporting under `FailurePolicy::KeepGoing` (Rule 20).
 pub(crate) fn unwinding_msg<T>(
     work: impl FnOnce() -> T,
-    alloc: blaze_own::SharedAlloc<'static>,
-) -> Result<T, String<blaze_own::SharedAlloc<'static>>> {
+    alloc: std::alloc::Global,
+) -> Result<T, String> {
     unwind_refusals();
     std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if let Some(layout) = payload.downcast_ref::<core::alloc::Layout>() {
-            let mut owned = String::new_in(alloc);
+            let mut owned = String::new();
             if core::fmt::write(
                 &mut owned,
                 format_args!("a task's frame refused {} bytes", layout.size()),
@@ -999,7 +859,7 @@ pub(crate) fn unwinding_msg<T>(
             return owned;
         }
         let text = crate::code_pool::failure::panic_payload_message(payload.as_ref());
-        let mut owned = String::with_capacity_in(text.len(), alloc);
+        let mut owned = String::with_capacity(text.len());
         owned.push_str(text);
         owned
     })
@@ -1096,20 +956,17 @@ pub(crate) struct Job<'a> {
 
 pub(crate) use blaze_driver::edition::FileEdition;
 
-/// A file's outline as its `FileItems` record, worked in `scratch` and built in `into`: the
-/// record, or why the task fails (an input this build refuses).
-pub(crate) fn outline_file<A: Allocator + Copy>(
+/// A file's outline as its `FileItems` record, or why the task fails.
+pub(crate) fn outline_file(
     root: &Path,
     job: &Job<'_>,
-    scratch: &Frame,
-    into: A,
-) -> Result<Result<Record<A>, Why>, Unread> {
-    let (slot, flags, held) = (job.slot, job.flags, into);
+) -> Result<Result<Record, Why>, Unread> {
+    let (slot, flags) = (job.slot, job.flags);
     // A file read as data (`include_str!`, `include_bytes!`; data_include.rs): no Rust, no
     // outline; its record is its bytes' content id, so it moves exactly when they do and every
     // crate scope that read it is asked again.
     if crate::data_include::is_data(job.edition) {
-        let mut made = Record::new_in(job.name, held);
+        let mut made = Record::new(job.name);
         // Not there when the sweep probed it: an answer of its own (data_include.rs
         // `absent_out`), no finding; the call that reads it reports it at the call. The slot's
         // probe is in this task's key, so creating the file enters it again.
@@ -1129,31 +986,28 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
         {
             if flags & crate::sweep::BOTH != 0 {
                 // rustc's E0761 / dual `.bl`+`.rs`: the module is at two places; nothing of it is read.
-                let mut made = Record::new_in(job.name, held);
-                let (first, second) = crate::sweep::both_paths(root, slot, scratch)?;
-                made.find(MODULE_AT_BOTH, (0, 0), &[first, "\x1f", second]);
+                let mut made = Record::new(job.name);
+                let (first, second) = crate::sweep::both_paths(root, slot)?;
+                made.find(MODULE_AT_BOTH, (0, 0), &[&first, "\x1f", &second]);
                 made.out = parts_out(&made.parts);
                 return Ok(Ok(made));
             }
-            let path = crate::sweep::real_path(slot, flags, scratch);
+            let path = crate::sweep::real_path(slot, flags);
+            let path = path.as_ref();
             let mut bytes = std::vec::Vec::new();
             crate::sweep::read_checkout_file(root, path, &mut bytes)?;
             let text = match verified_text(job, bytes.as_slice()) {
                 Ok(text) if u32::try_from(text.len()).is_ok() => text,
-                Ok(_) => return Ok(Ok(not_text(job.name, held, "a source file past 4 GiB"))),
-                Err(Unread::Text(what)) => return Ok(Ok(not_text(job.name, held, what))),
+                Ok(_) => return Ok(Ok(not_text(job.name, "a source file past 4 GiB"))),
+                Err(Unread::Text(what)) => return Ok(Ok(not_text(job.name, what))),
                 Err(other) => return Err(other),
             };
             let edition = FileEdition::from_byte(job.edition)
                 .ok_or(Unread::Text("a part's edition byte is no edition"))?;
-            // blaze-zir allocates through a one-word handle; the scratch carries no header
-            // of its own, so it is erased into one here, on this stack, for this task. What the
-            // record keeps is copied into `into` below.
-            let erased = blaze_own::Erased::new(scratch);
-            let outline = crate::multi_target::outline(text, edition, erased.handle());
-            let mut parts = Vec::new_in(held);
-            let mut paths = Vec::new_in(held);
-            let mut path_bytes = Vec::new_in(held);
+            let outline = crate::multi_target::outline(text, edition, std::alloc::Global);
+            let mut parts = Vec::new();
+            let mut paths = Vec::new();
+            let mut path_bytes = Vec::new();
             // rustc's directory ownership: a crate root, a `#[path]` file and a `mod.{rs,bl}` hold
             // their modules beside them; a `mod x;` found at `x.{rs,bl}` holds them in `x/`.
             let owns_dir = flags & crate::sweep::MODULE == 0
@@ -1170,8 +1024,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                                 text,
                                 &outline,
                                 item,
-                                Segment::Slot(item.text(text, name)),
-                                scratch,
+                                Segment::Slot(item.text(text, name))
                             ),
                             Some(attr) => module_file(
                                 path,
@@ -1179,8 +1032,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                                 text,
                                 &outline,
                                 item,
-                                Segment::Attr(item.text(text, attr)),
-                                scratch,
+                                Segment::Attr(item.text(text, attr))
                             ),
                         };
                         // A `#[path]` names its file: it alone is opened, with no `x/mod.rs` beside it.
@@ -1196,8 +1048,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                         match included_file(
                             path,
                             item.text(text, call),
-                            item.text(text, input),
-                            scratch,
+                            item.text(text, input)
                         ) {
                             Some(child) => (child, false),
                             None => continue,
@@ -1263,14 +1114,14 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                     return Ok(Err(Why::Refused { what, rule: "blaze-cli data_include.rs" }));
                 }
             };
-            let mut part_names = std::collections::BTreeSet::new_in(scratch);
+            let mut part_names = std::collections::BTreeSet::new();
             if !includes.is_empty() {
                 for part in parts.iter() {
                     part_names.insert(part.name);
                 }
             }
             for found in includes.iter() {
-                let Ok(child) = join_allow_above(dir.as_bytes(), found.literal, scratch) else {
+                let Ok(child) = join_allow_above(dir.as_bytes(), found.literal) else {
                     continue;
                 };
                 let name = Name::file(&child);
@@ -1308,7 +1159,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
             // Its syntax errors are its record's alone. What it reads of its
             // file and of other files is in its read list (its file's `Surface`, each head's
             // `Signature`), not in its key (D114).
-            let mut bodies = GuardedVec::new_in(erased.handle());
+            let mut bodies = GuardedVec::new();
             for item in outline.items() {
                 if let Some(body) = checked_body(&outline, item) {
                     let name = body_name(job.name, &outline, item, text);
@@ -1380,15 +1231,14 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                     },
                     crate::lints::marks_for_file(text),
                     rules,
-                    erased.handle(),
                     &mut parts,
                 ) {
                     return Ok(Err(Why::Refused { what, rule: "blaze-cli lints.rs, parts" }));
                 }
             }
             parts.sort_unstable_by_key(|part| part.name);
-            let mut findings = Vec::new_in(held);
-            let mut messages = Vec::new_in(held);
+            let mut findings = Vec::new();
+            let mut messages = Vec::new();
             for error in outline.errors() {
                 let after = bodies.partition_point(|(start, _)| *start <= error.range.start);
                 if after != 0 && error.range.start < bodies[after - 1].1 {
@@ -1399,7 +1249,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                 findings.push((SYNTAX, error.range.start, error.range.end, at, messages.len()));
             }
             let record =
-                outline.to_file_items(text, job.expect, erased.handle()).map_err(|why| {
+                outline.to_file_items(text, job.expect).map_err(|why| {
                     Unread::Text(match why {
                         blaze_surface::BuildError::TooLarge { .. } => {
                             "an outline table exceeds its record limits"
@@ -1419,7 +1269,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                         blaze_surface::BuildError::Disagrees { what, .. } => what,
                     })
                 })?;
-            let payload = Payload::new(Vec::from_slice_in(&record, held));
+            let payload = Payload::new(record);
             let out = parts_out(&parts);
             Ok(Ok(Record {
                 name: job.name,
@@ -1434,10 +1284,10 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                 outlined_text: std::sync::OnceLock::from(Some(
                     crate::sweep::SourceSnapshot::verified(path, job.expect, text),
                 )),
-                reads: Vec::new_in(held),
-                cells: Vec::new_in(held),
-                body_facts: Vec::new_in(held),
-                covered: Vec::new_in(held),
+                reads: Vec::new(),
+                cells: Vec::new(),
+                body_facts: Vec::new(),
+                covered: Vec::new(),
                 extras: Extras::none(),
                 sidecars: std::vec::Vec::new(),
             }))
@@ -1851,22 +1701,20 @@ enum Segment<'t> {
 /// enclosing modules make. A slot answers `name.rs`: the drive opens it as a module
 /// (`PathOf { module: true }`), and the sweep probes `name.rs` and `name/mod.rs` (sweep.rs); a
 /// `#[path]` answers the one file it names. The error says what is refused.
-fn module_file<'f, 't>(
+fn module_file<'t>(
     path: &str,
     owns_dir: bool,
     text: &'t str,
     outline: &blaze_zir::file_items::Outline,
     item: &blaze_surface::Item,
     segment: Segment<'t>,
-    frame: &'f Frame,
 ) -> Result<GuardedVec<u8>, &'static str> {
     let (dir, stem) = match path.rfind('/') {
         Some(at) => (&path[..at], &path[at + 1..]),
         None => ("", path),
     };
     // The enclosing inline modules, innermost first.
-    let alloc = frame.arena().alloc();
-    let mut chain = GuardedVec::new_in(alloc);
+    let mut chain = GuardedVec::new();
     let mut parent = item.parent;
     while let Some(at) = parent {
         let entry = outline.item(at);
@@ -1880,7 +1728,7 @@ fn module_file<'f, 't>(
         });
         parent = entry.parent;
     }
-    let mut out = GuardedVec::from_slice_in(dir.as_bytes(), alloc);
+    let mut out = GuardedVec::from_slice(dir.as_bytes());
     let file_relative = chain.is_empty() && matches!(segment, Segment::Attr(_));
     if !owns_dir && !file_relative {
         push_segment(&mut out, edition::strip_source_ext(stem).map_or(stem, |(s, _)| s));
@@ -1888,7 +1736,7 @@ fn module_file<'f, 't>(
     for segment in chain.iter().rev() {
         match *segment {
             Segment::Slot(name) => push_segment(&mut out, name),
-            Segment::Attr(literal) => join(&mut out, &path_literal(literal, frame)?)?,
+            Segment::Attr(literal) => join(&mut out, &path_literal(literal)?)?,
         }
     }
     match segment {
@@ -1896,7 +1744,7 @@ fn module_file<'f, 't>(
             push_segment(&mut out, name);
             out.extend_from_slice(b".rs");
         }
-        Segment::Attr(literal) => join(&mut out, &path_literal(literal, frame)?)?,
+        Segment::Attr(literal) => join(&mut out, &path_literal(literal)?)?,
     }
     Ok(out)
 }
@@ -1932,11 +1780,10 @@ fn is_include(call: &str) -> bool {
 /// `Unlisted`). Debt: the part is opened as a `#[path]` file is, so a `mod x;` line INSIDE an
 /// included file is looked for beside it, where rustc looks from the including module's
 /// directory; the names step's read of the other place is then `Unlisted`, never quiet.
-fn included_file<'f>(
+fn included_file(
     path: &str,
     call: &str,
     input: &str,
-    frame: &'f Frame,
 ) -> Option<Result<GuardedVec<u8>, &'static str>> {
     if !is_include(call) {
         return None;
@@ -1955,15 +1802,15 @@ fn included_file<'f>(
     // (`../../far/code.rs`) and are outlined as parts; literals we cannot place statically
     // (absolute paths, unsupported escapes, bare `..` chains) return `None` so this file still
     // outlines cleanly and expansion diagnoses the `include!` at its call site.
-    match join_allow_above(dir.as_bytes(), literal, frame) {
+    match join_allow_above(dir.as_bytes(), literal) {
         Ok(child) => Some(Ok(child)),
         Err(_) => None,
     }
 }
 
 /// A `#[path]` string literal's value: `"..."` with its escapes, or a raw `r#"..."#`.
-fn path_literal<'f>(literal: &str, frame: &'f Frame) -> Result<GuardedVec<u8>, &'static str> {
-    let mut out = GuardedVec::new_in(frame.arena().alloc());
+fn path_literal(literal: &str) -> Result<GuardedVec<u8>, &'static str> {
+    let mut out = GuardedVec::new();
     if let Some(raw) = literal.strip_prefix('r') {
         let hashes = raw.len() - raw.trim_start_matches('#').len();
         let body = raw[hashes..].strip_prefix('"').ok_or("a `#[path]` that is no string")?;
@@ -2037,17 +1884,16 @@ fn join(out: &mut GuardedVec<u8>, rel: &[u8]) -> Result<(), &'static str> {
 /// included file above the checkout root), normalizing `.` and `..` lexically and preserving
 /// leading `..` segments that climb above the checkout root (issue #1638). Refuses absolute
 /// paths and paths that leave no filename beneath the reached ancestor.
-fn join_allow_above<'f>(
+fn join_allow_above(
     dir: &[u8],
     literal: &str,
-    frame: &'f Frame,
 ) -> Result<GuardedVec<u8>, &'static str> {
-    let rel = path_literal(literal, frame)?;
+    let rel = path_literal(literal)?;
     if rel.first() == Some(&b'/') {
         return Err("an absolute include path");
     }
     let mut up: usize = 0;
-    let mut segs = GuardedVec::new_in(frame.arena().alloc());
+    let mut segs = GuardedVec::new();
     for part in dir.split(|b| *b == b'/').chain(rel.split(|b| *b == b'/')) {
         match part {
             b"" | b"." => {}
@@ -2062,7 +1908,7 @@ fn join_allow_above<'f>(
     if segs.is_empty() || up > usize::from(u8::MAX) {
         return Err("include path names no file");
     }
-    let mut out = GuardedVec::new_in(frame.arena().alloc());
+    let mut out = GuardedVec::new();
     for _ in 0..up {
         if !out.is_empty() {
             out.push(b'/');
@@ -2087,10 +1933,8 @@ fn push_segment(out: &mut GuardedVec<u8>, segment: &str) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_mem::Tag;
-
     use super::{
-        ContentId, Edition, Failures, Frame, Global, Handed, ItemDetail, Job, Kind, Name,
+        ContentId, Edition, Failures, Handed, ItemDetail, Job, Kind, Name,
         Record, SAME_SHOWN, Segment, TaskFailure, Unread, Why, failed_notes, module_file,
         outline_file,
     };
@@ -2110,31 +1954,27 @@ mod tests {
             expect: crate::data_include::data_out(b"\xff"),
             lints: None,
         };
-        let frame = Frame::new(Tag::Other).expect("scratch frame");
-        assert!(matches!(outline_file(root, &job, &frame, Global), Ok(Ok(_))));
+        assert!(matches!(outline_file(root, &job), Ok(Ok(_))));
         std::fs::write(&path, b"\xfe").expect("change binary");
-        assert!(matches!(outline_file(root, &job, &frame, Global), Err(Unread::Changed)));
+        assert!(matches!(outline_file(root, &job), Err(Unread::Changed)));
     }
 
     #[test]
     fn checkout_file_items_proof_follows_the_allocation_only() {
-        let heap = blaze_own::testing::heap();
         let text = "pub fn answer() -> u32 { 42 }";
         let digest = ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
-        let outline = blaze_zir::file_items::outline(text, Edition::E2021, heap.alloc());
+        let outline = blaze_zir::file_items::outline(text, Edition::E2021);
         let encoded = outline
-            .to_file_items(text, digest, heap.alloc())
+            .to_file_items(text, digest)
             .unwrap_or_else(|e| panic!("encode FileItems: {e:?}"));
-        let mut record = Record::new_in(Name::file(b"src/lib.rs"), Global);
+        let mut record = Record::new(Name::file(b"src/lib.rs"));
         record.payload.extend_from_slice(&encoded);
         for _ in 0..3 {
             assert!(matches!(record.file_items(), Ok(Ok(view)) if view.file() == digest));
         }
         assert_eq!(record.payload.validations(), 1);
 
-        let frame = Frame::with_reserve(1 << 20, Tag::Other)
-            .unwrap_or_else(|e| panic!("copy frame: {e:?}"));
-        let mut copy = record.clone().unwrap_or_else(|e| panic!("copy record: {e:?}"));
+        let mut copy = record.clone();
         assert_eq!(copy.payload.validations(), 0);
         assert!(matches!(copy.file_items(), Ok(Ok(view)) if view.file() == digest));
         copy.payload[0] ^= 1;
@@ -2153,12 +1993,13 @@ mod tests {
         copy.payload.truncate(blaze_format::HEADER_LEN);
         assert!(matches!(copy.file_items(), Ok(Err(_))));
 
-        let mut moved = record.into_held(&frame).unwrap_or_else(|e| panic!("move record: {e:?}"));
+        let mut moved = record.into_held();
         assert!(matches!(moved.file_items(), Ok(Ok(view)) if view.file() == digest));
         let Handed::Kept(payload) = &moved.handed else { panic!("expected a moved allocation") };
         assert_eq!(payload.validations(), 1);
         assert_eq!(moved.release_handed(), encoded.len());
         assert!(moved.file_items().is_err());
+        assert!(moved.clone().file_items().is_err());
     }
 
     /// The `at`th generated id: distinct for each `at`.
@@ -2172,19 +2013,9 @@ mod tests {
         ContentId(id)
     }
 
-    /// 1,000 failed tasks with their words: each kept in the command's one table of failures, on
-    /// the heap, so the command's frame takes nothing; the closing note prints the first
-    /// `SAME_SHOWN` with their file and words and counts the rest. Prints "test
-    /// work::tests::failed_tasks_keep_their_words_on_the_heap ... ok". Its lines are
-    ///   "a task failed in src/lib.rs: <the failure>: its words 0" (four, to "its words 3"),
-    ///   "and 996 more task(s) failed the same way".
-    /// Control: keep the words in the command's frame (`held_str(words, frame)`, as before) and
-    /// its mark grows past zero; drop the count in `failed_notes` and 1,000 lines come out.
     #[test]
-    fn failed_tasks_keep_their_words_on_the_heap() {
-        let command =
-            Frame::new(Tag::Other).unwrap_or_else(|e| panic!("the command's frame: {e:?}"));
-        let mut failed = Failures::new_in(blaze_own::testing::heap().alloc());
+    fn failed_tasks_keep_and_group_their_words() {
+        let mut failed = Failures::new();
         let words: std::vec::Vec<std::string::String> =
             (0..1_000).map(|at| format!("its words {at}")).collect();
         for (at, words) in words.iter().enumerate() {
@@ -2201,10 +2032,8 @@ mod tests {
             Some("its words 999"),
             "the words outlive the task's own"
         );
-        let lines = Frame::with_reserve(1 << 20, Tag::Other)
-            .unwrap_or_else(|e| panic!("the drawing's frame: {e:?}"));
         let mut said = std::vec::Vec::new();
-        failed_notes(&failed, &lines, &mut |line| {
+        failed_notes(&failed, &mut |line| {
             said.push(std::string::String::from(line));
             Ok(())
         })
@@ -2228,7 +2057,6 @@ mod tests {
         };
         assert_eq!(last.path, None);
         assert_eq!(last.detail, Some("still visible"));
-        assert_eq!(command.peak(), 0, "the command's frame took a failed task's bytes");
     }
 
     /// Each `mod x;` of `text`, at `path`, to the file it names or the refusal.
@@ -2237,9 +2065,7 @@ mod tests {
         owns_dir: bool,
         text: &str,
     ) -> std::vec::Vec<Result<std::string::String, &'static str>> {
-        let frame = &Frame::new(Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(frame);
-        let outline = blaze_zir::file_items::outline(text, Edition::E2024, erased.handle());
+        let outline = blaze_zir::file_items::outline(text, Edition::E2024);
         let mut out = std::vec::Vec::new();
         for item in outline.items() {
             let ItemDetail::Mod { inline: false, path: attr } = item.detail else { continue };
@@ -2248,7 +2074,7 @@ mod tests {
                 None => Segment::Slot(item.text(text, name)),
                 Some(attr) => Segment::Attr(item.text(text, attr)),
             };
-            let file = module_file(path, owns_dir, text, &outline, item, segment, frame);
+            let file = module_file(path, owns_dir, text, &outline, item, segment);
             out.push(file.map(|file| {
                 std::string::String::from_utf8(file.as_slice().to_vec())
                     .unwrap_or_else(|e| panic!("UTF-8: {e:?}"))

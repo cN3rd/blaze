@@ -5,8 +5,7 @@ use blaze_build::compiled_world::CompiledWorldView;
 use blaze_build::l1_tile::L1TileArena;
 use blaze_ladder::front2::program::WorldBridge;
 use blaze_ladder::front2::source::NamesSource;
-use blaze_own::Alloc;
-use blaze_own::FixedVec;
+use arrayvec::ArrayVec;
 use blaze_scope::items_record::{ItemPrefix, ItemReadError};
 use blaze_scope::resolve::At;
 
@@ -16,7 +15,7 @@ use super::{
 };
 
 const CLUSTER_MAX: usize = 16;
-pub(super) type Batch<J> = FixedVec<J, CLUSTER_MAX>;
+pub(super) type Batch<J> = ArrayVec<J, CLUSTER_MAX>;
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 struct Location {
@@ -113,7 +112,7 @@ fn cluster<J>(batch: &mut Batch<J>, locality: impl Fn(&J) -> Result<(ItemKey, Op
     for (index, job) in batch.as_slice().iter().enumerate() {
         let (item, location) = locality(job)?;
         let key = (item.0 >> 64, location, index);
-        keys.push(key).map_err(|_| TileError::BatchCapacity)?;
+        keys.try_push(key).map_err(|_| TileError::BatchCapacity)?;
     }
     // keys[target].2 is the source index of the job wanted at target.
     let keys = keys.as_mut_slice();
@@ -151,10 +150,10 @@ impl<G, B> WalkInbox<'_, G, B> {
                 Some(deadline) => self.jobs.recv(deadline),
                 None => self.jobs.try_recv(),
             }.map_err(TileError::Receive)?;
-            self.batch.push(first).map_err(|_| TileError::BatchCapacity)?;
+            self.batch.try_push(first).map_err(|_| TileError::BatchCapacity)?;
             while !self.batch.is_full() {
                 let Ok(job) = self.jobs.try_recv() else { break };
-                self.batch.push(job).map_err(|_| TileError::BatchCapacity)?;
+                self.batch.try_push(job).map_err(|_| TileError::BatchCapacity)?;
             }
             cluster(&mut self.batch, |job| {
                 let item = job.order.tabled;
@@ -225,7 +224,7 @@ pub(super) fn make<'n, G, T: Typing<RecordsProgram<'n>>>(
     match order.kind {
         RowKind::Instance => {
             maker.set_checked_body_digest(order.checked_body_digest);
-            maker.make_instance_in(grant, order.tabled, name, entry, Alloc::of(tile))
+            maker.make_instance_in(grant, order.tabled, name, entry, std::alloc::Global)
                 .map_err(|why| WalkError::Make { tabled: order.tabled, why })
         }
         RowKind::Static | RowKind::ThreadLocal => order.make(maker, grant, name, entry),
@@ -240,7 +239,7 @@ mod tests {
 
     #[test]
     fn drains_each_crate_module_in_source_order_once() {
-        let mut builder = CompiledWorldBuilder::new_in(blaze_own::testing::heap().alloc());
+        let mut builder = CompiledWorldBuilder::new_in(std::alloc::Global);
         let mut jobs = Batch::new();
         for ticket in 0..CLUSTER_MAX {
             let krate = (ticket % 2) as u128;
@@ -257,7 +256,7 @@ mod tests {
             }).expect("outline");
             builder.push_name(NameRow { item_id: id.0, module_id: module, ..Default::default() })
                 .expect("module");
-            jobs.push((item, ticket)).expect("within cap");
+            jobs.try_push((item, ticket)).expect("within cap");
         }
         let view = builder.view().expect("valid live world");
         cluster(&mut jobs, |&(item, _)| Ok((item, location(&view, item)))).expect("cluster");
@@ -272,9 +271,9 @@ mod tests {
         assert!((16..=32).contains(&CLUSTER_MAX));
         let mut jobs = Batch::new();
         for ticket in 0..CLUSTER_MAX {
-            jobs.push(ticket).expect("within cap");
+            jobs.try_push(ticket).expect("within cap");
         }
-        assert!(jobs.push(CLUSTER_MAX).is_err());
+        assert!(jobs.try_push(CLUSTER_MAX).is_err());
         cluster(&mut jobs, |_| Ok((ItemKey(7), None))).expect("cluster");
         for expected in 0..CLUSTER_MAX {
             assert_eq!(jobs.pop(), Some(expected));
