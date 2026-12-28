@@ -2914,7 +2914,7 @@ mod dst_tests {
         served: u64,
     }
 
-    struct SimBackend<'a> {
+    struct SimBackend {
         bin_count: usize,
         /// Shared per-binary verified `(instance_key, content_key)` pairs persisted via `BZTV`.
         verified: Vec<Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>>,
@@ -2929,7 +2929,7 @@ mod dst_tests {
         alloc: std::alloc::Global,
     }
 
-    impl<'a> SimBackend<'a> {
+    impl SimBackend {
         fn new(bin_count: usize, bug: PlantedBug, tables: std::alloc::Global, alloc: std::alloc::Global) -> Self {
             let mut verified = { Vec::with_capacity(bin_count) };
             let mut warm_counts = { Vec::with_capacity(bin_count) };
@@ -2950,7 +2950,7 @@ mod dst_tests {
         }
     }
 
-    impl<'a> BinBackend<'a> for SimBackend<'a> {
+    impl<'a> BinBackend<'a> for SimBackend {
         type Session = SimSession;
 
         fn bin_count(&self) -> usize {
@@ -4372,7 +4372,7 @@ mod dst_tests {
         assert!(!shared_exists, "shared stub dir must be cleaned up on drop");
     }
 
-    struct WarmSlabBackend<'a, 'b> {
+    struct WarmSlabBackend<'b> {
         img_bytes: &'b [u8],
         seen_gens: Vec<u32>,
         tables: std::alloc::Global,
@@ -4415,7 +4415,7 @@ mod dst_tests {
         Ok(())
     }
 
-    impl<'a> BinBackend<'a> for WarmSlabBackend<'a, '_> {
+    impl<'a> BinBackend<'a> for WarmSlabBackend<'_> {
         type Session = WarmSession<'a>;
         fn bin_count(&self) -> usize { 1 }
         fn bin_names(&self, _: usize) -> (&str, &str) { ("ripgrep", "rg") }
@@ -4542,7 +4542,7 @@ mod dst_tests {
         let mut d = CodeDatum::new(DatumPlace::ReadOnly, 3);
         d.bytes.extend_from_slice(&99u64.to_le_bytes());
         let mut datum_bytes = { Vec::new() };
-        d.seal().unwrap().encode(&mut (&mut *datum_bytes, alloc));
+        d.seal().unwrap().encode(&mut datum_bytes);
 
         let datums = [DatumInput { symbol: static_sym, bytes: datum_bytes.as_slice() }];
         let groups = [

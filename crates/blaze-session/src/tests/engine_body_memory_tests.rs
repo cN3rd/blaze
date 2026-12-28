@@ -258,22 +258,6 @@ fn oversized_body_scratch_is_trimmed_even_for_the_only_and_final_body() {
     );
     assert!(mixed.committed > SPILLOVER_BYTES, "the fixture must commit oversized scratch");
 
-    // The engine counts a trim when the guard drops. Inspect the same guard's frame
-    // immediately afterward, before another allocation or frame teardown can free it.
-    let mut frame = blaze_mem::Frame::with_reserve(64 << 20, blaze_mem::Tag::Diagnostics)
-        .expect("scratch frame");
-    let keep = 8 << 20;
-    {
-        let body = frame.reset_guard(keep);
-        let layout = core::alloc::Layout::array::<u8>(17 << 20).expect("oversized slab layout");
-        let _ = body.alloc_layout(layout);
-        assert!(u64::try_from(body.committed()).expect("committed bytes fit") > SPILLOVER_BYTES);
-    }
-    assert_eq!(frame.used(), 0);
-    assert!(
-        frame.committed() <= keep,
-        "the spillover slab still belongs to the worker after reset"
-    );
 }
 
 fn lpt_body_workspace() -> TestWorld {

@@ -4229,7 +4229,7 @@ mod tests {
                 datum.bytes.extend_from_slice(&[0; 8]);
                 let _ = datum.weak_outside(name);
                 let mut data = Vec::new();
-                datum.seal().expect("seal unreferenced weak target").encode(&mut &mut *data);
+                datum.seal().expect("seal unreferenced weak target").encode(&mut data);
                 assert_eq!(check_datum_purity_detail(&data), Err(expected));
             }
         }
@@ -4547,7 +4547,7 @@ mod tests {
             }
             let sealed = d.seal().expect("seal synthetic Datum");
             let mut out = Vec::new();
-            sealed.encode(&mut &mut *out);
+            sealed.encode(&mut out);
             out
         };
 
@@ -4580,7 +4580,7 @@ mod tests {
             d.words.push(blaze_code::record::Word { at: 0, target, addend: 0 });
             let sealed = d.seal().expect("seal synthetic Datum");
             let mut out = Vec::new();
-            sealed.encode(&mut &mut *out);
+            sealed.encode(&mut out);
             out
         };
 

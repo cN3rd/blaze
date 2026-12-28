@@ -1169,7 +1169,7 @@ dep::make_body_macro_fn!();
     let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&crates.map(|c| c.key)).to_vec());
     static WORLD: ProcWorld = ProcWorld;
     let body_sources: &'static dyn blaze_ladder::front2::body_host::BodySources =
-        &*std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::body_host::Sourced(&WORLD)));
+        &*std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::body_host::Sourced::new(&WORLD)));
     let names = resolve_crates(&crates, Sysroot::default(), &WORLD, &Serial, bump)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(0).is_empty(), "app scope notes must be empty: {:?}", names.notes(0));

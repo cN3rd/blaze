@@ -6189,7 +6189,7 @@ mod tests {
     fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64, alloc: std::alloc::Global) -> Vec<u8> {
         let mut buf: Vec<u8> = { Vec::new() };
         TierUpUp::Request(TierUpRequest { slot, symbol: WireSymbol(sym) })
-            .encode_into(id, &mut &mut *buf)
+            .encode_into(id, &mut buf)
             .must("encode TierUpUp::Request");
         buf
     }

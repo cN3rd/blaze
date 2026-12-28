@@ -2620,7 +2620,7 @@ mod tests {
             }
         }
         let mut out = { Vec::new() };
-        d.seal().expect("sealed datum").encode(&mut &mut *out);
+        d.seal().expect("sealed datum").encode(&mut out);
         out
     }
 
@@ -2780,7 +2780,7 @@ mod tests {
             ro.words.push(Word { at: 0, target, addend: 0 });
         }
         let mut readonly = { Vec::new() };
-        ro.seal().expect("seal weak datum").encode(&mut &mut *readonly);
+        ro.seal().expect("seal weak datum").encode(&mut readonly);
         let datums = [
             DatumInput { symbol: rw, bytes: &writable },
             DatumInput { symbol: [3; 32], bytes: &zero },
@@ -3058,7 +3058,7 @@ mod tests {
         let mut tpl = CodeDatum::new(DatumPlace::ReadOnly, 3);
         tpl.bytes.extend_from_slice(&42u64.to_le_bytes());
         let mut tpl_bytes = { Vec::new() };
-        tpl.seal().expect("sealed tpl").encode(&mut &mut *tpl_bytes);
+        tpl.seal().expect("sealed tpl").encode(&mut tpl_bytes);
 
         let datums = [DatumInput { symbol: tls_sym, bytes: &tpl_bytes }];
         let groups = [GroupInput {

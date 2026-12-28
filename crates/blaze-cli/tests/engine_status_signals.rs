@@ -69,7 +69,7 @@ fn workspace(ws: &Path) -> std::io::Result<()> {
     let mut lib = create(&ws.join("src/lib.rs"));
     for m in 0..MODULES {
         writeln!(lib, "pub mod m{m};")?;
-        let mut name = blaze_own::FixedString::<32>::new();
+        let mut name = String::new();
         let _ = core::fmt::Write::write_fmt(&mut name, format_args!("src/m{m}.rs"));
         let mut module = create(&ws.join(name.as_str()));
         for f in 0..FNS {
@@ -95,7 +95,7 @@ fn holds(file: &Path, needle: &str, head: bool) -> bool {
 
 /// `kill <signal> <pid>`.
 fn signal(pid: u32, which: &str) {
-    let mut id = blaze_own::FixedString::<16>::new();
+    let mut id = String::new();
     let _ = core::fmt::Write::write_fmt(&mut id, format_args!("{pid}"));
     let sent = Command::new("kill").arg(which).arg(id.as_str()).status().unwrap_or_else(|error| panic!("kill {which} {pid}: {error}"));
     assert!(sent.success(), "kill {which} {pid}: {sent}");

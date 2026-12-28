@@ -52,7 +52,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use blaze_tool_rt::guarded::{Scratch, dedup_sorted};
+use blaze_tool_rt::guarded::dedup_sorted;
 use support::fresh_home;
 
 /// The whole command's bound: two tests, each a launcher start and a few first calls built;
@@ -990,8 +990,7 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
 /// distinct kept pass addresses. Output-free passes share the same canonical BZTR bytes,
 /// so their payloads cannot distinguish tests. Warm runs below verify actual reuse.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<u8>, usize) {
-    let alloc = blaze_own::testing::heap().alloc();
+fn collect_bzth_and_bztr(store_root: &Path) -> (Vec<u8>, usize) {
     let mut head = None;
     let listed = Command::new("/usr/bin/find").arg(store_root).args(["-type", "f"]).output().expect("list store files");
     assert!(listed.status.success(), "find store files failed");
@@ -1010,7 +1009,7 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<u8>, usize) {
                 if ver == 1 && pad == 0 && rows <= 1024 && asks <= 65536 && reads <= 65536 {
                     let total = 24 + rows * 88 + asks * 40 + reads * 64;
                     if i + total <= bytes.len() {
-                        let mut rec = { Scratch::with_capacity(total, alloc) };
+                        let mut rec = { Vec::with_capacity(total) };
                         rec.extend_from_slice(&bytes[i..i + total]);
                         for r in 0..rows {
                             // Each 88-byte row stores `micros: u64` at offset 72..80.
@@ -1033,7 +1032,7 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<u8>, usize) {
         }
     }
     let head = head.expect("expected one BZTH head record");
-    let mut passes = { Scratch::new(alloc) };
+    let mut passes = { Vec::new() };
     for row in blaze_run::head::Head::open(head.as_slice()).expect("valid suite head").rows() {
         if let blaze_run::plan::Last::Passed { address } = row.kept.last {
             passes.push(address);
