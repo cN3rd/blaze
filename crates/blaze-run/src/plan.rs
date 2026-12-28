@@ -467,9 +467,9 @@ impl Row<'_> {
 static NEXT_PLAN_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
 
 /// One request's tests. See the module's documentation.
-pub struct Plan<'r> {
+pub struct Plan<'c, 'r> {
     plan_id: u64,
-    config: Config<'r>,
+    config: Config<'c>,
     /// The tests that passed the filter, in the order asked; `by_test` indexes them by id.
     rows: GuardedVec<Row<'r>>,
     by_test: Map<TestId, usize, FixedState>,
@@ -492,8 +492,8 @@ pub struct Plan<'r> {
     pub(crate) plant: Plant,
 }
 
-impl<'r> Plan<'r> {
-    pub fn new(config: Config<'r>) -> Result<Plan<'r>, PlanError> {
+impl<'c, 'r> Plan<'c, 'r> {
+    pub fn new(config: Config<'c>) -> Result<Self, PlanError> {
         if config.width == 0 {
             return Err(PlanError::NoWidth);
         }
