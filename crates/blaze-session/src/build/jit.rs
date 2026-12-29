@@ -428,6 +428,15 @@ fn publish_jit<T>(
 #[cfg(test)]
 #[test]
 fn failed_or_cancelled_frontend_cannot_publish_a_jit_root() {
+    if std::env::var_os("BLAZE_JIT_INTERRUPT_TEST_CHILD").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", "build::jit::failed_or_cancelled_frontend_cannot_publish_a_jit_root"])
+            .env("BLAZE_JIT_INTERRUPT_TEST_CHILD", "1")
+            .status()
+            .expect("isolated interrupt test");
+        assert!(status.success(), "isolated interrupt test: {status}");
+        return;
+    }
     use crate::store::{Home, HomeRoot};
     use crate::store::plain_place::Facts;
     use blaze_cas::plain::{Liveness, Namespace, Settings};
