@@ -147,7 +147,6 @@ fn param<S: Sink>(p: &mut Parser<'_, S>, m: Marker, flavor: Flavor, scan: &mut T
             if at_comptime_param(p) {
                 p.bump_remap(COMPTIME_KW);
             }
-            opt_prefix_view_param(p);
             let named = patterns::pattern(p) == crate::SyntaxKind::IDENT_PAT;
             if !variadic_param(p) {
                 if p.at(COLON) {
@@ -312,12 +311,6 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
         if p.nth_at(self_pos, MUT_KW) {
             self_pos += 1;
         }
-        // Prefix partial-struct view borrow on `self`: `&{vel} self`, `&'a mut {pos, vel} self`.
-        let mut has_prefix_view = false;
-        if let Some(after_view) = p.prefix_view_end(self_pos) {
-            self_pos = after_view;
-            has_prefix_view = true;
-        }
         if !p.is_isolated_self_at(self_pos) {
             return Err(m);
         }
@@ -327,16 +320,7 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
             lifetime(p);
         }
         p.eat(MUT_KW);
-        if has_prefix_view {
-            field_view_braces(p);
-        }
         self_as_name(p);
-        if p.at(DOT) && p.nth_at(1, L_CURLY) {
-            if has_prefix_view {
-                p.error("a receiver may have only one field view");
-            }
-            field_view(p);
-        }
     }
     m.complete(p, SELF_PARAM);
     if !p.at(R_PAREN) {

@@ -2320,7 +2320,7 @@ fn append_said<'n>(
             BorrowRefused::Bound(blaze_flow::Bound::InvalidFlow { .. } | blaze_flow::Bound::Passes { .. })
             | BorrowRefused::Untyped(_) | BorrowRefused::FactUnknown { .. } | BorrowRefused::FactUnread(_)
             | BorrowRefused::TypeTable(_) | BorrowRefused::Lower(_) | BorrowRefused::NestedOutlives { .. }
-            | BorrowRefused::AdtNotMade { .. } | BorrowRefused::LinearUngathered { .. }
+            | BorrowRefused::AdtNotMade { .. }
             | BorrowRefused::RegionsUnread { .. } | BorrowRefused::CallUnrelated { .. } => write!(words, "{refused}"),
         }.map_err(|_| TaskError::Write)?;
         push(SaidWhat::BorrowsNotChecked, start, end, words)?;

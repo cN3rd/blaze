@@ -107,106 +107,22 @@ fn trait_delegation_by_clause_and_contextual_by_ident() {
 }
 
 #[test]
-fn pipe_operator_parses_left_associative_and_composes_with_try() {
-    let src = r#"
-        fn demo(x: i32) -> i32 {
-            let a = x |> double |> add(3);
-            let b = x + 1 |> double == 10;
-            let c = try { x? } |> double;
-            if b { a + c } else { c }
-        }
-    "#;
-    let (tree, errors) = parse_tree(src);
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert_eq!(tree.iter().filter(|it| *it == "PIPE_GT \"|>\"").count(), 4);
-    assert_eq!(tree.iter().filter(|it| *it == "TRY_BLOCK_MODIFIER").count(), 1);
-}
+fn retired_pipe_is_rejected() { assert!(!parse_tree("fn f() { x |> double; }").1.is_empty()); }
 
 #[test]
-fn postfix_match_keeps_the_receiver_and_chains_suffixes() {
-    let (tree, errors) = parse_tree(r#"
-        fn f() {
-            x.match { 0 => 1, _ => 2 };
-            x.foo().match { Some(v) => v, None => 0 }.bar();
-            x.0.match { _ => work() }.await? + 1;
-            #[outer] x.match { #![inner] #[arm] v if p(v) => v.match { _ => 1 }, _ => 2 };
-            match x.field { _ => x.r#match() };
-        }
-    "#);
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert_eq!(tree.iter().filter(|it| *it == "MATCH_EXPR").count(), 6);
-    assert_eq!(tree.iter().filter(|it| *it == "MATCH_ARM_LIST").count(), 6);
-    assert!(has_run(&tree, &["DOT \".\"", "MATCH_KW \"match\""]));
-    assert!(has_run(&tree, &["METHOD_CALL_EXPR", "MATCH_EXPR", "METHOD_CALL_EXPR"]));
-    assert!(has_run(&tree, &[
-        "BIN_EXPR", "TRY_EXPR", "AWAIT_EXPR", "MATCH_EXPR", "FIELD_EXPR",
-    ]));
-    assert!(has_run(&tree, &["MATCH_EXPR", "MATCH_KW \"match\""]));
-}
+fn retired_postfix_match_is_rejected() { assert!(!parse_tree("fn f() { x.match { _ => 1 }; }").1.is_empty()); }
 
 #[test]
-fn long_pipes_and_postfix_matches_parse_iteratively() {
-    for suffix in [" |> f", ".match { _ => x }", " |> match { _ => x }"] {
-        let src = format!("fn f() {{ x{}; }}", suffix.repeat(2_048));
-        let errors = super::parse_errors_only(TopEntryPoint::SourceFile, &src);
-        assert!(errors.is_empty(), "{suffix}: {:?}", errors.first());
-    }
-}
+fn retired_long_pipes_are_rejected() { assert!(!parse_tree(&format!("fn f() {{ x{}; }}", " |> f".repeat(2_048))).1.is_empty()); }
 
 #[test]
-fn postfix_match_missing_arms_recovers_at_semicolon() {
-    let (tree, errors) = parse_tree("fn f() { x.match; y.match { _ => 1 }; }");
-    assert!(errors.iter().any(|msg| msg == "expected `{`"), "{errors:#?}");
-    assert_eq!(tree.iter().filter(|it| *it == "MATCH_ARM_LIST").count(), 1);
-}
+fn retired_postfix_match_recovers_at_semicolon() { assert!(!parse_tree("fn f() { x.match; y.match { _ => 1 }; }").1.is_empty()); }
 
 #[test]
-fn joint_pipe_chains_calls_placeholders_and_match_arms() {
-    let (tree, errors) = parse_tree("fn f() { x|>f(a, _)|>match { _ => 1 }.bar() |> g; }");
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert!(has_run(&tree, &["BIN_EXPR", "METHOD_CALL_EXPR", "MATCH_EXPR", "BIN_EXPR"]));
-    assert!(has_run(&tree, &["PIPE_GT \"|>\"", "MATCH_KW \"match\""]));
-    assert_eq!(tree.iter().filter(|it| *it == "UNDERSCORE_EXPR").count(), 1);
-
-    for value in ["y", "{ value }", "{ value }.method()", "{ value } + 1", "{}"] {
-        let text = format!("fn f() {{ x|>match {value} {{ _ => f }}; }}");
-        let (tree, errors) = parse_tree(&text);
-        assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-        assert!(has_run(&tree, &["PIPE_GT \"|>\"", "MATCH_EXPR", "MATCH_KW \"match\""]));
-    }
-
-    for text in ["fn f() { x | > f; }", "fn f() { x |/**/> f; }"] {
-        let (tree, errors) = parse_tree(text);
-        assert!(!errors.is_empty(), "{tree:#?}");
-        assert!(!tree.iter().any(|it| it.starts_with("PIPE_GT")), "{tree:#?}");
-    }
-}
+fn retired_joint_pipe_is_rejected() { assert!(!parse_tree("fn f() { x|>f(a, _)|>match { _ => 1 }; }").1.is_empty()); }
 
 #[test]
-fn match_suffixes_leave_the_condition_body_intact() {
-    let (tree, errors) = parse_tree(r#"
-        fn f() {
-            if x.match { true => true, false => false } {}
-            if x |> match { Some(v) if p(v) => true, _ => false } {}
-            if x|>match {} {}
-            if x|>match { #![inner] } { work(); }
-            if x|>match {} { _ => f } {}
-        }
-    "#);
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert_eq!(tree.iter().filter(|it| *it == "IF_EXPR").count(), 5);
-    assert_eq!(tree.iter().filter(|it| *it == "MATCH_ARM_LIST").count(), 5);
-    assert!(has_run(&tree, &["PIPE_GT \"|>\"", "MATCH_KW \"match\""]));
-    assert!(has_run(&tree, &["PIPE_GT \"|>\"", "MATCH_EXPR", "MATCH_KW \"match\""]));
-
-    let (tree, errors) = parse_tree("fn f() { match x|>match {} { _ => 1 } }");
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert!(has_run(&tree, &["PIPE_GT \"|>\"", "MATCH_KW \"match\""]));
-
-    let (tree, errors) = parse_tree("fn f() { if x|>match {} {} { work(); } }");
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert!(has_run(&tree, &["PIPE_GT \"|>\"", "MATCH_EXPR", "MATCH_KW \"match\""]));
-}
+fn retired_match_suffixes_are_rejected() { assert!(!parse_tree("fn f() { if x.match { _ => true } {} }").1.is_empty()); }
 
 #[test]
 fn errdefer_block_and_expr_and_contextual_ident() {
@@ -268,21 +184,24 @@ fn interpolated_strings_are_no_longer_literals() {
 }
 
 #[test]
-fn named_call_arguments_are_record_fields_in_blaze() {
-    let src = r#"
-        fn f() {
-            foo(offset: x, len: y);
-            obj.read(buf, offset: x, len: size(of: buf),);
-            foo(#[a] #[b([1, 2])] r#type: 1, 92);
-        }
-    "#;
-    let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::BLAZE_2027);
-    assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-    assert_eq!(tree.iter().filter(|it| *it == "RECORD_EXPR_FIELD").count(), 6);
-    assert!(has_run(&tree, &["RECORD_EXPR_FIELD", "NAME_REF", "IDENT \"offset\"", "COLON \":\""]));
-    assert!(has_run(&tree, &["RECORD_EXPR_FIELD", "ATTR"]));
-    assert!(has_run(&tree, &["NAME_REF", "IDENT \"r#type\"", "COLON \":\""]));
-    assert!(tree.iter().any(|it| it == "METHOD_CALL_EXPR"));
+fn retired_named_call_arguments_are_rejected() { let (tree, errors) = parse_with_extensions("fn f() { foo(offset: x); }", Edition::Edition2024, Extensions::BLAZE_2027); assert!(!errors.is_empty()); assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD")); }
+
+#[test]
+fn retired_ownership_and_layout_syntax_is_rejected() {
+    for src in [
+        "fn f(x: &out u8) {}",
+        "fn f(x: &uniq u8) {}",
+        "fn f(x: &T.{a}) {}",
+        "fn f() { .{ a: 1 }; }",
+        "fn f() { .Variant; }",
+        "fn f() { x |> g; }",
+        "fn f() { x.match { _ => 1 }; }",
+        "fn f(x: A | B) {}",
+        "type T = u8 is 0..10;",
+    ] {
+        let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::BLAZE_2027);
+        assert!(!errors.is_empty(), "{src}: {tree:#?}");
+    }
 }
 
 #[test]

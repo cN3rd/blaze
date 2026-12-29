@@ -33,7 +33,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             f.a = self.new_coerce_many(target)?;
             f.b = 0;
             self.breaks.push(BreakCtx { target: e, coerce: Some(f.a), may_break: false });
-            self.soa_block_borrow_marks.push(self.soa_let_borrows.len());
             f.state = 1;
         }
         if f.state == 1 {
@@ -59,9 +58,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         let ctx = self.breaks.pop();
         let may_break = ctx.is_some_and(|c| c.may_break);
-        if let Some(mark) = self.soa_block_borrow_marks.pop() {
-            self.soa_let_borrows.truncate(mark);
-        }
         if may_break {
             self.diverges = false;
         }
@@ -98,9 +94,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             } else {
                 self.diverges |= f.saved;
             }
-            if self.mode == blaze_zir::FnMode::Exec {
-                self.soa_stmt_borrows.clear();
-            }
         }
         Ok(())
     }
@@ -135,7 +128,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 self.record_pat_uniformity(pat, f.t, init)?;
             }
             if self.mode == blaze_zir::FnMode::Exec {
-                self.register_soa_binding(pat, f.t, init)?;
             }
             self.resume(*f, 2)?;
             self.push_pat(pat, f.t, 0)?;

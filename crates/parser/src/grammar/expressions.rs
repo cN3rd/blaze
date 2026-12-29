@@ -292,7 +292,6 @@ fn current_op<S: Sink>(p: &Parser<'_, S>) -> (u8, SyntaxKind, Associativity) {
     if op == PIPE {
         if p.at(PIPE2) { return (4, PIPE2, Left); }
         if p.at(PIPEEQ) { return (1, PIPEEQ, Right); }
-        if p.at(PIPE_GT) { return (3, PIPE_GT, Left); }
         (8, op, Left)
     } else if op == R_ANGLE {
         if p.at(SHREQ) { return (1, SHREQ, Right); }
@@ -385,7 +384,7 @@ fn expr_bp_here<S: Sink>(
         Some((lhs, blocklike)) => {
             let lhs = lhs.extend_to(p, m);
             // A pipe can continue a block-like expression since it cannot start a statement.
-            if r.ends_stmt(lhs.kind(), blocklike) && !p.at(PIPE_GT) {
+            if r.ends_stmt(lhs.kind(), blocklike) {
                 // test stmt_bin_expr_ambiguity
                 // fn f() {
                 //     let _ = {1} & 2;
@@ -430,13 +429,6 @@ fn expr_bp_here<S: Sink>(
         let m = lhs.precede(p);
         p.bump(op);
         blocklike = BlockLike::NotBlock;
-
-        if op == PIPE_GT && at_pipe_match(p, r) {
-            p.bump(MATCH_KW);
-            let matched = atom::finish_match(p, m);
-            (lhs, blocklike) = postfix_expr(p, matched, blocklike, true);
-            continue;
-        }
 
         if is_range {
             // test postfix_range
@@ -567,13 +559,8 @@ fn lhs<S: Sink>(p: &mut Parser<'_, S>, r: Restrictions) -> Option<(CompletedMark
                 // &raw foo;
                 p.bump_remap(RAW_KW);
             }
-        } else if !p.eat(MUT_KW) {
-            if p.at_contextual_kw(OUT_KW)
-                && matches!(p.nth(1), IDENT | SELF_KW | SUPER_KW | CRATE_KW | SELF_TYPE_KW)
-            {
-                // `&out place`: write-only definite-init output reference borrow.
-                p.bump_remap(OUT_KW);
-            }
+        } else {
+            p.eat(MUT_KW);
         }
         REF_EXPR
     } else if matches!(p.current(), STAR | BANG | MINUS) {
@@ -698,8 +685,6 @@ fn postfix_dot_expr<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> (CompletedMark
         //     x.0. await;
         // }
         m.complete(p, AWAIT_EXPR)
-    } else if p.eat(MATCH_KW) {
-        atom::finish_match(p, m)
     } else if p.at(FLOAT_NUMBER) {
         let (ends_in_dot, field) = p.split_float(m);
         return (field.complete(p, FIELD_EXPR), ends_in_dot);
@@ -861,7 +846,7 @@ fn arg_list<S: Sink>(p: &mut Parser<'_, S>) {
         || "expected expression".into(),
         EXPR_FIRST,
         |p| {
-            if p.blaze_comptime_enabled() && at_named_arg(p) {
+            if false && at_named_arg(p) {
                 let field = p.start();
                 attributes::outer_attrs(p);
                 name_ref(p);

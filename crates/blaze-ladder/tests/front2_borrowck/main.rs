@@ -27,7 +27,6 @@ mod front2_captures_send;
 mod front2_captures_tempo_shapes;
 mod front2_if_temporaries;
 mod front2_interior_liveness;
-mod front2_linear;
 mod front2_needs_drop;
 mod front2_precise_capture_borrows;
 mod front2_region_rules;

@@ -252,24 +252,7 @@ fn lower_async_with<F: Facts, R: crate::lower::one_call::CallRule>(
 
 /// An `async fn`'s root block (`body.root`) lowered as [`lower_async`] lowers it, with the
 /// linearity check's tables kept (linear.rs `check_linear`): the lowering and its flow.
-pub(crate) fn lower_async_linear<'b, 'c, F: Facts>(
-    body: &'b BodyView<'b>,
-    ck: &'c Checked<'c>,
-    block: ExprId,
-    facts: &'b F,
-) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>>, Flow), Refusal> {
-    let range = range_of(body, block);
-    let Some(&Expr::AsyncBlock { body: inner, .. }) = body.exprs.get(block.ix()) else {
-        return Err(Refusal { form: Form::Malformed, range });
-    };
-    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>> = Lower::new_nested(body, ck, facts, inner);
-    l.lin = Some(crate::lower::linear::Hooks::new());
-    l.async_root = Some(block);
-    // Linearity needs only the body and its flow, not the exported origins.
-    l.run_async(block, inner, None, |_| {})?;
-    let flow = l.take_flow(range)?;
-    Ok((l, flow))
-}
+
 
 /// An async block's WITNESS (typeck.md "Witness records", W1): what its state stores, region-
 /// erased: the captures (arguments `1..=args`, typed by their mode), the locals saved at each

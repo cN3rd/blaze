@@ -1893,7 +1893,7 @@ pub fn extract_param_positional_opt_out_from_zir(
         let pat = view.pat(id)?;
         if let Pat::Bind { name, .. } = pat {
             let text = view.name_text(name)?;
-            return Ok(crate::rules::named_args::is_positional_opt_out_name(text));
+            return Ok(crate::rules::call_args::is_positional_opt_out_name(text));
         }
         Ok(matches!(pat, Pat::Wild))
     })

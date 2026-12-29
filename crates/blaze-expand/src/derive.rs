@@ -61,18 +61,6 @@ pub(crate) fn expand(
     if union && unions_refused {
         return refuse(out, UNIONS);
     }
-    if which == BuiltinDerive::Copy && adt.immovable {
-        return refuse(
-            out,
-            "`Copy` cannot be derived for an `#[blaze::immovable]` type; copying duplicates bits to a new address",
-        );
-    }
-    if which == BuiltinDerive::Copy && adt.linear_or_must_handle {
-        return refuse(
-            out,
-            "`Copy` on a `` or `#[blaze::must_handle]` type: each read of it makes a second value, so no check can hold it to being ended once; remove `Copy` (and a derived `Clone`, if nothing needs it) from the type",
-        );
-    }
 
     let mut w = W {
         out, input, adt: &adt, facts,
@@ -961,14 +949,14 @@ mod tests {
     }
 
     #[test]
-    fn derive_copy_rejects_immovable_struct() {
+    fn derive_copy_accepts_immovable_annotation() {
         let bad = expand_copy("#[blaze::immovable] struct Doc { val: u32 }");
         assert!(
-            bad.diagnostics.iter().any(|d| matches!(d, Diagnostic::Derive { .. })),
-            "expected derive diagnostic rejecting `#[derive(Copy)]` on `#[blaze::immovable]`, got {:?}",
+            bad.diagnostics.is_empty(),
+            "retired annotation must not affect Rust Copy, got {:?}",
             bad.diagnostics
         );
-        assert!(bad.tokens.tokens().is_empty(), "rejected derive must emit no impl tokens");
+        assert!(!bad.tokens.tokens().is_empty(), "plain Rust Copy must emit impl tokens");
 
         let ok = expand_copy("struct Plain { val: u32 }");
         assert!(

@@ -2102,6 +2102,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 tys.intern_record_with_defaults(schema, l, defaults_tag).map_err(|_| table_full())
             }
             lf::TypeRef::Union(_) => {
+                return Err(Why::Unsupported("error unions are retired", r));
+                #[allow(unreachable_code)]
+                {
                 // Only type members are children of the iterative walk. Interleave
                 // singleton rows by ZIR position before deduplicating source tags.
                 let raw = if v.union_literal_members(t)?.len() == 0 {
@@ -2110,12 +2113,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     let layout = super::target_layout(self.resolver.names, env.module)
                         .map_err(|why| Why::Unsupported(why, r))?;
                     let mut types = kids.iter().copied();
-                    let union = tys.lower_zir_union(v, t,
-                        |_, id| types.next().ok_or(tc::zir::Refused::Form {
-                            what: "missing union type member", range: v.site(v.type_range(id)?)?,
-                        }),
-                        |tys, literal| union_literal(tys, v, literal, layout.ptr_bits()),
-                    ).map_err(|why| program(format!("cannot lower union: {why:?}"), r))?;
+                    let union: tc::PTy = return Err(Why::Unsupported("error unions are retired", r));
                     let PNode::Union(list) = tys.view().node(union).map_err(|_| table_full())? else {
                         return Err(Why::Unsupported("missing union member list", r));
                     };
@@ -2155,6 +2153,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 if let [only] = flat.as_slice() { return Ok(*only) }
                 let l = intern_list(tys, &flat)?;
                 intern(tys, PNode::Union(l))
+                }
             }
             lf::TypeRef::Never => intern(tys, PNode::Never),
             lf::TypeRef::Infer => intern(tys, PNode::Infer),

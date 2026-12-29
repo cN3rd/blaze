@@ -1209,8 +1209,8 @@ impl Fx {
 
     pub fn set_param_name_texts(&mut self, item: ItemKey, names: &[Option<&str>]) {
         let (keys, flags) = names.iter().map(|&name| (
-            name.map(|text| Name::of(crate::named_args::parameter_text(text))),
-            name.is_some_and(crate::named_args::is_positional_opt_out_name),
+            name.map(|text| Name::of(crate::rules::call_args::parameter_text(text))),
+            name.is_some_and(crate::rules::call_args::is_positional_opt_out_name),
         )).unzip();
         self.param_names.insert(item, keys);
         self.param_positional_opt_out.insert(item, flags);

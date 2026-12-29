@@ -435,7 +435,6 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 if let Some(name) = duplicate {
                     self.diag(DiagCode::RowLacksViolated, at, About::found_named(t, name));
                 }
-                let is_open = self.is_open_record(t);
                 let explicit_count = match self.record_names(schema) {
                     Some(ns) => crate::table_index(ns.len())?,
                     None => n,
@@ -445,12 +444,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                     let field_ty = match self.record_field_index(schema, fp.name) {
                         Some(idx) if idx < explicit_count && idx < n => self.ty.list_get(field_tys, idx),
                         Some(_) | None => {
-                            if let Some((tail_fty, _)) = self.open_record_tail_field(t, fp.name)? {
-                                tail_fty
-                            } else {
-                                self.diag(DiagCode::NoField, At::Pat(fp.pat), About::found_named(t, fp.name));
-                                self.common.err
-                            }
+                            self.diag(DiagCode::NoField, At::Pat(fp.pat), About::found_named(t, fp.name));
+                            self.common.err
                         }
                     };
                     tys.push(field_ty);
@@ -461,9 +456,6 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                     });
                     if let Some(nm) = missing {
                         self.diag(DiagCode::MissingFields, at, About::found_named(t, nm));
-                    } else if is_open {
-                        // Open row `{ a: A, ..R }` has unknown tail fields; destructuring without `..` is non-exhaustive.
-                        self.diag(DiagCode::MissingFields, at, About::found_named(t, Name::of("..")));
                     }
                 }
                 for (fp, &ft) in fps.iter().zip(tys.iter()).rev() {

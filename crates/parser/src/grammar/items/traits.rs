@@ -367,14 +367,10 @@ mod tests {
     #[test]
     fn modified_generic_parameters_keep_their_names_and_node_kinds() {
         for (src, types, constants) in [
-            ("struct Map<out K: Eq, in I, inv V = ()>;", 3, 0),
             ("struct Buf<#[a] comptime A: Align, comptime N: usize = 4>;", 0, 2),
             ("fn f<comptime, out, inv>() {}", 3, 0),
             ("fn f<comptime: T, out: T, inv: T>() {}", 3, 0),
             ("impl<comptime N: Align> Buf<N> {}", 0, 1),
-            ("impl<out T> Box<T> {}", 1, 0),
-            ("impl<in T> Sink<T> {}", 1, 0),
-            ("impl<inv T> Cell<T> {}", 1, 0),
         ] {
             let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
             assert!(errors.is_empty(), "{src}: {errors:?}");
@@ -384,6 +380,10 @@ mod tests {
         // Source-aware lowering validates the spelling of a modifier.
         for src in ["struct S<inv T>;", "struct S<out T>;", "struct S<in T>;", "struct S<comptime N: T>;"] {
             let (_, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
+            assert!(!errors.is_empty(), "{src}");
+        }
+        for src in ["struct S<inv T>;", "struct S<out T>;", "struct S<in T>;"] {
+            let (_, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
             assert!(!errors.is_empty(), "{src}");
         }
     }

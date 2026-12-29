@@ -273,8 +273,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // so the tail variable `..R` receives the residual fields and `Lacks` is checked.
         if let (TyView::Record(src_schema, src_tys), TyView::Record(dst_schema, dst_tys)) = pair {
             if src_schema != dst_schema
-                && !self.is_open_record(a)
-                && !self.is_open_record(b)
                 && self.ty.list_len(src_tys) > self.ty.list_len(dst_tys)
             {
                 return self.coerce_record_project(b, src_schema, src_tys, dst_schema, dst_tys);

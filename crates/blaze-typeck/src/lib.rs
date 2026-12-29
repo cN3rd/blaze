@@ -142,9 +142,9 @@ pub use trait_bitmat::{BitMatVerdict, ObligationFilter, TraitBitMatrix, TraitBit
 #[doc(hidden)]
 pub use instance::OwnClosures;
 pub use drop_impl::{adt_drop_impl, drop_with_impls};
-pub use rules::{comptime_types, const_requires, const_try, context, named_args};
-pub use rules::{explicit_variance, semantic_lints};
-pub use named_args::{
+pub use rules::{comptime_types, const_requires, const_try, context};
+pub use rules::semantic_lints;
+pub use rules::call_args::{
     AdjacentSameTypeRun, ArgBindingError, ArgBindingPlan, ArgSlotMapping, CallArgSpec, NamedArgFix,
     CANONICAL_SYMMETRIC_PAIRS, bind_named_call_args, check_adjacent_same_type_positional,
     check_adjacent_same_type_positional_with_opt_outs, is_canonical_symmetric_pair, is_positional_opt_out_name,
@@ -155,11 +155,9 @@ pub use error::AllocationCause;
 pub use rules::drop_with;
 #[cfg(feature = "machine-check")]
 pub use rules::machine_check;
-pub use rules::pod_check;
 pub use rules::verified_by;
 pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};
-pub use rules::args_inline::{ArgsMisuse, PodAttrKind, TypedFinding};
-pub use rules::view_types::{InferredMethodView, infer_private_method_view, infer_private_method_view_with_bindings};
+pub use rules::args_inline::{ArgsMisuse, TypedFinding};
 pub use blaze_ty::view_ty::{FieldSet, FieldView};
 pub use rules::cost::{CostViolation, EffectiveCost, effective_cost, loop_effective_cost};
 pub use rules::uniformity::{ConvergenceError, DeviceEffectError, Uniformity, UniformityTracker};
@@ -632,11 +630,8 @@ fn walk<W: World, C: TypeCtx>(
     m.tail_call_signatures()?;
     // Opt-in checked complexity cost contracts (`#[blaze::cost(..)]`, rules/cost.rs).
     m.cost_contract()?;
-    // Definite-initialization verification for `&out T` and `&out [T]` parameters (rules/out_init.rs).
-    m.check_out_refs()?;
     // Pattern-matrix exhaustiveness verification for `match` expressions (rules/match_exhaust.rs).
     m.check_match_exhaustiveness()?;
     m.check_wildcard_enum_match()?;
-    // Address-stability move prohibition for `#[blaze::immovable]` types (rules/immovable.rs).
-    m.check_immovable()
+    Ok(())
 }

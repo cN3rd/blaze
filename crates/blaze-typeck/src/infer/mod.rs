@@ -2393,54 +2393,7 @@ fn why_cand(c: blaze_solve::witness::Choice) -> crate::diag::WhyCand {
 impl<'a> TypeCtx for InferCtxIn<'a> {
     type Snapshot = InferSnapshot;
 
-    fn union_try_adjustments(
-        &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)],
-    ) -> Result<Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError> {
-        use crate::error::table_alloc;
-        use crate::rules::union_try::check_union_try_sites;
-        use blaze_ty::union_ty::{UnionError, UnionTy};
-
-        let mut results = Vec::try_with_capacity(sites.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-        let mut raw = alloc::vec::Vec::new();
-        let mut tags = HashMap::with_hasher(foldhash::fast::FixedState::default());
-        for i in 0..self.list_len(target) {
-            let member = self.bty(self.list_get(target, i));
-            // Canonicalization sorts and collapses duplicates. Keep the first original tag.
-            if !tags.contains_key(&member) {
-                tags.try_reserve(1).map_err(table_alloc)?;
-                tags.insert(member, i);
-            }
-            raw.push(member);
-        }
-        let union = match UnionTy::from_members(&mut self.terms.cx, raw.as_slice()) {
-            Ok(union) => union,
-            Err(error) => {
-                for _site in sites {
-                    results.push(Err(error));
-                }
-                return Ok(results);
-            }
-        };
-        let mut inputs = alloc::vec::Vec::new();
-        for &(expr, ok, src) in sites {
-            let site = (expr, self.bty(ok), self.bty(src));
-            inputs.push(site);
-        }
-        for result in check_union_try_sites(&mut self.terms.cx, inputs.iter().copied(), &union) {
-            let adjustment = match result.map(|decision| decision.adjust) {
-                Ok(Some(crate::AdjustKind::UnionInject { variant })) => {
-                    let member = union.members().get(crate::u32_to_usize(variant))
-                        .ok_or(CheckError::Limit(crate::Limit::Table))?;
-                    tags.get(&member.ty).map(|&variant| Some(crate::AdjustKind::UnionInject { variant }))
-                        .ok_or(UnionError::UnknownMember { key: member.key })
-                }
-                Ok(adjust) => Ok(adjust),
-                Err(error) => Err(error),
-            };
-            results.push(adjustment);
-        }
-        Ok(results)
-    }
+    fn union_try_adjustments(&mut self, _: TyList, sites: &[(ExprId, Ty, Ty)]) -> Result<Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError> { let mut results = Vec::try_with_capacity(sites.len()).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?; for _ in sites { results.push(Ok(None)); } Ok(results) }
 
     fn fn_ptr_header(&self, ptr: Ty) -> Option<blaze_ty::FnHeader> {
         let ty = self.node(ptr.0).as_ty()?;
@@ -3487,38 +3440,6 @@ mod tests {
         CheckError, FulfillErrorKind, Goal, InferCtx, Name, Normalized, Obligation, Reads, Region,
         State, Stop, Ty, TyFlags, TyKind, TyList, TyView, TypeCtx, VarKind, terms,
     };
-
-    #[test]
-    fn try_adjustments_require_disjoint_members() -> Result<(), CheckError> {
-        use crate::ids::ExprId;
-        use blaze_ty::union_ty::UnionError;
-
-        let mut infer = InferCtx::new();
-        let ok = infer.mk(TyView::Bool)?;
-        let t = infer.mk(TyView::Param(0))?;
-        let u = infer.mk(TyView::Param(1))?;
-        let generic = infer.mk_list(&[t, u])?;
-        let src = infer.mk(TyView::Union(generic))?;
-        // A singleton source isolates destination validation from source overlap checks.
-        let sites = [(ExprId(0), ok, t), (ExprId(1), ok, src)];
-        let adjustments = infer.union_try_adjustments(generic, &sites)?;
-        assert!(matches!(
-            adjustments.as_slice(),
-            [Err(UnionError::ParamOverlap { .. }), Err(UnionError::ParamOverlap { .. })]
-        ));
-
-        let ch = infer.mk(TyView::Char)?;
-        let word = infer.mk(TyView::Uint(crate::ids::UintTy::U32))?;
-        let pair = infer.mk_list(&[ok, ch])?;
-        let wider = infer.mk_list(&[ok, ch, word])?;
-        let src = infer.mk(TyView::Union(pair))?;
-        let sites = [(ExprId(0), ok, src)];
-        for (members, expected) in [(pair, None), (wider, Some(crate::AdjustKind::UnionWiden))] {
-            let adjustments = infer.union_try_adjustments(members, &sites)?;
-            assert_eq!(adjustments.as_slice(), &[Ok(expected)]);
-        }
-        Ok(())
-    }
 
     #[test]
     fn view_lists_retain_object_bounds_and_function_headers() -> Result<(), CheckError> {

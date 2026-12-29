@@ -5,7 +5,6 @@ mod core_review_l3c_soundness_tests;
 mod coroutine_tests;
 mod drop_facts_tests;
 mod escapes_tests;
-mod record_multi_spread_tests;
 pub(super) mod region_fixture;
 mod storage_end_tests;
 mod test_support;

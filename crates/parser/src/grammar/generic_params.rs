@@ -59,7 +59,7 @@ pub(super) fn comptime_param<S: Sink>(p: &Parser<'_, S>, at: usize) -> bool {
 }
 
 pub(super) fn variance<S: Sink>(p: &Parser<'_, S>, at: usize) -> bool {
-    p.blaze_enabled_at(at) && matches!(p.nth(at), IN_KW | IDENT) && p.nth(at + 1) == IDENT
+    p.blaze_enabled_at(at) && p.nth_at_contextual_kw(at, COMPTIME_KW) && p.nth(at + 1) == IDENT
 }
 
 fn generic_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> bool {

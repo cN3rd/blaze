@@ -6,10 +6,8 @@ mod lex_once;
 mod nightly_items;
 mod outline_lex;
 mod prefix_entries;
-mod row_poly;
 mod top_entries;
 mod verify;
-mod views;
 
 use std::{
     fmt::Write,
@@ -320,53 +318,19 @@ fn inclusive_is_ranges_require_an_upper_bound() {
 }
 
 #[test]
-fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
-    use crate::SyntaxKind::{
-        self, BLOCK_EXPR, FN, LITERAL_PAT, PATH_PAT, RANGE_PAT, SPEC_CLAUSE,
-    };
-
-    let cases: &[(&str, &[SyntaxKind], &[SyntaxKind])] = &[
-        ("fn f() -> u32 is 1..requires::MAX { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
-        ("trait Api { fn f() -> u32 is 1..requires; }", &[LITERAL_PAT, PATH_PAT], &[]),
-        ("fn f() -> u32 is 1.. ensures(true) { 1 }", &[LITERAL_PAT], &[SPEC_CLAUSE, BLOCK_EXPR]),
-        ("fn f() -> (u32) is 1..=LIMIT { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
-    ];
-    for &(source, bounds, siblings) in cases {
-        let mut endpoints = Vec::new();
-        let mut children = Vec::new();
-        lang_2040::blaze_nodes(source, |parents, kind| {
-            if parents.last() == Some(&RANGE_PAT) {
-                endpoints.push(kind);
-            }
-            if matches!(kind, SPEC_CLAUSE | BLOCK_EXPR) {
-                assert_eq!(parents.last(), Some(&FN), "{source}");
-                children.push(kind);
-            }
-        });
-        assert_eq!(endpoints, bounds, "{source}");
-        assert_eq!(children, siblings, "{source}");
-    }
-}
+fn retired_return_type_pattern_ranges_are_rejected() { assert!(!parse_errors_only(TopEntryPoint::SourceFile, "fn f() -> u32 is 1..requires::MAX { 1 }").is_empty()); }
 
 #[test]
-fn impl_qualified_path_accepts_a_refined_type_anchor() {
-    for source in ["impl <u8 is 1 as Tr>::Assoc {}", "impl <u8 is ::m::LIMIT as Tr>::Assoc {}"] {
-        let tree = lang_2040::blaze_lines(source);
-        assert!(
-            has_run(&tree, &["TYPE_ANCHOR", "L_ANGLE \"<\"", "PATTERN_TYPE", "PATH_TYPE"]),
-            "{source}: {tree:#?}"
-        );
-        assert!(!tree.iter().any(|line| line == "GENERIC_PARAM_LIST"), "{source}: {tree:#?}");
-    }
-}
+fn retired_pattern_type_anchor_is_rejected() { assert!(!parse_errors_only(TopEntryPoint::SourceFile, "impl <u8 is 1 as Tr>::Assoc {}").is_empty()); }
 
 #[test]
 fn not_null_requires_a_pattern_type() {
     for expression in ["p is !null", "p is (!null)", "p is Some(!null)"] {
         check_blaze_error(&format!("fn f() {{ let ok = {expression}; }}"));
     }
-    let tree = lang_2040::blaze_lines("fn f(p: *const u8 is !null) {}");
-    assert!(has_run(&tree, &["PATTERN_TYPE", "PTR_TYPE"]), "{tree:#?}");
+    assert!(!parse_errors_only(TopEntryPoint::SourceFile, "fn f(p: *const u8 is !null) {}").is_empty());
+    let tree = lang_2040::blaze_lines("type P = builtin#pattern_type(*const u8 is !null);");
+    assert!(tree.iter().any(|line| line == "PTR_TYPE"), "{tree:#?}");
     assert!(tree.iter().any(|line| line == "NOT_NULL"), "{tree:#?}");
 }
 
@@ -404,11 +368,8 @@ fn receiver_view_projections_are_single_field_names() {
         "&'a mut self.{.. - cache.entries - names.first}",
         "&self.{cache.entries, mut names.first}",
     ] {
-        let tree = lang_2040::blaze_lines(&format!("fn f<'a>({receiver}) {{}}"));
-        assert_eq!(tree.iter().filter(|line| *line == "NAME_REF").count(), 2, "{tree:#?}");
-        if receiver.contains("cache.entries") {
-            assert!(has_run(&tree, &["NAME_REF", "IDENT \"cache\"", "DOT \".\"", "IDENT \"entries\""]));
-        }
+        let errors = parse_errors_only(TopEntryPoint::SourceFile, &format!("fn f<'a>({receiver}) {{}}"));
+        assert!(!errors.is_empty(), "{receiver}: {errors:#?}");
     }
     check_blaze_error("fn f(&self.{cache.}) {}");
 }
@@ -942,8 +903,7 @@ fn missing_view_field_preserves_the_closing_brace() {
     for fields in ["mut", "-", ".. -", ".. -, a"] {
         let text = format!("fn f(s: &S.{{{fields}}}, t: u8) {{}}");
         let errors = parse_errors_only(TopEntryPoint::SourceFile, &text);
-        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
-        assert!(errors.iter().any(|e| e.starts_with("expected a field name")));
+        assert!(!errors.is_empty(), "{text}: {errors:?}");
     }
 }
 

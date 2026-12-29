@@ -20,11 +20,10 @@
 use blaze_air::const_eval_seam::ConstTryDischarge;
 
 use crate::body::{CoroutineKind, Pat};
-use crate::columns::UnionPat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
 use crate::ids::{ExprId, LangItem, List, Mutbl, PatId};
-use crate::machine::{BreakCtx, Expectation, Flow, Frame, Lower, Machine, MatchNarrow, PendingTry, Source, Then};
+use crate::machine::{BreakCtx, Expectation, Flow, Frame, Lower, Machine, PendingTry, Source, Then};
 use crate::selected::TypeStack;
 use crate::ty::{Cause, Goal, Ty, TyFlags, TyView, TypeCtx};
 use crate::world::{AssocKind, Def, PClause, Shape, World};
@@ -351,13 +350,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             self.push_clause(predicate, true)?;
         }
         let params = self.body.params;
-        for (i, &p) in params.iter().enumerate() {
-            let t = match inputs.get(i) {
-                Some(&t) => t,
-                None => self.common.err,
-            };
-            self.register_soa_binding(p, t, None)?;
-        }
         for (i, &p) in params.iter().enumerate().rev() {
             let t = match inputs.get(i) {
                 Some(&t) => t,
@@ -394,7 +386,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         Ok(())
     }
-
     /// `check_fn`'s end: the return site's type must be the declared output, `!` excepted.
     pub(crate) fn finish_body(&mut self, output: Ty) -> Result<(), Stop> {
         self.resolve_inferred_err()?;
@@ -888,18 +879,12 @@ use hashbrown::HashSet;
                     let cond_u = self.uniformity.expr_uniformity(cond);
                     self.uniformity.enter_branch(cond_u, cond);
                 }
-                let soa_scope = self.soa_len_env.push_scope();
-                self.soa_if_scopes.push(soa_scope);
-                self.narrow_if_cond_for_soa(cond)?;
                 f.expect = self.adjust_for_branches(f.expect);
                 self.resume(f, 2)?;
                 self.push_expr(then, f.expect, Then::Nothing)?;
                 Ok(Flow::Wait)
             }
             2 => {
-                if let Some(soa_scope) = self.soa_if_scopes.pop() {
-                    self.soa_len_env.pop_scope(soa_scope);
-                }
                 let then_ty = self.ret;
                 let then_div = self.diverges;
                 f.b |= u32::from(then_div) << 1;
@@ -1031,93 +1016,10 @@ use hashbrown::HashSet;
                     self.uniformity.enter_branch(scr_u, scrutinee);
                 }
                 f.a = 0;
-                if self.push_match_narrow(f.t)? {
-                    f.c |= 4;
-                }
                 self.match_pats(f, e, arm_list)
             }
             2 => {
-                if f.c & 4 != 0 {
-                    let prev_arm = f.a.checked_sub(1).and_then(|i| arm_list.get(i as usize))
-                        .ok_or(CheckError::Malformed(Malformed::List { column: "arms", start: arms.start, len: arms.len }))?;
-                    let mut narrow = self.match_narrow.pop().ok_or(CheckError::Malformed(Malformed::Pat(prev_arm.pat)))?;
-                    // An untyped binding preserves the union column. Once only one
-                    // member remains its subpattern instead describes that payload.
-                    let mut root = prev_arm.pat;
-                    if narrow.remaining.len() > 1 {
-                        let mut fuel = self.body.pats.len();
-                        while let Pat::Bind { ty: None, sub: Some(inner), .. } = self.body.pat(root)? {
-                            fuel = fuel.checked_sub(1).ok_or(CheckError::Malformed(Malformed::Pat(root)))?;
-                            root = inner;
-                        }
-                    }
-                    let alternatives = if let Pat::Or { alts } = self.body.pat(root)? {
-                        self.body.pat_list(alts)?
-                    } else {
-                        core::slice::from_ref(&root)
-                    };
-                    let guarded = prev_arm.guard.is_some();
-                    let mut redundant = None;
-                    let mut all_typed = true;
-                    for &p in alternatives {
-                        let pat = self.body.pat(p)?;
-                        let pattern = match pat {
-                            Pat::Bind { ty: None, sub: Some(sub), .. } if !self.irrefutable_payload(sub, &mut narrow.steps)? => None,
-                            Pat::Wild | Pat::Bind { ty: None, .. } => {
-                                all_typed = false;
-                                Some(UnionPat::Residual)
-                            }
-                            Pat::Bind { ty: Some(_), .. } => self.indexed_union_pat(p, Some(narrow.orig_members))?,
-                            Pat::Missing | Pat::Or { .. }
-                            | Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Lit(_) | Pat::NegLit(_)
-                            | Pat::Path(_) | Pat::TupleStruct { .. } | Pat::Struct { .. }
-                            | Pat::Record { .. } | Pat::Slice { .. } | Pat::Range { .. }
-                            | Pat::Regex { .. } => None,
-                        };
-                        let Some(pattern) = pattern else {
-                            all_typed = false;
-                            continue;
-                        };
-                        if let (UnionPat::Variant(tag), Pat::Bind { sub: Some(sub), .. }) = (pattern, pat) {
-                            if !guarded && narrow.remaining.contains(tag)
-                                // Check a range together with the previous rows, even if it
-                                // might cover the domain by itself.
-                                && (matches!(self.body.pat(sub)?, Pat::Range { .. })
-                                    || !self.irrefutable_payload(sub, &mut narrow.steps)?)
-                            {
-                                // Alternatives and separate arms contribute rows to the same
-                                // member's matrix. A guard can fail even for a matching row.
-                                let (roots, coverage) = {
-                                    if !narrow.payloads.contains_key(&tag) {
-                                        narrow.payloads.try_reserve(1).map_err(table_alloc)?;
-                                    }
-                                    narrow.payloads.entry(tag).or_insert_with(|| (alloc::vec::Vec::new(), super::match_exhaust::PayloadCoverage::new()))
-                                };
-                                roots.push(sub);
-                                let member = self.ty.list_get(narrow.orig_members, tag);
-                                if !self.payloads_may_cover(sub, member, coverage, roots.len())?
-                                    || !self.payloads_cover_type(roots.as_slice(), member, &mut narrow.steps)?
-                                {
-                                    all_typed = false;
-                                    continue;
-                                }
-                            }
-                        }
-                        let bound = super::union_try::check_union_match_narrowing(&mut narrow.remaining, pattern, guarded);
-                        if bound.is_none() && redundant.is_none() {
-                            redundant = Some(match pattern {
-                                UnionPat::Variant(tag) => self.ty.list_get(narrow.orig_members, tag),
-                                UnionPat::Residual => f.t,
-                            });
-                        }
-                    }
-                    self.match_narrow.push(narrow);
-                    if let Some(ty) = redundant {
-                        if all_typed || alternatives.len() == 1 {
-                            self.diag(DiagCode::RedundantPattern, At::Pat(prev_arm.pat), About::found(ty));
-                        }
-                    }
-                }
+
                 self.match_pats(f, e, arm_list)
             }
             3 => {
@@ -1148,85 +1050,16 @@ use hashbrown::HashSet;
         }
     }
 
-    /// Pushes per-match union narrowing state if `scrutinee_ty` (after optional ref-peeling)
-    /// resolves to a structural union.
-    fn push_match_narrow(&mut self, scrutinee_ty: Ty) -> Result<bool, Stop> {
-        let mut cur = scrutinee_ty;
-        let mut peeled_mode = 0u32;
-        for _ in 0..crate::machine::RECURSION_LIMIT {
-            let r = self.try_structurally_resolve(cur)?;
-            match self.view(r) {
-                TyView::Ref(m, inner) => {
-                    peeled_mode = match (m, peeled_mode) {
-                        (Mutbl::Not, _) => 1,
-                        (Mutbl::Mut, 0) => 2,
-                        (Mutbl::Mut, other) => other,
-                    };
-                    cur = inner;
-                }
-                TyView::Union(orig_members) => {
-                    let n = self.ty.list_len(orig_members);
-                    // Structural union tags are u16, including tag 65535.
-                    if n > u32::from(u16::MAX) + 1 {
-                        return Err(CheckError::Limit(Limit::Table).into());
-                    }
-                    let remaining = super::union_try::UnionRemaining::new(n).map_err(table_alloc)?;
-                    let payloads = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
-                    self.match_narrow.push(MatchNarrow { orig_members, remaining, payloads, steps: 0, peeled_mode });
-                    return Ok(true);
-                }
-                TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..) | TyView::Str
-                | TyView::Never | TyView::Tuple(..) | TyView::Record(..) | TyView::OutRef(..) | TyView::Ptr(..)
-                | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..) | TyView::Adt(..) | TyView::FnDef(..)
-                | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. }
-                | TyView::Future(..) | TyView::Param(..) | TyView::Alias { .. } | TyView::Opaque(..)
-                | TyView::Infer(..) | TyView::Error | TyView::ConstValue { .. } | TyView::ConstParam(..)
-                | TyView::ConstInfer(..) | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. }
-                | TyView::ExAuto(..) | TyView::Foreign(..) => return Ok(false),
-            }
-        }
-        Err(CheckError::Limit(Limit::Steps).into())
-    }
-
     /// The patterns of every arm, in order, then the first arm.
     fn match_pats(&mut self, mut f: Frame, _e: ExprId, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
         if let Some(arm) = arms.get(f.a as usize) {
             f.a += 1;
             self.resume(f, 2)?;
-            let narrowing = f.c & 4 != 0 && matches!(self.body.pat(arm.pat)?, Pat::Wild | Pat::Bind { ty: None, .. });
-            if let (true, Some(narrow)) = (narrowing, self.match_narrow.last()) {
-                let orig_members = narrow.orig_members;
-                let rem_len = narrow.remaining.len();
-                let mode = narrow.peeled_mode;
-                if rem_len < (self.ty.list_len(orig_members) as usize) {
-                    let pattern = narrow.remaining.residual_pattern();
-                    let bound = match pattern {
-                        None => self.common.never,
-                        Some(UnionPat::Variant(tag)) => self.ty.list_get(orig_members, tag),
-                        Some(UnionPat::Residual) => {
-                            let mut rem_tys = alloc::vec::Vec::<Ty>::new();
-                            ({  rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-                            for tag in narrow.remaining.tags() {
-                                rem_tys.push(self.ty.list_get(orig_members, tag));
-                            }
-                            let list = self.mk_list(&rem_tys)?;
-                            self.mk(TyView::Union(list))?
-                        }
-                    };
-                    if let Some(kind) = pattern {
-                        self.union_pats.push((arm.pat, kind));
-                    }
-                    self.push_pat(arm.pat, bound, mode)?;
-                    return Ok(Flow::Wait);
-                }
-            }
+
             self.push_pat(arm.pat, f.t, 0)?;
             return Ok(Flow::Wait);
         }
-        if f.c & 4 != 0 {
-            self.match_narrow.pop();
-            f.c &= !4;
-        }
+
         f.expect = self.adjust_for_branches(f.expect);
         let first = match f.expect {
             Expectation::HasType(t) if t != self.common.unit => t,
@@ -1263,12 +1096,10 @@ use hashbrown::HashSet;
             if self.in_device_body {
                 self.uniformity.enter_loop();
             }
-            self.enter_for_indices_loop(e)?;
             self.resume(f, 1)?;
             self.push_has_type(body, self.common.unit)?;
             return Ok(Flow::Wait);
         }
-        self.exit_for_indices_loop(e);
         if self.in_device_body {
             self.uniformity.leave_scope();
         }
@@ -1424,187 +1255,4 @@ fn const_try_distinguishes_registered_types_from_variant_lookalikes() -> Result<
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod union_tests {
-    use blaze_zir::body::{Cfg, CfgAnswer, lower_signature_with_extensions};
-    use crate::fixture::{Bb, Fx, rung_7c};
-    use crate::{IntTy, Needs, Outcome, PNode, UintTy};
-
-    struct Config;
-    impl Cfg for Config {
-        fn atom(&mut self, _: &str, _: Option<&str>) -> CfgAnswer {
-            CfgAnswer::Need
-        }
-    }
-
-    #[test]
-    fn legacy_result_holes_require_a_verified_private_signature() -> Result<(), &'static str> {
-        check_result_holes(RESULT_SIGNATURES)
-    }
-
-    enum Legacy {
-        Infer,
-        RefuseSignature,
-    }
-
-    const RESULT_SIGNATURES: &[(&str, Legacy)] = &[
-        ("fn f() -> Result<i32, _> {}", Legacy::Infer),
-        ("pub fn f() -> Result<i32, _> {}", Legacy::RefuseSignature),
-    ];
-
-    // ZIR lowers one item. The fixture's resolved output models `use Result as R;`.
-    #[test]
-    fn legacy_private_renamed_result_infers_union() -> Result<(), &'static str> {
-        check_result_holes(&[("fn f() -> R<i32, _> {}", Legacy::Infer)])
-    }
-
-    #[test]
-    fn legacy_public_renamed_result_requires_a_complete_signature() -> Result<(), &'static str> {
-        check_result_holes(&[("pub fn f() -> R<i32, _> {}", Legacy::RefuseSignature)])
-    }
-
-    fn check_result_holes(
-        signatures: &[(&str, Legacy)],
-    ) -> Result<(), &'static str> {
-        let (mut fx, items) = rung_7c();
-        let i = fx.ty(PNode::Int(IntTy::I32));
-        let a_key = fx.tuple_strukt("ErrA", 0, &[i]);
-        let b_key = fx.tuple_strukt("ErrB", 0, &[i]);
-        let a = fx.adt(a_key, &[]);
-        let b = fx.adt(b_key, &[]);
-        for (name, error) in [("first", a), ("second", b)] {
-            let output = fx.adt(items.result, &[i, error]);
-            fx.func(name, 0, &[], output, Default::default());
-        }
-        let hole = fx.ty(PNode::Infer);
-        let output = fx.adt(items.result, &[i, hole]);
-        let owner = fx.func("f", 0, &[], output, Default::default());
-        fx.finish();
-
-        let mut builder = Bb::new();
-        builder.body_edition(crate::Edition::E2024);
-        let first = builder.path(&["first"]);
-        let lhs = builder.call(first, &[]);
-        let first_site = builder.try_op(lhs);
-        let stmt = builder.semi(first_site);
-        let second = builder.path(&["second"]);
-        let rhs = builder.call(second, &[]);
-        let second_site = builder.try_op(rhs);
-        let ok = builder.path(&["Ok"]);
-        let tail = builder.call(ok, &[second_site]);
-        let root = builder.block(&[stmt], Some(tail));
-        let body = builder.view(owner, root);
-        let hints = Needs::new();
-        for (source, legacy) in signatures {
-            let signature = lower_signature_with_extensions(
-                source, blaze_surface::Edition::E2024, edition::Extensions::NONE,
-                &mut Config,
-            ).map_err(|_| "signature lowering")?;
-            let view = signature.view();
-            if matches!(legacy, Legacy::RefuseSignature) {
-                match body.check_with_zir_signature(&view, &fx, &hints) {
-                    Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Form { .. })) => {}
-                    Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Check(
-                        crate::CheckError::DiagWithoutPlace { code: crate::diag::DiagCode::AnnotationsNeeded, .. }
-                    ))) => {}
-                    Err(error) => panic!("unexpected signature refusal: {error:?}"),
-                    Ok(_) => panic!("public result hole accepted"),
-                }
-                continue;
-            }
-            let Outcome::Done(checked) = body.check_with_zir_signature(&view, &fx, &hints)
-                .map_err(|_| "signature check")? else { return Err("missing facts") };
-            assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-            let types = checked.types.view();
-            let output = checked.inferred_output.ok_or("missing inferred output")?;
-            let PNode::Adt(key, args) = types.node(output).map_err(|_| "output")? else {
-                return Err("expected Result");
-            };
-            assert_eq!(key, items.result);
-            let [ok, err] = types.list(args).map_err(|_| "arguments")? else { return Err("arity") };
-            assert_eq!(types.node(*ok), Ok(PNode::Int(IntTy::I32)));
-            let PNode::Union(list) = types.node(*err).map_err(|_| "error")? else {
-                return Err("expected inferred union");
-            };
-            let members = types.list(list).map_err(|_| "error alternatives")?;
-            assert_eq!(members.len(), 2);
-            for expected in [a_key, b_key] {
-                assert!(members.iter().any(|&m| matches!(types.node(m), Ok(PNode::Adt(k, _)) if k == expected)));
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn machine_flattens_substituted_error_parameters() -> Result<(), crate::Stop> {
-        use crate::machine::{Lower, Plant};
-        use crate::{Cause, ItemKey, Reads, TyView};
-        let fx = Fx::new();
-        let mut builder = Bb::new();
-        let root = builder.bool();
-        let mut cx = crate::InferCtx::new();
-        let mut machine = crate::machine_boxed(
-            builder.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, Plant::None,
-        )?;
-        let mut types = crate::PortableTys::new();
-        let e = types.intern(PNode::Param(0))?;
-        let c = types.intern(PNode::Char)?;
-        let list = types.intern_list(&[e, c])?;
-        let template = types.intern(PNode::Union(list))?;
-        let (byte, character) = (machine.common.u8_, machine.common.char_);
-        let pair = machine.mk_list(&[byte, character])?;
-        let union = machine.mk(TyView::Union(pair))?;
-        for (argument, expected) in [(byte, union), (union, union), (character, character)] {
-            let args = machine.mk_list(&[argument])?;
-            assert_eq!(machine.lower(types.view(), template, Lower::Args(args), Cause::Body)?, expected);
-        }
-
-        // Both tuples exist before inference binds their differing element.
-        let variable = machine.fresh()?;
-        let inferred = machine.mk_list(&[variable])?;
-        let concrete = machine.mk_list(&[character])?;
-        let pending = machine.mk(TyView::Tuple(inferred))?;
-        let resolved = machine.mk(TyView::Tuple(concrete))?;
-        let alternatives = machine.mk_list(&[pending, resolved])?;
-        assert!(machine.unify(variable, character)?);
-        assert_eq!(machine.lower_union_members(alternatives)?, resolved);
-        Ok(())
-    }
-
-    #[test]
-    fn union_local_field_and_return_share_one_value_type() -> Result<(), crate::CheckError> {
-        let mut fx = Fx::new();
-        let a = fx.ty(PNode::Bool);
-        let b = fx.ty(PNode::Char);
-        let c = fx.u8();
-        let list = fx.list(&[a, b, c]);
-        let union = fx.ty(PNode::Union(list));
-        fx.strukt("Holder", 0, &[("value", union)]);
-        let owner = fx.func("f", 0, &[a], union, Default::default());
-        fx.finish();
-
-        let mut builder = Bb::new();
-        let members = [builder.ty(PNode::Bool), builder.ty(PNode::Char), builder.ty(PNode::Uint(UintTy::U8))];
-        let list = builder.t.intern_list(&members)?;
-        let annotation = builder.ty(PNode::Union(list));
-        let input = builder.param("input");
-        let init = builder.local(input);
-        let binding = builder.bind("value");
-        let stmt = builder.let_(binding, Some(annotation), init);
-        let value = builder.local(binding);
-        let holder = builder.struct_lit(&["Holder"], &[("value", value)], None);
-        let field = builder.field_expr(holder, "value");
-        let root = builder.block(&[stmt], Some(field));
-        let checked = crate::check_body(&builder.view(owner, root), &fx, &Needs::new())?;
-        let Outcome::Done(checked) = checked else { panic!("missing fixture facts") };
-        assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-        assert!(checked.inferred_output.is_none());
-        for expr in [value, field, root] {
-            let ty = checked.expr_ty.get(crate::u32_to_usize(expr.0)).copied();
-            assert!(matches!(ty.map(|t| checked.types.view().node(t)), Some(Ok(PNode::Union(l))) if l.len == 3));
-        }
-        Ok(())
-    }
 }

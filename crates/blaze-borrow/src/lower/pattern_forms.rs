@@ -274,9 +274,6 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
         let join = self.b.block();
         let s = self.b.switch(place, &blocks, self.pat_span(p));
         // Edge `i` is alternative `i` matched: the linearity check narrows by it (linear.rs).
-        if let Some(h) = self.lin.as_mut() {
-            h.or_branch(s, p);
-        }
         // The work list pops last first: alternative 1's start, its pattern, its goto, then
         // alternative 2's, .., then the join.
         stack.push(BindItem::Start(join));

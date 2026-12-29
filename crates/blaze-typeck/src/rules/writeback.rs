@@ -422,21 +422,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 continue;
             }
             let mut x_res = self.ty.shallow_resolve(x);
-            if matches!(self.ty.view(x_res), TyView::Record(..)) {
-                let norm = match self.normalize_record_for_writeback(x_res) {
-                    Ok(norm) => norm,
-                    Err(crate::error::Stop::Error(err)) => return Err(err),
-                    Err(crate::error::Stop::Need(q)) => return Err(CheckError::Malformed(Malformed::NoRecord(q))),
-                };
-                if norm != x_res {
-                    if let TyView::Record(ns, _) = self.ty.view(norm) {
-                        if let Some(names) = self.record_names(ns) {
-                            ex.out.register_record_schema(ns, names)?;
-                        }
-                    }
-                    x_res = norm;
-                }
-            }
             let v = self.ty.view(x_res);
             if !expanded {
                 stack.push((x, true));
@@ -1242,14 +1227,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut index_mut: Vec<ExprId> = Vec::try_with_capacity(self.index_mut.len().min(MAX_INITIAL_CAPACITY)).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         crate::error::extend(&mut index_mut, &self.index_mut).map_err(table_alloc)?;
         index_mut.sort_unstable();
-        // Statically proven in-bounds index expressions (`SoaLenEnv`), sorted and deduplicated.
-        let witnesses = self.soa_len_env.witnesses();
-        let mut bounds_elided: Vec<ExprId> = Vec::try_with_capacity(witnesses.len().min(MAX_INITIAL_CAPACITY)).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-        for w in witnesses {
-            bounds_elided.push(w.expr);
-        }
-        bounds_elided.sort_unstable();
-        bounds_elided.dedup();
+        let bounds_elided = Vec::new();
         let mut call_using_args: Vec<crate::columns::ResolvedUsingArg> =
             Vec::try_with_capacity(self.call_using_args.len().min(MAX_INITIAL_CAPACITY)).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for i in 0..self.call_using_args.len() {
@@ -1307,19 +1285,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         };
         self.wb_register_record_schemas(&mut ex)?;
         let (expr_ty, pat_ty, local_ty) = self.wb_node_tys(&mut ex)?;
-        // Use the same concrete ADT instantiations as the checked record.
-        let layout = self.pod_zeroable_adts(&ex.out, &expr_ty, &pat_ty);
         *log = self.reads.take_log();
-        match layout {
-            Err(crate::error::Stop::Need(q)) => {
-                return Ok(crate::Outcome::Need(self.reads.finish_need(Some(q))));
-            }
-            Ok(()) | Err(crate::error::Stop::Error(_)) if self.reads.holed() => {
-                return Ok(crate::Outcome::Need(self.reads.finish_need(None)));
-            }
-            Err(crate::error::Stop::Error(err)) => return Err(err),
-            Ok(()) => {}
-        }
         let adjusts = self.wb_adjusts(&mut ex)?;
         let callees = self.wb_callees(&mut ex)?;
         let (const_args, pat_const_args) = self.wb_const_args(&mut ex)?;

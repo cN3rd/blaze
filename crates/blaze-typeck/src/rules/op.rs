@@ -445,9 +445,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             Yields::Bool => self.common.bool_,
                             Yields::Unit => self.common.unit,
                         };
-                        if assign {
-                            self.invalidate_assigned_idx(lhs)?;
-                        }
                         return Ok(Flow::Done(value));
                     }
                     // Anything else (a reference, a type parameter, a type still unknown, an
@@ -481,16 +478,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             self.push_binop_callee(e, op, assign, f.t, f.u)?;
                         }
                     }
-                    if assign {
-                        self.invalidate_assigned_idx(lhs)?;
-                    }
                     return Ok(Flow::Done(builtin));
                 }
                 if f.b == 1 {
                     self.push_binop_callee(e, op, assign, f.t, f.u)?;
-                    if assign {
-                        self.invalidate_assigned_idx(lhs)?;
-                    }
                     return Ok(Flow::Done(out));
                 }
                 if f.b == 2 {
@@ -761,7 +752,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 Ok(Flow::Wait)
             }
             _ => {
-                self.invalidate_assigned_idx(lhs)?;
                 Ok(Flow::Done(self.common.unit))
             }
         }

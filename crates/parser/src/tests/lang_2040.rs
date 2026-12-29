@@ -44,7 +44,6 @@ fn result_error_arguments_and_sibling_clauses() {
         ("std::result::Result<Config, _>", INFER_TYPE, &[]),
         ("bstd::Result<Config, _>", INFER_TYPE, &[]),
         ("Result<Config, _> where Config: Copy", INFER_TYPE, &[WHERE_CLAUSE]),
-        ("Result<Config, ErrA | ErrB>", UNION_TYPE, &[]),
     ];
     for &(signature, error, clauses) in cases {
         let mut args = Vec::new();
@@ -134,21 +133,10 @@ fn rust_return_type_macros_keep_their_braces() {
 }
 
 #[test]
-fn const_set_reference_chain_preserves_each_prefix() {
-    let depth = 16_384;
-    let tree = blaze_lines(&format!("type A = u8 is in {}[1];", "&".repeat(depth)));
-    assert_eq!(tree.iter().filter(|it| *it == "REF_EXPR").count(), depth);
-    assert!(has_run(&tree, &["CONST_ARG", "REF_EXPR", "AMP \"&\"", "REF_EXPR"]));
-    assert!(has_run(&tree, &["REF_EXPR", "AMP \"&\"", "ARRAY_EXPR"]));
-}
+fn retired_const_set_pattern_is_rejected() { assert!(!parse_lines("type A = u8 is in &[1];", Edition::CURRENT).1.is_empty()); }
 
 #[test]
-fn generic_path_arguments_keep_bare_refinements() {
-    let tree = blaze_lines("type A = Option<u8 is 0..10>; type B = Result<ns::T is in SET, A | B>;");
-    assert_eq!(tree.iter().filter(|it| *it == "PATTERN_TYPE").count(), 2);
-    assert!(has_run(&tree, &["TYPE_ARG", "PATTERN_TYPE", "PATH_TYPE"]));
-    assert!(has_run(&tree, &["TYPE_ARG", "UNION_TYPE", "PATH_TYPE"]));
-}
+fn retired_generic_bare_pattern_is_rejected() { assert!(!parse_lines("type A = Option<u8 is 0..10>;", Edition::CURRENT).1.is_empty()); }
 
 #[test]
 fn generic_refinement_predicates_leave_angle_closers() {
@@ -176,9 +164,6 @@ fn alias_predicates_and_generic_bounds_have_distinct_parents() {
         ("type Port = u16 where |p| p >= 1;", REFINED_TYPE),
         ("type Port = u16 where p < 1024;", REFINED_TYPE),
         ("type Port = u16 is where p >= 1;", PATTERN_TYPE),
-        ("type Port = u16 is 1..=65535;", PATTERN_TYPE),
-        ("type Positive = (u32) is 1..;", PATTERN_TYPE),
-        ("type Positive = u32 is 1..;", PATTERN_TYPE),
         ("type Alias<T> = T where T: Copy;", WHERE_CLAUSE),
         ("type Alias<'a, T> = &'a T where T: 'a;", WHERE_CLAUSE),
         ("type Alias<T> = T where for<'a> T: Trait<'a>;", WHERE_CLAUSE),
@@ -198,18 +183,7 @@ fn alias_predicates_and_generic_bounds_have_distinct_parents() {
 }
 
 #[test]
-fn value_unions_preserve_singletons_and_const_arguments() {
-    let tree = blaze_lines(
-        "fn f(x: A | B) -> C | D { let y: i32 | String = x; y } \
-         struct S { v: A | B } enum E { V(1 | -2), W { f: A | B } } \
-         type U = A | B | C; type V = Vec<A | B>; type N = (A | B) | C; \
-         type M = A | 1; type L = Vec<\"a\" | \"b\">; type K = Pair<1, -2>;",
-    );
-    assert_eq!(tree.iter().filter(|it| *it == "UNION_TYPE").count(), 12);
-    assert_eq!(tree.iter().filter(|it| *it == "PATTERN_TYPE").count(), 5);
-    assert_eq!(tree.iter().filter(|it| *it == "CONST_ARG").count(), 2);
-    assert!(has_run(&tree, &["TYPE_ARG", "UNION_TYPE", "PATTERN_TYPE", "LITERAL_PAT"]));
-}
+fn retired_error_unions_are_rejected() { assert!(!parse_lines("fn f(x: A | B) {}", Edition::CURRENT).1.is_empty()); }
 
 #[test]
 fn f2_inline_refinement_types() {
@@ -241,18 +215,7 @@ fn f2_inline_refinement_types() {
 }
 
 #[test]
-fn f3_prefix_partial_struct_view_borrows() {
-    let tree = clean(
-        "impl Body { \
-            fn step(&mut {pos} self, &{vel} other: &Body) {} \
-            fn read<'a>(&'a {pos, vel} self, x: &'a mut {pos} Body) {} \
-            fn mixed(&{pos, mut vel} self, y: &{.. - cached} Body) {} \
-            fn postfix(&self.{pos, mut vel}, z: &Body.{vel}) {} \
-         }"
-    );
-    assert_eq!(tree.iter().filter(|it| *it == "SELF_PARAM").count(), 4, "{tree:#?}");
-    assert!(has_run(&tree, &["SELF_PARAM", "AMP \"&\"", "MUT_KW \"mut\"", "WHITESPACE \" \"", "L_CURLY \"{\""]), "{tree:#?}");
-}
+fn retired_view_borrows_are_rejected() { assert!(!parse_lines("fn f(&{a} self) {}", Edition::CURRENT).1.is_empty()); assert!(!parse_lines("fn f(x: &T.{a}) {}", Edition::CURRENT).1.is_empty()); }
 
 #[test]
 fn f6_comptime_fns_and_params() {
@@ -278,11 +241,10 @@ fn comptime_metatype_is_a_path_in_parameters_and_returns() {
     assert_eq!(tree.iter().filter(|it| *it == "RET_TYPE").count(), 2);
 
     let nested = blaze_lines(
-        "type F = Option<comptime fn(type, Option<type>) -> type>; type R = type | Error;",
+        "type F = Option<comptime fn(type, Option<type>) -> type>;",
     );
     assert!(has_run(&nested, &["FN_PTR_TYPE", "COMPTIME_KW \"comptime\""]));
-    assert_eq!(nested.iter().filter(|it| *it == "IDENT \"type\"").count(), 4);
-    assert!(has_run(&nested, &["UNION_TYPE", "PATH_TYPE", "PATH"]));
+    assert_eq!(nested.iter().filter(|it| *it == "IDENT \"type\"").count(), 3);
 
     for suffix in ["ensures ::flags::OK", "requires <S as T>::OK"] {
         let tree = clean(&format!("comptime fn f() -> type {suffix} {{ T }}"));
@@ -305,21 +267,10 @@ fn incomplete_signature_leaves_the_next_alias_intact() {
 }
 
 #[test]
-fn chained_pipe_match_uses_the_entire_pipeline_as_scrutinee() {
-    let tree = clean("fn f() { x |> f(1) |> g(2, _) |> match { 0 => a, _ => b } }");
-    assert!(has_run(&tree, &["MATCH_EXPR", "BIN_EXPR", "BIN_EXPR", "PATH_EXPR"]));
-    assert_eq!(tree.iter().filter(|it| *it == "PIPE_GT \"|>\"").count(), 3);
-    assert_eq!(tree.iter().filter(|it| *it == "UNDERSCORE_EXPR").count(), 1);
-    assert_eq!(tree.iter().filter(|it| *it == "MATCH_ARM").count(), 2);
-}
+fn retired_chained_pipe_match_is_rejected() { assert!(!parse_lines("fn f() { x |> f(1) |> match { _ => b } }", Edition::CURRENT).1.is_empty()); }
 
 #[test]
-fn postfix_match_after_await_and_try() {
-    let tree = clean("async fn f() { x.await?.match { Some(v) => v, None => 0 } }");
-    assert!(has_run(&tree, &["MATCH_EXPR", "TRY_EXPR", "AWAIT_EXPR", "PATH_EXPR"]));
-    assert!(has_run(&tree, &["DOT \".\"", "MATCH_KW \"match\""]));
-    assert_eq!(tree.iter().filter(|it| *it == "MATCH_ARM").count(), 2);
-}
+fn retired_postfix_match_after_await_is_rejected() { assert!(!parse_lines("async fn f() { x.await?.match { _ => 0 } }", Edition::CURRENT).1.is_empty()); }
 
 #[test]
 fn f7_verified_machine_items() {

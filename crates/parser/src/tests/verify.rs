@@ -47,10 +47,8 @@ fn requires_and_ensures_paren_clauses_parse() {
 fn out_ref_types_and_exprs_parse_without_breaking_out_ident() {
     let text = "fn init<'a>(a: &out u64, b: &'a out [u8]) { let x: u64; init(&out x, b); }";
     let (tree, errors) = parse_lines(text, Edition::CURRENT);
-    assert_eq!(errors, Vec::<String>::new(), "{tree:#?}");
-    assert!(has_run(&tree, &["REF_TYPE", "AMP \"&\"", "OUT_KW \"out\""]), "{tree:#?}");
-    assert!(has_run(&tree, &["LIFETIME", "LIFETIME_IDENT \"'a\"", "WHITESPACE \" \"", "OUT_KW \"out\""]), "{tree:#?}");
-    assert!(has_run(&tree, &["REF_EXPR", "AMP \"&\"", "OUT_KW \"out\""]), "{tree:#?}");
+    assert!(!errors.is_empty(), "{tree:#?}");
+    assert!(!tree.iter().any(|it| it.starts_with("OUT_KW")), "{tree:#?}");
 
     // Plain Rust identifiers/types named `out` keep parsing as plain references.
     for plain in [

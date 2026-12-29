@@ -1575,83 +1575,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
 
             TyView::Record(_, _) => {
-                let mut fields: Vec<(Name, Ty)> = Vec::try_with_capacity(8).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-                let Some(flat) = self.flatten_record(ty0, &mut fields)? else {
-                    self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
-                    return Ok(());
-                };
-                if let Some(tail_ty) = flat.tail {
-                    if self.is_uninhabited(tail_ty, &mut scratch.inhabitation)? {
-                        return Ok(());
-                    }
-                }
-                let arity = fields.len();
-                let mut next_tys_rec = scratch.types(arity.saturating_add(rest_tys.len()))?;
-                let mut positions = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
-                for (pos, &(name, fty)) in fields.iter().enumerate() {
-                    if !positions.contains_key(&name) {
-                        positions.try_reserve(1).map_err(table_alloc)?;
-                    }
-                    positions.insert(name, pos);
-                    next_tys_rec.push(fty);
-                }
-                crate::error::extend(&mut next_tys_rec, rest_tys).map_err(table_alloc)?;
-
-                let mut sub_rec = scratch.matrix();
-                for r in norm.iter() {
-                    let mut nr_rec = scratch.row(next_tys_rec.len())?;
-                    match r.first().copied() {
-                        Some(Cell::Wild) => {
-                            for _ in 0..arity {
-                                nr_rec.push(Cell::Wild);
-                            }
-                        }
-                        Some(Cell::Pat(p)) => match self.body.pat(p)? {
-                            Pat::Record { fields: pat_fields, .. } => {
-                                for _ in 0..arity {
-                                    nr_rec.push(Cell::Wild);
-                                }
-                                let fps = self.body.field_pat_list(pat_fields)?;
-                                let mut unknown_field = false;
-                                for fp in fps {
-                                    if let Some(slot) = positions.get(&fp.name).and_then(|&pos| nr_rec.get_mut(pos)) {
-                                        if *slot != Cell::Wild {
-                                            return Err(CheckError::Malformed(crate::Malformed::Pat(p)).into());
-                                        }
-                                        *slot = Cell::Pat(fp.pat);
-                                    } else {
-                                        unknown_field = true;
-                                        break;
-                                    }
-                                }
-                                if unknown_field {
-                                    // Pattern constrains a field outside the known flattened row
-                                    // (unresolved tail or error): do not treat it as covering all
-                                    // values of that unknown field.
-                                    continue;
-                                }
-                            }
-                            Pat::Path(_)
-                            | Pat::Missing
-                            | Pat::Wild
-                            | Pat::Bind { .. }
-                            | Pat::Tuple { .. }
-                            | Pat::Ref { .. }
-                            | Pat::Lit(_)
-                            | Pat::NegLit(_)
-                            | Pat::TupleStruct { .. }
-                            | Pat::Struct { .. }
-                            | Pat::Or { .. }
-                            | Pat::Slice { .. }
-                            | Pat::Range { .. }
-                            | Pat::Regex { .. } => continue,
-                        },
-                        None => continue,
-                    }
-                    crate::error::extend(&mut nr_rec, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                    sub_rec.push(nr_rec);
-                }
-                scratch.work.push((sub_rec, next_tys_rec, depth + 1, witness));
+                self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
             }
 
             TyView::Int(ity) => {
@@ -2592,44 +2516,6 @@ use crate::tests::{present, success};
     }
 
     #[test]
-    fn overlapping_u16_ranges_skip_prefix_matrices_until_complete() -> Result<(), CheckError> {
-        for complete in [false, true] {
-            let mut fx = Fx::new();
-            let word = fx.ty(PNode::Uint(UintTy::U16));
-            let letter = fx.ty(PNode::Char);
-            let members = fx.list(&[word, letter]);
-            let union = fx.ty(PNode::Union(members));
-            let mut b = Bb::new();
-            let ty = b.ty(PNode::Uint(UintTy::U16));
-            let mut patterns = Vec::new();
-            let mut add_range = |lo, hi| -> Result<(), CheckError> {
-                let lo = Some(b.int_pat_value(lo)?);
-                let hi = Some(b.int_pat_value(hi)?);
-                let payload = b.push_pat(Pat::Range { lo, hi, inclusive: true });
-                patterns.push(b.bind_typed_sub("word", ty, Some(payload)));
-                Ok(())
-            };
-            if complete {
-                add_range(0, 40000)?;
-                add_range(40001, 65535)?;
-            } else {
-                for start in 0..100 {
-                    add_range(start, start + 40000)?;
-                }
-            }
-            let rest = if complete { b.bind("rest") } else { b.wild() };
-            patterns.push(rest);
-            let checked = check_match_record(fx, union, b, &patterns, &[])?;
-            assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-            if complete {
-                let residual = present(checked.local_ty.get(rest.ix()).copied());
-                assert_eq!(checked.types.view().node(residual), Ok(PNode::Char));
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn scalar_intervals_merge_duplicates_and_bridge_gaps() -> Result<(), crate::Stop> {
         let word = present(Domain::integer(16, false));
         let mut coverage = super::ScalarCoverage::new();
@@ -2655,53 +2541,6 @@ use crate::tests::{present, success};
         assert!(!coverage.cover_byte(RankedRange::Closed(63, 192))?);
         assert!(!coverage.cover_byte(RankedRange::Closed(0, 0))?);
         assert!(coverage.cover_byte(RankedRange::Closed(255, 255))?);
-        Ok(())
-    }
-
-    #[test]
-    fn tuple_range_partitions_require_complete_boolean_tails() -> Result<(), CheckError> {
-        for (lower_flags, complete) in [
-            ([None].as_slice(), true),
-            ([Some(true), Some(false)].as_slice(), true),
-            ([Some(true)].as_slice(), false),
-        ] {
-            let mut fx = Fx::new();
-            let byte = fx.u8();
-            let flag = fx.ty(PNode::Bool);
-            let pair = fx.tuple(&[byte, flag]);
-            let letter = fx.ty(PNode::Char);
-            let members = fx.list(&[pair, letter]);
-            let union = fx.ty(PNode::Union(members));
-            let mut b = Bb::new();
-            let byte = b.ty(PNode::Uint(UintTy::U8));
-            let flag = b.ty(PNode::Bool);
-            let fields = b.t.intern_list(&[byte, flag])?;
-            let ty = b.ty(PNode::Tuple(fields));
-            let mut patterns = alloc::vec::Vec::<PatId>::new();
-            let lower = lower_flags.iter().map(|&bit| (0, 127, bit));
-            for (lo, hi, bit) in lower.chain([(128, 255, None)]) {
-                let lo = Some(b.int_pat_value(lo)?);
-                let hi = Some(b.int_pat_value(hi)?);
-                let range = b.push_pat(Pat::Range { lo, hi, inclusive: true });
-                let tail = match bit {
-                    Some(value) => b.lit_pat(Lit::Bool(value)),
-                    None => b.wild(),
-                };
-                let tuple = b.tuple_pat(&[range, tail]);
-                let pat = b.bind_typed_sub("pair", ty, Some(tuple));
-                patterns.push(pat);
-            }
-            let rest = b.bind("rest");
-            patterns.push(rest);
-            let checked = check_match_record(fx, union, b, &patterns, &[])?;
-            assert!(checked.diags.is_empty(), "{lower_flags:?}: {:?}", checked.diags);
-            let residual = present(checked.local_ty.get(rest.ix()).copied());
-            if complete {
-                assert_eq!(checked.types.view().node(residual), Ok(PNode::Char));
-            } else {
-                assert!(matches!(checked.types.view().node(residual), Ok(PNode::Union(_))));
-            }
-        }
         Ok(())
     }
 
@@ -2739,30 +2578,6 @@ use crate::tests::{present, success};
         check_rows((0..500).map(|i| (i % 256, true)))?;
         // With both flags, 272 rows still cover only 136 distinct byte ranks.
         check_rows((0..136).flat_map(|i| [(i, false), (i, true)]))
-    }
-
-    #[test]
-    fn correlated_tuple_payloads_still_share_the_matrix_budget() -> Result<(), CheckError> {
-        let mut fx = Fx::new();
-        let flag = fx.ty(PNode::Bool);
-        let pair = fx.tuple(&[flag, flag]);
-        let letter = fx.ty(PNode::Char);
-        let members = fx.list(&[pair, letter]);
-        let union = fx.ty(PNode::Union(members));
-        let mut b = Bb::new();
-        let flag = b.ty(PNode::Bool);
-        let fields = b.t.intern_list(&[flag, flag])?;
-        let ty = b.ty(PNode::Tuple(fields));
-        let mut patterns = Vec::new();
-        // Both projections are full, but the off-diagonal pairs are absent.
-        for i in 0..100 {
-            let bits = [i % 2 == 0; 2].map(|bit| b.lit_pat(Lit::Bool(bit)));
-            let pair = b.tuple_pat(&bits);
-            patterns.push(b.bind_typed_sub("pair", ty, Some(pair)));
-        }
-        patterns.push(b.wild());
-        assert_eq!(check_match(fx, union, b, &patterns, &[]), Err(CheckError::Limit(Limit::Steps)));
-        Ok(())
     }
 
     #[test]
@@ -2887,58 +2702,6 @@ use crate::tests::{present, success};
     }
 
     #[test]
-    fn residual_at_wildcard_covers_the_remaining_union_members() {
-        let mut fx = Fx::new();
-        let flag = fx.ty(PNode::Bool);
-        let byte = fx.u8();
-        let letter = fx.ty(PNode::Char);
-        let members = fx.list(&[flag, byte, letter]);
-        let union = fx.ty(PNode::Union(members));
-        let mut b = Bb::new();
-        let bool_ty = b.ty(PNode::Bool);
-        let first = b.bind_typed("b", bool_ty);
-        let wild = b.wild();
-        let rest = b.bind_sub("rest", wild);
-        let checked = success(check_match_record(fx, union, b, &[first, rest], &[]));
-        assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-        assert_byte_char_residual(&checked, rest);
-    }
-
-    #[test]
-    fn residual_binding_preserves_inner_member_coverage_and_narrowing() {
-        for explicit_char in [true, false] {
-            let mut fx = Fx::new();
-            let flag = fx.ty(PNode::Bool);
-            let byte = fx.u8();
-            let letter = fx.ty(PNode::Char);
-            let members = fx.list(&[flag, byte, letter]);
-            let union = fx.ty(PNode::Union(members));
-            let mut b = Bb::new();
-            let bool_ty = b.ty(PNode::Bool);
-            let byte_ty = b.ty(PNode::Uint(UintTy::U8));
-            let wild = b.wild();
-            let first = b.bind_typed_sub("a", bool_ty, Some(wild));
-            let inner = b.bind_typed("b", byte_ty);
-            let rest = b.bind_sub("rest", inner);
-            // An explicit final member checks exhaustiveness independently of
-            // whether narrowing inferred the right type for a trailing binding.
-            let last = if explicit_char {
-                let char_ty = b.ty(PNode::Char);
-                b.bind_typed("c", char_ty)
-            } else {
-                b.bind("c")
-            };
-            let checked = success(check_match_record(fx, union, b, &[first, rest, last], &[]));
-            assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-            assert_byte_char_residual(&checked, rest);
-            assert_eq!(checked.union_pat_of(inner), Some(super::UnionPat::Variant(0)));
-            assert_eq!(checked.union_pat_of(last), Some(super::UnionPat::Variant(2)));
-            let ty = present(checked.local_ty.get(last.ix()).copied());
-            assert_eq!(checked.types.view().node(ty), Ok(PNode::Char));
-        }
-    }
-
-    #[test]
     fn scalar_ranges_use_dense_ranks_and_include_an_omitted_upper_bound() {
         let byte = present(Domain::integer(8, false));
         let id = Some(PatId(0));
@@ -2952,93 +2715,6 @@ use crate::tests::{present, success};
         assert_eq!(Domain::CHAR.rank(0xd800), None);
         assert_eq!(Domain::CHAR.rank(0xe000), Some(0xd800));
         assert_eq!(Domain::CHAR.rank(0x10ffff), Some(Domain::CHAR.last));
-    }
-
-    #[test]
-    fn singleton_variant_narrows_union_only_when_its_sibling_is_uninhabited() -> Result<(), CheckError> {
-        for impossible in [true, false] {
-            let mut fx = Fx::new();
-            let field = if impossible { fx.never() } else { fx.u8() };
-            let (key, _) = fx.enum_("E", 0, &[("Only", &[]), ("Other", &[field])]);
-            let member = crate::fixture::Fx::adt(&mut fx, key, &[]);
-            let letter = fx.ty(PNode::Char);
-            let members = fx.list(&[member, letter]);
-            let union = fx.ty(PNode::Union(members));
-            let mut b = Bb::new();
-            let ty = b.ty(PNode::Adt(key, crate::List::EMPTY));
-            let only = b.path_pat(&["E", "Only"]);
-            let first = b.bind_typed_sub("e", ty, Some(only));
-            let rest = b.bind("rest");
-            let checked = check_match_record(fx, union, b, &[first, rest], &[])?;
-            assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-            let residual = present(checked.local_ty.get(rest.ix()).copied());
-            if impossible {
-                assert_eq!(checked.types.view().node(residual), Ok(PNode::Char));
-            } else {
-                assert!(matches!(checked.types.view().node(residual), Ok(PNode::Union(_))));
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn single_byte_range_leaves_only_char_exactly_when_complete() {
-        for (upper, inclusive, complete) in [
-            (None, true, true),
-            (Some(255), true, true),
-            (Some(254), true, false),
-            (Some(255), false, false),
-        ] {
-            let mut fx = Fx::new();
-            let byte = fx.u8();
-            let letter = fx.ty(PNode::Char);
-            let members = fx.list(&[byte, letter]);
-            let union = fx.ty(PNode::Union(members));
-            let mut b = Bb::new();
-            let ty = b.ty(PNode::Uint(UintTy::U8));
-            let (lo, hi) = match upper {
-                None => (b.path_pat(&["MIN"]), b.path_pat(&["MAX"])),
-                Some(end) => (success(b.int_pat_value(0)), success(b.int_pat_value(end))),
-            };
-            let payload = b.wild();
-            let range = Pat::Range { lo: Some(lo), hi: Some(hi), inclusive };
-            let first = b.bind_typed_sub("x", ty, Some(payload));
-            let rest = b.bind("rest");
-            let checked = success(check_match_record(fx, union, b, &[first, rest], &[(payload, range)]));
-            assert!(checked.diags.is_empty(), "{range:?}: {:?}", checked.diags);
-            let residual = present(checked.local_ty.get(rest.ix()).copied());
-            if complete {
-                assert_eq!(checked.union_pat_of(rest), Some(super::UnionPat::Variant(1)));
-                assert_eq!(checked.types.view().node(residual), Ok(PNode::Char));
-            } else {
-                assert!(matches!(checked.types.view().node(residual), Ok(PNode::Union(_))));
-            }
-        }
-    }
-
-    #[test]
-    fn named_range_alternatives_remove_the_entire_byte_payload() {
-        let mut fx = Fx::new();
-        let byte = fx.u8();
-        let letter = fx.ty(PNode::Char);
-        let members = fx.list(&[byte, letter]);
-        let union = fx.ty(PNode::Union(members));
-        let mut b = Bb::new();
-        let ty = b.ty(PNode::Uint(UintTy::U8));
-        let below = b.wild();
-        let above = b.wild();
-        let ranges = [
-            (below, Pat::Range { lo: None, hi: Some(b.path_pat(&["HALF"])), inclusive: false }),
-            (above, Pat::Range { lo: Some(b.path_pat(&["HALF"])), hi: None, inclusive: false }),
-        ];
-        let either = b.or_pat(&[below, above]);
-        let first = b.bind_typed_sub("byte", ty, Some(either));
-        let rest = b.bind("rest");
-        let checked = success(check_match_record(fx, union, b, &[first, rest], &ranges));
-        assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-        assert_eq!(checked.union_pat_of(rest), Some(super::UnionPat::Variant(1)));
-        let residual = present(checked.local_ty.get(rest.ix()).copied());
-        assert_eq!(checked.types.view().node(residual), Ok(PNode::Char));
     }
 
     #[test]

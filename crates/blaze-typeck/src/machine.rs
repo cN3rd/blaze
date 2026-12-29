@@ -505,20 +505,6 @@ pub(crate) struct MachineSnapshot<S> {
     required_row_lacks: usize,
 }
 
-/// Per-match narrowing state for a structural union scrutinee (`rules/control.rs`).
-pub(crate) struct MatchNarrow {
-    /// Original union member list of the scrutinee (after optional ref-peeling).
-    pub orig_members: TyList,
-    /// Uncovered indices into `orig_members`, in original order.
-    pub remaining: crate::rules::union_try::UnionRemaining,
-    /// Unguarded payload rows and conservative coverage bounds per member.
-    pub payloads: HashMap<u32, (Vec<PatId>, crate::rules::match_exhaust::PayloadCoverage), foldhash::fast::FixedState>,
-    /// Matrix work shared by all arms and members of this match.
-    pub steps: usize,
-    /// Default binding mode accumulated from peeling references off the scrutinee.
-    pub peeled_mode: u32,
-}
-
 /// Where an overloaded dereference is asked ([`Machine::overloaded_deref_at`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DerefAt {
@@ -732,28 +718,6 @@ pub(crate) struct Machine<'b, 'w, 'c, W: World, C: TypeCtx> {
     pub in_device_body: bool,
     /// Control-flow and value uniformity tracker (used only when `in_device_body` is `true`).
     pub uniformity: crate::rules::uniformity::UniformityTracker,
-    /// Flow-sensitive `Soa<T>` shared-length & bounds-elision environment.
-    pub soa_len_env: crate::rules::soa_bounds::SoaLenEnv,
-    /// Locals typed as `Soa<T>` or `#[blaze::soa]` structs, mapping
-    /// `PatId -> SoaRowKind`.
-    pub soa_locals: Vec<(PatId, crate::rules::soa_bounds::SoaRowKind)>,
-    /// Synthesized column-slice expressions (`soa.col()` / `soa.col_mut()`), mapping
-    /// `ExprId -> (soa_pat, field_name, field_id, is_mut)`.
-    pub soa_col_exprs: Vec<(ExprId, PatId, Name, u16, bool)>,
-    /// Local slice variables bound from a `Soa` column (`let c = soa.col()` / `soa.col_mut()`),
-    /// mapping `slice_pat -> (soa_pat, field_name, field_id, is_mut)`.
-    pub soa_slice_locals: Vec<(PatId, PatId, Name, u16, bool)>,
-    /// Simultaneous column borrows live within the current expression/statement, cleared between statements.
-    pub soa_stmt_borrows: Vec<(PatId, crate::rules::soa_bounds::SoaColumnAccess)>,
-    /// Lexical column borrows held by `let`-bound slices/references in enclosing blocks:
-    /// `(soa_pat, owner_local, access)`.
-    pub soa_let_borrows: Vec<(PatId, Option<PatId>, crate::rules::soa_bounds::SoaColumnAccess)>,
-    /// Stack of `soa_let_borrows` lengths saved at block entry (`expr_block`).
-    pub soa_block_borrow_marks: Vec<usize>,
-    /// Stack of `SoaLenEnv` scope marks pushed for `if` branches (`expr_if`).
-    pub soa_if_scopes: Vec<crate::rules::soa_bounds::ScopeMark>,
-    /// Stack of `SoaLenEnv` scope marks pushed for `for i in col.indices()` loops (`expr_loop`).
-    pub soa_loop_scopes: Vec<crate::rules::soa_bounds::ScopeMark>,
     pub frames: Vec<Frame>,
     pub max_frames: usize,
     /// Foreign records whose output, witness, or signature is being instantiated.
@@ -889,7 +853,6 @@ pub(crate) struct Machine<'b, 'w, 'c, W: World, C: TypeCtx> {
     /// with a probe and written back sorted as `Checked::union_pats`.
     pub union_pats: Vec<(PatId, UnionPat)>,
     /// Per-match narrowing stack for structural union scrutinees (`rules/control.rs`).
-    pub match_narrow: Vec<MatchNarrow>,
     /// Lazily indexed pattern resolutions shared by payload and final coverage checks.
     pub matrix_scratch: Option<alloc::boxed::Box<crate::rules::match_exhaust::MatrixScratch>>,
     /// Registered structural record schemas -> ranges into `record_names`.
@@ -1068,15 +1031,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             suspends: false,
             in_device_body: false,
             uniformity: crate::rules::uniformity::UniformityTracker::new(),
-            soa_len_env: crate::rules::soa_bounds::SoaLenEnv::new(),
-            soa_locals: Vec::new(),
-            soa_col_exprs: Vec::new(),
-            soa_slice_locals: Vec::new(),
-            soa_stmt_borrows: Vec::new(),
-            soa_let_borrows: Vec::new(),
-            soa_block_borrow_marks: Vec::new(),
-            soa_if_scopes: Vec::new(),
-            soa_loop_scopes: Vec::new(),
             frames: Vec::new(),
             lowering_records: Vec::new(),
             record_steps_left: MAX_TYPE_STEPS,
@@ -1138,7 +1092,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             typed_findings: Vec::new(),
             union_fields: Vec::new(),
             union_pats: Vec::new(),
-            match_narrow: Vec::new(),
             matrix_scratch: None,
             record_schemas,
             record_names,
@@ -2001,7 +1954,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             self.last_row_error = None;
             return Ok(true);
         }
-        self.unify_rows_after_mismatch(a, b, cause)
+        Ok(false)
     }
 
     /// Unifies, reporting a mismatch at `at`, and what the relation defers there too.
@@ -2023,13 +1976,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         if let (DiagCode::Mismatch, About::Types { expected, found, name }) = (code, about) {
             if expected.is_some_and(|e| self.pattern_over(e, found) || self.pattern_over(found, e)) {
                 code = DiagCode::PatternNotBase;
-            } else if name.is_none() && self.last_row_error.is_some()
-                && (self.ty_involves_record(found) || expected.is_some_and(|e| self.ty_involves_record(e)))
-            {
-                if let Some((row_code, field_name)) = self.last_row_error.take() {
-                    code = row_code;
-                    about = About::Types { expected, found, name: Some(field_name) };
-                }
             }
         }
         self.diags.push(PendingDiag::new(code, at, about));

@@ -264,7 +264,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         // `F` the fn pointer, and the fn item `expect_mime` then coerces to it
                         // ("Coercion types": a fn item to a fn pointer) instead of making `F`
                         // the fn item's own type, which the field refuses (E0308).
-                        self.on_soa_method_call(receiver, name)?;
                         self.reject_arg_labels(e, args)?;
                         self.expected_inputs(f.expect, inputs, output, arg_ids)?;
                         self.start_args(f, e, arg_ids, inputs, output, 2, true)
@@ -273,13 +272,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     // method `get` exists for struct `W<B>`, but its trait bounds were not
                     // satisfied", at the method's name, naming the bound (rule 19).
                     Err(Miss { code, unmet }) => {
-                        if code == DiagCode::NoMethod && unmet.is_none() {
-                            if let Some(output) = self.try_soa_virtual_method(e, receiver, recv, name, arg_ids.len())? {
-                                self.reject_arg_labels(e, args)?;
-                                self.check_call_mode(e, blaze_zir::FnMode::Exec);
-                                return self.start_args(f, e, arg_ids, self.common.empty, output, 2, false);
-                            }
-                        }
                         let goal = match unmet {
                             Some((c, adjusted)) if code == DiagCode::NoMethod => self.unmet_impl_clause(c, adjusted)?,
                             Some(_) | None => None,

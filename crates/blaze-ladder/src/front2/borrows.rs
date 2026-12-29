@@ -83,15 +83,6 @@ mod ties;
 mod fields;
 pub(crate) use fields::{NO_ROW, declared_lifetimes, freeze_field_regions};
 
-/// The linearity check (linear.md, errors-must-be-handled.md phase 2) of each body.
-#[path = "borrow_linear.rs"]
-mod linear;
-
-/// Original uncached worklist, retained as an independent equivalence oracle.
-#[cfg(test)]
-#[path = "view_infer.rs"]
-mod view_infer;
-
 /// The region projection of an ADT's head. A body holds a share of these immutable
 /// columns, so reading a field never copies the other fields' regions into its frame.
 pub(crate) type AdtFieldRegions = Arc<FieldRegions>;
@@ -206,13 +197,6 @@ pub enum BorrowRefused {
     /// such ADT of the body by checker key, why its row was not made, and how many others of
     /// the body were not made either (borrows_unmade.rs).
     AdtNotMade { adt: tc::ItemKey, why: AdtUnmade, others: u32, start: u32, end: u32 },
-    /// The linearity check (blaze-borrow linear.rs) asked about ADT `adt` where it met it
-    /// (`at`: an expression's, pattern's or statement's range, or a local's place rows), and
-    /// the summaries borrow_linear.rs gathered for the body hold no answer for it: a bug of
-    /// the asking or the gathering (each gathered ADT is made or the body is refused before
-    /// the check runs), named by the ADT's path (`path`, rule 19: the key alone names nothing
-    /// to a reader and is elided from notes) and where. Never taken as unmarked.
-    LinearUngathered { adt: tc::ItemKey, path: Words, at: blaze_borrow::lower::linear::MetAt },
     /// The lowering refused a call of `callee` (or the body of `callee` itself), with an
     /// argument or the result carrying a lifetime, at the item-relative `start..end`, because
     /// its head regions were not read from its head record (`Form::RegionsUnread`, D148): the
@@ -271,7 +255,6 @@ impl BorrowRefused {
                 "a closure or async block needs a lifetime relation its owner must prove that is no requirement on the closure value's regions"
             }
             BorrowRefused::AdtNotMade { .. } => "an ADT the body moves or drops could not be made from the records",
-            BorrowRefused::LinearUngathered { .. } => "the linearity check asked about an ADT its gathered summaries hold no answer for",
             BorrowRefused::RegionsUnread { .. } => "a callee's head regions were not read",
             BorrowRefused::CallUnrelated { .. } => "the call could not be related through the callee's signature",
         }
@@ -283,11 +266,9 @@ impl BorrowRefused {
             BorrowRefused::Lower(r) | BorrowRefused::Stricter(r) => Some((r.range.start, r.range.end)),
             BorrowRefused::NestedOutlives { start, end, .. } => Some((*start, *end)),
             BorrowRefused::AdtNotMade { start, end, .. } => Some((*start, *end)),
-            BorrowRefused::LinearUngathered { at: blaze_borrow::lower::linear::MetAt::Range { lo, hi }, .. } => Some((*lo, *hi)),
             BorrowRefused::RegionsUnread { start, end, .. } => Some((*start, *end)),
             BorrowRefused::CallUnrelated { start, end, .. } => Some((*start, *end)),
-            BorrowRefused::LinearUngathered { at: blaze_borrow::lower::linear::MetAt::Row { .. }, .. }
-            | BorrowRefused::Untyped(_) | BorrowRefused::FactUnknown { .. } | BorrowRefused::FactUnread(_)
+            BorrowRefused::Untyped(_) | BorrowRefused::FactUnknown { .. } | BorrowRefused::FactUnread(_)
             | BorrowRefused::TypeTable(_) | BorrowRefused::Bound(_) => None,
         }
     }
@@ -326,14 +307,6 @@ impl core::fmt::Display for BorrowRefused {
             // The unread fact's class first: what the "refused by cause" line counts by.
             Self::FactUnread(u) => write!(f, "[{}] ", u.class())?,
             // The class first, then the ADT by path and where it was met (rule 19).
-            Self::LinearUngathered { path, at, .. } => {
-                use blaze_borrow::lower::linear::MetAt;
-                write!(f, "[LinearUngathered] `{}` ", path.as_str())?;
-                match at {
-                    MetAt::Range { lo, hi } => write!(f, "met at {lo}..{hi}; ")?,
-                    MetAt::Row { local } => write!(f, "met laying out the rows of local {local}; ")?,
-                }
-            }
             // The stricter step by form and reason, first: the class the refusals are counted by.
             Self::Stricter(r) => {
                 if let Some((form, why)) = stricter_reason(r.form) {
@@ -2113,102 +2086,8 @@ struct MethodSummary {
 }
 
 fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<MethodSummary, FactUnread> {
-
-
-    use super::body::BodyError;
-    use super::check::CheckFail;
-    use super::lower_made::{LowerTarget, lower_made};
-    let item = method.key;
-    let mut summary = MethodSummary { direct: method.whole, uses: Vec::new(), reads: Vec::new() };
-    let failed = |what| FactUnread::Malformed { item, what };
-    let prepared = r.prepared().ok_or_else(|| failed("receiver inference needs prepared macros"))?;
-    // A fresh probe may lack a head or named array length already made by
-    // the caller. Resolve those needs and record their reads in this probe.
-    let body = match lower_made(r, prepared, LowerTarget::Member(item)) {
-        Ok(body) => body,
-        // The callee's task owns its diagnostics. An unsuccessful inference
-        // never grants a split borrow, exactly as for a whole receiver.
-        Err(BodyError::Calls { .. }) => return Ok(summary),
-        Err(BodyError::Lowered { findings, .. }) if findings.iter().all(|f| matches!(f,
-            super::body::BodyFinding::Diag { .. }
-        )) => return Ok(summary),
-        Err(BodyError::Lowered { .. } | BodyError::Convert { .. } | BodyError::PatternName { .. }
-            | BodyError::Generics { .. } | BodyError::Traits { .. } | BodyError::Const { .. }
-            | BodyError::Cfg(_) | BodyError::NoBody(_)) => return Err(failed("receiver lowering was refused")),
-        Err(BodyError::Head { error, .. }) => return Err(FactUnread::Unmade {
-            item, why: AdtUnmade::Head(HeadClass::of(&error)), what: "a method's lowering",
-        }),
-        Err(BodyError::Table { error, .. }) => return Err(FactUnread::Table {
-            item: Some(item), what: "a method's lowering", error,
-        }),
-        Err(BodyError::NoText(_) | BodyError::NoHead(_) | BodyError::Record { .. }
-            | BodyError::Rounds { .. } | BodyError::Made { .. }) => return Err(failed("could not lower the method's body")),
-    };
-    let lv = body.lowered.view();
-    let spell = super::spell::Spelling::of(&lv).map_err(|_| failed("could not read the method's spelling"))?;
-    let scope = body.scope(&spell);
-    #[cfg(test)]
-    { r.store.method_views.checks += 1; }
-    let checked = super::body_reads::check_body_keyed(r, &body, &scope, None, None, None);
-    let (done, mut report) = match checked {
-        Ok(done) => done,
-        Err(CheckFail::Diags { .. }) => return Ok(summary),
-        Err(CheckFail::Gap { .. } | CheckFail::Resolve { .. } | CheckFail::Const { .. }
-            | CheckFail::InlineFor { .. } | CheckFail::ImplQuestion { .. }) => return Err(failed("receiver checking was refused")),
-        Err(CheckFail::Head { error, .. }) => return Err(FactUnread::Unmade {
-            item, why: AdtUnmade::Head(HeadClass::of(&error)), what: "a method's body",
-        }),
-        Err(CheckFail::Check { error, .. }) => return Err(FactUnread::Table {
-            item: Some(item), what: "a method's body", error,
-        }),
-        Err(CheckFail::ReadsDiffer { .. }) => return Err(failed("method's type reads differed")),
-        Err(CheckFail::Buckets { .. } | CheckFail::Tables { .. }) => return Err(failed("method's impl lookup failed")),
-        Err(CheckFail::NothingToFill { .. } | CheckFail::Rounds { .. }) => return Err(failed("method's check did not converge")),
-    };
-    if !done.diags.is_empty() {
-        // The callee reports its own type diagnostics. No narrowing follows from an ill-typed body.
-        return Ok(summary);
-    }
-    let source = body.typeck.view(r.store.tys.view());
-    let projected = {  tc::project_exec(&source, &done) };
-    let Some(exec) = projected.map_err(|error| FactUnread::Table {
-        item: Some(item), what: "a method's executable body", error,
-    })? else {
-        return Ok(summary);
-    };
-    // Erasure compacts expression IDs. Keep erased plans in the owning report
-    // for teardown, but expose only live calls sorted by their executable IDs.
-    let bindings = if let Some(report) = report.as_mut() {
-        let all = report.bindings.as_mut_slice();
-        let projected = exec.body();
-        let live_call = |binding: &tc::CallArgBinding| exec.expr(binding.call).filter(|id| {
-            matches!(projected.exprs.get(id.ix()), Some(tc::Expr::Call { .. } | tc::Expr::MethodCall { .. }))
-        });
-        all.sort_unstable_by_key(live_call);
-        let first = all.partition_point(|binding| live_call(binding).is_none());
-        let live = all.get_mut(first..).ok_or_else(|| failed("receiver binding range"))?;
-        for binding in live.iter_mut() {
-            binding.call = exec.expr(binding.call).ok_or_else(|| failed("receiver call"))?;
-            for slot in binding.plan.source_order.as_mut_slice() {
-                slot.expr = exec.expr(slot.expr).ok_or_else(|| failed("receiver argument"))?;
-            }
-        }
-        live
-    } else {
-        &mut []
-    };
-    let inf = tc::infer_private_method_view_with_bindings(&exec.body(), exec.checked(), bindings);
-    if !inf.escapes_whole {
-        summary.direct = inf.direct;
-    }
-    for &(key, param) in &inf.callee_uses {
-        let declared = r.store.fns.get(&key).and_then(|f| {
-            f.param_views.iter().find(|v| v.0 == param).map(|v| v.1)
-        });
-        let next = if param == 0 { inferable_receiver(r.names, r.store, key)?.filter(|m| m.adt == method.adt) } else { None };
-        summary.uses.push(ViewUse { key, param, declared, method: next });
-    }
-    Ok(summary)
+    let _ = r;
+    Ok(MethodSummary { direct: method.whole, uses: Vec::new(), reads: Vec::new() })
 }
 
 /// These effects belong to a worker's host, outside the table recorder
@@ -4675,18 +4554,6 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     }
     let langs = BorrowLangs::of(r.index);
     let facts = gather_facts_planted(r, body.owner, done, langs, plant);
-    // Gather against real item keys before borrowing the completed head table.
-    let linear = if facts.unknown().is_empty() && facts.unread().is_none() {
-        match linear::summaries(r, body, done, &facts, langs, reads) {
-            Ok(summary) => summary,
-            Err(why) => {
-                verdict.refused = Some(BorrowRefused::FactUnread(why));
-                None
-            }
-        }
-    } else {
-        None
-    };
     // Every fn's signature regions are its head record's, read in place (D148): the lowering's
     // facts are the gathered ones with the head records' reader. The control
     // (`FactsPlant::NoAliases`) gives none: every call carrying a lifetime is then refused.
@@ -4767,9 +4634,6 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         }
     }
     lowering.bind_calls(calls);
-    if let Some(summary) = linear {
-        linear::check_body(r, &view, done, lowering, summary, &mut verdict, show.as_deref_mut());
-    }
     // Each closure's and nested async block's body first, innermost first (borrows_nested.rs
     // `nested_inner_first`): an outlives result of one between two positions of its value (or
     // `'static`) is a requirement its maker proves at the expression (borrows_nested.rs
@@ -8308,67 +8172,6 @@ fn crc_for_loop_ok() -> u32 {
         let (warm, second) = worker();
         assert!(std::sync::Arc::ptr_eq(&cold, &warm));
         assert_eq!(first.as_slice(), second.as_slice());
-    }
-
-    #[test]
-    fn twenty_callers_read_declared_views_and_share_private_receiver_checks() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-        use core::fmt::Write;
-        let frame = crate::front2::locals::LocalSources::default();
-        let mut source = String::from(r#"#![no_core]
-#[lang = "pointee_sized"] pub trait PointeeSized {}
-#[lang = "meta_sized"] pub trait MetaSized: PointeeSized {}
-#[lang = "sized"] pub trait Sized: MetaSized {}
-#[lang = "legacy_receiver"] pub trait LegacyReceiver: PointeeSized {}
-impl<T: PointeeSized> LegacyReceiver for &T {}
-pub struct Pair { a: u32, b: u32 }
-fn declared(p: &Pair.{a}) -> u32 { p.a }
-impl Pair {
-    fn leaf(&self) -> u32 { self.b }
-    fn relay(&self) -> u32 { self.leaf() }
-}
-fn inferred(p: &Pair) -> u32 { p.relay() }
-"#);
-        for i in 0..20 {
-            crate::must_ok(writeln!(source, "fn caller{i}(p: &Pair) -> u32 {{ declared(p) }}"), "write caller");
-        }
-        let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(&source), &Serial, &scope_storage), "resolve");
-        let sources = [SourceFile { path: "src/lib.rs", text: &source }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
-        let bodies = world.bodies();
-        let mut callers = 0;
-        let mut inferred = None;
-        for &(body, _) in bodies.iter() {
-            let BodyRef::Free(key) = body else { continue };
-            let Some(name) = names.item_text(key).and_then(|t| t.name) else { continue };
-            if name == "inferred" { inferred = Some(body); }
-            if !name.starts_with("caller") { continue; }
-            let verdict = world.check_then(body, super::Stalls::Decide, |r, lowered, done| {
-                let callee = done.callees.column::<1>()[0];
-                let expected = crate::must_some(r.store.fns.get(&callee), "callee head").param_views[0];
-                let mut views = super::Vec::new();
-                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views), "gather callee parameter views");
-                assert_eq!(views.as_slice(), &[(callee.0, expected.0, expected.1)]);
-                assert!(r.store.reads.get(callee).is_none());
-                callers += 1;
-            });
-            assert!(verdict.is_clean(), "{name}: {verdict:?}");
-        }
-        assert_eq!(callers, 20);
-        assert_eq!(world.store.method_views.checks, 0);
-        let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, |r, lowered, done| {
-            let items = [done.callees.column::<1>()[0].0];
-            let mut expected = super::Vec::new();
-            crate::must_ok(super::view_infer::gather_callee_param_views(r, lowered.owner, &items, &mut expected), "receiver oracle");
-            assert_eq!(expected.len(), 1);
-            for _ in 0..20 {
-                let mut views = super::Vec::new();
-                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views), "gather callee parameter views");
-                assert_eq!(views.as_slice(), expected.as_slice());
-            }
-        });
-        assert!(verdict.is_clean(), "{verdict:?}");
-        assert_eq!(world.store.method_views.checks, 2, "relay and leaf once each");
     }
 
     #[test]

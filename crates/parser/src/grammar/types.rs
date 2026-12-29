@@ -452,19 +452,8 @@ fn ref_type<S: Sink>(p: &mut Parser<'_, S>) {
     if p.at(LIFETIME_IDENT) {
         lifetime(p);
     }
-    if !p.eat(MUT_KW) {
-        if at_out_type(p) {
-            // `&out T`, `&'a out T`, `&out [T]`: write-only definite-init output reference.
-            p.bump_remap(OUT_KW);
-        }
-    }
-    if params::at_prefix_view_type(p) {
-        params::field_view_braces(p);
-    }
+    p.eat(MUT_KW);
     type_no_bounds(p);
-    if p.at(DOT) && p.nth_at(1, L_CURLY) {
-        params::field_view(p);
-    }
     m.complete(p, REF_TYPE);
 }
 
@@ -678,9 +667,6 @@ fn opt_pattern_type<S: Sink>(
     p: &mut Parser<'_, S>,
     base: CompletedMarker,
 ) -> CompletedMarker {
-    // test bare_pattern_type
-    // type A = E is E::A(..) | E::B;
-    // type B = SemVer is in VERSIONS;
     if !matches!(base.kind(), PATH_TYPE | PAREN_TYPE | PTR_TYPE)
         || !p.bare_pattern_types()
         || !p.at_contextual_kw(IS_KW)

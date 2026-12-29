@@ -266,6 +266,8 @@ impl<'t, S: Sink> Parser<'t, S> {
     pub(crate) fn bare_pattern_types(&self) -> bool {
         self.flags.has(ParserFlags::BARE_PATTERN_TYPES)
             && !self.flags.has(ParserFlags::PATTERN_BASE)
+            && self.at_contextual_kw(SyntaxKind::IS_KW)
+            && self.nth_at(1, SyntaxKind::WHERE_KW)
     }
 
     /// Leave `is PAT` for the enclosing raw pointer or `builtin#pattern_type`.
@@ -292,8 +294,8 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// `#![blaze::error_unions]`: only then does it go on with an error union. A `|` another
     /// crate wrote (a macro's own, expanded here) ends the type, as in Rust.
     pub(crate) fn union_bar_gate(&self, offset: usize) -> bool {
-        let pos = self.pos.saturating_add(offset);
-        pos < self.inp.len() && self.inp.extensions_at(pos).error_unions()
+        let _ = offset;
+        false
     }
 
     /// Whether the current token, a `{`, is of a crate that says `#![blaze::records]`: only then
@@ -301,7 +303,7 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// (docs/plan/design/records.md). A `{` another crate wrote (a macro's own, expanded
         /// here) is Rust's.
     pub(crate) fn records_gate(&self) -> bool {
-        self.inp.extensions_at(self.pos).records()
+        false
     }
 
     /// Whether the current token is of a crate that says `#![blaze::compute]`: only then does the

@@ -55,7 +55,6 @@ mod super_let;
 
 pub mod coroutine;
 /// The linearity check (``, `#[blaze::must_handle]`; docs/plan/design/linear.md).
-pub mod linear;
 pub mod state_recipe;
 
 pub use coroutine::{AsyncWitness, InteriorPart, LoweredAsync, interior, interior_parts, lower_async, lower_async_witness};
@@ -1878,9 +1877,6 @@ struct Lower<'b, 'c, F: Facts, R: one_call::CallRule = one_call::Production> {
     /// Per local: what it stands for (identity.rs): the one table of identities, emitted in
     /// `LoweredAsync::identity`.
     identity: Vec<Identity>,
-    /// The linearity check's tables (linear.rs [`linear::Hooks`]): `Some` only when the check
-    /// lowers the body ([`linear::check_linear`]); every other lowering writes none.
-    lin: Option<linear::Hooks>,
     /// Per `.await` being lowered, innermost last: `(operand, await)`, so the call that is the
     /// operand knows it is awaited (await_call.rs `awaited_shadow`).
     awaiting: Vec<(ExprId, ExprId)>,
@@ -2356,7 +2352,6 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             points: Vec::new(),
             cancel: coroutine::Cancellation::new(),
             identity: Vec::new(),
-            lin: None,
             awaiting: Vec::new(),
             awaited: Vec::new(),
             coarse: core::cell::Cell::new(None),
@@ -2913,7 +2908,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
     fn note_copy_unknown(&self, e: ExprId) -> Result<(), Refusal> {
         // A clean borrow check proves that a conservative move is permitted. It cannot
         // prove that linear consumption occurred or that a coroutine slot is dead.
-        if self.lin.is_some() || !R::RELATES {
+        if !R::RELATES {
             return self.refuse(Form::Bound, e);
         }
         if self.copy_unknown.get().is_none() {
@@ -3409,9 +3404,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         self.local_ty[i] = t;
         self.local_origs[i] = (start, n);
         let p = self.b.local(l.0);
-        if let Some(h) = self.lin.as_mut() {
-            h.place_ty(p, t.wrap.is_none().then_some(t.ty));
-        }
+
         self.ensure_pinfo(p, PInfo { start, len: n, exact: true, deref: 0, union_field: 0, parent: u32::MAX, local: l.0 });
     }
 
@@ -3469,9 +3462,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             mark
         };
         let p = self.b.project_in(parent, proj, mark);
-        if let Some(h) = self.lin.as_mut() {
-            h.place_ty(p, child.wrap.is_none().then_some(child.ty));
-        }
+
         let pi = self.info(parent);
         let mut union_field = 0;
         if parent_ty.wrap.is_none() {
@@ -4740,9 +4731,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
     /// owns a separate linear value) and `self.pinfo`.
     fn project_fields(&mut self, parent: Place, mask: blaze_flow::flow::FieldMask) -> Place {
         let p = self.b.project_fields(parent, mask);
-        if let Some(h) = self.lin.as_mut() {
-            h.place_ty(p, None);
-        }
+
         let pi = self.info(parent);
         self.ensure_pinfo(p, PInfo { start: pi.start, len: pi.len, exact: false, deref: 0, union_field: 0, parent: parent.0, local: pi.local });
         p
@@ -5254,31 +5243,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         // parameters. Keep handles, references and proven providers without
         // drop glue available through the last argument drop. Preserve the
         // relative order of destructors and the ABI slots.
-        if self.lin.is_some() && self.nargs > 1 {
-            let mut converted = alloc::collections::BTreeSet::new();
-            for arg in self.ck.call_using_args.iter() {
-                if matches!(arg.pass, UsingPassMode::Convert { .. }) {
-                    if let Some(local) = self.get_pat_local(arg.binding) {
-                        converted.insert(local);
-                    }
-                }
-            }
-            let mut end = crate::index32(self.nargs);
-            for i in (0..end).rev() {
-                let Some(&local) = self.vars.get(i) else { return self.refuse(Form::Malformed, root) };
-                let Some(&ty) = self.local_ty.get(local.index()) else { return self.refuse(Form::Malformed, root) };
-                if ty.wrap.is_some() || matches!(self.tys.node(ty.ty), Ok(PNode::Ref(..)))
-                    || matches!(self.is_copy_pty_ans(ty.ty, root)?, CopyAns::Copy)
-                {
-                    continue;
-                }
-                if converted.contains(&local.0) && !self.needs_drop(ty, root)? {
-                    continue;
-                }
-                end -= 1;
-                self.vars.as_mut_slice().swap(i, end);
-            }
-        }
+
         let body = self.body;
         let mut fuel = body.exprs.len().saturating_add(body.pats.len()).saturating_add(body.stmts.len())
             .saturating_mul(32).saturating_add(256);
@@ -6889,9 +6854,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 let p = self.as_place(v, e)?;
                 let bind = self.b.block();
                 let switch = self.switch_with_envs(p, &[bind, f], self.span(e));
-                if let Some(h) = self.lin.as_mut() {
-                    h.let_branch(switch, pat);
-                }
+
                 self.start_with_envs(bind);
                 self.bind_pattern(pat, Val { at: At::Place(p), ty: v.ty })?;
                 self.goto_with_envs(t, self.span(e));
@@ -9734,9 +9697,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 }
             }
         }
-        if let Some(h) = self.lin.as_mut() {
-            h.aggregate(made, e, fmt);
-        }
+
         if let [v] = vs.as_slice() {
             if matches!(self.expr(e)?, Expr::Cast { .. }) && self.reify_fn_def_to_fn_ptr(*v, tp, ty, e)? {
                 self.push_place(tp, ty);
@@ -10181,7 +10142,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 matches!(v.at, At::Place(p) if self.value_envs(p).next().is_some())
             }) {
                 if ty.wrap.is_some() || !matches!(self.node(ty.ty, e)?, PNode::FnPtr(..))
-                    || !R::RELATES || self.lin.is_some()
+                    || !R::RELATES
                 {
                     return self.refuse(Form::CalleeValueUnknown, e);
                 }
@@ -13524,9 +13485,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         let join = self.b.block();
         let unreachable = self.b.block();
         let switch = self.switch_with_envs(p, &binds, self.span(e));
-        if let Some(h) = self.lin.as_mut() {
-            h.match_arms(switch, e);
-        }
+
         let val = Val { at: At::Place(p), ty: v.ty };
         // Exec order per arm: start, scope, bindings, guard, body, arm end; then the join.
         let push = match dest {
@@ -14650,9 +14609,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 self.extend_root(p, init)?;
                 let (bind, eb) = (self.b.block(), self.b.block());
                 let switch = self.switch_with_envs(p, &[bind, eb], self.span(x));
-                if let Some(h) = self.lin.as_mut() {
-                    h.let_branch(switch, pat);
-                }
+
                 self.start_with_envs(eb);
                 // Exec: the else block (it diverges), then the bindings in `bind`.
                 self.tasks.push(Task::BindPat(pat, Val { at: At::Place(p), ty: v.ty }));

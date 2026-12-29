@@ -252,7 +252,7 @@ pub(crate) fn repr_parts(args: &str, result: &mut ReprAttrs) -> Result<(), &'sta
             "packed" => out.packed = Some(0),
             "wire" => repr_hint(&mut out.wire_version, 1)?,
             "simd" => out.simd = true,
-            "soa" => out.soa = true,
+            "soa" => return Err("`repr(soa)` is retired"),
             "i8" => repr_hint(&mut out.int, IntRepr::Signed(tc::IntTy::I8))?,
             "i16" => repr_hint(&mut out.int, IntRepr::Signed(tc::IntTy::I16))?,
             "i32" => repr_hint(&mut out.int, IntRepr::Signed(tc::IntTy::I32))?,
@@ -551,8 +551,8 @@ mod tests {
         use super::{ReprAttrs, repr_parts};
 
         let mut soa = ReprAttrs::default();
-        assert_eq!(repr_parts("(soa)", &mut soa), Ok(()));
-        assert_eq!(soa, ReprAttrs { soa: true, ..ReprAttrs::default() });
+        assert!(repr_parts("(soa)", &mut soa).is_err());
+        assert_eq!(soa, ReprAttrs::default());
 
         let mut wire_max = ReprAttrs::default();
         assert_eq!(repr_parts("(wire(v65535))", &mut wire_max), Ok(()));

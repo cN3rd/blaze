@@ -246,7 +246,7 @@ fn lower_closure_with_override<F: LowerFacts>(
 ) -> Result<ClosureFlow, Refusal> {
     let range = range_of(body, closure);
     let (mut l, mut externals) = closure_walk(
-        body, ck, closure, kind_override, facts, facts.from_trait(), facts.call_arguments().0, false,
+        body, ck, closure, kind_override, facts, facts.from_trait(), facts.call_arguments().0,
     )?;
     l.export_universals(&mut externals);
     for (&ord, &o) in l.dyn_bound_placeholders.iter() {
@@ -262,17 +262,7 @@ fn lower_closure_with_override<F: LowerFacts>(
 /// Closure `closure`'s body lowered as [`lower_closure_external`] lowers it (its settled kind,
 /// production's call rule), with the linearity check's tables kept (linear.rs `check_linear`,
 /// as coroutine.rs `lower_async_linear` keeps an `async fn`'s): the lowering and its flow.
-pub(crate) fn lower_closure_linear<'b, 'c, F: Facts>(
-    body: &'b BodyView<'b>,
-    ck: &'c Checked<'c>,
-    closure: ExprId,
-    facts: &'b F,
-) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, Production>>, blaze_flow::flow::Flow), Refusal> {
-    let range = range_of(body, closure);
-    let (mut l, _) = closure_walk(body, ck, closure, None, facts, None, &[], true)?;
-    let flow = l.take_flow(range)?;
-    Ok((l, flow))
-}
+
 
 /// The walk of closure `closure`'s body (`Lower::run_closure`), the lowering kept with its flow
 /// still in its builder, and what each capture's and signature position's placeholder stands for
@@ -287,7 +277,6 @@ fn closure_walk<'b, 'c, F: Facts>(
     facts: &'b F,
     from_trait: Option<ItemKey>,
     bindings: &'b [blaze_typeck::CallArgBinding],
-    lin: bool,
 ) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, Production>>, Vec<(Origin, External)>), Refusal> {
     let range = range_of(body, closure);
     let Some(&Expr::Closure { is_async, params, body: inner, .. }) = body.exprs.get(closure.ix()) else {
@@ -332,9 +321,6 @@ fn closure_walk<'b, 'c, F: Facts>(
     let mut l = Lower::new_nested(body, ck, facts, inner);
     l.inherit_call_bindings(bindings);
     l.from_trait = from_trait;
-    if lin {
-        l.lin = Some(crate::lower::linear::Hooks::new());
-    }
     let mut externals: Vec<(Origin, External)> = Vec::new();
     l.run_closure(closure, row, inner, params, (inputs, output), kind, &mut externals)?;
     Ok((l, externals))

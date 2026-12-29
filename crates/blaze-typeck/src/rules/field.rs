@@ -85,8 +85,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     if let Some(want) = name {
                         if let Some(at) = self.record_field_index(schema, want).filter(|&at| at < self.ty.list_len(l)) {
                             Some((self.ty.list_get(l, at), 0, at, false))
-                        } else if let Some((ty, at)) = self.open_record_tail_field(step.ty, want)? {
-                            Some((ty, 0, at, false))
                         } else {
                             None
                         }
@@ -214,7 +212,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         .map(|i| self.ty.list_get(l, i))
                     {
                         Some(ty) => Some(ty),
-                        None => self.open_record_tail_field(here, want)?.map(|(ty, _)| ty),
+                        None => None,
                     }
                 }
                 TyView::Adt(k, args) => match self.field_adt(k)? {
@@ -307,7 +305,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         // An array is indexed at its own step, so the slice step is never
                         // reached by the builtin case.
                         self.adjust_autoderef(base, &steps, i);
-                        self.check_index_for_soa_bounds(e, base, index, idx)?;
                         return Ok(Flow::Done(elem));
                     }
                     if let Some(tr) = index_trait {
@@ -315,11 +312,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         if self.ty.may_hold(Goal::Trait { trait_: tr, args }, &mut self.reads)? {
                             self.register_trait(tr, args, Cause::Expr(e))?;
                             let out = self.finish_overloaded_index(e, base, &steps, i, tr, args)?;
-                            self.check_index_for_soa_bounds(e, base, index, idx)?;
                             return Ok(Flow::Done(out));
                         }
                         if let Some(out) = self.try_coerced_index(e, base, index, &steps, i, tr, idx)? {
-                            self.check_index_for_soa_bounds(e, base, index, idx)?;
                             return Ok(Flow::Done(out));
                         }
                     }
@@ -421,10 +416,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             true
         } else if let TyView::Infer(Var { kind: VarKind::Int, .. }) = index {
             self.unify(idx, usize_)?
-        } else if let TyView::Pat(pat_base, _) = index {
-            let resolved = self.ty.shallow_resolve(pat_base);
-            self.decode_len_refined_idx(idx).is_some()
-                && matches!(self.view(resolved), TyView::Uint(crate::ids::UintTy::Usize))
         } else {
             false
         };

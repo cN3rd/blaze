@@ -255,8 +255,7 @@ fn form_name(r: &BorrowRefused) -> Text {
         | BorrowRefused::FactUnread(_)
         | BorrowRefused::TypeTable(_)
         | BorrowRefused::Bound(_)
-        | BorrowRefused::NestedOutlives { .. }
-        | BorrowRefused::LinearUngathered { .. } => class("", r),
+        | BorrowRefused::NestedOutlives { .. } => class("", r),
     }
 }
 

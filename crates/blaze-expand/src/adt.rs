@@ -108,10 +108,6 @@ pub(crate) struct Adt {
     /// the fields may have no natural alignment of their own, so derives copy them out instead of
     /// taking references.
     pub(crate) packed: bool,
-    /// `#[blaze::immovable]`: address-stable immovable ADT (never `Copy`).
-    pub(crate) immovable: bool,
-    /// `` or `#[blaze::must_handle]`: linear/must-handle obligation (never `Copy`).
-    pub(crate) linear_or_must_handle: bool,
 }
 
 impl Adt {
@@ -193,14 +189,10 @@ fn read_in(stream: &TokenStream) -> Result<Adt, NotAnAdt> {
     };
     let name = tree.token(tree.child(root, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?);
     let mut packed = false;
-    let mut immovable = false;
-    let mut linear_or_must_handle = false;
     let mut predicate_cap = 0usize;
     for child in tree.children(root) {
         if tree.kind(child) == SyntaxKind::ATTR {
             packed |= r.is_packed(child);
-            immovable |= r.is_blaze_attr(child, "immovable");
-            linear_or_must_handle |= r.is_blaze_attr(child, "linear") || r.is_blaze_attr(child, "must_handle");
         } else if tree.kind(child) == SyntaxKind::WHERE_CLAUSE {
             predicate_cap += tree.children(child).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_PRED).count();
         }
@@ -235,8 +227,6 @@ fn read_in(stream: &TokenStream) -> Result<Adt, NotAnAdt> {
         predicates: Vec::with_capacity(predicate_cap.min(OUTPUT_BYTES / size_of::<Range<usize>>())),
         assoc: Vec::new(),
         packed,
-        immovable,
-        linear_or_must_handle,
     };
     if let Some(list) = tree.child(root, SyntaxKind::GENERIC_PARAM_LIST) {
         for param in tree.children(list) {

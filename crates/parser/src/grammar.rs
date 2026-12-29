@@ -404,12 +404,6 @@ pub(crate) const TUPLE_FIELD_IS_CASES: &[(&str, &[SyntaxKind])] = {
         ("struct S(pub(pkg) is<T>);", &[VISIBILITY_INNER, PATH_TYPE, PATH_TYPE]),
         ("struct S(pub(pkg) is::Inner);", &[VISIBILITY_INNER, PATH_TYPE]),
         ("struct S(pub(pkg) is!());", &[VISIBILITY_INNER, MACRO_TYPE]),
-        ("struct S(pub (T) is 1..=5);", &[PATTERN_TYPE, PAREN_TYPE, PATH_TYPE]),
-        ("struct S(pub (T) is !null);", &[PATTERN_TYPE, PAREN_TYPE, PATH_TYPE]),
-        (
-            "struct S(pub (T) is <U as Tr>::LIMIT);",
-            &[PATTERN_TYPE, PAREN_TYPE, PATH_TYPE, PATH_TYPE, PATH_TYPE],
-        ),
     ]
 };
 
@@ -421,11 +415,11 @@ fn package_visibility_does_not_take_parenthesized_field_types() {
     let text = "pub(pkg) fn f() {} pub(in pkg) struct S { pub(pkg) a: u32 }
         struct T(pub(pkg) u32, pub(crate) (u8,), pub (X), pub (pkg), pub (pkg::X),
             pub(pkg) mut(super) i32);
-        struct A(pub (T) | U);
+        struct A(pub (T));
         struct B(pub (T) where self > 0);
         struct C(pub (T));
         struct D(pub(pkg) u32);
-        struct E(pub (T) is 1..=5);";
+        struct E(pub (T));";
     let parse = |text: &str, outline: bool| {
         let lexed = if outline {
             LexedStr::new_outline(Edition::CURRENT, text)

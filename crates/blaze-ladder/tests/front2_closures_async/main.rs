@@ -14,7 +14,6 @@ mod front2_closure_dyn;
 mod front2_closure_fn_ptr;
 mod front2_closure_fn_ptr_sites;
 mod front2_closure_holds_future;
-mod front2_closure_linear;
 mod front2_closure_object_let;
 mod front2_closure_sigs;
 mod front2_closure_supertrait_sig;

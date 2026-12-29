@@ -62,7 +62,7 @@ pub fn lower_const_block<F: LowerFacts>(
     facts: &F,
 ) -> Result<Lowered, Refusal> {
     let range = range_of(body, block);
-    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait(), false)?;
+    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait())?;
     let stats = l.stats;
     let flow = l.take_flow(range)?;
     l.verify_copy_unknown(&flow)?;
@@ -73,17 +73,7 @@ pub fn lower_const_block<F: LowerFacts>(
 /// Const block `block`'s body lowered as [`lower_const_block`] lowers it, with the linearity
 /// check's tables kept (linear.rs `check_linear`, as closure.rs `lower_closure_linear` keeps a
 /// closure's): the lowering and its flow.
-pub(crate) fn lower_const_block_linear<'b, 'c, F: Facts>(
-    body: &'b BodyView<'b>,
-    ck: &'c Checked<'c>,
-    block: ExprId,
-    facts: &'b F,
-) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>>, blaze_flow::flow::Flow), Refusal> {
-    let range = range_of(body, block);
-    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(body, ck, block, facts, None, true)?;
-    let flow = l.take_flow(range)?;
-    Ok((l, flow))
-}
+
 
 /// The walk of const block `block`'s body (`Lower::run_const_block`), the lowering kept with its
 /// flow still in its builder. `lin`: the linearity check's tables on (`Lower::lin`).
@@ -93,7 +83,6 @@ fn const_block_walk<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule>(
     block: ExprId,
     facts: &'b F,
     from_trait: Option<ItemKey>,
-    lin: bool,
 ) -> Result<alloc::boxed::Box<Lower<'b, 'c, F, R>>, Refusal> {
     let range = range_of(body, block);
     let Some(&Expr::ConstBlock { stmts, tail, .. }) = body.exprs.get(block.ix()) else {
@@ -101,9 +90,6 @@ fn const_block_walk<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule>(
     };
     let mut l: alloc::boxed::Box<Lower<'b, 'c, F, R>> = Lower::new_nested(body, ck, facts, block);
     l.from_trait = from_trait;
-    if lin {
-        l.lin = Some(crate::lower::linear::Hooks::new());
-    }
     l.run_const_block(block, stmts, tail)?;
     Ok(l)
 }

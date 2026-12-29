@@ -71,60 +71,7 @@ enum Defaults<'a> {
     Declared(&'a [bool]),
 }
 
-fn bind_explicit_args(
-    arity: usize, params: &[Option<Name>], defaults: Defaults<'_>, args: &[CallArgSpec],
-) -> Result<ArgBindingPlan, ArgBindingError> {
-    use ArgBindingError::{ArityMismatch, DuplicateLabel, MissingRequiredParam, PositionalAfterNamed, UnknownLabel};
-    let mut by_name = hashbrown::HashMap::<Name, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
-    if args.iter().any(|arg| arg.label.is_some()) {
-        for (slot, &name) in params.iter().enumerate() {
-            if let Some(name) = param_label(name) {
-                let previous = { let table = &mut by_name; let key = name; let value = slot; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }.map_err(|r| ArgBindingError::Alloc(r.into()))?;
-                if previous.is_some() {
-                    return Err(DuplicateLabel(name));
-                }
-            }
-        }
-    }
-    let mut inverse = alloc::vec::Vec::new();
-    crate::error::resize(&mut inverse, arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
-    let mut slots = alloc::vec::Vec::new();
-    let mut named = false;
-    for (source_index, arg) in args.iter().enumerate() {
-        let param_index = if let Some(label) = arg.label {
-            named = true;
-            *by_name.get(&label).ok_or(UnknownLabel(label))?
-        } else {
-            if named {
-                return Err(PositionalAfterNamed(arg.expr));
-            }
-            source_index
-        };
-        let previous = inverse.get_mut(param_index).ok_or(ArityMismatch)?;
-        if *previous != usize::MAX {
-            return Err(DuplicateLabel(arg.label.ok_or(ArityMismatch)?));
-        }
-        *previous = source_index;
-        slots.push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() });
-    }
-    let missing = match defaults {
-        Defaults::Replay => {
-            let first_trailing = inverse.iter().rposition(|&source| source != usize::MAX)
-                .map_or(0, |slot| slot + 1);
-            (first_trailing < arity).then_some(first_trailing)
-        }
-        Defaults::Declared(flags) => inverse.iter().enumerate().position(|(slot, &source)| {
-            source == usize::MAX && flags.get(slot) != Some(&true)
-        }),
-    };
-    if let Some(index) = missing {
-        return Err(params.get(index).copied().and_then(param_label).map_or(ArityMismatch, MissingRequiredParam));
-    }
-    Ok(ArgBindingPlan {
-        source_order: slots,
-        param_to_source: inverse,
-    })
-}
+fn bind_explicit_args(arity: usize, params: &[Option<Name>], defaults: Defaults<'_>, args: &[CallArgSpec]) -> Result<ArgBindingPlan, ArgBindingError> { let mut inverse = alloc::vec::Vec::new(); crate::error::resize(&mut inverse, arity, usize::MAX).map_err(ArgBindingError::Alloc)?; let mut slots = alloc::vec::Vec::new(); for (source_index, arg) in args.iter().enumerate() { if let Some(label) = arg.label { return Err(ArgBindingError::UnknownLabel(label)); } let param_index = source_index; let previous = inverse.get_mut(param_index).ok_or(ArgBindingError::ArityMismatch)?; *previous = source_index; slots.push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: false }); } let missing = match defaults { Defaults::Replay => { let first_trailing = inverse.iter().rposition(|&source| source != usize::MAX).map_or(0, |slot| slot + 1); (first_trailing < arity).then_some(first_trailing) } Defaults::Declared(flags) => inverse.iter().enumerate().position(|(slot, &source)| source == usize::MAX && flags.get(slot) != Some(&true)), }; if let Some(index) = missing { return Err(params.get(index).copied().and_then(param_label).map_or(ArgBindingError::ArityMismatch, ArgBindingError::MissingRequiredParam)); } Ok(ArgBindingPlan { source_order: slots, param_to_source: inverse }) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NamedArgFix {
@@ -374,66 +321,21 @@ use super::{
         let params = [Some(wildcard), Some(wildcard), Some(len)];
         let first = CallArgSpec { expr: ExprId(1), label: None, span_start: Some(1) };
         let second = CallArgSpec { expr: ExprId(2), label: None, span_start: Some(2) };
-        let last = CallArgSpec { expr: ExprId(3), label: Some(len), span_start: Some(3) };
+        let last = CallArgSpec { expr: ExprId(3), label: None, span_start: Some(3) };
         let plan = { bind_named_call_args(&params, &[first, second, last]) }?;
         drop(plan);
         let labeled = CallArgSpec { label: Some(wildcard), ..second };
         let result = { bind_named_call_args(&params, &[first, labeled, last]) };
         assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::UnknownLabel(wildcard)));
+        let labeled = CallArgSpec { label: Some(len), ..last };
+        assert_eq!(bind_named_call_args(&params, &[first, second, labeled]).map(drop), Err(ArgBindingError::UnknownLabel(len)));
         Ok(())
     }
 
     #[test]
-    fn named_argument_can_skip_a_defaulted_leading_parameter() -> Result<(), ArgBindingError> {
-        let a = Name::of("a");
-        let b = Name::of("b");
-        let params = [Some(a), Some(b)];
-        let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }];
-        let replay = { bind_named_call_args(&params, &args) }?;
-        let replay = replay;
-        assert_eq!(replay.param_to_source.as_slice(), &[usize::MAX, 0]);
-        let checked = {
-            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args)
-        }?;
-        let checked = checked;
-        assert_eq!(checked.source_order.as_slice(), replay.source_order.as_slice());
-        let required = {
-            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args)
-        };
-        assert_eq!(required.map(|p| drop(p)), Err(ArgBindingError::MissingRequiredParam(a)));
-        Ok(())
-    }
+    fn retired_named_argument_cannot_skip_parameters() { let a = Name::of("a"); let b = Name::of("b"); let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }]; assert_eq!(bind_named_call_args(&[Some(a), Some(b)], &args).map(drop), Err(ArgBindingError::UnknownLabel(b))); }
 
     #[test]
-    fn labels_bind_once_and_keep_source_order() -> Result<(), ArgBindingError> {
-        let offset = Name::of("offset");
-        let len = Name::of("len");
-        let params = [Some(offset), Some(len)];
-        let y = CallArgSpec { expr: ExprId(7), label: Some(len), span_start: Some(2) };
-        let x = CallArgSpec { expr: ExprId(8), label: Some(offset), span_start: Some(10) };
-        let plan = { bind_named_call_args(&params, &[y, x]) }?;
-        let plan = plan;
-        assert_eq!(plan.param_to_source.as_slice(), &[1, 0]);
-        assert_eq!(plan.source_order.as_slice(), &[
-            ArgSlotMapping { source_index: 0, param_index: 1, expr: y.expr, labeled: true },
-            ArgSlotMapping { source_index: 1, param_index: 0, expr: x.expr, labeled: true },
-        ]);
-        let unknown = Name::of("width");
-        let check = |args: &[CallArgSpec]| {
-            let result = { bind_named_call_args(&params, args) };
-            result.map(|plan| drop(plan))
-        };
-        assert_eq!(check(&[x, x]), Err(ArgBindingError::DuplicateLabel(offset)));
-        assert_eq!(check(&[x, CallArgSpec { label: Some(unknown), ..y }]), Err(ArgBindingError::UnknownLabel(unknown)));
-        assert_eq!(check(&[x]), Err(ArgBindingError::MissingRequiredParam(len)));
-        assert_eq!(check(&[x, CallArgSpec { label: None, ..y }]), Err(ArgBindingError::PositionalAfterNamed(y.expr)));
-        assert_eq!(check(&[x, y, y]), Err(ArgBindingError::DuplicateLabel(len)));
-        let positional = CallArgSpec { expr: ExprId(9), label: None, span_start: Some(20) };
-        assert_eq!(check(&[positional, y]), Ok(()));
-        let more = [Some(offset), Some(len), Some(unknown)];
-        let result = { bind_named_call_args(&more, &[x, y, positional]) };
-        assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::PositionalAfterNamed(positional.expr)));
-        Ok(())
-    }
+    fn retired_named_labels_are_rejected() { let a = Name::of("a"); let args = [CallArgSpec { expr: ExprId(3), label: Some(a), span_start: None }]; assert_eq!(bind_named_call_args(&[Some(a)], &args).map(drop), Err(ArgBindingError::UnknownLabel(a))); }
 
 }
