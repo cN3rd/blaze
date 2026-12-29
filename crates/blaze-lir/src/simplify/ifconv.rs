@@ -1007,7 +1007,7 @@ fn emit_switch_head(
 
 /// Remaps per-block PGO taken-permille biases across `dead` (`fold_trivial = true`) or
 /// `coalesce_cfg` (`fold_trivial = false`), preserving each surviving block's terminator bias.
-fn remap_taken_for_cleanup<'a>(
+fn remap_taken_for_cleanup(
     view: &View<'_>,
     taken: &[u16],
     fold_trivial: bool,
@@ -1076,7 +1076,7 @@ fn remap_taken_for_cleanup<'a>(
     Ok(out)
 }
 
-fn apply_if_pattern<'a>(
+fn apply_if_pattern(
     view: &View<'_>,
     pat: IfPattern,
     freeze_control: bool,

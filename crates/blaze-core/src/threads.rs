@@ -30,8 +30,6 @@ use std::{
 
 use parking_lot::{Condvar, Mutex, MutexGuard};
 
-#[cfg(target_os = "linux")]
-use std::alloc::Global;
 
 #[cfg(unix)]
 use slotmap::{DefaultKey, Key as _, KeyData, SlotMap};
@@ -228,7 +226,7 @@ pub(crate) mod tagged {
     mod tests {
         use foldhash::fast::FixedState;
         use hashbrown::HashMap as Map;
-        use rand_xoshiro::rand_core::Rng as _;
+        
 
 
         use super::Tagged;

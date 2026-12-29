@@ -187,7 +187,7 @@ pub(super) struct Resources {
     pub files: Vec<Vec<u8>>,
 }
 
-impl<'a> Resources {
+impl Resources {
     /// No descriptor yet, of `pid` (0: the answer for no process, all empty).
     pub(super) fn new_in(pid: u32) -> Resources {
         Resources { pid, fd_count: 0, sockets: Vec::new(), files: Vec::new() }

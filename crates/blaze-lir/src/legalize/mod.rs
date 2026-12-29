@@ -25,7 +25,6 @@
 use core::fmt;
 
 use crate::{GuardedVec, guard_vec};
-use alloc::collections::TryReserveError;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -160,7 +159,7 @@ impl core::error::Error for LegalizeError {
 /// Rewrites `func` in place so it holds no vector, `f16` arithmetic or `f128` arithmetic (see
 /// the module), its new columns in `alloc`, verified. A function with none of them is left
 /// as it is.
-pub fn legalize<'a>(
+pub fn legalize(
     func: &mut Func,
     routines: &dyn QuadRoutines,
 ) -> Result<Legalized, LegalizeError> {
@@ -169,7 +168,7 @@ pub fn legalize<'a>(
 
 /// Preserve the selector's native vectors, or scalarize all vectors for a scalar tier.
 /// Resolve external places on demand so unused routines add no references.
-pub fn legalize_for<'a>(
+pub fn legalize_for(
     func: &mut Func,
     place: &dyn Fn(SoftFloat) -> Option<u32>,
     target: Option<&dyn VectorTarget>,
@@ -182,7 +181,7 @@ enum Bindings<'r> {
     External(&'r dyn Fn(SoftFloat) -> Option<u32>),
 }
 
-fn rewrite_for<'a>(
+fn rewrite_for(
     func: &mut Func,
     routines: Bindings<'_>,
     target: Option<&dyn VectorTarget>,
@@ -296,7 +295,7 @@ pub(super) struct Out<'v, 'r> {
     stats: Legalized,
 }
 
-impl<'v, 'r, 'a> Out<'v, 'r> {
+impl<'v, 'r> Out<'v, 'r> {
     fn new(
         view: View<'v>,
         routines: Bindings<'r>,

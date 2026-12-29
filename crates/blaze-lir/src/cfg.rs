@@ -289,7 +289,7 @@ pub(crate) fn build_csr<T, V: AsMut<[T]>>(
     true
 }
 
-fn block_csr<'a>(
+fn block_csr(
     blocks: usize,
     visit: impl FnMut(&mut dyn FnMut(usize, u32)),
 ) -> (GuardedVec<u32>, GuardedVec<u32>) {
@@ -312,7 +312,7 @@ enum EdgeOrder {
 
 /// Stamp once per source, preserving the first occurrence of parallel edges.
 /// Reversing here visits even unreachable sources, in block-number order.
-fn distinct_edges<'a>(
+fn distinct_edges(
     blocks: usize,
     order: EdgeOrder,
     mut successors: impl FnMut(u32, &mut dyn FnMut(u32)),

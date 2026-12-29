@@ -6,7 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-use core::fmt::Write as _;
 use std::time::Instant;
 
 use blaze_fetch::PackView;

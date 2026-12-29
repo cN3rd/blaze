@@ -25,7 +25,6 @@
 
 use core::marker::PhantomData;
 
-use crate::Effect;
 
 /// A lane of file threads, and the class of an effect by what it waits on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

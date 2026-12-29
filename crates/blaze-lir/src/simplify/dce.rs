@@ -200,7 +200,7 @@ pub(super) fn for_each_operand_use(view: &View<'_>, inst: usize, mut f: impl FnM
 
 /// Per block, whether an edge path from the entry reaches it; a terminator with a `jump`
 /// choice (`jump[inst] != NONE`) has only that target as an edge. A work list.
-pub(super) fn reachable<'a>(
+pub(super) fn reachable(
     view: &View<'_>,
     jump: &[u32],
 ) -> crate::GuardedVec<bool> {
@@ -249,7 +249,7 @@ impl Incoming {
     }
 }
 
-pub(crate) fn incoming<'a>(
+pub(crate) fn incoming(
     view: &View<'_>,
     reached: &[bool],
     jump: &[u32],
@@ -351,7 +351,7 @@ pub(crate) fn incoming<'a>(
 }
 
 /// Per instruction, its block.
-pub(super) fn scratch_owners<'a>(
+pub(super) fn scratch_owners(
     view: &View<'_>,
 ) -> crate::GuardedVec<u32> {
 

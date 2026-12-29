@@ -803,7 +803,7 @@ struct AmacPlan<'v> {
 }
 
 /// Detects one eligible 2-level pointer-chasing loop nest suitable for K-way AMAC interleaving.
-fn detect_amac_nest<'v, 'a>(
+fn detect_amac_nest<'v>(
     view: &View<'v>,
     opts: AmacOpts,
 ) -> Option<AmacPlan<'v>> {

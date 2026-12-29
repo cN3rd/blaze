@@ -137,7 +137,7 @@ fn spill_size_align(ty: Ty, ptr_bits: u32) -> Option<(u32, u32)> {
 /// Process buckets deepest first. The first predecessor to reach a block
 /// supplies its best depth, capped by the block's own depth. Each block
 /// enters one bucket at most once, including in irreducible loops.
-fn suspend_depths<'a>(
+fn suspend_depths(
     view: &View<'_>,
     dom: &CfgAnalysis,
 ) -> Result<crate::GuardedVec<u32>, CoroutineError> {
@@ -219,7 +219,7 @@ fn set_conflict(conflicts: &mut [u64], rw: usize, a: usize, b: usize) {
     clippy::too_many_arguments,
     reason = "frame coloring engine takes disjoint read-only IR/CFG slices and prefix parameters"
 )]
-fn color_saved_values<'a>(
+fn color_saved_values(
     view: &View<'_>,
     dom: &CfgAnalysis,
     block_of: &[u32],
@@ -558,7 +558,7 @@ fn color_saved_values<'a>(
     finish(&offsets, total_bytes)
 }
 
-fn frame_cfg<'a>(
+fn frame_cfg(
     view: &View<'_>,
 ) -> Result<(CfgAnalysis, crate::GuardedVec<u32>), CoroutineError> {
 
@@ -586,7 +586,7 @@ fn frame_cfg<'a>(
 /// Used by [`crate::coroutine`] so rematerializable values (e.g., kept `slot_addr`s and pure
 /// address DAGs) excluded by `can_remat` are not allocated frame bytes while all spilled SSA
 /// values share slots whenever their spill-to-reload live ranges do not interfere.
-pub(crate) fn pack_coroutine_frame_colored_for<'a>(
+pub(crate) fn pack_coroutine_frame_colored_for(
     view: View<'_>,
     saved_insts: &[u32],
     prefix_bytes: u32,
@@ -635,7 +635,7 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
 
 /// Computes exact per-`Op::Suspend` liveness, builds the cross-suspend spill-slot interference
 /// graph, and greedily packs non-conflicting values into overlapping frame byte offsets.
-pub fn pack_coroutine_frame_colored<'a>(
+pub fn pack_coroutine_frame_colored(
     view: View<'_>,
     prefix_bytes: u32,
     prefix_align: u32,

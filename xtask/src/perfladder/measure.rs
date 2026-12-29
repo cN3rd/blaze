@@ -636,7 +636,7 @@ mod tests {
     use super::{
         BuildMode, CrateRung, PinnedCheckout, Probe, Scratch, git, git_command, prepare_probe,
     };
-    use tempfile::TempDir;
+    
     use std::{fs, path::Path};
 
     #[test]

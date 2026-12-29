@@ -360,7 +360,7 @@ fn check_output(tail: usize, total: u64) -> Result<(), ResultError> {
 impl<'r> Verdict<'r> {
     /// The record's bytes. Refuses a text over [`TEXT_CAP`] (see [`capped`]) and a
     /// tail that is not the last `min(total, OUTPUT_CAP)` bytes (see [`Captured::of`]).
-    pub fn encode<'b>(&self) -> Result<GuardedVec<u8>, ResultError> {
+    pub fn encode(&self) -> Result<GuardedVec<u8>, ResultError> {
         match self {
             Verdict::Pass(pass) => {
                 let len = if pass.output.is_some() { PASS_OUTPUT_LEN } else { PASS_LEN };

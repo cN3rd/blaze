@@ -95,7 +95,7 @@ pub struct Derivations {
     recorded: u64,
 }
 
-impl<'a> Derivations {
+impl Derivations {
     pub fn new() -> Derivations {
         Derivations { rows: Vec::new(), recorded: 0 }
     }

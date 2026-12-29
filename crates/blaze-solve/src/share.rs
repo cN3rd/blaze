@@ -366,7 +366,7 @@ impl DbspSolverState {
 
     /// Run the normal solver with the indexed impl buckets and shared cache of this scope.
     /// Other facts, including impl headers, are read from `facts`.
-    pub fn evaluate<'s, T: Tys, F: Facts, E: Emit>(
+    pub fn evaluate<T: Tys, F: Facts, E: Emit>(
         &mut self,
         solver: &mut Solver<E>,
         tys: &mut T,
@@ -455,7 +455,7 @@ impl DbspGoalTable {
         entry.borrowed(key).map(Some)
     }
 
-    fn record<'storage>(
+    fn record(
         &mut self,
         index: &mut DbspImplIndex,
         key: GoalKey<'_>,

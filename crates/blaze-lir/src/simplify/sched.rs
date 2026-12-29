@@ -246,7 +246,7 @@ struct CfgLiveness {
     live_out: crate::GuardedVec<u64>,
 }
 
-fn compute_cfg_liveness<'a>(
+fn compute_cfg_liveness(
     view: &View<'_>,
 ) -> Option<CfgLiveness> {
 
@@ -1020,7 +1020,7 @@ struct Replacements {
     edges: crate::GuardedVec<RepEdge>,
 }
 
-impl<'a> Replacements {
+impl Replacements {
     fn new() -> Self {
 
 
@@ -1078,7 +1078,7 @@ fn record_rep_with_converts(
 const BLK_VISITED: u8 = 1 << 0;
 const BLK_ACTIVE_DST: u8 = 1 << 1;
 
-fn collect_global_loop_reps<'a, 'id>(
+fn collect_global_loop_reps<'id>(
     view: &View<'_>,
     func_inst: &mut FuncInstSoa<'id>,
 ) -> crate::GuardedVec<RepEdge> {
@@ -2410,7 +2410,7 @@ mod tests {
         assert_eq!(r0, r1);
     }
 
-    fn operand_uses<'a>(
+    fn operand_uses(
         view: &View<'_>,
     ) -> (crate::GuardedVec<u32>, crate::GuardedVec<crate::GuardedVec<usize>>) {
 

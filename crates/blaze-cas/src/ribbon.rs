@@ -2,8 +2,6 @@
 // #![deny(blaze::sans_io_core)]
 
 use core::alloc::Allocator;
-use std::collections::TryReserveError as AllocFailure;
-use std::num::TryFromIntError as Narrowed;
 use std::vec::Vec;
 
 const HEADER: usize = 5;

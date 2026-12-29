@@ -1014,7 +1014,7 @@ pub(crate) struct ProbeBuckets<K, T> {
     table: Map<K, CapVec<T>, FixedState>,
 }
 
-impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<K, T> {
+impl<K: Eq + core::hash::Hash, T> ProbeBuckets<K, T> {
     fn new() -> Self {
         Self { table: Map::with_hasher(FixedState::default()) }
     }
@@ -1031,7 +1031,7 @@ impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<K, T> {
 
 /// Different rigid heads cannot unify. A flexible target would have to be considered
 /// in every bucket, so leave those unions on the general probe path.
-fn union_heads<'a, T: Tys>(
+fn union_heads<T: Tys>(
     tys: &T,
     dst: &[Ty],
 
@@ -1759,7 +1759,7 @@ pub(crate) type ProjectionIndex = ProbeBuckets<Def, (List, Ty)>;
 
 /// Group existential projections by associated item without losing duplicate witnesses
 /// or changing probe order. The arguments exclude Self.
-pub(crate) fn projection_index<'a, T: Tys, F: Facts>(cx: &Cx<'_, T, F>, bounds: List) -> ProjectionIndex {
+pub(crate) fn projection_index<T: Tys, F: Facts>(cx: &Cx<'_, T, F>, bounds: List) -> ProjectionIndex {
     let mut index = ProjectionIndex::new();
     for i in 0..bounds.len {
         if let TyKind::ExProj(d, args, term) = cx.tys.kind(cx.arg(bounds, i)) {

@@ -194,7 +194,7 @@ pub(crate) enum SmallTys {
     Heap(CapVec<Ty>),
 }
 
-impl<'a> SmallTys {
+impl SmallTys {
     #[inline]
     pub(crate) fn new_with_len(len: usize, ) -> Result<Self, SolveError> {
         if len <= SMALL_TYS {

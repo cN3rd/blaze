@@ -19,7 +19,7 @@ use crate::util::input::{Fields, InputError};
 use crate::util::process::run_within;
 
 use super::{
-    Args, CrateResult, CrateSpec, Mode, SCRIPT, SparseIndexCache, Status, Suite, TempDir,
+    Args, CrateResult, CrateSpec, Mode, SCRIPT, SparseIndexCache, Status, Suite,
     check_tmpfs_budget, classify_status, cleanup_crate_workspace, escape_md_cell,
     extract_first_error, input_path,
     ledger::{

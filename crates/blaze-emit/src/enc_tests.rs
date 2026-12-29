@@ -5,7 +5,7 @@ mod spectre {
         emit_slh_csel_barrier, emit_tenant_entry_barrier, emit_tenant_exit_barrier, encode_csel_x,
     };
 
-    fn decode_words<'a>(bytes: &[u8]) -> alloc::vec::Vec<u32> {
+    fn decode_words(bytes: &[u8]) -> alloc::vec::Vec<u32> {
         assert_eq!(bytes.len() % 4, 0);
         let mut out = alloc::vec::Vec::with_capacity(bytes.len() / 4);
         for chunk in bytes.chunks_exact(4) {

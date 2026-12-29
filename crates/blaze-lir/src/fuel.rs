@@ -263,7 +263,7 @@ pub fn block_weighted_cost(view: &View<'_>, block: u32) -> u64 {
 /// This coalesces straight-line and acyclic diamond regions into a single conservative charge
 /// at superblock entry (`max_acyclic[0]`) and a single charge per loop backedge targeting `dst`
 /// (`max_acyclic[dst]`), eliminating per-basic-block fuel checks inside acyclic code.
-fn compute_superblock_weights<'s>(
+fn compute_superblock_weights(
     view: &View<'_>,
     cfg: &CfgAnalysis,
     backedges: &[(u32, u32)],
@@ -1009,7 +1009,7 @@ fn to_u32(v: usize) -> Result<u32, FuelError> {
 /// Iterative 3-color DFS from entry block `0` collecting all cycle-closing backedges `(src, dst)`.
 ///
 /// Deterministic, zero recursion, bounded to `O(V + E)` work (rule 18 `bounded-progress`).
-fn find_dfs_backedges<'s>(
+fn find_dfs_backedges(
     cfg: &CfgAnalysis,
 ) -> Result<GuardedVec<(u32, u32)>, FuelError> {
 

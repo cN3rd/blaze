@@ -597,7 +597,7 @@ pub(crate) fn strict_operands(view: &View<'_>, inst: usize, mut visit: impl FnMu
 /// optimistic about selects and block parameters, then propagate every unknown
 /// input to its users. A loop-carried value stays defined iff no unknown reaches
 /// it, even through a backedge. Each forwarding edge is visited at most once.
-pub(crate) fn known_defined<'a>(
+pub(crate) fn known_defined(
     view: &View<'_>,
     has_pred: impl Fn(usize) -> bool,
 ) -> crate::GuardedVec<bool> {

@@ -93,7 +93,6 @@ use std::{
 use crate::util::json;
 use crate::util::json::dumps_indent;
 use crate::util::path::{fnmatch, glob, join, normpath, relpath};
-use tempfile::TempDir;
 use crate::util::os_error;
 use crate::util::pyrepr::{repr_str, repr_strs};
 use crate::util::input::{self, Fields, Input, InputError};
@@ -1231,7 +1230,7 @@ pub(crate) mod converge {
     use serde_json::Value;
     use crate::util::json;
     use crate::util::json::Put as _;
-    use tempfile::TempDir;
+    
     use crate::util::process::run;
     use std::{
         collections::{BTreeMap, BTreeSet},

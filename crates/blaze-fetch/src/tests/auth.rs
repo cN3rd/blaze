@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 
 use alloc::string::String as OwnString;
 use arrayvec::ArrayString;
-use arrayvec::CapacityError;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::{TestVec, test_bytes, test_vec};

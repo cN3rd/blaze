@@ -39,8 +39,6 @@ mod wide;
 
 pub(crate) use float_width::FloatWidth;
 pub(crate) use reach::Reach;
-#[cfg(test)]
-pub(crate) use atomic::WIDE_OFF;
 
 // The exhaustive router narrows each operation before handing it to a lowering helper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -4,7 +4,6 @@
 //! copy's tests, moved.
 use blaze_sim::{Config, Tape};
 use rand_xoshiro::SplitMix64;
-use rand_xoshiro::rand_core::Rng as _;
 
 use super::{Handle, Wheel};
 

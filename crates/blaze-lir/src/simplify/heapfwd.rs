@@ -104,7 +104,7 @@ enum Alternate {
 // Each pointer can belong to only one allocation. In RPO, an unresolved
 // incoming pointer (including a cyclic dependency) prevents the join. The
 // subsequent use walk rejects every edge into such an unresolved parameter.
-fn origins<'s>(
+fn origins(
     view: &View<'_>,
     cfg: &CfgAnalysis,
     incoming: &dce::Incoming,
@@ -164,7 +164,7 @@ struct Clobbers {
     writes: GuardedVec<u32>,
 }
 
-impl<'s> Clobbers {
+impl Clobbers {
     fn build(
         view: &View<'_>,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
@@ -228,7 +228,7 @@ struct Scratch {
 
 // Kosaraju's second pass. Component ranks increase along all inter-component
 // edges, so an empty bypass upstream of the copy need never be searched.
-fn components<'s>(
+fn components(
     cfg: &CfgAnalysis,
 ) -> Option<GuardedVec<u32>> {
 
@@ -269,7 +269,7 @@ struct Analysis<'a> {
 impl Analysis<'_> {
     // A nonzero address is not in itself proof of an empty slice. Require
     // size == 0 on each constant arm, or on a branch dominating that arm.
-    fn alternates<'s>(
+    fn alternates(
         &self,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
     ) -> Option<GuardedVec<Alternate>> {

@@ -9,7 +9,7 @@ use crate::{
     verify::verify_in,
 };
 
-fn builder<'a>(
+fn builder(
     params: &[Param],
 ) -> Builder<Full> {
 

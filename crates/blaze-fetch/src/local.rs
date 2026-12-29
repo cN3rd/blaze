@@ -164,7 +164,7 @@ pub fn archive_name(unit: &Unit<'_>) -> Result<ArchiveName, AdoptRefused> {
 /// or a reservation, as the network path's): only when `archive`'s SHA-256 is the lock's, checked
 /// before a byte is inflated. The record equals, byte for byte, the one the network path makes of
 /// the same archive, and is filed at the same key.
-pub fn adopt_in<'a, S: Sink>(
+pub fn adopt_in<S: Sink>(
     unit: &Unit<'_>,
     archive: &[u8],
     limits: &Limits,

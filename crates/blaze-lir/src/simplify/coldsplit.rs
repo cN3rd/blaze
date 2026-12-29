@@ -489,7 +489,7 @@ fn is_order_dominator_valid(
 /// Cold successors are explored first in post-order so they land last in RPO while strictly
 /// preserving dominator-before-dominated ordering for all reachable blocks (and any unreachable
 /// components appended at the tail).
-fn compute_hot_first_rpo<'a>(
+fn compute_hot_first_rpo(
     cfg: &CfgAnalysis,
     is_cold: &[bool],
 ) -> crate::GuardedVec<usize> {

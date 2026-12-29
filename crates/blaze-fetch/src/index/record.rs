@@ -22,7 +22,6 @@
 //! A span is an offset and a length into the strings; `u32::MAX` as the offset is "none".
 
 
-use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
 use core::fmt::Write as _;

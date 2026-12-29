@@ -7,7 +7,6 @@ use crate::tests::{must_err_msg, must_ok_msg, must_some_msg};
 use core::fmt::Write as _;
 
 use alloc::vec::Vec;
-use arrayvec::ArrayString;
 
 use crate::{
     Block, BlockKind, Builder, Flags, Full, Func, IntCond, Op, Ty, View,
@@ -39,7 +38,7 @@ fn set_machine_sig(b: &mut Builder<Full>) {
 
 /// Builds a valid two-suspend `.do` body with an SSA value live across both suspends and zero
 /// stack-slot addresses escaping across any suspend.
-fn build_two_suspend_body<'a>(
+fn build_two_suspend_body(
 ) -> (Func, MachineShape) {
 
     let mut b = Builder::<Full>::new(64);
@@ -91,7 +90,7 @@ fn build_two_suspend_body<'a>(
 
 /// Builds a body where a local stack slot's address IS live across `Op::Suspend` (violating
 /// zero-`Pin`).
-fn build_escaping_slot_body<'a>(
+fn build_escaping_slot_body(
 ) -> (Func, MachineShape, SlotId) {
 
     let mut b = Builder::<Full>::new(64);
@@ -132,7 +131,7 @@ fn build_escaping_slot_body<'a>(
 }
 
 /// Collects every constant tag value stored to `tag_offset` in `view`.
-fn tag_stores<'a>(
+fn tag_stores(
     view: View<'_>,
     tag_offset: u32,
 ) -> crate::GuardedVec<u32> {
@@ -155,7 +154,7 @@ fn tag_stores<'a>(
 }
 
 /// Extracts `(tag, target_block)` pairs from the entry `Op::Switch` of `step`.
-fn entry_switch_cases<'a>(
+fn entry_switch_cases(
     view: View<'_>,
 ) -> crate::GuardedVec<(u32, Block)> {
 

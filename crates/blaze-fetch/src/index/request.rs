@@ -359,7 +359,7 @@ pub fn crate_url_in(
 
 /// Render a checked name through the caller's append operation. A marker can occur
 /// any number of times, so each expansion must use that same operation.
-pub(crate) fn render_crate_url<'a, E>(
+pub(crate) fn render_crate_url<E>(
     template: &str,
     name: &str,
     version: &str,

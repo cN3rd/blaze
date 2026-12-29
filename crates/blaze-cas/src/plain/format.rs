@@ -10,7 +10,6 @@
 
 // #![deny(blaze::sans_io_core)]
 
-use std::collections::TryReserveError as AllocFailure;
 
 use std::vec::Vec as CapVec;
 

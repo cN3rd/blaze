@@ -411,7 +411,7 @@ struct Capture {
     hasher: blake3::Hasher,
 }
 
-impl<'a> Capture {
+impl Capture {
     fn new() -> Capture {
         Capture { tail: GuardedVec::new(), total: 0, hasher: blake3::Hasher::new() }
     }

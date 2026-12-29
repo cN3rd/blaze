@@ -361,7 +361,7 @@ fn propagate<T: Copy + Eq>(
 }
 
 /// Compute once for a nonempty function, before consulting any callee summaries.
-pub(crate) fn escape_sources<'a>(view: View<'_>) -> EscapeSources {
+pub(crate) fn escape_sources(view: View<'_>) -> EscapeSources {
 
     let len = view.len();
     // Per-SSA-value bitmask of entry parameters (0..64) from which this value may be derived.

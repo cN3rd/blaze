@@ -1358,7 +1358,7 @@ struct CfgInfo {
     loops: LoopAnalysis,
 }
 
-impl<'a> CfgInfo {
+impl CfgInfo {
     fn build(view: &View<'_>) -> Self {
         let inst_block = scratch_owners(view);
         let graph = CfgAnalysis::build(view);
@@ -4880,7 +4880,7 @@ fn field_copy_ty_bytes(ty: Ty, ptr_bits: u32) -> Option<i64> {
     ty.small_copy_bytes(ptr_bits)
 }
 
-fn collect_slot_fields<'a>(view: &View<'_>) -> SlotFields {
+fn collect_slot_fields(view: &View<'_>) -> SlotFields {
 
     let mut accesses = scratch_vec(0);
     let ptr_bits = view.head.ptr_bits;

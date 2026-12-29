@@ -106,7 +106,7 @@ pub(super) struct Received {
     files: Cell<bool>,
 }
 
-impl<'a> Received {
+impl Received {
     pub(super) fn new() -> Received {
         Received { held: HashIndexMap::new(), open: None, counted: 0, files: Cell::new(false) }
     }

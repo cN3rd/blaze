@@ -106,7 +106,7 @@ pub fn split_in(
 /// cancel target reaches a read of the slot before any full-slot overwrite or `slot_dead`.
 /// Thus a non-dropping loop local written and read only before `.await` — and overwritten on
 /// the next iteration after resume — is not falsely treated as live across the suspension.
-pub(super) fn reached_after<'s>(
+pub(super) fn reached_after(
     body: &Body<'_>,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
 
@@ -332,7 +332,7 @@ pub(super) fn reached_after<'s>(
 /// pass's rule keeps it (`lir_kept`) and code after a suspension reaches it, which is refused by
 /// name. Refused too: a name of no slot or of one slot twice, a name outside the region or
 /// misaligned for its slot, and two overlapping named slots whose LIR storage lifetimes conflict.
-pub(super) fn kept_by_name<'s>(
+pub(super) fn kept_by_name(
     body: &Body<'_>,
     live: &super::overlap::Addressed,
     lir_kept: &[bool],
@@ -413,7 +413,7 @@ pub(super) fn kept_by_name<'s>(
 }
 
 /// The offsets of the kept slots in slot order (what `overlap::offsets` gives without a region).
-pub(super) fn placed<'s>(
+pub(super) fn placed(
     kept: &[bool],
     at: &[u32],
 ) -> Result<GuardedVec<u32>, CoroutineError> {

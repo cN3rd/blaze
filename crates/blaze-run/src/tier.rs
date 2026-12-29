@@ -74,7 +74,7 @@ pub trait Optimizer {
     /// `instance` optimized, with any of `callees` (and, through them, their callees) inlined.
     /// The result lists every body absorbed with the identity it read; a body missing from the
     /// list is a stale-code bug of the optimizer's.
-    fn optimize<'a>(
+    fn optimize(
         &mut self,
         instance: InstanceKey,
         callees: &[Callee],

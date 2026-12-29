@@ -157,7 +157,7 @@ pub fn run_calls_in(
 }
 
 /// A body's values, none set. Its stack slots are opened in the run's memory.
-fn fresh<'s>(
+fn fresh(
     view: View<'_>,
 ) -> Result<crate::GuardedVec<Option<Val>>, EvalError> {
 

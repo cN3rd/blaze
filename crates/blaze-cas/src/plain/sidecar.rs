@@ -279,7 +279,7 @@ impl SidecarBuilder {
             0
         };
         let begin = |ribbon_len: usize| {
-            use std::collections::TryReserveError as AllocFailure;
+            
 
             let [Ok(count), Ok(ribbon), Ok(hash), Ok(learned)] =
                 [count, ribbon_len, ptrhash.len(), repgm.len()].map(u32::try_from)

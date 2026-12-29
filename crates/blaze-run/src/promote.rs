@@ -154,7 +154,7 @@ pub struct Promote {
     pub(crate) plant: Plant,
 }
 
-impl<'a> Promote {
+impl Promote {
     pub fn new(slots: u32, heat: heat::Config, config: Config) -> Result<Promote, Error> {
         if config.align == 0 || !config.align.is_power_of_two() {
             return Err(Error::Config {

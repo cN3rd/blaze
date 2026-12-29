@@ -27,7 +27,6 @@
 use core::{fmt};
 
 use crate::{GuardedVec, guard_vec};
-use alloc::collections::TryReserveError;
 use blaze_ids::{ContentId, Hasher};
 
 use crate::{
@@ -872,7 +871,7 @@ pub fn verify_fuel_coverage(
     })
 }
 
-fn proof_column<'a, T: Clone>(
+fn proof_column<T: Clone>(
     len: usize,
     initial: T,
 ) -> Result<GuardedVec<T>, TenantViolation> {
@@ -1264,7 +1263,7 @@ fn bounded_index(view: &View<'_>, cond: Value) -> Option<Value> {
 /// its uses in this order, even when blocks are physically out of order. Memoize
 /// both arms of every select once, independently of assumptions local to a load.
 /// `TrueEdge` permits clamping but does not by itself discharge an SLH obligation.
-fn load_safety<'a>(
+fn load_safety(
     view: &View<'_>,
     cfg: &CfgAnalysis,
 ) -> Result<GuardedVec<(LoadSafety, Option<Value>)>, TenantViolation> {
@@ -1975,7 +1974,7 @@ mod tests {
         func::{BlockKind, Conv, SlotId},
     };
 
-    fn clean_layout<'a>() -> StateLayout {
+    fn clean_layout() -> StateLayout {
         let layout = StateLayout {
             size: 32,
             align: 3,

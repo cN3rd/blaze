@@ -121,7 +121,7 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '+')
 }
 
-fn lex<'a, 's>(
+fn lex<'a>(
     line: &'a str,
     number: usize,
 ) -> Result<GuardedVec<Tok<'a>>> {
@@ -419,7 +419,7 @@ impl<'t, 'a> Line<'t, 'a> {
     }
 
     /// `0x` and hex words, the most significant first: the words little-endian.
-    fn hex_words<'s>(
+    fn hex_words(
         &mut self,
         words: u32,
     ) -> Result<GuardedVec<u32>> {

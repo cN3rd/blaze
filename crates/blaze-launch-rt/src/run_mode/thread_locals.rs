@@ -116,7 +116,7 @@ pub(super) struct Made {
     vars: HashIndexMap<u64>,
 }
 
-impl<'a> ThreadLocals {
+impl ThreadLocals {
     pub(super) fn new() -> ThreadLocals {
         ThreadLocals::Untold
     }

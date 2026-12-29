@@ -6522,7 +6522,7 @@ use blaze_code::record::{Space, Symbol, Target, Word};
 
     /// Builds a distinct sealed `bzcode10` record with direct calls, code loads, relro function
     /// pointer words, optional noreturn `brk` trap epilogue, and `NOP` padding to `target_bytes`.
-    fn make_fn<'a>(
+    fn make_fn(
         name: &'static str,
         tag: u16,
         calls: &[&str],

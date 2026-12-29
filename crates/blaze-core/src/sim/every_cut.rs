@@ -97,7 +97,6 @@
 //! or `alloc` path, it takes `Global` from `super`).
 
 use core::fmt;
-use rand_xoshiro::rand_core::Rng as _;
 
 use std::collections::TryReserveError;
 

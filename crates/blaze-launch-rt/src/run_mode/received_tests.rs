@@ -37,7 +37,7 @@ impl RecordSource for OneFile {
 }
 
 /// Record `n`'s bytes: distinct per `n`, of a length that takes several parts of `part`.
-fn record<'a>(n: u8, len: usize) -> Vec<u8> {
+fn record(n: u8, len: usize) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(len);
     bytes.extend((0..len).map(|i| {
         (i as u8).wrapping_mul(31).wrapping_add(n)

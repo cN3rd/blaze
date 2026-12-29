@@ -550,7 +550,7 @@ struct SuspendAt {
 }
 
 /// Collects all `Op::Suspend` terminators in `in_poll`, sorted deterministically by `(point, inst)`.
-fn collect_suspends<'s>(
+fn collect_suspends(
     view: &View<'_>,
     in_poll: &[bool],
 ) -> Result<GuardedVec<SuspendAt>, CoroutineError> {
@@ -583,7 +583,7 @@ fn collect_suspends<'s>(
 /// 2. Backward SSA-crossing check for `Op::SlotAddr` values: rejects any `Op::SlotAddr` value
 ///    whose SSA result is referenced in a block past a `Suspend` (even if `Op::SlotDead` was
 ///    emitted beforehand).
-fn check_no_slot_addr_across_suspend<'s>(
+fn check_no_slot_addr_across_suspend(
     view: &View<'_>,
     shape: MachineShape,
     in_poll: &[bool],
@@ -706,7 +706,7 @@ fn check_no_slot_addr_across_suspend<'s>(
 
 /// Checks whether any `Op::SlotAddr` SSA value crosses into a suspend's `resume` or `cancel`
 /// region, using a bounded iterative backward walk over CSR predecessors.
-fn check_no_slot_addr_ssa_crossing<'s>(
+fn check_no_slot_addr_ssa_crossing(
     view: &View<'_>,
     shape: MachineShape,
     in_poll: &[bool],

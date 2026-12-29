@@ -187,7 +187,7 @@ struct EGraph {
     max_nodes: u32,
 }
 
-impl<'a> EGraph {
+impl EGraph {
     fn new(max_nodes: u32) -> Self {
 
 

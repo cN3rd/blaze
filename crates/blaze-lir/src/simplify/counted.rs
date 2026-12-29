@@ -20,7 +20,7 @@ pub(super) fn else_edge_at(view: &View<'_>, branch: usize, then_count: usize) ->
 }
 
 /// Validate the full edge payload before allocating from its encoded arity.
-pub(super) fn edge_args_in<'a>(
+pub(super) fn edge_args_in(
     view: &View<'_>,
     start: usize,
     count: usize,
@@ -57,7 +57,7 @@ pub(super) struct CfgInfo {
     pub(super) graph: CfgAnalysis,
 }
 
-impl<'a> CfgInfo {
+impl CfgInfo {
     pub(super) fn build(view: &View<'_>) -> Self {
         Self { inst_block: scratch_owners(view), graph: CfgAnalysis::build(view) }
     }
@@ -127,7 +127,7 @@ struct BrInfo {
     e_args: GuardedVec<u32>,
 }
 
-fn read_br<'a>(view: &View<'_>, term: usize) -> Option<BrInfo> {
+fn read_br(view: &View<'_>, term: usize) -> Option<BrInfo> {
     if view.op(term) != Op::Br {
         return None;
     }
@@ -140,7 +140,7 @@ fn read_br<'a>(view: &View<'_>, term: usize) -> Option<BrInfo> {
     Some(BrInfo { cond, t_blk, t_args, e_blk, e_args })
 }
 
-fn read_jump<'a>(
+fn read_jump(
     view: &View<'_>,
     term: usize,
 ) -> Option<(u32, GuardedVec<u32>)> {
@@ -156,7 +156,7 @@ fn read_jump<'a>(
 
 /// The arguments entering the header and, for a conditional edge, the condition,
 /// polarity of entry, and opposite target with its arguments.
-pub(super) fn read_header_edge<'a>(
+pub(super) fn read_header_edge(
     view: &View<'_>,
     from: u32,
     header: u32,
@@ -180,7 +180,7 @@ pub(super) fn read_header_edge<'a>(
 }
 
 /// A pre-tested loop can have a conditional latch if its other arm stays in the loop.
-pub(super) fn read_pretested_back_edge_to_header<'a>(
+pub(super) fn read_pretested_back_edge_to_header(
     view: &View<'_>,
     latch: u32,
     header: u32,
@@ -209,7 +209,7 @@ pub(super) struct LoopExit {
 }
 
 /// Normalize either polarity of a header or latch branch with one arm outside the loop.
-pub(super) fn read_loop_exit<'a>(
+pub(super) fn read_loop_exit(
     view: &View<'_>,
     block: u32,
     in_loop: &[bool],

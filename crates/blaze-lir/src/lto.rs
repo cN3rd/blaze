@@ -220,7 +220,7 @@ struct TarjanFrame {
 }
 
 /// Only a complete traversal yields an order.
-pub(crate) fn checked_sccs<'s>(
+pub(crate) fn checked_sccs(
     node_count: usize,
     adj_offsets: &[u32],
     adj: &[u32],
@@ -512,7 +512,7 @@ fn from_inline(error: InlineError) -> SimplifyError {
 /// [`lto_optimize_module`] and [`lto_optimize_module_par`] order `B`'s SCC before `A`'s SCC (or
 /// place them in the same SCC if mutually recursive) so sequential and parallel LTO observe
 /// identical pre-simplified and post-inlined bodies.
-fn build_module_call_graph<'a>(
+fn build_module_call_graph(
     module: &[ModuleBody],
     id_to_index: &Map<BodyId, usize, FixedState>,
     external: &dyn Bodies,
@@ -3829,7 +3829,7 @@ fn cha_entry_for_callee(
 ///    guarded by equality with the loaded function pointer.
 /// 3. Open-world guarded mono/bimorphic CHA `speculative_devirt` for remaining unprofiled indirect
 ///    sites whose vtable slot or signature has 1 or 2 reachable implementers in the module.
-fn devirt_module_cha_and_pgo<'a>(
+fn devirt_module_cha_and_pgo(
     module: &mut [ModuleBody],
     renumbered: &mut Set<BodyId, FixedState>,
     id_to_index: &Map<BodyId, usize, FixedState>,

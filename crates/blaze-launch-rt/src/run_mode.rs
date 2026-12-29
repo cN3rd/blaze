@@ -876,7 +876,7 @@ pub(super) struct HashIndexMap<V> {
     slots: Vec<u32>,
 }
 
-impl<'a, V> HashIndexMap<V> {
+impl<V> HashIndexMap<V> {
     pub(super) fn new() -> Self {
         Self { entries: Vec::new(), slots: Vec::new() }
     }
@@ -978,7 +978,7 @@ struct Numbering {
     bound_outside: HashIndexMap<()>,
 }
 
-impl<'a> Numbering {
+impl Numbering {
     /// The local slot of `symbol`, and whether it is new (its words must be made to name its
     /// stub before anything names it).
     fn number(&mut self, symbol: CodeSymbol) -> Result<(SlotId, bool), RunModeError> {
@@ -1038,7 +1038,7 @@ struct TierUpTracker {
     states: Vec<AtomicU8>,
 }
 
-impl<'a> TierUpTracker {
+impl TierUpTracker {
     fn new() -> TierUpTracker {
         TierUpTracker {
             enabled: false,
@@ -1164,7 +1164,7 @@ struct RetiredCodeRing {
     total_retired: u64,
 }
 
-impl<'a> RetiredCodeRing {
+impl RetiredCodeRing {
     fn new() -> RetiredCodeRing {
         RetiredCodeRing { entries: std::collections::VecDeque::new(), total_retired: 0 }
     }
@@ -1199,7 +1199,7 @@ struct TierUpRecords {
     counted: u64,
 }
 
-impl<'a> TierUpRecords {
+impl TierUpRecords {
     fn new() -> TierUpRecords {
         TierUpRecords { held: HashIndexMap::new(), counted: 0 }
     }
@@ -1316,7 +1316,7 @@ struct PlacedPatch {
     relro_len: u64,
 }
 
-impl<'a> RunMode {
+impl RunMode {
     pub fn new() -> RunMode {
         let config = first_call::Config { most_slots: MOST_SLOTS, most_waiters: MOST_WAITERS, ask_bound: ASK_BOUND };
         RunMode {
@@ -3554,7 +3554,7 @@ struct OutsideSymbolTable {
     by_symbol: HashIndexMap<Outside>,
 }
 
-impl<'a> OutsideSymbolTable {
+impl OutsideSymbolTable {
     fn new() -> Self {
         Self { by_symbol: HashIndexMap::new() }
     }
@@ -3596,7 +3596,7 @@ struct BatchedCode {
     batch_depth: u32,
 }
 
-impl<'a> BatchedCode {
+impl BatchedCode {
     fn new(code: crate::sys::Code) -> Self {
         Self {
             code,
@@ -3695,7 +3695,7 @@ struct ObserveStubs {
     rows: Vec<(ObserveKind, u64, u32)>,
 }
 
-impl<'a> ObserveStubs {
+impl ObserveStubs {
     fn new() -> Self {
         Self { heads: Vec::new(), rows: Vec::new() }
     }
@@ -3813,7 +3813,7 @@ fn map_data() -> Result<u64, RunModeError> {
     }
 }
 
-impl<'a, B: Bind> NativeMemory<B> {
+impl<B: Bind> NativeMemory<B> {
     pub fn new(
         bind: B,
         unwind: crate::unwind_reg::Writer<'static>,
@@ -7061,7 +7061,7 @@ mod boot_image_rt {
 
     /// In-process runs can outlive the file naming the image. Reuse only by
     /// the authenticated record id, never by a pathname or mutable file stamp.
-    pub(super) fn load_repeated_boot_image<'a, B: Bind>(
+    pub(super) fn load_repeated_boot_image<B: Bind>(
         source: &impl RecordSource,
         path: &[u8],
         digest_hex: Option<&[u8]>,
@@ -7100,7 +7100,7 @@ mod boot_image_rt {
     /// Verify before opening native libraries (which may run constructors), then
     /// install their symbols before rebasing any image references.
     #[cfg(unix)]
-    pub(super) fn load_boot_image<'a, B: Bind>(
+    pub(super) fn load_boot_image<B: Bind>(
         file: std::fs::File,
         expected_digest_hex: Option<&[u8]>,
         expected_entry: CodeSymbol,
@@ -7114,7 +7114,7 @@ mod boot_image_rt {
         load_image(BootImage::Bytes(verified.view()), expected_entry, mode, memory, ImageLoadMode::ParentDriven, prepare_native)
     }
 
-    pub(super) fn load_image<'a, B: Bind>(
+    pub(super) fn load_image<B: Bind>(
         image: BootImage<'_>,
         expected_entry: CodeSymbol,
         mode: &mut RunMode,

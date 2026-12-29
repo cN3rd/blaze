@@ -22,7 +22,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, zero stored-allocator ADTs.
 
-use core::alloc::Allocator;
 
 use crate::{GuardedVec, guard_filled, scratch_vec};
 use foldhash::fast::FixedState;
@@ -294,7 +293,7 @@ struct TraceIndex {
     refs: GuardedVec<RefId>,
 }
 
-impl<'s> TraceIndex {
+impl TraceIndex {
     fn targets(&self, fp: u32) -> Option<&[RefId]> {
         let node = *self.node.get(to_idx(fp))?;
         self.refs.get(self.ranges.get(to_idx(node))?.clone())
@@ -485,7 +484,7 @@ struct Plan<'a> {
     direct: bool,
 }
 
-fn plan_site<'a, 's>(
+fn plan_site<'a>(
     view: &View<'_>,
     site: DefuncSite<'a>,
     arm_by_ref: &mut [(u32, u32)],

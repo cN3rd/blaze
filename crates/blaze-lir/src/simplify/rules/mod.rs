@@ -72,7 +72,7 @@ struct FuncWriter {
     func: Func,
 }
 
-impl<'a> FuncWriter {
+impl FuncWriter {
     fn from_tables(view: View<'_>) -> Self {
 
         let func =
@@ -829,7 +829,7 @@ fn slot_tag_write(view: View<'_>, inst: usize, tag: SlotTag) -> Option<Option<Va
 const MAX_TAG_PHIS: usize = 8;
 
 /// One full CFG scan per candidate, capped independently of function size.
-fn promote_enum_slot_tags<'a>(
+fn promote_enum_slot_tags(
     view: View<'_>,
     cfg: &CfgAnalysis,
     limit: u32,
@@ -3466,7 +3466,7 @@ fn solve_component_treewidth_dp(
 /// via bounded Treewidth / Statewalk DP (`tw <= 6`), updating `stats`.
 /// Returns `Some(BlockDpPlan)` only if at least one component has a multi-choice DP extraction
 /// that improves DAG cost or selects a rewritten e-node.
-fn build_and_extract_block_dp<'a>(
+fn build_and_extract_block_dp(
     view: View<'_>,
     b_u32: u32,
     plans: &[RewritePlan],
@@ -4281,7 +4281,7 @@ fn emit_dp_class(
 
 /// Apply verified rewrites and extract shared expressions under a bounded cost model.
 /// An unchanged function stays borrowed by the caller.
-pub fn apply_rules<'a>(
+pub fn apply_rules(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<Option<Func>, RuleError> {
@@ -4289,7 +4289,7 @@ pub fn apply_rules<'a>(
 }
 
 #[cfg(test)]
-fn apply_rules_owned<'a>(
+fn apply_rules_owned(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<RuleOutput, RuleError> {
@@ -4298,7 +4298,7 @@ fn apply_rules_owned<'a>(
 
 /// Parameterized entry point allowing DST planted-bug controls (`NoBcePlant` vs `UnsoundBcePlant`).
 #[cfg(test)]
-fn apply_rules_with_policy<'a, P: RulePlantPolicy>(
+fn apply_rules_with_policy<P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<RuleOutput, RuleError> {
@@ -4311,7 +4311,7 @@ fn apply_rules_with_policy<'a, P: RulePlantPolicy>(
     })
 }
 
-fn egraph_changes<'a, P: RulePlantPolicy>(
+fn egraph_changes<P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<(Option<Func>, RuleStats), RuleError> {
@@ -4345,7 +4345,7 @@ fn egraph_changes<'a, P: RulePlantPolicy>(
     Ok((replacement.or_else(|| promoted.map(|(func, _)| func)), stats))
 }
 
-fn rewrite_with_facts<'a, P: RulePlantPolicy>(
+fn rewrite_with_facts<P: RulePlantPolicy>(
     view: View<'_>,
     cfg: &CfgAnalysis,
     facts: &ValueInfo<'_>,

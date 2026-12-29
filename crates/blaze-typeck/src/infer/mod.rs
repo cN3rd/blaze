@@ -334,7 +334,7 @@ impl<'x, 'w, W: World> Pull<'x, 'w, W> {
     }
 }
 
-impl<'f, W: World> blaze_solve::Source<Terms> for Pull<'_, '_, W> {
+impl<W: World> blaze_solve::Source<Terms> for Pull<'_, '_, W> {
     type Facts = FactCache;
     const PULLS: bool = true;
 
@@ -535,7 +535,7 @@ fn may_specialize_ty(
 /// [`Exporter`] over `terms`, `facts` and `rows`, which names the condition's record; the answer
 /// kept in `facts`. The one body of the answer, for the pull (`Pull::fill`, mid-step) and the
 /// test strategy's stop (`InferCtx::fill`).
-fn fill_const_holds<'f, W: World>(
+fn fill_const_holds<W: World>(
     terms: &mut Terms,
     facts: &mut FactCache,
     rows: &mut BodyRows,

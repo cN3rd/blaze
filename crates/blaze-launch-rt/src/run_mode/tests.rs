@@ -136,7 +136,7 @@ fn patch_cancels_queued_osr_before_copy_and_blocks_requests_for_retired_layout()
     assert!(memory.log.as_slice().is_empty());
 }
 
-pub(super) fn encoded_record<'a>(sealed: &Sealed) -> Vec<u8> {
+pub(super) fn encoded_record(sealed: &Sealed) -> Vec<u8> {
     encoded(sealed).into_vec()
 }
 

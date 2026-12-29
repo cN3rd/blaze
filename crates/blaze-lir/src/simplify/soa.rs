@@ -282,7 +282,7 @@ mod tests {
 }
 
 /// Require a unique latch and entry edge, including their argument lists.
-fn find_counted_loops<'a>(
+fn find_counted_loops(
     view: &View<'_>,
     cfg: &CfgInfo,
 ) -> crate::GuardedVec<CountedLoop> {

@@ -99,7 +99,6 @@ use serde_json::Value;
 use crate::util::{read_text_lossy};
 use crate::util::json;
 use crate::util::json::Put;
-use tempfile::TempDir;
 use crate::util::input::{self, Fields, Input, InputError};
 use crate::util::child::{self, Ended};
 use crate::util::process::run_within;
@@ -7081,7 +7080,7 @@ mod tests {
     use super::{
         Args, CrateResult, CrateSpec, DISABLED_TEST_CFG_ATOM, Duration, GIB_BYTES, HttpOutcome,
         Kind, MIB_BYTES, Mode, Path, ReportMeta, RunningCounts, SemVer, Source, SparseIndexCache,
-        Status, TempDir, append_checkpoint, classify_http_status, default_top_cache_path,
+        Status, append_checkpoint, classify_http_status, default_top_cache_path,
         extract_first_error, format_progress_summary, input, json, load_checkpoint, load_top_crates,
         must_ok, neutralize_cfg_test_in_rust_source, normalize_signature, parse_cli_flags,
         parse_curl_http_response, remove_extra_target_files_for_check, render_pareto_report,

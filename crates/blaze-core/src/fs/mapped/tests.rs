@@ -1,4 +1,3 @@
-use rand_xoshiro::rand_core::Rng as _;
 use std::path::Path;
 
 use blaze_sim::Config;

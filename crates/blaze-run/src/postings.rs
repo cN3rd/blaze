@@ -110,7 +110,7 @@ impl core::error::Error for PostingsError {}
 
 /// The record's bytes for `pairs`, in any order and with repeats: sorted and each once, so equal
 /// sets give equal bytes.
-pub fn encode<'b>(pairs: &[(Ask, TestId)]) -> Result<GuardedVec<u8>, PostingsError> {
+pub fn encode(pairs: &[(Ask, TestId)]) -> Result<GuardedVec<u8>, PostingsError> {
     let mut scratch;
     let rows = if pairs.iter().zip(pairs.iter().skip(1)).all(|(a, b)| a < b) {
         pairs

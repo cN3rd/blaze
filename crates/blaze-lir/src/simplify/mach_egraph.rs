@@ -26,7 +26,6 @@
 
 use core::fmt;
 
-use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use blaze_ids::Hasher as Blake3Hasher;
 use foldhash::fast::FixedState as BuildKeyHasher;
@@ -1083,7 +1082,7 @@ pub(super) struct UnionFind {
     size: GuardedVec<u32>,
 }
 
-impl<'a> UnionFind {
+impl UnionFind {
     pub(super) fn new(cap: usize) -> Self {
 
         let cap = cap.min(usize::MAX / 2 / core::mem::size_of::<EId>());
@@ -1186,7 +1185,7 @@ struct MachEGraph {
     max_nodes: u32,
 }
 
-impl<'a> MachEGraph {
+impl MachEGraph {
     fn new(max_nodes: u32) -> Self {
 
 
@@ -1852,7 +1851,7 @@ fn evaluate_m5_node(
 }
 
 /// Computes minimum M5-port-cost [`BestChoice`] for every active e-class via bounded Bellman-Ford.
-fn extract_best<'a>(
+fn extract_best(
     eg: &MachEGraph,
     limit_classes: usize,
     model: &AppleM5PortModel,
@@ -5440,7 +5439,7 @@ mod tests {
         tests::{must_err, must_ok},
     };
 
-    fn collect_ops<'a>(view: View<'_>) -> GuardedVec<Op> {
+    fn collect_ops(view: View<'_>) -> GuardedVec<Op> {
 
         let mut ops = scratch_vec(view.len());
         for i in 0..view.len() {

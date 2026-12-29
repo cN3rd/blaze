@@ -14,7 +14,7 @@
 //! other it meets) run with it in `a_split_body_runs_as_its_body_on_every_schedule`.
 
 use super::{
-    Block, BlockKind, Broke, BuildError, Builder, Config, Conv, DIVERGED, Flags, Full, Func,
+    Block, BlockKind, Broke, BuildError, Builder, Config, Conv, Flags, Full, Func,
     MemAttrs, PENDING, PREFIX, Param, Plant, READY, RefKind, STATE, Saved, Shape, SlotId, SlotKind,
     Split, Tape, Ty, Variadic, agree, check, own_sig, split, split_error, split_planted,
 };

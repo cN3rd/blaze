@@ -1,7 +1,6 @@
 //! `SpawnRequest`: a spawned command as a canonical record keyed from text (READINESS.md 1a, S1;
 //! 1d's time zone, locale and `SOURCE_DATE_EPOCH` rows).
 
-use core::str::FromStr;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};

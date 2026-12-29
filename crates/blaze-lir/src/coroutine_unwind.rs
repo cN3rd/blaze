@@ -85,7 +85,7 @@ pub(super) struct Unwinds {
 /// Reads the body's `invoke`s: their landing blocks, and per normal block its `invoke`. An
 /// invoke's value is defined at the head of its normal block, so `defined_in` (per
 /// instruction, the block its value is defined in) names that block for it.
-pub(super) fn unwinds<'s>(
+pub(super) fn unwinds(
     view: &View<'_>,
     defined_in: &mut [u32],
 ) -> Result<Unwinds, CoroutineError> {

@@ -48,7 +48,7 @@ pub(super) struct Addressed {
 /// The pass's may-analysis of slot storage (the module's first rule): the one place it is
 /// computed, read by `kept_slots` (which slots a suspend sees) and by [`conflicts`] (which
 /// pairs share a point).
-pub(super) fn addressed<'s>(
+pub(super) fn addressed(
     body: &Body<'_>,
 ) -> Result<Addressed, CoroutineError> {
     let view = &body.view;
@@ -150,7 +150,7 @@ fn each_bit(
 /// The conflict matrix of the kept slots (those `kept` marks, numbered by rising slot): row
 /// `i` (`ceil(kept_count / 64)` words) holds bit `j` when some instruction of a held block
 /// has both storage-live. A row may hold its own bit; [`offsets`] ignores it.
-pub(super) fn conflicts<'s>(
+pub(super) fn conflicts(
     body: &Body<'_>,
     live: &Addressed,
     kept: &[bool],
@@ -246,7 +246,7 @@ pub(super) fn conflicts<'s>(
 /// numbering of [`conflicts`]), every one at or past `start`: greedy by falling size then
 /// index, each at the lowest aligned offset overlapping no conflicting slot placed before it.
 /// Refused: an end past what a 32-bit offset names.
-pub(super) fn offsets<'s>(
+pub(super) fn offsets(
     sizes: &[(u32, u8)],
     conflicts: &[u64],
     start: u32,

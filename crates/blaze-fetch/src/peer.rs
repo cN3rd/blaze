@@ -262,7 +262,7 @@ const fn is_lan_ipv6(ip: Ipv6Addr) -> bool {
 }
 
 /// Formats `http://<peer-ip>:<port>/v1/crate/<64-lower-hex-sha256>` into `out`.
-pub fn format_crate_url<'a>(peer: SocketAddr, sha256: &[u8; 32], out: &mut String) {
+pub fn format_crate_url(peer: SocketAddr, sha256: &[u8; 32], out: &mut String) {
     write!(out, "{}", "http://").expect("writing formatted text");
     match peer {
         SocketAddr::V4(v4) => {
@@ -287,7 +287,7 @@ pub fn format_crate_url<'a>(peer: SocketAddr, sha256: &[u8; 32], out: &mut Strin
         .expect("writing formatted text");
 }
 
-fn write_hex_u16<'a>(value: u16, out: &mut String) {
+fn write_hex_u16(value: u16, out: &mut String) {
     let mut started = false;
     for shift in [12u8, 8, 4, 0] {
         let nibble = u8::try_from((value >> shift) & 0xf).unwrap_or(0);

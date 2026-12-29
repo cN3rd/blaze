@@ -798,7 +798,7 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
         .ok_or(CoroutineError::TooLarge)
 }
 
-pub(super) fn try_scratch_vec<'s, T>(
+pub(super) fn try_scratch_vec<T>(
     len: usize,
 ) -> Result<GuardedVec<T>, CoroutineError> {
 
@@ -813,14 +813,14 @@ pub(super) fn try_scratch_vec<'s, T>(
     Ok(guard_vec(buffer))
 }
 
-fn zero_words<'s>(
+fn zero_words(
     len: usize,
     width: usize,
 ) -> Result<GuardedVec<u64>, CoroutineError> {
     try_filled(matrix_words(len, width)?, 0)
 }
 
-pub(super) fn try_filled<'s, T: Clone>(
+pub(super) fn try_filled<T: Clone>(
     len: usize,
     item: T,
 ) -> Result<GuardedVec<T>, CoroutineError> {
@@ -871,7 +871,7 @@ pub(crate) fn successors(
 }
 
 /// The blocks reached from `roots`, with or without suspends' cancel edges.
-pub(crate) fn reach<'s>(
+pub(crate) fn reach(
     view: &View<'_>,
     roots: &[u32],
     cancel_edges: bool,
@@ -900,7 +900,7 @@ pub(crate) fn reach<'s>(
     Ok(seen)
 }
 
-fn read<'a, 's>(
+fn read<'a>(
     view: View<'a>,
     shape: Shape,
     panics: Panics,
@@ -997,7 +997,7 @@ fn read<'a, 's>(
 /// Per slot, whether the state keeps it: whether at some suspend its address may have been
 /// taken and its storage not ended (the module's first rule; `live` is that analysis,
 /// coroutine_overlap.rs `addressed`).
-fn kept_slots<'s>(
+fn kept_slots(
     body: &Body<'_>,
     live: &overlap::Addressed,
     plant: Plant,
@@ -1026,7 +1026,7 @@ fn kept_slots<'s>(
 /// Per value, whether it is live into the resume or the cancel block of some suspend. Each
 /// value is walked back from the blocks that use it to the block that makes it; the blocks
 /// passed are those it is live into.
-fn crossing_values<'s>(
+fn crossing_values(
     body: &Body<'_>,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
 
@@ -1152,7 +1152,7 @@ fn crossing_values<'s>(
 
 /// A poll's dynamic storage and stack snapshots expire at suspension. A pointer
 /// can outlive the poll through memory even when its SSA lifetime ends early.
-fn check_poll_stack<'p, 's>(
+fn check_poll_stack<'p>(
     body: &Body<'_>,
     crossing: &[bool],
     predecessors: impl Fn(usize) -> Result<&'p [u32], CoroutineError>,
@@ -1460,7 +1460,7 @@ fn can_remat(view: &View<'_>, state_param: u32, kept: &[bool], value: usize, dep
     true
 }
 
-fn plan<'s>(
+fn plan(
     body: &Body<'_>,
     kept: &[bool],
     conflicts: &[u64],
@@ -2121,7 +2121,7 @@ impl RewriteSink for Emit<'_, '_> {
 }
 
 /// Makes `which` of the two functions.
-fn emit<'s>(
+fn emit(
     body: &Body<'_>,
     plan: &Plan,
     which: Which,

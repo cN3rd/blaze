@@ -112,7 +112,7 @@ struct HeaderBranch {
     body_is_then: bool,
 }
 
-fn parse_header_branch<'a>(
+fn parse_header_branch(
     view: &View<'_>,
     header: u32,
     params: &core::ops::Range<usize>,
@@ -492,7 +492,7 @@ fn verified_slab_access(
 
 /// Parses a single counted loop `(header, body)` given its entering predecessor `enter_pred` and
 /// incoming argument list `pre_args`.
-fn parse_simple_loop<'a>(
+fn parse_simple_loop(
     view: &View<'_>,
     header: u32,
     enter_pred: u32,
@@ -582,7 +582,7 @@ struct FusionPlan {
     omit: GuardedVec<bool>,
 }
 
-fn find_fusion_candidate<'a>(
+fn find_fusion_candidate(
     view: &View<'_>,
 ) -> Option<FusionPlan> {
 
@@ -1410,7 +1410,7 @@ struct InterchangePlan {
     in_nest: GuardedVec<bool>,
 }
 
-fn find_interchange_candidate<'a>(
+fn find_interchange_candidate(
     view: &View<'_>,
 ) -> Option<InterchangePlan> {
 

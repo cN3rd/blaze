@@ -114,7 +114,7 @@ pub struct FastRecord {
 /// from the new item layer, bottom.md). A pure function of what it reads: it returns its record
 /// or the records it lacks, and never waits. Its driver calls it for each [`Effect::Compile`].
 pub trait Compiler {
-    fn compile<'a>(&mut self, key: CodeKey) -> Result<Made<FastRecord>, Why>;
+    fn compile(&mut self, key: CodeKey) -> Result<Made<FastRecord>, Why>;
 }
 
 /// How one entry of a compile ended, as its driver hands it back. One lifetime: a record's

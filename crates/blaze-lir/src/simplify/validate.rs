@@ -22,7 +22,6 @@
 //! allocator only. Scratch storage is scoped to a validation run.
 
 
-use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 
 use super::{semproof::compatible_signatures, set_at, trunc_u32, trunc_u64};
@@ -232,7 +231,7 @@ struct ScalarAbi {
 
 /// Checks ABI signature compatibility between `before` and `after`:
 /// same entry parameter count & scalar integer/bool (`i1`..`i64`) types, and matching return type.
-fn check_compatible_abi<'a>(
+fn check_compatible_abi(
     before: View<'_>,
     after: View<'_>,
 ) -> Result<Option<ScalarAbi>, alloc::collections::TryReserveError> {

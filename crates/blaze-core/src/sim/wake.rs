@@ -33,7 +33,6 @@
 //! not drive itself (blaze-http's `serve`), as a server process does on a real one. Its
 //! effects count in [`crate::Driver::in_flight`], which is the machine's.
 
-use rand_xoshiro::rand_core::Rng as _;
 use std::{
     ops::Range,
     sync::{

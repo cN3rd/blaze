@@ -1323,7 +1323,7 @@ pub(crate) const BUFFER: usize = 64 << 10;
 
 #[cfg(test)]
 mod tests {
-    use rand_xoshiro::rand_core::Rng as _;
+    
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::{

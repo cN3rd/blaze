@@ -34,7 +34,7 @@ fn push_old_lsof_record<'t>(
 /// per line, a record flushed at each `f`, a numeric `f` counted, an `IPv4`/`IPv6` record a
 /// socket split at `->`, its port the local end's last `:` segment, an empty state `LISTEN`
 /// unconnected and `ESTABLISHED` connected, an empty protocol `TCP`; `REG`/`VREG` a file.
-fn old_lsof_json<'a>(pid: u32, text: &str) -> String {
+fn old_lsof_json(pid: u32, text: &str) -> String {
     {
         let mut fd_count: u32 = 0;
         let mut sockets = Vec::<OldLsofRow<'_>>::new();

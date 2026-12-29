@@ -315,7 +315,7 @@ struct CfgInfo {
     cfg: CfgAnalysis,
 }
 
-fn build_cfg_info<'a>(
+fn build_cfg_info(
     view: &View<'_>,
 ) -> Result<CfgInfo, SimplifyError> {
 
@@ -2527,7 +2527,7 @@ fn resolve_trampoline(
     Some((blk, args_start, args_len))
 }
 
-fn match_compare_swap_diamond<'a>(
+fn match_compare_swap_diamond(
     view: &View<'_>,
     cfg: &CfgInfo,
     blk: u32,

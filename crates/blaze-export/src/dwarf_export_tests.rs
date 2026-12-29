@@ -9,7 +9,7 @@ use crate::check;
 use crate::{Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records,
     export_records_par_with_debug_lines, export_records_with_debug_lines, SequentialExportRunner};
 
-fn record<'a>(code: &[u8], platform: Platform) -> crate::TestResult<RecordBytes> {
+fn record(code: &[u8], platform: Platform) -> crate::TestResult<RecordBytes> {
     let mut emitted = Emitted::new();
     emitted.code.extend_from_slice(code);
     let sealed = if platform.is_x86_64() { seal_x86_64(emitted) } else { seal(emitted) }?;

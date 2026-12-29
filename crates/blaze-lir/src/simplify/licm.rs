@@ -125,7 +125,7 @@ struct HeaderGroupedLoops {
     latch_data: GuardedVec<u32>,
 }
 
-impl<'a> HeaderGroupedLoops {
+impl HeaderGroupedLoops {
     fn build(
         blocks: usize,
         dom: &CfgAnalysis,

@@ -330,8 +330,8 @@ pub fn extract_impl_proofs<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{ItemIdx, ItemKind, ZirProofKind, ZirView, extract_impl_proofs, extract_trait_laws};
-    use crate::{Edition, Extensions, lower_file};
+    use super::{ItemIdx, ItemKind, ZirView};
+    
 
     fn item_index(view: ZirView<'_>, kind: ItemKind) -> Result<ItemIdx, alloc::string::String> {
         let index = view.item_kind.iter().position(|&byte| byte == kind.byte())

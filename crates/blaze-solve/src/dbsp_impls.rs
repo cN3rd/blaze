@@ -433,7 +433,7 @@ impl TraitImpls {
 }
 
 // OrderMap has no entry API. Populate a missing bucket before publishing it.
-pub(crate) fn update_bucket<'storage, K: Eq + Hash, V, R>(
+pub(crate) fn update_bucket<K: Eq + Hash, V, R>(
     map: &mut OrderMap<K, V, foldhash::fast::FixedState>,
     key: K,
     make: impl FnOnce() -> V,

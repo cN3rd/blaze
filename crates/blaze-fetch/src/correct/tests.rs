@@ -1,6 +1,5 @@
 //! Each rule of the correction has a fixture that fails without it.
 
-use alloc::alloc::Global;
 use semver::Version;
 
 use super::{Refused, Row, TABLE, Table, Text};

@@ -281,7 +281,7 @@ mod threads {
         atomic::{AtomicUsize, Ordering},
     };
 
-    use super::super::{Access, Table, TablePlant};
+    use super::super::{Access, Table};
     use crate::{Cache, FileName};
 
     /// Open test descriptors, counted down as each closes.

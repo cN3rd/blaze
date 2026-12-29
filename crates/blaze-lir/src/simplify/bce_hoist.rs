@@ -24,7 +24,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
-use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -430,7 +429,7 @@ fn collect_scaled_ivs(
 
 /// Discovers all single-preheader counted natural loops (`start..bound`, step `+1`) with
 /// `BlockKind::Normal` headers, plus a mask of every natural loop's own header/latch exit blocks.
-fn discover_counted_loops<'a>(
+fn discover_counted_loops(
     view: &View<'_>,
     cfg: &CfgInfo,
 ) -> (GuardedVec<CountedLoop>, GuardedVec<bool>) {
@@ -1274,7 +1273,7 @@ pub(super) fn extract_scratch_rels(
 
 /// Collects relational facts from `Op::Assume` instructions along the dominator chain ending at
 /// `preheader` (bounded walk, unpacking up to 8 `Op::And` conjuncts per assume).
-pub(super) fn collect_dominating_assumes<'a>(
+pub(super) fn collect_dominating_assumes(
     view: &View<'_>,
     cfg: &CfgAnalysis,
     preheader: u32,
@@ -1616,7 +1615,7 @@ struct VersionPlan {
     escaped_vals: GuardedVec<u32>,
 }
 
-fn find_version_plan<'a>(
+fn find_version_plan(
     view: &View<'_>,
     opts: BceHoistOpts,
 ) -> Option<VersionPlan> {

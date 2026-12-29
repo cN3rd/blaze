@@ -133,7 +133,7 @@ struct UnrollPlan {
     promoted_exits: GuardedVec<usize>,
 }
 
-fn find_unrollable_loop<'a>(
+fn find_unrollable_loop(
     view: &View<'_>,
 ) -> Option<UnrollPlan> {
 
@@ -1977,7 +1977,7 @@ struct RotateCfg {
     uses: GuardedVec<(u32, Option<usize>)>,
 }
 
-fn rotate_cfg<'a>(
+fn rotate_cfg(
     view: View<'_>,
 ) -> RotateCfg {
 
@@ -2005,7 +2005,7 @@ use NotRotated as No;
 
 /// The plan for rotating the loop headed by block `h`, or why there is none. Every condition
 /// the rewrite ([`rewrite_rotation`]) relies on is checked here; it checks nothing again.
-fn plan_rotation<'a>(
+fn plan_rotation(
     view: View<'_>,
     h: usize,
     cfg: &RotateCfg,

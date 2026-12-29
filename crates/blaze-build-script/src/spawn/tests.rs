@@ -1,6 +1,5 @@
 //! Spawn record, guest memory and Linux ABI invariants.
 
-use core::str::FromStr;
 use core::fmt::Write as _;
 
 use blaze_ids::ContentId;

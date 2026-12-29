@@ -190,14 +190,14 @@ impl core::error::Error for HeadError {}
 /// test's asks sorted and each once, reads sorted by name and each once, so equal input gives
 /// equal bytes. A test given twice, a read given two digests or a read asked and not given is
 /// refused.
-pub fn encode<'b>(
+pub fn encode(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
 ) -> Result<GuardedVec<u8>, HeadError> {
     encode_rows(rows, reads)
 }
 
-fn encode_rows<'b>(
+fn encode_rows(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
 ) -> Result<GuardedVec<u8>, HeadError> {

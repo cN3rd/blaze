@@ -4,7 +4,6 @@
 //! setting (rule 78). `Off` is the strategy when no sandbox runs on this machine: it refuses every
 //! spawn by name and never runs the program natively (rule 3; D92, D94).
 
-use core::str::FromStr;
 use core::fmt;
 
 use std::string::String;

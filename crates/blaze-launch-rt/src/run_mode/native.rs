@@ -21,7 +21,7 @@ pub(super) enum NativeState {
     Loaded(Loaded),
 }
 
-impl<'a> RunMode {
+impl RunMode {
     /// `Down::Native { library, words }`: declares each pair (as `Declare` does: the parent's
     /// slot number for the symbol, fixed for the run) and asks the driver to load `library`.
     /// Newly declared slots are stubbed by the load itself (`NativeLoad::start`, before any word

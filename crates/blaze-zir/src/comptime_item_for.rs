@@ -1508,15 +1508,13 @@ fn parse_error_to_item_for_error(err: ParseError) -> ItemComptimeForError {
 
 #[cfg(test)]
 mod tests {
-    use blaze_comptime_sys::comptime::prim_lists::PRIM_TYPE_NAMES;
+    
 
-    use super::{ String, Edition, ExpandedFileItemFors, ItemComptimeForError,
-        ItemForBinding, ItemKind, MAX_ITEM_FOR_NESTING, TextHead, count_top_level_items,
-        expand_file_item_comptime_fors, expand_item_comptime_for_to_slab,
-        extract_item_comptime_for_blocks, lower_file, parse_item_for_binding,
+    use super::{ Edition, ExpandedFileItemFors, ItemComptimeForError,
+        ItemForBinding, parse_item_for_binding,
         substitute_type_bindings,
     };
-    use crate::{ItemIdx, extract_impl_receiver_name};
+    
 
     #[test]
     fn associated_type_labels_preserve_their_names_but_not_their_arguments() -> Result<(), &'static str> {

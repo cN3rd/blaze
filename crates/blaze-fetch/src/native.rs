@@ -20,7 +20,6 @@
 
 
 use crate::unpack::Inflate;
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::string::String;
 use blaze_ids::{ContentId, Hasher};
@@ -307,7 +306,7 @@ pub fn verify<'b>(
 
 /// The record of a verified native archive, written into `out`, its tree compared to the
 /// pin's.
-pub fn record_in<'a, S: Sink>(
+pub fn record_in<S: Sink>(
     verified: Verified<'_>,
     archive: &Archive,
     limits: &Limits,

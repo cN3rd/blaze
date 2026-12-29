@@ -1144,7 +1144,7 @@ fn named(error: &io::Error, what: &str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use rand_xoshiro::rand_core::Rng as _;
+    
     use std::{
         collections::{BTreeMap, BTreeSet},
         io,

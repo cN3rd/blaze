@@ -843,15 +843,14 @@ fn derive_child_hash(
 mod tests {
     use blaze_comptime_sys::comptime::{
         AssocItemTemplate, ComptimeTypeArena, FieldDesc, PrimType, StructRepr, TypeKey,
-        expand_impl_for, synthesize_partial, synthesize_soa_columns,
+        expand_impl_for,
     };
 
     use super::{
-        AssocItemKind, Edition, ExistingAssocItem, Extensions, FieldVis, ItemIdx, ItemKind,
-        blaze_flags, expand_impl_for_to_slab, expand_impl_for_to_slab_with_verification,
+        Edition, Extensions, ItemIdx, expand_impl_for_to_slab, expand_impl_for_to_slab_with_verification,
         extract_comptime_for_blocks,
-        extract_comptime_for_template_items, extract_comptime_type_alias, extract_explicit_impl_items,
-        extract_impl_receiver_name, inst_flags, synthesize_struct_slab, synthesized_item_detail_text,
+        extract_comptime_for_template_items,
+        extract_impl_receiver_name, inst_flags,
         template_fn_modifiers,
     };
     use crate::lower_file;

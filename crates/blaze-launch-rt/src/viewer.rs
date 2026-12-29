@@ -374,7 +374,7 @@ struct Loop {
     _viewer_lock: std::os::fd::OwnedFd,
 }
 
-impl<'a> Loop {
+impl Loop {
     fn new(config: &ViewerConfig, listener: TcpListener, watch: Watch, viewer_lock: std::os::fd::OwnedFd, now: Duration) -> Loop {
         Loop {
             idle_expiry: config.idle_expiry,
@@ -702,7 +702,7 @@ impl<'a> Loop {
 }
 
 /// What `conn` sent, read without waiting, then taken: a request answered, a viewer's frames.
-fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
+fn read_conn(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
     let room = match conn.phase {
         Phase::Reading => MAX_HTTP_HEADER_BYTES,
         Phase::Ws => MOST_CLIENT_FRAME + MOST_FRAME_HEADER,
@@ -751,7 +751,7 @@ fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
 
 /// `conn`'s request answered once its headers are in: a viewer's upgrade, or one answer and
 /// the close.
-fn answer<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
+fn answer(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
     let Some(end) = find_header_end(conn.inbox.as_slice()) else {
         if conn.inbox.len() >= MAX_HTTP_HEADER_BYTES {
             conn.gone = true;
@@ -819,7 +819,7 @@ fn answer<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
 }
 
 /// The answer to `method path?query`, queued in `out`.
-fn route<'a>(
+fn route(
     method: &str,
     path: &str,
     query: &str,
@@ -890,7 +890,7 @@ fn close(conn: &mut Conn, now: Duration) {
 
 /// A viewer's whole frames taken from the front of its inbox: a close answered and the
 /// connection closed, a ping answered with its pong, the rest passed over.
-fn take_frames<'a>(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
+fn take_frames(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
     let mut at = 0;
     while let Some(rest) = conn.inbox.get(at..) {
         let (opcode, size, start, len, mask) = match client_frame(rest) {
@@ -1074,7 +1074,7 @@ fn report(what: core::fmt::Arguments<'_>) {
 }
 
 /// `<dir>/<name><suffix>` and a NUL: a `CStr`, or (without the NUL, [`path_of`]) a `Path`.
-fn file_path<'a>(dir: &[u8], name: &str, suffix: &str) -> Vec<u8> {
+fn file_path(dir: &[u8], name: &str, suffix: &str) -> Vec<u8> {
     {
         let mut path = Vec::with_capacity(dir.len() + name.len() + suffix.len() + 2);
         path.extend_from_slice(dir);

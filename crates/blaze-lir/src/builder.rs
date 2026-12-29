@@ -30,7 +30,6 @@
 use alloc::{vec::Vec};
 use core::hash::BuildHasher;
 
-use arrayvec::ArrayVec;
 use blaze_format::SpanRef;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -2509,7 +2508,7 @@ struct Words {
 
 }
 
-impl<'a> Words {
+impl Words {
     #[inline]
     fn new() -> Self {
 

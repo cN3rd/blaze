@@ -12,7 +12,7 @@
 
 use super::{
     Block, BlockKind, Broke, BuildError, Builder, CELLS, CX, Config, Conv, CoroutineError, Event,
-    Fault, Flags, Full, Func, Gen, Made, MemAttrs, Op, PENDING, POISONED, PREFIX, Param, Plant,
+    Fault, Flags, Full, Func, Gen, Made, MemAttrs, Op, PENDING, PREFIX, Param, Plant,
     READY, RefId, RefKind, STATE, Shape, SlotKind, Split, Stop, Tape, Ty, Val, Variadic, World,
     agree, check, own_sig, run, split, split_error,
 };

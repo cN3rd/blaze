@@ -5165,7 +5165,7 @@ mod tests {
         b.ret(&[total]);
     }
 
-    fn compile_via_func_sink<'a>(
+    fn compile_via_func_sink(
         build_fn: impl FnOnce(&mut Builder<Full>),
     ) -> (blaze_tier::Emitted, usize) {
         let mut b: Builder<Full> = Builder::new(64);

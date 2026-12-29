@@ -11,7 +11,7 @@
 //! Run with: `lanecheck.sh blaze-emit test quad_tests` (filter) — prints
 //! `test blaze-emit: exit 0; 4 passed, 0 failed` on an arm64 Mac.
 
-use crate::test_support::{must_ok_msg, must_some_msg};
+use crate::test_support::must_ok_msg;
 
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::Conv;

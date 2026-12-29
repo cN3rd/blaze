@@ -6,7 +6,6 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 pub(super) use common::{TestBytes, TestResult, guard_bytes};
-use common::guard;
 use crate::bytes::{get16 as r16, get32 as r32, get64 as r64};
 
 use core::fmt::Write as _;

@@ -2,8 +2,6 @@
 // #![deny(blaze::sans_io_core)]
 
 use crate::splitmix64 as mix;
-use std::collections::TryReserveError as AllocFailure;
-use std::num::TryFromIntError as Narrowed;
 
 use core::alloc::Allocator;
 use std::vec::Vec;

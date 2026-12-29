@@ -873,7 +873,7 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod tests {
-    use rand_xoshiro::rand_core::{Rng, SeedableRng};
+    use rand_xoshiro::rand_core::SeedableRng;
     use rand_xoshiro::SplitMix64;
 
     use super::super::{

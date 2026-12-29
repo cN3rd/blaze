@@ -6,8 +6,6 @@ use crate::ids::{ExprId, List, Name};
 use crate::ty::{Ty, TypeCtx};
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;
-#[cfg(test)]
-use crate::error::{CheckError, Malformed};
 use crate::machine::Machine;
 use crate::world::World;
 

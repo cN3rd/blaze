@@ -595,7 +595,7 @@ impl fmt::Debug for Outline {
 
 #[cfg(test)]
 mod extensions_tests {
-    use blaze_surface::ItemKind;
+    
 
     use super::{
     Assembled, Bodies, Edition, Extensions, ItemIndex, OutlineScratch, chain_at, outline, outline_auto_extensions, parser_edition,

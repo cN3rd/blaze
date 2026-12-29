@@ -56,7 +56,7 @@ pub struct Heat {
     pub(crate) plant: Plant,
 }
 
-impl<'a> Heat {
+impl Heat {
     pub fn new(slots: u32, config: Config) -> Result<Heat, Error> {
         if config.bound == 0 {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });

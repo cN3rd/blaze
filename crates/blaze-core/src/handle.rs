@@ -748,7 +748,7 @@ impl<'io, K, V> HandleTable<'io, K, V> {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroU32;
+    
 
     use super::with_brand;
     use blaze_sim::{Broke, Config};

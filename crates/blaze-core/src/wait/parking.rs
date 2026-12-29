@@ -498,7 +498,7 @@ mod theorems {
     use blaze_sim::{Broke, Config, Tape, check};
 
     use super::{
-        AtomicU32, Clock, Deadline, Duration, EMPTY, Ended, Futex, Ordering, PARKED, ParkPlant,
+        AtomicU32, Clock, Deadline, Duration, EMPTY, Ended, Futex, Ordering, ParkPlant,
         Shared, Shown, Step, Still, Timed, WaitError, Waited, Woke,
         a_park_is_ready_exactly_for_a_token, a_park_keeps_its_deadline,
         a_park_left_alone_returns_or_sleeps, answers, keeps, no_unpark_is_lost, park, parks,

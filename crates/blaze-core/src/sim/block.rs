@@ -35,7 +35,6 @@
 
 use core::fmt;
 use rand_xoshiro::SplitMix64;
-use rand_xoshiro::rand_core::Rng as _;
 
 use crate::wide_len;
 

@@ -394,7 +394,7 @@ mod tests {
         Symbol([tag; 32])
     }
 
-    fn seal_a64_fn<'a>(
+    fn seal_a64_fn(
         imm: u16,
         callee: Option<Symbol>,
         outside: Option<&str>,
@@ -437,7 +437,7 @@ mod tests {
         Ok(encoded(&sealed))
     }
 
-    fn seal_x64_fn<'a>(
+    fn seal_x64_fn(
         imm: u32,
         callee: Option<Symbol>,
         rodata: Option<Symbol>,

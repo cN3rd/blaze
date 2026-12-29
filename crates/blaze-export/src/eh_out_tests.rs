@@ -84,7 +84,7 @@ fn sym(name: &str) -> Symbol {
 
 /// A sealed, encoded `bzcode10` record of `code` with GOT call/load sites `(at, target)`, calls
 /// of C names, and (when `frame` is given) its unwind rows.
-fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> Result<RecordBytes, FormError> {
+fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> Result<RecordBytes, FormError> {
     let mut r = Emitted::new();
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
@@ -109,7 +109,7 @@ fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame
 
 /// `main` (plain frame, one cleanup row), `thrower` (plain frame, no rows: raises a zeroed
 /// exception through `_Unwind_RaiseException`), `personality` (no frame description).
-fn records<'a>() -> Result<[RecordBytes; 3], FormError> {
+fn records() -> Result<[RecordBytes; 3], FormError> {
     let main = rec(
         &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, MOV_W0_1, B_PLUS_8, MOV_W0_42, ADRP_X16, LDR_X16, BLR_X16],
         &[(8, Target { space: Space::Func, symbol: sym("thrower") })],

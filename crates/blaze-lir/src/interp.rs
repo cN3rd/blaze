@@ -1492,7 +1492,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         Ok(())
     }
 
-    fn enter<'v, 'a>(
+    fn enter<'v>(
         &mut self,
         verified: crate::Verified<'v>,
         args: &[SimVal],

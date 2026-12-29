@@ -73,7 +73,7 @@ fn datum(place: Place, bytes: &[u8], words: &[(u32, Option<Target>, i64)]) -> Ve
     encoded_datum(&sealed)
 }
 
-fn encoded_datum<'a>(sealed: &SealedDatum) -> Vec<u8> {
+fn encoded_datum(sealed: &SealedDatum) -> Vec<u8> {
     let mut out = Vec::new();
     sealed.encode(&mut out);
     out

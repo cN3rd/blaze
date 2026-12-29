@@ -19672,7 +19672,7 @@ mod tests {
 
     #[test]
     fn misel_ipra_call_clobbers_survive_pre_ra_mopt_block_relocation() {
-        use blaze_code::record::{Symbol, Target};
+        use blaze_code::record::Symbol;
         use blaze_tier::{CallClobbers, RegSet};
 
         let alloc = test_alloc();

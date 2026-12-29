@@ -35,7 +35,6 @@ use core::cmp::Ordering;
 use core::fmt;
 use core::fmt::Write as _;
 
-use alloc::collections::TryReserveError;
 use alloc::vec::Vec as OwnVec;
 
 /// 6-byte magic header identifying a Blaze zero-copy package index.

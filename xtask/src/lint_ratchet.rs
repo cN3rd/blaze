@@ -58,7 +58,6 @@ use blaze_lint::{
     },
 };
 use crate::util::{universal_newlines, read_text};
-use tempfile::TempDir;
 use crate::util::finding::{self, Finding};
 use crate::util::{is_space, is_word, lstrip};
 use regex::Regex;

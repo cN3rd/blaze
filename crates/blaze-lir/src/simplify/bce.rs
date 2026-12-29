@@ -1553,7 +1553,7 @@ struct ActiveFacts {
     work_ops: core::cell::Cell<usize>,
 }
 
-impl<'a> ActiveFacts {
+impl ActiveFacts {
     fn new(len: usize) -> Self {
 
 
@@ -1575,7 +1575,7 @@ impl<'a> ActiveFacts {
     }
 }
 
-impl<'a> ActiveFacts {
+impl ActiveFacts {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint { rels: self.facts.len(), bools: self.bool_undo.len() }
     }
@@ -1984,7 +1984,7 @@ struct FactScopes {
     path: GuardedVec<u32>,
 }
 
-impl<'a> FactScopes {
+impl FactScopes {
     fn enter(
         &mut self,
         view: &View<'_>,

@@ -8,7 +8,7 @@
 
 use core::cell::Cell;
 use core::num::NonZeroU32;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::Ordering;
 use core::time::Duration;
 use std::sync::Once;
 

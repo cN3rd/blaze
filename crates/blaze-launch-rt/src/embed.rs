@@ -98,7 +98,7 @@ impl<'a> BootImage<'a> {
     /// mapped area pages (the dual write view still names the original pages).
     // SAFETY: the caller supplies exclusive destinations. Installation finishes
     // all copying and page replacement before the caller can publish them.
-    pub(crate) unsafe fn install<'s>(
+    pub(crate) unsafe fn install(
         self,
         code: &mut sys::Code,
         data: usize,

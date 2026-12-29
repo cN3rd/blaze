@@ -297,7 +297,7 @@ struct ScopedGvn {
     undo: GuardedVec<usize>,
 }
 
-impl<'a> ScopedGvn {
+impl ScopedGvn {
     fn new(hint_insts: usize) -> Self {
 
         // At most two bindings per instruction (original and reduced form)
@@ -560,7 +560,7 @@ struct ScopedCtxEq {
     links: GuardedVec<(EClassId, EClassId)>,
 }
 
-impl<'a> ScopedCtxEq {
+impl ScopedCtxEq {
     fn new() -> Self {
 
         Self {
@@ -837,7 +837,7 @@ fn dominating_br_edge_fact(
 
 /// Enters a dominator-scoped contextual fact (`cond_cls == truth`) from an `Op::Assume` or a
 /// dominating `Op::Br` edge into the active color.
-fn assert_contextual_fact<'a>(
+fn assert_contextual_fact(
     view: &View<'_>,
     eg: &AeGraph,
     inst_class: &[u32],
@@ -1195,7 +1195,7 @@ struct AeGraph {
     enode_next: GuardedVec<u32>,
 }
 
-impl<'a> AeGraph {
+impl AeGraph {
     fn new(hint_insts: usize) -> Self {
 
         let cap = hint_insts.max(32).min((usize::MAX / 2) / 128);
@@ -1921,7 +1921,7 @@ fn memory_action(view: &View<'_>, inst: usize) -> MemoryAction {
 /// edge escaping a previously scanned subtree that could reach this root's
 /// frontier was already marked by the deeper definition. Each block and
 /// outgoing edge therefore needs only one visit.
-fn memory_frontier<'a>(
+fn memory_frontier(
     view: &View<'_>,
     dom: &CfgAnalysis,
 ) -> Result<GuardedVec<bool>, SimplifyError> {
@@ -2009,7 +2009,7 @@ pub(super) fn unstable_values(view: &View<'_>) -> bool {
 }
 
 /// Runs the single-pass Cranelift-style Acyclic E-Graph optimizer on `view`.
-pub fn aegraph_optimize<'a>(
+pub fn aegraph_optimize(
     view: View<'_>,
     opts: AegraphOpts,
 ) -> Result<AegraphOutput, SimplifyError> {
@@ -2018,7 +2018,7 @@ pub fn aegraph_optimize<'a>(
 
 /// Apply verified call laws in the caller's reference namespace. Fold in
 /// original argument order before canonicalizing commutative GVN keys.
-pub fn aegraph_optimize_with_laws<'a>(
+pub fn aegraph_optimize_with_laws(
     view: View<'_>,
     opts: AegraphOpts,
     laws: AlgebraicLawTable<'_>,
@@ -4120,7 +4120,7 @@ fn note_contextual_rewrite(used_color: bool, value: &mut bool, stats: &mut Aegra
     }
 }
 
-fn register_folded_int<'a>(
+fn register_folded_int(
     eg: &mut AeGraph,
     gvn: &mut ScopedGvn,
     ty: u16,
@@ -4148,7 +4148,7 @@ fn register_folded_int<'a>(
     eg.make_int_const(ty, inst_u32, val)
 }
 
-fn register_folded_float<'a>(
+fn register_folded_float(
     eg: &mut AeGraph,
     gvn: &mut ScopedGvn,
     ty: Ty,
@@ -4308,7 +4308,7 @@ fn record_binary_shape(
     clippy::too_many_arguments,
     reason = "hot-path inline reassociation taking split e-graph, GVN, scalar type, operand classes, and constants"
 )]
-fn try_inline_reassoc<'a>(
+fn try_inline_reassoc(
     eg: &mut AeGraph,
     gvn: &mut ScopedGvn,
     rule: BinaryRule,
@@ -4543,7 +4543,7 @@ fn try_inline_reassoc<'a>(
 /// Reuses an existing dominating constant e-class when available in `gvn`, else allocates a
 /// synthetic constant e-class (materialized inline right before use during elaboration).
 #[inline]
-fn lookup_or_synth_int_const<'a>(
+fn lookup_or_synth_int_const(
     eg: &mut AeGraph,
     gvn: &ScopedGvn,
     ty: u16,
@@ -4595,7 +4595,7 @@ impl JumpChoice {
     clippy::too_many_arguments,
     reason = "elaboration phase takes disjoint read-only analysis slices alongside mutable stats and allocator"
 )]
-fn elaborate<'a>(
+fn elaborate(
     view: &View<'_>,
     eg: &AeGraph,
     inst_class: &[u32],

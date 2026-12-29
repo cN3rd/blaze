@@ -1075,7 +1075,7 @@ mod tests {
         }
     }
 
-    fn stack_to_float<'a>(
+    fn stack_to_float(
         op: Op, float: Ty,
     ) -> blaze_lir::VerifiedFunc {
         let mut b = Builder::<Full>::new(64);

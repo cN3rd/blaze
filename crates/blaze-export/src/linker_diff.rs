@@ -635,7 +635,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     use crate::tests::{functions, program, tiny};
     use crate::{Data, DataPlace, DataWord, Platform, TestResult};
     use blaze_code::record::{Space, Symbol, Target};
-    use alloc::string::String;
+    
     use alloc::vec::Vec;
 
     const PLATFORMS: [(Platform, BinaryFormat, &str); 2] = [

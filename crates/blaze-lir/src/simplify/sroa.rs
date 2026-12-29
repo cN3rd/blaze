@@ -228,7 +228,7 @@ fn each_edge(
 /// Resolve structural roots independently of constant offsets. Unreachable
 /// blocks can use pointers in arbitrary order or contain cycles. Mark a path
 /// before following it so a cycle resolves to NONE, then compress the path.
-fn pointer_roots<'a>(view: &View<'_>) -> GuardedVec<u32> {
+fn pointer_roots(view: &View<'_>) -> GuardedVec<u32> {
 
     let mut roots = super::scratch_filled(view.len(), NONE);
     let mut seen = super::scratch_filled(view.len(), false);
@@ -351,7 +351,7 @@ struct Cfg {
     has_unreachable_pred: GuardedVec<bool>,
 }
 
-impl<'a> Cfg {
+impl Cfg {
     fn of(
         view: &View<'_>,
     ) -> Result<Cfg, SimplifyError> {
@@ -1755,7 +1755,7 @@ struct Found {
     slot_fields: GuardedVec<(u32, u32)>,
 }
 
-impl<'a> Found {
+impl Found {
     fn promotes(&self, slot: u32, b: u32) -> bool {
         !self.kept.get(to_idx(slot)).copied().unwrap_or(true)
             && !self
@@ -1802,7 +1802,7 @@ struct Walk<'v> {
     block_acc: GuardedVec<(u32, u32)>,
 }
 
-impl<'a> Walk<'_> {
+impl Walk<'_> {
     fn inst(&mut self, at: usize, reachable: bool) -> Result<(), SimplifyError> {
         let view = self.view;
         let op = view.op(at);
@@ -1955,7 +1955,7 @@ impl<'a> Walk<'_> {
 
 /// Copy partners form undirected components. Resolve them once, then propagate
 /// each round's additional vetoes by marking their representative.
-fn copy_components<'a>(
+fn copy_components(
     slots: usize,
     accesses: &[Access],
 ) -> GuardedVec<u32> {
@@ -2064,7 +2064,7 @@ const MAX_COPY_PROP_ROUNDS: usize = 64;
 const MAX_PROP_FIELDS: usize = 16_384;
 
 /// Walk reachable blocks in reverse postorder (definitions before uses), then unreachable ones.
-fn scan<'v, 'a>(
+fn scan<'v>(
     view: View<'v>,
     cfg: &Cfg,
 ) -> Result<Walk<'v>, SimplifyError> {
@@ -2344,7 +2344,7 @@ fn split_accesses(
     emit_splits(&view, &plan).map(Some)
 }
 
-fn find<'a>(
+fn find(
     w: Walk<'_>,
     cfg: &Cfg,
 ) -> Result<Found, SimplifyError> {
@@ -2620,7 +2620,7 @@ struct PlannedRegion {
     store_backs: usize,
 }
 
-impl<'a> Found {
+impl Found {
     fn plan_regions(
         &mut self,
         view: &View<'_>,
@@ -2843,7 +2843,7 @@ struct Phis {
     field: GuardedVec<u32>,
 }
 
-impl<'a> Phis {
+impl Phis {
     fn of(&self, b: u32) -> Result<core::ops::Range<u32>, SimplifyError> {
         let i = to_idx(b);
         let start = self.start.get(i).copied().ok_or_else(|| layout_error(0))?;
@@ -2855,7 +2855,7 @@ impl<'a> Phis {
 /// Places each field's parameters at the iterated dominance frontier of its defining blocks,
 /// where the field is live; keeps the slot of a field that would need one where an edge
 /// carries no arguments.
-fn place<'a>(
+fn place(
     view: &View<'_>,
     cfg: &Cfg,
     found: &mut Found,
@@ -3116,7 +3116,7 @@ struct Reaching {
     undo: GuardedVec<Undo>,
 }
 
-impl<'a> Reaching {
+impl Reaching {
     fn read(&self, slot: u32, field: u32) -> Result<Def, SimplifyError> {
         let &(generation, value) = self.fields.get(to_idx(field)).ok_or_else(|| layout_error(0))?;
         let &active = self.generation.get(to_idx(slot)).ok_or_else(|| layout_error(0))?;
@@ -3162,7 +3162,7 @@ struct Renamed {
 }
 
 /// One walk down the dominator tree, an explicit stack and an undo log of field values.
-fn rename<'a>(
+fn rename(
     view: &View<'_>,
     cfg: &Cfg,
     found: &Found,
@@ -3418,7 +3418,7 @@ struct Out {
     fixups: GuardedVec<(u32, bool, u32)>,
 }
 
-impl<'a> Out {
+impl Out {
     fn rewrite(view: &View<'_>) -> Self {
 
 

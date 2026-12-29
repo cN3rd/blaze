@@ -290,7 +290,7 @@ fn json(line: u32, error: serde_json::Error) -> IndexRefused {
 
 /// The index file `bytes` of the crate `name` (the file's name: lower case, as asked) parsed
 /// into its record, `validator` the answer's, every buffer in `alloc`: see the module.
-pub fn parse_in<'a>(
+pub fn parse_in(
     name: &str,
     bytes: &[u8],
     validator: Validator<'_>,

@@ -1641,7 +1641,7 @@ pub(crate) fn optimize_opt_midend<'i>(
 /// [`Staged::finalize`] runs [`VerifiedFunc::new`] once at mid-end exit (zero soundness loss).
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "mid-end verification test entry point")]
-pub(crate) fn optimize_opt_midend_with_verify<'i, 'a>(
+pub(crate) fn optimize_opt_midend_with_verify<'i>(
     input: Verified<'i>,
     names: Option<&dyn Names>,
     machine: Machine,

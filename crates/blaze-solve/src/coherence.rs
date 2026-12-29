@@ -494,7 +494,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule
 /// another item's `ConstParam(i)` as this impl's, and made the impl's type parameter `i` a
 /// const as soon as such an item had been built: the result of checking a body depended on
 /// what was checked before it (tests/front2_order.rs in blaze-ladder).
-pub fn fresh_for<'a, T: Tys>(tys: &mut T, s: &mut Scratch, h: &ImplHeader<'_>, ) -> Result<Vec<Ty>, SolveError> {
+pub fn fresh_for<T: Tys>(tys: &mut T, s: &mut Scratch, h: &ImplHeader<'_>, ) -> Result<Vec<Ty>, SolveError> {
     let (regions, is_const) = impl_params(s, h)?;
     let mut v = Vec::with_capacity(crate::index(h.generics));
     for kind in param_kinds(regions, &is_const) {
@@ -509,7 +509,7 @@ fn param_kinds(regions: u32, is_const: &[bool]) -> impl Iterator<Item = VarKind>
     )
 }
 
-pub(crate) fn fresh_args<'a, T: Tys>(
+pub(crate) fn fresh_args<T: Tys>(
     tys: &mut T,
     s: &mut Scratch,
     h: &ImplHeader<'_>,
@@ -527,7 +527,7 @@ pub(crate) fn fresh_args<'a, T: Tys>(
 /// `s` by the impl and its header's digest (an impl met as a candidate of many questions
 /// walked its whole header each time: `fresh_for` was 7.9% of a `blaze run`, runner 2's
 /// sample of 2026-11-16). An impl of more than 64 parameters is walked each time.
-pub(crate) fn fresh_for_impl<'a, T: Tys>(
+pub(crate) fn fresh_for_impl<T: Tys>(
     tys: &mut T,
     s: &mut Scratch,
     impl_: Def,
@@ -698,7 +698,7 @@ fn import_list<T: Tys>(tys: &mut T, s: &mut Scratch, p: Portable<'_>, l: List, a
 
 /// An impl header's trait arguments with fresh variables for its generics
 /// (`fresh_impl_header`'s trait ref), and the variables.
-fn fresh_header<'a, T: Tys>(
+fn fresh_header<T: Tys>(
     tys: &mut T,
     s: &mut Scratch,
     h: &ImplHeader<'_>,
@@ -810,7 +810,7 @@ fn orphan_check_inner<T: Tys, F: Facts>(
 /// whether an overlap is allowed (marker traits, reservation impls) is [`permitted`]'s. Impls of
 /// two different traits are disjoint. Each where-clause retains its own binder count.
 /// Leaves `tys` as it found it.
-pub fn overlap<'a, T: Tys, F: Facts>(
+pub fn overlap<T: Tys, F: Facts>(
     solver: &mut Solver,
     tys: &mut T,
     facts: &F,
@@ -824,7 +824,7 @@ pub fn overlap<'a, T: Tys, F: Facts>(
     r
 }
 
-fn overlap_inner<'a, T: Tys, F: Facts>(
+fn overlap_inner<T: Tys, F: Facts>(
     solver: &mut Solver,
     tys: &mut T,
     facts: &F,

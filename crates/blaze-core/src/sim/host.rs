@@ -33,7 +33,6 @@
 //! (`dir_names.rs`). A file made under a name that is a file is refused, as `ENOTDIR` refuses
 //! it, and so is one made where a directory is ([`Sim::cannot_make`]). Watches are told of no directory's making or removal.
 
-use rand_xoshiro::rand_core::Rng as _;
 use std::{
     collections::VecDeque,
     mem,

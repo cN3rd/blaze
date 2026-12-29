@@ -20,7 +20,6 @@ use core::fmt;
 use core::fmt::Write as _;
 
 use arrayvec::ArrayString;
-use arrayvec::CapacityError;
 use blaze_machine::{
     EdgeKind, GraphEdge, HandleOp, Machine, MachineGraph, Request, StateId, StateNode, Turn,
 };

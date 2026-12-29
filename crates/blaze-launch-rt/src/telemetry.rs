@@ -446,7 +446,7 @@ impl MappedRing {
     /// Creates a new file at `path`, sizes it for `cap` events, mmaps it `MAP_SHARED`, and
     /// initializes the ring header.
     pub fn create(path: &core::ffi::CStr, cap: u32) -> Result<MappedRing, TelemetryError> {
-        use rustix::{fs, io, mm};
+        use rustix::{fs, mm};
         let bytes = Telemetry::bytes_for(cap)?;
         // Truncating an existing inode could invalidate another live mapping.
         let flags = fs::OFlags::RDWR | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::CLOEXEC;

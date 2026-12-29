@@ -418,7 +418,7 @@ impl Verified {
 
 #[cfg(test)]
 mod tests {
-    use super::{Boot, ENTRY, FileName, Mapping, SIDECAR_ALLOC, Segment, StoreError, Unverified, Verified, format};
+    use super::{Boot, ENTRY, FileName, Mapping, Segment, StoreError, Unverified, Verified, format};
     use crate::{must_ok, must_some};
     use blaze_ids::ContentId;
     use blaze_keyed::{exec::RecordRef, kind::{Namespace, Tag}};

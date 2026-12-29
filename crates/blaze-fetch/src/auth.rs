@@ -24,7 +24,6 @@
 use alloc::string::{String, ToString};
 use alloc::{string::String as CapString, vec::Vec as CapVec};
 use arrayvec::ArrayString;
-use arrayvec::CapacityError;
 use core::fmt::Write as _;
 
 /// HTTP header name carrying registry credentials (`Authorization`).
@@ -695,7 +694,7 @@ impl core::fmt::Display for AuthError {
 ///   `CARGO_REGISTRY_TOKEN`).
 /// - For a named registry `<name>`: `CARGO_REGISTRIES_<UPPER_UNDERSCORE_NAME>_<SUFFIX>` (e.g.
 ///   `"my-private"` + `"TOKEN"` -> `"CARGO_REGISTRIES_MY_PRIVATE_TOKEN"`).
-pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str) -> String {
+pub fn registry_env_var_in(registry_name: &str, suffix: &str) -> String {
     let mut out = String::new();
     if registry_name == DEFAULT_REGISTRY_NAME {
         write!(out, "{}{}", "CARGO_REGISTRY_", suffix).expect("writing formatted text");
@@ -717,7 +716,7 @@ pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str) -> String {
 ///
 /// Returns `Ok(Some("crates-io"))` for `crates.io`'s sparse index, checks project
 /// `.cargo/config.toml` before `$CARGO_HOME/config.toml`, and normalizes trailing `/` slashes.
-pub fn registry_name_for_index<'a>(
+pub fn registry_name_for_index(
     index_url: &str,
     files: &CredentialsFiles<'_>,
 ) -> Result<Option<String>, AuthError> {
@@ -743,7 +742,7 @@ fn normalize_index_url(url: &str) -> &str {
     stripped.trim_end_matches('/')
 }
 
-fn parse_toml_for_index_name<'a>(
+fn parse_toml_for_index_name(
     file: &'static str,
     text: &str,
     target: &str,
@@ -900,7 +899,7 @@ fn matches_registry_key(path: &[CapString], registry_name: &str, field: &str) ->
     }
 }
 
-fn extract_toml_token<'a>(
+fn extract_toml_token(
     file: &'static str,
     text: &str,
     registry_name: &str,

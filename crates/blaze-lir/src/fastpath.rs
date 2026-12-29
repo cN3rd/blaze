@@ -457,7 +457,7 @@ fn trivial_exit(
     Some(degree.iter().any(|&d| d != 0))
 }
 
-fn partition<'a>(
+fn partition(
     v: View<'_>,
     cfg: &CfgAnalysis,
     opts: FastpathOpts,
@@ -608,7 +608,7 @@ fn fits(params: &[ParamRec], selector: bool, opts: FastpathOpts) -> bool {
     ints <= opts.max_int_regs && fps <= opts.max_fp_regs && (!opts.win64 || ints <= 4)
 }
 
-fn layout<'a>(
+fn layout(
     v: View<'_>,
     cfg: &CfgAnalysis,
     p: &Partition,

@@ -344,7 +344,7 @@ impl HeaderKeys {
 /// Plan OSR for a verified function using the emitter's reachable block order,
 /// inverse positions (`NONE` for unreachable blocks), and instruction owners.
 /// The caller excludes frame layouts that cannot support fixed-offset polls.
-pub fn plan_osr_entries<'a>(
+pub fn plan_osr_entries(
     view: &View<'_>,
     reachable_order: &[usize],
     ord_pos: &[u32],
@@ -405,7 +405,7 @@ struct OsrCfg {
 
 /// Share the verified function's CFG and dominators. Two multi-block searches suffice regardless of
 /// the number of headers or how much of their downstream code overlaps.
-fn osr_cfg<'a>(
+fn osr_cfg(
     view: &View<'_>,
     order: &[usize],
     ord_pos: &[u32],
@@ -544,7 +544,7 @@ struct Buckets {
     data: GuardedVec<u32>,
 }
 
-impl<'a> Buckets {
+impl Buckets {
     fn new(n: usize) -> Self {
 
         Self {
@@ -595,7 +595,7 @@ struct OsrUses {
     overflow: GuardedVec<u32>,
 }
 
-fn osr_uses<'a>(
+fn osr_uses(
     view: &View<'_>,
     inst_block: &[u32],
     region: &[bool],
@@ -1102,7 +1102,7 @@ enum Row {
 }
 
 /// The keys read into rows: sorted, each once, each a value of a type with a word or a slot.
-fn rows<'a>(
+fn rows(
     view: &View<'_>,
     live: &[LiveKey],
 ) -> Result<GuardedVec<Row>, LoopEntryError> {
@@ -1162,7 +1162,7 @@ fn word_form(ty: Ty, ptr_bits: u32) -> Option<WordForm> {
 }
 
 /// Per instruction, its block.
-fn block_of<'a>(
+fn block_of(
     view: &View<'_>,
 ) -> Result<GuardedVec<u32>, LoopEntryError> {
 
@@ -1212,7 +1212,7 @@ fn successors(
 }
 
 /// The blocks reached from `from`, itself included.
-fn reach<'a>(
+fn reach(
     view: &View<'_>,
     from: u32,
 ) -> Result<GuardedVec<bool>, LoopEntryError> {

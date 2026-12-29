@@ -2,7 +2,6 @@
 
 use core::fmt;
 
-use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use alloc::vec::Vec as OwnVec;
 
@@ -575,7 +574,7 @@ impl Drop for PgoSiteTable {
     }
 }
 
-fn scratch<'a, T>(capacity: usize) -> Vec<T> {
+fn scratch<T>(capacity: usize) -> Vec<T> {
     let rows = { Vec::with_capacity(capacity) };
     rows
 }

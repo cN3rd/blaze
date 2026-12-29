@@ -159,14 +159,14 @@ pub struct Summary {
 }
 
 /// The profile of `entries` against `placed`, in `alloc`, with what was seen.
-pub fn attribute<'a>(
+pub fn attribute(
     entries: &[SampleEntry],
     placed: &Placed<'_>,
 ) -> Result<(Profile, Summary), AttributeError> {
     attribute_with(entries, placed, Plant::None)
 }
 
-pub(crate) fn attribute_with<'a>(
+pub(crate) fn attribute_with(
     entries: &[SampleEntry],
     placed: &Placed<'_>,
     plant: Plant,
@@ -231,7 +231,7 @@ pub struct FirstCalls {
     closed: bool,
 }
 
-impl<'a> FirstCalls {
+impl FirstCalls {
     pub fn new() -> FirstCalls {
         FirstCalls { startup: Startup::new(), seen: std::collections::BTreeMap::new(), closed: false }
     }

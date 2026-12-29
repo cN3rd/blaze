@@ -1790,7 +1790,7 @@ mod tests {
         encode_blzpgo, project_verified_weights, project_weights,
     };
 
-    fn encoded<'a>(
+    fn encoded(
         pgo: &PortablePgo<'_>,
         label: &str,
     ) -> alloc::vec::Vec<u8> {

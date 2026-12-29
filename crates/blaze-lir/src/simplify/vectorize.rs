@@ -910,7 +910,7 @@ struct LoopHeader<'a> {
 /// A candidate spans at most two blocks. For each definition record its only
 /// foreign user block, NONE for local uses only, or its own block for multiple
 /// foreign users. Edge arguments are uses in the predecessor.
-fn foreign_users<'a>(
+fn foreign_users(
     view: &View<'_>,
     owners: &[u32],
 ) -> GuardedVec<u32> {

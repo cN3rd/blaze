@@ -94,7 +94,7 @@ impl core::error::Error for OfferError {}
 
 /// The callee bodies offered with `root`'s optimized compile, sorted by instance key, each
 /// instance once. See the module's doc for the choice.
-pub fn offer<'a>(
+pub fn offer(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,
@@ -138,7 +138,7 @@ pub(crate) fn offer_planted(
     offer_inner(root, graph, bound, plant == Plant::IgnoreTotal)
 }
 
-fn offer_inner<'a>(
+fn offer_inner(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,

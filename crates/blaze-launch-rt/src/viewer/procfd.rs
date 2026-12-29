@@ -177,7 +177,7 @@ fn io_refused(call: &'static str, pid: u32, error: &io::Error) -> ResourcesError
 }
 
 #[cfg(target_os = "linux")]
-fn gather_os<'a>(raw: i32, facts: &mut Resources) -> Result<(), ResourcesError> {
+fn gather_os(raw: i32, facts: &mut Resources) -> Result<(), ResourcesError> {
     {
         let pid = facts.pid;
         // A decimal i32 and the longest table name fit in this path.

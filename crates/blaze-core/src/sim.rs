@@ -103,7 +103,6 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use slotmap::{DefaultKey, Key as _, KeyData, SlotMap};
 
-use std::alloc::Global;
 
 pub use self::every_cut::{
     AfterCrash, CrashPoint, FileCut, Inject, KINDS, Kind, Left, Refused, Steps, Sweep, Swept, Tear,
@@ -4553,7 +4552,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use rand_xoshiro::rand_core::Rng as _;
+    
     use std::collections::BTreeMap;
 
     use super::{

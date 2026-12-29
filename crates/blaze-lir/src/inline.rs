@@ -12,7 +12,6 @@
 //!   and remapping `DataRec` relocations and source positions.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::convert::Infallible;
 use core::fmt;
@@ -620,7 +619,7 @@ fn closed_with(
 /// `blaze-emit`'s cleanup-call rule (a plain `Op::Call` inside cleanup aborts on panic rather
 /// than unwinding to an outer handler). Returns an empty vector when `view` has no cleanup or
 /// terminate blocks (fast path: zero allocation).
-fn cleanup_blocks<'a>(
+fn cleanup_blocks(
     view: View<'_>,
 ) -> Result<GuardedVec<bool>, InlineError> {
 
@@ -785,7 +784,7 @@ fn residual_eh_with(
 /// A spliced multi-return has scalar continuation parameters and no whole
 /// value. Index non-projection uses once per caller, even for forward uses.
 /// Verification checks each projection index against the source members.
-fn unprojected_uses<'a>(view: View<'_>) -> GuardedVec<bool> {
+fn unprojected_uses(view: View<'_>) -> GuardedVec<bool> {
 
     let mut used = guard_filled(view.len(), false);
     for at in 0..view.len() {
@@ -1017,7 +1016,7 @@ fn trivial_growth(body: View<'_>) -> u64 {
 }
 
 /// The callee of the call `at` of node `n`, if the trivial site is inlined.
-fn candidate_trivial<'a, 'v>(
+fn candidate_trivial<'v>(
     nodes: &[Node<'v>],
     n: u32,
     at: usize,
@@ -1078,7 +1077,7 @@ fn candidate_trivial<'a, 'v>(
 }
 
 /// The trivial inlining tree, in the output's layout order (preorder): node 0 is the root.
-fn plan_trivial<'a, 'v>(
+fn plan_trivial<'v>(
     view: View<'v>,
     root: BodyId,
     bodies: &'v dyn Bodies,
@@ -1187,7 +1186,7 @@ struct BlockLoop {
 
 /// Compute natural loop depth and co-execution runs on the original CFG. Planning
 /// precedes emission, so splitting a block for a splice cannot split its run.
-fn block_loops<'a>(
+fn block_loops(
     view: View<'_>,
     inherited: u8,
 ) -> Result<GuardedVec<BlockLoop>, InlineError> {
@@ -1322,7 +1321,7 @@ struct MaxHeap<T> {
     data: GuardedVec<T>,
 }
 
-impl<'a, T: Ord> MaxHeap<T> {
+impl<T: Ord> MaxHeap<T> {
     fn new() -> Self {
         Self { data: guard_vec(alloc::vec::Vec::new()) }
     }
@@ -1630,7 +1629,7 @@ struct ExpensiveCopies {
 
 /// Priority-scored planning for [`inline_guided`], canonicalized into DFS preorder for [`emit`].
 #[expect(clippy::too_many_arguments)]
-fn plan_guided<'a, 'v>(
+fn plan_guided<'v>(
     view: View<'v>,
     root: BodyId,
     bodies: &'v dyn Bodies,

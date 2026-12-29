@@ -132,7 +132,7 @@ struct Cfg {
     owner: crate::GuardedVec<u32>,
 }
 
-impl<'a> Cfg {
+impl Cfg {
     fn build(
         view: &View<'_>,
     ) -> Result<Self, SimplifyError> {
@@ -228,7 +228,7 @@ struct CrossUses {
     blocks: crate::GuardedVec<u32>,
 }
 
-impl<'a> CrossUses {
+impl CrossUses {
     fn build(
         view: &View<'_>,
         cfg: &Cfg,
@@ -2515,7 +2515,7 @@ fn eval_global_inst(
 /// Computes sound global static facts (integer constants, `null`, and provably non-null pointers,
 /// including loop-inductive `ptr_add` pointers from `slice::Iter::next`, plus `icmp`/`select`/
 /// bitwise folding over those facts).
-fn compute_global_vals<'a>(
+fn compute_global_vals(
     view: &View<'_>,
     cfg: &Cfg,
 ) -> crate::GuardedVec<EvalVal> {
@@ -3293,7 +3293,7 @@ struct PostScratch {
     dom_stack: crate::GuardedVec<u32>,
 }
 
-impl<'a> PostScratch {
+impl PostScratch {
     fn new(blocks: usize) -> Self {
 
         Self {
@@ -3324,7 +3324,7 @@ struct PostCfg {
     in_edges: crate::GuardedVec<PostInEdge>,
 }
 
-impl<'a> PostCfg {
+impl PostCfg {
     /// Builds `Q` on `D = OldDom(m_block)` (pre-populated in `scratch`), with `threaded` sorted by
     /// `(pred, ordinal)` for `O(log |threaded|)` lookup. Dominance frontiers are computed lazily
     /// only when a parameter of `m_block` actually requires SSA promotion.
@@ -3490,7 +3490,7 @@ struct LiveDefs {
     phis: crate::GuardedVec<u32>,
 }
 
-impl<'a> LiveDefs {
+impl LiveDefs {
     fn new(nodes: usize) -> Self {
 
         Self {
@@ -3621,7 +3621,7 @@ struct ThreadAnalysis<'a, 'v> {
 /// When `allow_promotions` is `false` (another block already contributed edges to the current
 /// round), any block that requires hoisting or cross-block SSA reconstruction is skipped
 /// immediately without building `PostCfg`.
-fn plan_block_threading<'a>(
+fn plan_block_threading(
     analysis: &ThreadAnalysis<'_, '_>,
     m_block: u32,
     allow_promotions: bool,
@@ -3825,7 +3825,7 @@ fn plan_block_threading<'a>(
 
 /// Completes SSA reconstruction for candidate `m_block` using the local quotient CFG `Q` over
 /// `D = OldDom(m_block)` stored in `scratch`.
-fn plan_block_with_dom_post<'a>(
+fn plan_block_with_dom_post(
     analysis: &ThreadAnalysis<'_, '_>,
     m_block: u32,
     threaded: crate::GuardedVec<ThreadedEdge>,

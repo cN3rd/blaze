@@ -12,7 +12,6 @@
 //!   entries are, the record keyed by the commit id.
 
 
-use alloc::alloc::Global;
 use alloc::collections::TryReserveError;
 use alloc::string::ToString as _;
 use alloc::{string::String as CapString, vec::Vec as CapVec};
@@ -181,7 +180,7 @@ pub fn git_room(limits: &Limits) -> u64 {
 }
 
 /// The record of a `.crate` of `name` at `version` checked against the pinned `sha256`.
-pub fn crate_record<'a>(
+pub fn crate_record(
     name: &str,
     version: &str,
     sha256: [u8; 32],
@@ -192,7 +191,7 @@ pub fn crate_record<'a>(
 }
 
 /// [`crate_record`], written into `out`: a reservation's bytes ([`pack::Fixed`]) or the heap.
-pub fn crate_record_in<'a, S: Sink>(
+pub fn crate_record_in<S: Sink>(
     name: &str,
     version: &str,
     sha256: [u8; 32],
@@ -231,7 +230,7 @@ impl<'b> VerifiedCrate<'b> {
     }
 }
 
-pub(crate) fn verified_record_in<'a, S: Sink>(
+pub(crate) fn verified_record_in<S: Sink>(
     name: &str,
     version: &str,
     verified: VerifiedCrate<'_>,
@@ -701,7 +700,7 @@ fn check_target(path: &str, bytes: &[u8]) -> Result<(), UnpackError> {
 /// its shared top-level directory component (`<repo>-<sha>/`), enforcing [`Limits`], and rejecting
 /// path traversal (`..`, absolute paths, inconsistent top-level folders, hard links, and symlinks
 /// escaping the stripped root).
-pub fn stream_tar_gz_strip_first<'a, E, F>(
+pub fn stream_tar_gz_strip_first<E, F>(
     archive: &[u8],
     limits: &Limits,
     on_event: &mut F,
@@ -738,7 +737,7 @@ where
 /// The record of git commit `commit` from `tar`, the tree `git archive <commit>` wrote: every
 /// entry placed as a crate's is (no absolute path or `..`, links only inside, sizes bounded),
 /// keyed by the commit. The local `git` that fetched the commit checked its objects' ids.
-pub fn git_record_in<'a, S: Sink>(
+pub fn git_record_in<S: Sink>(
     commit: crate::Oid,
     tar: &[u8],
     limits: &Limits,

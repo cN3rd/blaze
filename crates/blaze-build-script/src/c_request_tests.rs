@@ -3,7 +3,6 @@
 //! from the prompt's rules: the program replaced by the pinned tool, the arguments kept in order,
 //! the environment `fixed_env` and nothing else, host paths refused by name.
 
-use core::ops::Deref;
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;

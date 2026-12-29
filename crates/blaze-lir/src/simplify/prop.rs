@@ -310,7 +310,7 @@ struct Queue {
     count: usize,
 }
 
-impl<'a> Queue {
+impl Queue {
     fn new(len: usize) -> Self {
 
         Self { buf: scratch_filled(len.max(1), 0u32), head: 0, tail: 0, count: 0 }

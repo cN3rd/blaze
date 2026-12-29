@@ -1,7 +1,6 @@
 //! Linux's waits: `io_uring_enter` for the io_uring driver, and a sleep on the thread's wait
 //! ring (`wait/ring.rs`) or, on the direct driver, `clock_nanosleep` (`wait/direct.rs`).
 
-use std::{io, time::Duration};
 use super::{Clock, Deadline, WaitError};
 
 /// The size of the kernel's sigset (distinct from libc's larger userspace sigset_t).

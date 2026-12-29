@@ -917,7 +917,7 @@ fn block_id(b: usize) -> Result<u32> {
 }
 
 /// The block of each instruction, by layout.
-fn block_of<'a>(view: &View<'_>) -> Result<GuardedVec<u32>> {
+fn block_of(view: &View<'_>) -> Result<GuardedVec<u32>> {
 
     let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) });
     for b in 0..view.blocks() {

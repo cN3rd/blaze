@@ -36,7 +36,6 @@ use core::{
     fmt::{self, Write as _},
     time::Duration,
 };
-use rand_xoshiro::rand_core::Rng as _;
 
 use super::{Rng, Sim};
 use crate::{Completion, Effect};

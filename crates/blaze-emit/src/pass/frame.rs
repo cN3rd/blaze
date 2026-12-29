@@ -1405,7 +1405,7 @@ mod tests {
 
 #[cfg(test)]
 mod slot_escape_tests {
-    use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
+    use crate::test_support::{must_ok, must_ok_msg};
 
     use super::pack_slots;
     use blaze_lir::{

@@ -126,7 +126,7 @@ impl core::fmt::Display for SubmoduleRefused<'_> {
 
 /// The submodules of `view`, a git commit's record fetched from `parent` (the superproject's
 /// URL, the lock's or a parent submodule's), sorted by path.
-pub fn submodules<'v, 'a>(
+pub fn submodules<'v>(
     view: &PackView<'v>,
     parent: &str,
 ) -> Result<CapVec<Submodule<'v>>, SubmoduleRefused<'v>> {
@@ -175,7 +175,7 @@ pub fn submodules<'v, 'a>(
 /// `.gitmodules`'s `(path, url)` pairs, one a `[submodule "<name>"]` section that gives both
 /// (git-config's form, the subset `.gitmodules` uses: sections, `key = value`, `#`/`;`
 /// comments, a value in double quotes); a key of another section, or another key, is not read.
-pub fn gitmodules<'t, 'a>(
+pub fn gitmodules<'t>(
     text: &'t str,
 ) -> Result<CapVec<(&'t str, &'t str)>, SubmoduleRefused<'static>> {
     let mut out = CapVec::new();

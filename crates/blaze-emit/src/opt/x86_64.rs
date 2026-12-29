@@ -9655,7 +9655,7 @@ mod tests {
 
     use super::{CallMode, emit_opt_x64_with_stats};
 
-    fn emit_opt_x64<'a>(
+    fn emit_opt_x64(
         view: blaze_lir::View<'_>,
         names: &dyn Names,
         call_mode: CallMode,

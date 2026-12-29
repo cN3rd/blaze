@@ -275,7 +275,7 @@ pub(super) struct Pump<R: Ring> {
     scratch: Vec<u8>,
 }
 
-impl<'a, R: Ring> Pump<R> {
+impl<R: Ring> Pump<R> {
     /// A viewer that knows nothing yet at `now`: its first action lists the directory.
     pub(super) fn new(config: Config, now: Duration) -> Pump<R> {
         let mut pump = Pump {

@@ -1,9 +1,9 @@
 use super::{ Bodies, Edition, Extensions, HeaderError, ItemIdx, ItemKind, ItemMetadata, NONE,
-    OutlineScratch, ParseError, RangeU32, RenderedItems, ReprMetadata, SyntaxKind,
+    OutlineScratch, ParseError, RangeU32, RenderedItems, ReprMetadata,
     VerificationEnabled, ZirFile, ZirFlatView, ZirInst, ZirRecord, ZirRecordError, ZirSlab,
     ZirTag, ZirView, blaze_flags, body, body_paths, detect_verification_enabled, file_items,
     fingerprint, impl_header, inst_flags, item_flags, lower, lower_file, nested, outline, record,
-    repr_flags, word_kind,
+    repr_flags,
 };
 
 fn check_replayed_signature(

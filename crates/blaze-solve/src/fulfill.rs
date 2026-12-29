@@ -82,7 +82,7 @@ pub struct Fulfill<S: Strategy> {
     _s: core::marker::PhantomData<S>,
 }
 
-impl<'a, S: Strategy> Fulfill<S> {
+impl<S: Strategy> Fulfill<S> {
     pub fn new() -> Fulfill<S> {
         Fulfill {
             goal: CapVec::new(),

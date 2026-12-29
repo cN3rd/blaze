@@ -3211,7 +3211,7 @@ mod tests {
     /// Streams `sum(n) = 1 + 2 + .. + n` with loop-header φs `(v_i, v_acc)` and loop-invariant
     /// `v_n` through ANY `<S: MInstSink>` (zero duplication between Opt `MFuncSink` and Fast
     /// `DirectEncodeSink`!).
-    fn stream_sum_loop<'a, S: MInstSink>(
+    fn stream_sum_loop<S: MInstSink>(
         sink: &mut S,
         v_n: VReg,
         v_i: VReg,

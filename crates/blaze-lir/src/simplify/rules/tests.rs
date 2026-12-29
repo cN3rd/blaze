@@ -21,7 +21,7 @@ fn index_payload(index: usize) -> u128 {
 }
 
 /// The inclusive loop must trap on its last iteration.
-fn build_bce_slice_loop<'a>() -> Func {
+fn build_bce_slice_loop() -> Func {
 
     let mut b = Builder::new(64);
     let sig = b.sig(
@@ -203,7 +203,7 @@ fn bce_preserves_out_of_bounds_trap() {
 ///     merge(res): return res;
 /// }
 /// ```
-fn build_colored_diamond_kernel<'a>() -> Func {
+fn build_colored_diamond_kernel() -> Func {
 
     let mut b = Builder::new(64);
     let sig = b.sig(
@@ -378,7 +378,7 @@ fn colored_branch_facts_diamond_and_leak_control() {
 /// - `w = x * 6` (shares either `v << 1` or `(x << 2) + (x << 1)` for cost 2 instead of `Mul` 3)
 /// - `q = shl(x, 2)` -> `r = q ^ y`, `z = x * 5` (shares `q` via `q + x` for cost 2 instead of 3)
 /// - returns `((w + z) + r) ^ mid`
-fn build_shared_dag_shift_add_kernel<'a>(
+fn build_shared_dag_shift_add_kernel(
 ) -> Func {
 
     let mut b = Builder::new(64);
@@ -429,7 +429,7 @@ fn build_shared_dag_shift_add_kernel<'a>(
 /// Greedy local tree extraction factors `s` into `Mul(Add(a, b), k)` (tree cost 5 < 8), wasting
 /// `+3` DAG cost because `m1` and `m2` are already effect-pinned roots! Exact Treewidth DP keeps
 /// `Add(m1, m2)` and saves `3` exact DAG cost units.
-fn build_shared_dag_distributivity_kernel<'a>(
+fn build_shared_dag_distributivity_kernel(
 ) -> Func {
 
     let mut b = Builder::new(64);
@@ -687,7 +687,7 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
     drop(mem);
 }
 
-fn build_dst_enum_tag_phi<'a>() -> Func {
+fn build_dst_enum_tag_phi() -> Func {
 
     let mut b = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
@@ -737,7 +737,7 @@ fn build_dst_enum_tag_phi<'a>() -> Func {
     must_ok_msg(b.finish_verified(), "valid enum tag phi fixture").into_func()
 }
 
-fn build_dst_pointer_bump<'a>(
+fn build_dst_pointer_bump(
     stride: u128,
     flags: Flags,
 ) -> Func {
@@ -797,7 +797,7 @@ fn rebased_volatile_load_can_return_from_outside_the_allocation() {
     drop(mem);
 }
 
-fn build_dst_slicecmp<'a>() -> Func {
+fn build_dst_slicecmp() -> Func {
 
     let mut b = Builder::new(64);
     let sig = b.sig(
@@ -825,7 +825,7 @@ fn build_dst_slicecmp<'a>() -> Func {
 
 const DST_SWITCH_STRINGS: [&[u8]; 5] = [b"a", b"berry", b"cat", b"drizzle", b"fallback"];
 
-fn build_dst_switch_lut<'a>(
+fn build_dst_switch_lut(
     ints: &[u64],
     shape: LutShape,
     min: u128,

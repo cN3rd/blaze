@@ -3,8 +3,6 @@
 
 use crate::digest::{Algo, Blake3, Digest, DigestRefused, WeakAlgo};
 use crate::tree::{self, Entry, Kind};
-use alloc::alloc::Global;
-use core::fmt::Write as _;
 
 mod auth;
 mod git_archive;

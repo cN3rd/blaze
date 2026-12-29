@@ -174,7 +174,7 @@ impl Loaded {
 
     /// What each place of `record` is in this process, the numbers of its function and
     /// static places taken from `refs` in order.
-    fn bounds<'a>(
+    fn bounds(
         record: &Record<'_>,
         refs: wire::List<'_, u32>,
         place: Place,
@@ -256,7 +256,7 @@ impl Loaded {
     }
 
     /// Places the data of `record` that are not placed yet, and gives every datum's address.
-    fn data_of<'a>(
+    fn data_of(
         record: &Record<'_>,
         bounds: &[Bound],
         data: &mut Data,

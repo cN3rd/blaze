@@ -949,7 +949,7 @@ fn setup_failed(row: u32, step: &Step<'_>, errno: i32) -> ! {
     unsafe { signal::_exit(SETUP + step.index()) }
 }
 
-fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_>, report: c_int, output: c_int) -> ! {
+fn child_main(suite: &dyn Suite, row: u32, child: &mut Child<'_>, report: c_int, output: c_int) -> ! {
     {
     // Never unwind into the copied zygote stack. The child takes over its
     // inherited descriptors and publishes pointers into env_keep. Drop
@@ -1206,7 +1206,7 @@ fn folder(path: &[u8]) -> Option<i32> {
     (unsafe { libc::mkdir(cstr.as_ptr(), 0o700) } < 0).then(|| last_errno().raw_os_error())
 }
 
-fn environment<'a>(
+fn environment(
     vars: &[(&str, &str)],
     temp: &str,
     keep: &mut Option<Environment>,

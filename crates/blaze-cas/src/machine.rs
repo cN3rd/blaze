@@ -879,7 +879,7 @@ mod tests {
         CasPublishError, CasPublishOpts, CasPublishPlant, CasPublished, CasRecordPublishMachine,
         cas_publish_graph,
     };
-    use crate::{Key, must_ok, must_some};
+    use crate::{Key, must_some};
 
     #[test]
     fn cas_publish_graph_verifies_and_emits_lean() {

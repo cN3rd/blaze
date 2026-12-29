@@ -614,7 +614,7 @@ fn preheader_guards_positive(
 
 /// Discovers all single-latch, single-preheader counted natural loops `[0, bound)` (step `+1`)
 /// in `view`, supporting both `HeaderBody` and rotated (`SingleBlock` or multi-block) shapes.
-fn discover_counted_loops<'a>(
+fn discover_counted_loops(
     view: &View<'_>,
     cfg: &CfgInfo,
 ) -> (crate::GuardedVec<CountedLoop>, crate::GuardedVec<(u32, u32)>) {
@@ -1560,7 +1560,7 @@ struct LoopIndex {
     uses: crate::GuardedVec<(u32, Option<usize>)>,
 }
 
-impl<'a> LoopIndex {
+impl LoopIndex {
     fn build(
         view: &View<'_>,
         cfg: &CfgInfo,

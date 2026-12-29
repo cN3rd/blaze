@@ -42,14 +42,10 @@ use std::{
 
 #[cfg(test)]
 use crate::ok;
-#[cfg(all(test, unix))]
-use crate::some;
 use crate::threads::inline::LentRead;
 use crate::{FileName, Meta};
 #[cfg(unix)]
 use crate::{Names, Stamp};
-#[cfg(target_os = "linux")]
-use rustix::fs as sys_io;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use rustix::io::Errno;
 
@@ -1030,7 +1026,7 @@ pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
 /// Never shrinks the file.
 #[cfg(target_os = "linux")]
 pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
-    use std::os::fd::AsFd as _;
+    
     if len == 0 {
         return Ok(());
     }
@@ -1073,7 +1069,7 @@ pub(crate) fn discard_fd(file: &File, offset: u64, len: u64) -> io::Result<()> {
 /// `len` bytes at `offset` (`fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)` on Linux).
 #[cfg(target_os = "linux")]
 pub(crate) fn discard_fd(file: &File, offset: u64, len: u64) -> io::Result<()> {
-    use std::os::fd::AsFd as _;
+    
     if len == 0 {
         return Ok(());
     }
@@ -1119,7 +1115,7 @@ pub(crate) fn read_advise_fd(file: &File, offset: u64, len: u64) -> io::Result<(
 /// read-ahead of `len` bytes starting at `offset` (`fadvise64(WILLNEED)` on Linux).
 #[cfg(target_os = "linux")]
 pub(crate) fn read_advise_fd(file: &File, offset: u64, len: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
+    
     let Ok(at) = i64::try_from(offset) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -2,14 +2,12 @@
 //! the reference evaluator (`blaze_lir::eval`) on the same hand-built and random inputs.
 //! The assembler word comparisons live in `blaze-enc-a64/src/enc_tests.rs`.
 
-use std::alloc::Global;
 
 use crate::test_support::{must_ok, must_ok_msg};
 
 use blaze_lir::{
-    Block, Builder, Flags, Full, IntCond, Op, Ty, Value, View,
+    Builder, Flags, Full, IntCond, Op, Ty, Value, View,
     builder::{MemAttrs, Param, Variadic},
-    eval::{self, Outcome, Val},
     func::{BlockKind, Conv, Ext, Func, RefKind, SlotKind},
 };
 

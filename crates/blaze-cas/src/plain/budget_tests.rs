@@ -35,7 +35,6 @@ use hashbrown::HashMap as Map;
 use std::alloc::Global;
 
 use super::{
-    Driven,
     core::{
         DEFAULT_MAX_STORE_BYTES, GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant,
         ROOT_LIFE_NS, TAGS, WATERMARK_HIGH_PCT, WATERMARK_LOW_PCT, watermark_bytes,

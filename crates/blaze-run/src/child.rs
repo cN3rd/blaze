@@ -262,7 +262,7 @@ impl<'s> Child<'s> {
     /// The one report's bytes. `entered` is the functions the run entered, read from the
     /// launcher's marks (any order, repeats allowed: sorted here). A refusal a wrapper saw
     /// decides the outcome whatever the function did after its call failed.
-    pub fn report<'b>(
+    pub fn report(
         &mut self,
         ending: Ending<'_>,
         entered: &mut [FnName],

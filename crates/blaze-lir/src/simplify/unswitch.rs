@@ -140,7 +140,7 @@ struct UnswitchPlan {
     escaped_vals: GuardedVec<u32>,
 }
 
-fn find_inner_loop_guard_candidate<'a>(
+fn find_inner_loop_guard_candidate(
     view: &View<'_>,
     defined: &[bool],
     preheader: u32,
@@ -520,7 +520,7 @@ struct InvariantBrAnalysis {
 
 /// Forward BFS from `header` staying inside `in_loop`, folding `br_blk`'s terminator to
 /// `take_then` (`true` -> `then`, `false` -> `else`). Returns `(copy_blocks_sorted, in_copy, exit_from_copy)`.
-fn collect_copy_reach<'a>(
+fn collect_copy_reach(
     view: &View<'_>,
     header: u32,
     in_loop: &[bool],
@@ -587,7 +587,7 @@ fn collect_copy_reach<'a>(
 }
 
 /// Forward BFS over outside blocks (`!in_loop`) starting from every block in `seeds`.
-fn collect_outside_reach<'a>(
+fn collect_outside_reach(
     view: &View<'_>,
     in_loop: &[bool],
     seeds: &[bool],
@@ -717,7 +717,7 @@ fn check_exit_edges_have_escaped_defs(
 }
 
 /// Per-copy reachability pruning and multi-exit escape analysis for an `InvariantBr` candidate.
-fn analyze_invariant_br<'a>(
+fn analyze_invariant_br(
     view: &View<'_>,
     preheader: u32,
     header: u32,
@@ -915,7 +915,7 @@ fn analyze_invariant_br<'a>(
     })
 }
 
-fn find_unswitch_candidate<'a>(
+fn find_unswitch_candidate(
     view: &View<'_>,
     remaining_analyses: &mut u32,
 ) -> Option<UnswitchPlan> {

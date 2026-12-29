@@ -29,7 +29,7 @@ struct Scopes {
 /// be open on every path to an access. A conflict on any path forbids reuse.
 /// Each block input can gain at most two bits per candidate, including on
 /// back edges. Only changes enqueue work, independent of CFG layout.
-pub fn color_stack<'a>(
+pub fn color_stack(
     view: View<'_>,
 ) -> Result<Option<Func>, VerifyError> {
 

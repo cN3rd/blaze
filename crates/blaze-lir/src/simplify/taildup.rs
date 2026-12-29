@@ -287,7 +287,7 @@ fn collect_dup_arms_csr(
 }
 
 /// Packs `(target_block, promoted_val)` pairs into canonical sorted, deduplicated flat CSR.
-fn build_promoted_csr<'a>(
+fn build_promoted_csr(
     blocks: usize,
     prom_pairs: &mut [(u32, u32)],
 ) -> (crate::GuardedVec<u32>, crate::GuardedVec<u32>) {

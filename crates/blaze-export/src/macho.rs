@@ -2447,7 +2447,7 @@ use core::fmt::Write as _;
     use alloc::string::String;
     use super::super::{check, export::export_records_par_vec, input::ElfLinkMode};
 
-    fn encode_test_record<'a>(record: Emitted) -> crate::TestResult<RecordBytes> {
+    fn encode_test_record(record: Emitted) -> crate::TestResult<RecordBytes> {
         Ok(encoded(&seal(record)?))
     }
 
@@ -2651,7 +2651,7 @@ use core::fmt::Write as _;
         use super::super::eh_out::{eh_room, eh_sections};
         use super::super::layout::{Member, lay_out};
 
-        fn make_fn_record<'a>(imm: u16, extra_nops: usize, call_target: Option<Symbol>) -> crate::TestResult<RecordBytes> {
+        fn make_fn_record(imm: u16, extra_nops: usize, call_target: Option<Symbol>) -> crate::TestResult<RecordBytes> {
             let mut r = Emitted::new();
             r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes()); // stp fp, lr, [sp, #-16]!
             r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes()); // mov fp, sp
@@ -2676,7 +2676,7 @@ use core::fmt::Write as _;
             encode_test_record(r)
         }
 
-        fn build_full<'a, 'r>(
+        fn build_full<'r>(
             syms: &[Symbol],
             recs: &'r [RecordBytes],
             data_items: &'r [Data<'r>],
