@@ -19,7 +19,7 @@ mod flush;
 pub mod reloc_image;
 pub mod scheduler;
 pub mod shards;
-pub mod soa;
+pub mod world_rows;
 
 pub use dense::{CrateIdx, DenseShardId, InsertError, LocalItemIdx, ShardPhase};
 pub use flush::{
@@ -44,7 +44,7 @@ pub use shards::{
     ShardSetBuilder, ShardVisibility, ToolchainShard, VisibleShardItem, shard_count_for_items,
     shard_index_for_key, target_triple_hash,
 };
-pub use soa::{
+pub use world_rows::{
     AdtRow, AirRow, CalleeRefRow, CheckedBodyRow, CompiledWorldBuf, CompiledWorldBuilder,
     CompiledWorldView, ConstRow, FnEmitView, HeadRow, NameRow, OpaqueRow, OutlineRow, TableView,
     wire,

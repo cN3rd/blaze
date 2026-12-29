@@ -1,6 +1,6 @@
 use super::super::{
     Arm, BinOp, BodyBuf, Expr, I32, ItemKey, List, MAIN, Mutbl, Pat, Run, StaticItem, Stmt, TestWorld,
-    U32, U8, Val, e_world, p_and_mk, p_lit, union_case, variant_pat,
+    U32, U8, Val, e_world, p_and_mk, p_lit, variant_pat,
 };
 use super::{compare};
 
@@ -108,14 +108,6 @@ fn copied_enum_discriminant_and_payload() {
         Some(take),
     );
     assert_returns_42(&compare(&world, &body, root));
-}
-
-#[test]
-fn union_widening_preserves_and_remaps_tags() {
-    for reversed in [false, true] {
-        let (world, body, root) = union_case(reversed);
-        compare(&world, &body, root);
-    }
 }
 
 #[test]

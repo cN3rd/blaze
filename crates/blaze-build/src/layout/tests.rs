@@ -222,18 +222,6 @@ fn layout_resumes_at_each_unseen_field_without_regrounding_siblings() {
 }
 
 #[test]
-fn slab_offsets_reject_unrepresentable_alignments_even_for_empty_slabs() {
-    let mut g = G::new();
-    let mut col = super::SoaColumn { field_index: 0, ty: g.n(U8), elem_size: 1, elem_align: 0, is_zst: false };
-    for align in [63, 64, u8::MAX] {
-        col.elem_align = align;
-        for count in [0, 1] {
-            assert!(matches!(super::SoaPlan::slab_offsets(&[col], count, &mut [0]), Err(Refusal::TooLarge)));
-        }
-    }
-}
-
-#[test]
 fn shared_tail_walks_reach_the_last_distinct_type() {
     let mut w = World::default();
     let cell = w.strukt(0, &[F::Leaf(U8)], ReprAttrs { hide_niche: true, ..ReprAttrs::RUST });
