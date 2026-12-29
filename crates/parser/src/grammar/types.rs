@@ -6,7 +6,7 @@ use crate::SyntaxKind::{
     self, AMP, ARRAY_TYPE, BANG, BUILTIN_KW, BYTE, CHAR, COLON, COMMA, COMPTIME_KW, CONST_ARG, CONST_KW,
     CRATE_KW, DOT, DOT2, DOT2EQ, DYN_KW, DYN_TRAIT_TYPE, EOF, EQ, ERROR, EXTERN_KW,
     FALSE_KW, FN_KW, FN_PTR_TYPE, FOR_BINDER, FOR_KW, FOR_TYPE, IDENT, IMPL_KW, IMPL_TRAIT_TYPE,
-    INFER_TYPE, INT_NUMBER, IN_KW, IN_REGION_TYPE, IS_KW, LIFETIME_IDENT, L_ANGLE, L_BRACK, L_CURLY,
+    INFER_TYPE, INT_NUMBER, IN_KW, IS_KW, LIFETIME_IDENT, L_ANGLE, L_BRACK, L_CURLY,
     L_PAREN, MACRO_CALL, MACRO_TYPE, MINUS, MOVE_KW, MUT_KW, NAME_REF, NEQ, NEVER_TYPE, OUT_KW, PAREN_EXPR,
     PAREN_TYPE, PATH, PATH_EXPR, PATH_SEGMENT, PATH_TYPE, PATTERN_TYPE, PATTERN_TYPE_KW, PIPE,
     PIPE2, PIPEEQ, PIPE_GT, PLUS, POUND, PTR_TYPE, PUB_KW, PURE_KW, QUESTION,
@@ -167,27 +167,9 @@ fn at_union_bar<S: Sink>(p: &Parser<'_, S>, offset: usize) -> bool {
         && !p.nth_at(offset, PIPE_GT) && p.union_bar_gate(offset)
 }
 
-fn at_in_region<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at(IN_KW) && p.nth_at(1, IDENT)
-}
-
-fn in_region_type<S: Sink>(p: &mut Parser<'_, S>, base: Marker) -> CompletedMarker {
-    p.bump(IN_KW);
-    name(p);
-    base.complete(p, IN_REGION_TYPE)
-}
-
 fn type_with_bounds_cond<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) -> bool {
     match p.with_depth(|p| {
-        let m = p.start();
-        let parsed = type_with_bounds_cond_here(p, allow_bounds);
-        if at_in_region(p) {
-            in_region_type(p, m);
-            true
-        } else {
-            m.abandon(p);
-            parsed
-        }
+        type_with_bounds_cond_here(p, allow_bounds)
     }) {
         Some(parsed) => parsed,
         None => {
@@ -738,11 +720,7 @@ pub(super) fn finish_path_type<S: Sink>(
     p: &mut Parser<'_, S>,
     path: CompletedMarker,
 ) -> CompletedMarker {
-    let mut first = path_with_bounds(p, path, true);
-    if at_in_region(p) {
-        let m = first.precede(p);
-        first = in_region_type(p, m);
-    }
+    let first = path_with_bounds(p, path, true);
     if p.unions() && at_union_bar(p, 0) {
         let m = first.precede(p);
         union_members(p, true);

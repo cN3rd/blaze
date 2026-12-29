@@ -20,7 +20,7 @@ use crate::SyntaxKind::{
     L_PAREN, MATCH_KW, MOD_KW, MUT_KW, NEQ, PERCENT, PIPE, PIPE2, PLUS, PUB_KW, QUESTION,
     RECOMMENDS_KW, REQUIRES_KW, RETURN_KW, RET_TYPE, R_ANGLE, R_BRACK, R_CURLY, R_PAREN,
     SEMICOLON, SLASH, SPEC_CLAUSE,
-    STRUCT_KW, THIN_ARROW, TRAIT_KW, TYPE_KW, USE_KW, USING_KW, WHERE_KW, WHILE_KW,
+    STRUCT_KW, THIN_ARROW, TRAIT_KW, TYPE_KW, USE_KW, WHERE_KW, WHILE_KW,
 };
 
 fn is_clause_end(kind: SyntaxKind) -> bool {
@@ -58,27 +58,8 @@ fn starts_next_clause<S: Sink>(p: &Parser<'_, S>, angles: &mut ClauseAngles) -> 
 
 /// In `..using {}`, the braces can be the entire function body.
 pub(super) fn at_using_clause_at<S: Sink>(p: &Parser<'_, S>, offset: usize) -> bool {
-    if !p.nth_at_contextual_kw(offset, USING_KW) {
-        return false;
-    }
-    let next = p.nth(offset + 1);
-    if next == L_CURLY && p.nth(offset + 2) == R_CURLY {
-        let after = offset + 3;
-        return matches!(p.nth(after), L_CURLY | SEMICOLON | WHERE_KW)
-            || (matches!(p.nth(after), SLASH | BANG) && matches!(p.nth(after + 1), L_CURLY | IDENT))
-            || at_clause_kw(p, after);
-    }
-    if offset == 0 && next != L_CURLY {
-        return super::items::at_using_clause(p);
-    }
-    // Inside braces or after a potential clause keyword, require a capability parameter:
-    // `..requires using cap: Cap` has a bound, but `requires using()` is a predicate.
-    let delimited = matches!(next, L_PAREN | L_CURLY);
-    let cap = offset + if delimited { 2 } else { 1 };
-    p.nth(cap) == MUT_KW
-        || (p.nth(cap) == IDENT
-            && ((!delimited && p.nth(cap + 1) == COMMA)
-                || (p.nth(cap + 1) == COLON && !p.nth_at(cap + 1, COLON2))))
+    let _ = (p, offset);
+    false
 }
 
 /// After `..`, a path like `requires::MAX` belongs to the range even though

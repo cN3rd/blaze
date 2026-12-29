@@ -41,7 +41,6 @@ mod async_fmt;
 mod await_impl;
 mod borrow_unsized_tail;
 mod box_deref_capture;
-mod capability;
 mod cast_branch_expect;
 mod checked_record;
 /// The record's properties over generated types: one type from two arenas is one record, and
@@ -61,7 +60,6 @@ mod coroutine_id;
 mod cost;
 mod deferred_place;
 mod discriminant;
-mod do_expr;
 mod dyn_objects;
 mod expect_inputs;
 mod expect_fudge;
@@ -157,7 +155,6 @@ mod diag_node;
 mod undecided_origin;
 mod fn_ptr_fn_traits;
 mod closure_supertrait_sig;
-mod using_regions;
 
 pub(crate) fn clauses(cs: &[PClause]) -> Vec<PClause> {
     cs.to_vec()

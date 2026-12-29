@@ -567,7 +567,7 @@ impl BorrowLangs {
             pointee,
             tuple_trait: lang("tuple_trait"),
             try_as_dyn: lang("try_as_dyn"),
-            drop_with: lang("blaze_drop_with"),
+            drop_with: None,
         }
     }
 }

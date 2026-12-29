@@ -3864,7 +3864,7 @@ mod record_ops_tests {
             }
         }
         let lowered = success(lower_body_with_extensions(
-            "unsafe(ptr) fn f(cb: fn[&](u8) -> bool) { proof { true; } unsafe(bounds) { if x is Some(v) { v; } x is Some(y) } }",
+            "unsafe fn f(cb: fn[&](u8) -> bool) { proof { true; } unsafe { if x is Some(v) { v; } x is Some(y) } }",
             blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut VerifyCfg, &mut NoModule,
         ));
         let source = lowered.view();
@@ -3877,12 +3877,12 @@ mod record_ops_tests {
         tys.clear();
         assert_eq!(tys.view().fn_hazards, None);
         let input = copy.view(fork.view());
-        assert!(matches!(input.fn_hazards(), Some(blaze_zir::UnsafeHazards::Scoped(_))));
+        assert_eq!(input.fn_hazards(), Some(blaze_zir::UnsafeHazards::Unscoped));
         assert_eq!(input.fn_hazards(), source.fn_hazards());
         assert_eq!(input.params.len(), 1);
         let &[block] = input.unsafe_blocks else { return Err("missing unsafe block") };
         assert_eq!(input.block_hazards(block), source.block_hazards(block));
-        assert_ne!(input.block_hazards(block), input.fn_hazards());
+        assert_eq!(input.block_hazards(block), input.fn_hazards());
         let mut chains = 0;
         let mut matches = 0;
         for i in 0..source.exprs.len() {
@@ -3915,14 +3915,6 @@ mod record_ops_tests {
         assert!(view.diags.is_empty(), "{:?}", view.diags);
         let root = TypeId(present(view.head_opt(head::TY)));
         collect_type_regions(&view, root, out)
-    }
-
-    #[test]
-    fn out_ref_regions_deduplicate_at_capacity_and_reject_a_new_name() {
-        let mut out = [Name(0); 1];
-        assert_eq!(alias_regions("type A = &out (u8 in a, u8 in a);", &mut out), Ok(1));
-        assert_eq!(out, [Name::of("a")]);
-        assert!(alias_regions("type A = &out (u8 in a, u8 in b);", &mut out).is_err());
     }
 
     #[test]

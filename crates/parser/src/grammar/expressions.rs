@@ -8,13 +8,13 @@ use super::{
 };
 use crate::SyntaxKind::{
     AMP, AMP2, AMPEQ, ARG_LIST, AS_KW, AT, AWAIT_EXPR, AWAIT_KW, BANG, BIN_EXPR, CALL_EXPR, CARET,
-    CARETEQ, CAST_EXPR, COLON, COLON2, COMMA, CONST_KW, CRATE_KW, DOT, DOT2, DOT2EQ, DO_EXPR, DO_KW,
+    CARETEQ, CAST_EXPR, COLON, COLON2, COMMA, CONST_KW, CRATE_KW, DOT, DOT2, DOT2EQ,
     ELSE_KW, EOF, EQ, EQ2, EXPR_STMT, FAT_ARROW, FIELD_EXPR, FLOAT_NUMBER, GHOST_KW, GTEQ, IDENT,
     INDEX_EXPR, INNER_DOC_COMMENT, INT_NUMBER, IS_KW, LET_ELSE, LET_EXPR, LET_KW, LET_STMT, LTEQ, L_ANGLE, L_BRACK,
     L_CURLY, L_PAREN, MACRO_CALL, MACRO_EXPR, MATCH_KW, METHOD_CALL_EXPR, MINUS, MINUSEQ, MUT_KW,
     NEQ, OUT_KW, PATH_EXPR, PERCENT, PERCENTEQ, PIPE, PIPE2, PIPEEQ, PIPE_GT, PLUS, PLUSEQ, POUND,
     PREFIX_EXPR, QUESTION, RANGE_EXPR, RAW_KW, RECORD_EXPR, RECORD_EXPR_FIELD,
-    RECORD_EXPR_FIELD_LIST, REF_EXPR, REGION_KW, REGION_STMT, R_ANGLE, R_BRACK, R_CURLY, R_PAREN,
+    RECORD_EXPR_FIELD_LIST, REF_EXPR, R_ANGLE, R_BRACK, R_CURLY, R_PAREN,
     SELF_KW, SELF_TYPE_KW, SEMICOLON, SHL, SHLEQ, SHR, SHREQ, SLASH, SLASHEQ, STAR, STAREQ,
     SUPER_KW, TRY_EXPR, UNDERSCORE,
 };
@@ -102,21 +102,6 @@ pub(super) fn stmt<S: Sink>(p: &mut Parser<'_, S>, semicolon: Semicolon) {
             |p, m| {
                 let_stmt(p, semicolon);
                 m.complete(p, LET_STMT);
-            },
-            |p, m| {
-                m.abandon(p);
-                depth_limit_error(p);
-            },
-        );
-        return;
-    }
-
-    if at_region_stmt(p) {
-        p.with_depth_or(
-            m,
-            |p, m| {
-                region_stmt(p, semicolon);
-                m.complete(p, REGION_STMT);
             },
             |p, m| {
                 m.abandon(p);
@@ -227,47 +212,6 @@ pub(super) fn let_stmt<S: Sink>(p: &mut Parser<'_, S>, with_semi: Semicolon) {
         m.complete(p, LET_ELSE);
     }
 
-    match with_semi {
-        Semicolon::Forbidden => (),
-        Semicolon::Optional => {
-            p.eat(SEMICOLON);
-        }
-        Semicolon::Required => {
-            p.expect_token(SEMICOLON);
-        }
-    }
-}
-
-fn at_region_stmt<S: Sink>(p: &Parser<'_, S>) -> bool {
-    if !p.at_contextual_kw(REGION_KW) {
-        return false;
-    }
-    let after_name = if p.nth_at(1, MUT_KW) {
-        if !p.nth_at(2, IDENT) {
-            return false;
-        }
-        3
-    } else {
-        if !p.nth_at(1, IDENT) {
-            return false;
-        }
-        2
-    };
-    (p.nth_at(after_name, EQ) && !p.nth_at(after_name, EQ2))
-        || (p.nth_at(after_name, COLON) && !p.nth_at(after_name, COLON2))
-}
-
-/// Lexical region statement: `region [mut] name [: Ty] = expr;`
-fn region_stmt<S: Sink>(p: &mut Parser<'_, S>, with_semi: Semicolon) {
-    assert!(at_region_stmt(p));
-    p.bump_remap(REGION_KW);
-    patterns::pattern(p);
-    if p.at(COLON) {
-        types::ascription(p);
-    }
-    if p.eat(EQ) {
-        expr(p);
-    }
     match with_semi {
         Semicolon::Forbidden => (),
         Semicolon::Optional => {
@@ -754,8 +698,6 @@ fn postfix_dot_expr<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> (CompletedMark
         //     x.0. await;
         // }
         m.complete(p, AWAIT_EXPR)
-    } else if p.eat(DO_KW) {
-        m.complete(p, DO_EXPR)
     } else if p.eat(MATCH_KW) {
         atom::finish_match(p, m)
     } else if p.at(FLOAT_NUMBER) {

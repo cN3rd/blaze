@@ -64,9 +64,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         self.check_casts()?;
         self.check_asms()?;
         self.select()?;
-        // Resolve `using` capabilities and region ownership BEFORE closure capture analysis so
-        // closures calling `using`-requiring functions capture needed outer capability bindings.
-        self.check_using_and_regions()?;
         self.settle_logical_reads()?;
         self.check_decreases()?;
         self.analyze_closures()?;

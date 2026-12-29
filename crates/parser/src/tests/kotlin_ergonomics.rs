@@ -128,7 +128,7 @@ fn postfix_match_keeps_the_receiver_and_chains_suffixes() {
         fn f() {
             x.match { 0 => 1, _ => 2 };
             x.foo().match { Some(v) => v, None => 0 }.bar();
-            x.0.match { _ => work() }.await.do? + 1;
+            x.0.match { _ => work() }.await? + 1;
             #[outer] x.match { #![inner] #[arm] v if p(v) => v.match { _ => 1 }, _ => 2 };
             match x.field { _ => x.r#match() };
         }
@@ -139,7 +139,7 @@ fn postfix_match_keeps_the_receiver_and_chains_suffixes() {
     assert!(has_run(&tree, &["DOT \".\"", "MATCH_KW \"match\""]));
     assert!(has_run(&tree, &["METHOD_CALL_EXPR", "MATCH_EXPR", "METHOD_CALL_EXPR"]));
     assert!(has_run(&tree, &[
-        "BIN_EXPR", "TRY_EXPR", "DO_EXPR", "AWAIT_EXPR", "MATCH_EXPR", "FIELD_EXPR",
+        "BIN_EXPR", "TRY_EXPR", "AWAIT_EXPR", "MATCH_EXPR", "FIELD_EXPR",
     ]));
     assert!(has_run(&tree, &["MATCH_EXPR", "MATCH_KW \"match\""]));
 }

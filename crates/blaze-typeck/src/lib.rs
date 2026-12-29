@@ -149,12 +149,10 @@ pub use named_args::{
     CANONICAL_SYMMETRIC_PAIRS, bind_named_call_args, check_adjacent_same_type_positional,
     check_adjacent_same_type_positional_with_opt_outs, is_canonical_symmetric_pair, is_positional_opt_out_name,
 };
-pub use rules::using_regions::{UsingMissingWitness, format_add_using_witness};
 pub use world::{extract_param_names_from_zir, extract_param_positional_opt_out_from_zir};
 pub use rules::region_escape::RegionEscapeError;
 pub use error::AllocationCause;
 pub use rules::drop_with;
-pub use rules::pure_inline;
 #[cfg(feature = "machine-check")]
 pub use rules::machine_check;
 pub use rules::pod_check;
@@ -163,10 +161,6 @@ pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};
 pub use rules::args_inline::{ArgsMisuse, PodAttrKind, TypedFinding};
 pub use rules::view_types::{InferredMethodView, infer_private_method_view, infer_private_method_view_with_bindings};
 pub use blaze_ty::view_ty::{FieldSet, FieldView};
-pub use rules::capability::{
-    CapabilityFinding, CoarseKeyFinding, SansIoBodyFinding, check_adt_capabilities,
-    check_body_syscall_policy, check_item_query_params, check_sans_io_body, check_sans_io_effects,
-};
 pub use rules::cost::{CostViolation, EffectiveCost, effective_cost, loop_effective_cost};
 pub use rules::uniformity::{ConvergenceError, DeviceEffectError, Uniformity, UniformityTracker};
 pub use rules::unsafety::Undecided;
@@ -638,14 +632,6 @@ fn walk<W: World, C: TypeCtx>(
     m.tail_call_signatures()?;
     // Opt-in checked complexity cost contracts (`#[blaze::cost(..)]`, rules/cost.rs).
     m.cost_contract()?;
-    // Sans-IO capability firewall (`#[blaze::capability]` in `#![blaze::sans_io]` ADTs).
-    m.capability_in_sans_io()?;
-    // No `.do` suspension inside a `#![blaze::sans_io]` body (rules/capability.rs).
-    m.suspend_in_sans_io()?;
-    // Item-grained query boundary: no `#[blaze::coarse_key]` parameter in `#[blaze::item_query]` fns.
-    m.coarse_key_in_item_query()?;
-    // No local borrow held across a `.do` suspension point (rules/do_expr.rs).
-    m.local_borrow_across_do()?;
     // Definite-initialization verification for `&out T` and `&out [T]` parameters (rules/out_init.rs).
     m.check_out_refs()?;
     // Pattern-matrix exhaustiveness verification for `match` expressions (rules/match_exhaust.rs).

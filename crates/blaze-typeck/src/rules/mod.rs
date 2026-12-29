@@ -31,7 +31,6 @@ pub(crate) mod c_variadic;
 #[cfg(test)]
 mod c_variadic_tests;
 pub(crate) mod call;
-pub(crate) mod capability;
 pub(crate) mod cast;
 pub(crate) mod closure;
 pub(crate) mod coerce;
@@ -48,7 +47,6 @@ pub mod context;
 pub(crate) mod control;
 pub(crate) mod coroutine;
 pub(crate) mod cost;
-pub(crate) mod do_expr;
 #[cfg(feature = "typed-lints")]
 pub(crate) mod dispatch;
 #[cfg(all(test, feature = "typed-lints"))]
@@ -80,7 +78,6 @@ pub(crate) mod out_init;
 pub(crate) mod pat;
 pub mod pod_check;
 pub(crate) mod promote;
-pub mod pure_inline;
 pub(crate) mod qpath_defaults;
 pub(crate) mod record_layout;
 pub(crate) mod region_escape;
@@ -93,11 +90,9 @@ pub(crate) mod soa_bounds;
 pub(crate) mod tail_call;
 pub(crate) mod target_feature;
 pub(crate) mod union_try;
-pub(crate) mod unsafe_contracts;
 pub(crate) mod unsafety;
 pub mod suggest;
 pub(crate) mod uniformity;
-pub(crate) mod using_regions;
 pub mod verified_by;
 pub(crate) mod view_types;
 mod wildcard_enum_match;
@@ -245,8 +240,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
             Expr::FormatArgs { args, uses } => self.expr_format_args(f, e, args, uses),
             Expr::Await(operand) => self.expr_await(f, e, operand),
-            Expr::Do(operand) => self.expr_do(f, e, operand),
-            Expr::Defer(body) => self.expr_defer(f, e, body),
+            Expr::Do(_) | Expr::Defer(_) => Ok(Flow::Done(self.common.err)),
             Expr::AsyncBlock { body, capture } => self.expr_async_block(f, e, body, capture),
             Expr::Underscore => self.expr_underscore(e),
             Expr::OffsetOf { ty, fields } => self.expr_offset_of(e, ty, fields),

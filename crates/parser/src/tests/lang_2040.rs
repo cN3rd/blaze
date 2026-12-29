@@ -75,39 +75,17 @@ pub(super) fn blaze_lines(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn unsafe_scopes_are_direct_function_and_block_children() {
-    use crate::SyntaxKind::{BLOCK_EXPR, FN, IDENT};
-    let mut names = Vec::new();
-    let mut parents = Vec::new();
-    blaze_steps(
-        "unsafe(ffi) fn call() { unsafe(bounds | ptr) {} unsafe(ptr, ffi) {} }",
-        |step| match step {
-            StrStep::Enter { kind } => parents.push(kind),
-            StrStep::Exit => assert!(parents.pop().is_some()),
-            StrStep::Token { kind: IDENT, text } if matches!(parents.last(), Some(&FN) | Some(&BLOCK_EXPR)) => {
-                names.push((parents.last().copied(), text.to_owned()));
-            }
-            StrStep::Token { .. } => {}
-            StrStep::Error { msg, pos } => panic!("{pos}: {msg}"),
-        },
-    );
-    assert_eq!(names, [
-        (Some(FN), "ffi".to_owned()),
-        (Some(BLOCK_EXPR), "bounds".to_owned()),
-        (Some(BLOCK_EXPR), "ptr".to_owned()),
-        (Some(BLOCK_EXPR), "ptr".to_owned()),
-        (Some(BLOCK_EXPR), "ffi".to_owned()),
-    ]);
+fn rust_unsafe_scopes_remain_valid_but_scoped_hazards_are_rejected() {
     for src in [
         "unsafe trait T {} unsafe impl T for S {}",
         "unsafe extern \"C\" { fn foreign(); }",
         "unsafe fn f(p: unsafe fn()) { unsafe { p(); } }",
-        "pure unsafe(ffi) fn f() {}",
-        "fn f() { unsafe(ffi) fn nested() {} let x = unsafe(ptr) { 1 }; }",
     ] {
-        blaze_nodes(src, |_, _| {});
+        blaze_steps(src, |step| assert!(!matches!(step, StrStep::Error { .. }), "{src}"));
     }
     for src in [
+        "unsafe(ffi) fn f() {}",
+        "fn f() { unsafe(ptr) {} }",
         "unsafe() fn f() {}",
         "fn f() { unsafe() {} }",
         "fn f() { unsafe(ptr || ffi) {} }",
@@ -118,6 +96,23 @@ fn unsafe_scopes_are_direct_function_and_block_children() {
         let mut rejected = false;
         blaze_steps(src, |step| rejected |= matches!(step, StrStep::Error { .. }));
         assert!(rejected, "{src}");
+    }
+}
+
+#[test]
+fn retired_capability_syntax_does_not_parse_as_language() {
+    for src in [
+        "fn f() using alloc: Alloc {}",
+        "fn f() { with alloc = &a { work(); } }",
+        "fn f() { region r = Arena::new(); }",
+        "fn f(x: T in r) {}",
+        "fn f() { x.do; }",
+        "fn f() { defer { work(); } }",
+        "pure fn f() {}",
+    ] {
+        let mut errors = 0;
+        blaze_steps(src, |step| errors += usize::from(matches!(step, StrStep::Error { .. })));
+        assert!(errors > 0, "{src}");
     }
 }
 
@@ -263,7 +258,7 @@ fn f3_prefix_partial_struct_view_borrows() {
 fn f6_comptime_fns_and_params() {
     let tree = clean(
         "comptime fn layout_of(comptime T: Type) -> usize { 0 } \
-         pub pure comptime fn align_of(comptime T: Type) -> usize { 8 } \
+         pub comptime fn align_of(comptime T: Type) -> usize { 8 } \
          fn serialize(comptime T: Type, val: &T) {} \
          type CtCb = fn(comptime T: Type, x: u32) -> usize;"
     );
@@ -289,7 +284,7 @@ fn comptime_metatype_is_a_path_in_parameters_and_returns() {
     assert_eq!(nested.iter().filter(|it| *it == "IDENT \"type\"").count(), 4);
     assert!(has_run(&nested, &["UNION_TYPE", "PATH_TYPE", "PATH"]));
 
-    for suffix in ["using alloc: Alloc", "ensures ::flags::OK", "requires <S as T>::OK"] {
+    for suffix in ["ensures ::flags::OK", "requires <S as T>::OK"] {
         let tree = clean(&format!("comptime fn f() -> type {suffix} {{ T }}"));
         assert!(has_run(&tree, &atom), "{tree:#?}");
     }
@@ -299,7 +294,6 @@ fn comptime_metatype_is_a_path_in_parameters_and_returns() {
 fn incomplete_signature_leaves_the_next_alias_intact() {
     for src in [
         "fn f() ->\n type Foo = u32;",
-        "fn f() ->\n type using = u32;",
         "fn f() ->\n type requires<T> = T;",
         "fn f<T>() where T: Trait,\n type Foo = u32;",
     ] {

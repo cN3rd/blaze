@@ -4,7 +4,6 @@
 
 extern crate std;
 
-mod front2_body_head_capability;
 mod front2_eb7_projections;
 mod front2_fn_attrs;
 mod front2_run_entry;

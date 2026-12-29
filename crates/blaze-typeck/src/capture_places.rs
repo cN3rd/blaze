@@ -290,7 +290,6 @@ pub(crate) struct CapturePlaces {
     owned_box: Option<ItemKey>,
     copy_trait: Option<ItemKey>,
     drop_trait: Option<ItemKey>,
-    drop_with_trait: Option<ItemKey>,
     destructors: Map<ItemKey, bool, foldhash::fast::FixedState>,
     bound: crate::rules::closure::PatEpochSet,
     mentioned: crate::rules::closure::PatEpochSet,
@@ -456,7 +455,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         let owned_box = self.lang(LangItem::OwnedBox)?;
         let copy_trait = self.lang(LangItem::Copy)?;
         let drop_trait = self.lang(LangItem::Drop)?;
-        let drop_with_trait = self.lang(LangItem::DropWith)?;
         let rows = self.adjust.column::<0>();
         if [rows.len(), self.fields.len(), self.fru_fields.len(), self.callees.len()]
             .into_iter().any(|n| n > MAX_BODY_NODES)
@@ -473,7 +471,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             owned_box,
             copy_trait,
             drop_trait,
-            drop_with_trait,
             destructors: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             bound: crate::rules::closure::PatEpochSet::new_in(self.body.pats.len()),
             mentioned: crate::rules::closure::PatEpochSet::new_in(self.body.pats.len()),
@@ -1596,7 +1593,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             return Ok(answer);
         }
         let mut answer = false;
-        for tr in [cp.drop_trait, cp.drop_with_trait].into_iter().flatten() {
+        for tr in [cp.drop_trait].into_iter().flatten() {
             if crate::rules::has_capture_destructor(&mut self.reads, k, tr)? {
                 answer = true;
                 break;

@@ -25,7 +25,7 @@ use crate::SyntaxKind::{
     MOD_KW, MOVE_KW, MUT_KW, ON_KW, PIPE, PIPE2, POUND, PUB_KW, R_ANGLE, R_BRACK, R_CURLY,
     R_PAREN, SAFE_KW, SELF_KW, SEMICOLON, STATE_KW, STATIC_KW, STRUCT_KW, SUPER_KW,
     THIN_ARROW, TOKEN_TREE, TRAIT_KW, TUPLE_PAT, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION_KW,
-    UNSAFE_KW, USE_KW, USING_CLAUSE, USING_KW, USING_PARAM, WHERE_KW,
+    UNSAFE_KW, USE_KW, WHERE_KW,
 };
 
 // test mod_contents
@@ -275,16 +275,8 @@ pub(super) fn opt_item<S: Sink>(
 
     // test_err unsafe_block_in_mod
     // fn foo(){} unsafe { } fn bar(){}
-    if p.at(UNSAFE_KW) && p.nth(1) != L_CURLY
-        && (p.nth(1) != L_PAREN || (p.blaze_enabled_at(0) && p.after_paren(1) != L_CURLY))
-    {
+    if p.at(UNSAFE_KW) && p.nth(1) != L_CURLY {
         p.eat(UNSAFE_KW);
-        if p.at(L_PAREN) {
-            hazard_list(p);
-            if !p.is_fn_after_modifiers(0) {
-                p.error("expected a function after scoped unsafe");
-            }
-        }
         has_mods = true;
     }
 
@@ -367,21 +359,6 @@ pub(super) fn opt_item<S: Sink>(
         return Err(m);
     }
     Ok(())
-}
-
-/// Direct tokens of an unsafe function or block. The token-only parser cannot
-/// validate names, so lowering checks their spelling against UnsafeHazard.
-pub(super) fn hazard_list<S: Sink>(p: &mut Parser<'_, S>) {
-    p.bump(L_PAREN);
-    loop {
-        if !p.eat(IDENT) {
-            p.error("expected an unsafe hazard name");
-        }
-        if !p.eat(PIPE) && !p.eat(COMMA) {
-            break;
-        }
-    }
-    p.expect_token(R_PAREN);
 }
 
 /// Whether `p` is at `const static {`, blaze's `const static { .. }` block
@@ -677,10 +654,9 @@ fn fn_<S: Sink>(p: &mut Parser<'_, S>, m: Marker, is_in_trait: bool) {
     // test function_ret_type
     // fn foo() {}
     // fn bar() -> () {}
-    let prefix_using = opt_using_clause(p);
     // With no return type, a clause's keyword (`fn f(x: u32) requires x < 10 {}`,
-    // `fn f(x: u32) using alloc: Alloc {}`) is the clause, not a return type missing its `->`.
-    if !verify::fn_ret_type(p) && !prefix_using && !verify::at_clause_kw(p, 0) {
+    // is the clause, not a return type missing its `->`.
+    if !verify::fn_ret_type(p) && !verify::at_clause_kw(p, 0) {
         // test_err function_ret_type_missing_arrow
         // fn foo() usize {}
         // fn bar() super::Foo {}
@@ -695,22 +671,9 @@ fn fn_<S: Sink>(p: &mut Parser<'_, S>, m: Marker, is_in_trait: bool) {
         p.err_and_bump("expected a curly brace");
     }
 
-    // Each clause can occur once. Keep `using (...) / {panic}` together on either
-    // side of `where`, including when the function has an explicit return type.
     // test function_where_clause
     // fn foo<T>() where T: Copy {}
-    let mut had_using = prefix_using;
-    let mut had_where = false;
-    loop {
-        if !had_using && opt_using_clause(p) {
-            had_using = true;
-        } else if !had_where && p.at(WHERE_KW) {
-            generic_params::opt_where_clause(p);
-            had_where = true;
-        } else {
-            break;
-        }
-    }
+    generic_params::opt_where_clause(p);
     // blaze_verify: `requires`, `recommends`, `ensures`, `decreases` (grammar/verify.rs).
     verify::fn_clauses(p);
 
@@ -841,67 +804,6 @@ fn machine_transition<S: Sink>(p: &mut Parser<'_, S>) {
     }
     let _ = p.eat(COMMA) || p.eat(SEMICOLON);
     m.complete(p, MACHINE_TRANSITION);
-}
-
-pub(super) fn at_using_clause<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at_contextual_kw(USING_KW) && matches!(p.nth(1), IDENT | MUT_KW | L_PAREN | L_CURLY)
-}
-
-/// A `using` clause with bare, parenthesized, or braced capability parameters.
-fn opt_using_clause<S: Sink>(p: &mut Parser<'_, S>) -> bool {
-    if !at_using_clause(p) {
-        return false;
-    }
-    let m = p.start();
-    p.bump_remap(USING_KW);
-    p.in_full(|p| {
-        let close = if p.eat(L_PAREN) {
-            Some(R_PAREN)
-        } else if using_brace(p) {
-            p.bump(L_CURLY);
-            Some(R_CURLY)
-        } else {
-            None
-        };
-        while !matches!(p.current(), EOF | L_CURLY | SEMICOLON | WHERE_KW)
-            && close != Some(p.current())
-            && !p.at(THIN_ARROW)
-            && !verify::at_clause_kw(p, 0)
-        {
-            let pm = p.start();
-            p.eat(MUT_KW);
-            name(p);
-            if close.is_some() {
-                if !p.eat(COLON) {
-                    p.error("expected `:`");
-                }
-            } else {
-                p.expect_token(COLON);
-            }
-            types::type_no_bounds(p);
-            pm.complete(p, USING_PARAM);
-            if !p.eat(COMMA) {
-                break;
-            }
-        }
-        if let Some(close) = close {
-            if !p.eat(close) {
-                p.error(if close == R_PAREN { "expected `)`" } else { "expected `}`" });
-            }
-        }
-    });
-    m.complete(p, USING_CLAUSE);
-    true
-}
-
-/// A nonempty capability list starts with a parameter, distinct from a function body.
-fn using_brace<S: Sink>(p: &Parser<'_, S>) -> bool {
-    if !p.at(L_CURLY) {
-        return false;
-    }
-    let name = 1 + usize::from(p.nth_at(1, MUT_KW));
-    p.nth_at(1, R_CURLY)
-        || (p.nth_at(name, IDENT) && p.nth_at(name + 1, COLON) && !p.nth_at(name + 1, COLON2))
 }
 
 fn macro_call<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {

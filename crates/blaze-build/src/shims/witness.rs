@@ -372,11 +372,6 @@ impl ShimCx<'_, '_, '_> {
         if self.adts.nounwind(owner) == Some(true) {
             attrs.0 |= FnAttrs::NOUNWIND;
         }
-        if let Some(proof) = self.adts.pure_proof(owner) {
-            if proof.item() == owner && proof.authorizes_lir_pure() {
-                attrs = attrs.with_pure();
-            }
-        }
         self.b.set_attrs(attrs);
         let caller_sret = if matches!(output_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(

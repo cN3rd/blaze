@@ -71,14 +71,12 @@ fn box_world() -> BoxWorld {
 
     let started = fx.strukt("Started", 0, &[("command", box_cmd), ("limit", u8_)]);
     let started_ty = fx.adt(started, &[]);
+    fx.imp("impl Drop for Started", 0, started_ty, Some((drop, &[])), &[], clauses(&[]));
 
     let dropped = fx.strukt("Dropped", 0, &[("command", box_cmd), ("limit", u8_)]);
     let dropped_ty = fx.adt(dropped, &[]);
     fx.imp("impl Drop for Dropped", 0, dropped_ty, Some((drop, &[])), &[], clauses(&[]));
 
-    let drop_with = fx.tr("DropWith", 2, clauses(&[]), &[]);
-    fx.lang(LangItem::DropWith, drop_with);
-    fx.imp("impl DropWith<()> for Started", 0, started_ty, Some((drop_with, &[unit])), &[], clauses(&[]));
 
     let wrapper = fx.strukt("Wrapper", 0, &[]);
     let wrapper_ty = fx.adt(wrapper, &[]);
@@ -152,7 +150,7 @@ fn raw_pointer_write_reads_the_index_source_and_union_fields_share_one_capture()
 }
 
 #[test]
-fn move_closure_preserves_contextual_destructor_but_can_copy_a_field() {
+fn move_closure_preserves_destructor_but_can_copy_a_field() {
     let w = box_world();
     for through_box in [true, false] {
         let mut b = Bb::new();

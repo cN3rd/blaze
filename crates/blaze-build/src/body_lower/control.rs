@@ -232,79 +232,13 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     // teardown. Prove the payload and the selected library method inert.
     pub(super) fn bump_payload_needs_drop(
         &mut self,
-        value: blaze_typeck::PTy,
-        context: blaze_typeck::PTy,
-        explicit: Option<(PatId, PatId)>,
-        receiver: Place,
-        provider: Place,
+        _value: blaze_typeck::PTy,
+        _context: blaze_typeck::PTy,
+        _explicit: Option<(PatId, PatId)>,
+        _receiver: Place,
+        _provider: Place,
     ) -> Result<bool, BuildError> {
-        use blaze_typeck::drop_with::{DropItem, DropWithPlan, bump_drop_method, plan_drop_with};
-        let adts = self.adts;
-        let Some(names) = adts.type_names() else { return Ok(true) };
-        // AIR types are already substituted. Both sides of the proof need
-        // checked bindings, even when the provider came from a using slot.
-        let binding = |place: Place| -> Result<Option<PatId>, BuildError> {
-            if place.parent.is_some() {
-                return Ok(None);
-            }
-            let decl = self.air.locals.get(place.local.index()).ok_or(malformed("an AIR drop local"))?;
-            Ok(match decl.kind {
-                LocalKind::Var(id) => Some(PatId(id)),
-                LocalKind::Param(index) => {
-                    let Some(&pat) = self.body.params.get(crate::u32_to_usize(index)) else {
-                        return Ok(None);
-                    };
-                    // Hidden ABI slots and tuple spreading can change indices.
-                    let bound = self.work.bindings.get(pat.ix()).copied().flatten();
-                    (bound == Some(self.root_place(place.local)?)).then_some(pat)
-                }
-                LocalKind::Temp(_) | LocalKind::DropFlag(_) | LocalKind::Return => None,
-            })
-        };
-        let (pat, owner) = if let Some(pair) = explicit {
-            pair
-        } else {
-            let (Some(pat), Some(owner)) = (binding(receiver)?, binding(provider)?) else {
-                return Ok(true);
-            };
-            (pat, owner)
-        };
-        let tys = self.checked.types.view();
-        let source = *self.checked.local_ty.get(pat.ix()).ok_or(malformed("a binding type"))?;
-        let owner = *self.checked.local_ty.get(owner.ix()).ok_or(malformed("a region owner type"))?;
-        let item = |key| {
-            let mut role = DropItem::Unknown;
-            if names.item_path(key, &mut |path| role = DropItem::from_path(path)) {
-                role
-            } else {
-                DropItem::Unknown
-            }
-        };
-        // The symbolic walk rejects every nominal field and generic parameter,
-        // including ones nested inside tuples, records and arrays.
-        let mut selection_error = None;
-        let plan = plan_drop_with(
-            tys,
-            source,
-            owner,
-            item,
-            |ty| matches!(super::place::symbolic_needs_drop(tys, ty), Ok(false)),
-            || {
-                let target = match adts.drop_with_impl(value, context, self.subst.ground) {
-                    Ok(target) => target,
-                    Err(error) => {
-                        selection_error = Some(error);
-                        return false;
-                    }
-                };
-                let mut inert = false;
-                names.item_path(target.item, &mut |path| inert = bump_drop_method(path)) && inert
-            },
-        );
-        if let Some(error) = selection_error {
-            return Err(error);
-        }
-        Ok(plan != DropWithPlan::ElidedBumpNoDrop)
+        Ok(true)
     }
 
     fn let_source(&mut self, pat: PatId, init: ExprId) -> Result<PlaceId, BuildError>

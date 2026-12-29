@@ -914,8 +914,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
     }
 
     fn drop_with_trait(&self) -> Option<(ItemKey, Option<ItemKey>)> {
-        let tr = self.made_lang(LangItem::DropWith)?;
-        Some((tr, self.lang_trait_fn(LangItem::DropWith, "drop_with")))
+        None
     }
 
     fn adt_is_linear(&self, adt: ItemKey) -> bool {

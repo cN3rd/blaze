@@ -308,10 +308,16 @@ fn ocean_step<const W: usize, const H: usize>(
 fn with_assignment_calls_require_a_following_block_to_be_bindings() {
     for ext in [Extensions::NONE, Extensions::BLAZE_2027] {
         let tree = clean_with(
-            "fn f() { with(x = 1); with(a = with(b = 1)); with(c = with(d = 1)) { work(); } }",
+            "fn f() { with(x = 1); with(a = with(b = 1)); }",
             ext,
         );
-        assert_eq!(tree.iter().filter(|it| *it == "CALL_EXPR").count(), 5, "{tree:?}");
-        assert_eq!(tree.iter().filter(|it| *it == "WITH_EXPR").count(), 1, "{tree:?}");
+        assert_eq!(tree.iter().filter(|it| *it == "CALL_EXPR").count(), 3, "{tree:?}");
+        assert!(!tree.iter().any(|it| *it == "WITH_EXPR"), "{tree:?}");
+        if ext == Extensions::NONE {
+            let (_, errors) = parse_with_extensions(
+                "fn f() { with(c = with(d = 1)) { work(); } }", ext,
+            );
+            assert!(!errors.is_empty(), "{ext:?}");
+        }
     }
 }

@@ -202,10 +202,6 @@ impl<A: Adts + ?Sized> Adts for ComptimeAdts<'_, A> {
         self.inner.fn_attrs(owner)
     }
 
-    fn pure_proof(&self, owner: ItemKey) -> Option<blaze_typeck::pure_inline::PureProof> {
-        self.inner.pure_proof(owner)
-    }
-
     fn overflow_checks(&self) -> OverflowChecks {
         self.inner.overflow_checks()
     }

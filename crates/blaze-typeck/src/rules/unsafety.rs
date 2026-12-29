@@ -44,7 +44,6 @@
 //! first.
 
 use alloc::vec::Vec;
-use blaze_ty::unsafe_cap::UnsafeCapSet;
 use blaze_zir::UnsafeHazards;
 use edition::{UnsafeHazard, UnsafeHazardSet};
 
@@ -274,36 +273,6 @@ impl UnsafeOp {
         })
     }
 
-    /// Least-privilege [`UnsafeCapSet`] required to perform this unsafe operation inside a scoped
-    /// `unsafe(caps) { ... }` block (`blaze_ty::unsafe_cap`).
-    ///
-    /// Legacy unconstrained `unsafe { ... }` blocks grant [`UnsafeCapSet::ALL`], while scoped
-    /// blocks grant only the listed capabilities and reject privilege escalation.
-    #[inline]
-    pub const fn required_cap(&self) -> UnsafeCapSet {
-        match *self {
-            UnsafeOp::Call(None) => UnsafeCapSet::ALL,
-            UnsafeOp::Call(Some(_)) => UnsafeCapSet::FFI,
-            // Calling a `#[target_feature]` fn requires machine ISA assumptions (`ASM`).
-            UnsafeOp::TargetFeatureCall(_) => UnsafeCapSet::ASM,
-            // Dereferencing a raw pointer `*p` requires `RAW_PTR`.
-            UnsafeOp::RawDeref => UnsafeCapSet::RAW_PTR,
-            // Reading or writing a `static mut` requires `STATIC_MUT`.
-            UnsafeOp::MutStatic(_) => UnsafeCapSet::STATIC_MUT,
-            // Accessing an `extern` static requires both `FFI` and `STATIC_MUT`.
-            UnsafeOp::ExternStatic(_) => UnsafeCapSet::FFI.union(UnsafeCapSet::STATIC_MUT),
-            // Reading a union field reinterprets raw bytes (`TRANSMUTE`).
-            UnsafeOp::UnionField => UnsafeCapSet::TRANSMUTE,
-            // Inline assembly `asm!` requires `ASM`.
-            UnsafeOp::InlineAsm => UnsafeCapSet::ASM,
-        }
-    }
-
-    /// Returns `true` iff `granted` covers every capability required by `self`.
-    #[inline]
-    pub const fn is_allowed_by(&self, granted: UnsafeCapSet) -> bool {
-        granted.contains(self.required_cap())
-    }
 }
 
 /// The most parentheses looked through under one `&raw` (rule 18).
@@ -758,55 +727,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ty::unsafe_cap::UnsafeCapSet;
-
-    use crate::diag::UnsafeOp;
     use crate::ids::ItemKey;
-
-    #[test]
-    fn unsafe_op_maps_to_least_privilege_capabilities() {
-        let item = ItemKey(0xDEAD_BEEF);
-
-        assert_eq!(UnsafeOp::Call(Some(item)).required_cap(), UnsafeCapSet::FFI);
-        assert_eq!(UnsafeOp::Call(None).required_cap(), UnsafeCapSet::ALL);
-        assert_eq!(UnsafeOp::TargetFeatureCall(item).required_cap(), UnsafeCapSet::ASM);
-        assert_eq!(UnsafeOp::RawDeref.required_cap(), UnsafeCapSet::RAW_PTR);
-        assert_eq!(UnsafeOp::MutStatic(item).required_cap(), UnsafeCapSet::STATIC_MUT);
-        assert_eq!(
-            UnsafeOp::ExternStatic(item).required_cap(),
-            UnsafeCapSet::FFI.union(UnsafeCapSet::STATIC_MUT)
-        );
-        assert_eq!(UnsafeOp::UnionField.required_cap(), UnsafeCapSet::TRANSMUTE);
-        assert_eq!(UnsafeOp::InlineAsm.required_cap(), UnsafeCapSet::ASM);
-
-        // Legacy `unsafe { ... }` (`UnsafeCapSet::ALL`) permits every UnsafeOp.
-        let all_ops = [
-            UnsafeOp::Call(Some(item)),
-            UnsafeOp::Call(None),
-            UnsafeOp::TargetFeatureCall(item),
-            UnsafeOp::RawDeref,
-            UnsafeOp::MutStatic(item),
-            UnsafeOp::ExternStatic(item),
-            UnsafeOp::UnionField,
-            UnsafeOp::InlineAsm,
-        ];
-        for op in all_ops {
-            assert!(op.is_allowed_by(UnsafeCapSet::ALL));
-            assert!(!op.is_allowed_by(UnsafeCapSet::NONE));
-            assert!(!op.is_allowed_by(UnsafeCapSet::BOUNDS));
-        }
-
-        // Scoped `unsafe(raw_ptr)` allows RawDeref only, denying UnionField/InlineAsm/FFI.
-        assert!(UnsafeOp::RawDeref.is_allowed_by(UnsafeCapSet::RAW_PTR));
-        assert!(!UnsafeOp::UnionField.is_allowed_by(UnsafeCapSet::RAW_PTR));
-        assert!(!UnsafeOp::InlineAsm.is_allowed_by(UnsafeCapSet::RAW_PTR));
-        assert!(!UnsafeOp::Call(Some(item)).is_allowed_by(UnsafeCapSet::RAW_PTR));
-        assert!(!UnsafeOp::ExternStatic(item).is_allowed_by(UnsafeCapSet::FFI));
-        assert!(
-            UnsafeOp::ExternStatic(item)
-                .is_allowed_by(UnsafeCapSet::FFI.union(UnsafeCapSet::STATIC_MUT))
-        );
-    }
 
     #[test]
     fn blessed_platform_crates_require_trusted_origin() {

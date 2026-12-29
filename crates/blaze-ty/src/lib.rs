@@ -76,7 +76,6 @@ pub mod type_set;
 mod tys;
 pub mod unified;
 pub mod union_ty;
-pub mod unsafe_cap;
 pub mod view_ty;
 
 #[cfg(test)]

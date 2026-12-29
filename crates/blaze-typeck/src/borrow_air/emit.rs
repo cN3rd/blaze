@@ -1529,37 +1529,6 @@ mod tests {
     }
 
     #[test]
-    fn implicit_capability_argument_borrows_the_lexical_binding() {
-        let mut fx = Fx::new();
-        let key = fx.strukt("Arena", 0, &[]);
-        let arena = fx.adt(key, &[]);
-        let borrowed = fx.r(Mutbl::Not, arena);
-        let unit = fx.unit();
-        fx.func("mk", 0, &[], arena, vec![]);
-        let consume = fx.func("consume", 0, &[borrowed], unit, vec![]);
-        fx.set_using_params(consume, &[crate::world::UsingParam {
-            name: Name::of("alloc"), param_index: 0, mutbl: Mutbl::Not,
-        }]);
-        let owner = fx.func("f", 0, &[], unit, vec![]);
-        fx.finish();
-        let mut b = Bb::new();
-        let arena = b.bind("arena");
-        let mk = b.path(&["mk"]);
-        let init = b.call(mk, &[]);
-        let stmt = b.let_(arena, None, init);
-        b.mark_region(stmt);
-        let consume = b.path(&["consume"]);
-        let call = b.call(consume, &[]);
-        let root = b.block(&[stmt], Some(call));
-        let emitted = emit(&fx, &b.view(owner, root));
-        let air = &emitted.air;
-        let place = air.local_place(binding(&emitted, arena));
-        assert!(air.loans.iter().any(|l| l.kind == BorrowKind::Shared && l.place == place));
-        assert!(air.stmts.iter().any(|s| matches!(s.kind,
-            StmtKind::Call { args, .. } if air.ops(args).len() == 2)));
-    }
-
-    #[test]
     fn union_fields_use_overlapping_projections() {
         let mut fx = Fx::new();
         let number = fx.u32();

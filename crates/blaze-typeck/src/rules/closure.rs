@@ -1688,15 +1688,11 @@ fn capture_probes_reuse_storage_but_clear_outer_bindings() {
 
 #[cfg(test)]
 mod capability_lifetimes {
-    use crate::tests::{present, success};
+    use crate::tests::success;
     use crate::fixture::{Bb, Fx};
-    use crate::infer::InferPlant;
-    use crate::machine::Plant;
     use crate::regions::Region;
-    use crate::suite::check_body_by;
     use crate::{
-        CaptureKind, ClosureKind, DiagCode, ItemKey, LangItem, Mutbl, Name, PClause, PNode, Places,
-        UsingParam, UsingPassMode,
+        ItemKey, LangItem, Mutbl, Name, PClause, PNode, UsingParam,
     };
 
     fn spawn_world() -> (Fx, ItemKey, ItemKey) {
@@ -1776,89 +1772,4 @@ mod capability_lifetimes {
         assert_eq!(checked.capture_places.column::<0>(), &[logical]);
     }
 
-    #[test]
-    fn local_holding_a_returned_closure_cannot_erase_its_environment() {
-        let (fx, owner, _) = spawn_world();
-        let mut b = Bb::new();
-        let alloc = b.param("alloc");
-        let use_alloc = b.path(&["use_alloc"]);
-        let call = b.call(use_alloc, &[]);
-        let inner = b.move_closure(&[], call);
-        let outer = b.closure(&[], inner);
-        let returned = b.call(outer, &[]);
-        let saved = b.bind("saved");
-        let stmt = b.let_(saved, None, returned);
-        let bare = b.path(&["bare"]);
-        let arg = b.local(saved);
-        let pass = b.call(bare, &[arg]);
-        let root = b.block(&[stmt], Some(pass));
-        let (ck, _) = check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
-        let [diag] = ck.diags.as_slice() else { panic!("expected one mismatch, got {:?}", ck.diags) };
-        assert_eq!(diag.code, DiagCode::Mismatch);
-        assert_eq!(diag.at, b.view(owner, root).expr_range(arg));
-        for (expr, mode) in [(inner, CaptureKind::ByValue), (outer, CaptureKind::ByRef)] {
-            let mut fields = ck.env_fields_by::<Places>(expr);
-            let field = present(fields.next());
-            assert_eq!((field.base, field.how), (alloc, mode));
-            assert!(fields.next().is_none());
-        }
-    }
-
-    // The borrow checker proves F: 'static from the closure's region slots. Moving the
-    // capability must retain the reference in those slots, even though the closure is Fn.
-    #[test]
-    fn move_into_static_bound_preserves_the_borrowed_capability() {
-        let (fx, owner, _) = spawn_world();
-        let mut b = Bb::new();
-        let alloc = b.param("alloc");
-        let use_alloc = b.path(&["use_alloc"]);
-        let call = b.call(use_alloc, &[]);
-        let closure = b.move_closure(&[], call);
-        let spawn = b.path(&["spawn"]);
-        let root = b.call(spawn, &[closure]);
-        let (ck, _) = check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
-        assert!(ck.diags.is_empty(), "{:?}", ck.diags);
-        assert_eq!(ck.closures.column::<1>(), &[ClosureKind::Fn]);
-        let [arg] = ck.call_using_args_of(call) else { panic!("expected one implicit argument") };
-        assert_eq!((arg.binding, arg.pass), (alloc, UsingPassMode::CopyLocal));
-        let mut fields = ck.env_fields_by::<Places>(closure);
-        let field = present(fields.next());
-        assert!(fields.next().is_none());
-        assert!(field.is_whole());
-        assert_eq!((field.base, field.how), (alloc, CaptureKind::ByValue));
-        assert_eq!(field.stored, Some(arg.target_ty));
-        assert!(matches!(ck.types.view().node(arg.target_ty), Ok(PNode::Ref(Mutbl::Not, _))));
-    }
-
-    #[test]
-    fn actor_spawn_rejects_local_region_used_only_by_a_nested_closure() {
-        let (fx, _, owner) = spawn_world();
-        let mut b = Bb::new();
-        let actors = b.param("actors");
-        let tmp = b.bind("tmp");
-        let arena = b.path(&["arena"]);
-        let init = b.call(arena, &[]);
-        let region = b.let_(tmp, None, init);
-        b.mark_region(region);
-        let use_alloc = b.path(&["use_alloc"]);
-        let call = b.call(use_alloc, &[]);
-        let inner = b.closure(&[], call);
-        let nested = b.bind("nested");
-        let bind = b.let_(nested, None, inner);
-        let body = b.block(&[bind], None);
-        let outer = b.closure(&[], body);
-        let receiver = b.local(actors);
-        let spawn = b.method(receiver, "spawn", &[outer]);
-        let root = b.block(&[region], Some(spawn));
-        let (ck, _) = check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
-        let [diag] = ck.diags.as_slice() else { panic!("expected one escape, got {:?}", ck.diags) };
-        assert_eq!(diag.code, DiagCode::RegionEscape);
-        assert_eq!(diag.at, b.view(owner, root).expr_range(outer));
-        for closure in [inner, outer] {
-            let mut fields = ck.env_fields_by::<Places>(closure);
-            let field = present(fields.next());
-            assert_eq!((field.base, field.how), (tmp, CaptureKind::ByRef));
-            assert!(fields.next().is_none());
-        }
-    }
 }

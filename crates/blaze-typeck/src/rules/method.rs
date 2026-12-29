@@ -793,10 +793,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let bad_call = CheckError::Malformed(Malformed::Expr(e));
         let explicit_end = all.len().checked_sub(using_len).ok_or(bad_call)?;
         let rest = all.get(1..explicit_end).ok_or(bad_call)?;
-        if using_len > 0 {
-            let using_tys = self.mk_list(all.get(explicit_end..).ok_or(bad_call)?)?;
-            self.record_pending_using_call(e, pick.cand.item, using_tys);
-        }
         let rest = self.mk_list(rest)?;
         Ok(Some((rest, output)))
     }

@@ -15,13 +15,13 @@ use crate::SyntaxKind::{
     ASM_SYM, ASYNC_KW, ATT_SYNTAX_KW, BANG, BECOME_EXPR, BECOME_KW, BIKESHED_KW, BLOCK_EXPR,
     BREAK_EXPR, BREAK_KW, BUILTIN_KW, BYTE, BYTE_STRING, CALL_EXPR, CFG_KW, CFG_PRED_EXPR, CHAR,
     CLOBBER_ABI_KW, CLOSURE_EXPR, COLON, COLON2, COMMA, CONST_KW, CONTINUE_EXPR, CONTINUE_KW,
-    C_STRING, DEFER_EXPR, DEFER_KW, DOT, DOT2, DOT2EQ, DO_KW, ELSE_KW, EOF, EQ, EQ2, ERRDEFER_EXPR,
+    C_STRING, DOT, DOT2, DOT2EQ, DO_KW, ELSE_KW, EOF, EQ, ERRDEFER_EXPR,
     ERRDEFER_KW, ERROR, FALSE_KW, FAT_ARROW, FLOAT_NUMBER, FORMAT_ARGS_ARG, FORMAT_ARGS_EXPR,
     FORMAT_ARGS_KW, FOR_EXPR, FOR_KW, GEN_KW, GHOST_KW, GLOBAL_ASM_KW, IDENT, IF_EXPR, IF_KW,
     INCLUDE_BYTES_EXPR, INCLUDE_BYTES_KW, INDEX_EXPR, INLATEOUT_KW, INLINE_KW, INOUT_KW, INT_NUMBER,
     IN_KW, LABEL, LABEL_KW, LATEOUT_KW, LET_EXPR, LET_KW, LIFETIME_IDENT, LITERAL, LOOP_EXPR,
     LOOP_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, MATCH_ARM, MATCH_ARM_LIST, MATCH_EXPR, MATCH_GUARD,
-    MATCH_KW, MAY_UNWIND_KW, MINUS, MOVE_KW, MUT_KW, NAKED_ASM_KW, NAME_REF, NOMEM_KW, NORETURN_KW,
+    MATCH_KW, MAY_UNWIND_KW, MINUS, MOVE_KW, NAKED_ASM_KW, NAME_REF, NOMEM_KW, NORETURN_KW,
     NOSTACK_KW, OFFSET_OF_EXPR, OFFSET_OF_KW, OPTIONS_KW, OUT_KW, PAREN_EXPR, PATH_EXPR, PIPE,
     POUND, PRESERVES_FLAGS_KW, PROOF_KW, PURE_KW, RAW_KW, READONLY_KW, RECORD_EXPR, REGEX_STRING,
     RETURN_EXPR, RETURN_KW, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, STAR, STATIC_KW,
@@ -116,22 +116,11 @@ pub(super) fn atom_expr<S: Sink>(
     if p.at_contextual_kw(INLINE_KW) && p.nth_at(1, FOR_KW) {
         return Some((inline_for_expr(p, None), BlockLike::Block));
     }
-    if !r.forbid_structs
-        && p.at_contextual_kw(DEFER_KW)
-        && p.current_edition().at_least_2024()
-        && p.nth(1) == L_CURLY
-        && !starts_record_literal(p)
-    {
-        return Some((defer_expr(p), BlockLike::Block));
-    }
     if at_errdefer_expr(p, r) {
         return Some(errdefer_expr(p));
     }
     if at_with_numeric_expr(p) {
         return Some((with_numeric_expr(p), BlockLike::Block));
-    }
-    if !r.forbid_structs && at_with_expr(p) {
-        return Some((with_expr(p), BlockLike::Block));
     }
     if at_compute_binder_expr(p) {
         return Some(compute_binder_expr(p));
@@ -208,16 +197,6 @@ pub(super) fn atom_expr<S: Sink>(
         p.bump(CONST_KW);
         p.bump(STATIC_KW);
         stmt_list(p);
-        m.complete(p, BLOCK_EXPR)
-    } else if kind == UNSAFE_KW && la == L_PAREN && p.blaze_enabled_at(0) {
-        let m = p.start();
-        p.bump(UNSAFE_KW);
-        crate::grammar::items::hazard_list(p);
-        if p.at(L_CURLY) {
-            stmt_list(p);
-        } else {
-            p.error("expected a block after scoped unsafe");
-        }
         m.complete(p, BLOCK_EXPR)
     } else if matches!(kind, CONST_KW | UNSAFE_KW | ASYNC_KW | GEN_KW) && la == L_CURLY {
         // fn f() { unsafe { } }
@@ -897,14 +876,6 @@ fn starts_record_literal<S: Sink>(p: &Parser<'_, S>) -> bool {
             && (p.nth(3) == COMMA || (p.nth(3) == COLON && !p.nth_at(3, COLON2))))
 }
 
-fn defer_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
-    assert!(p.at_contextual_kw(DEFER_KW) && p.nth(1) == L_CURLY);
-    let m = p.start();
-    p.bump_remap(DEFER_KW);
-    block_expr(p);
-    m.complete(p, DEFER_EXPR)
-}
-
 /// Whether `p` is positioned at a contextual Zig-style error-only cleanup expression:
 /// `errdefer { ... }` or `errdefer <expr>`.
 ///
@@ -939,11 +910,12 @@ fn errdefer_expr<S: Sink>(p: &mut Parser<'_, S>) -> (CompletedMarker, BlockLike)
     (m.complete(p, ERRDEFER_EXPR), blocklike)
 }
 
-fn at_with_numeric_expr<S: Sink>(p: &Parser<'_, S>) -> bool {
+fn at_with_numeric_expr<S: Sink>(p: &mut Parser<'_, S>) -> bool {
     p.numeric_enabled()
         && p.at_contextual_kw(WITH_KW)
-        && p.nth_at(1, IDENT)
-        && p.nth_at(2, L_PAREN)
+        && ((p.nth_at(1, IDENT) && p.nth_at(2, L_PAREN))
+            || (p.nth_at(1, L_PAREN) && p.nth_at(2, IDENT)
+                && p.after_paren(1) == L_CURLY))
 }
 
 /// Lexical numeric contract block under `#![blaze::numeric]`:
@@ -952,7 +924,9 @@ fn with_numeric_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
     assert!(at_with_numeric_expr(p));
     let m = p.start();
     p.bump_remap(WITH_KW);
-    name(p);
+    if p.at(IDENT) {
+        name(p);
+    }
     p.bump(L_PAREN);
     while !p.at(EOF) && !p.at(R_PAREN) && !p.at(L_CURLY) {
         let bm = p.start();
@@ -971,64 +945,6 @@ fn with_numeric_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
         }
     }
     p.expect_token(R_PAREN);
-    block_expr(p);
-    m.complete(p, WITH_EXPR)
-}
-
-fn at_with_expr<S: Sink>(p: &mut Parser<'_, S>) -> bool {
-    if !p.at_contextual_kw(WITH_KW) {
-        return false;
-    }
-    let bare_plain = p.nth_at(1, IDENT) && p.nth_at(2, EQ) && !p.nth_at(2, EQ2);
-    let bare_mut = p.nth_at(1, MUT_KW)
-        && p.nth_at(2, IDENT)
-        && p.nth_at(3, EQ)
-        && !p.nth_at(3, EQ2);
-    let paren_plain = p.nth_at(1, L_PAREN)
-        && p.nth_at(2, IDENT)
-        && p.nth_at(3, EQ)
-        && !p.nth_at(3, EQ2);
-    let paren_mut = p.nth_at(1, L_PAREN)
-        && p.nth_at(2, MUT_KW)
-        && p.nth_at(3, IDENT)
-        && p.nth_at(4, EQ)
-        && !p.nth_at(4, EQ2);
-    bare_plain || bare_mut || ((paren_plain || paren_mut) && p.after_paren(1) == L_CURLY)
-}
-
-/// Scoped capability binding block:
-/// - `with alloc = &my_arena, fs = &my_fs { ... }`
-/// - `with(alloc = &my_arena, mut clock = &mut clk) { ... }`
-fn with_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
-    assert!(at_with_expr(p));
-    let m = p.start();
-    p.bump_remap(WITH_KW);
-    let paren = p.eat(L_PAREN);
-    while !p.at(EOF) && !(paren && p.at(R_PAREN)) && !(!paren && p.at(L_CURLY)) {
-        let bm = p.start();
-        p.eat(MUT_KW);
-        name(p);
-        if p.numeric_enabled()
-            && !p.at(EQ)
-            && (p.at(COMMA) || (paren && p.at(R_PAREN)) || (!paren && p.at(L_CURLY)))
-        {
-            // Bare numeric contract flag (e.g. `with(acc = f32, reassociate) { ... }`).
-        } else {
-            p.expect_token(EQ);
-            if paren {
-                expr(p);
-            } else {
-                expr_no_struct(p);
-            }
-        }
-        bm.complete(p, WITH_BINDING);
-        if !p.eat(COMMA) {
-            break;
-        }
-    }
-    if paren {
-        p.expect_token(R_PAREN);
-    }
     block_expr(p);
     m.complete(p, WITH_EXPR)
 }

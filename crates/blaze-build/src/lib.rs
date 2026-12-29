@@ -59,7 +59,7 @@ pub use start::{
 pub mod synthetic_item;
 pub mod tls;
 pub mod type_name;
-mod using_cap;
+mod call_abi;
 pub mod vtable;
 
 #[cfg(test)]
@@ -139,7 +139,7 @@ pub use body_layout::{
     build_checked_stage_b, prepare_air_stage_b_cold,
     prepare_checked_stage_b_cold,
 };
-pub use using_cap::{UsingCap, UsingCapList, UsingCapQuery};
+pub use call_abi::{UsingCap, UsingCapList, UsingCapQuery};
 pub use coroutine::{
     CoroutineFacts, CoroutineOf, DO_STATUS_ASK, DO_STATUS_DONE, DoMachineError, StateShape,
     coroutine_facts, coroutine_of, coroutines_in, has_do_exprs, identity as coroutine_identity,
@@ -312,16 +312,6 @@ pub trait Adts {
     fn fn_attrs(&self, owner: ItemKey) -> blaze_lir::func::FnAttrs {
         let _ = owner;
         blaze_lir::func::FnAttrs::default()
-    }
-
-    /// Verified `#[blaze::pure]` / `pure fn` witness for `owner` (Rule 74: `verify-once`), minted
-    /// by `blaze_typeck::rules::pure_inline::check_blaze_pure`. When `Some(proof)` matches `owner`,
-    /// lowering stamps `FnAttrs::PURE` onto the LIR function and `Flags::PURE` onto direct calls
-    /// to it so `semproof`, `pre`, `egraph`, LICM, and `dead` consume the proof without
-    /// re-verifying purity.
-    fn pure_proof(&self, owner: ItemKey) -> Option<blaze_typeck::pure_inline::PureProof> {
-        let _ = owner;
-        None
     }
 
     /// Whether `+ - *`, shifts and unary `-` on integers panic on overflow (the Reference,

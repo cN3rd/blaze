@@ -279,8 +279,6 @@ impl FnQualifier {
             Some(Self::Proof)
         } else if kind == SyntaxKind::SPEC_KW {
             Some(Self::Spec)
-        } else if kind == SyntaxKind::PURE_KW {
-            Some(Self::Pure)
         } else if kind == SyntaxKind::COMPTIME_KW {
             Some(Self::Comptime)
         } else if kind == SyntaxKind::DEFAULT_KW {

@@ -589,18 +589,6 @@ impl<'t, S: Sink> Parser<'t, S> {
                 if pos < limit && self.inp.kind(pos) == SyntaxKind::STRING {
                     pos += 1;
                 }
-            } else if kind == SyntaxKind::UNSAFE_KW && !self.inp.extensions_at(pos).is_none()
-                && self.inp.kind(pos + 1) == SyntaxKind::L_PAREN {
-                pos += 2;
-                while pos < limit && matches!(self.inp.kind(pos),
-                    SyntaxKind::IDENT | SyntaxKind::PIPE | SyntaxKind::COMMA)
-                {
-                    pos += 1;
-                }
-                if self.inp.kind(pos) != SyntaxKind::R_PAREN {
-                    return false;
-                }
-                pos += 1;
             } else if crate::FnQualifier::from_kind(kind).is_some()
                 || (kind == SyntaxKind::IDENT
                     && crate::FnQualifier::from_kind(self.inp.contextual_kind(pos)).is_some())

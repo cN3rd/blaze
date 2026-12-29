@@ -1,13 +1,11 @@
 mod comptime;
 mod compute;
-mod do_expr;
 mod kotlin_ergonomics;
 mod lang_2040;
 mod lex_once;
 mod nightly_items;
 mod outline_lex;
 mod prefix_entries;
-mod regions_using;
 mod row_poly;
 mod top_entries;
 mod verify;
@@ -325,41 +323,10 @@ fn inclusive_is_ranges_require_an_upper_bound() {
 fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
     use crate::SyntaxKind::{
         self, BLOCK_EXPR, FN, LITERAL_PAT, PATH_PAT, RANGE_PAT, SPEC_CLAUSE,
-        USING_CLAUSE,
     };
 
     let cases: &[(&str, &[SyntaxKind], &[SyntaxKind])] = &[
-        ("fn f() -> (u32) is 1.. using () { 1 }", &[LITERAL_PAT], &[USING_CLAUSE, BLOCK_EXPR]),
-        ("fn f() -> u32 is 1.. using {} { 1 }", &[LITERAL_PAT], &[USING_CLAUSE, BLOCK_EXPR]),
-        ("fn f() -> u32 is 1..using {}", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
-        ("fn f() -> u32 is 1..using { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
-        ("fn f() -> u32 is 1..using::MAX { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
         ("fn f() -> u32 is 1..requires::MAX { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
-        (
-            "fn f() -> u32 is 1..requires using cap: Cap { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[USING_CLAUSE, BLOCK_EXPR],
-        ),
-        (
-            "fn f() -> u32 is 1..requires using (cap: Cap) { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[USING_CLAUSE, BLOCK_EXPR],
-        ),
-        (
-            "fn f() -> u32 is 1..requires using { cap: Cap } { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[USING_CLAUSE, BLOCK_EXPR],
-        ),
-        (
-            "fn f() -> u32 is 1..requires using {} { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[USING_CLAUSE, BLOCK_EXPR],
-        ),
-        (
-            "fn f() -> u32 is 1.. requires using() { 1 }",
-            &[LITERAL_PAT],
-            &[SPEC_CLAUSE, BLOCK_EXPR],
-        ),
         ("trait Api { fn f() -> u32 is 1..requires; }", &[LITERAL_PAT, PATH_PAT], &[]),
         ("fn f() -> u32 is 1.. ensures(true) { 1 }", &[LITERAL_PAT], &[SPEC_CLAUSE, BLOCK_EXPR]),
         ("fn f() -> (u32) is 1..=LIMIT { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
@@ -371,7 +338,7 @@ fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
             if parents.last() == Some(&RANGE_PAT) {
                 endpoints.push(kind);
             }
-            if matches!(kind, USING_CLAUSE | SPEC_CLAUSE | BLOCK_EXPR) {
+            if matches!(kind, SPEC_CLAUSE | BLOCK_EXPR) {
                 assert_eq!(parents.last(), Some(&FN), "{source}");
                 children.push(kind);
             }

@@ -35,7 +35,7 @@ use crate::mono_outline::{
     visit_extended_place, visit_extended_temps,
 };
 use crate::shims::{layout_error, needs_drop_error};
-use crate::using_cap::{UsingCapList, UsingCapQuery};
+use crate::call_abi::{UsingCapList, UsingCapQuery};
 
 mod asm;
 mod call_origin;

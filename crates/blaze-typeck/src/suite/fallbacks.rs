@@ -7,13 +7,9 @@
 //! - a user's error not passed off as blaze's: a `..` literal `{ a: 1, .. }` with no record type
 //!   known (for which the lowering rightly files no schema) was `Malformed::NoRecordSchema`; it
 //!   is now a finding at the literal, its written fields still checked;
-//! - a `Need` passed up: a fact the world has not computed was read as "absent" (rules/
-//!   capability.rs `check_adt_capabilities`: "no findings"); it is now `Stop::Need` naming the
-//!   question, so the caller asks and comes back.
 //!
 //! ```text
 //! fn h() { let r = { a: 1u8 }; }
-//! #[blaze::sans_io] struct Top { inner: Mid }   struct Mid { cap: Cap }   #[blaze::capability] struct Cap { p: u32 }
 //! ```
 
 use crate::body::{Expr, IntSuffix, StructBase};
@@ -24,8 +20,8 @@ use crate::ids::{ExprId, ItemKey, LangItem, UintTy};
 use crate::infer::InferCtx;
 use crate::machine::Plant;
 use crate::portable::PNode;
-use crate::world::{Needs, Question, TypeAttrs};
-use crate::{Outcome, check_adt_capabilities, check_with};
+use crate::world::Needs;
+use crate::{Outcome, check_with};
 
 fn record_world() -> (Fx, ItemKey) {
     let mut fx = Fx::new();
@@ -162,45 +158,5 @@ fn a_defaults_literal_with_no_record_type_is_a_finding() {
             }
             Err(e) => panic!("{at:?}: refused as {e:?}, not a finding at the literal"),
         }
-    }
-}
-
-/// A sans-IO struct whose field's type's attributes the world withholds: `Stop::Need` for
-/// that question, never "no findings"; with the attributes answered the capability under
-/// `inner.cap` is found (the control). Restoring `Err(Stop::Need(_)) => Ok(Vec::new_in(..))`
-/// and dropping the `first_hole` check in rules/capability.rs `check_adt_capabilities`
-/// makes the withheld case `Ok` and fails this test.
-///
-/// Prints: `test suite::fallbacks::a_withheld_fact_is_a_need_not_no_findings ... ok`
-#[test]
-fn a_withheld_fact_is_a_need_not_no_findings() {
-    let world = |withhold: bool| {
-        let mut fx = Fx::new();
-        let u32_ = fx.u32();
-        let cap = fx.strukt("Cap", 0, &[("p", u32_)]);
-        fx.set_attrs(cap, TypeAttrs(TypeAttrs::CAPABILITY));
-        let cap_ty = fx.adt(cap, &[]);
-        let mid = fx.strukt("Mid", 0, &[("cap", cap_ty)]);
-        let mid_ty = fx.adt(mid, &[]);
-        let top = fx.strukt("Top", 0, &[("inner", mid_ty)]);
-        fx.set_attrs(top, TypeAttrs(TypeAttrs::SANS_IO));
-        if withhold {
-            fx.withhold(Question::Attrs(mid));
-        }
-        fx.finish();
-        (fx, top, mid)
-    };
-    let (fx, top, _) = world(false);
-    let check = |fx: &Fx, top| {
-        check_adt_capabilities(fx, top)
-            .map(|v| v)
-    };
-    let found = check(&fx, top).expect("the answered world");
-    assert_eq!(found.len(), 1, "the control finds `inner.cap`");
-    let (fx, top, mid) = world(true);
-    match check(&fx, top) {
-        Err(Stop::Need(q)) => assert_eq!(q, Question::Attrs(mid)),
-        Err(Stop::Error(e)) => panic!("refused as {e:?}, not a need"),
-        Ok(f) => panic!("a withheld fact was read as an answer: {} findings", f.len()),
     }
 }

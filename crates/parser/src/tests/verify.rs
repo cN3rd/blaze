@@ -136,8 +136,6 @@ fn verification_qualifiers_compose_with_function_modifiers() {
             "const ",
             "default ",
             "default const ",
-            "pure ",
-            "pure comptime ",
             "final gen ",
             "gen unsafe ",
             "async gen unsafe ",
@@ -152,7 +150,7 @@ fn verification_qualifiers_compose_with_function_modifiers() {
             let token = format!("{}_KW \"{qualifier}\"", qualifier.to_ascii_uppercase());
             assert_eq!(tree.iter().filter(|line| **line == token).count(), 1, "{tree:?}");
         }
-        for suffix in ["const pure", "default", "default unsafe", "default const"] {
+        for suffix in ["default", "default unsafe", "default const"] {
             let text = format!("{qualifier} {suffix} fn f() {{}}");
             let (_, errors) = parse_lines(&text, Edition::CURRENT);
             assert!(errors.is_empty(), "{text}: {errors:?}");
@@ -286,7 +284,7 @@ fn skipped_header_spans_cover_one_complete_decoration() {
 #[test]
 fn only_direct_function_header_children_supply_qualifiers() {
     use crate::FnQualifier::{
-        Async, Comptime, Const, Default, Extern, Final, Gen, Ghost, Proof, Pure, Safe, Spec, Unsafe,
+        Async, Comptime, Const, Default, Extern, Final, Gen, Ghost, Proof, Safe, Spec, Unsafe,
     };
     use crate::{Extensions, FnQualifier, LexedStr, Step, SyntaxKind, TopEntryPoint};
 
@@ -300,7 +298,7 @@ fn only_direct_function_header_children_supply_qualifiers() {
         trait Tr { final ghost fn method(); }
         impl Tr for T { default async gen unsafe proof fn method() {} }
         unsafe extern "C" { pub safe fn foreign(); }
-        pure comptime fn meta() {}
+        comptime fn meta() {}
         extern "ghost fn" fn plain() {}
         impl(crate) ghost fn restricted() {}
     "#;
@@ -335,7 +333,7 @@ fn only_direct_function_header_children_supply_qualifiers() {
             Some(vec![Final, Ghost]),
             Some(vec![Default, Async, Gen, Unsafe, Proof]),
             Some(vec![Safe]),
-            Some(vec![Pure, Comptime]),
+            Some(vec![Comptime]),
             Some(vec![Extern]),
             Some(vec![Ghost]),
         ]
@@ -506,7 +504,7 @@ fn trait_proofs_and_qualified_methods_share_an_outline() {
             proof second = lean:Foo.bar;
             proof fn p() { ghost let x = 1; }
             default proof fn q() {}
-            pub pure ghost fn g() { 2 }
+            pub ghost fn g() { 2 }
             default unsafe proof fn checked() {}
             default async ghost fn delayed() {}
             default async unsafe spec fn combined() {}

@@ -442,17 +442,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             Some((inputs, output)) => {
                                 self.record_callee(e, k, fargs);
                                 self.check_convergent_callee(e, k)?;
-                                // Strip trailing `using` capability parameters from explicit call
-                                // inputs; they are resolved lexically in `check_using_and_regions`.
+                                // Hidden ABI operands are not explicit call inputs.
                                 let using_len = self.check_item_call(e, k)?;
                                 let inputs = if using_len > 0 {
                                     let all = self.list(inputs)?;
                                     let explicit_end = all.len().checked_sub(using_len)
                                         .ok_or_else(|| missing_row("using inputs", all.len()))?;
-                                    let (explicit, using) = all.split_at_checked(explicit_end)
+                                    let (explicit, _) = all.split_at_checked(explicit_end)
                                         .ok_or_else(|| missing_row("using inputs", all.len()))?;
-                                    let using_tys = self.mk_list(using)?;
-                                    self.record_pending_using_call(e, k, using_tys);
                                     self.mk_list(explicit)?
                                 } else {
                                     inputs

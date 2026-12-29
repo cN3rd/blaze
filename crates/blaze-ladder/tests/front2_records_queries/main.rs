@@ -8,7 +8,6 @@ mod front2_alloc_shim;
 mod front2_buckets_order;
 mod front2_by_origin;
 mod front2_callee_left_out;
-mod front2_capability;
 mod front2_check_written_bodies;
 mod front2_checks;
 mod front2_cost;

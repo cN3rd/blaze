@@ -21,7 +21,6 @@ mod front2_closure_shapes_run;
 mod front2_closure_zst_env_run;
 mod front2_consts_at_instance_run;
 mod front2_field_defaults_run;
-mod front2_regions_using_run;
 mod front2_reveal_trait_fn_run;
 mod front2_specialization_run;
 mod front2_zst_transmute_run;
