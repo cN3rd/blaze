@@ -28,7 +28,7 @@
 use core::fmt;
 
 use alloc::vec::Vec;
-use blaze_ty::effect_ty::{EffectSet, LoweringMode};
+use blaze_ty::policy::{EffectSet, LoweringMode};
 use blaze_ty::inline_closure::{
     EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam, InlineParamUse,
     NonLocalTarget, propagate_inline_effects,
@@ -518,7 +518,7 @@ impl fmt::Display for PureInlineError {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ty::effect_ty::{EffectSet, LoweringMode};
+    use blaze_ty::policy::{EffectSet, LoweringMode};
     use blaze_ty::inline_closure::{
         EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam,
         InlineParamUse, NonLocalTarget, NonLocalTargetError,

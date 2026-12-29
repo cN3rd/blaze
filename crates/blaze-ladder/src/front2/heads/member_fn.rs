@@ -49,8 +49,6 @@ pub(crate) struct MemberFrame {
     pub(crate) const_unstable: Option<super::Unstable>,
     /// Bitmask of impl generic type parameter indices (`0..64`) carrying ``.
     pub(crate) linear_type_params: u64,
-    /// Effect bounds declared on impl generic type parameters `(param_index, row)`.
-    pub(crate) effect_type_params: Vec<(u32, blaze_effects::ItemRow)>,
     pub(crate) params: Vec<(Name, u32)>,
     pub(crate) consts: Vec<(u32, PTy)>,
     pub(crate) bounds: Vec<ParamBound>,
@@ -63,7 +61,6 @@ pub(super) struct FnParent {
     pub(super) module: LibKey,
     pub(super) parent: u32,
     pub(super) linear: u64,
-    pub(super) effects: Vec<(u32, blaze_effects::ItemRow)>,
     pub(super) params: Vec<(Name, u32)>,
     pub(super) consts: Vec<(u32, PTy)>,
     pub(super) bounds: Option<Vec<ParamBound>>,
@@ -72,12 +69,11 @@ pub(super) struct FnParent {
 }
 
 impl FnParent {
-    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)]) -> Self {
+    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64) -> Self {
         Self {
             module: env.module,
             parent,
             linear,
-            effects: <[_]>::to_vec(effects),
             params: <[_]>::to_vec(env.params),
             consts: <[_]>::to_vec(env.consts),
             bounds: match env.bounds {
@@ -214,7 +210,7 @@ impl<'n> Store<'n> {
             consts: &frame.consts,
             body: None,
         };
-        let parent = FnParent::new(&env, frame.generics, frame.linear_type_params, &frame.effect_type_params);
+        let parent = FnParent::new(&env, frame.generics, frame.linear_type_params);
         let is_const = frame.is_const;
         let unstable = frame.const_unstable.as_ref().map(super::Unstable::copy_owned);
         let inherited = <[_]>::to_vec(&clauses.clauses);

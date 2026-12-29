@@ -4,9 +4,8 @@
 use blaze_air::const_eval_seam::{
     ConstPurityVerdict, ConstTryDischarge, ConstTryFailure, ConstUsingCaps, RequiresFailureWitness,
 };
-use blaze_effects::EffectSet;
 use blaze_lint::Rule;
-use blaze_typeck::{Because, Diag, DiagCode, Name};
+use blaze_typeck::{Because, Diag, DiagCode};
 use core::fmt;
 
 /// Only a lint can be refiled under a configurable rule. Edition errors
@@ -25,7 +24,7 @@ pub struct Classification {
     pub message: &'static str,
 }
 
-const CLASSES: [Classification; 4] = [
+const CLASSES: [Classification; 3] = [
     Classification {
         code: DiagCode::ConstBlockRuntimeLocal,
         kind: FindingKind::TypeError,
@@ -40,11 +39,6 @@ const CLASSES: [Classification; 4] = [
         code: DiagCode::ConstCallImpure,
         kind: FindingKind::TypeError,
         message: "constant evaluation requires a closed pure effect row and only optional allocator access",
-    },
-    Classification {
-        code: DiagCode::EffectRowViolation,
-        kind: FindingKind::TypeError,
-        message: "the call exceeds the caller's declared effect row",
     },
 ];
 
@@ -63,19 +57,12 @@ pub fn describe(diag: &Diag) -> Option<Witness<'static>> {
     if let Some(Because::Reference { says, .. }) = diag.because {
         return Some(Witness::Message(says));
     }
-    if diag.code == DiagCode::EffectRowViolation
-        && let Some(name) = diag.name
-        && let Some(&(word, _)) = EffectSet::WORDS.iter().find(|&&(word, _)| Name::of(word) == name)
-    {
-        return Some(Witness::MissingEffect(word));
-    }
     Some(Witness::Message(class.message))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Witness<'a> {
     Message(&'a str),
-    MissingEffect(&'a str),
     TryFailure(&'a ConstTryFailure),
     TryDischarge(&'a ConstTryDischarge),
     Requires(&'a RequiresFailureWitness),
@@ -86,7 +73,6 @@ impl fmt::Display for Witness<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::Message(message) => f.write_str(message),
-            Self::MissingEffect(word) => write!(f, "the caller's effect row does not permit `{word}`"),
             Self::TryFailure(failure) => fmt::Display::fmt(failure, f),
             Self::TryDischarge(site) => {
                 let kind = if site.is_option { "Option" } else { "Result" };
@@ -98,17 +84,14 @@ impl fmt::Display for Witness<'_> {
                 ConstPurityVerdict::AllowedByPurity => f.write_str("pure compile-time call"),
                 ConstPurityVerdict::RejectedLegacyNotConst => f.write_str("this edition requires a const fn"),
                 ConstPurityVerdict::RejectedImpure { intrinsic_effect_bits, host_caps } => {
-                    let effects = EffectSet::from_bits(intrinsic_effect_bits);
                     f.write_str("constant evaluation denied for using ")?;
                     if host_caps == ConstUsingCaps::EMPTY {
                         fmt::Display::fmt(&host_caps, f)?;
                     } else {
                         write!(f, "({host_caps})")?;
                     }
-                    write!(f, " {effects}")?;
-                    let unknown = intrinsic_effect_bits & !effects.bits();
-                    if unknown != 0 {
-                        write!(f, " with unknown effects {unknown:#x}")?;
+                    if intrinsic_effect_bits != 0 {
+                        write!(f, " (intrinsic effects {intrinsic_effect_bits:#x})")?;
                     }
                     Ok(())
                 }
@@ -125,7 +108,6 @@ mod tests {
         ConstPurityVerdict, ConstTryDischarge, ConstTryFailure, ConstTryPayload, ConstUsingCaps,
         RequiresArgBinding, RequiresConstVal, RequiresFailureWitness,
     };
-    use blaze_effects::EffectSet;
 
     fn check(witness: Witness<'_>, expected: &str) {
         assert_eq!(witness.to_string(), expected);
@@ -141,12 +123,11 @@ mod tests {
         let requires = RequiresFailureWitness::from_parts(4, 5, "positive", &args);
         check(Witness::Requires(&requires),
             "compile-time requires(...) violated: predicate `positive` evaluated to false for (n = -1)");
-        check(Witness::MissingEffect("panic"), "the caller's effect row does not permit `panic`");
         check(Witness::Purity(ConstPurityVerdict::RejectedImpure {
-            intrinsic_effect_bits: EffectSet::STATE.bits(), host_caps: ConstUsingCaps::EMPTY,
-        }), "constant evaluation denied for using () / {state}");
+            intrinsic_effect_bits: 0x10, host_caps: ConstUsingCaps::EMPTY,
+        }), "constant evaluation denied for using () (intrinsic effects 0x10)");
         check(Witness::Purity(ConstPurityVerdict::RejectedImpure {
-            intrinsic_effect_bits: EffectSet::STATE.bits(), host_caps: ConstUsingCaps::FS,
-        }), "constant evaluation denied for using (fs) / {state}");
+            intrinsic_effect_bits: 0x10, host_caps: ConstUsingCaps::FS,
+        }), "constant evaluation denied for using (fs) (intrinsic effects 0x10)");
     }
 }

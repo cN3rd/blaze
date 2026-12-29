@@ -21,7 +21,7 @@
 
 use core::fmt;
 
-use blaze_ty::effect_ty::{
+use blaze_ty::policy::{
     DeviceIneligibleReason, DeviceMode, DeviceProof, EffectSet, check_device_eligible,
 };
 use blaze_ty::numeric_contract::{

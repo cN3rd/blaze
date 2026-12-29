@@ -205,7 +205,7 @@ impl AliasKind {
 /// | 8       | `unsafe`                                                           |
 /// | 9       | C variadic                                                         |
 /// | 10      | an effect row is declared (`expect(..)` / `pure` on the type)      |
-/// | 11..21  | the row: the ten [`crate::effect_ty::EffectSet`] words             |
+/// | 11..21  | the row: the ten [`crate::policy::EffectSet`] words             |
 /// | 21..32  | late-bound variables (at most `0x07ff`)                            |
 ///
 /// An unmarked Rust `fn` keeps bits 10..21 zero. Adding `fs` and `net` moved the
@@ -229,7 +229,7 @@ const EFFECTS_DECLARED: u32 = 1 << 10;
 /// Where [`FnHeader`]'s effect row starts.
 const EFFECTS_SHIFT: u32 = 11;
 /// The row's bits, unshifted: one per effect word.
-const EFFECTS_MASK: u32 = (1 << crate::effect_ty::EFFECT_BITS) - 1;
+const EFFECTS_MASK: u32 = (1 << crate::policy::EFFECT_BITS) - 1;
 /// The flag and the row together: what [`FnHeader::with_effects`] replaces.
 const EFFECTS_FIELD: u32 = EFFECTS_DECLARED | (EFFECTS_MASK << EFFECTS_SHIFT);
 /// The bits of the other fields.
@@ -251,7 +251,7 @@ const _: () = assert!(
     ABI_FIELD | UNSAFE_FIELD | VARIADIC_FIELD | EFFECTS_FIELD | BOUND_VARS_FIELD == u32::MAX
 );
 const _: () =
-    assert!(EFFECTS_MASK == (crate::effect_ty::EffectSet::ALL_HOST_AND_DEVICE.bits() as u32));
+    assert!(EFFECTS_MASK == (crate::policy::EffectSet::ALL_HOST_AND_DEVICE.bits() as u32));
 
 impl FnHeader {
     /// The safe, non-variadic Rust ABI with no bound variables.
@@ -304,27 +304,27 @@ impl FnHeader {
 
     /// The header with `effects` as its declared row (`expect(..)`, `pure`): bit 10 set, bits
     /// 11..21 the ten words; a row declared before is replaced whole.
-    pub const fn with_effects(self, effects: crate::effect_ty::EffectSet) -> FnHeader {
+    pub const fn with_effects(self, effects: crate::policy::EffectSet) -> FnHeader {
         let cleared = self.0 & !EFFECTS_FIELD;
         let row = ((effects.bits() as u32) & EFFECTS_MASK) << EFFECTS_SHIFT;
         FnHeader(cleared | EFFECTS_DECLARED | row)
     }
 
     /// Explicitly declared Blaze effect set, or `None` for an unmarked Rust function pointer.
-    pub const fn declared_effects(self) -> Option<crate::effect_ty::EffectSet> {
+    pub const fn declared_effects(self) -> Option<crate::policy::EffectSet> {
         if self.0 & EFFECTS_DECLARED == 0 {
             None
         } else {
             let bits = ((self.0 >> EFFECTS_SHIFT) & EFFECTS_MASK) as u16;
-            Some(crate::effect_ty::EffectSet::from_bits(bits))
+            Some(crate::policy::EffectSet::from_bits(bits))
         }
     }
 
     /// Effective effects of this function pointer (`EffectSet::HOST_ALL` when unmarked).
-    pub const fn effective_effects(self) -> crate::effect_ty::EffectSet {
+    pub const fn effective_effects(self) -> crate::policy::EffectSet {
         match self.declared_effects() {
             Some(e) => e,
-            None => crate::effect_ty::EffectSet::HOST_ALL,
+            None => crate::policy::EffectSet::HOST_ALL,
         }
     }
 }
@@ -1431,7 +1431,7 @@ fn stale_mark_cannot_truncate_an_interned_list() {
 #[cfg(test)]
 mod fn_header_tests {
     use super::{BoundVarsOverflow, FnHeader};
-    use crate::effect_ty::EffectSet;
+    use crate::policy::EffectSet;
 
     #[test]
     fn checked_header_preserves_the_largest_binder_and_reports_overflow() {

@@ -333,7 +333,6 @@ pub enum DiagCode {
     PositionalAfterNamedArg,
     AdjacentSameTypePositionalArgs,
     UnprovedIntArithOverflow,
-    EffectRowViolation,
     /// An inline const reads a binding from outside its scope.
     ConstBlockRuntimeLocal,
     /// A compile-time argument falsifies a callee precondition.
@@ -475,7 +474,6 @@ impl DiagCode {
             DiagCode::PositionalAfterNamedArg => "positional-after-named-arg",
             DiagCode::AdjacentSameTypePositionalArgs => "adjacent-same-type-positional-args",
             DiagCode::UnprovedIntArithOverflow => "unproved-int-arith-overflow",
-            DiagCode::EffectRowViolation => "effect-row-violation",
         }
     }
 }

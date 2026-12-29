@@ -1,9 +1,7 @@
 //! Borrowed facts from a lowered function head. Source and persisted heads
-//! use the same parameter names, effect bounds and trailing capability slots.
+//! use the same parameter names and trailing capability slots.
 
 use blaze_air::const_eval_seam::{ConstPurityVerdict, ConstUsingCaps, evaluate_const_call_purity};
-use blaze_effects::{Declared, EffectSet, ItemRow, MarkError};
-use blaze_ty::effect_ty::{EffectRow, EffectVar};
 use blaze_typeck::{Name, UsingParam};
 
 
@@ -36,8 +34,6 @@ mod sealed {
 /// The column is immutable after lowering, including across specialization.
 #[derive(Debug)]
 pub struct FnAuthority<P> {
-    effects: ItemRow,
-    open_effect_base: Option<EffectSet>,
     explicit_empty_using: bool,
     using_caps: ConstUsingCaps,
     using_params: P,
@@ -45,21 +41,17 @@ pub struct FnAuthority<P> {
 
 impl<P: sealed::Column> FnAuthority<P> {
     pub fn from_head(
-        effects: ItemRow,
-        open_effect_base: Option<EffectSet>,
         using_params: P,
         explicit_empty_using: bool,
     ) -> Self {
-        let using_caps = using_params.params().iter().fold(declared_caps(effects), |caps, param| {
+        let using_caps = using_params.params().iter().fold(ConstUsingCaps::EMPTY, |caps, param| {
             caps.union(capability(param.name))
         });
-        Self { effects, open_effect_base, using_caps, using_params, explicit_empty_using }
+        Self { using_caps, using_params, explicit_empty_using }
     }
 
     pub fn inherit_from(source: &Self) -> Self {
         Self::from_head(
-            source.effects,
-            source.open_effect_base,
             source.using_params.clone(),
             source.explicit_empty_using,
         )
@@ -71,15 +63,6 @@ impl<P: sealed::Column> FnAuthority<P> {
 }
 
 impl<P> FnAuthority<P> {
-    pub fn effects(&self) -> ItemRow {
-        self.effects
-    }
-
-    /// Concrete part before the marks checker widens an open signature.
-    pub fn open_effect_base(&self) -> Option<EffectSet> {
-        self.open_effect_base
-    }
-
     pub fn explicit_empty_using(&self) -> bool {
         self.explicit_empty_using
     }
@@ -112,19 +95,6 @@ impl<'a, P> FrontFunction<'a, P> {
         self.param_names
     }
 
-    fn fn_effect_row(&self) -> Result<EffectRow, MarkError> {
-        let edition = blaze_effects::EffectEdition::LegacyRust;
-        let declared = self.authority.effects().effective_for_edition(edition)?;
-        if let Some(base) = self.authority.open_effect_base() {
-            // Each signature binds one local variable. Typeck freshens it at each call.
-            return Ok(EffectRow::poly(base, EffectVar(0)));
-        }
-        Ok(EffectRow::concrete(match declared {
-            Some(Declared::Exact(row) | Declared::Bound(row)) => row,
-            None => edition.unmarked_default(),
-        }))
-    }
-
     pub fn fn_using_caps(&self) -> ConstUsingCaps {
         self.authority.using_caps()
     }
@@ -141,14 +111,6 @@ impl<'a, P> FrontFunction<'a, P> {
         self.is_initializer.then_some(())
     }
 
-    /// Resolve the defining function's effect row, conservatively closing malformed marks.
-    pub fn callee_effect_row(&self) -> EffectRow {
-        match self.fn_effect_row() {
-            Ok(row) => row,
-            Err(_) => EffectRow::concrete(EffectSet::INTRINSIC_MASK),
-        }
-    }
-
     /// Rust editions grant const evaluation only through an explicit const qualifier.
     pub fn const_eval_call_decision(&self) -> ConstCallDecision {
         ConstCallDecision::Evaluated(evaluate_const_call_purity(
@@ -158,17 +120,6 @@ impl<'a, P> FrontFunction<'a, P> {
             ConstUsingCaps::EMPTY,
         ))
     }
-}
-
-/// Preserve packed capabilities before CTFE projects the row onto intrinsics.
-/// A trusted exemption belongs to the body. Only the bound reaches callers.
-pub fn declared_caps(effects: ItemRow) -> ConstUsingCaps {
-    let row = match effects {
-        ItemRow::Declared(Declared::Exact(row) | Declared::Bound(row)) => row,
-        ItemRow::Trusted { bound, .. } => bound,
-        ItemRow::Unmarked | ItemRow::Malformed(_) => return ConstUsingCaps::EMPTY,
-    };
-    blaze_typeck::effect_row::const_using_caps(row, ConstUsingCaps::EMPTY)
 }
 
 /// Persisted names are stable hashes, with no source text required for lookup.
@@ -194,7 +145,6 @@ pub fn capability(name: Name) -> ConstUsingCaps {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConstCallDecision {
     Evaluated(ConstPurityVerdict),
-    Malformed(MarkError),
     OpenRow,
     UnsafeUnmarked,
 }
@@ -208,7 +158,7 @@ impl ConstCallDecision {
     /// Legacy rejection stays with the evaluator's ordinary const fn gate.
     pub fn const_purity_denied(self) -> bool {
         matches!(self, Self::Evaluated(ConstPurityVerdict::RejectedImpure { .. })
-            | Self::Malformed(_) | Self::OpenRow | Self::UnsafeUnmarked)
+            | Self::OpenRow | Self::UnsafeUnmarked)
     }
 }
 
@@ -216,8 +166,6 @@ impl ConstCallDecision {
 mod tests {
     use super::{ConstCallDecision, FnAuthority, FrontFunction};
     use blaze_air::const_eval_seam::{ConstPurityVerdict, ConstUsingCaps};
-    use blaze_effects::{Declared, EffectSet, ItemRow, MarkError};
-    use blaze_ty::effect_ty::{EffectRow, EffectVar};
     use blaze_typeck::{Mutbl, Name, UsingParam};
 
     fn function<P>(authority: &FnAuthority<P>) -> FrontFunction<'_, P> {
@@ -239,7 +187,7 @@ mod tests {
     }
 
     fn unmarked() -> FnAuthority<&'static [UsingParam]> {
-        FnAuthority::from_head(ItemRow::Unmarked, None, NO_PARAMS, false)
+        FnAuthority::from_head(NO_PARAMS, false)
     }
 
     fn param(name: &str, param_index: u32) -> UsingParam {
@@ -249,17 +197,16 @@ mod tests {
     #[test]
     fn head_queries_keep_names_and_initializer_identity() {
         let names = [None, Some(Name::of("n"))];
-        let authority = FnAuthority::from_head(ItemRow::Declared(Declared::Bound(EffectSet::STATE)), None, NO_PARAMS, false);
+        let authority = FnAuthority::from_head(NO_PARAMS, false);
         let head = FrontFunction { param_names: &names, is_const_fn: true, ..function(&authority) };
         assert_eq!(head.fn_param_names(), names.as_slice());
-        assert_eq!(head.callee_effect_row(), EffectRow::concrete(EffectSet::STATE));
         assert_eq!(head.const_(), None);
         assert_eq!(FrontFunction { is_initializer: true, ..head }.const_(), Some(()));
     }
 
     #[test]
     fn specialization_preserves_an_explicit_empty_using_clause() {
-        let source = FnAuthority::from_head(ItemRow::Unmarked, None, NO_PARAMS, true);
+        let source = FnAuthority::from_head(NO_PARAMS, true);
         let inherited = FnAuthority::inherit_from(&source);
         assert!(inherited.explicit_empty_using());
         assert!(!unmarked().explicit_empty_using());
@@ -270,7 +217,7 @@ mod tests {
         assert_eq!(unmarked().using_caps(), ConstUsingCaps::EMPTY);
         for word in ["alloc", "fs", "net", "clock", "env", "rand", "out", "cx", "unknown", ""] {
             let params = [param("alloc", 0), param(word, 1)];
-            let source = FnAuthority::from_head(ItemRow::Unmarked, None, params.as_slice(), false);
+            let source = FnAuthority::from_head(params.as_slice(), false);
             let inherited = FnAuthority::inherit_from(&source);
             assert_eq!(inherited.using_params(), params.as_slice());
             let head = function(&inherited);

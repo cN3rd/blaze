@@ -224,7 +224,6 @@ pub(crate) fn opt_path_type_args<S: Sink>(p: &mut Parser<'_, S>) {
         });
         m.complete(p, PARENTHESIZED_ARG_LIST);
         opt_ret_type(p);
-        types::opt_slash_effect_row(p);
     }
 }
 

@@ -170,7 +170,7 @@ pub(crate) fn a() -> std::alloc::Global {
 #[test]
 fn signature_columns_have_one_canonical_shape() {
     use blaze_driver::world_hooks::{FnAuthority, UsingParams};
-    use blaze_ty::{CallableCapture, effect_ty::{EffectRowSet, EffectSet}};
+    use blaze_ty::CallableCapture;
     use blaze_typeck::{FieldView, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PNode, UintTy, UsingParam};
     use crate::front2::head_record::{HeadRecordError, HeadRef};
     use crate::front2::heads::FnHead;
@@ -188,10 +188,9 @@ fn signature_columns_have_one_canonical_shape() {
     head.inputs = <[_]>::to_vec(&[r, r, f, b]);
     head.input_names = <[_]>::to_vec(&[None; 4]);
     head.positional_opt_out = <[_]>::to_vec(&[true, false, true, true]);
-    head.authority = FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None,
+    head.authority = FnAuthority::from_head(
         (&[UsingParam { name: Name::of("fs"), mutbl: Mutbl::Not, param_index: 3 }]).to_vec(), false);
-    let contract = |base| Some((CallableCapture::Move, EffectRowSet::concrete(base)));
-    let callables = [None, None, contract(EffectSet::PURE), None];
+    let callables = [None, None, Some(CallableCapture::Move), None];
     head.param_callables = <[_]>::to_vec(&callables);
     let shared = FieldView::WHOLE_SHARED;
     head.param_views = <[_]>::to_vec(&[(0, shared), (1, FieldView::EMPTY)]);
@@ -335,10 +334,6 @@ fn signature_columns_have_one_canonical_shape() {
     let row = [1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0];
     head.param_callables = <[_]>::to_vec(&[None; 4]);
     refused(&head, &row, &[1, 0, 0, 0, 0], "an empty callable column");
-    head.param_callables = <[_]>::to_vec(&[None, None, contract(EffectSet::FS), None]);
-    let mut legacy = row;
-    crate::must_some(legacy.get_mut(5..7), "base effects").copy_from_slice(&EffectSet::FS.bits().to_le_bytes());
-    refused(&head, &row, &legacy, "callable effect row");
     head.param_callables = <[_]>::to_vec(&callables);
 
     let views = |first: u16, second: u16| {

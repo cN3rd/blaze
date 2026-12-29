@@ -12,7 +12,6 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use blaze_air::const_eval_seam::ConstUsingCaps;
-use blaze_ty::effect_ty::EffectRow;
 use blaze_ty::{ImplId, SelfShapeKey, TraitId, TraitImplIndex, TraitImplIndexBuilder};
 
 use crate::body::{
@@ -165,9 +164,7 @@ pub struct Fx {
     param_names: HashMap<ItemKey, Vec<Option<Name>>>,
     param_defaults: HashMap<ItemKey, Vec<bool>>,
     param_positional_opt_out: BTreeMap<ItemKey, Vec<bool>>,
-    tracks_effect_rows: bool,
-    pub(crate) param_callables: HashMap<ItemKey, Vec<Option<crate::effect_row::Callable>>>,
-    effect_rows: HashMap<ItemKey, EffectRow>,
+    pub(crate) param_callables: HashMap<ItemKey, Vec<Option<blaze_ty::CallableCapture>>>,
     pub(crate) unsafe_hazards: HashMap<ItemKey, blaze_zir::UnsafeHazards>,
     tracks_using_caps: bool,
     using_caps: HashMap<ItemKey, ConstUsingCaps>,
@@ -372,9 +369,7 @@ impl Fx {
             param_names: HashMap::new(),
             param_defaults: HashMap::new(),
             param_positional_opt_out: BTreeMap::new(),
-            tracks_effect_rows: true,
             param_callables: HashMap::new(),
-            effect_rows: HashMap::new(),
             unsafe_hazards: HashMap::new(),
             tracks_using_caps: true,
             using_caps: HashMap::new(),
@@ -1221,14 +1216,6 @@ impl Fx {
         self.param_positional_opt_out.insert(item, flags);
     }
 
-    pub fn set_effect_row(&mut self, item: ItemKey, row: EffectRow) {
-        self.effect_rows.insert(item, row);
-    }
-
-    pub fn set_tracks_effect_rows(&mut self, tracks: bool) {
-        self.tracks_effect_rows = tracks;
-    }
-
     pub fn set_tracks_using_caps(&mut self, tracks: bool) {
         self.tracks_using_caps = tracks;
     }
@@ -1540,16 +1527,8 @@ impl World for Fx {
         Ok(self.param_positional_opt_out.get(&item).map(Vec::as_slice))
     }
 
-    fn fn_param_callables(&self, _: Seal, item: ItemKey) -> Fetch<&[Option<crate::effect_row::Callable>]> {
+    fn fn_param_callables(&self, _: Seal, item: ItemKey) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
         Ok(self.param_callables.get(&item).map_or(&[], Vec::as_slice))
-    }
-
-    fn tracks_effect_rows(&self, _: Seal) -> bool {
-        self.tracks_effect_rows
-    }
-
-    fn fn_effect_row(&self, _: Seal, item: ItemKey) -> Fetch<Option<EffectRow>> {
-        Ok(self.effect_rows.get(&item).copied())
     }
 
     fn tracks_using_caps(&self, _: Seal) -> bool {

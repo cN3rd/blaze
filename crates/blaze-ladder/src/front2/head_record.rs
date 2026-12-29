@@ -52,7 +52,7 @@ use blaze_zir::body::form as lf;
 use std::boxed::Box as CapBox;
 use std::vec::Vec as CapVec;
 use blaze_surface::RecordBytes;
-use blaze_ty::effect_ty::{CallableCapture, EffectRowSet, EffectVar, MAX_ROW_VARS};
+use blaze_ty::CallableCapture;
 use blaze_typeck as tc;
 use blaze_zir::{UnsafeHazardSet, UnsafeHazards};
 use blaze_typeck::dyn_compat::{FnFacts, MemberFacts, MemberShape, Receiver, Unread};
@@ -545,7 +545,7 @@ pub enum HeadRef<'h, 'n> {
     },
     /// A type alias whose head was made; `slots` its type laid over its own lifetimes
     /// (`Maps::alias_slots`), `None` where its head laid none.
-    Alias { key: LibKey, generics: u32, ty: PTy, defaults: &'h [Option<PTy>], const_params: &'h [(u32, PTy)], slots: Option<&'h AliasRegions>, bound: Option<blaze_effects::EffectSet> },
+    Alias { key: LibKey, generics: u32, ty: PTy, defaults: &'h [Option<PTy>], const_params: &'h [(u32, PTy)], slots: Option<&'h AliasRegions> },
     /// A type alias whose head was refused: its why's text as the store keeps it
     /// (`Maps::alias_gaps`), as bytes (UTF-8, checked where it is filed: heads.rs `file_heads`).
     AliasRefused { key: LibKey, why: &'h [u8] },
@@ -742,7 +742,7 @@ pub enum Head<'n> {
         life: Option<Result<ContainerLife, LifeRefusal>>,
         regions: Option<FiledRegions>,
     },
-    Alias { key: LibKey, generics: u32, ty: PTy, defaults: Vec<Option<PTy>>, const_params: Vec<(u32, PTy)>, slots: Option<AliasRegions>, bound: Option<blaze_effects::EffectSet> },
+    Alias { key: LibKey, generics: u32, ty: PTy, defaults: Vec<Option<PTy>>, const_params: Vec<(u32, PTy)>, slots: Option<AliasRegions> },
     /// Its why's text ([`HeadRef::AliasRefused`]).
     AliasRefused { key: LibKey, why: Vec<u8> },
     /// Its why's text ([`HeadRef::FnRefused`]).
@@ -785,14 +785,13 @@ impl<'n> Head<'n> {
             Head::Impl { key, head, preds, frame, life, regions } => {
                 HeadRef::Impl { key: *key, head, preds: preds.as_deref(), frame: frame.as_ref(), life: life_ref(life), regions: regions.as_ref() }
             }
-            Head::Alias { key, generics, ty, defaults, const_params, slots, bound } => HeadRef::Alias {
+            Head::Alias { key, generics, ty, defaults, const_params, slots } => HeadRef::Alias {
                 key: *key,
                 generics: *generics,
                 ty: *ty,
                 defaults: &defaults[..],
                 const_params: &const_params[..],
                 slots: slots.as_ref(),
-                bound: *bound,
             },
             Head::AliasRefused { key, why } => HeadRef::AliasRefused { key: *key, why: &why[..] },
             Head::FnRefused { key, why } => HeadRef::FnRefused { key: *key, why: GapWhy::Text(&why[..]) },
@@ -1015,7 +1014,6 @@ pub fn from_store<'h, 'n>(store: &'h Store<'n>, at: HeadAt) -> Result<HeadRef<'h
             HeadRef::Alias {
                 key: lib, generics, ty, defaults, const_params,
                 slots: store.maps.alias_slots.get(&lib),
-                bound: store.maps.alias_effects.get(&lib).copied(),
             }
         }
         HeadAt::TraitAlias(lib) => HeadRef::TraitAlias { key: lib, head: store.maps.trait_aliases.get(&lib).ok_or_else(none)? },
@@ -1370,7 +1368,7 @@ fn encode_into_scratch<'b>(
         HeadRef::Fn { key, head, preds, static_, regions: _, misses } => {
             validate_signature_columns(head, tys)?;
             o.tkey(key);
-            o.terms.extend_from_slice(&head.authority.effects().to_bytes());
+            o.terms.extend_from_slice(&[0; 5]);
             let using_params = head.authority.using_params();
             let count = u32::try_from(using_params.len())
                 .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Narrowed(cause))))?;
@@ -1450,10 +1448,7 @@ fn encode_into_scratch<'b>(
                 o.name(feat);
             }
             o.body.extend_from_slice(&head.cost.bits().to_le_bytes());
-            o.opt(head.authority.open_effect_base(), |o, base| {
-                o.body.extend_from_slice(&base.bits().to_le_bytes());
-                Ok(())
-            })?;
+            o.byte(0);
             o.body.extend_from_slice(&head.linear_type_params.to_le_bytes());
             o.body.extend_from_slice(&head.consumes_params.to_le_bytes());
             o.count(head.param_views.len(), "a fn's parameter views")?;
@@ -1461,16 +1456,8 @@ fn encode_into_scratch<'b>(
                 o.body.extend_from_slice(&idx.to_le_bytes());
                 o.body.extend_from_slice(&view.to_bytes());
             }
-            o.count(head.fn_ptr_effects.len(), "a fn's pointer effect bounds")?;
-            for &(idx, bound) in &head.fn_ptr_effects {
-                o.u32(idx);
-                o.body.extend_from_slice(&bound.bits().to_le_bytes());
-            }
-            o.count(head.effect_type_params.len(), "a fn's type-parameter effect bounds")?;
-            for &(idx, row) in &head.effect_type_params {
-                o.u32(idx);
-                o.body.extend_from_slice(&row.to_bytes());
-            }
+            o.u32(0);
+            o.u32(0);
             o.count(head.legacy_const_generics.len(), "a fn's legacy const generic positions")?;
             for &k in &head.legacy_const_generics {
                 o.u32(k);
@@ -1634,11 +1621,7 @@ fn encode_into_scratch<'b>(
             o.named_keys(&head.fns, "a trait's fns")?;
             o.u32(head.flags.0);
             o.body.extend_from_slice(&head.linear_type_params.to_le_bytes());
-            o.count(head.effect_type_params.len(), "a trait's type-parameter effect bounds")?;
-            for &(idx, row) in &head.effect_type_params {
-                o.u32(idx);
-                o.body.extend_from_slice(&row.to_bytes());
-            }
+            o.u32(0);
             o.coherence_marks(head.marks);
             o.flag(head.all_self_defaults);
             o.flag(head.capability);
@@ -1771,17 +1754,13 @@ fn encode_into_scratch<'b>(
                     o.opt(u.implied_by.as_deref(), |o, by| o.text(by, "a frame's `rustc_const_unstable` `implied_by`"))
                 })?;
                 o.body.extend_from_slice(&f.linear_type_params.to_le_bytes());
-                o.count(f.effect_type_params.len(), "a frame's type-parameter effect bounds")?;
-                for &(idx, row) in &f.effect_type_params {
-                    o.u32(idx);
-                    o.body.extend_from_slice(&row.to_bytes());
-                }
+                o.u32(0);
                 o.scope(&f.params, &f.consts, &f.bounds, f.self_)
             })?;
             o.container_life(life, slot)?;
             K_IMPL
         }
-        HeadRef::Alias { key, generics, ty, defaults, const_params, slots, bound } => {
+        HeadRef::Alias { key, generics, ty, defaults, const_params, slots } => {
             o.lib(key);
             o.u32(generics);
             o.ty(ty)?;
@@ -1809,10 +1788,7 @@ fn encode_into_scratch<'b>(
                 }
                 Ok(())
             })?;
-            o.opt(bound, |o, set| {
-                o.body.extend_from_slice(&set.bits().to_le_bytes());
-                Ok(())
-            })?;
+            o.byte(0);
             K_ALIAS
         }
         HeadRef::AliasRefused { key, why } => {
@@ -2014,12 +1990,6 @@ fn validate_signature_columns(head: &FnHead<'_>, tys: PTys<'_>) -> Result<(), E>
     if !head.param_callables.is_empty() && !head.param_callables.iter().any(Option::is_some) {
         return Err(E::Shape { what: "an empty callable column" });
     }
-    for (_, effects) in head.param_callables.iter().flatten() {
-        let base = effects.base();
-        if base != base.intrinsic_only() || !base.device_violations().is_pure() {
-            return Err(E::Shape { what: "callable effect row" });
-        }
-    }
     let mut previous_view = None;
     for &(idx, view) in &head.param_views {
         if usize::from(idx) >= n || previous_view.is_some_and(|prev| prev >= idx) {
@@ -2028,19 +1998,6 @@ fn validate_signature_columns(head: &FnHead<'_>, tys: PTys<'_>) -> Result<(), E>
         previous_view = Some(idx);
         if tc::FieldView::from_bytes(view.to_bytes()) != view {
             return Err(E::Shape { what: "a parameter view's field masks" });
-        }
-    }
-    let mut previous_ptr = None;
-    for &(idx, bound) in &head.fn_ptr_effects {
-        let slot = usize::try_from(idx).map_err(|_| E::TooBig { what: "a function-pointer input slot" })?;
-        if previous_ptr.is_some_and(|prev| prev >= idx)
-            || !head.inputs.as_slice().get(slot).is_some_and(|&ty| matches!(tys.node(ty), Ok(PNode::FnPtr(..))))
-        {
-            return Err(E::Shape { what: "a function-pointer input slot" });
-        }
-        previous_ptr = Some(idx);
-        if !bound.device_violations().is_pure() {
-            return Err(E::Shape { what: "a function-pointer effect bound" });
         }
     }
     Ok(())
@@ -2108,18 +2065,15 @@ impl Out<'_, '_, '_> {
         }
         self.flag(!head.param_callables.is_empty());
         for &contract in &head.param_callables {
-            self.opt(contract, |o, (capture, effects)| {
+            self.opt(contract, |o, capture| {
                 o.byte(match capture {
                     CallableCapture::None => 0,
                     CallableCapture::Ref => 1,
                     CallableCapture::RefMut => 2,
                     CallableCapture::Move => 3,
                 });
-                o.body.extend_from_slice(&effects.base().bits().to_le_bytes());
-                o.count(effects.vars().len(), "callable effect variables")?;
-                for var in effects.vars() {
-                    o.u32(var.0);
-                }
+                o.body.extend_from_slice(&[0; 2]);
+                o.u32(0);
                 Ok(())
             })?;
         }
@@ -3245,7 +3199,7 @@ fn decode_retaining_with<'n>(
 struct HeadPrefix {
     kind: u8,
     terms: usize,
-    function: Option<(ItemKey, blaze_effects::ItemRow)>,
+    function: Option<ItemKey>,
     nodes_at: usize,
 }
 
@@ -3278,8 +3232,7 @@ fn read_prefix(bytes: &[u8], mut visit: impl FnMut(tc::UsingParam)) -> Result<He
     let what = "a fn's key, effect row and using parameters";
     let short = || E::Short { what, at: 13 };
     let (key, rest) = split_array(rest).ok_or_else(short)?;
-    let (row, rest) = split_array(rest).ok_or_else(short)?;
-    let effects = blaze_effects::ItemRow::from_bytes(row).ok_or(E::Shape { what: "a fn's declared effect row" })?;
+    let (_, rest) = split_array::<5>(rest).ok_or_else(short)?;
     let (count, mut rest) = split_array(rest).ok_or_else(short)?;
     let count = usize::try_from(u32::from_le_bytes(count)).map_err(|_| E::TooBig { what })?;
     if count > rest.len() / 13 {
@@ -3296,7 +3249,7 @@ fn read_prefix(bytes: &[u8], mut visit: impl FnMut(tc::UsingParam)) -> Result<He
     if terms >= rest.len() {
         return Err(short_terms());
     }
-    let function = Some((ItemKey(u128::from_le_bytes(key)), effects));
+    let function = Some(ItemKey(u128::from_le_bytes(key)));
     Ok(HeadPrefix { kind, terms, function, nodes_at: bytes.len() - rest.len() })
 }
 
@@ -3374,7 +3327,7 @@ impl<'r> In<'r, '_, '_> {
             self.node()?;
         }
         let mut head = match function {
-            Some((key, effects)) => self.fn_head(key, effects, params, text, keep_text, verify_text)?,
+            Some(key) => self.fn_head(key, params, text, keep_text, verify_text)?,
             None => self.decode_head_kind(kind)?,
         };
         // Form 22: the regions section, every column laid again over its type here, once.
@@ -3460,33 +3413,8 @@ impl<'r> In<'r, '_, '_> {
             })?;
             Some(AliasRegions { lifetimes, slots })
         })?;
-        let bound = self.opt("an alias's pointer effect bound", |r| {
-            let pointer = if let Ok(PNode::Param(i)) = r.tys.view().node(ty) {
-                let Ok(slot) = usize::try_from(i) else {
-                    return r.fail(E::TooBig { what: "an alias parameter index" });
-                };
-                let Some(&Some(default)) = defaults.as_slice().get(slot).filter(|_| i < generics) else {
-                    return r.fail(E::Shape { what: "an alias effect bound without a parameter default" });
-                };
-                default
-            } else {
-                ty
-            };
-            if !matches!(r.tys.view().node(pointer), Ok(PNode::FnPtr(..))) {
-                return r.fail(E::Shape { what: "an effect bound on a non-pointer alias" });
-            }
-            r.effect_bound("a function-pointer effect bound")
-        })?;
-        Some(self.box_head(Head::Alias { key, generics, ty, defaults, const_params, slots, bound }))
-    }
-
-    fn effect_bound(&mut self, what: &'static str) -> Option<blaze_effects::EffectSet> {
-        let bits = u16::from_le_bytes(self.array(what)?);
-        let bound = blaze_effects::EffectSet::from_bits(bits);
-        if bound.bits() != bits || !bound.device_violations().is_pure() {
-            return self.fail(E::Shape { what });
-        }
-        Some(bound)
+        self.u8("an alias's reserved effect slot")?;
+        Some(self.box_head(Head::Alias { key, generics, ty, defaults, const_params, slots }))
     }
 
     #[inline(never)]
@@ -4127,7 +4055,7 @@ impl<'r> In<'r, '_, '_> {
         })
     }
 
-    fn callable(&mut self) -> Option<tc::effect_row::Callable> {
+    fn callable(&mut self) -> Option<blaze_ty::CallableCapture> {
         let capture = match self.u8("a callable's capture")? {
             0 => CallableCapture::None,
             1 => CallableCapture::Ref,
@@ -4135,34 +4063,15 @@ impl<'r> In<'r, '_, '_> {
             3 => CallableCapture::Move,
             byte => return self.fail_byte("a callable's capture", byte),
         };
-        let base = self.effect_bound("callable effect row")?;
-        if base != base.intrinsic_only() {
-            return self.fail(E::Shape { what: "callable effect row" });
-        }
-        let mut row = EffectRowSet::concrete(base);
-        let what = "a callable's effect variables";
-        let count = self.count(what)?;
-        if count > MAX_ROW_VARS {
-            return self.fail(E::TooBig { what });
-        }
-        for _ in 0..count {
-            let var = EffectVar(self.u32(what)?);
-            if row.vars().last().is_some_and(|&last| last >= var) {
-                return self.fail(E::Shape { what });
-            }
-            let Ok(next) = row.union(EffectRowSet::poly(blaze_effects::EffectSet::PURE, var)) else {
-                return self.fail(E::TooBig { what });
-            };
-            row = next;
-        }
-        Some((capture, row))
+        self.array::<2>("a callable's reserved effect row")?;
+        self.u32("a callable's reserved effect variables")?;
+        Some(capture)
     }
 
     #[inline(never)]
     fn fn_head<'n>(
         &mut self,
         key: ItemKey,
-        effects: blaze_effects::ItemRow,
         using_params: UsingParams<'static>,
         text: ReadText<'n>,
         keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
@@ -4281,7 +4190,7 @@ impl<'r> In<'r, '_, '_> {
         })?;
         let cost_bits = u16::from_le_bytes(self.array("a fn's cost contract")?);
         let cost = tc::CostContract::from_bits(cost_bits).or_else(|| self.fail(E::Shape { what: "a fn's cost contract" }))?;
-        let open_effect_base = self.opt("an open effect row", |r| r.effect_bound("an open effect row's base"))?;
+        self.u8("a fn's reserved effect slot")?;
         let linear_type_params = u64::from_le_bytes(self.array("a fn's linear type parameters")?);
         let consumes_params = u64::from_le_bytes(self.array("a fn's consumed parameters")?);
         let param_views = self.own("a fn's parameter views", |r| {
@@ -4293,16 +4202,8 @@ impl<'r> In<'r, '_, '_> {
             }
             Some((idx, view))
         })?;
-        let fn_ptr_effects = self.own("a fn's pointer effect bounds", |r| {
-            let idx = r.u32("a function-pointer input slot")?;
-            Some((idx, r.effect_bound("a function-pointer effect bound")?))
-        })?;
-        let effect_type_params = self.own("a fn's type-parameter effect bounds", |r| {
-            let idx = r.u32("an effect-bounded type parameter's index")?;
-            let row = blaze_effects::ItemRow::from_bytes(r.array("a type parameter's declared effect row")?)
-                .or_else(|| r.fail(E::Shape { what: "a type parameter's declared effect row" }))?;
-            Some((idx, row))
-        })?;
+        self.u32("a fn's reserved pointer effects")?;
+        self.u32("a fn's reserved type effects")?;
         let legacy_const_generics = self.own("a fn's legacy const generic positions", |r| r.u32("a legacy const generic position"))?;
         let explicit_empty_using = self.flag("a fn's explicit empty `using {}` flag")?;
         let return_regions = self.own("a fn's return region annotations", |r| r.name("a return region name"))?;
@@ -4333,12 +4234,10 @@ impl<'r> In<'r, '_, '_> {
             const_unstable,
             allow_const_fn_unstable,
             cost,
-            authority: FnAuthority::from_head(effects, open_effect_base, using_params, explicit_empty_using),
+            authority: FnAuthority::from_head(using_params, explicit_empty_using),
             linear_type_params,
             consumes_params,
             param_views,
-            fn_ptr_effects,
-            effect_type_params,
             legacy_const_generics,
             inputs,
             input_names,
@@ -4608,18 +4507,13 @@ impl<'r> In<'r, '_, '_> {
         let fns = self.named_keys_own("a trait's fns")?;
         let flags = tc::TraitFlags(self.u32("a trait's flags")?);
         let linear_type_params = u64::from_le_bytes(self.array("a trait's linear type parameters")?);
-        let effect_type_params = self.own("a trait's type-parameter effect bounds", |r| {
-            let idx = r.u32("an effect-bounded type parameter's index")?;
-            let row = blaze_effects::ItemRow::from_bytes(r.array("a type parameter's declared effect row")?)
-                .or_else(|| r.fail(E::Shape { what: "a type parameter's declared effect row" }))?;
-            Some((idx, row))
-        })?;
+        self.u32("a trait's reserved type effects")?;
         let marks = self.coherence_marks()?;
         let all_self_defaults = self.flag("a trait's parameters all default to Self")?;
         let capability = self.flag("a trait's capability marker")?;
         let members = self.own("a trait's member facts", |r| r.member())?;
         let self_outlives_params = self.own("a trait's `Self` outlives lifetime parameters", |r| r.u32("a trait's `Self` outlives lifetime parameter"))?;
-        let head = TraitHead { generics, defaults, assoc, fns, flags, linear_type_params, effect_type_params, members, marks, all_self_defaults, capability, self_outlives_params };
+        let head = TraitHead { generics, defaults, assoc, fns, flags, linear_type_params, members, marks, all_self_defaults, capability, self_outlives_params };
         if head.all_self_defaults != super::heads::all_self_defaults(&head.defaults, self.tys.view()) {
             return self.fail(E::Shape { what: "a trait's Self-default flag disagrees with its parameter defaults" });
         }
@@ -4737,14 +4631,9 @@ impl<'r> In<'r, '_, '_> {
                 r.unstable("a frame's `rustc_const_unstable` feature", "a frame's `rustc_const_unstable` `implied_by`")
             })?;
             let linear_type_params = u64::from_le_bytes(r.array("a frame's linear type parameters")?);
-            let effect_type_params = r.own("a frame's type-parameter effect bounds", |r| {
-                let idx = r.u32("an effect-bounded type parameter's index")?;
-                let row = blaze_effects::ItemRow::from_bytes(r.array("a type parameter's declared effect row")?)
-                    .or_else(|| r.fail(E::Shape { what: "a type parameter's declared effect row" }))?;
-                Some((idx, row))
-            })?;
+            r.u32("a frame's reserved type effects")?;
             let (params, consts, bounds, self_) = r.scope_own()?;
-            Some(MemberFrame { module, generics, is_const, const_unstable, linear_type_params, effect_type_params, params, consts, bounds, self_ })
+            Some(MemberFrame { module, generics, is_const, const_unstable, linear_type_params, params, consts, bounds, self_ })
         })?;
         let head = ImplHead { generics, self_ty, trait_, trait_args, assoc, fns, fn_self, fn_vis, unstable, consts, polarity };
         if head.fn_self.len() != head.fns.len() {
@@ -4847,13 +4736,9 @@ fn same_parts(a: HeadRef<'_, '_>, b: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<(
             require(h1.const_unstable == h2.const_unstable, "a fn's `rustc_const_unstable` attribute")?;
             require(h1.allow_const_fn_unstable[..] == h2.allow_const_fn_unstable[..], "a fn's `rustc_allow_const_fn_unstable` features")?;
             require(h1.cost == h2.cost, "a fn's cost contract")?;
-            require(h1.authority.effects() == h2.authority.effects(), "a fn's declared effect row")?;
-            require(h1.authority.open_effect_base() == h2.authority.open_effect_base(), "a fn's open effect row")?;
             require(h1.linear_type_params == h2.linear_type_params, "a fn's linear type parameters")?;
             require(h1.consumes_params == h2.consumes_params, "a fn's consumed parameters")?;
             require(h1.param_views[..] == h2.param_views[..], "a fn's parameter views")?;
-            require(h1.fn_ptr_effects.as_slice() == h2.fn_ptr_effects.as_slice(), "a fn's pointer effect bounds")?;
-            require(h1.effect_type_params[..] == h2.effect_type_params[..], "a fn's type-parameter effect bounds")?;
             require(h1.legacy_const_generics[..] == h2.legacy_const_generics[..], "a fn's legacy const generic positions")?;
             require(h1.authority.using_params() == h2.authority.using_params(), "a fn's `using` capability parameters")?;
             require(h1.authority.explicit_empty_using() == h2.authority.explicit_empty_using(), "a fn's explicit empty `using {}` flag")?;
@@ -4952,7 +4837,6 @@ fn same_parts(a: HeadRef<'_, '_>, b: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<(
             require(h1.fns[..] == h2.fns[..], "a trait's fns")?;
             require(h1.flags == h2.flags, "a trait's flags")?;
             require(h1.linear_type_params == h2.linear_type_params, "a trait's linear type parameters")?;
-            require(h1.effect_type_params[..] == h2.effect_type_params[..], "a trait's type-parameter effect bounds")?;
             require(h1.marks == h2.marks, "a trait's coherence marks")?;
             require(h1.all_self_defaults == h2.all_self_defaults, "a trait's parameters all default to Self")?;
             require(h1.capability == h2.capability, "a trait's capability marker")?;
@@ -4987,7 +4871,6 @@ fn same_parts(a: HeadRef<'_, '_>, b: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<(
                             && x.is_const == y.is_const
                             && x.const_unstable == y.const_unstable
                             && x.linear_type_params == y.linear_type_params
-                            && x.effect_type_params[..] == y.effect_type_params[..]
                             && x.params[..] == y.params[..]
                             && x.consts[..] == y.consts[..]
                             && x.bounds.len() == y.bounds.len()
@@ -5008,13 +4891,12 @@ fn same_parts(a: HeadRef<'_, '_>, b: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<(
             Ok(())
         }
         (
-            HeadRef::Alias { key: k1, generics: g1, ty: t1, defaults: d1, const_params: c1, slots: s1, bound: b1 },
-            HeadRef::Alias { key: k2, generics: g2, ty: t2, defaults: d2, const_params: c2, slots: s2, bound: b2 },
+            HeadRef::Alias { key: k1, generics: g1, ty: t1, defaults: d1, const_params: c1, slots: s1 },
+            HeadRef::Alias { key: k2, generics: g2, ty: t2, defaults: d2, const_params: c2, slots: s2 },
         ) => {
             require(k1 == k2 && g1 == g2 && t1 == t2, "an alias's head")?;
             require(d1 == d2 && c1 == c2, "an alias's defaults or const parameters")?;
             require(s1 == s2, "an alias's laid regions")?;
-            require(b1 == b2, "an alias's pointer effect bound")?;
             Ok(())
         }
         (HeadRef::TraitAlias { key: k1, head: h1 }, HeadRef::TraitAlias { key: k2, head: h2 }) => {
@@ -7595,43 +7477,6 @@ use super::{
     }
 
     #[test]
-    fn pointer_alias_bounds_round_trip_and_change_the_reader_digest() {
-        use blaze_effects::EffectSet;
-        let t = tys();
-        let [unbound, pure, diverging] = [None, Some(EffectSet::PURE), Some(EffectSet::DIVERGE)].map(|bound| {
-            let head = HeadRef::Alias {
-                key: LibKey(ContentId([0x34; 32])),
-                generics: 0,
-                ty: t.f,
-                defaults: &[],
-                const_params: &[],
-                slots: None,
-                bound,
-            };
-            let bytes = crate::must_ok(encode(head, t.tys.view()), "encode pointer alias");
-            let back = crate::must_ok(decode(&bytes, None, &t.tys), "decode pointer alias");
-            assert_eq!(same(head, back.as_ref(), t.tys.view()), None);
-            crate::must_ok(reader_digest(head, t.tys.view()), "digest pointer alias")
-        });
-        assert_ne!(unbound, pure);
-        assert_ne!(unbound, diverging);
-        assert_ne!(pure, diverging);
-        let param = crate::must_ok(t.tys.intern_shared(PNode::Param(0)), "intern alias parameter");
-        let head = HeadRef::Alias {
-            key: LibKey(ContentId([0x35; 32])),
-            generics: 1,
-            ty: param,
-            defaults: &[Some(t.f)],
-            const_params: &[],
-            slots: None,
-            bound: Some(EffectSet::PURE),
-        };
-        let bytes = crate::must_ok(encode(head, t.tys.view()), "encode default pointer bound");
-        let back = crate::must_ok(decode(&bytes, None, &t.tys), "decode default pointer bound");
-        assert_eq!(same(head, back.as_ref(), t.tys.view()), None);
-    }
-
-    #[test]
     fn pointer_defaults_fit_the_defining_target() {
         use blaze_ty::{PtrBytes, TargetLayout};
 
@@ -7646,166 +7491,6 @@ use super::{
             assert!(scalar.fits(0x1_0000_0000, wide));
             assert!(!scalar.fits(1u128 << 64, wide));
         }
-    }
-
-    /// Extended `BZHV` head records expose `FnHead::{authority, linear_type_params, consumes_params,
-    /// fn_ptr_effects, effect_type_params}` through their embedded `BZHD` payload.
-    #[test]
-    fn bzhv_extended_head_exposes_fn_effects_and_param_marks() {
-        use blaze_air::const_eval_seam::ConstUsingCaps;
-
-        let t = tys();
-        let mut effect_type_params = Vec::new();
-        effect_type_params.push((1u32, blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::PURE))));
-        let text = "unsafe(bounds) fn demo<T, #[blaze::pure] F>(_x: T, _f: F, a: fn[&](&u8) -> S / {}, b: fn[move](&u8) -> S / {diverge, ..e}, timeout: u32 = 5000) using fs: S {}";
-        let timeout = crate::must_ok(t.tys.intern_shared(PNode::Uint(UintTy::U32)), "timeout type");
-        let fn_key = ItemKey(0xfeed_face);
-        let lib_key = LibKey(ContentId([0x33; 32]));
-        let head = FnHead {
-            lib: lib_key,
-            text,
-            text_prefix: None,
-            text_inline: true,
-            container: None,
-            parent: 0,
-            own: 2,
-            declared: 2,
-            self_param: false,
-            header: FnPtrHeader { safety: Safety::Unsafe, ..RUST },
-            c_variadic: false,
-            qualifiers: crate::must_some(super::super::heads::FnQualifiers::from_bits(0), "empty function qualifiers"),
-            const_unstable: None,
-            allow_const_fn_unstable: Vec::new(),
-            cost: tc::CostContract::NONE,
-            authority: super::FnAuthority::from_head(
-                blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::NET)),
-                Some(blaze_effects::EffectSet::DIVERGE),
-                (&[
-                    tc::UsingParam { name: Name::of("fs"), mutbl: tc::Mutbl::Not, param_index: 5 },
-                ]).to_vec(),
-                false,
-            ),
-            linear_type_params: 0b01,
-            consumes_params: 0b01,
-            param_views: Vec::new(),
-            fn_ptr_effects: <[_]>::to_vec(&[
-                (2, blaze_effects::EffectSet::PURE),
-                (3, blaze_effects::EffectSet::DIVERGE),
-            ]),
-            effect_type_params,
-            legacy_const_generics: Vec::new(),
-            inputs: <[_]>::to_vec(&[t.r, t.s, t.f, t.f, timeout, t.s]),
-            input_names: <[_]>::to_vec(&[
-                Some(Name::of("_x")), Some(Name::of("_f")), Some(Name::of("a")), Some(Name::of("b")),
-                Some(Name::of("timeout")), Some(Name::of("fs")),
-            ]),
-            positional_opt_out: <[_]>::to_vec(&[true, true, false, false, false, false]),
-            param_defaults: <[_]>::to_vec(&[false, false, false, false, true, false]),
-            default_scalars: <[_]>::to_vec(&[None, None, None, None, Some(5000), None]),
-            param_callables: <[_]>::to_vec(&[
-                None, None,
-                Some((blaze_ty::CallableCapture::Ref, blaze_ty::effect_ty::EffectRowSet::PURE)),
-                Some((blaze_ty::CallableCapture::Move, blaze_ty::effect_ty::EffectRowSet::poly(
-                    blaze_effects::EffectSet::DIVERGE, blaze_ty::effect_ty::EffectVar(2),
-                ))),
-                None, None,
-            ]),
-            unsafe_hazards: Some(blaze_zir::UnsafeHazards::Scoped(
-                blaze_zir::UnsafeHazardSet::singleton(blaze_zir::UnsafeHazard::Bounds),
-            )),
-            output: t.s,
-            return_regions: Vec::new(),
-            param_regions: Vec::new(),
-            has_body: true,
-            module: lib_key,
-            params: Vec::new(),
-            consts: Vec::new(),
-            bounds: Vec::new(),
-            self_: SelfTy::None,
-            self_assoc: Vec::new(),
-        };
-        let href = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-        let bzhd = encode(href, t.tys.view()).unwrap_or_else(|e| panic!("encode fn head: {e}"));
-        let mut facts = FnRowFacts::from_fn_head(&head, false, false);
-        let input = ExtendedHeadInput {
-            key: fn_key,
-            kind: HeadViewKind::Fn,
-            origin: DefOrigin::Item(lib_key),
-            fn_facts: Some(facts),
-            export_symbol: None,
-            link_symbol: None,
-            object_trait: None,
-            adt: None,
-            raw_bzhd: bzhd.as_slice(),
-        };
-        let ext = crate::must_ok(encode_extended_head(&input), "encode BZHV");
-        let view = HeadView::open_extended(ext.as_slice()).unwrap_or_else(|e| panic!("open BZHV: {e}"));
-        let decoded = decode(view.raw_bzhd(), Some(text), &tys_empty()).unwrap_or_else(|e| panic!("decode raw_bzhd: {e}"));
-        let Head::Fn { head: back, .. } = &decoded else {
-            panic!("expected Head::Fn");
-        };
-        let caps = crate::must_some(view.fn_facts(), "extended function facts").fn_using_caps();
-        assert_eq!(caps, ConstUsingCaps::FS.union(ConstUsingCaps::NET));
-        assert_eq!(back.front_function().fn_using_caps(), caps);
-        let inherited = super::FnAuthority::inherit_from(&back.authority);
-        assert_eq!(inherited.using_params(), head.authority.using_params());
-        assert_eq!(inherited.using_caps(), caps);
-        assert_eq!(inherited.effects(), head.authority.effects());
-        assert_eq!(inherited.open_effect_base(), head.authority.open_effect_base());
-        assert_eq!(back.positional_opt_out.as_slice(), head.positional_opt_out.as_slice());
-        assert_eq!(back.param_callables.as_slice(), head.param_callables.as_slice());
-        assert_eq!(back.param_defaults.as_slice(), head.param_defaults.as_slice());
-        assert_eq!(back.default_scalars.as_slice(), head.default_scalars.as_slice());
-        assert!(matches!(back.param_default(4), Some(blaze_build::ParamDefault::Scalar(5000))));
-        assert_eq!(back.unsafe_hazards, head.unsafe_hazards);
-        assert_eq!(back.authority.effects(), head.authority.effects());
-        assert_eq!(back.authority.open_effect_base(), head.authority.open_effect_base());
-        assert_eq!(back.linear_type_params, 0b01);
-        assert_eq!(back.consumes_params, 0b01);
-        assert_eq!(back.fn_ptr_effects.as_slice(), head.fn_ptr_effects.as_slice());
-        assert_eq!(back.effect_type_params.as_slice(), head.effect_type_params.as_slice());
-
-        // Six positional flags, a default column with one u128 payload, then
-        // the callable column (two contracts, one row variable) and scoped grant.
-        let signature = [head.header.bits(), 6, 0, 0, 0];
-        let header = crate::must_some(bzhd.windows(signature.len()).position(|w| w == signature), "fn header");
-        let contracts = [1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2];
-        let at = crate::must_some(bzhd.windows(contracts.len()).position(|w| w == contracts), "fn contracts");
-        let [_, fs] = blaze_effects::EffectSet::FS.bits().to_le_bytes();
-        for fn_facts in [Some(facts), None] {
-            let valid = ExtendedHeadInput { fn_facts, ..input };
-            for (offset, bad) in [
-                (header, RUST.bits()),
-                (at + 55, 0), // empty scoped hazards
-                (at + 6, 2),  // invalid default flag
-                (at + 33, 4), // unknown capture
-                (at + 35, fs), // capability in the pure callable
-            ] {
-                let mut envelope = crate::must_ok(encode_extended_head(&valid), "encode valid envelope");
-                let start = envelope.len() - bzhd.len();
-                *crate::must_some(envelope.get_mut(start + offset), "embedded field") = bad;
-                let raw_bzhd = crate::must_some(envelope.get(start..), "corrupt payload");
-                let corrupt = ExtendedHeadInput { raw_bzhd, ..valid };
-                assert!(decode(raw_bzhd, Some(text), &t.tys).is_err());
-                assert!(encode_extended_head(&corrupt).is_err());
-                assert!(HeadView::open(&envelope).is_err());
-            }
-        }
-
-        // Keeping the using parameter alone would erase the legacy network requirement.
-        facts.using_caps = ConstUsingCaps::FS.bits();
-        let forged = ExtendedHeadInput { fn_facts: Some(facts), ..input };
-        assert!(matches!(encode_extended_head(&forged), Err(E::Shape { .. })));
-
-        let bare = ExtendedHeadInput { fn_facts: None, ..input };
-        let mut bytes = crate::must_ok(encode_extended_head(&bare), "encode BZHV without summary");
-        let start = bytes.len() - bzhd.len();
-        let version = crate::must_some(bytes.get_mut(start + 4..start + 8), "embedded version");
-        version.copy_from_slice(&(super::VERSION - 1).to_le_bytes());
-        assert!(matches!(HeadView::open(&bytes), Err(E::Version { format: "BZHD", expected: super::VERSION, .. })));
-        let version = crate::must_some(bytes.get_mut(4..8), "envelope version");
-        version.copy_from_slice(&(super::EXTENDED_HEAD_VERSION - 1).to_le_bytes());
-        assert!(matches!(HeadView::open(&bytes), Err(E::Version { format: "BZHV", expected: super::EXTENDED_HEAD_VERSION, .. })));
     }
 
     /// Single-pass [`encode_with_digests_into`] reusing one [`EncodeScratch`] produces bytes,
@@ -7856,7 +7541,6 @@ use super::{
                 fns: Vec::new(),
                 flags: tc::TraitFlags(tc::TraitFlags::LIFETIME_PARAMS),
                 linear_type_params: 0,
-                effect_type_params: Vec::new(),
                 members: Vec::new(),
                 self_outlives_params,
             }
@@ -7943,12 +7627,10 @@ use super::{
             const_unstable: None,
             allow_const_fn_unstable: Vec::new(),
             cost: tc::CostContract::NONE,
-            authority: super::FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None, super::UsingParams::new_in(a()), false),
+            authority: super::FnAuthority::from_head(super::UsingParams::new_in(a()), false),
             linear_type_params: 0,
             consumes_params: 0,
             param_views: Vec::new(),
-            fn_ptr_effects: Vec::new(),
-            effect_type_params: Vec::new(),
             legacy_const_generics: Vec::new(),
             inputs: <[_]>::to_vec(&[t.r]),
             input_names: <[_]>::to_vec(&[Some(Name::of("p"))]),
@@ -8006,13 +7688,8 @@ use super::{
         head.inputs = <[_]>::to_vec(&[t.r]);
         head.default_scalars = Vec::new();
         head.param_defaults = Vec::new();
-        head.param_callables = <[_]>::to_vec(&[Some((super::CallableCapture::Ref, super::EffectRowSet::PURE))]);
+        head.param_callables = <[_]>::to_vec(&[Some(super::CallableCapture::Ref)]);
         assert_ne!(digest(&head), original);
-        for invalid in [blaze_effects::EffectSet::DEVICE.union(blaze_effects::EffectSet::BLOCK), blaze_effects::EffectSet::FS] {
-            head.param_callables = <[_]>::to_vec(&[Some((super::CallableCapture::Ref, super::EffectRowSet::concrete(invalid)))]);
-            let malformed = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-            assert!(matches!(encode(malformed, t.tys.view()), Err(E::Shape { what: "callable effect row" })));
-        }
         head.param_callables = Vec::new();
         head.positional_opt_out = <[_]>::to_vec(&[true]);
         assert_ne!(digest(&head), original);

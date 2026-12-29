@@ -15,7 +15,7 @@
 //!   [`MAX_WALK_DEPTH`] so recursive types (`struct Node { next: *const Node }`) terminate cleanly.
 
 use alloc::vec::Vec;
-use blaze_ty::effect_ty::{
+use blaze_ty::policy::{
     CapClassId, CapClassifier, CapClassifierError, EffectSet, RcapSet, ReachCap,
     rcap_filter_check,
 };

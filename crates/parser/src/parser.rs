@@ -424,65 +424,6 @@ impl<'t, S: Sink> Parser<'t, S> {
         self.flags.set(ParserFlags::UNION_MEMBER, member);
     }
 
-    /// Whether `!` at `self.pos` starts a Blaze 2040 effect row (`! E`, `! {Alloc, Fs}`, `! {}`)
-    /// rather than a Rust `MACRO_TYPE` (`m!{u8}`, `m!(u8)`).
-    pub(crate) fn at_ret_effect_bang(&self) -> bool {
-        if self.pos >= self.inp.len() || self.inp.kind(self.pos) != SyntaxKind::BANG {
-            return false;
-        }
-        if self.inp.is_joint(self.pos) && self.peek_kind(1) == SyntaxKind::EQ {
-            return false;
-        }
-        if self.peek_kind(1) == SyntaxKind::IDENT {
-            return true;
-        }
-        if !self.in_ret_type() || self.peek_kind(1) != SyntaxKind::L_CURLY {
-            return false;
-        }
-        if self.pos > 0 && self.inp.kind(self.pos - 1) == SyntaxKind::R_ANGLE {
-            return true;
-        }
-        // After a bare path even an empty row is a valid Rust macro token tree.
-        !self.inp.extensions_at(self.pos).is_none()
-            && !self.inp.is_joint(self.pos)
-            && self.is_braced_effect_row(1)
-    }
-
-    /// Check the entire row before committing to a non-macro parse. A tail can
-    /// stand alone, follow the last name with `|`, or follow a comma with `..`.
-    fn is_braced_effect_row(&self, brace_offset: usize) -> bool {
-        let mut offset = brace_offset + 1;
-        while self.peek_kind(offset) == SyntaxKind::IDENT {
-            offset += 1;
-            if self.peek_kind(offset) != SyntaxKind::COMMA {
-                break;
-            }
-            offset += 1;
-        }
-        if self.peek_kind(offset) == SyntaxKind::R_CURLY {
-            return true;
-        }
-        if self.peek_kind(offset) == SyntaxKind::PIPE {
-            offset += 1;
-        } else if self.peek_kind(offset) == SyntaxKind::DOT
-            && self.inp.is_joint(self.pos + offset)
-            && self.peek_kind(offset + 1) == SyntaxKind::DOT
-            && (offset == brace_offset + 1 || self.peek_kind(offset - 1) == SyntaxKind::COMMA)
-        {
-            offset += 2;
-        } else {
-            return false;
-        }
-        if self.peek_kind(offset) != SyntaxKind::IDENT {
-            return false;
-        }
-        offset += 1;
-        if self.peek_kind(offset) == SyntaxKind::COMMA {
-            offset += 1;
-        }
-        self.peek_kind(offset) == SyntaxKind::R_CURLY
-    }
-
     /// In an outline, the number of tokens of the `fn` body at the current `{` when it can be
     /// left unparsed ([`crate::outline::lazy_block_len`]). A body the lexer made one
     /// [`SyntaxKind::LAZY_BODY`] token ([`crate::LexedStr::new_outline`]; a `{` whose contextual

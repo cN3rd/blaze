@@ -1406,34 +1406,6 @@ impl Kind for ItemRows {
 
 const _: () = assert!(listed(ItemRows::TAG, ItemRows::NAME), "ItemRows missing at its tag in TAGS");
 
-/// One body instance's effect summary (blaze-effects, docs/plan/design/effect-check.md):
-/// its row of the five words with the first site of each, and `state` reached through each
-/// parameter with the hops taken. Its key is the body's result digest and, in `beyond`, the
-/// keys of its callees' summaries, so a callee whose summary did not change moves nothing;
-/// the bodies of one cycle of calls are settled together and each keyed with the others'
-/// bodies. The version is blaze-effects' payload format.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct EffectSummary;
-
-impl Kind for EffectSummary {
-    const TAG: Tag = Tag(29);
-    const NAME: &'static str = "EffectSummary";
-    const DOMAIN: &'static str = "blaze-keyed EffectSummary key";
-    const VERSION: u16 = 1;
-    const LAYOUT: Layout = Layout::Flat;
-    const GRAIN: Grain = Grain::Instance;
-    const TRACE: Trace = Trace::Key;
-    const KEEP: Keep = Keep::Disk;
-    type Root = Traced;
-    type Inputs<'a> = PerBody<'a>;
-
-    fn key(inputs: &PerBody<'_>) -> Key<EffectSummary> {
-        inputs.key()
-    }
-}
-
-const _: () = assert!(listed(EffectSummary::TAG, EffectSummary::NAME), "EffectSummary missing at its tag in TAGS");
-
 /// What a per-body findings record's key ([`BodyFindings`], [`ItemRows`]) is made of: all known
 /// once the body's own check is held.
 #[derive(Clone, Copy, Debug)]
@@ -1725,7 +1697,7 @@ impl SpanTableInputs {
 
 /// Every kind's tag and name in tag order, for hosts dispatching untyped asks to
 /// `Store::read::<K>` and for the store's index.
-pub const TAGS: [(Tag, &str); 29] = [
+pub const TAGS: [(Tag, &str); 28] = [
     (Certificate::TAG, Certificate::NAME),
     (FileImage::TAG, FileImage::NAME),
     (Surface::TAG, Surface::NAME),
@@ -1754,7 +1726,6 @@ pub const TAGS: [(Tag, &str); 29] = [
     (PlanRecord::TAG, PlanRecord::NAME),
     (CodeRecord::TAG, CodeRecord::NAME),
     (SpanTable::TAG, SpanTable::NAME),
-    (EffectSummary::TAG, EffectSummary::NAME),
 ];
 
 const fn same_name(a: &str, b: &str) -> bool {

@@ -479,7 +479,6 @@ impl core::fmt::Display for ConstFail {
                 write!(f, "a call of {shown}: ")?;
                 match decision {
                     ConstCallDecision::Evaluated(verdict) => write!(f, "{}", Witness::Purity(*verdict)),
-                    ConstCallDecision::Malformed(error) => write!(f, "malformed effect row ({error:?})"),
                     ConstCallDecision::UnsafeUnmarked => f.write_str("an unsafe function cannot be inferred const"),
                     ConstCallDecision::OpenRow => f.write_str("an open effect row cannot certify const evaluation"),
                 }

@@ -833,7 +833,6 @@ impl<W: World> World for Counted<'_, W> {
     fn goal_share(&self) -> Option<&dyn blaze_solve::share::GoalShare> { self.world.goal_share() }
     fn stops_at_holes(&self) -> bool { self.world.stops_at_holes() }
     fn supports_variant_attrs(&self) -> bool { self.world.supports_variant_attrs() }
-    fn tracks_effect_rows(&self, seal: Seal) -> bool { self.world.tracks_effect_rows(seal) }
     fn tracks_using_caps(&self, seal: Seal) -> bool { self.world.tracks_using_caps(seal) }
 
     counted_fetches! {
@@ -842,9 +841,8 @@ impl<W: World> World for Counted<'_, W> {
         fn_unsafe_hazards(item: ItemKey) -> Option<blaze_zir::UnsafeHazards>;
         intrinsic_name(item: ItemKey) -> Option<Name>;
         fn_param_defaults(item: ItemKey) -> &[bool];
-        fn_param_callables(item: ItemKey) -> &[Option<tc::effect_row::Callable>];
+        fn_param_callables(item: ItemKey) -> &[Option<blaze_ty::CallableCapture>];
         fn_param_positional_opt_out(item: ItemKey) -> Option<&[bool]>;
-        fn_effect_row(item: ItemKey) -> Option<blaze_ty::effect_ty::EffectRow>;
         fn_using_caps(item: ItemKey) -> Option<blaze_air::const_eval_seam::ConstUsingCaps>;
         predicates(item: ItemKey) -> Predicates<'_>;
         field_defaults(adt: ItemKey) -> &[Option<ItemKey>];
@@ -956,27 +954,13 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
         Ok(self.store.fns.get(&item).map(|head| head.param_defaults.as_slice()).unwrap_or_default())
     }
 
-    fn fn_param_callables(&self, _: Seal, item: ItemKey) -> Fetch<&[Option<tc::effect_row::Callable>]> {
+    fn fn_param_callables(&self, _: Seal, item: ItemKey) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
         // Heads already apply the defining edition. Explicit legacy rows survive here.
         Ok(self.store.fns.get(&item).map(|head| head.param_callables.as_slice()).unwrap_or_default())
     }
 
     fn fn_param_positional_opt_out(&self, _: Seal, item: ItemKey) -> Fetch<Option<&[bool]>> {
         Ok(self.store.fns.get(&item).map(|head| head.positional_opt_out.as_slice()))
-    }
-    fn fn_effect_row(&self, _: Seal, item: ItemKey) -> Fetch<Option<blaze_ty::effect_ty::EffectRow>> {
-        let Some(head) = self.store.fns.get(&item) else { return Ok(None) };
-        // Typeck selects the call policy from the body edition. The bound
-        // belongs to the defining module, including for methods and locals.
-        let Some(krate) = self.names.crate_of(head.module) else {
-            return self.gap(Gap::Fill(FillError::NoDetail(head.module)));
-        };
-        if self.names.std_is(krate).is_none() {
-            return self.gap(Gap::Fill(FillError::NoDetail(head.module)));
-        }
-        // Legacy bodies skip check_effect_rows in typeck. Keep the same
-        // guarantee for recursive calls as for calls from another item.
-        Ok(Some(head.front_function().callee_effect_row()))
     }
     fn fn_using_caps(&self, _: Seal, item: ItemKey) -> Fetch<Option<blaze_air::const_eval_seam::ConstUsingCaps>> {
         // Both World tracking flags stay false. An absent row or withheld

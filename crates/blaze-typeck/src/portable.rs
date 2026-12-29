@@ -142,8 +142,8 @@ pub struct PTys<'a> {
     pub(crate) block_hazards: &'a [(ExprId, blaze_zir::UnsafeHazards)],
     pub(crate) fn_hazards: Option<blaze_zir::UnsafeHazards>,
     pub(crate) is_patterns: &'a [(ExprId, blaze_zir::body::view::IsPatternExpr)],
-    pub(crate) callables: &'a [(ExprId, crate::effect_row::Callable)],
-    pub(crate) param_callables: &'a [(usize, crate::effect_row::Callable)],
+    pub(crate) callables: &'a [(ExprId, blaze_ty::CallableCapture)],
+    pub(crate) param_callables: &'a [(usize, blaze_ty::CallableCapture)],
     nodes: Col<'a, PNode>,
     lists: Col<'a, PTy>,
     record_schemas: Col<'a, (RecordSchema, List)>,
@@ -1096,8 +1096,8 @@ pub(crate) struct BodyMetadata {
     pub(crate) block_hazards: Vec<(ExprId, blaze_zir::UnsafeHazards)>,
     pub(crate) fn_hazards: Option<blaze_zir::UnsafeHazards>,
     pub(crate) is_patterns: Vec<(ExprId, blaze_zir::body::view::IsPatternExpr)>,
-    pub(crate) callables: Vec<(ExprId, crate::effect_row::Callable)>,
-    pub(crate) param_callables: Vec<(usize, crate::effect_row::Callable)>,
+    pub(crate) callables: Vec<(ExprId, blaze_ty::CallableCapture)>,
+    pub(crate) param_callables: Vec<(usize, blaze_ty::CallableCapture)>,
 }
 
 impl BodyMetadata {

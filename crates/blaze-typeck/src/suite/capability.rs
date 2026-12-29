@@ -312,7 +312,7 @@ fn deep_diamond_dag_terminates_without_subst_blowup() {
 
 #[test]
 fn sans_io_effect_and_syscall_sound_check() {
-    use blaze_ty::effect_ty::EffectSet;
+    use blaze_ty::policy::EffectSet;
     use blaze_ty::syscall_ty::{SyscallPolicyError, SyscallSet, check_sans_io, check_syscall_policy};
 
     use crate::rules::capability::{

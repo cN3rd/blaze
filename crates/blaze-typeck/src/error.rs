@@ -64,8 +64,7 @@ pub enum Limit {
     SoaLayoutAllocation,
     Narrowed(core::num::TryFromIntError),
     /// The capability set or lexical region walk refused a transition.
-    Capability(blaze_ty::effect_ty::CapClassifierError),
-    EffectRow(blaze_ty::effect_ty::EffectPolyError),
+    Capability(blaze_ty::policy::CapClassifierError),
     RegionAnalysis(blaze_ty::region_ty::RegionAnalysisError),
     RegionLattice(blaze_ty::region_lattice::RegionLatticeError),
     RegionEscape(crate::rules::region_escape::RegionEscapeError),

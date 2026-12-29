@@ -63,7 +63,6 @@ pub(crate) mod coroutine_recipes;
 pub(crate) mod coroutines;
 pub mod drop_with;
 pub(crate) mod dyn_ty;
-pub(crate) mod effects_driver;
 pub(crate) mod exact_interior;
 pub mod fill;
 pub(crate) mod fn_attrs;
@@ -321,9 +320,8 @@ mod do_defer_run_tests {
         MachineBudget, MachineEdge, MachineEdgeKind, MachineError, MachinePlant, split_machine_bounded,
     };
     use blaze_surface::tool_attrs::{BlazeAttr, KNOWN, Stage, State, classify};
-    use blaze_ty::effect_ty::{
-        EffectPolyError, EffectRow, EffectRowSet, EffectSet, EffectVar, LoweringMode, check_dyn_fn_effects,
-        check_higher_order_call, specialize_call,
+    use blaze_ty::policy::{
+        EffectPolyError, EffectSet, LoweringMode, check_dyn_fn_effects,
     };
     use blaze_ty::syscall_ty::{SyscallPolicyError, SyscallSet};
     use blaze_typeck::{
@@ -523,7 +521,6 @@ pub extern "C" fn main() -> i32 {
     fn path_matches(path: &str, name: &str) -> bool {
         path == name || path.strip_suffix(name).is_some_and(|prefix| prefix.ends_with("::"))
     }
-
     #[test]
     fn parsed_cold_variants_select_the_split_outline_abi() {
         use blaze_build::abi_split_result::{SplitColdVariantAbi, SplitColdVariantPlan};
@@ -1259,117 +1256,6 @@ pub extern "C" fn main() -> i32 {
     0
 }
 "#;
-
-    #[test]
-    fn real_rust_effect_polymorphic_higher_order_lowers_pure_to_plain_fn_and_do_to_machine() {
-        let tc = Toolchain::none();
-        let root = "/effect-poly/src/main.rs";
-        let files = [(root.to_owned(), EFFECT_POLY_PROGRAM.to_owned())];
-        let user = UserCrate {
-            name: "effect_poly",
-            dir: "/effect-poly/",
-            root,
-            files: &files,
-            edition: crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "blaze edition"),
-            panic: Panic::Abort,
-        };
-        let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
-        let crates = inputs.crates();
-        let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
-        let sources = [SourceFile { path: "src/main.rs", text: EFFECT_POLY_PROGRAM }];
-
-        let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
-        let checked = crate::must_ok(program.check_all(), "check_all");
-
-        let find_fn = |name: &str| {
-            (0..program.fn_count())
-                .find(|&i| path_matches(crate::must_some(program.function(i), "function in program").path, name))
-                .unwrap_or_else(|| panic!("missing `{name}` in Front2Program"))
-        };
-
-        // 1. Real pure body: zero `.do` expressions -> `EffectSet::PURE` -> `LoweringMode::PlainFn`.
-        let pure_idx = find_fn("pure_step");
-        let pure_checked = crate::must_some(checked[pure_idx].as_ref(), "pure_step checked record");
-        assert!(pure_checked.diags.is_empty(), "pure_step diags: {:?}", pure_checked.diags);
-        assert!(!pure_checked.suspends, "pure_step must not mark checked.suspends");
-        let (pure_body, _) = crate::must_some(crate::must_some(program.function(pure_idx), "function in program").body, "pure_step body");
-        let pure_view = pure_body.view(program.body_types(pure_idx));
-        assert!(!has_do_exprs(&pure_view), "pure_step must report has_do_exprs == false");
-
-        // 2. Real `.do` body: has `.do` expression -> `EffectSet::SUSPEND` -> `LoweringMode::MachineCoroutine`.
-        let do_idx = find_fn("suspending_step");
-        let do_checked = crate::must_some(checked[do_idx].as_ref(), "suspending_step checked record");
-        assert!(do_checked.diags.is_empty(), "suspending_step diags: {:?}", do_checked.diags);
-        assert!(do_checked.suspends, "suspending_step must mark checked.suspends == true");
-        let (do_body, _) = crate::must_some(crate::must_some(program.function(do_idx), "function in program").body, "suspending_step body");
-        let do_view = do_body.view(program.body_types(do_idx));
-        assert!(has_do_exprs(&do_view), "suspending_step must report has_do_exprs == true");
-        let do_sig = crate::must_some(program.sig(do_idx), "function signature");
-        let adts = ProgramAdts::new(&program, &names);
-
-        let mut ground = PortableTys::new();
-        let mut subst = Subst { args: &[], ground: &mut ground };
-        let split = split_do_machine_body_bounded(
-            &do_view,
-            do_checked,
-            &do_sig,
-            &mut subst,
-            &adts,
-            1,
-            MachineBudget::UNBOUNDED,
-        )
-        .unwrap_or_else(|e| panic!("split_do_machine_body_bounded failed: {e}"));
-        assert!(split.graph().zero_pin_proven);
-        assert!(split.graph().points >= 1, "expected >= 1 suspend point, got {}", split.graph().points);
-
-        // 3. Higher-order polymorphic effect row `expect(e)` specializes cleanly to `PlainFn` for the
-        //    pure callback and `MachineCoroutine` for the `.do` callback.
-        let e = EffectVar(0);
-        let ho_row_set = EffectRowSet::poly(EffectSet::PURE, e);
-        let ho_row = EffectRow::poly(EffectSet::PURE, e);
-        assert_eq!(ho_row_set.lowering_mode(), None, "uninstantiated polymorphic row has no fixed mode");
-
-        let pure_effects = if has_do_exprs(&pure_view) { EffectSet::SUSPEND } else { EffectSet::PURE };
-        let do_effects = if has_do_exprs(&do_view) { EffectSet::SUSPEND } else { EffectSet::PURE };
-        assert_eq!(pure_effects, EffectSet::PURE);
-        assert_eq!(do_effects, EffectSet::SUSPEND);
-        assert_eq!(LoweringMode::for_effects(pure_effects), LoweringMode::PlainFn);
-        assert_eq!(LoweringMode::for_effects(do_effects), LoweringMode::MachineCoroutine);
-
-        assert_eq!(
-            specialize_call(ho_row_set, &[(e, pure_effects)], EffectSet::PURE),
-            Ok((EffectSet::PURE, LoweringMode::PlainFn)),
-        );
-        assert_eq!(
-            check_higher_order_call(ho_row, pure_effects, EffectSet::PURE),
-            Ok((EffectSet::PURE, LoweringMode::PlainFn)),
-        );
-
-        assert_eq!(
-            specialize_call(ho_row_set, &[(e, do_effects)], EffectSet::SUSPEND),
-            Ok((EffectSet::SUSPEND, LoweringMode::MachineCoroutine)),
-        );
-        assert_eq!(
-            check_higher_order_call(ho_row, do_effects, EffectSet::SUSPEND),
-            Ok((EffectSet::SUSPEND, LoweringMode::MachineCoroutine)),
-        );
-        assert_eq!(
-            specialize_call(ho_row_set, &[(e, do_effects)], EffectSet::PURE),
-            Err(EffectPolyError::EffectExceedsAllowed {
-                required: EffectSet::SUSPEND,
-                allowed: EffectSet::PURE,
-            }),
-        );
-
-        // 4. `dyn Fn` object-safety: pure callback coerces cleanly, while suspending `.do` callback
-        //    is refused with `EffectPolyError::SuspendBehindDyn`.
-        assert_eq!(check_dyn_fn_effects(pure_effects, EffectSet::PANIC), Ok(()));
-        assert_eq!(
-            check_dyn_fn_effects(do_effects, EffectSet::INTRINSIC_HOST_ALL),
-            Err(EffectPolyError::SuspendBehindDyn { callback_effects: EffectSet::SUSPEND }),
-        );
-    }
 
     #[test]
     fn real_rust_sans_io_and_syscalls_attr_policy_enforcement() {

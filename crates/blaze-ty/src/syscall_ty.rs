@@ -20,7 +20,7 @@
 
 use core::fmt;
 
-use crate::effect_ty::{EffectSet, LoweringMode};
+use crate::policy::{EffectSet, LoweringMode};
 
 /// 8-bit exact bitset of kernel authority domains exercised by a function or permitted by a policy.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug)]

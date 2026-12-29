@@ -11,7 +11,6 @@
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use hashbrown::HashMap;
 use alloc::vec::Vec;
-use blaze_ty::effect_ty::EffectRow;
 
 use crate::asks::{Ask, AskLog, Clock, Cursor, Tally, Tallying, question_kind};
 use crate::body::BodyView;
@@ -1535,17 +1534,6 @@ pub trait World {
         Ok(None)
     }
 
-    /// Whether this world supplies `fn_effect_row` metadata (when `false`, `Ok(None)` means
-    /// metadata is unavailable rather than an omitted pure `/ {}` signature).
-    fn tracks_effect_rows(&self, _: Seal) -> bool {
-        false
-    }
-
-    /// Declared row before caller-side substitution. Edition policy handles absent rows.
-    fn fn_effect_row(&self, _: Seal, _: ItemKey) -> Fetch<Option<EffectRow>> {
-        Ok(None)
-    }
-
     /// Whether omitted capability summaries are known to denote an empty `using` list.
     fn tracks_using_caps(&self, _: Seal) -> bool {
         false
@@ -1559,7 +1547,7 @@ pub trait World {
 
     /// Written callable contracts aligned to FnSig inputs, including self. Equal
     /// pointer types can have distinct environments and tails in different slots.
-    fn fn_param_callables(&self, _: Seal, _: ItemKey) -> Fetch<&[Option<crate::effect_row::Callable>]> {
+    fn fn_param_callables(&self, _: Seal, _: ItemKey) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
         Ok(&[])
     }
 
@@ -1866,9 +1854,8 @@ struct FnFacts<'w> {
     defaults: &'w [bool],
     names: Option<&'w [Option<Name>]>,
     positional_opt_out: Option<&'w [bool]>,
-    effects: Option<EffectRow>,
     using_caps: Option<ConstUsingCaps>,
-    callables: &'w [Option<crate::effect_row::Callable>],
+    callables: &'w [Option<blaze_ty::CallableCapture>],
 }
 
 impl Holed for FnFacts<'_> {
@@ -3067,24 +3054,20 @@ impl<'w, W: World> Reads<'w, W> {
                 defaults: world.fn_param_defaults(Self::seal(), item)?,
                 names: world.fn_param_names(Self::seal(), item)?,
                 positional_opt_out: world.fn_param_positional_opt_out(Self::seal(), item)?,
-                effects: world.fn_effect_row(Self::seal(), item)?,
                 using_caps: world.fn_using_caps(Self::seal(), item)?,
                 callables: world.fn_param_callables(Self::seal(), item)?,
             })
         });
-        let tracks_effects = world.tracks_effect_rows(Self::seal());
         let tracks_caps = world.tracks_using_caps(Self::seal());
         self.record_with(question, got, asked_at, |hashes, facts| {
             let rooted = hashes.rooted(&facts.sig)?;
             // Only legacy producers without call metadata can reuse the rooted signature.
-            if !tracks_effects
-                && !tracks_caps
+            if !tracks_caps
                 && facts.unsafe_hazards.is_none()
                 && facts.intrinsic_name.is_none()
                 && facts.defaults.is_empty()
                 && facts.names.is_none()
                 && facts.positional_opt_out.is_none()
-                && facts.effects.is_none()
                 && facts.using_caps.is_none()
                 && facts.callables.is_empty()
             {
@@ -3103,7 +3086,6 @@ impl<'w, W: World> Reads<'w, W> {
             }
             facts.intrinsic_name.hash_into(&mut hash);
             facts.defaults.hash_into(&mut hash);
-            hash.tag(u8::from(tracks_effects));
             hash.tag(u8::from(tracks_caps));
             hash.tag(u8::from(facts.names.is_some()));
             if let Some(names) = facts.names {
@@ -3113,21 +3095,9 @@ impl<'w, W: World> Reads<'w, W> {
             if let Some(flags) = facts.positional_opt_out {
                 flags.hash_into(&mut hash);
             }
-            match facts.effects {
-                None => hash.tag(0),
-                Some(EffectRow::Concrete(set)) => {
-                    hash.tag(1);
-                    hash.u32(u32::from(set.bits()));
-                }
-                Some(EffectRow::Poly { base, var }) => {
-                    hash.tag(2);
-                    hash.u32(u32::from(base.bits()));
-                    hash.u32(var.0);
-                }
-            }
             for slot in facts.callables {
                 use blaze_ty::CallableCapture;
-                let Some((capture, row)) = slot else {
+                let Some(capture) = slot else {
                     hash.tag(0);
                     continue;
                 };
@@ -3137,12 +3107,6 @@ impl<'w, W: World> Reads<'w, W> {
                     CallableCapture::RefMut => 3,
                     CallableCapture::Move => 4,
                 });
-                hash.u32(u32::from(row.base().bits()));
-                for var in row.vars() {
-                    hash.tag(1);
-                    hash.u32(var.0);
-                }
-                hash.tag(0);
             }
             hash.tag(5); // end of the signature's callable slots
             hash.tag(u8::from(facts.using_caps.is_some()));
@@ -3178,19 +3142,11 @@ impl<'w, W: World> Reads<'w, W> {
         Ok(self.fn_facts(item)?.positional_opt_out)
     }
 
-    pub fn tracks_effect_rows(&self) -> bool {
-        self.world.tracks_effect_rows(Self::seal())
-    }
-
     pub fn tracks_using_caps(&self) -> bool {
         self.world.tracks_using_caps(Self::seal())
     }
 
-    pub fn fn_effect_row(&mut self, item: ItemKey) -> Result<Option<EffectRow>, Stop> {
-        Ok(self.fn_facts(item)?.effects)
-    }
-
-    pub(crate) fn fn_param_callables(&mut self, item: ItemKey) -> Result<&'w [Option<crate::effect_row::Callable>], Stop> {
+    pub(crate) fn fn_param_callables(&mut self, item: ItemKey) -> Result<&'w [Option<blaze_ty::CallableCapture>], Stop> {
         Ok(self.fn_facts(item)?.callables)
     }
 

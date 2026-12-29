@@ -241,7 +241,7 @@ fn open_is_ranges_leave_expression_delimiters_to_the_caller() {
         ("let ok = x is 1..<&{ a: u8 } as Tr>::MAX;", false, 2),
         ("let ok = x is 1..<for<'a> fn(&'a T) as Tr>::MAX;", false, 2),
         ("let ok = x is 1..<fn[&]() as Tr>::MAX;", false, 2),
-        ("let ok = x is 1..<fn() / {suspend} as Tr>::MAX;", false, 2),
+        ("let ok = x is 1..<fn() as Tr>::MAX;", false, 2),
         ("let ok = x is 1..<fn() -> { a: u8 } as Tr>::MAX;", false, 2),
         ("let ok = x is 1..<&&T as Tr>::MAX;", false, 2),
         ("let ok = x is 1..<Foo<{ 1 }> as Tr>::MAX;", false, 2),

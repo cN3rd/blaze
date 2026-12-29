@@ -59,7 +59,7 @@ use crate::rules::reify::Reify;
 use crate::rules::target_feature::Gate;
 use crate::ty::{Cause, Ty, TyView, TypeCtx};
 use crate::world::World;
-use blaze_ty::effect_ty::EffectSet;
+use blaze_ty::policy::EffectSet;
 
 fn joined_effects(a: Option<EffectSet>, b: Option<EffectSet>) -> EffectSet {
     a.unwrap_or(EffectSet::HOST_ALL).union(b.unwrap_or(EffectSet::HOST_ALL))
@@ -456,51 +456,6 @@ mod tests {
     use crate::ids::{ExprId, FnPtrHeader, ItemKey, Mutbl, UintTy};
     use crate::infer::InferCtx;
     use crate::portable::PNode;
-
-    #[test]
-    fn pointer_and_item_effect_joins_ignore_arm_order() -> Result<(), crate::error::Stop> {
-        use crate::machine::{Machine, Plant, Source};
-        use crate::ty::{Ty, TyView};
-        use crate::world::Reads;
-        use blaze_ty::effect_ty::{EffectRow, EffectSet};
-
-        let mut fx = Fx::new();
-        let unit = fx.unit();
-        let noop = fx.func("noop", 0, &[], unit, [].into());
-        let read = fx.func("read", 0, &[], unit, [].into());
-        let send = fx.func("send", 0, &[], unit, [].into());
-        fx.set_effect_row(noop, EffectRow::PURE);
-        fx.set_effect_row(read, EffectRow::concrete(EffectSet::BLOCK));
-        fx.set_effect_row(send, EffectRow::concrete(EffectSet::SUSPEND));
-        fx.finish();
-        let mut body = Bb::new();
-        let arms = [body.bool(), body.bool(), body.bool()];
-        let root = body.bool();
-        let mut cx = InferCtx::new();
-        let tys = &mut cx.terms.cx.tys;
-        let io = tys.mk_ty_list(&[blaze_ty::Ty::UNIT]);
-        let mut ptr = |effects| Ty(tys.fn_ptr(io, blaze_ty::FnHeader::RUST.with_effects(effects)).node().bits());
-        let pure = ptr(EffectSet::PURE);
-        let block = ptr(EffectSet::BLOCK);
-        let suspend = ptr(EffectSet::SUSPEND);
-        let expected = ptr(EffectSet::BLOCK.union(EffectSet::SUSPEND));
-        let mut m = Machine::new_in(body.view(noop, root), Reads::new_in(&fx), &mut cx, Plant::None)?;
-        let args = m.mk_list(&[])?;
-        let f = m.mk(TyView::FnDef(noop, args))?;
-        let g = m.mk(TyView::FnDef(read, args))?;
-        let h = m.mk(TyView::FnDef(send, args))?;
-        for [a, b, c] in [[f, g, h], [pure, g, h], [f, block, suspend], [pure, block, suspend]] {
-            for order in [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]] {
-                let hint = m.fresh()?;
-                let site = m.new_coerce_many(hint)?;
-                for (arm, ty) in arms.into_iter().zip(order) {
-                    m.coerce_many_push(site, Source::Expr(arm), ty)?;
-                }
-                assert_eq!(m.coerce_many_complete(site)?, expected);
-            }
-        }
-        Ok(())
-    }
 
     fn run_check(
         fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId,

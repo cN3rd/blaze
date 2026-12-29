@@ -39,7 +39,6 @@ pub(crate) mod coerce_lub;
 pub(crate) mod coerce_nested;
 pub(crate) mod coerce_interior;
 pub mod comptime_types;
-pub mod effect_row;
 pub mod named_args;
 pub(crate) mod compute_contracts;
 pub(crate) mod const_check;

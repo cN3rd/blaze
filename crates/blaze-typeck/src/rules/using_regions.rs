@@ -15,7 +15,7 @@
 use hashbrown::HashMap as HashMap;
 use crate::error::table_alloc;
 use blaze_zir::FnMode;
-use blaze_ty::effect_ty::{
+use blaze_ty::policy::{
     CapClassId, CapClassifier, CapClassifierError, RcapSet, ReachCap, rcap_filter_check,
 };
 use blaze_ty::mode_ty::{
@@ -3513,7 +3513,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ty::effect_ty::{CapClassId, CapClassifier, CapClassifierError, RcapSet, ReachCap};
+    use blaze_ty::policy::{CapClassId, CapClassifier, CapClassifierError, RcapSet, ReachCap};
 
     use super::{check_actor_spawn_rcaps, check_container_rcaps};
     use crate::body::IntSuffix;

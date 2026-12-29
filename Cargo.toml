@@ -210,7 +210,6 @@ crc32fast = "1.5.6"
 adler2 = { version = "2.0.1", default-features = false }
 blaze-drive = { path = "crates/blaze-drive" }
 blaze-driver = { path = "crates/blaze-driver" }
-blaze-effects = { path = "crates/blaze-effects" }
 blaze-emit = { path = "crates/blaze-emit", features = ["sfi"] }
 blaze-enc-a64 = { path = "crates/blaze-enc-a64" }
 blaze-enc-x64 = { path = "crates/blaze-enc-x64" }

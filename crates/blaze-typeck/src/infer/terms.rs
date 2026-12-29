@@ -645,7 +645,7 @@ impl Terms {
         }
         let mut header = b_header(h, binder.bound_vars);
         if let Some(bits) = binder.effects {
-            header = header.with_effects(blaze_ty::effect_ty::EffectSet::from_bits(bits));
+            header = header.with_effects(blaze_ty::policy::EffectSet::from_bits(bits));
         }
         Ok(self.cx.tys.fn_ptr(io, header))
     }

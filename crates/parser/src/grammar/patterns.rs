@@ -431,7 +431,7 @@ fn atom_pat<S: Sink>(
         const_block_pat(p)
     } else if kind == IDENT
         && p.nth(1) != L_PAREN
-        && (p.nth(1) != BANG || p.nth_at(1, NEQ) || p.test_at(1, Parser::at_ret_effect_bang))
+        && (p.nth(1) != BANG || p.nth_at(1, NEQ))
         && (forbid_structs || p.nth(1) != L_CURLY)
         && !p.nth_at(1, COLON2)
     {
@@ -511,7 +511,7 @@ fn path_or_macro_pat<S: Sink>(p: &mut Parser<'_, S>, forbid_structs: bool) -> Co
     assert!(paths::is_path_start(p));
     let m = p.start();
     paths::expr_path(p);
-    if p.at(BANG) && !p.at(NEQ) && !p.at_ret_effect_bang() {
+    if p.at(BANG) && !p.at(NEQ) {
         // test marco_pat
         // fn main() {
         //     let m!(x) = 0;

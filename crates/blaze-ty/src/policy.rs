@@ -1,4 +1,4 @@
-//! First-Class Function-Type Effects & Effect Polymorphism (`blaze-ty::effect_ty`).
+//! Function-type policy and capability classes (`blaze-ty::policy`).
 //!
 //! Promotes Blaze's positive effect lists (`/ {panic, block, diverge}`,
 //! `docs/plan/design/effects.md`) from item-only attributes into the function type system so
@@ -18,10 +18,6 @@
 //!   texture sampling) and propagates up the call graph.
 //! - **Effect subtyping**: `e1 ⊆ e2` lets a pure `fn() / {}` coerce to `fn() / {suspend}`
 //!   and rejects a suspending callback where `/ {}` is required.
-//! - **Effect polymorphism**: [`EffectRow`] and multi-variable [`EffectRowSet`] model
-//!   `/ {state | e1 | e2}` on higher-order functions and trait methods
-//!   (`fn map<F: Fn(A) -> B / e>(f: F) / e`), removing `sync`/`async` function coloring
-//!   across `bstd`.
 //! - **Tail-resumptive specialization**: [`LoweringMode`] elides coroutine state-machine overhead
 //!   (`PlainFn`) whenever an instantiated effect set omits `SUSPEND`, lowering to
 //!   `MachineCoroutine` only when `SUSPEND` is present.
@@ -302,169 +298,18 @@ impl EffectSet {
 
     /// Write a canonical slash row, including `/ {}` for the empty set.
     pub fn write_canonical(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.write_row(&[], f)
-    }
-
-    fn write_row(self, vars: &[EffectVar], f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let [EffectVar(id)] = vars
-            && self.is_pure()
-        {
-            return write!(f, "/ e{id}");
-        }
         f.write_str("/ {")?;
         let mut result = Ok(());
         self.emit_words(|s| result = result.and_then(|()| f.write_str(s)));
         result?;
-        for (index, EffectVar(id)) in vars.iter().enumerate() {
-            if index != 0 || !self.is_pure() {
-                f.write_str(" | ")?;
-            }
-            write!(f, "e{id}")?;
-        }
         f.write_str("}")
     }
+
 }
 
 impl fmt::Display for EffectSet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.write_canonical(f)
-    }
-}
-
-/// Polymorphic effect variable (`e`) on a higher-order function or trait signature.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct EffectVar(pub u32);
-
-/// An effect row on a function signature or callback bound: either a concrete [`EffectSet`] or a
-/// polymorphic row `base | var` (`fn map<F: Fn(A) -> B / e0>(f: F) / {state | e0}`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum EffectRow {
-    /// Fixed concrete effect set (`/ {state}`).
-    Concrete(EffectSet),
-    /// Polymorphic row: fixed `base` effects plus caller-supplied effect variable `var`.
-    Poly { base: EffectSet, var: EffectVar },
-}
-
-impl fmt::Display for EffectRow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::Concrete(set) => set.write_canonical(f),
-            Self::Poly { base, var } => base.write_row(&[var], f),
-        }
-    }
-}
-
-impl EffectRow {
-    /// Pure concrete row (`/ {}`).
-    pub const PURE: EffectRow = EffectRow::Concrete(EffectSet::PURE);
-
-    /// Fixed concrete row.
-    #[inline]
-    pub const fn concrete(set: EffectSet) -> Self {
-        Self::Concrete(set)
-    }
-
-    /// Polymorphic row `base | var`.
-    #[inline]
-    pub const fn poly(base: EffectSet, var: EffectVar) -> Self {
-        Self::Poly { base, var }
-    }
-
-    /// Fixed base effects always present regardless of variable instantiation.
-    #[inline]
-    pub const fn base(self) -> EffectSet {
-        match self {
-            Self::Concrete(s) | Self::Poly { base: s, .. } => s,
-        }
-    }
-
-    /// Instantiates `var` with `arg` to produce a concrete [`EffectSet`].
-    #[inline]
-    pub const fn instantiate(self, target: EffectVar, arg: EffectSet) -> Self {
-        match self {
-            Self::Concrete(s) => Self::Concrete(s),
-            Self::Poly { base, var } if var.0 == target.0 => Self::Concrete(base.union(arg)),
-            other @ Self::Poly { .. } => other,
-        }
-    }
-
-    /// Resolves this row to a concrete [`EffectSet`] given a binding for any effect variable.
-    #[inline]
-    pub fn resolve(self, lookup: impl FnOnce(EffectVar) -> EffectSet) -> EffectSet {
-        match self {
-            Self::Concrete(s) => s,
-            Self::Poly { base, var } => base.union(lookup(var)),
-        }
-    }
-
-    /// Checks whether `self` is guaranteed to be a sub-effect of `allowed` for all instantiations
-    /// of any free effect variables.
-    #[inline]
-    pub const fn is_subrow_of(self, allowed: EffectRow) -> bool {
-        match (self, allowed) {
-            (Self::Concrete(a), Self::Concrete(b)) => a.is_subset_of(b),
-            (Self::Concrete(a), Self::Poly { base, .. }) => a.is_subset_of(base),
-            (Self::Poly { base: a, var: va }, Self::Poly { base: b, var: vb }) => {
-                b.bits() == EffectSet::ALL_HOST_AND_DEVICE.bits()
-                    || (va.0 == vb.0 && a.is_subset_of(b))
-            }
-            (Self::Poly { .. }, Self::Concrete(b)) => {
-                b.bits() == EffectSet::ALL_HOST_AND_DEVICE.bits()
-            }
-        }
-    }
-
-    /// Determines the lowering mode if already fixed by `self`:
-    /// - `Some(LoweringMode::MachineCoroutine)` when `SUSPEND` is already in `base` (monotone:
-    ///   instantiation can only add effects, never remove `SUSPEND`),
-    /// - `Some(LoweringMode::PlainFn)` when concrete without `SUSPEND`,
-    /// - `None` when still polymorphic over an uninstantiated variable without `SUSPEND` in `base`.
-    #[inline]
-    pub const fn lowering_mode(&self) -> Option<LoweringMode> {
-        match *self {
-            Self::Concrete(set) => Some(LoweringMode::for_effects(set)),
-            Self::Poly { base, .. } => {
-                if base.contains(EffectSet::SUSPEND) {
-                    Some(LoweringMode::MachineCoroutine)
-                } else {
-                    None
-                }
-            }
-        }
-    }
-
-    /// Instantiation can only add effects, so a blocking base rules out CTFE immediately.
-    #[inline]
-    pub const fn is_ctfe_eligible(self) -> Option<bool> {
-        match self {
-            Self::Concrete(set) => Some(set.is_ctfe_eligible()),
-            Self::Poly { base, .. } => {
-                if base.is_ctfe_eligible() {
-                    None
-                } else {
-                    Some(false)
-                }
-            }
-        }
-    }
-
-    /// Determines GPU/compute device eligibility if already fixed by `self`:
-    /// - `Some(true)` when concrete and eligible under `mode`,
-    /// - `Some(false)` when concrete and ineligible, OR when polymorphic with an ineligible `base`
-    ///   (monotone: instantiating `var` can only add effects, never remove a forbidden base effect),
-    /// - `None` when still polymorphic over an uninstantiated variable whose `base` is eligible.
-    #[inline]
-    pub const fn is_device_eligible(self, mode: DeviceMode) -> Option<bool> {
-        match self {
-            Self::Concrete(set) => Some(set.is_device_eligible(mode)),
-            Self::Poly { base, .. } => {
-                if base.is_device_eligible(mode) {
-                    None
-                } else {
-                    Some(false)
-                }
-            }
-        }
     }
 }
 
@@ -492,21 +337,6 @@ impl CallableCapture {
     }
 }
 
-/// Capture and effect requirements for a callable with a given signature.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CallableSpec {
-    pub capture: CallableCapture,
-    pub effects: EffectRow,
-}
-
-impl CallableSpec {
-    /// Both the environment and the effect budget must admit this callable.
-    pub const fn compatible_with(self, expected: Self) -> bool {
-        self.capture.compatible_with(expected.capture)
-            && self.effects.is_subrow_of(expected.effects)
-    }
-}
-
 /// Monomorphization lowering strategy chosen from an instantiated effect set.
 ///
 /// Higher-order functions whose instantiated effect set omits [`EffectSet::SUSPEND`] compile to a
@@ -529,189 +359,6 @@ impl LoweringMode {
     }
 }
 
-/// Maximum distinct effect variables tracked inline in an [`EffectRowSet`] (zero heap allocation).
-pub const MAX_ROW_VARS: usize = 4;
-const _: () = assert!(MAX_ROW_VARS <= (u8::MAX as usize));
-
-/// Multi-variable polymorphic effect row (`base | e1 | e2 | ...`) stored inline with zero heap
-/// allocation (`#![no_std]`).
-///
-/// Active variables occupy `vars[..var_count]` in strictly ascending [`EffectVar`] order, with
-/// unused trailing slots zeroed (`EffectVar(0)`), so equality and hashing are canonical and
-/// independent of union or instantiation order.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct EffectRowSet {
-    vars: [EffectVar; MAX_ROW_VARS],
-    var_count: u8,
-    base: EffectSet,
-}
-
-impl fmt::Display for EffectRowSet {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.base.write_row(self.vars(), f)
-    }
-}
-
-impl EffectRowSet {
-    /// Pure concrete row set (`/ {}`).
-    pub const PURE: EffectRowSet = Self::concrete(EffectSet::PURE);
-
-    /// Fixed concrete row set with no polymorphic effect variables.
-    #[inline]
-    pub const fn concrete(base: EffectSet) -> Self {
-        Self { vars: [EffectVar(0); MAX_ROW_VARS], var_count: 0, base }
-    }
-
-    /// Lifts a single-variable [`EffectRow`] into an [`EffectRowSet`].
-    #[inline]
-    pub const fn from_row(row: EffectRow) -> Self {
-        match row {
-            EffectRow::Concrete(base) => Self::concrete(base),
-            EffectRow::Poly { base, var } => Self::poly(base, var),
-        }
-    }
-
-    /// Single-variable polymorphic row set `base | var`.
-    #[inline]
-    pub const fn poly(base: EffectSet, var: EffectVar) -> Self {
-        let mut vars = [EffectVar(0); MAX_ROW_VARS];
-        vars[0] = var;
-        Self { vars, var_count: 1, base }
-    }
-
-    /// Fixed base effects always present regardless of variable instantiation.
-    #[inline]
-    pub const fn base(self) -> EffectSet {
-        self.base
-    }
-
-    /// Active unbound effect variables in canonical ascending order.
-    #[inline]
-    pub fn vars(&self) -> &[EffectVar] {
-        &self.vars[..self.var_count()]
-    }
-
-    /// Number of active unbound effect variables.
-    #[inline]
-    pub fn var_count(self) -> usize {
-        usize::from(self.var_count)
-    }
-
-    /// Combines two polymorphic effect rows (`self ∪ other`), deduplicating shared [`EffectVar`]s.
-    ///
-    /// Returns [`EffectPolyError::TooManyEffectVars`] if the union would hold more than
-    /// [`MAX_ROW_VARS`] distinct unbound effect variables.
-    pub fn union(self, other: EffectRowSet) -> Result<EffectRowSet, EffectPolyError> {
-        let a = self.vars();
-        let b = other.vars();
-        let mut out = [EffectVar(0); MAX_ROW_VARS];
-        let mut var_count = 0u8;
-        let mut i = 0usize;
-        let mut j = 0usize;
-
-        while i < a.len() || j < b.len() {
-            let next = match (a.get(i), b.get(j)) {
-                (Some(&va), Some(&vb)) => match va.cmp(&vb) {
-                    Ordering::Less => {
-                        i += 1;
-                        va
-                    }
-                    Ordering::Greater => {
-                        j += 1;
-                        vb
-                    }
-                    Ordering::Equal => {
-                        i += 1;
-                        j += 1;
-                        va
-                    }
-                },
-                (Some(&va), None) => {
-                    i += 1;
-                    va
-                }
-                (None, Some(&vb)) => {
-                    j += 1;
-                    vb
-                }
-                (None, None) => break,
-            };
-            let Some(slot) = out.get_mut(usize::from(var_count)) else {
-                return Err(EffectPolyError::TooManyEffectVars { max: MAX_ROW_VARS });
-            };
-            *slot = next;
-            var_count += 1;
-        }
-
-        Ok(Self { vars: out, var_count, base: self.base.union(other.base) })
-    }
-
-    /// Instantiates a single effect variable `var` with concrete effects `arg`.
-    #[inline]
-    pub fn instantiate_one(self, var: EffectVar, arg: EffectSet) -> EffectRowSet {
-        self.instantiate_all(|v| if v == var { Some(arg) } else { None })
-    }
-
-    /// Instantiates every effect variable for which `lookup` returns `Some(arg)`, merging its
-    /// concrete effects into `base` and preserving any remaining unbound variables.
-    pub fn instantiate_all(self, lookup: impl Fn(EffectVar) -> Option<EffectSet>) -> EffectRowSet {
-        let mut base = self.base;
-        let mut out = [EffectVar(0); MAX_ROW_VARS];
-        let mut var_count = 0u8;
-        for &v in self.vars() {
-            if let Some(arg) = lookup(v) {
-                base = base.union(arg);
-            } else if let Some(slot) = out.get_mut(usize::from(var_count)) {
-                *slot = v;
-                var_count += 1;
-            }
-        }
-        Self { vars: out, var_count, base }
-    }
-
-    /// Returns the concrete [`EffectSet`] iff no unbound effect variables remain (`var_count == 0`).
-    #[inline]
-    pub const fn as_concrete(self) -> Option<EffectSet> {
-        if self.var_count == 0 { Some(self.base) } else { None }
-    }
-
-    /// Returns `true` if `SUSPEND` is already in `base` or an unbound effect variable may later be
-    /// instantiated with `SUSPEND`.
-    #[inline]
-    pub const fn may_suspend(self) -> bool {
-        self.base.contains(EffectSet::SUSPEND) || self.var_count > 0
-    }
-
-    /// Determines the lowering mode if already fixed by `self`:
-    /// - `Some(LoweringMode::MachineCoroutine)` when `SUSPEND` is already in `base`,
-    /// - `Some(LoweringMode::PlainFn)` when concrete (`var_count == 0`) without `SUSPEND`,
-    /// - `None` when still polymorphic over an uninstantiated variable without `SUSPEND` in `base`.
-    #[inline]
-    pub const fn lowering_mode(&self) -> Option<LoweringMode> {
-        if self.base.contains(EffectSet::SUSPEND) {
-            Some(LoweringMode::MachineCoroutine)
-        } else if self.var_count == 0 {
-            Some(LoweringMode::PlainFn)
-        } else {
-            None
-        }
-    }
-}
-
-impl From<EffectRow> for EffectRowSet {
-    #[inline]
-    fn from(row: EffectRow) -> Self {
-        Self::from_row(row)
-    }
-}
-
-impl From<EffectSet> for EffectRowSet {
-    #[inline]
-    fn from(set: EffectSet) -> Self {
-        Self::concrete(set)
-    }
-}
-
 /// Errors produced by effect-polymorphic call specialization, multi-variable row unions, and
 /// `dyn Fn` object-safety checking.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -721,10 +368,6 @@ pub enum EffectPolyError {
     /// Suspending callbacks (`/ {suspend}`) cannot be erased behind unboxed `dyn Fn`; they
     /// must be statically monomorphized so `blaze-machine` can build their state machine.
     SuspendBehindDyn { callback_effects: EffectSet },
-    /// A polymorphic effect variable remained unbound when specializing a call site.
-    UnboundEffectVar(EffectVar),
-    /// Combining polymorphic rows exceeded the inline capacity [`MAX_ROW_VARS`].
-    TooManyEffectVars { max: usize },
 }
 
 impl fmt::Display for EffectPolyError {
@@ -737,15 +380,6 @@ impl fmt::Display for EffectPolyError {
                 write!(
                     f,
                     "cannot coerce suspending callback '{callback_effects}' to `dyn Fn`: `suspend` requires static monomorphization"
-                )
-            }
-            EffectPolyError::UnboundEffectVar(EffectVar(id)) => {
-                write!(f, "unbound polymorphic row `/ e{id}` at call site")
-            }
-            EffectPolyError::TooManyEffectVars { max } => {
-                write!(
-                    f,
-                    "polymorphic effect row exceeds inline capacity of {max} distinct effect variables"
                 )
             }
         }
@@ -770,65 +404,6 @@ pub const fn check_dyn_fn_effects(
         return Err(EffectPolyError::EffectExceedsAllowed { required: callback, allowed });
     }
     Ok(())
-}
-
-/// Instantiates a polymorphic callee's [`EffectRowSet`] at a call site using `bindings`, verifies
-/// that no unbound effect variables remain and that `instantiated ⊆ caller_allowed`, and returns
-/// the concrete instantiated [`EffectSet`] together with its specialized [`LoweringMode`].
-pub fn specialize_call(
-    sig_row: EffectRowSet,
-    bindings: &[(EffectVar, EffectSet)],
-    caller_allowed: EffectSet,
-) -> Result<(EffectSet, LoweringMode), EffectPolyError> {
-    let resolved = sig_row.instantiate_all(|var| {
-        let mut combined: Option<EffectSet> = None;
-        for &(bound_var, eff) in bindings {
-            if bound_var == var {
-                combined = Some(combined.map_or(eff, |acc| acc.union(eff)));
-            }
-        }
-        combined
-    });
-
-    if let Some(&unbound) = resolved.vars().first() {
-        return Err(EffectPolyError::UnboundEffectVar(unbound));
-    }
-
-    let instantiated = resolved.base();
-    if !instantiated.is_subset_of(caller_allowed) {
-        return Err(EffectPolyError::EffectExceedsAllowed {
-            required: instantiated,
-            allowed: caller_allowed,
-        });
-    }
-
-    Ok((instantiated, LoweringMode::for_effects(instantiated)))
-}
-
-/// Instantiates and checks a single-callback higher-order call (`EffectRow`) with `callback_effects`
-/// against `caller_allowed`, returning the concrete [`EffectSet`] and specialized [`LoweringMode`].
-pub fn check_higher_order_call(
-    sig_row: EffectRow,
-    callback_effects: EffectSet,
-    caller_allowed: EffectSet,
-) -> Result<(EffectSet, LoweringMode), EffectPolyError> {
-    match sig_row {
-        EffectRow::Concrete(base) => {
-            // A fixed signature cannot grow to accommodate the invoked callback.
-            if !callback_effects.is_subset_of(base) {
-                return Err(EffectPolyError::EffectExceedsAllowed {
-                    required: callback_effects,
-                    allowed: base,
-                });
-            }
-            specialize_call(EffectRowSet::concrete(base), &[], caller_allowed)
-        }
-        EffectRow::Poly { base, var } => specialize_call(
-            EffectRowSet::poly(base, var),
-            &[(var, callback_effects)],
-            caller_allowed,
-        ),
-    }
 }
 
 /// Errors produced by exact effect checking and function-pointer / `dyn Fn` effect subtyping.
@@ -1559,10 +1134,10 @@ pub const fn rcap_filter_check(
 mod tests {
 
     use super::{
-        CallableCapture, CallableSpec, CapClassId, CapClassifier, CapClassifierError, CapFilter,
-        DeviceMode, EffectError, EffectPolyError, EffectRow, EffectRowSet, EffectSet, EffectVar,
+        CallableCapture, CapClassId, CapClassifier, CapClassifierError, CapFilter,
+        DeviceMode, EffectError, EffectPolyError, EffectSet,
         FnHeader, LoweringMode, RcapSet, ReachCap, check_device_eligible, check_exact_effects,
-        check_higher_order_call, fmt, fn_ptr_coerces, rcap_filter_check,
+        fn_ptr_coerces, rcap_filter_check,
     };
     use crate::cx::TyCx;
     use crate::ids::{Ty, UintTy};
@@ -1589,55 +1164,6 @@ mod tests {
                 allowed
             );
         }
-    }
-
-    #[test]
-    fn callable_checks_both_capture_and_effect_budget() {
-        let expected = CallableSpec {
-            capture: CallableCapture::RefMut,
-            effects: EffectRow::poly(EffectSet::STATE, EffectVar(1)),
-        };
-        let actual = CallableSpec {
-            capture: CallableCapture::Ref,
-            effects: EffectRow::poly(EffectSet::PURE, EffectVar(1)),
-        };
-        assert!(actual.compatible_with(expected));
-        let owned = CallableSpec { capture: CallableCapture::Move, ..actual };
-        assert!(!owned.compatible_with(expected));
-        let independent =
-            CallableSpec { effects: EffectRow::poly(EffectSet::PURE, EffectVar(2)), ..actual };
-        assert!(!independent.compatible_with(expected));
-        let suspending =
-            CallableSpec { effects: EffectRow::concrete(EffectSet::SUSPEND), ..actual };
-        assert!(!suspending.compatible_with(expected));
-    }
-
-    #[test]
-    fn fixed_callback_row_cannot_erase_effects_or_suspend() {
-        for effect in [EffectSet::NET, EffectSet::SUSPEND] {
-            assert_eq!(
-                check_higher_order_call(EffectRow::PURE, effect, EffectSet::HOST_ALL),
-                Err(EffectPolyError::EffectExceedsAllowed {
-                    required: effect,
-                    allowed: EffectSet::PURE
-                })
-            );
-        }
-        assert_eq!(
-            check_higher_order_call(
-                EffectRow::concrete(EffectSet::SUSPEND),
-                EffectSet::SUSPEND,
-                EffectSet::HOST_ALL,
-            ),
-            Ok((EffectSet::SUSPEND, LoweringMode::MachineCoroutine))
-        );
-    }
-
-    #[test]
-    fn top_base_covers_independent_row_variables() {
-        let row = EffectRow::poly(EffectSet::PURE, EffectVar(1));
-        assert!(row.is_subrow_of(EffectRow::poly(EffectSet::ALL_HOST_AND_DEVICE, EffectVar(2))));
-        assert!(!row.is_subrow_of(EffectRow::poly(EffectSet::HOST_ALL, EffectVar(2))));
     }
 
     #[test]
@@ -1803,55 +1329,6 @@ mod tests {
     }
 
     #[test]
-    fn ctfe_row_eligibility_is_monotone_under_instantiation() {
-        assert_eq!(EffectRow::PURE.is_ctfe_eligible(), Some(true));
-        assert_eq!(EffectRow::concrete(EffectSet::STATE).is_ctfe_eligible(), Some(false));
-        let var = EffectVar(0);
-        let open = EffectRow::poly(EffectSet::PURE, var);
-        assert_eq!(open.is_ctfe_eligible(), None);
-        assert_eq!(open.instantiate(var, EffectSet::PURE).is_ctfe_eligible(), Some(true));
-        assert_eq!(open.instantiate(var, EffectSet::PANIC).is_ctfe_eligible(), Some(false));
-        let blocked = EffectRow::poly(EffectSet::BLOCK, var);
-        assert_eq!(blocked.is_ctfe_eligible(), Some(false));
-        assert_eq!(blocked.instantiate(var, EffectSet::PURE).is_ctfe_eligible(), Some(false));
-    }
-
-    #[test]
-    fn slash_rows_render_sorted_variables_and_concrete_words() {
-        fn renders(row: impl fmt::Display, expected: &str) {
-            let mut text = arrayvec::ArrayString::<128>::new();
-            assert_eq!(fmt::Write::write_fmt(&mut text, format_args!("{row}")), Ok(()));
-            assert_eq!(text.as_str(), expected);
-        }
-        let base = EffectSet::SUSPEND.union(EffectSet::DIVERGE);
-        for (row, expected) in [
-            (EffectRow::PURE, "/ {}"),
-            (EffectRow::concrete(base), "/ {diverge, suspend}"),
-            (EffectRow::poly(EffectSet::PURE, EffectVar(0)), "/ e0"),
-            (EffectRow::poly(base, EffectVar(13)), "/ {diverge, suspend | e13}"),
-        ] {
-            renders(row, expected);
-            renders(EffectRowSet::from_row(row), expected);
-        }
-        let a = EffectRowSet::poly(EffectSet::PURE, EffectVar(13));
-        let b = EffectRowSet::poly(EffectSet::PURE, EffectVar(2));
-        let Ok(both) = a.union(b) else { panic!("two variables fit inline") };
-        renders(both, "/ {e2 | e13}");
-        let Ok(full) = both.union(EffectRowSet::concrete(base)) else {
-            panic!("base adds no variables")
-        };
-        renders(full, "/ {diverge, suspend | e2 | e13}");
-        renders(
-            EffectError::UnfulfilledEffects { extra: base },
-            "remove / {diverge, suspend} from the declared effects",
-        );
-        renders(
-            EffectPolyError::EffectExceedsAllowed { required: base, allowed: EffectSet::PURE },
-            "effect row / {diverge, suspend} exceeds caller allowance / {}",
-        );
-    }
-
-    #[test]
     fn labels_follow_the_word_table() {
         // Every one of the 1024 sets prints its words in `WORDS` order, and each word parses back
         // to its bit: `Display`/`write_canonical`, `emit_canonical`, and `WORDS` cannot drift apart.
@@ -1960,26 +1437,6 @@ mod tests {
     }
 
     #[test]
-    fn polymorphic_effect_row_for_higher_order_callbacks() {
-        // fn map<F: Fn(u32) -> u32 / e0>(f: F) / {state | e0}
-        let e = EffectVar(0);
-        let map_row = EffectRow::poly(EffectSet::STATE, e);
-
-        // Passing a pure callback leaves just the base effect.
-        assert_eq!(map_row.instantiate(e, EffectSet::PURE), EffectRow::Concrete(EffectSet::STATE));
-        // Passing a panicking callback adds panic.
-        assert_eq!(
-            map_row.instantiate(e, EffectSet::PANIC),
-            EffectRow::Concrete(EffectSet::STATE.union(EffectSet::PANIC))
-        );
-
-        // Subrow check: `/ e0` <: `/ {state | e0}`, not vice versa.
-        let cb_row = EffectRow::poly(EffectSet::PURE, e);
-        assert!(cb_row.is_subrow_of(map_row));
-        assert!(!map_row.is_subrow_of(cb_row));
-    }
-
-    #[test]
     fn fn_ptr_prints_declared_effects_and_keeps_rust_unchanged() {
         let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
@@ -2082,12 +1539,6 @@ mod tests {
             })
         );
 
-        let e = EffectVar(1);
-        let map_row = EffectRow::poly(EffectSet::ALLOC, e);
-        assert_eq!(
-            map_row.instantiate(e, EffectSet::SUSPEND),
-            EffectRow::Concrete(EffectSet::ALLOC.union(EffectSet::SUSPEND))
-        );
     }
 
     #[test]
@@ -2162,43 +1613,6 @@ mod tests {
         let mut combo_msg: arrayvec::ArrayString<128> = arrayvec::ArrayString::new();
         assert!(core::fmt::Write::write_fmt(&mut combo_msg, format_args!("{err}")).is_ok());
         assert!(combo_msg.as_str().contains("/ {alloc, diverge}"));
-    }
-
-    #[test]
-    fn polymorphic_effect_row_device_eligibility() {
-        let e = EffectVar(0);
-
-        // Pure base + polymorphic var `e`: undetermined until `e` is instantiated.
-        let map_pure_base = EffectRow::poly(EffectSet::PURE, e);
-        assert_eq!(map_pure_base.is_device_eligible(DeviceMode::StrictNoPanic), None);
-        assert_eq!(map_pure_base.is_device_eligible(DeviceMode::TrapOnPanic), None);
-
-        // Instantiating `e = PURE` makes the row device-eligible in both modes.
-        let inst_pure = map_pure_base.instantiate(e, EffectSet::PURE);
-        assert_eq!(inst_pure.is_device_eligible(DeviceMode::StrictNoPanic), Some(true));
-        assert_eq!(inst_pure.is_device_eligible(DeviceMode::TrapOnPanic), Some(true));
-
-        // Instantiating `e = PANIC` is ineligible in StrictNoPanic, eligible in TrapOnPanic.
-        let inst_panic = map_pure_base.instantiate(e, EffectSet::PANIC);
-        assert_eq!(inst_panic.is_device_eligible(DeviceMode::StrictNoPanic), Some(false));
-        assert_eq!(inst_panic.is_device_eligible(DeviceMode::TrapOnPanic), Some(true));
-
-        // Instantiating `e = BLOCK` or `e = DIVERGE` is ineligible in both modes.
-        for bad in [EffectSet::ALLOC, EffectSet::BLOCK, EffectSet::DIVERGE] {
-            let inst_bad = map_pure_base.instantiate(e, bad);
-            assert_eq!(inst_bad.is_device_eligible(DeviceMode::StrictNoPanic), Some(false));
-            assert_eq!(inst_bad.is_device_eligible(DeviceMode::TrapOnPanic), Some(false));
-        }
-
-        // Base already contains `ALLOC`: permanently ineligible regardless of `e`.
-        let map_alloc_base = EffectRow::poly(EffectSet::ALLOC, e);
-        assert_eq!(map_alloc_base.is_device_eligible(DeviceMode::StrictNoPanic), Some(false));
-        assert_eq!(map_alloc_base.is_device_eligible(DeviceMode::TrapOnPanic), Some(false));
-
-        // Base already contains `PANIC`: ineligible in strict mode, undetermined in trap mode.
-        let map_panic_base = EffectRow::poly(EffectSet::PANIC, e);
-        assert_eq!(map_panic_base.is_device_eligible(DeviceMode::StrictNoPanic), Some(false));
-        assert_eq!(map_panic_base.is_device_eligible(DeviceMode::TrapOnPanic), None);
     }
 
     #[test]

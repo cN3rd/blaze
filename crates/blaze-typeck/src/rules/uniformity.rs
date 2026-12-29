@@ -23,7 +23,7 @@
 //!    convergent call expression and the divergent branch condition range.
 
 use alloc::vec::Vec;
-use blaze_ty::effect_ty::EffectSet;
+use blaze_ty::policy::EffectSet;
 
 use crate::body::{Expr, Pat};
 use crate::diag::{At, Because, DiagCode, PendingDiag};
@@ -550,7 +550,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 #[cfg(test)]
 mod tests {
     use super::{ConvergenceError, Uniformity, UniformityPlant, UniformityTracker};
-    use blaze_ty::effect_ty::EffectSet;
+    use blaze_ty::policy::EffectSet;
     use crate::body::Expr;
     use crate::diag::{Because, DiagCode};
     use crate::ids::{ExprId, ItemKey};

@@ -237,9 +237,9 @@ pub trait TypeCtx {
     /// Complete pointer header, including the binder arity and effects omitted by TyView.
     fn fn_ptr_header(&self, ptr: Ty) -> Option<blaze_ty::FnHeader>;
     /// Retain a pointer's binder, ABI and signature while assigning a concrete effect row.
-    fn with_fn_effects(&mut self, ptr: Ty, effects: blaze_ty::effect_ty::EffectSet) -> Result<Ty, CheckError>;
+    fn with_fn_effects(&mut self, ptr: Ty, effects: blaze_ty::policy::EffectSet) -> Result<Ty, CheckError>;
     /// Explicit effects carried in a resolved function pointer's binder, if any.
-    fn declared_fn_effects(&self, ptr: Ty) -> Option<blaze_ty::effect_ty::EffectSet> {
+    fn declared_fn_effects(&self, ptr: Ty) -> Option<blaze_ty::policy::EffectSet> {
         self.fn_ptr_header(ptr)?.declared_effects()
     }
     /// Structural retries must compare any lifetime information omitted by

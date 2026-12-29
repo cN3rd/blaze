@@ -173,19 +173,18 @@ fn leading_dot_variants_are_rejected_in_expressions_and_patterns() {
 fn callable_capture_and_reference_syntax_are_distinct() {
     let blaze = Extensions::ALL_BLAZE;
     for (ty, kind, spelling) in [
-        ("move fn(A) -> B / e", SyntaxKind::MOVE_KW, "move"),
-        ("fn[move](A) -> B / pure", SyntaxKind::MOVE_KW, "move"),
-        ("fn[&](A) -> B / {io}", SyntaxKind::AMP, "&"),
-        ("fn[&mut](A) -> B / e", SyntaxKind::MUT_KW, "mut"),
+        ("move fn(A) -> B", SyntaxKind::MOVE_KW, "move"),
+        ("fn[move](A) -> B", SyntaxKind::MOVE_KW, "move"),
+        ("fn[&](A) -> B", SyntaxKind::AMP, "&"),
+        ("fn[&mut](A) -> B", SyntaxKind::MUT_KW, "mut"),
     ] {
         check_parse_subseq(&format!("type F = Box<{ty}>;"), blaze, &[
             StepExpect::Enter(SyntaxKind::FN_PTR_TYPE),
             StepExpect::Token(kind, spelling),
             StepExpect::Enter(SyntaxKind::PARAM_LIST),
-            StepExpect::Enter(SyntaxKind::EFFECT_ROW),
         ]);
     }
-    for ty in ["&fn(A) -> B", "&mut fn(A) -> B / e", "&unsafe extern \"C\" fn(A) -> B"] {
+    for ty in ["&fn(A) -> B", "&mut fn(A) -> B", "&unsafe extern \"C\" fn(A) -> B"] {
         check_parse_subseq(&format!("type F = {ty};"), blaze, &[
             StepExpect::Enter(SyntaxKind::REF_TYPE),
             StepExpect::Enter(SyntaxKind::FN_PTR_TYPE),
@@ -210,7 +209,7 @@ fn callable_capture_and_reference_syntax_are_distinct() {
 #[test]
 fn unions_in_records_and_callable_signatures() {
     use crate::SyntaxKind::{
-        BIN_EXPR, CAST_EXPR, COMMA, EFFECT_ROW, FN_PTR_TYPE, IDENT, PARENTHESIZED_ARG_LIST,
+        BIN_EXPR, CAST_EXPR, COMMA, FN_PTR_TYPE, IDENT, PARENTHESIZED_ARG_LIST,
         PATTERN_TYPE, PIPE, RECORD_FIELD, RET_TYPE, TYPE_ARG, UNION_TYPE,
     };
     use StepExpect::{Enter, Token};
@@ -220,12 +219,12 @@ fn unions_in_records_and_callable_signatures() {
         check_parse_subseq(text, blaze, &[Enter(RECORD_FIELD), Enter(UNION_TYPE)]);
     }
     for (text, callable) in [
-        ("type F = fn[&]() -> A | B / e;", FN_PTR_TYPE),
-        ("type G = fn() -> A | B / {io};", FN_PTR_TYPE),
-        ("type I = Fn() -> A | B / e;", PARENTHESIZED_ARG_LIST),
+        ("type F = fn[&]() -> A | B;", FN_PTR_TYPE),
+        ("type G = fn() -> A | B;", FN_PTR_TYPE),
+        ("type I = Fn() -> A | B;", PARENTHESIZED_ARG_LIST),
     ] {
         check_parse_subseq(text, blaze, &[
-            Enter(callable), Enter(RET_TYPE), Enter(UNION_TYPE), Enter(EFFECT_ROW),
+            Enter(callable), Enter(RET_TYPE), Enter(UNION_TYPE),
         ]);
     }
     for text in ["type H = fn() -> 1 | 2;", "type C = fn() -> 'x' | b'y';"] {
@@ -240,48 +239,6 @@ fn unions_in_records_and_callable_signatures() {
     check_parse_subseq("fn f() { x as fn() -> A | y }", blaze, &[
         Enter(BIN_EXPR), Enter(CAST_EXPR), Enter(RET_TYPE), Token(PIPE, "|"), Token(IDENT, "y"),
     ]);
-}
-
-#[test]
-fn slash_effect_rows_in_signatures_and_bounds() {
-    let blaze = Extensions::ALL_BLAZE;
-    let row = [StepExpect::Enter(SyntaxKind::EFFECT_ROW), StepExpect::Token(SyntaxKind::SLASH, "/")];
-    for effects in [
-        "{diverge, suspend}", "{diverge,}", "{}", "e", "{diverge, ..e}",
-        "{diverge | e}", "{..e}", "{| e}",
-    ] {
-        for text in [
-            format!("fn f() -> T / {effects} {{}}"),
-            format!("fn f() / {effects} {{}}"),
-            format!("type F = fn(u32) -> u32 / {effects};"),
-            format!("type F = fn() / {effects};"),
-            format!("fn f() {{ |x| -> i32 / {effects} {{ x }} }}"),
-            format!("fn f() {{ |x| / {effects} {{ x }} }}"),
-            format!("fn f<T: Fn(u32) -> u32 / {effects}>() {{}}"),
-            format!("fn f<T: FnMut() -> T / {effects} + Send>() {{}}"),
-        ] {
-            check_parse(&text, blaze, &row);
-        }
-    }
-    for text in [
-        "fn f<T>() -> T / e using alloc: Alloc where T: Copy {}",
-        "fn f<T>() -> T using (alloc: Alloc) / {panic} where T: Copy {}",
-        "fn f<T>() -> T where T: Copy using (alloc: Alloc) / {panic} {}",
-        "fn f<T>() / {} where T: Copy using alloc: Alloc {}",
-        "fn f<T>() where T: (Fn() -> T / e) + Send {}",
-        "fn f<T>() where T: Copy / e {}",
-        "fn f<F: FnMut() -> T / e>() {}",
-        "fn f<F: FnOnce() / {}>() {}",
-        "fn f<F: FnOnce(A) -> B / pure>() {}",
-        "fn f(g: impl Fn() -> u32 / {diverge, ..e}) {}",
-        "fn f(g: impl Fn() -> u32 / {}) {}",
-        "type F = dyn Fn() -> u32 / e + Send;",
-    ] {
-        check_parse(text, blaze, &row);
-    }
-    let (tree, errors) = super::parse_lines("fn f<T: Macro!{}>() {}", Edition::CURRENT);
-    assert!(errors.iter().any(|msg| msg.contains("macro calls are not allowed here")));
-    assert!(!tree.iter().any(|node| node == "EFFECT_ROW"));
 }
 
 #[test]

@@ -8,7 +8,6 @@ use core::cell::Cell;
 #[cfg(test)]
 use blaze_build::intrinsics::Which;
 use blaze_build::parametric_mono::{HeadParametricOracle, TargetAbi};
-use blaze_effects::Args;
 use blaze_ids::{ContentId, Hasher};
 use blaze_surface::Range;
 use blaze_typeck::{ItemKey, Name, PNode, PTy};
@@ -40,16 +39,15 @@ impl<'a> ParametricAttr<'a> {
         is_blaze_attr(path, "parametric") || path.trim() == "parametric"
     }
 
-    /// Read one recognized attribute using the same ZIR argument forms as effects.
-    pub(crate) fn read(&mut self, args: Args<'a>, site: Range) -> Result<(), Why> {
+    /// Read one recognized attribute using the ZIR argument forms.
+    pub(crate) fn read(&mut self, args: Option<&'a str>, site: Range) -> Result<(), Why> {
         if *self != Self::Unmarked {
             return Err(Why::Program("duplicate #[blaze::parametric]".into(), site));
         }
         let malformed = || Why::Program("expected #[blaze::parametric] or #[blaze::parametric(T, U)]".into(), site);
         *self = match args {
-            Args::None => Self::All(site),
-            Args::Other => return Err(malformed()),
-            Args::Tokens(text) => {
+            None => Self::All(site),
+            Some(text) => {
                 let list = text.trim().strip_prefix('(').and_then(|s| s.strip_suffix(')'))
                     .ok_or_else(malformed)?.trim();
                 let list = list.strip_suffix(',').unwrap_or(list);
@@ -367,7 +365,7 @@ fn classify(which: Which) -> Option<ParametricIntrinsic> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Args, ContentId, ItemKey, Name, NamesSource, NominalIntrinsicKind, PTy, ParametricAttr,
+        ContentId, ItemKey, Name, NamesSource, NominalIntrinsicKind, PTy, ParametricAttr,
         ParametricBodyUse, ParametricHeadFlags, ParametricIntrinsic, ParametricViolation, Range,
         Store, TargetAbi, Which, classify,
     };
@@ -410,12 +408,12 @@ mod tests {
         assert!(ParametricAttr::recognizes("parametric"));
         assert!(!ParametricAttr::recognizes("other::parametric"));
         let mut attr = ParametricAttr::Unmarked;
-        crate::must_ok(attr.read(Args::Tokens("(T, U,)"), site), "parse parametric attribute");
+        crate::must_ok(attr.read(Some("(T, U,)"), site), "parse parametric attribute");
         let params = [(Name::of("T"), 0), (Name::of("N"), 1), (Name::of("U"), 2)];
         let consts = [(1, PTy(0))];
         assert_eq!(crate::must_ok(attr.required(2, &params, &consts), "resolve type parameters").to_raw(), 3);
-        assert!(attr.read(Args::None, site).is_err());
-        for args in [Args::Tokens("()"), Args::Tokens("(T,,U)"), Args::Other] {
+        assert!(attr.read(None, site).is_err());
+        for args in [Some("()"), Some("(T,,U)")] {
             let mut bad = ParametricAttr::Unmarked;
             assert!(bad.read(args, site).is_err());
         }

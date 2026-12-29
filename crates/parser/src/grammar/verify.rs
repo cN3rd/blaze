@@ -125,8 +125,8 @@ fn qualified_clause_path<S: Sink>(
                     L_ANGLE | COMMA | AMP | MUT_KW | CONST_KW | LIFETIME_IDENT | EQ | COLON | PIPE
                 );
                 let after_arrow = offset >= 2 && p.nth_at(offset - 2, THIN_ARROW);
-                let effect_or_macro = kind == L_CURLY && matches!(previous, SLASH | BANG);
-                if !type_start && !after_arrow && !effect_or_macro {
+                let macro_type = kind == L_CURLY && previous == BANG;
+                if !type_start && !after_arrow && !macro_type {
                     return false;
                 }
             }

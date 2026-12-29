@@ -63,6 +63,75 @@ pub(crate) const COMPTIME: &str = "rustc_comptime";
 /// prior to 2024 (`std::env::set_var`, `std::env::remove_var`; [`TypeAttrs::DEPRECATED_SAFE_2024`]).
 pub(crate) const DEPRECATED_SAFE_2024: &str = "rustc_deprecated_safe_2024";
 
+fn is_valid_trusted_reason_literal(raw: &str) -> bool {
+    let Some((prefix, rest)) = raw.split_once('"') else { return false };
+    let hashes = if prefix.is_empty() { None } else {
+        let Some(hashes) = prefix.strip_prefix('r') else { return false };
+        if hashes.len() > 255 || !hashes.bytes().all(|b| b == b'#') { return false; }
+        Some(hashes)
+    };
+    let mut chars = rest.chars();
+    let mut non_ws = false;
+    while let Some(c) = chars.next() {
+        let decoded = match c {
+            '"' => {
+                let delimiter = hashes.unwrap_or("");
+                if chars.as_str().starts_with(delimiter) {
+                    return non_ws && chars.as_str() == delimiter;
+                }
+                '"'
+            }
+            '\r' => {
+                if chars.next() != Some('\n') { return false; }
+                '\n'
+            }
+            '\\' if hashes.is_none() => {
+                let Some(escape) = chars.next() else { return false };
+                if matches!(escape, '\n' | '\r') {
+                    if escape == '\r' && chars.next() != Some('\n') { return false; }
+                    chars = chars.as_str().trim_start_matches([' ', '\t']).chars();
+                    continue;
+                }
+                let Some(value) = reason_escape(escape, &mut chars) else { return false };
+                value
+            }
+            other => other,
+        };
+        non_ws |= !decoded.is_whitespace();
+    }
+    false
+}
+
+fn reason_escape(escape: char, chars: &mut core::str::Chars<'_>) -> Option<char> {
+    match escape {
+        '"' | '\'' | '\\' => Some(escape),
+        'n' => Some('\n'), 'r' => Some('\r'), 't' => Some('\t'), '0' => Some('\0'),
+        'x' => {
+            let high = chars.next()?.to_digit(16)?;
+            let low = chars.next()?.to_digit(16)?;
+            char::from_u32((high << 4) | low).filter(char::is_ascii)
+        }
+        'u' => {
+            if chars.next()? != '{' { return None; }
+            let mut value = chars.next()?.to_digit(16)?;
+            let mut digits = 1;
+            for c in chars {
+                match c {
+                    '}' => return char::from_u32(value),
+                    '_' => {}
+                    digit if digits < 6 => {
+                        value = (value << 4) | digit.to_digit(16)?;
+                        digits += 1;
+                    }
+                    _ => return None,
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 /// Whether an attribute's path, as written, is `blaze::cost` (spaces around `::` allowed).
 pub(crate) fn is_cost_attr(path: &str) -> bool {
     path.split_once("::").is_some_and(|(tool, rest)| tool.trim() == "blaze" && rest.trim() == "cost")
@@ -149,7 +218,7 @@ pub(crate) fn parse_fn_cost(args: &str) -> CostContract {
                         sync = Some(s);
                     }
                     "trusted" => {
-                        if trusted || !blaze_effects::marks::is_valid_trusted_reason_literal(val) {
+                        if trusted || !is_valid_trusted_reason_literal(val) {
                             return CostContract::INVALID;
                         }
                         trusted = true;

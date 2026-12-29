@@ -16,7 +16,6 @@ doctest = false
 [dependencies]
 blaze-air.workspace = true
 blaze-core.workspace = true
-blaze-effects.workspace = true
 blaze-expand.workspace = true
 blaze-ids.workspace = true
 blaze-lint.workspace = true

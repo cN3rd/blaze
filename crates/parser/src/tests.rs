@@ -324,28 +324,13 @@ fn inclusive_is_ranges_require_an_upper_bound() {
 #[test]
 fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
     use crate::SyntaxKind::{
-        self, BLOCK_EXPR, EFFECT_ROW, FN, LITERAL_PAT, PATH_PAT, RANGE_PAT, SPEC_CLAUSE,
+        self, BLOCK_EXPR, FN, LITERAL_PAT, PATH_PAT, RANGE_PAT, SPEC_CLAUSE,
         USING_CLAUSE,
     };
 
     let cases: &[(&str, &[SyntaxKind], &[SyntaxKind])] = &[
         ("fn f() -> (u32) is 1.. using () { 1 }", &[LITERAL_PAT], &[USING_CLAUSE, BLOCK_EXPR]),
-        (
-            "fn f<E>() -> (u32) is 1..=LIMIT ! E { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[EFFECT_ROW, BLOCK_EXPR],
-        ),
-        (
-            "fn f<E>() -> (u32) is 1..=m::LIMIT ! E { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[EFFECT_ROW, BLOCK_EXPR],
-        ),
         ("fn f() -> u32 is 1.. using {} { 1 }", &[LITERAL_PAT], &[USING_CLAUSE, BLOCK_EXPR]),
-        (
-            "fn f() -> u32 is 1.. using {} ! {} { 1 }",
-            &[LITERAL_PAT],
-            &[USING_CLAUSE, EFFECT_ROW, BLOCK_EXPR],
-        ),
         ("fn f() -> u32 is 1..using {}", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
         ("fn f() -> u32 is 1..using { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
         ("fn f() -> u32 is 1..using::MAX { 1 }", &[LITERAL_PAT, PATH_PAT], &[BLOCK_EXPR]),
@@ -371,19 +356,9 @@ fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
             &[USING_CLAUSE, BLOCK_EXPR],
         ),
         (
-            "fn f() -> u32 is 1..requires using {} / {} { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[USING_CLAUSE, EFFECT_ROW, BLOCK_EXPR],
-        ),
-        (
             "fn f() -> u32 is 1.. requires using() { 1 }",
             &[LITERAL_PAT],
             &[SPEC_CLAUSE, BLOCK_EXPR],
-        ),
-        (
-            "fn f() -> u32 is 1..requires / {} { 1 }",
-            &[LITERAL_PAT, PATH_PAT],
-            &[EFFECT_ROW, BLOCK_EXPR],
         ),
         ("trait Api { fn f() -> u32 is 1..requires; }", &[LITERAL_PAT, PATH_PAT], &[]),
         ("fn f() -> u32 is 1.. ensures(true) { 1 }", &[LITERAL_PAT], &[SPEC_CLAUSE, BLOCK_EXPR]),
@@ -396,7 +371,7 @@ fn return_type_ranges_leave_clauses_and_bodies_to_the_function() {
             if parents.last() == Some(&RANGE_PAT) {
                 endpoints.push(kind);
             }
-            if matches!(kind, USING_CLAUSE | EFFECT_ROW | SPEC_CLAUSE | BLOCK_EXPR) {
+            if matches!(kind, USING_CLAUSE | SPEC_CLAUSE | BLOCK_EXPR) {
                 assert_eq!(parents.last(), Some(&FN), "{source}");
                 children.push(kind);
             }
@@ -956,6 +931,17 @@ fn parse_errors_only(entry: TopEntryPoint, text: &str) -> Vec<String> {
         errors.push(msg.to_owned());
     }
     errors
+}
+
+#[test]
+fn retired_effect_rows_are_not_function_or_closure_syntax() {
+    for text in [
+        "fn f() / {diverge} {}",
+        "fn f() ! {Alloc, Fs} {}",
+        "fn f() { |x| / {diverge} { x } }",
+    ] {
+        assert!(!parse_errors_only(TopEntryPoint::SourceFile, text).is_empty(), "{text}");
+    }
 }
 
 #[test]

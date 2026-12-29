@@ -41,7 +41,7 @@ mod canonical;
 pub mod comptime_arg;
 pub mod context_ty;
 mod cx;
-pub mod effect_ty;
+pub mod policy;
 mod error;
 mod flags;
 mod fold;
@@ -88,7 +88,7 @@ pub use comptime_arg::{
     ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm,
 };
 pub use cx::{Outlives, Snapshot, TyCx};
-pub use effect_ty::{CallableCapture, CallableSpec};
+pub use policy::CallableCapture;
 pub use error::{FoldError, TypeError};
 pub use flags::{Flags, markers};
 pub use fold::{AllInvariant, BoundTo, VarianceOf};

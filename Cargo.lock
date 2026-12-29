@@ -474,7 +474,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-air",
  "blaze-core",
- "blaze-effects",
  "blaze-expand",
  "blaze-ids",
  "blaze-lint",
@@ -486,15 +485,6 @@ dependencies = [
  "edition",
  "rustc_lexer",
  "toml_edit",
-]
-
-[[package]]
-name = "blaze-effects"
-version = "0.0.0"
-dependencies = [
- "blaze-air",
- "blaze-ids",
- "blaze-ty",
 ]
 
 [[package]]
@@ -688,7 +678,6 @@ dependencies = [
  "blaze-core",
  "blaze-drive",
  "blaze-driver",
- "blaze-effects",
  "blaze-emit",
  "blaze-engine",
  "blaze-expand",
@@ -1077,7 +1066,6 @@ dependencies = [
  "blaze-core",
  "blaze-drive",
  "blaze-driver",
- "blaze-effects",
  "blaze-emit",
  "blaze-engine",
  "blaze-expand",

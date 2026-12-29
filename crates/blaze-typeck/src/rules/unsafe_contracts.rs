@@ -635,7 +635,7 @@ fn runtime_assert_tag(expr: ExprId, predicate: SafetyPredicate) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ty::effect_ty::EffectSet;
+    use blaze_ty::policy::EffectSet;
     use blaze_ty::pat_ty::{LenRefinedIdx, SymLen};
     use blaze_ty::unsafe_cap::{
         CapParseError, ContractVerdict, DischargeTier, SafetyContract, SafetyPlace,

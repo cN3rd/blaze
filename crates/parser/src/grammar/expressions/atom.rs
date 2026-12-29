@@ -220,7 +220,6 @@ pub(super) fn atom_expr<S: Sink>(
         }
         m.complete(p, BLOCK_EXPR)
     } else if matches!(kind, CONST_KW | UNSAFE_KW | ASYNC_KW | GEN_KW) && la == L_CURLY {
-        // test effect_blocks
         // fn f() { unsafe { } }
         // fn f() { const { } }
         // fn f() { async { } }
@@ -744,7 +743,6 @@ fn closure_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
     }
     params::param_list_closure(p);
     if opt_ret_type(p) {
-        types::opt_effect_row(p);
         // test_err closure_ret_recovery
         // fn foo() { || -> A> { let x = 1; } }
         while p.at(R_ANGLE) {
@@ -753,8 +751,6 @@ fn closure_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
         }
         // test lambda_ret_block
         // fn main() { || -> i32 { 92 }(); }
-        block_expr(p);
-    } else if types::opt_slash_effect_row(p) {
         block_expr(p);
     } else if p.at_ts(EXPR_FIRST) {
         // test closure_body_underscore_assignment

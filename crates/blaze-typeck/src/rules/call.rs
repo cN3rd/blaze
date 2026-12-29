@@ -223,7 +223,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     pub(super) fn check_committed_captures(
-        &mut self, targets: &[(ExprId, crate::effect_row::Callable)],
+        &mut self, targets: &[(ExprId, blaze_ty::CallableCapture)],
     ) -> Result<(), Stop> {
         if self.captures.is_empty() {
             return Ok(());
@@ -237,9 +237,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if self.is_err(source) {
                 continue;
             }
-            let permitted = crate::effect_row::contract(targets, expr)
-                .map_or(blaze_ty::CallableCapture::None, |(capture, _)| capture);
-            if !owner.is_some_and(|id| self.captures_fit(id, permitted)) {
+            let permitted = targets.binary_search_by_key(&expr, |slot| slot.0).ok()
+                .and_then(|index| targets.get(index)).map_or(blaze_ty::CallableCapture::None, |slot| slot.1);
+            if !owner.is_some_and(|id| {
+                let first = self.captures.partition_point(|row| row.0 < id);
+                self.captures.iter().skip(first).take_while(|row| row.0 == id).all(|row| {
+                    let actual = match row.2 {
+                        crate::columns::CaptureKind::ByRef => blaze_ty::CallableCapture::Ref,
+                        crate::columns::CaptureKind::ByMutRef => blaze_ty::CallableCapture::RefMut,
+                        crate::columns::CaptureKind::ByValue => blaze_ty::CallableCapture::Move,
+                    };
+                    actual.compatible_with(permitted)
+                })
+            }) {
                 self.diag(DiagCode::Mismatch, At::Expr(expr), About::types(target, source));
             }
         }

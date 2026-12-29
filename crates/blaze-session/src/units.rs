@@ -1577,8 +1577,6 @@ fn member_units(
     for kind in kinds {
         let given = implicit(member.edition, &kind);
         let std = 0; // Rust units keep their original absent-Blaze tag.
-        let effects = blaze_effects::EffectEdition::LegacyRust.unmarked_default();
-        out.update(&effects.bits().to_le_bytes());
         out.update(&[std, u8::from(given.proc_macro)]).update(given.prelude.module().as_bytes());
     }
     made.out = out.finish();

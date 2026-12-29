@@ -2130,7 +2130,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         // never grants a split borrow, exactly as for a whole receiver.
         Err(BodyError::Calls { .. }) => return Ok(summary),
         Err(BodyError::Lowered { findings, .. }) if findings.iter().all(|f| matches!(f,
-            super::body::BodyFinding::Diag { .. } | super::body::BodyFinding::PointerRow { .. }
+            super::body::BodyFinding::Diag { .. }
         )) => return Ok(summary),
         Err(BodyError::Lowered { .. } | BodyError::Convert { .. } | BodyError::PatternName { .. }
             | BodyError::Generics { .. } | BodyError::Traits { .. } | BodyError::Const { .. }
@@ -5223,8 +5223,7 @@ mod region_record_tests {
     }
 
     /// Decode into a fresh world's store: a warm producer would hide missing head regions,
-    /// local registrations and closure/opaque facts. An effect error still has a clean type
-    /// record, so it must be rediscovered; a borrow error likewise must survive reuse.
+    /// local registrations and closure/opaque facts. A borrow error must survive reuse.
     #[test]
     fn checked_record_reuse_preserves_checks_and_store_facts() {
         const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
@@ -5235,7 +5234,6 @@ mod region_record_tests {
 #![no_core]
 mod future;
 mod prelude;
-static mut COUNTER: u32 = 0;
 fn local_owner<'a>(x: &'a u8) -> &'a u8 {
     fn local() {}
     x
@@ -5250,8 +5248,6 @@ fn borrow_bad() {
     { let x = 1u8; r = &x; }
     let _ = *r;
 }
-#[blaze::pure]
-fn effect_bad() { unsafe { *(&raw mut COUNTER) = 1; } }
 fn rewritten() { inline for x in (1u8, 2u8) { let _ = x; } }
 struct Holder;
 impl Holder {
@@ -5275,7 +5271,7 @@ fn main() {}
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "producer");
         let bodies = producer.bodies();
-        for name in ["local_owner", "closure_owner", "future_owner", "borrow_bad", "effect_bad", "rewritten", "pass"] {
+        for name in ["local_owner", "closure_owner", "future_owner", "borrow_bad", "rewritten", "pass"] {
             let body = bodies.iter().find_map(|&(body, _)| {
                 let found = match body {
                     BodyRef::Free(key) => names.item_text(key).and_then(|item| item.name) == Some(name),
@@ -5323,8 +5319,6 @@ fn main() {}
                 }
             } else if name == "borrow_bad" {
                 assert!(!borrows.findings.is_empty(), "the reuse must actually run borrow checking");
-            } else if name == "effect_bad" {
-                assert!(types.diagnostics.iter().any(|d| d.code == crate::front2::project::EFFECT_CODE), "effect check must run: {types:?}");
             }
         }
     }

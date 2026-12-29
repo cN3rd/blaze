@@ -79,7 +79,7 @@ pub fn decimal(mut v: u128, out: &mut dyn Out) {
 enum Item {
     Node(Node),
     Text(&'static str),
-    Effects(crate::effect_ty::EffectSet),
+    Effects(crate::policy::EffectSet),
     Num(u128),
     Def(Def),
     TyParam(u32),

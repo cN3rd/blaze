@@ -1,17 +1,17 @@
 use super::{
     CompletedMarker, Marker, Parser, Sink, TokenSet, abi, depth_limit_error, error_block,
-    expressions, generic_params, items, lifetime, name, name_ref, opt_ret_type, params, paths,
+    expressions, generic_params, items, lifetime, name, opt_ret_type, params, paths,
 };
 use crate::SyntaxKind::{
     self, AMP, ARRAY_TYPE, BANG, BUILTIN_KW, BYTE, CHAR, COLON, COMMA, COMPTIME_KW, CONST_ARG, CONST_KW,
-    CRATE_KW, DOT, DOT2, DOT2EQ, DYN_KW, DYN_TRAIT_TYPE, EFFECT_ROW, EOF, EQ, ERROR, EXTERN_KW,
+    CRATE_KW, DOT, DOT2, DOT2EQ, DYN_KW, DYN_TRAIT_TYPE, EOF, EQ, ERROR, EXTERN_KW,
     FALSE_KW, FN_KW, FN_PTR_TYPE, FOR_BINDER, FOR_KW, FOR_TYPE, IDENT, IMPL_KW, IMPL_TRAIT_TYPE,
     INFER_TYPE, INT_NUMBER, IN_KW, IN_REGION_TYPE, IS_KW, LIFETIME_IDENT, L_ANGLE, L_BRACK, L_CURLY,
     L_PAREN, MACRO_CALL, MACRO_TYPE, MINUS, MOVE_KW, MUT_KW, NAME_REF, NEQ, NEVER_TYPE, OUT_KW, PAREN_EXPR,
     PAREN_TYPE, PATH, PATH_EXPR, PATH_SEGMENT, PATH_TYPE, PATTERN_TYPE, PATTERN_TYPE_KW, PIPE,
     PIPE2, PIPEEQ, PIPE_GT, PLUS, POUND, PTR_TYPE, PUB_KW, PURE_KW, QUESTION,
     RECORD_FIELD, RECORD_FIELD_LIST, RECORD_TYPE, REFINED_TYPE, REF_EXPR, REF_TYPE, R_ANGLE,
-    R_BRACK, R_CURLY, R_PAREN, SELF_KW, SELF_TYPE_KW, SEMICOLON, SLASH, SLASHEQ, SLICE_TYPE, STAR,
+    R_BRACK, R_CURLY, R_PAREN, SELF_KW, SELF_TYPE_KW, SEMICOLON, SLICE_TYPE, STAR,
     STRING, SUPER_KW, TRUE_KW, TUPLE_TYPE, TYPE_BOUND, TYPE_KW, UNDERSCORE, UNION_TYPE,
     UNSAFE_BINDER_TYPE, UNSAFE_KW, WHERE_KW,
 };
@@ -95,56 +95,10 @@ pub(super) fn fn_ptr_modifier<S: Sink>(p: &Parser<'_, S>) -> Option<SyntaxKind> 
 }
 
 /// In bounds and closures without a return type, leave `!` to macro recovery or negation.
-pub(super) fn opt_slash_effect_row<S: Sink>(p: &mut Parser<'_, S>) -> bool {
-    p.at(SLASH) && opt_effect_row(p)
-}
+
 
 /// Signatures accept both `/ {diverge, ..e}` and `! {Alloc | E}`, or a bare row variable.
-pub(super) fn opt_effect_row<S: Sink>(p: &mut Parser<'_, S>) -> bool {
-    let prefix = p.current();
-    if !((prefix == SLASH && !p.in_cast() && !p.at(SLASHEQ)) || (prefix == BANG && !p.at(NEQ)))
-        || !matches!(p.nth(1), L_CURLY | IDENT)
-    {
-        return false;
-    }
-    let m = p.start();
-    p.bump(prefix);
-    p.in_full(|p| {
-        let open = p.token_index();
-        if p.eat(L_CURLY) {
-            while !p.at(EOF) && !p.at(R_CURLY) {
-                if p.eat(PIPE) || p.eat(DOT2) {
-                    if p.at(IDENT) {
-                        name_ref(p);
-                    } else {
-                        p.error("expected effect row variable");
-                    }
-                    let _ = p.eat(COMMA);
-                    if !p.at(R_CURLY) && p.curly_closes(open) {
-                        while !p.at(R_CURLY) && !p.at(EOF) {
-                            p.err_and_bump("effect row variable must be last");
-                        }
-                    }
-                    break;
-                }
-                if p.at(IDENT) {
-                    name_ref(p);
-                } else {
-                    p.err_and_bump("expected effect name");
-                    continue;
-                }
-                if !p.at(R_CURLY) && !p.at(PIPE) && !p.expect_token(COMMA) {
-                    break;
-                }
-            }
-            p.expect_token(R_CURLY);
-        } else if p.at(IDENT) {
-            name_ref(p);
-        }
-    });
-    m.complete(p, EFFECT_ROW);
-    true
-}
+
 
 /// A type, or under `#![blaze::error_unions]` an error union `A | B | C`.
 /// Without the extension, or where Rust lets a `|` follow a type (a closure's parameters, after
@@ -588,7 +542,6 @@ fn fn_ptr_type<S: Sink>(p: &mut Parser<'_, S>) -> bool {
     // test fn_pointer_type_with_ret
     // type F = fn() -> ();
     opt_ret_type(p);
-    opt_effect_row(p);
     m.complete(p, FN_PTR_TYPE);
     true
 }
@@ -725,7 +678,7 @@ fn path_or_macro_type<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) {
 
     paths::type_path(p);
 
-    let kind = if p.at(BANG) && !p.at(NEQ) && !p.at_ret_effect_bang() {
+    let kind = if p.at(BANG) && !p.at(NEQ) {
         items::macro_call_after_excl(p);
         m.complete(p, MACRO_CALL);
         MACRO_TYPE

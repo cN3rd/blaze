@@ -178,7 +178,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let (Some(src), Some(dst)) = (self.ty.fn_ptr_header(source), self.ty.fn_ptr_header(target)) else {
             return Ok(false);
         };
-        if blaze_ty::effect_ty::fn_ptr_coerces(src, dst).is_err() {
+        if blaze_ty::policy::fn_ptr_coerces(src, dst).is_err() {
             return Ok(false);
         }
         let widened = if src == dst { source } else {
@@ -251,7 +251,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // adjustment is checked again after its body effects propagate.
             let sig = self.ty.shallow_resolve(sig);
             let ptr = if self.ty.declared_fn_effects(sig).is_some() { sig } else {
-                self.ty.with_fn_effects(sig, blaze_ty::effect_ty::EffectSet::PURE)?
+                self.ty.with_fn_effects(sig, blaze_ty::policy::EffectSet::PURE)?
             };
             if !self.coerce_fn_signature(ptr, b, l, hb)? {
                 return Ok(None);

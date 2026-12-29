@@ -34,7 +34,7 @@ pub(super) fn blaze_nodes(text: &str, mut visit: impl FnMut(&[SyntaxKind], Synta
 #[test]
 fn result_error_arguments_and_sibling_clauses() {
     use crate::SyntaxKind::{
-        EFFECT_ROW, FN, GENERIC_ARG_LIST, INFER_TYPE, PATH, PATH_SEGMENT, PATH_TYPE, RET_TYPE,
+        FN, GENERIC_ARG_LIST, INFER_TYPE, PATH, PATH_SEGMENT, PATH_TYPE, RET_TYPE,
         TYPE_ARG, UNION_TYPE, WHERE_CLAUSE,
     };
 
@@ -43,8 +43,7 @@ fn result_error_arguments_and_sibling_clauses() {
         ("core::result::Result<Config, _>", INFER_TYPE, &[]),
         ("std::result::Result<Config, _>", INFER_TYPE, &[]),
         ("bstd::Result<Config, _>", INFER_TYPE, &[]),
-        ("Result<Config, _> / {io}", INFER_TYPE, &[EFFECT_ROW]),
-        ("Result<Config, _> / {io} where Config: Copy", INFER_TYPE, &[EFFECT_ROW, WHERE_CLAUSE]),
+        ("Result<Config, _> where Config: Copy", INFER_TYPE, &[WHERE_CLAUSE]),
         ("Result<Config, ErrA | ErrB>", UNION_TYPE, &[]),
     ];
     for &(signature, error, clauses) in cases {
@@ -54,7 +53,7 @@ fn result_error_arguments_and_sibling_clauses() {
             if parents.ends_with(&[FN, RET_TYPE, PATH_TYPE, PATH, PATH_SEGMENT, GENERIC_ARG_LIST, TYPE_ARG]) {
                 args.push(kind);
             }
-            if matches!(kind, EFFECT_ROW | WHERE_CLAUSE) {
+            if kind == WHERE_CLAUSE {
                 assert_eq!(parents.last(), Some(&FN), "{signature}");
                 siblings.push(kind);
             }
@@ -136,180 +135,6 @@ fn rust_return_type_macros_keep_their_braces() {
         assert!(src == "fn g() -> m! {}" || errors.is_empty(), "{src}: {errors:?}");
         assert_eq!(tree.iter().filter(|it| *it == "MACRO_TYPE").count(), 1, "{src}");
         assert!(!tree.iter().any(|it| it == "EFFECT_ROW"), "{src}");
-    }
-}
-
-#[test]
-fn blaze_return_rows_require_spacing_and_a_complete_row() {
-    for src in [
-        "fn g() -> m!{} { 0 }",
-        "fn g() -> m! { , , | | } { 0 }",
-        "fn g() -> m! { a b c } { 0 }",
-        "fn g() -> m! { A ..E } { 0 }",
-        "fn g() -> m! { A | E, B } { 0 }",
-    ] {
-        let tree = blaze_lines(src);
-        assert!(tree.iter().any(|it| it == "MACRO_TYPE"), "{src}");
-        assert!(!tree.iter().any(|it| it == "EFFECT_ROW"), "{src}");
-    }
-    for row in ["Alloc, Fs", "Alloc,", "| E", "| E,", "..E", "..E,", "Alloc | E,", "Alloc, ..E", "Alloc, ..E,"] {
-        let tree = blaze_lines(&format!("fn g() -> u32 ! {{ {row} }} {{ 0 }}"));
-        assert!(tree.iter().any(|it| it == "PATH_TYPE"), "{row}");
-        assert!(tree.iter().any(|it| it == "EFFECT_ROW"), "{row}");
-    }
-}
-
-#[test]
-fn slash_after_cast_or_signature() {
-    use crate::SyntaxKind::{BIN_EXPR, CAST_EXPR, EFFECT_ROW, FN, FN_PTR_TYPE, PATH_EXPR, SLASH};
-
-    for extensions in [Extensions::NONE, Extensions::ALL_BLAZE] {
-        let cases = [
-            ("fn f(x: usize, y: usize) { let _ = x as fn() -> i32 / y; }", None, true),
-            ("fn f() { let _ = x as &fn() -> i32 / y; }", None, true),
-            ("fn f() { let _ = x as *const fn() -> i32 / y; }", None, true),
-            (
-                "fn f() { let _ = x as *const [u8; { type F = fn() / {}; 1 }] / y; }",
-                Some(FN_PTR_TYPE),
-                true,
-            ),
-            ("fn f() { let _ = x as (fn() -> i32 / e) / y; }", Some(FN_PTR_TYPE), true),
-            ("fn f() { let _ = x as Box<fn() -> i32 / e> / y; }", Some(FN_PTR_TYPE), true),
-            (
-                "fn f() { let _ = x as unsafe<T = fn() / e> fn() / y; }",
-                Some(FN_PTR_TYPE),
-                true,
-            ),
-            (
-                "fn f() { let _ = x as <fn() -> i32 / e as Trait>::Output / y; }",
-                Some(FN_PTR_TYPE),
-                true,
-            ),
-            ("type F = fn() -> i32 / e;", Some(FN_PTR_TYPE), false),
-            ("fn f<T>() where T: Copy / e {}", Some(FN), false),
-        ];
-        let record = extensions.records().then_some((
-            "fn f() { let _ = x as { f: fn() -> i32 / e } / y; }",
-            Some(FN_PTR_TYPE),
-            true,
-        ));
-        for (source, row_parent, division) in cases.into_iter().chain(record) {
-            let lexed = LexedStr::new(Edition::CURRENT, source);
-            assert!(lexed.errors().next().is_none(), "{source}");
-            let input = lexed.to_input(Edition::CURRENT);
-            let output = TopEntryPoint::SourceFile.parse(input.tokens().with_extensions(extensions));
-            let mut stack = Vec::new();
-            let mut rows = Vec::new();
-            let mut binary_children = Vec::new();
-            lexed.intersperse_trivia(&output, &mut |step| match step {
-                StrStep::Enter { kind } => {
-                    if let (EFFECT_ROW, Some(&parent)) = (kind, stack.last()) {
-                        rows.push(parent);
-                    }
-                    if stack.last() == Some(&BIN_EXPR) {
-                        binary_children.push(kind);
-                    }
-                    stack.push(kind);
-                }
-                StrStep::Token { kind, .. } => {
-                    if stack.last() == Some(&BIN_EXPR) && !kind.is_trivia() {
-                        binary_children.push(kind);
-                    }
-                }
-                StrStep::Exit => {
-                    let _ = stack.pop();
-                }
-                StrStep::Error { msg, pos } => panic!("{source}: error at {pos}: {msg}"),
-            });
-            assert_eq!(rows, row_parent.as_slice(), "{source}");
-            if division {
-                assert_eq!(binary_children, [CAST_EXPR, SLASH, PATH_EXPR], "{source}");
-            }
-        }
-    }
-}
-
-#[test]
-fn effect_row_tail_must_be_last() {
-    for row in ["..e, ..f", "..e, diverge", "| e, diverge", "diverge | e, ..f"] {
-        let source = format!("fn f() / {{ {row} }} {{}}");
-        let (_, errors) = parse_lines(&source, Edition::CURRENT);
-        assert!(!errors.is_empty(), "{source}");
-    }
-}
-
-#[test]
-fn closure_bangs_only_start_effect_rows_after_return_types() {
-    for row in ["! {diverge}", "! E", "/ {diverge}", "/ e"] {
-        let tree = blaze_lines(&format!("fn f() {{ let _ = |x| -> i32 {row} {{ x }}; }}"));
-        assert_eq!(tree.iter().filter(|it| *it == "EFFECT_ROW").count(), 1, "{row}");
-        assert!(!tree.iter().any(|it| it == "PREFIX_EXPR"), "{row}");
-    }
-    for body in ["!x", "! { x }"] {
-        let tree = blaze_lines(&format!("fn f() {{ let _ = |x| {body}; }}"));
-        assert!(has_run(&tree, &["PREFIX_EXPR", "BANG \"!\""]), "{body}");
-        assert!(!tree.iter().any(|it| it == "EFFECT_ROW"), "{body}");
-    }
-}
-
-#[test]
-fn f1_pure_fn_and_effect_rows() {
-    let pure_fn = clean("pub pure fn add(a: u32, b: u32) -> u32 { a + b }");
-    assert!(has_run(&pure_fn, &["PURE_KW \"pure\"", "WHITESPACE \" \"", "FN_KW \"fn\""]), "{pure_fn:#?}");
-
-    let ordered = clean("pub const pure fn a() -> u32 { 1 } pub pure const fn b() -> u32 { 2 }");
-    assert_eq!(ordered.iter().filter(|it| *it == "PURE_KW \"pure\"").count(), 2, "{ordered:#?}");
-
-    let eff_fn = clean("fn read_file(p: &str) -> Vec<u8> ! {Alloc, Fs, Net, Panic} { Vec::new() }");
-    assert_eq!(eff_fn.iter().filter(|it| *it == "EFFECT_ROW").count(), 1, "{eff_fn:#?}");
-    assert!(has_run(&eff_fn, &["EFFECT_ROW", "BANG \"!\""]), "{eff_fn:#?}");
-
-    let no_ret = clean("fn log(msg: &str) ! {Fs} {}");
-    assert_eq!(no_ret.iter().filter(|it| *it == "EFFECT_ROW").count(), 1, "{no_ret:#?}");
-    assert!(!no_ret.iter().any(|it| it == "RET_TYPE"), "{no_ret:#?}");
-
-    let empty_eff = blaze_lines("fn pure_by_row() -> u32 ! {} { 0 }");
-    assert_eq!(empty_eff.iter().filter(|it| *it == "EFFECT_ROW").count(), 1, "{empty_eff:#?}");
-
-    let poly = clean("fn map<E>(f: fn(u32) -> u32 ! E) -> u32 ! E { f(1) }");
-    assert_eq!(poly.iter().filter(|it| *it == "EFFECT_ROW").count(), 2, "{poly:#?}");
-
-    let open = blaze_lines("fn open<E>() -> u32 ! {Alloc | E} { 0 }");
-    assert_eq!(open.iter().filter(|it| *it == "EFFECT_ROW").count(), 1, "{open:#?}");
-
-    let fn_ptrs = blaze_lines(
-        "type A = pure fn(u32) -> u32; \
-         type B = fn(u32) -> u32 ! {Alloc, Panic}; \
-         type C<E> = for<'a> pure fn(&'a u8) -> u8 ! E; \
-         type D = fn() ! {Fs};"
-    );
-    assert_eq!(fn_ptrs.iter().filter(|it| *it == "FN_PTR_TYPE").count(), 4, "{fn_ptrs:#?}");
-    assert_eq!(fn_ptrs.iter().filter(|it| *it == "PURE_KW \"pure\"").count(), 2, "{fn_ptrs:#?}");
-    assert_eq!(fn_ptrs.iter().filter(|it| *it == "EFFECT_ROW").count(), 3, "{fn_ptrs:#?}");
-
-    // Outline lexing must never mistake `! {Alloc}` for a lazy fn body, while keeping `-> ! { loop {} }`.
-    for src in [
-        "pub pure fn a() -> u32 { 1 }",
-        "pub comptime fn b() -> usize { 8 }",
-        "comptime fn Pair(T: type, U: type) -> type { T }",
-        "fn c() -> u32 ! {Alloc, Fs} { let x = 1; x }",
-        "fn d() ! {Panic} { panic!() }",
-        "fn e() -> ! { loop {} }",
-        "fn f() -> u32 / {diverge} { let x = 1; x }",
-        "fn g() / {} {}",
-        "fn h() / e {}",
-        "fn i() / {diverge, ..e} {}",
-    ] {
-        let outline = LexedStr::new_outline(Edition::CURRENT, src);
-        let input = outline.to_input(Edition::CURRENT);
-        let out = TopEntryPoint::SourceFile.parse_outline(input.tokens().with_extensions(Extensions::BLAZE_2027));
-        let mut errs: Vec<String> = Vec::new();
-        outline.intersperse_trivia_outline(&out, &mut |step| {
-            if let OutlineStrStep::Step(StrStep::Error { msg, .. }) = step {
-                errs.push(msg.to_owned());
-            }
-        });
-        assert!(errs.is_empty(), "outline parse failed for `{src}`: {errs:?}");
     }
 }
 

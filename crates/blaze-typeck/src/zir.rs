@@ -184,7 +184,7 @@ fn typeck_item(
 
 fn record_param_callables(
     signature: &ZirBodyView<'_>,
-    out: &mut alloc::vec::Vec<(usize, tc::effect_row::Callable)>,
+    out: &mut alloc::vec::Vec<(usize, blaze_ty::CallableCapture)>,
 ) -> Result<(), Refused> {
     let rows = signature.fn_param_rows().ok_or(BadRow { column: "function parameters", tag: u16::MAX })?;
     for (slot, &row) in signature.rows(rows)?.iter().enumerate() {
@@ -197,21 +197,26 @@ fn record_param_callables(
     Ok(())
 }
 
-fn callable_annotation(view: &ZirBodyView<'_>, ty: TypeId) -> Result<Option<tc::effect_row::Callable>, Refused> {
-    use tc::effect_row::EffectRowDecodeError as Error;
-    match tc::effect_row::decode_zir_callable(view, ty) {
-        Ok(contract) => Ok(contract),
-        Err(error) => {
-            let what = match error {
-                Error::InvalidZir(error) => return Err(error.into()),
-                Error::UnknownEffect(_) => "unknown callable effect",
-                Error::RepeatedEffect(_) => "repeated callable effect",
-                Error::InvalidVariable(_) => "invalid callable effect variable",
-                Error::VariableIndex { .. } => "callable effect variable index overflow",
-                Error::MissingVariable => "missing callable effect variable",
-                Error::Row(_) => "invalid callable effect row",
-            };
-            Err(Refused::Form { what, range: view.site(view.type_range(ty)?)? })
+fn callable_annotation(view: &ZirBodyView<'_>, ty: TypeId) -> Result<Option<blaze_ty::CallableCapture>, Refused> {
+    use blaze_ty::CallableCapture;
+    use blaze_zir::{CallableCapture as ZirCapture, body::TypeRef};
+    let mut ty = ty;
+    let mut remaining = view.types.len();
+    loop {
+        if remaining == 0 { return Err(BadRow { column: "cyclic callable reference", tag: 0 }.into()); }
+        remaining -= 1;
+        match view.ty(ty)? {
+            TypeRef::Ref { inner, .. } => ty = inner,
+            TypeRef::FnPtr { .. } => {
+                let capture = view.fn_ptr_capture(ty).ok_or(BadRow { column: "fn pointer capture", tag: 0 })?;
+                return Ok(Some(match capture {
+                    ZirCapture::None => CallableCapture::None,
+                    ZirCapture::Ref => CallableCapture::Ref,
+                    ZirCapture::RefMut => CallableCapture::RefMut,
+                    ZirCapture::Move => CallableCapture::Move,
+                }));
+            }
+            _ => return Ok(None),
         }
     }
 }
@@ -3859,7 +3864,7 @@ mod record_ops_tests {
             }
         }
         let lowered = success(lower_body_with_extensions(
-            "unsafe(ptr) fn f(cb: fn[&](u8) -> bool / e) { proof { true; } unsafe(bounds) { if x is Some(v) { v; } x is Some(y) } }",
+            "unsafe(ptr) fn f(cb: fn[&](u8) -> bool) { proof { true; } unsafe(bounds) { if x is Some(v) { v; } x is Some(y) } }",
             blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut VerifyCfg, &mut NoModule,
         ));
         let source = lowered.view();
@@ -3896,34 +3901,6 @@ mod record_ops_tests {
         assert_eq!(cached.source_expr(runtime), block);
         assert_eq!(cached.block_hazards(runtime), source.block_hazards(block));
         assert_eq!(cached.types.is_patterns.len(), 2);
-        Ok(())
-    }
-
-    #[test]
-    fn copied_item_keeps_callback_contract_from_signature() -> Result<(), &'static str> {
-        let file = success({
-            blaze_zir::lower_file(
-                b"fn run(x: u8, cb: fn[&](u8) -> bool / e) / e { cb(x); }",
-                blaze_zir::Edition::Edition2024,
-                blaze_zir::Extensions::ALL_BLAZE,
-            )
-        });
-        let view = file.view();
-        let item = (0..view.item_kind.len()).find(|&i| view.item_name_text(i) == "run").ok_or("missing run")?;
-        let mut tys = PortableTys::new();
-        let mut env = RecordTestTypes::new();
-        let body = success({
-            super::lower_zir_item_to_typeck(
-                view, item, tc::ItemKey(1), &mut TestCfg, &mut blaze_zir::body::NoModule, &mut tys, &mut env,
-            )
-        });
-        let copy = { body.clone() };
-        let kept = success(tys.keep_in());
-        tys.clear();
-        let input = copy.view(success(kept.view(&tys)));
-        let &[(1, (capture, row))] = input.types.param_callables else { return Err("missing callback") };
-        assert_eq!(capture, blaze_ty::CallableCapture::Ref);
-        assert_eq!(row.vars(), &[blaze_ty::effect_ty::EffectVar(0)]);
         Ok(())
     }
 

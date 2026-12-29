@@ -197,7 +197,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "blaze-ladder",
             "blaze-surface",
             "blaze-ty",
-            "blaze-effects",
             "blaze-drive",
         ],
         cli_driver_files: &[
@@ -223,7 +222,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "blaze-flow",
             "blaze-solve",
             "blaze-consteval",
-            "blaze-effects",
             "blaze-drive",
         ],
         cli_driver_files: &[

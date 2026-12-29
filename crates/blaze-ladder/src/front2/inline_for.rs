@@ -3743,8 +3743,6 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                 default_scalars: <[_]>::to_vec(&orig_head.default_scalars),
                 param_callables: <[_]>::to_vec(&orig_head.param_callables),
                 unsafe_hazards: orig_head.unsafe_hazards,
-                fn_ptr_effects: <[_]>::to_vec(&orig_head.fn_ptr_effects),
-                effect_type_params: Vec::with_capacity(orig_head.effect_type_params.len()),
                 legacy_const_generics: Vec::with_capacity(orig_head.legacy_const_generics.len()),
                 inputs: Vec::with_capacity(orig_head.inputs.len()),
                 input_names: <[_]>::to_vec(&orig_head.input_names),
@@ -3761,7 +3759,6 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                 self_assoc: Vec::with_capacity(orig_head.self_assoc.len()),
             };
             head.allow_const_fn_unstable.extend_from_slice(&orig_head.allow_const_fn_unstable);
-            head.effect_type_params.extend_from_slice(&orig_head.effect_type_params);
             head.legacy_const_generics.extend_from_slice(&orig_head.legacy_const_generics);
             head.inputs.extend_from_slice(&orig_head.inputs);
             head.return_regions.extend_from_slice(&orig_head.return_regions);
@@ -4330,7 +4327,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
     let (lib, text, text_prefix, container, self_param, header, c_variadic, qualifiers, cost,
         authority, module, raw_inputs, input_names, positional_opt_out,
         param_views, param_defaults, default_scalars, param_callables, unsafe_hazards,
-        fn_ptr_effects, raw_output, raw_self) = {
+        raw_output, raw_self) = {
         let Some(orig) = r.store.fns.get(&orig_key) else {
             return Err(CheckFail::InlineFor {
                 owner: orig_key,
@@ -4361,7 +4358,6 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
             <[_]>::to_vec(&orig.default_scalars),
             <[_]>::to_vec(&orig.param_callables),
             orig.unsafe_hazards,
-            <[_]>::to_vec(&orig.fn_ptr_effects),
             orig.output,
             orig.self_,
         )
@@ -4390,8 +4386,6 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
         default_scalars,
         param_callables,
         unsafe_hazards,
-        fn_ptr_effects,
-        effect_type_params: Vec::new(),
         legacy_const_generics: Vec::new(),
         inputs: Vec::with_capacity(raw_inputs.len()),
         input_names,

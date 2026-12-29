@@ -501,8 +501,6 @@ pub struct TraitHead {
     pub(crate) flags: tc::TraitFlags,
     /// Bitmask of trait generic type parameter indices (`0..64`, `Self` = 0) carrying ``.
     pub(crate) linear_type_params: u64,
-    /// Effect bounds declared on trait generic type parameters `(param_index, row)`.
-    pub(crate) effect_type_params: Vec<(u32, blaze_effects::ItemRow)>,
     /// Its members' dyn-compatibility facts, handed to the checker as `TraitDef.members`
     /// (the checker decides: `blaze_typeck::dyn_compat`).
     pub(crate) members: Vec<tc::dyn_compat::MemberFacts>,
@@ -775,9 +773,6 @@ pub struct Maps {
     /// Each type alias's type laid over its own lifetimes ([`Heads::alias_slots`]), made with
     /// its head (`alias_slots`) or filed from its record; absent where its head laid none.
     pub(crate) alias_slots: Rows<LibKey, AliasRegions>,
-    /// Explicit bounds belong to the alias, since equal pointer types can have different rows.
-    /// For a parameter target this is only the bound of its omitted argument's default.
-    pub(crate) alias_effects: Rows<LibKey, blaze_effects::EffectSet>,
     pub alias_gaps: Rows<LibKey, AliasGap>,
     /// Each trait alias's head ([`Heads::trait_alias`]; made by `Store::trait_alias`).
     pub(crate) trait_aliases: Rows<LibKey, TraitAliasHead>,
@@ -867,7 +862,6 @@ impl Maps {
             aliases: Rows::new(),
             alias_defaults: Rows::new(),
             alias_slots: Rows::new(),
-            alias_effects: Rows::new(),
             alias_gaps: Rows::new(),
             trait_aliases: Rows::new(),
             const_lens: HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -896,7 +890,7 @@ impl Maps {
         let Maps {
             generics, traits, assoc_generics, assoc_where, assoc_consts,
             supers, super_projs, super_proj_regions, super_lifetimes, trait_members_made,
-            aliases, alias_defaults, alias_slots, alias_effects, alias_gaps, trait_aliases,
+            aliases, alias_defaults, alias_slots, alias_gaps, trait_aliases,
             const_lens, const_bits, const_tys, const_text_reads, const_proofs,
             anon_asked, anon_failed, qpaths, inherents, const_params, fieldless_enums,
             written_depth, evaluating, adt_lifetimes, trait_lifetimes, assoc_lifetimes,
@@ -915,7 +909,6 @@ impl Maps {
         aliases.clear();
         alias_defaults.clear();
         alias_slots.clear();
-        alias_effects.clear();
         alias_gaps.clear();
         trait_aliases.clear();
         const_lens.clear();
@@ -2085,12 +2078,6 @@ pub struct FnHead<'n> {
     /// Declared partial-borrow field views `(param_idx, FieldView)` (`&self.{a, mut b}`,
     /// `&T.{a, mut b}`, `&self.{.. - b}`), sorted by `param_idx`; empty for non-view functions.
     pub(crate) param_views: Vec<(u16, tc::FieldView)>,
-    /// Explicit function-pointer bounds by formal input slot, including any receiver.
-    /// Equal portable pointer types can carry different bounds in distinct slots.
-    pub(crate) fn_ptr_effects: Vec<(u32, blaze_effects::EffectSet)>,
-    /// Effect bounds declared on generic type parameters `(param_index, row)` (`#[blaze::pure] F`,
-    /// `#[blaze::expect(..)] F`, etc.), inherited from container + own generics.
-    pub(crate) effect_type_params: Vec<(u32, blaze_effects::ItemRow)>,
     /// `#[rustc_legacy_const_generics(i, ..)]`'s positions, as written: the call argument at
     /// each is the next own const generic argument (blaze-typeck rules/legacy_const.rs). Empty
     /// for every other fn.
@@ -2105,7 +2092,7 @@ pub struct FnHead<'n> {
     /// Parallel to `param_defaults`. Only validated scalars can be omitted.
     pub(crate) default_scalars: Vec<Option<u128>>,
     /// Written capture modes and effect variables belong to the slot, not the interned type.
-    pub(crate) param_callables: Vec<Option<tc::effect_row::Callable>>,
+    pub(crate) param_callables: Vec<Option<blaze_ty::CallableCapture>>,
     pub output: PTy,
     /// Lexical region annotations on the return type (`-> T in r` or `-> (A in r1, B in r2)`),
     /// in left-to-right source order.
@@ -2163,12 +2150,10 @@ impl<'n> FnHead<'n> {
             const_unstable: None,
             allow_const_fn_unstable: Vec::new(),
             cost: tc::CostContract::NONE,
-            authority: FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None, UsingParams::new_in(alloc), false),
+            authority: FnAuthority::from_head(UsingParams::new_in(alloc), false),
             linear_type_params: 0,
             consumes_params: 0,
             param_views: Vec::new(),
-            fn_ptr_effects: Vec::new(),
-            effect_type_params: Vec::new(),
             legacy_const_generics: Vec::new(),
             inputs: Vec::new(),
             input_names: Vec::new(),
@@ -4338,30 +4323,18 @@ fn type_param_marks(
     v: &ZirBodyView<'_>,
     base: u32,
     linear_out: &mut u64,
-    effects_out: &mut Vec<(u32, blaze_effects::ItemRow)>,
 ) -> Result<(), Why> {
     let mut idx = base;
     for &row in v.rows(v.list(head::GENERICS))? {
         match lf::GenericParam::decode(row)? {
             lf::GenericParam::Lifetime { .. } => {}
             lf::GenericParam::Type { attrs, .. } => {
-                let mut mr = blaze_effects::MarksReader::new();
                 for &an in v.rows(attrs)? {
                     let a = v.attr(an)?;
                     let path = v.text_at(a.path)?.trim();
                     if is_blaze_attr(path, "linear") && idx < 64 {
                         *linear_out |= 1u64 << idx;
                     }
-                    let mark_args = match a.meta {
-                        lf::AttrMeta::Path => blaze_effects::Args::None,
-                        lf::AttrMeta::Tokens => blaze_effects::Args::Tokens(v.text_at(a.args)?),
-                        lf::AttrMeta::KeyValue | lf::AttrMeta::Unsafe => blaze_effects::Args::Other,
-                    };
-                    mr.read(path, mark_args);
-                }
-                let item_row = mr.finish();
-                if item_row != blaze_effects::ItemRow::Unmarked {
-                    effects_out.push((idx, item_row));
                 }
                 idx += 1;
             }
@@ -4448,18 +4421,6 @@ fn lower_in_with_scratch<'a, 's, 'n, S: super::source::NamesSource<'n>>(
     let low = blaze_zir::body::lower_signature_in_context_with_extensions(
         text, edition, context, extensions, &mut cfg,
     ).map_err(|need| HeadError::lowering(key, need.atoms.as_slice()))?;
-    // Functions retain malformed rows for the effect checker. Reject them on other
-    // signatures here, before alias recovery or member lowering can lose the row.
-    let view = low.view();
-    if !view.cfg_out() && !view.types.is_empty()
-        && view.head_opt(head::SYNTAX) != Some(u32::from(u16::from(parser::SyntaxKind::FN)))
-    {
-        let _krate = names.crate_of(key).ok_or(HeadError::NoText(key))?;
-        let effects = blaze_effects::EffectEdition::LegacyRust;
-        if let Some((error, range)) = pointer_row_error(&view, effects).map_err(|why| HeadError::item(key, why))? {
-            return Err(HeadError::item(key, Why::Program(format!("{error}").into_boxed_str(), range)));
-        }
-    }
     Ok(low)
 }
 
@@ -4487,166 +4448,26 @@ pub(super) fn with_lowered<'n, S: super::source::NamesSource<'n>, R>(
     with_lowered_in_context(names, key, text, blaze_zir::body::ItemContext::TopLevel, f)
 }
 
-fn pointer_marks(
-    view: &ZirBodyView<'_>,
-    edition: blaze_effects::EffectEdition,
-    pure: bool,
-    effects: Option<lf::RowIdx>,
-) -> Result<blaze_effects::ItemRow, Why> {
-    let mut pointer = blaze_effects::MarksReader::for_edition(edition);
-    if pure {
-        pointer.read_sig_pure();
-    }
-    if let Some(row) = effects {
-        let _base = read_effect_row(view, view.effect_row(row)?, &mut pointer)?;
-    }
-    Ok(pointer.finish())
-}
+
 
 /// Concrete aliases and defaults carry bounds resolved in their defining module.
 /// A parameter target already persists its index in the alias's portable type.
 /// Follow explicit arguments in the caller's scope, descending one written type per step.
-fn pointer_bound<'n, S: NamesSource<'n>>(
-    b: &Builder<'_, Maps, S>,
-    tys: tc::PTys<'_>,
-    env: &Env<'_>,
-    v: &ZirBodyView<'_>,
-    mut tid: lf::TypeId,
-    edition: blaze_effects::EffectEdition,
-) -> Result<Option<blaze_effects::EffectSet>, Why> {
-    use crate::resolve::{Kind, Ns};
-    'resolve: for _ in 0..v.types.len() {
-        let written = v.ty(tid)?;
-        if let lf::TypeRef::FnPtr { pure, effects, .. } = written
-            && (pure || effects.is_some())
-            && let blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(bound)) =
-                pointer_marks(v, edition, pure, effects)?
-        {
-            return Ok(Some(bound));
-        }
-        let lf::TypeRef::Path(path) = written else { return Ok(None) };
-        let (abs, texts, segments, site) = super::types::path_texts(v, path)?;
-        if segments.first().is_some_and(|s| s.kind == lf::SegKind::Anchor)
-            || (!abs && texts.first() == Some(&"Self"))
-        {
-            return Ok(None);
-        }
-        let target = b.resolve_at(env, v, path, abs, &texts, Ns::Type, site)?;
-        if target.kind != Kind::TypeAlias || usize::try_from(target.consumed) != Ok(texts.len()) {
-            return Ok(None);
-        }
-        if let Some((_, ty)) = b.heads.alias(target.key).flatten()
-            && let Some(&PNode::Param(mut slot)) = tys.get(ty)
-            && let Some(seg) = segments.last().filter(|s| s.has_args)
-        {
-            for &row in v.rows(seg.args)? {
-                match lf::GenericArg::decode(row)? {
-                    lf::GenericArg::Type(t) if slot == 0 => {
-                        tid = t;
-                        continue 'resolve;
-                    }
-                    lf::GenericArg::Const(_) if slot == 0 => return Ok(None),
-                    lf::GenericArg::Type(_) | lf::GenericArg::Const(_) => slot -= 1,
-                    lf::GenericArg::Lifetime(_) | lf::GenericArg::AssocType { .. }
-                    | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {}
-                }
-            }
-        }
-        return Ok(b.heads.alias_effects.get(&target.key).copied());
-    }
-    Err(Why::Unsupported("cyclic callback type argument", v.site(v.type_range(tid)?)?))
-}
+
 
 /// A pointer's bound never changes the effects of its enclosing function.
 /// Both signature and body lowering can introduce nested pointer types.
-pub(super) fn pointer_row_error(
-    view: &ZirBodyView<'_>,
-    edition: blaze_effects::EffectEdition,
-) -> Result<Option<(blaze_effects::MarkError, Range)>, Why> {
-    if !edition.forbids_capability_effects() {
-        return Ok(None);
-    }
-    for index in 0..view.types.len() {
-        let index = u32::try_from(index)
-            .map_err(|_| Why::Unsupported("type index out of range", Range::new(0, 0)))?;
-        if let lf::TypeRef::FnPtr { effects: Some(row), pure, .. } = view.ty(lf::TypeId(index))? {
-            if let blaze_effects::ItemRow::Malformed(error) = pointer_marks(view, edition, pure, Some(row))? {
-                return Ok(Some((error, view.site(view.row_range(row.0)?)?)));
-            }
-        }
-    }
-    Ok(None)
-}
+
 
 /// Function heads, pointer types and closure expressions share the same row vocabulary and bounds.
-pub(super) fn read_effect_row(
-    v: &ZirBodyView<'_>,
-    row_ref: lf::EffectRowRef,
-    effect_marks: &mut blaze_effects::MarksReader,
-) -> Result<Option<blaze_effects::EffectSet>, Why> {
-    let mut concrete = blaze_effects::EffectSet::PURE;
-    let mut has_row_var = row_ref.is_var;
-    let mut error = None;
-    for &row_node in v.rows(row_ref.entries)? {
-        let entry = v.effect_entry(row_node)?;
-        match entry.kind {
-            lf::EffectEntryKind::RowVar => has_row_var = true,
-            lf::EffectEntryKind::Concrete => {
-                use blaze_effects::EffectSet;
-                use blaze_zir::body::machine::CapabilityWord;
 
-                let word = v.name_text(entry.name)?.trim();
-                let effect = match CapabilityWord::parse(word) {
-                    Some(CapabilityWord::Alloc) => Some(EffectSet::ALLOC),
-                    Some(CapabilityWord::Fs) => Some(EffectSet::FS),
-                    Some(CapabilityWord::Net) => Some(EffectSet::NET),
-                    None => EffectSet::from_row_word(word),
-                };
-                let Some(bit) = effect else {
-                    error = Some(blaze_effects::MarkError::UnknownWord);
-                    break;
-                };
-                if blaze_effects::EffectSet::contains(concrete, bit) {
-                    error = Some(blaze_effects::MarkError::RepeatedWord);
-                    break;
-                }
-                concrete = concrete.union(bit);
-            }
-        }
-    }
-    match error {
-        Some(e) => effect_marks.read_sig_error(e),
-        None if row_ref.is_slash => effect_marks.read_slash_effect_row(concrete, has_row_var),
-        None => effect_marks.read_sig_effect_row(concrete, has_row_var),
-    }
-    Ok((error.is_none() && has_row_var).then_some(concrete))
-}
 
-fn signature_capability(view: &ZirBodyView<'_>) -> Result<Option<Range>, Why> {
-    for diag in view.diags() {
-        let diag = diag?;
-        if diag.kind == lf::DiagKind::CapabilityInEffectRow {
-            return Ok(Some(view.site(diag.range)?));
-        }
-    }
-    Ok(None)
-}
+
 
 /// Body lowering skips signature rows. Recover the offending word only on the
 /// error path, including when the malformed mark came from a frozen head.
 #[cold]
-pub(super) fn capability_effect_span<'n, S: NamesSource<'n>>(
-    names: S,
-    head: &FnHead<'n>,
-) -> Result<Option<Range>, HeadError> {
-    let context = if matches!(head.self_, SelfTy::Trait(_)) {
-        blaze_zir::body::ItemContext::Trait
-    } else {
-        blaze_zir::body::ItemContext::TopLevel
-    };
-    with_lowered_in_context(names, head.lib, head.text, context, signature_capability)?
-        .map_err(|why| HeadError::item(head.lib, why))
-}
+
 
 /// [`with_lowered`] in an explicit [`blaze_zir::body::ItemContext`] (e.g. `ItemContext::Trait` for
 /// trait members so Rust 2015 anonymous method parameters parse as types).
@@ -6096,7 +5917,7 @@ impl<'n> Store<'n> {
                 let env = Env { module, params: &[], bounds: Bounds::Done(&[]), self_: SelfTy::None, self_assoc: &[], anon: &[], consts: &[], body: None };
                 let marks = self.marks(names, key, text).map_err(|why| HeadError::item(key, why))?;
                 let edition = names.crate_of(key).or_else(|| names.crate_of(env.module));
-                let made = self.fn_head(names, keys, key, key, ck, None, member_fn::FnParent::new(&env, 0, 0, &[]), &[], &v, text, detail, marks, false, None, false, edition);
+                let made = self.fn_head(names, keys, key, key, ck, None, member_fn::FnParent::new(&env, 0, 0), &[], &v, text, detail, marks, false, None, false, edition);
                 if made.is_ok() && matches!(detail, ItemDetail::Static { .. }) {
                     let m = if v.head.get(head::FLAGS).is_some_and(|&f| f & sig::MUT != 0) { tc::Mutbl::Mut } else { tc::Mutbl::Not };
                     self.statics.insert(ck, m).map_err(|e| HeadError::rows(want, e))?;
@@ -6263,8 +6084,8 @@ impl<'n> Store<'n> {
             Head::Impl { key, head, preds, frame, life, regions } => {
                 self.file_impl_head(want, key, head, preds, frame, life, regions)?;
             }
-            Head::Alias { key, generics, ty, defaults, const_params, slots, bound } => {
-                self.file_alias_metadata(key, slots, bound).map_err(|e| HeadError::rows(want, e))?;
+            Head::Alias { key, generics, ty, defaults, const_params, slots } => {
+                self.file_alias_metadata(key, slots).map_err(|e| HeadError::rows(want, e))?;
                 self.maps.alias_defaults.insert(key, defaults).map_err(|e| HeadError::rows(want, e))?;
                 self.maps.const_params.insert(key, const_params).map_err(|e| HeadError::rows(want, e))?;
                 self.maps.aliases.insert(key, Some((generics, ty))).map_err(|e| HeadError::rows(want, e))?;
@@ -6653,12 +6474,7 @@ impl<'n> Store<'n> {
         Ok(())
     }
 
-    fn file_alias_metadata(&self, key: LibKey, slots: Option<AliasRegions>, bound: Option<blaze_effects::EffectSet>) -> Result<(), RowsError> {
-        if let Some(bound) = bound {
-            self.maps.alias_effects.insert(key, bound)?;
-        } else {
-            self.maps.alias_effects.remove(&key);
-        }
+    fn file_alias_metadata(&self, key: LibKey, slots: Option<AliasRegions>) -> Result<(), RowsError> {
         match slots {
             Some(laid) => {
                 self.maps.alias_slots.insert(key, laid)?;
@@ -6933,7 +6749,7 @@ impl<'n> Store<'n> {
             }
             let foreign = intern(&mut self.tys, PNode::Foreign(checker_of(key)))?;
             // No parameters: no defaults row (read as none) and no region slots.
-            self.file_alias_metadata(key, None, None)?;
+            self.file_alias_metadata(key, None)?;
             self.maps.aliases.insert(key, Some((0, foreign)))?;
             self.maps.const_params.insert(key, cs)?;
             return Ok(());
@@ -6955,31 +6771,6 @@ impl<'n> Store<'n> {
         let ty = b.ty(&mut self.tys, &env, v, lf::TypeId(t))?;
         // Its type's regions over its own lifetimes (D148), read where a path names it.
         let slots = alias_slots(&b, &mut self.tys, &env, v, lf::TypeId(t))?;
-        let mut pointer = None;
-        if matches!(self.tys.view().get(ty), Some(PNode::FnPtr(..))) {
-            pointer = Some(lf::TypeId(t));
-        } else if let Some(&PNode::Param(mut slot)) = self.tys.view().get(ty)
-            && let Ok(index) = usize::try_from(slot)
-            && let Some(Some(default)) = defaults.as_slice().get(index)
-            && matches!(self.tys.view().get(*default), Some(PNode::FnPtr(..)))
-        {
-            for &row in v.rows(v.list(head::GENERICS))? {
-                match lf::GenericParam::decode(row)? {
-                    lf::GenericParam::Lifetime { .. } => {}
-                    lf::GenericParam::Type { default, .. } if slot == 0 => {
-                        pointer = default;
-                        break;
-                    }
-                    lf::GenericParam::Const { .. } if slot == 0 => break,
-                    lf::GenericParam::Type { .. } | lf::GenericParam::Const { .. } => slot -= 1,
-                }
-            }
-        }
-        let bound = if let Some(pointer) = pointer {
-            pointer_bound(&b, self.tys.view(), &env, v, pointer, blaze_effects::EffectEdition::LegacyRust)?
-        } else {
-            None
-        };
         let scope = Scope::item(v, None, 0).map_err(Why::Regions)?;
         for o in super::tait::alias_opaque_preds(&b, &mut self.tys, &env, v, alias_ck, &opaques, self.sized, &scope)? {
             self.preds.insert(o.key, o.preds)?;
@@ -6987,7 +6778,7 @@ impl<'n> Store<'n> {
         }
         self.register_record_defaults(names, keys, key, alias_ck, owner, &env, marks, v)?;
         self.maps.alias_defaults.insert(key, defaults)?;
-        self.file_alias_metadata(key, slots, bound)?;
+        self.file_alias_metadata(key, slots)?;
         self.maps.aliases.insert(key, Some((generics, ty)))?;
         self.maps.const_params.insert(key, cs)?;
         Ok(())
@@ -7227,9 +7018,8 @@ impl<'n> Store<'n> {
         }
         let all_self_defaults = all_self_defaults(&defaults, self.tys.view());
         let mut linear_type_params = 0u64;
-        let mut effect_type_params = Vec::new();
-        type_param_marks(v, 1, &mut linear_type_params, &mut effect_type_params)?;
-        self.maps.traits.insert(key, TraitHead { generics: own + 1, all_self_defaults, capability, defaults, assoc, fns, flags: tc::TraitFlags(flags), linear_type_params, effect_type_params, members, marks: coherence, self_outlives_params })?;
+        type_param_marks(v, 1, &mut linear_type_params)?;
+        self.maps.traits.insert(key, TraitHead { generics: own + 1, all_self_defaults, capability, defaults, assoc, fns, flags: tc::TraitFlags(flags), linear_type_params, members, marks: coherence, self_outlives_params })?;
         self.maps.const_params.insert(key, cs)?;
         Ok(())
     }
@@ -7652,19 +7442,19 @@ impl<'n> Store<'n> {
                     PendingMember::Fn(mk) => {
                         let marks = super::item_site::member_marks(names, key, m.written_by, m.text).map_err(MarksLost::why)?;
                         // Validate stability only at the first retained fn, after its marks.
-                        let (is_const, unstable, linear, effects) = match &mut fn_info {
+                        let (is_const, unstable, linear) = match &mut fn_info {
                             Some(info) => info,
                             slot => {
                                 let is_const = v.head.get(head::FLAGS).is_some_and(|&f| f & sig::CONST != 0);
                                 let unstable = if is_const { const_unstable_of_view(v)? } else { None };
-                                let (linear, effects) = match self.maps.traits.get(&key) {
-                                    Some(th) => (th.linear_type_params, <[_]>::to_vec(&th.effect_type_params)),
-                                    None => (0, Vec::new()),
+                                let linear = match self.maps.traits.get(&key) {
+                                    Some(th) => th.linear_type_params,
+                                    None => 0,
                                 };
-                                slot.insert((is_const, unstable, linear, effects))
+                                slot.insert((is_const, unstable, linear))
                             }
                         };
-                        match self.member_fn_head(names, keys, key, mk, Some(ck), member_fn::FnParent::new(&env, own + 1, *linear, effects), &inherited, mv, m, marks, *is_const, unstable.as_ref()) {
+                        match self.member_fn_head(names, keys, key, mk, Some(ck), member_fn::FnParent::new(&env, own + 1, *linear), &inherited, mv, m, marks, *is_const, unstable.as_ref()) {
                             Ok(()) => {}
                             Err(Why::Need(k)) if self.needs == NeedsMet::All => { needs.push(k) },
                             Err(why) => return Err(why),
@@ -8813,9 +8603,8 @@ impl<'n> Store<'n> {
         let is_const = v.head.get(head::FLAGS).is_some_and(|&f| f & sig::CONST != 0);
         let const_unstable = if is_const { const_unstable_of_view(v)? } else { None };
         let mut linear_type_params = 0u64;
-        let mut effect_type_params = Vec::new();
-        type_param_marks(v, 0, &mut linear_type_params, &mut effect_type_params)?;
-        self.member_frames.insert(ck, member_fn::MemberFrame { module, generics, is_const, const_unstable, linear_type_params, effect_type_params, params: ps, consts: frame_consts, bounds: frame_bounds, self_ })?;
+        type_param_marks(v, 0, &mut linear_type_params)?;
+        self.member_frames.insert(ck, member_fn::MemberFrame { module, generics, is_const, const_unstable, linear_type_params, params: ps, consts: frame_consts, bounds: frame_bounds, self_ })?;
         self.preds.insert(ck, preds)?;
         self.impls.insert(ck, ImplHead { generics, self_ty, trait_, trait_args, assoc, fns, fn_self, fn_vis, unstable, consts, polarity })?;
         self.maps.const_params.insert(key, cs)?;
@@ -9178,8 +8967,7 @@ impl<'n> Store<'n> {
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner, owner_key: Some(key), expanded: None, expanded_marks: None };
         let declared = own_generics(&b, &mut self.tys, outer.module, v, parent, &mut ps, &mut cs)?;
         let mut linear_type_params = outer.linear;
-        let mut effect_type_params = outer.effects;
-        type_param_marks(v, parent, &mut linear_type_params, &mut effect_type_params)?;
+        type_param_marks(v, parent, &mut linear_type_params)?;
         // Each `impl Trait` parameter type is one more own type parameter, after the declared
         // ones; it has no name, so it is in `anon`, never in `ps`.
         let mut anon_at = Vec::new();
@@ -9313,18 +9101,12 @@ impl<'n> Store<'n> {
         let mut self_param = false;
         let mut consumes_params = 0u64;
         let mut param_views: Vec<(u16, tc::FieldView)> = Vec::new();
-        let effect_edition = blaze_effects::EffectEdition::LegacyRust;
-        let mut fn_ptr_effects = Vec::new();
         let mut param_defaults = Vec::new();
         let mut default_scalars = Vec::new();
         let mut param_callables = Vec::new();
-        // Keep malformed rows on the existing declaration diagnostic path.
-        let mut pointer_error = if matches!(detail, ItemDetail::Fn { .. }) {
+        if matches!(detail, ItemDetail::Fn { .. }) {
             super::check::check_result_signature(v)?;
-            pointer_row_error(v, effect_edition)?
-        } else {
-            None
-        };
+        }
         // The signature's written types that name nothing (E0412): each the error type here.
         let mut misses: Vec<TypeMiss> = Vec::new();
         let mut view_misses: Vec<HeadMiss> = Vec::new();
@@ -9489,40 +9271,17 @@ impl<'n> Store<'n> {
                     param_index: head_offset(0, input_ix)?,
                 });
             }
-            let resolved_pointer = matches!(self.tys.view().get(ty), Some(PNode::FnPtr(..)));
-            let bound = match prm.ty {
-                Some(tid) if resolved_pointer || matches!(v.ty(tid)?, lf::TypeRef::FnPtr { .. }) =>
-                    pointer_bound(&b, self.tys.view(), &env, v, tid, effect_edition)?,
-                Some(_) | None => None,
-            };
-            // An unresolved nested type makes the whole input PNode::Error.
-            if resolved_pointer && let Some(bound) = bound {
-                fn_ptr_effects.push((head_offset(0, input_ix)?, bound));
-            }
-            use tc::effect_row::EffectRowDecodeError;
             let callable = match prm.ty {
-                None => None,
-                // Legacy capability rows live only in fn_ptr_effects. The callable
-                // decoder accepts intrinsic effects only.
-                Some(_) if bound.is_some_and(blaze_effects::EffectSet::has_legacy_capability_bits) => None,
-                // The decoder supplies an implicit pure row for Blaze pointers.
-                // Legacy declarations only constrain explicitly marked slots.
-                Some(id) if matches!(v.ty(id)?, lf::TypeRef::FnPtr { pure: false, effects: None, .. }) => None,
-                Some(id) => match tc::effect_row::decode_zir_callable(v, id) {
-                    // The ZIR decoder resolves names and variables but does not check
-                    // device eligibility. Keep the first diagnostic even for Fn paths,
-                    // which the pointer-type walk does not visit.
-                    Ok(Some((_, row))) if !row.base().device_violations().is_pure() => {
-                        pointer_error.get_or_insert((blaze_effects::MarkError::DeviceHostEffect, r));
-                        None
-                    }
-                    Ok(contract) => contract,
-                    Err(EffectRowDecodeError::InvalidZir(error)) => return Err(error.into()),
-                    // Preserve the diagnostic from the marks reader in the invalid head below.
-                    Err(EffectRowDecodeError::UnknownEffect(_) | EffectRowDecodeError::RepeatedEffect(_))
-                        if pointer_error.is_some() => None,
-                    Err(error) => return Err(Why::Program(format!("invalid callable parameter: {error:?}").into_boxed_str(), r)),
-                },
+                Some(id) if matches!(v.ty(id)?, lf::TypeRef::FnPtr { .. }) => {
+                    let capture = v.fn_ptr_capture(id).ok_or(Why::Unsupported("fn pointer capture", r))?;
+                    Some(match capture {
+                        blaze_zir::CallableCapture::None => blaze_ty::CallableCapture::None,
+                        blaze_zir::CallableCapture::Ref => blaze_ty::CallableCapture::Ref,
+                        blaze_zir::CallableCapture::RefMut => blaze_ty::CallableCapture::RefMut,
+                        blaze_zir::CallableCapture::Move => blaze_ty::CallableCapture::Move,
+                    })
+                }
+                _ => None,
             };
             if let Some(contract) = callable {
                 param_callables.resize(input_ix, None);
@@ -9875,22 +9634,6 @@ impl<'n> Store<'n> {
         let mut cost = tc::CostContract::NONE;
         let mut saw_cost = false;
         let mut parametric = super::parametric::ParametricAttr::Unmarked;
-        // Its declared effect row (effect-check.md, "Rows and marks"): a wrong form is kept as
-        // the error the effect check names, never as unmarked.
-        let mut effect_marks = blaze_effects::MarksReader::for_edition(effect_edition);
-        if effect_edition.forbids_capability_effects() && signature_capability(v)?.is_some() {
-            effect_marks.read_sig_error(blaze_effects::MarkError::CapabilityEffectInRow);
-        }
-        if let Some((error, _)) = pointer_error {
-            effect_marks.read_sig_error(error);
-        }
-        if flags & sig::PURE != 0 {
-            effect_marks.read_sig_pure();
-        }
-        let open_effect_base = match v.fn_effect_row()? {
-            Some(row_ref) => read_effect_row(v, row_ref, &mut effect_marks)?,
-            None => None,
-        };
         if container_const {
             qualifiers.0 |= FnQualifiers::CONST.0;
         }
@@ -9902,15 +9645,14 @@ impl<'n> Store<'n> {
             let a = v.attr(n)?;
             let path = v.text_at(a.path)?.trim();
             qualifiers.attribute(path);
-            let mark_args = match a.meta {
-                lf::AttrMeta::Path => blaze_effects::Args::None,
-                lf::AttrMeta::Tokens => blaze_effects::Args::Tokens(v.text_at(a.args)?),
-                lf::AttrMeta::KeyValue | lf::AttrMeta::Unsafe => blaze_effects::Args::Other,
-            };
-            effect_marks.read(path, mark_args);
             if super::parametric::ParametricAttr::recognizes(path) {
                 let site = v.site(a.path)?;
-                parametric.read(mark_args, site)?;
+                let args = match a.meta {
+                    lf::AttrMeta::Path => None,
+                    lf::AttrMeta::Tokens => Some(v.text_at(a.args)?),
+                    lf::AttrMeta::KeyValue | lf::AttrMeta::Unsafe => return Err(Why::Program("invalid parametric attribute".into(), site)),
+                };
+                parametric.read(args, site)?;
             }
             if path == "rustc_legacy_const_generics" {
                 let r = v.site(v.row_range(head_offset(attrs.start, i)?)?)?;
@@ -10068,9 +9810,6 @@ impl<'n> Store<'n> {
             let rec_env = Env { module, params: &ps, bounds: Bounds::Done(&bounds), self_, self_assoc: &outer.assoc, anon: &anon, consts: &cs, body: None };
             self.register_record_defaults(names, keys, fn_owner_lib, key, owner, &rec_env, marks, v)?;
         }
-        // Signature and attribute checks can both invalidate a parsed open row.
-        let effects = effect_marks.finish();
-        let open_effect_base = open_effect_base.filter(|_| !matches!(effects, blaze_effects::ItemRow::Malformed(_)));
         parametric.file(
             self, names, key,
             FnHead {
@@ -10090,12 +9829,10 @@ impl<'n> Store<'n> {
                 const_unstable,
                 allow_const_fn_unstable,
                 cost,
-                authority: FnAuthority::from_head(effects, open_effect_base, using_params, explicit_empty_using),
+                authority: FnAuthority::from_head(using_params, explicit_empty_using),
                 linear_type_params,
                 consumes_params,
                 param_views,
-                fn_ptr_effects,
-                effect_type_params,
                 legacy_const_generics,
                 inputs,
                 input_names,
@@ -10546,25 +10283,6 @@ pub fn p(q: fn(&u8) -> &u8) {}
         let disabled = item_code_id(plain, key, text);
         let enabled = item_code_id(feature, key, text);
         assert_ne!(disabled, enabled);
-    }
-
-    #[test]
-    fn invalid_open_effect_row_preserves_only_the_error_in_the_head_record() {
-        use crate::front2::head_record::{self, Head, HeadAt};
-        use blaze_effects::{ItemRow, MarkError};
-
-        let (names, sized, frame) = world_of("fn f() / {device, block, ..e} {}");
-        let mut store = Store::new(sized, frame);
-        let (want, key) = free("f")(names);
-        crate::must_ok(store.ensure(names, &mut Keys::new_in(), want), "lower malformed row");
-        let head = crate::must_some(store.fns.get(&key), "function head");
-        assert_eq!(head.authority.effects(), ItemRow::Malformed(MarkError::DeviceHostEffect));
-        assert_eq!(head.authority.open_effect_base(), None);
-        let record = crate::must_ok(head_record::from_store(&store, HeadAt::Fn(key)), "function record");
-        let bytes = crate::must_ok(head_record::encode(record, store.tys.view()), "encode head");
-        let opened = crate::must_ok(head_record::decode(&bytes, Some(head.text), &store.tys), "decode head");
-        assert!(matches!(&opened, Head::Fn { head: back, .. }
-            if back.authority.effects() == head.authority.effects() && back.authority.open_effect_base().is_none()));
     }
 
     #[test]

@@ -108,8 +108,6 @@ pub enum BodyFinding {
     Unhandled { syntax: blaze_zir::SyntaxKind, why: lf::Why, range: Range },
     /// An error the lowering found in the text.
     Diag { kind: lf::DiagKind, range: Range },
-    /// An invalid effect bound written on a body-local function pointer.
-    PointerRow { error: blaze_effects::MarkError, range: Range },
     /// The fn is turned off by a `cfg`.
     CfgOut,
 }
@@ -2486,11 +2484,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         if calls.len() == findings.len() {
             return Err(BodyError::Calls { item, errors: calls });
         }
-        return Err(BodyError::Lowered { item, findings });
-    }
-    // Check written bounds before local types become effect-erased FnPtr nodes.
-    if let Some((error, range)) = super::heads::pointer_row_error(&view, blaze_effects::EffectEdition::LegacyRust).map_err(record)? {
-        findings.push(BodyFinding::PointerRow { error, range });
         return Err(BodyError::Lowered { item, findings });
     }
     // The items declared in the body: kept for the command (their text, keys and blocks).

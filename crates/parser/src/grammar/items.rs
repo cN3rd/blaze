@@ -700,13 +700,10 @@ fn fn_<S: Sink>(p: &mut Parser<'_, S>, m: Marker, is_in_trait: bool) {
     // test function_where_clause
     // fn foo<T>() where T: Copy {}
     let mut had_using = prefix_using;
-    let mut had_effects = false;
     let mut had_where = false;
     loop {
         if !had_using && opt_using_clause(p) {
             had_using = true;
-        } else if !had_effects && types::opt_effect_row(p) {
-            had_effects = true;
         } else if !had_where && p.at(WHERE_KW) {
             generic_params::opt_where_clause(p);
             had_where = true;

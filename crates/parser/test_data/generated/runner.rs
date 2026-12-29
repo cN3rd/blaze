@@ -251,8 +251,6 @@ mod ok {
         );
     }
     #[test]
-    fn effect_blocks() { run_and_expect_no_errors("test_data/parser/inline/ok/effect_blocks.rs"); }
-    #[test]
     fn exclusive_range_pat() {
         run_and_expect_no_errors("test_data/parser/inline/ok/exclusive_range_pat.rs");
     }
