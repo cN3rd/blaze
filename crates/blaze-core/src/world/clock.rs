@@ -5,7 +5,6 @@
 //! the next reading is not earlier. A timer is the same rule from the other side: it is told
 //! fired at a reading that is not before its deadline.
 
-// #![blaze::sans_io]
 
 /// The reference model: a monotonic clock, as the last reading a core was given, in
 /// nanoseconds since the clock's start.
@@ -58,7 +57,6 @@ impl Default for Clock {
 /// last one there is), and after the reading the clock allows no reading before it; and no
 /// arithmetic of the clock's overflows or panics. Its control is
 /// `the_oracle_catches_a_timer_fired_before_its_deadline`.
-// #[blaze::theorem]
 pub(crate) fn a_timer_never_fires_early(now: u64, after: u64, reading: u64, later: u64) -> bool {
     let mut clock = Clock { now };
     let deadline = clock.deadline(after);

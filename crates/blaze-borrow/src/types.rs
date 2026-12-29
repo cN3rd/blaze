@@ -20,7 +20,6 @@
 //! count not filed is [`Unknown`], never 0 or 1. The second implementation (lifetime arguments
 //! inside the type nodes, end-state.md D156's first sentence) answers the same methods from the
 //! node itself; nothing in inst.rs, relate.rs or call.rs reads a count any other way.
-// #![blaze::sans_io]
 
 use blaze_typeck::regions::{self, Arity, region_arity};
 use blaze_typeck::{ItemKey, Mutbl, PNode, PTy, PTys};

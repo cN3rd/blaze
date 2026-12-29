@@ -9,7 +9,6 @@
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, zero stored allocators
 //! (`CapVec` + `using alloc: Alloc<'_>` + `DropWith<Alloc<'_>>`).
 
-// #![blaze::sans_io]
 
 use blaze_comptime_sys::comptime::types::TextHead;
 use core::fmt;

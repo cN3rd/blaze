@@ -1,5 +1,4 @@
 //! Additive multiset digest with 1024 independent wrapping lanes.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use blaze_ids::b3;

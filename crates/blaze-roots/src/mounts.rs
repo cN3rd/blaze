@@ -3,7 +3,6 @@
 //! given, `/package` in the wasm host, the real directory a C compile was started in): it is
 //! never in a key, a record or a read list.
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 

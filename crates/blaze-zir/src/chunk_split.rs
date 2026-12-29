@@ -18,7 +18,6 @@
 //! single-pass whole-file outlining.
 
 #![forbid(unsafe_code)]
-// #![blaze::sans_io]
 
 use crate::SkipOptions;
 use alloc::vec::Vec;

@@ -28,7 +28,6 @@
 //! [`SourceError::TwoInCommit`]. Each commit's layouts are kept for the commit's next packages
 //! (tempo's reth commit holds 110), so a workspace is laid out once.
 
-// #![blaze::sans_io]
 
 use alloc::string::String;
 use alloc::vec::Vec;

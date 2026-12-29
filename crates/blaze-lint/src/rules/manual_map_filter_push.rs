@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "Vec push and control-flow spellings checked by manual-map-filter-push"]
 //! `manual-map-filter-push` (`blaze::manual_map_filter_push`): warns on imperative
 //! map-and-push or filter-and-push loops (`let mut out = Vec::new(); for x in xs {
 //! [if p(x) {] out.push(f(x)); [}] }`), suggesting `extend_from_iter` on a capability vector.

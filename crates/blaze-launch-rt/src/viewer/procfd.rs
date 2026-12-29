@@ -6,7 +6,6 @@
 //! closed between the list and its own call is not one (it is no longer open), and nothing
 //! else is passed over.
 
-// #![blaze::driver]
 
 use rustix::io::Errno;
 

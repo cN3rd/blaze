@@ -1,6 +1,5 @@
 //! Replay of name reads against dependency records.
 
-// #![blaze::sans_io]
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;

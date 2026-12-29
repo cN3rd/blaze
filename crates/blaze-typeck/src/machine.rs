@@ -6,7 +6,6 @@
 //! the pattern tree, so depth costs frames in a column sized from the body, not native stack.
 //! Every column and queue is plain data, so a run can stop anywhere at `Need`.
 
-// #![blaze::sans_io]
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;

@@ -1,6 +1,5 @@
 //! Lowering, record lookups and driver hooks for name resolution.
 
-// #![blaze::sans_io]
 
 mod answer;
 mod attr_value;

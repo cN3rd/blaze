@@ -5,7 +5,6 @@
 //! <kind> <blake3 hex of the bytes> <length> <path>\n   one line a file, sorted by the path's bytes
 //! ```
 
-// #![blaze::sans_io]
 
 use core::fmt;
 use core::fmt::Write as _;

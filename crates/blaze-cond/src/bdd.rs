@@ -12,7 +12,6 @@
 //!
 //! The columns are std vectors owned by the diagram ([`Bdd::bytes`] counts their capacity).
 
-// #![blaze::sans_io]
 
 use alloc::{vec, vec::Vec};
 

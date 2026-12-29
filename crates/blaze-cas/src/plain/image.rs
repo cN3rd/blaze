@@ -22,7 +22,6 @@
 //! image of what this run placed when it differs from the one read, committed with the run's
 //! other records after the answer.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use blaze_ids::ContentId;
@@ -59,7 +58,6 @@ pub struct StartupImage {
 /// `return Err(ImageError::..)` of `decode_in` was a finding while it was `Copy`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 // An error of this type is propagated or matched by variant.
-// #[blaze::must_handle]
 pub enum ImageError {
     /// Shorter than its header or than the rows it says it holds.
     Short { len: u64, wanted: u64 },

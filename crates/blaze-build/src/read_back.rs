@@ -21,7 +21,6 @@
 //! Which variant and how many elements are read from the placed bytes on the host side, by
 //! the same layout; the loads that give the leaves are the emitted code's.
 
-// #![blaze::host_glue]
 
 use alloc::vec::Vec;
 

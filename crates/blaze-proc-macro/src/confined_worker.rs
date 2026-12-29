@@ -1,4 +1,3 @@
-// #![blaze::host_glue]
 //! Pooled proc-macro child host + worker entry over an FD-4 Unix `socketpair`.
 //!
 //! Any proc-macro module that contains `unsafe` (`MemUnsafeOnly` or `NativeFfi`, e.g.

@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "integer endianness decoder spellings checked by manual-wire-codec"]
 //! `manual-wire-codec` (`blaze::manual_wire_codec`, deny-by-default): denies hand-rolled
 //! `u16/u32/u64/u128::from_le_bytes` and `from_be_bytes` wire-header parsers outside
 //! `blaze-format`'s `format_core` module (`#![blaze::wire_codec_impl]`), pointing to `#[repr(wire(v1))]` +

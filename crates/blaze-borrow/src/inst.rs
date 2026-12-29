@@ -22,7 +22,6 @@
 //! the impl's parameters bound by walking its header against the alias's arguments. An
 //! unselected alias keeps its argument slots; it is refused only where normalization is needed
 //! (the other side is not the same alias).
-// #![blaze::sans_io]
 
 
 use alloc::vec::Vec;

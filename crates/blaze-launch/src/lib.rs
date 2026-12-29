@@ -34,7 +34,6 @@
 //! entry's, an image's bytes) is the caller's, through [`sink`].
 
 #![cfg_attr(not(test), no_std)]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
 

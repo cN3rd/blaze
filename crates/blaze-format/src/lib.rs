@@ -19,7 +19,6 @@
 #![feature(type_info, const_cmp, const_trait_impl)]
 #![feature(thread_local, cfg_target_thread_local)]
 extern crate alloc;
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 #[cfg(all(feature = "std", not(test)))]

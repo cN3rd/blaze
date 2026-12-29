@@ -13,7 +13,6 @@
 //!
 //! Sans-IO, like its parent: nothing here reads a file.
 
-// #![blaze::sans_io]
 
 use super::{RefusedCrate, UnitCrates};
 use crate::resolve::CrateInput;

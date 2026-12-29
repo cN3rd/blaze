@@ -2,7 +2,6 @@
 //! exactly once. For nonmembers the fingerprints are a filter, not proof of membership.
 //! Use `lookup_exact` when the caller can check the original name.
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 

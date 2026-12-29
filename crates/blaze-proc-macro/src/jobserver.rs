@@ -1,4 +1,3 @@
-// #![blaze::host_glue]
 //! The command's jobserver: GNU make's protocol in its fifo form, which the `jobserver` crate
 //! (`cc`'s `parallel` feature), cmake and make read from `CARGO_MAKEFLAGS`
 //! (`blaze_build_script::env::makeflags`). It lets a native build script's C compiles use the

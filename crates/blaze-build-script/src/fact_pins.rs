@@ -28,7 +28,6 @@
 //! `clang.cfg` is beside the program: the guest's tool folder holds none. The default triple's
 //! darwin version is replaced by the running kernel's release (llvm/lib/TargetParser/Host.cpp
 //! `updateTripleOSVersion`), so it is the declared userland's, never the build machine's.
-// #![blaze::sans_io]
 
 use blaze_pins::{CLANG_PATH, RUSTC_LLVM};
 

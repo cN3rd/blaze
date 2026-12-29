@@ -3,7 +3,6 @@
 //! All shipped rules in [`SHIPPED_RULES`] are parsed and validated **at compile time** from
 //! `crates/blaze-lir/src/simplify/rules/rules.blzrules` via a zero-dependency, zero-allocation `const fn` parser.
 //! Any syntax error, unbound RHS variable, or trapping rewrite fails compilation immediately.
-// #![blaze::sans_io]
 
 use core::fmt;
 

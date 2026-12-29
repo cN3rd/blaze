@@ -5,7 +5,6 @@
 // This should live in a separate crate because we use it in both actual code and codegen.
 
 #![no_std]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![forbid(unsafe_code)]
 

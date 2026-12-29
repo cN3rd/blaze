@@ -6,7 +6,6 @@
 //!
 //! Tarjan's explicit stack pauses at the exact edge that needs another record. Within a cycle,
 //! each word and each parameter mode propagates only to calls that depend on it.
-// #![blaze::sans_io]
 
 use alloc::{collections::BTreeMap, vec::Vec};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};

@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "integer, float, and fold method spellings checked by manual-fold-reduce"]
 //! `manual-fold-reduce` (`blaze::manual_fold_reduce`): warns on imperative scalar
 //! accumulator loops (`let mut acc = init; for x in xs { acc += ...; }` /
 //! `acc = acc.max(...)` / `acc |= ...`), suggesting an ordered fold. A method name alone

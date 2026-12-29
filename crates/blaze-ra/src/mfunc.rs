@@ -1781,7 +1781,6 @@ impl MFunc {
     }
 
     /// Rebuilds `block_succs_*` and `block_preds_*` CSR arrays from `block_order` and terminators.
-    // #[blaze::max_complexity(O(N))]
     pub fn rebuild_cfg(&mut self) {
         let num_blocks = self.block_insts.len();
         { 

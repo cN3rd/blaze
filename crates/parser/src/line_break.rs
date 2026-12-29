@@ -99,7 +99,6 @@ pub fn has_bare_cr(text: &[u8], range: core::ops::Range<usize>) -> bool {
 /// Whether `text` holds a CR at all: the one scan a lexer makes of a text for its bare-CR
 /// questions ([`has_bare_cr`]), so a text with none asks no token's range.
 #[inline]
-// #[blaze::max_complexity(O(N))]
 pub fn has_cr(text: &[u8]) -> bool {
     #[cfg(test)]
     counts::CR_SCANS.with(|n| n.set(n.get() + 1));

@@ -9,7 +9,6 @@
 //!
 //! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, using `alloc` for owned solver data.
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use alloc::string::String;

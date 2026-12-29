@@ -19,7 +19,6 @@
 #![no_std]
 #![feature(default_field_values)]
 #![cfg_attr(feature = "child", feature(thread_local))]
-// #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]
 // #![cfg_attr(not(feature = "child"), deny(blaze::sans_io_core))]

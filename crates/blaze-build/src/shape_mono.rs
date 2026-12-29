@@ -1,7 +1,6 @@
 //! Session-local shape interning. The caller supplies *all* arguments in declaration
 //! order and a proof about the body, independently of layout. Hashes only select
 //! buckets. Neither a layout digest nor a matching signature proves body equality.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::hash::{Hash, Hasher};

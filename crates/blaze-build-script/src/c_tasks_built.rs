@@ -27,7 +27,6 @@
 //!
 //! Nothing here reads a clock, a path of the host or the environment (rule 75).
 
-// #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
 

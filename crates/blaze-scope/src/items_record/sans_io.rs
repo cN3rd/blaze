@@ -1,6 +1,5 @@
 //! Source facts for the item and module scope flags.
 
-// #![blaze::sans_io]
 
 use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;

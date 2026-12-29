@@ -3,7 +3,6 @@
 //! loan. Intersect those holders with the origins live at each actual conflicting access.
 //! The `returned` flag still needs every possible holder of a surviving loan, even at a
 //! point where that holder is dead.
-// #![blaze::sans_io]
 
 
 use std::vec::Vec;

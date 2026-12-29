@@ -4,7 +4,6 @@
 //! steps it in; [`Guest::answer`] is then the typed answer, checked to fit the call it answers.
 //! One call is in flight at a time (call.rs, "Lockstep").
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 

@@ -17,7 +17,6 @@
 //!
 //! Sans-IO: the caller extracts the archive, digests the member and puts it on the shelf
 //! ([`ShelfPlacer`]).
-// #![blaze::sans_io]
 
 
 use blaze_pins::CLANG_PATH;

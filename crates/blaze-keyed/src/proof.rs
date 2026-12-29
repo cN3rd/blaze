@@ -23,7 +23,6 @@
 //!
 //! A detached byte slice must still be matched to its proof.
 
-// #![blaze::sans_io]
 
 use core::{any::{Any, TypeId}, fmt, marker::PhantomData};
 

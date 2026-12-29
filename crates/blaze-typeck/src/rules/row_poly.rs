@@ -12,7 +12,6 @@
 //! Row unification delegates the O(N + M) sorted-merge + `Lacks` algebra directly to
 //! [`blaze_ty::product_row::plan_row_unify`].
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use blaze_ty::product_row::{RowPlanError, RowSide, plan_row_unify};

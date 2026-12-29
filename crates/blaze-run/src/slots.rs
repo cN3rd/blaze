@@ -43,7 +43,6 @@
 //! memory, and a thread begun then can enter it: the core refuses such a thread
 //! ([`Error::BehindFree`]), never runs it.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 

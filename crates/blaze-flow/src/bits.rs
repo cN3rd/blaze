@@ -1,6 +1,5 @@
 //! Rows of bits in one flat array (or compact sparse word slab above the dense cap): the one set
 //! structure of every dataflow here.
-// #![blaze::sans_io]
 
 
 use std::vec::Vec;
@@ -12,7 +11,6 @@ pub(crate) const DENSE_WORD_LIMIT: usize = 524_288;
 
 /// Number of u64 words for a row, without rounding the bit count past usize::MAX.
 #[inline]
-// #[blaze::pure]
 pub(crate) const fn words_for(bits: usize) -> usize {
     bits / 64 + if bits % 64 != 0 { 1 } else { 0 }
 }

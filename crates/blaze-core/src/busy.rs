@@ -55,7 +55,6 @@ pub(crate) const fn bounded(waited: u64, wait: Option<u64>) -> bool {
 /// arithmetic of [`next`] overflows or panics. Proved for every `tried` and `waited`, where
 /// the test it stands beside followed one run from the start. Its control is
 /// `the_oracle_catches_a_last_wait_not_cut`.
-// #[blaze::theorem]
 pub(crate) fn next_is_bounded(tried: u32, waited: u64) -> bool {
     bounded(waited, next(tried, waited))
 }
@@ -94,7 +93,6 @@ pub(crate) const fn same(wait: Option<u64>, reference: Option<u64>) -> bool {
 /// The refinement (proved: crates/blaze-core/lean/BlazeCore/Busy.lean): [`next`] is
 /// [`doubling`], for every number of tries (past the shift's limit of 20 too) and every time
 /// waited (past the bound too). Its control is `the_oracle_catches_a_doubling_never_capped`.
-// #[blaze::theorem]
 pub(crate) fn next_is_the_doubling_schedule(tried: u32, waited: u64) -> bool {
     same(next(tried, waited), doubling(tried, waited))
 }

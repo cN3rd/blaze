@@ -15,7 +15,6 @@
 //! times is worth one background compile whenever the calls came, and that compile never takes
 //! the worker kept for a thread's own function.
 
-// #![blaze::sans_io]
 
 #[cfg(test)]
 use crate::Plant;

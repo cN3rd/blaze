@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "boolean, Option, and control-flow spellings checked by manual-any-all-find"]
 //! `manual-any-all-find` (`blaze::manual_any_all_find`): warns on imperative search and
 //! predicate-flag loops (`let mut found = false; for ... { if ... { found = true; break; } }`,
 //! `let mut ok = true; for ... { if ... { ok = false; break; } }`, and

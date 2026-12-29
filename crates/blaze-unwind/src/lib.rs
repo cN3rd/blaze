@@ -27,7 +27,6 @@
 //! different sink can measure it with [`unwind_info_len`] and use [`write_unwind_info`].
 
 #![no_std]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

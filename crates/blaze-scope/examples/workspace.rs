@@ -14,7 +14,6 @@
 //! solver's own verdict), its ten largest causes with one example each, the crates the
 //! unresolved paths point into, and the peak footprint. A measurement (rule 82), not a test.
 
-// #![blaze::host_glue]
 
 use std::collections::BTreeMap;
 use std::io::{self, Read};

@@ -35,7 +35,6 @@
 //! calls [`Plain::map_all`] once its child has started, off the path to `main`, and re-opens
 //! the head whenever it needs a record committed after its own open.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::alloc::Allocator;
@@ -215,7 +214,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
     /// The probe order of this generation: its local rows not lost, largest (records) first,
     /// ties newest (a later row) first. Called whenever a generation is adopted.
-    // #[blaze::max_complexity(O(N log N))]
     pub(super) fn order_view(&mut self) {
         self.prune_unchecked();
         let segs = &self.manifest.segments;
@@ -494,7 +492,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// so at most [`super::SEGMENTS_MOST`] (the tiered merge's bound: `Tiers`; and the
     /// rows committed since the last cleanup) a read. Ordinary lookups allocate nothing.
     /// Dropping a corrupt parked map also rebuilds the probe order after the lookup.
-    // #[blaze::max_complexity(O(N log N))]
     pub fn find_newest(&mut self, space: Namespace, key: &Key, now_ns: u64, effects: &mut Vec<Effect>) -> Result<Probe, StoreError> {
         self.with_probe_view(|store| store.find_newest_in_view(space, key, now_ns, effects))
     }
@@ -577,7 +574,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
     /// Where what [`Plain::find`] found lies, for a `pread` into the caller's buffer; `None`
     /// for a record held uncommitted or an incompatible mapping.
-    // #[blaze::max_complexity(O(1))]
     pub fn placed(&self, found: Found) -> Option<Placed> {
         let (mapped, entry, _) = self.found_payload(found)?;
         Some(Placed {

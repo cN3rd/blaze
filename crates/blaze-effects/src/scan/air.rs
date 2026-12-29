@@ -1,5 +1,4 @@
 //! Shared AIR queries for loop and recursive ranking arguments.
-// #![blaze::sans_io]
 
 use blaze_air::{
     AirBodyView, ConstKind, Local, Operand, PlaceId, PortableTy, Proj, Statement, StmtKind, SuspendKind,

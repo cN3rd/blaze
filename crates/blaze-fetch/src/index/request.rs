@@ -4,7 +4,6 @@
 //! answer's status means, the registry's `config.json`, and where the cache record of a file
 //! lives under the directory grant.
 
-// #![blaze::sans_io]
 
 use alloc::string::String;
 use alloc::string::ToString;

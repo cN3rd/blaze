@@ -60,7 +60,6 @@
 //! Sans-IO: no clock, no thread, no allocation after `new`. Its tests passed before the
 //! linear claim (green b13ac2dcb9, 2026-11-17); the ported tests are not yet run.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 use std::vec::Vec;

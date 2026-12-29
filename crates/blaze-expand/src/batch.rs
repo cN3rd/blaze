@@ -1,6 +1,5 @@
 //! Indexed execution of independent, prepared macro calls.
 
-// #![blaze::sans_io]
 
 
 use crate::guarded::GuardedVec;

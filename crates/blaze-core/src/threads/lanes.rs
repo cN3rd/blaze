@@ -22,7 +22,6 @@
 //!
 //! Sans-IO: no clock, no thread, no allocation; every count is a fixed array.
 
-// #![blaze::sans_io]
 
 use core::marker::PhantomData;
 

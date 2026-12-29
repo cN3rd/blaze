@@ -21,7 +21,6 @@
 //! the merged rows beside `names.tables.impls`, and the items record's key takes
 //! [`merged_key`] in place of the names key alone.
 
-// #![blaze::sans_io]
 
 use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};

@@ -32,7 +32,6 @@
 
 // The tests keep std's prelude; the crate itself is built without it.
 #![cfg_attr(not(test), no_std)]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
 extern crate alloc;

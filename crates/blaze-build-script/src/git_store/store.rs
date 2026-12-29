@@ -14,7 +14,6 @@
 //! Every length is checked before it is used; a malformed file is a [`StoreWhy`] with the
 //! offset, which the caller pairs with the file it read.
 
-// #![blaze::sans_io]
 
 
 use std::io::Read as _;

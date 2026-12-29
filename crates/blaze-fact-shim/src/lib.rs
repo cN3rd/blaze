@@ -7,7 +7,6 @@
 //!
 //! Builds without `blaze-cli`, `blaze-proc-macro`, or the networking stack.
 
-// #![blaze::host_glue]
 #![forbid(unsafe_code)]
 
 mod print_cfg;

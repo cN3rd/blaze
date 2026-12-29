@@ -37,7 +37,6 @@
 //!    driver), [`Machine::reserved`] writes the record into it, and the driver finishes it at
 //!    the length made. Never the whole record in memory.
 
-// #![blaze::sans_io]
 
 use alloc::string::String;
 use core::fmt::Write as _;

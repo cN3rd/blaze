@@ -7,7 +7,6 @@
 //! whose contract (`unsafe trait Record`) makes what it accepts a valid value. Each one first
 //! names [`Record::VERIFIED`], so a record declared in safe code ([`crate::declared`]) is
 //! never viewed until the compiler has checked its declaration against the type itself.
-// #![blaze::sans_io]
 
 use alloc::{collections::TryReserveError, vec::Vec as CapVec};
 use core::mem::{MaybeUninit, size_of, size_of_val};

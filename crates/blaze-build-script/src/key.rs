@@ -17,7 +17,6 @@
 //! records them) are not in the base: they are the read list, so an edit of a file the script
 //! did not read leaves its record found.
 
-// #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
 use std::sync::OnceLock;

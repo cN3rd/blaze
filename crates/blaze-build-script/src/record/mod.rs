@@ -52,7 +52,6 @@
 //! A read-list keeps its reads in its filer's order, and the order is part of the list: a
 //! filer that wants one list per set of reads sorts them.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

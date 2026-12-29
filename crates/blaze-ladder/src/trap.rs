@@ -62,7 +62,6 @@
 //! Only AArch64 on macOS and Linux reads a trap's context; elsewhere [`Watch::arm`] is refused by
 //! name ([`TrapError::NotThisSystem`]) and nothing is entered there anyway (stub.rs `enter` is
 //! AArch64-only).
-// #![blaze::host_glue]
 
 use core::cell::UnsafeCell;
 #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]

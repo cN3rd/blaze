@@ -9,7 +9,6 @@
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, zero `core::fmt`, zero
 //! `as` casts, bounded walks (Rule 18).
 
-// #![blaze::sans_io]
 
 use hashbrown::HashMap;
 use alloc::vec::Vec;

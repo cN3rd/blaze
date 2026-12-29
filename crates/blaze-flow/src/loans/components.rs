@@ -1,7 +1,6 @@
 //! A point's subset graph. No component crosses a CFG edge: a subset can travel across
 //! that edge only between two origins live at its destination. Closing before that filter
 //! preserves paths through a dying intermediate origin.
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 use core::ops::Range;

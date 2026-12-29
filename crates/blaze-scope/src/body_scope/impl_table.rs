@@ -11,7 +11,6 @@
 //! differential needs no dependency's names and runs where the command resolves one crate
 //! against its dependencies' records (crate_scope.rs `block_scopes_differential`).
 
-// #![blaze::sans_io]
 
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use core::fmt;

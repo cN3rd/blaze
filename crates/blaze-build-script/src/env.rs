@@ -39,7 +39,6 @@
 //!   ([`makeflags`]), which the `jobserver` crate (`cc`'s `parallel`), cmake and make read
 //!   (`CARGO_MAKEFLAGS`, then `MAKEFLAGS`, then `MFLAGS`; `NUM_JOBS` only when none is set).
 
-// #![blaze::sans_io]
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::Hasher;

@@ -312,22 +312,18 @@ impl core::fmt::Debug for Far<'_> {
     }
 }
 
-// #[blaze::pure]
 fn index32<'a>(i: usize) -> Result<u32, LayoutError<'a>> {
     u32::try_from(i).map_err(|cause| LayoutError::Integer { what: "32-bit index", cause })
 }
 
-// #[blaze::pure]
 fn slot<'a>(i: u32) -> Result<usize, LayoutError<'a>> {
     usize::try_from(i).map_err(|cause| LayoutError::Integer { what: "host slot index", cause })
 }
 
-// #[blaze::pure]
 fn index64<'a>(i: usize) -> Result<u64, LayoutError<'a>> {
     u64::try_from(i).map_err(|cause| LayoutError::Integer { what: "64-bit index", cause })
 }
 
-// #[blaze::pure]
 fn row_at<'a>(base: u64, stride: u64, index: usize) -> Result<u64, LayoutError<'a>> {
     let offset = stride.checked_mul(index64(index)?).ok_or(LayoutError::Overflow)?;
     base.checked_add(offset).ok_or(LayoutError::Overflow)
@@ -391,7 +387,6 @@ fn elf_init_array_priority(platform: Platform, name: &[u8]) -> Option<u32> {
     Some(u32::from(priority))
 }
 
-// #[blaze::pure]
 fn align<'a>(at: u64, log2: u8) -> Result<u64, LayoutError<'a>> {
     let mask = 1u64.checked_shl(u32::from(log2)).ok_or(LayoutError::Overflow)? - 1;
     Ok(at.checked_add(mask).ok_or(LayoutError::Overflow)? & !mask)

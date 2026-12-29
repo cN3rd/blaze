@@ -7,7 +7,6 @@
 //! authenticate a publisher. For imported records use the portable set and verify
 //! against caller-supplied roots with [`ReadSet::verify_with`].
 
-// #![blaze::host_glue]
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};

@@ -32,7 +32,6 @@
 //! [`Exit`] writes no output file. A line whose output the script would read (`-o -` with its
 //! stdout piped) is [`Why::OutputRead`].
 
-// #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_pins::{COMMIT_HASH, RUSTC_V};

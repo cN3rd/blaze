@@ -18,7 +18,6 @@
 //! and `.tar.zst` (zstd). `.tar.xz` is refused naming the decoder the tree does not have
 //! yet (native-inputs.md, "Open").
 
-// #![blaze::sans_io]
 
 use crate::unpack::Inflate;
 use alloc::alloc::Global;

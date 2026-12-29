@@ -45,7 +45,6 @@
 //! root fails there, and the driver reports the read under the path the run asked for.
 
 #![no_std]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

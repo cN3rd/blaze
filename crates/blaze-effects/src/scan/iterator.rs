@@ -1,6 +1,5 @@
 //! A certified finite iterator decreases its remaining yield count on every
 //! successful next. None and unwind must leave the loop before another call.
-// #![blaze::sans_io]
 
 use blaze_air::{
     AirBodyView, BorrowKind, CastKind, ConstKind, Local, Operand, PlaceId, Range, StmtKind, Unwind,

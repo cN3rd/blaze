@@ -7,7 +7,6 @@
 //! modules hold `&mut Reads` and neither the world nor a way to make a `Seal`. A read that is
 //! not in the read list cannot be written outside this file.
 
-// #![blaze::sans_io]
 
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use hashbrown::HashMap;

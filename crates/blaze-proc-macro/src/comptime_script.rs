@@ -1,4 +1,3 @@
-// #![blaze::host_glue]
 //! Host-side `blaze-comptime` traced build-script runner for `VerifiedSafe` native build scripts.
 //!
 //! Spawns a `VerifiedSafe` `script.bin` (linked with `blaze-comptime-sys`'s C interceptor and

@@ -6,7 +6,6 @@
 //! Nothing here allocates but the writer's own buffer and [`AlignedIn::copy_from`].
 //! The read side ([`Persist::read`],
 //! [`read_verified`]) allocates nothing: a value is read in place, borrowing its buffer.
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use core::mem::{align_of, size_of};
@@ -90,7 +89,6 @@ const MAX_INITIAL_CAPACITY: usize = 1024 * 1024;
 /// written at every use, `Writer::new(WriterOpts { schema, alloc: Own, capacity: None })`.
 ///
 /// A call's named arguments: write it as a literal in the call that takes it (rule 83).
-// #[blaze::args]
 #[derive(Clone, Copy, Debug)]
 pub struct WriterOpts<P> {
     /// The schema the buffer's header names: its root record's type's (or the [`Persist`]

@@ -1,6 +1,5 @@
 //! Library feature scanning over scope's crate-indexed source texts and cfg.
 
-// #![blaze::sans_io]
 
 pub use blaze_lib_features::{
     FeatureCfg, FeatureSources, Jump, Listed, MOST_DEPTH, MOST_FILES, STABILITY, Scalar, ScanError,

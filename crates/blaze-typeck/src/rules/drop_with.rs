@@ -16,7 +16,6 @@
 //!    locals. Distinct invariant lifetime brands (`'id1` vs `'id2`) carry distinct [`TyId`]s, so
 //!    multiple branded allocators, GPU devices, or slabs in the same function never collide.
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;

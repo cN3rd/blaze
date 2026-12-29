@@ -17,7 +17,6 @@
 //! `pre_exec` hooks never allocate, block, suspend, or step outside
 //! [`SyscallSet::ASYNC_SIGNAL_SAFE`].
 
-// #![blaze::sans_io]
 
 use core::fmt;
 

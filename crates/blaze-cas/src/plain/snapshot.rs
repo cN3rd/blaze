@@ -98,7 +98,6 @@ const _: () = assert!(SNAPSHOT_SEGMENTS_MOST >= 1024, "no store the old cap admi
 /// Why a snapshot could not be taken or read, by name (rule 19).
 #[derive(Clone, Debug)]
 // An error of this type is propagated or matched by variant.
-// #[blaze::must_handle]
 pub enum SnapshotError {
     /// The store's owner refused while making the store whole for the snapshot (`doing`).
     Lent { doing: &'static str, why: LentError },
@@ -698,7 +697,6 @@ impl<A: Allocator> Snapshot<A> {
     /// The bytes alone: [`Snapshot::get_proved`]'s bytes, its proof dropped. A caller that hashes
     /// every byte itself (the `--verify` path: blaze-engine pages.rs `Sealed::hashed`) reads
     /// through this; one that takes the store's proof reads through `get_proved`.
-    // #[blaze::max_complexity(O(N))]
     pub fn get(&self, key: &Key) -> Result<Option<&[u8]>, SnapshotError> {
         Ok(self.get_proved(key)?.map(|proved| proved.bytes))
     }
@@ -739,7 +737,6 @@ impl<A: Allocator> Snapshot<A> {
 
     /// [`Snapshot::get`] with the store's proof beside the bytes: the [`Proof`] of the listed
     /// segment that holds the key, made from its `Verified` at the take or first lazy map.
-    // #[blaze::max_complexity(O(N))]
     pub fn get_proved(&self, key: &Key) -> Result<Option<Proved<'_>>, SnapshotError> {
         match self.get_tagged(key)? {
             Some((tag, _)) if ReservedTag::Pointer.is(tag) => Err(SnapshotError::PointerTag { key: *key }),
@@ -768,7 +765,6 @@ impl<A: Allocator> Snapshot<A> {
         Ok(None)
     }
 
-    // #[blaze::max_complexity(O(N))]
     fn get_tagged(&self, key: &Key) -> Result<Option<(Tag, Proved<'_>)>, SnapshotError> {
         if let Some(record) = self.arena_record(key, None)? {
             return Ok(Some(record));

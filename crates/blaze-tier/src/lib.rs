@@ -16,7 +16,6 @@
 //! ([`sample`]); the two record keys' inputs ([`key`]).
 
 #![no_std]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 

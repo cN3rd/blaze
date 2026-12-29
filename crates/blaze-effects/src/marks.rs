@@ -10,7 +10,6 @@
 //!
 //! The same reader serves a type parameter's `#[blaze::pure] F` / `#[blaze::expect(..)] F`
 //! once the lowered form keeps a parameter's attributes (effect-check.md, "Not built").
-// #![blaze::sans_io]
 
 use core::fmt;
 

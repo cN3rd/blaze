@@ -134,7 +134,6 @@ impl Kind {
     }
 
     /// Stable tag shared by task keys, records and engine pages.
-    // #[blaze::pure]
     pub const fn wire_byte(self) -> u8 {
         match self {
             Kind::Units => 1,
@@ -162,7 +161,6 @@ impl Kind {
     }
 
     /// Decode a task tag, rejecting zero and unassigned bytes.
-    // #[blaze::pure]
     pub const fn from_wire_byte(byte: u8) -> Option<Kind> {
         match byte {
             1 => Some(Kind::Units),
@@ -190,7 +188,6 @@ impl Kind {
         }
     }
 
-    // #[blaze::pure]
     pub const fn from_u8(byte: u8) -> Option<Kind> {
         Kind::from_wire_byte(byte)
     }
@@ -401,7 +398,6 @@ pub fn fact_of(what: &[u8]) -> Name {
 }
 
 /// Resize a little-endian word by truncating or zero-extending its high bytes.
-// #[blaze::pure]
 pub(crate) fn low_bytes<const N: usize>(mut word: &[u8]) -> [u8; N] {
     let mut bytes = [0; N];
     let mut out = bytes.as_mut_slice();
@@ -415,7 +411,6 @@ pub(crate) fn low_bytes<const N: usize>(mut word: &[u8]) -> [u8; N] {
 }
 
 /// Lengths always occupy one little-endian word, including on 32-bit hosts.
-// #[blaze::pure]
 pub(crate) fn count_bytes(count: usize) -> [u8; 8] {
     low_bytes(&count.to_le_bytes())
 }

@@ -4,7 +4,6 @@
 //! Later visits use the integer inverse CDF for rho(i) = 2 / (i + 2).
 //! Framing detects damage in transit. A sketch is not an authentication proof.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::cmp::Reverse;

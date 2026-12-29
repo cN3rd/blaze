@@ -7,7 +7,6 @@
 //! rejects any colliding generated or pre-existing associated item name with a typed diagnostic
 //! naming both the field and the colliding item.
 
-// #![blaze::sans_io]
 
 use alloc::{
     collections::{BTreeMap, TryReserveError},

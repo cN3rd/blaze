@@ -15,7 +15,6 @@
 //! Nothing here runs a process, reads a file or reads a clock: the drivers do, and step the
 //! machines with what they saw.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

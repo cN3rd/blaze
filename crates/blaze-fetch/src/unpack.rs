@@ -11,7 +11,6 @@
 //! - [`git_record_in`]: the tar `git archive` wrote for one pinned commit, placed as a crate's
 //!   entries are, the record keyed by the commit id.
 
-// #![blaze::sans_io]
 
 use alloc::alloc::Global;
 use alloc::collections::TryReserveError;

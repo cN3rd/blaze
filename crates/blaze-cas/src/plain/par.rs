@@ -7,7 +7,6 @@
 //! [`ShuffledPar`] (deterministic permuted chunk execution) to prove Rule 25 + Rule 43
 //! order-independence.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 #![deny(unsafe_code)]
 

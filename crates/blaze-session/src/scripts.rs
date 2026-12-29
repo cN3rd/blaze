@@ -88,7 +88,6 @@ pub(crate) enum RanAs {
 }
 
 impl RanAs {
-    // #[blaze::pure]
     pub(crate) const fn wire_byte(self) -> u8 {
         match self {
             Self::Native => 2,

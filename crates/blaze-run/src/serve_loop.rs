@@ -29,7 +29,6 @@
 //! - [`ServeLoop::steps`] stays at most [`STEPS_PER_EVENT`] times the events and effects;
 //! - a worker holds at most one ask, and no ask waits while a worker is idle.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 

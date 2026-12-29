@@ -9,7 +9,6 @@
 //! is never read as "no". The shape is `blaze_borrow::query::Answer` (query-answers.md, D225)
 //! without its absent channel, which no fact here has; when blaze-borrow is a workspace member this
 //! `Answer` is that one (a `tools/switches.txt` row).
-// #![blaze::sans_io]
 
 use core::fmt;
 

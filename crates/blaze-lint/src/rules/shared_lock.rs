@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "shared lock primitive, guard, and lock-shaped receiver spellings checked by shared-lock"]
 //! `shared-lock` (`blaze::shared_lock`): warns by default on shared mutable locks (`Mutex`,
 //! `RwLock`, `SpinLock`, `RawMutex`, `RawRwLock`, `FairMutex`, `ReentrantMutex`, `Condvar`,
 //! lock guards, `bstd::sync`/`blaze_core` locks, custom `*Lock`/`*Mutex` primitives, and

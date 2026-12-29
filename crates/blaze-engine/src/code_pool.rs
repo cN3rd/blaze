@@ -32,7 +32,6 @@
 //! consume a demand receipt. The absolute deadline covers lookup, admission to a worker,
 //! build, producer settlement, ordered delivery, and the children themselves.
 
-// #![blaze::sans_io]
 
 use alloc::collections::TryReserveError;
 pub use blaze_drive::Key as CodeKey;

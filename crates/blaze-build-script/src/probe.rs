@@ -18,7 +18,6 @@
 //!   answered with an error the script could swallow: a version probe that fails is taken by
 //!   most scripts as "an old compiler" (`.output().ok()?`).
 
-// #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
 

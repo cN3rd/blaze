@@ -15,7 +15,6 @@
 //! Cost: 32 bytes of links per timer beside its value, 11 KiB of slot heads,
 //! and O(1) insert, cancel and step of an advance.
 
-// #![blaze::sans_io]
 
 use core::time::Duration;
 

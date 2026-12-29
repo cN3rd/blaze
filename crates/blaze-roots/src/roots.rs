@@ -1,6 +1,5 @@
 //! [`Roots`]: what a run may see. Each root is read-only except the one output directory.
 
-// #![blaze::sans_io]
 
 use crate::glob::Glob;
 use crate::path::RelPath;

@@ -20,7 +20,6 @@
 //!
 //! One effect is in flight at a time, all under the one tag the caller gives.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::fmt;

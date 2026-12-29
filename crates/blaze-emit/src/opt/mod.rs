@@ -2347,7 +2347,6 @@ fn resolve_trap_layout(
 
 /// Wires `TrapSource` metadata onto placeholder `TrapRow`s (`site == Some((0, ordinal))`) emitted
 /// by `misel`, preserving any already-resolved trap rows (such as x86-64 div-zero/overflow `ud2`s).
-// #[blaze::max_complexity(O(N log N))]
 pub fn apply_trap_sources(emitted: &mut Emitted, traps: &[TrapSource]) {
     if emitted.traps.is_empty() {
         return;

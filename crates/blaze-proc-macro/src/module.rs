@@ -18,7 +18,6 @@
 //! `<store>/proc-macro/compiled/<code key>` and its `.seal`, keyed by the wasm's digest and the
 //! runtime ([`COMPILED_DIR`]; `host.rs`, "Compiled records").
 
-// #![blaze::host_glue]
 
 use std::fs::{File, read_dir};
 use std::io::{Error as IoError, ErrorKind, Read};

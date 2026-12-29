@@ -9,7 +9,6 @@
 //! for the number of index keys. A coverage frame closes each rooted batch
 //! with the projected distinct-root fingerprint, generation and root count.
 //! The head publishes the generation. Ahead-of-head certificates are misses.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::discarded_error)]
 
@@ -552,7 +551,6 @@ pub(crate) struct SealedAccel<'a> {
 }
 
 impl SealedAccel<'_> {
-    // #[blaze::max_complexity(O(1))]
     pub(crate) fn may_contain(&self, key: &[u8; 32]) -> bool {
         self.ribbon.may_contain(key)
     }

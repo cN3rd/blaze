@@ -47,7 +47,6 @@
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 extern crate alloc;

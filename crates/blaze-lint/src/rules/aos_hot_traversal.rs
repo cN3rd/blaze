@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "iterator and debug macro spellings checked by the token-level aos-hot-traversal lint"]
 //! `aos-hot-traversal` (`blaze::aos_hot_traversal`): warns on `for <item> in <slice>.iter()` /
 //! `for <item> in &<slice>` loops that access only 1 distinct named `.field` on `<item>` with no
 //! whole-struct pass (`fn(item)`, `*item`, method calls), suggesting `bstd::soa` / `bstd::rows`

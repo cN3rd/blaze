@@ -9,7 +9,6 @@
 //! No special slots: a linker's signature has no Info.plist, requirements or entitlements
 //! (to verify by the run test: macOS starts the file with exactly this directory).
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

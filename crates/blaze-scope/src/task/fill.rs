@@ -1,6 +1,5 @@
 //! Driver hooks for outlining files, solving name cells and expanding macros.
 
-// #![blaze::sans_io]
 
 use blaze_ids::id::ItemKey;
 use blaze_zir::{Extensions, file_items::{Bodies, Outline, outline_with_defaults}};

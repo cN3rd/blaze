@@ -43,7 +43,6 @@
 //! ([`NameGroup::scope_of`] reads one in place). Sorted throughout: two solves of one text
 //! write equal bytes (rule 25).
 
-// #![blaze::sans_io]
 
 use hashbrown::HashMap;
 use blaze_ids::id::{ContentId, ItemKey};

@@ -18,7 +18,6 @@
 //! An attribute's name stands right after its `[`, inside `unsafe(..)`, and after each comma of
 //! a `cfg_attr(..)`'s arguments past the predicate, at any nesting of `cfg_attr`.
 
-// #![blaze::spelling_table = "builtin attributes classified directly from the token stream"]
 
 use blaze_surface::ItemFlags;
 use blaze_surface::tool_attrs::TOOLS;
@@ -29,14 +28,12 @@ use parser::SyntaxKind::{
 
 /// The attributes that make code foreign.
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn is_foreign(text: &str) -> bool {
     matches!(text, "link" | "no_mangle" | "export_name" | "link_section" | "linkage" | "naked")
 }
 
 /// The inline-assembly macros.
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn is_asm(text: &str) -> bool {
     matches!(text, "asm" | "global_asm" | "naked_asm")
 }
@@ -53,7 +50,6 @@ fn is_asm(text: &str) -> bool {
 ///
 /// Compiled as a length-switched `match` (O(1)) instead of scanning an 85-entry slice linearly.
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn is_inert(text: &str) -> bool {
     matches!(
         text,
@@ -274,7 +270,6 @@ impl InAttr {
 }
 
 /// The reading of an attribute's name.
-// #[blaze::max_complexity(O(1))]
 fn name(text: &str) -> Head {
     let text = text.strip_prefix("r#").unwrap_or(text);
     let tool = TOOLS.contains(&text);

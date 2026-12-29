@@ -12,7 +12,6 @@
 //!   [`ZirView`] columns directly (strictly gated on `!view.extensions.is_none()` so plain Rust
 //!   `edition = "2015"`..`"2024"` is 100% unaffected).
 
-// #![blaze::sans_io]
 
 use blake3::Hasher;
 use blaze_comptime_sys::comptime::{

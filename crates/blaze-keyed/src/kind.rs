@@ -8,7 +8,6 @@
 //! one generic function over `Inputs`; until then each kind's `key` is reviewed against its
 //! inputs struct, field for field.
 
-// #![blaze::sans_io]
 
 use core::{cmp::Ordering, fmt, hash, marker::PhantomData};
 

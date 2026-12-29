@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "deduplicating set/map and Vec container names checked by the token-level collect-then-iter lint"]
 //! `collect-then-iter` (`blaze::collect_then_iter`): warns by default on needless intermediate
 //! `.collect()` calls that defeat stream fusion (`stream_fusion` + `inline` + `SROA`):
 //! 1. Chained `.collect::<Vec<_>>().into_iter()` / `.collect().into_iter()` /

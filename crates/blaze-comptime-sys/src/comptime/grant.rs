@@ -4,7 +4,6 @@
 //! command unless [`Spawns::CMode`]. A proc macro's grants and a build script's are the two
 //! constructors of the one type ([`Grants::proc_macro`], [`Grants::build_script`]).
 
-// #![blaze::sans_io]
 
 use blaze_roots::{Mounts, Roots};
 

@@ -14,7 +14,6 @@
 //! What the lowering cannot read is a typed note ([`LowerNote`], [`WalkNote`], [`RootNote`])
 //! in the output, never dropped. No IO: the text and the files come in through the caller.
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::cmp::Ordering;
@@ -887,7 +886,6 @@ impl<'s> Cfg<'s> {
 /// attribute macros ([`PRELUDE_ATTR_MACROS`]); a `rustc_` name (no table lists them; only the
 /// toolchain's crates write them); a derive's helper (sent by `Lower::helper_checks`, after the
 /// item's derives, names-attr-4).
-// #[blaze::max_complexity(O(1))]
 fn cells_answer(path: &str) -> Option<&str> {
     let path = path.trim();
     match tool_segment(path) {

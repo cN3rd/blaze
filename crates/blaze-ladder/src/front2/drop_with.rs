@@ -8,7 +8,6 @@
 //! Zero stored allocators; every pattern struct is `Copy` and all transient buffers live in the
 //! caller's explicit allocator.
 
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 use blaze_typeck as tc;

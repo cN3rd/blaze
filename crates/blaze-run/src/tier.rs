@@ -24,7 +24,6 @@
 //! whose optimized code absorbed it: what a later edit of that callee takes back to fast code
 //! (run.md, "Open questions": live patching), and what a run's start need not look up.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 

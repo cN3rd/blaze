@@ -11,7 +11,6 @@
 //! record in columns a flush ([`crate::events`]), keys and numbers only. A viewer tails the
 //! streams of the runs a read lists.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 

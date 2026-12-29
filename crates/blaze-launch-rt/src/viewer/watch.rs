@@ -7,7 +7,6 @@
 //! ready without blocking. It holds no memory of its own (a fixed table of pidfds on Linux),
 //! so it is made before the viewer's thread and moved into it.
 
-// #![blaze::driver]
 
 use core::fmt;
 use std::os::fd::RawFd;

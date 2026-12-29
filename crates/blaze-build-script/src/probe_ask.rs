@@ -37,7 +37,6 @@
 //! and eyre's `status()`); rustix then removes its `-o` file and ignores the error. A script
 //! that reads the emitted file's content finds it absent (ENOENT), which none of tempo's does.
 
-// #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_pins::{COMMIT_HASH, RUSTC_V};

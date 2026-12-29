@@ -8,7 +8,6 @@
 //! form of a [`RelPath`] (no leading `/`, no empty, `.` or `..` segment), so it cannot reach
 //! outside its root either, and `**` mixed into a segment (`a**`) is refused here as ambiguous.
 
-// #![blaze::sans_io]
 
 extern crate alloc;
 use alloc::vec;

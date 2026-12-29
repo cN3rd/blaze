@@ -1,7 +1,6 @@
 //! Representational parametricity of one checked body. Only resolved operations
 //! and previously proved callee facts are evidence. An annotation is an obligation.
 //! Slot numbers follow the head's type substitutions, excluding const positions.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use hashbrown::HashSet;

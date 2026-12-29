@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "dyn keyword and GPU shader attribute spellings checked by the token-level dyn-dispatch-in-hot-loop lint"]
 //! `dyn-dispatch-in-hot-loop` (`blaze::dyn_dispatch_in_hot_loop`): warns on `dyn` trait-object
 //! casts, parameters, or locals (`&dyn ...`, `&mut dyn ...`, `&uniq dyn ...`, `Box<dyn ...>`)
 //! used or called inside a `for`/`while`/`loop` body, or anywhere inside `#[gpu::kernel]` /

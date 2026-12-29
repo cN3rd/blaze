@@ -1,6 +1,5 @@
 //! The bugs a control can plant in the layer (D165, rule 78). Shipped code passes `NoPlant`.
 
-// #![blaze::sans_io]
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SysPlant {

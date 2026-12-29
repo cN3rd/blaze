@@ -31,7 +31,6 @@
 //!   `edition = "blaze-2026.11"`.
 
 #![forbid(unsafe_code)]
-// #![blaze::sans_io]
 
 use core::fmt;
 

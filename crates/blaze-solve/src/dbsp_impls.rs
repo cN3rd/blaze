@@ -4,7 +4,6 @@
 //! the old row and an insertion of the new one, even when the impl's Def stays
 //! the same. A query sees its own head (or its numeric family), then blankets.
 
-// #![blaze::sans_io]
 
 use core::hash::Hash;
 

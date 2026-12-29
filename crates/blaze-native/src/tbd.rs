@@ -21,7 +21,6 @@
 //! - Any other form (another version, no install name, a relative one, a quoted name with an
 //!   escape in it, a key given twice) is refused by name ([`TbdError`]), never guessed.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

@@ -26,7 +26,6 @@
 //! longer than its own ([`OutputError`]): what a hostile script prints is bounded before it is
 //! read.
 
-// #![blaze::sans_io]
 
 /// Which spelling a line used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

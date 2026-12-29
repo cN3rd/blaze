@@ -1,7 +1,6 @@
 //! The chain of read-lists under a base, the lookup through it and the filing into it: the
 //! rule is in the module's doc.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};

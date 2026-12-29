@@ -1,7 +1,6 @@
 //! Generation-local extent locations. The reverse slot is updated on a swap
 //! so moving a key never scans either its old or its new segment.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::alloc::Allocator;

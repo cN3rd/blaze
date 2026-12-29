@@ -622,7 +622,6 @@ impl MacroTtTracker {
 }
 
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn hash_token_bytes(hash: &mut Hasher, kind: K, bytes: &[u8], joint: bool) {
     let [a, b] = u16::from(kind).to_le_bytes();
     let Ok(len) = u32::try_from(bytes.len()) else { return };
@@ -675,7 +674,6 @@ fn hash_expansion_token<const N: usize>(
     Some(())
 }
 
-// #[blaze::max_complexity(O(N))]
 fn hash_normalized_tokens<const N: usize>(
     mut hashes: [&mut Hasher; N], view: ZirView<'_>, range: RangeU32, preserve_adjacency: bool,
     contexts: &[[u8; 32]],
@@ -922,7 +920,6 @@ pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile) 
 }
 
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn sibling_key<'a>(view: &ZirView<'a>, item: usize) -> (u32, u8, &'a [u8], [u8; 32]) {
     let name = view.item_name_text(item).as_bytes();
     let head = if name.is_empty() { view.item_sig_hash.get(item).copied().unwrap_or_default() } else { [0; 32] };

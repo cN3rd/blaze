@@ -71,7 +71,6 @@ pub(crate) struct FixedFileSlot(pub u32);
 ///
 /// Allowed inside `#![blaze::sans_io]` state structs (`#[blaze::handle]`); carries zero executing
 /// authority and cannot be serialized to cache records.
-// #[blaze::handle]
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Handle<'io, K> {
     slot: u32,
@@ -151,7 +150,6 @@ pub struct ReadWrite;
 /// Has no `Drop`: must be consumed via `file.close()` (emitting a [`crate::request::Close`]
 /// request) or handed on to the next state. Writable files start in [`Unflushed`] and transition
 /// to [`Flushed`] only through `file.flush()`.
-// #[blaze::handle]
 #[derive(Debug)]
 pub struct File<'io, Mode> {
     id: FileId<'io>,
@@ -186,7 +184,6 @@ impl<'io, Mode> File<'io, Mode> {
 }
 
 /// Inert handle to a scoped directory in driver scope `'io`.
-// #[blaze::handle]
 #[derive(Debug)]
 pub struct Dir<'io, Mode = ReadWrite> {
     id: DirId<'io>,
@@ -227,7 +224,6 @@ impl<'io, Mode> Dir<'io, Mode> {
 }
 
 /// Linear handle to an open stream connection in driver scope `'io`.
-// #[blaze::handle]
 #[derive(Debug)]
 pub struct Conn<'io> {
     id: ConnId<'io>,
@@ -261,7 +257,6 @@ impl<'io> Conn<'io> {
 /// Linear handle to a bound stream listener in driver scope `'io`.
 ///
 /// Must be consumed via `listener.unlisten()` (emitting [`crate::request::Unlisten`]).
-// #[blaze::handle]
 #[derive(Debug)]
 pub struct Listener<'io> {
     id: ListenerId<'io>,
@@ -293,7 +288,6 @@ impl<'io> Listener<'io> {
 }
 
 /// Linear handle to a bound datagram socket in driver scope `'io`.
-// #[blaze::handle]
 #[derive(Debug)]
 pub(crate) struct Socket<'io> {
     id: SocketId<'io>,
@@ -327,7 +321,6 @@ impl<'io> Socket<'io> {
 /// Linear handle to a held advisory file lock in driver scope `'io`.
 ///
 /// Must be consumed via `lock.unlock()` (emitting [`crate::request::Unlock`]).
-// #[blaze::handle]
 #[derive(Debug)]
 pub struct Lock<'io> {
     id: LockId<'io>,
@@ -354,7 +347,6 @@ impl<'io> Lock<'io> {
 }
 
 /// Linear handle to a spawned child process in driver scope `'io`.
-// #[blaze::handle]
 #[derive(Debug)]
 pub(crate) struct Child<'io> {
     id: ChildId<'io>,
@@ -447,7 +439,6 @@ impl fmt::Display for LeakedHandles {
 }
 
 /// Options for [`HandleTable::new`] (`#[blaze::args]`, rule 83 `options-struct`).
-// #[blaze::args]
 pub(crate) struct HandleTableOpts<'io> {
     pub(crate) brand: Brand<'io>,
     pub(crate) max_slots: u32,

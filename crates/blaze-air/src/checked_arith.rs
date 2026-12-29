@@ -152,7 +152,6 @@ pub struct ProvenNoOverflowToken {
 
 impl ProvenNoOverflowToken {
     /// The caller supplies one proof for every arm of the refinement.
-    // #[blaze::pure]
     pub fn combine_union(tokens: &[Self]) -> Option<Self> {
         let (first, rest) = tokens.split_first()?;
         rest.iter().all(|token| token == first).then_some(*first)
@@ -430,21 +429,18 @@ fn shift(kind: IntKind, lhs: IntInterval, rhs: IntInterval, left: bool) -> Resul
     }
 }
 
-// #[blaze::pure]
 pub fn prove_no_overflow(
     op: CheckedArithOp, kind: IntKind, lhs: IntInterval, rhs: IntInterval,
 ) -> Result<(ProvenNoOverflowToken, IntInterval), OverflowWitness> {
     prove_no_overflow_for_target(op, kind, None, lhs, rhs)
 }
 
-// #[blaze::pure]
 pub fn prove_no_overflow_for_target(
     op: CheckedArithOp, kind: IntKind, ptr_bits: Option<TargetPtrBits>, lhs: IntInterval, rhs: IntInterval,
 ) -> Result<(ProvenNoOverflowToken, IntInterval), OverflowWitness> {
     prove_no_overflow_for_expr(0, op, kind, ptr_bits, lhs, rhs)
 }
 
-// #[blaze::pure]
 pub fn prove_no_overflow_for_expr(
     expr_index: u32, op: CheckedArithOp, kind: IntKind, ptr_bits: Option<TargetPtrBits>,
     lhs: IntInterval, rhs: IntInterval,

@@ -12,7 +12,6 @@
 //! test in `wait/tests.rs` stays for now: it also runs the reap through the direct driver,
 //! which is that driver's test.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::time::Duration;
@@ -242,7 +241,6 @@ fn reaps(
 /// child's world ([`Script`], `crate::world::children`) ends as [`reaps`] says. Its control is
 /// `the_oracle_catches_a_child_reaped_in_the_wait`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-// #[blaze::theorem]
 pub(crate) fn a_reaped_child_is_reported(
     running: bool,
     exited: i32,

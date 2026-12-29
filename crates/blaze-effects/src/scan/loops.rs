@@ -1,6 +1,5 @@
 //! Iterative Tarjan decomposition. Removing one proved header per component
 //! exposes precisely the cycles that can run forever without visiting it.
-// #![blaze::sans_io]
 
 use blaze_air::{AirBodyView, Span, StmtKind, air_stmt_succs};
 use alloc::vec::Vec;

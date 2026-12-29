@@ -25,7 +25,6 @@
 //! `/usr/bin/nm` (an xcrun shim). [`HostTool::programs_in`] names every program at its real
 //! path. A row with `env` is named to the script by that variable ([`tool_env`]: `NM`) and its
 //! folder is not on `PATH` ([`path_folders`]); a shelf row must have one.
-// #![blaze::sans_io]
 
 use blaze_pins::CLANG_PATH;
 

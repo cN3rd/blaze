@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "loop header, length, and mutating slice method names checked by the token-level indexed-slice-loop lint"]
 //! `indexed-slice-loop` (`blaze::indexed_slice_loop`): warns by default on manual indexed slice
 //! scans (`for i in 0..<expr>.len() { .. x[i] .. }` and `while i < <expr>.len() { .. x[i] .. }`)
 //! where `.iter()`, `.iter().enumerate()`, `.windows(2)`, `bstd::iter::zip_exact()`, or

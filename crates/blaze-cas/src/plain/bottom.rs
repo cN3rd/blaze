@@ -225,7 +225,6 @@ pub enum BottomPlant {
 /// device, and the file where there is one.
 #[derive(Clone, PartialEq, Eq, Debug)]
 // An error of this type is propagated or matched by variant.
-// #[blaze::must_handle]
 pub enum BottomError {
     /// Another holder has the device's lock.
     Held { device: FileName },

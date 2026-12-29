@@ -33,7 +33,6 @@
 //!   Any other program stays [`NotKept::Foreign`]. [`classify_with`] takes the workspace
 //!   binaries; [`classify`] knows none.
 
-// #![blaze::sans_io]
 
 use alloc::string::String;
 

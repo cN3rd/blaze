@@ -30,7 +30,6 @@
 
 #![no_std]
 #![feature(variant_count)]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

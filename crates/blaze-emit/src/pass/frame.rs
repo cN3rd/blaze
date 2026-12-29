@@ -52,7 +52,6 @@ use crate::scalar::{ceil_usize, vec_filled as filled};
 const MAX_SLOT_BITSET_WORDS: usize = 4_000_000;
 
 /// Largest prefix that fits both tables. Fewer than two slots cannot share storage.
-// #[blaze::pure]
 fn max_tracked_slots(blocks: usize, nonzero_len: usize) -> usize {
     let mut lo = 0usize;
     let mut hi = nonzero_len.min(MAX_SLOT_BITSET_WORDS.saturating_sub(blocks));

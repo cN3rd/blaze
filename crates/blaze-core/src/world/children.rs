@@ -11,7 +11,6 @@
 //! The model has no clock: when the child exits relative to the calls about it is the
 //! caller's to say, by calling [`Child::exit`] between them.
 
-// #![blaze::sans_io]
 
 /// Where a child is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -9,7 +9,6 @@
 //!   their enclosing `ItemKind::Trait` / `ItemKind::Impl`, and are erased before runtime body
 //!   lowering and codegen (never appearing as `ItemKind::Fn`/`Const`/`Type` children).
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use parser::SyntaxKind as K;

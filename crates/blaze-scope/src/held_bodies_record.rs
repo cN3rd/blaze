@@ -46,7 +46,6 @@
 //! - `strings`: `strings_len` bytes of UTF-8 strings in row order, checked once by
 //!   [`VerifiedHeldBodies::check`].
 
-// #![blaze::sans_io]
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;

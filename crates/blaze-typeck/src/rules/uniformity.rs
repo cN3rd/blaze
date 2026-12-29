@@ -21,7 +21,6 @@
 //!    Calling any callee requiring workgroup-uniform or subgroup-uniform control flow checks
 //!    `ctrl <= required` and emits [`DiagCode::DivergentConvergentCall`] pointing at BOTH the
 //!    convergent call expression and the divergent branch condition range.
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use blaze_ty::effect_ty::EffectSet;

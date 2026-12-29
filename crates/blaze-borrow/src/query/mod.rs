@@ -55,7 +55,6 @@
 //!
 //! Sans-IO, no allocation, no dependency: below every crate that asks or answers.
 
-// #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 
 #[cfg(test)]

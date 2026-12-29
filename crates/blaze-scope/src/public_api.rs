@@ -2,7 +2,6 @@
 //! indexes answer name lookups directly. A final section holds the reachable
 //! declarations, their signatures, and the impls on those definitions.
 
-// #![blaze::sans_io]
 
 use hashbrown::HashSet;
 use blaze_ids::id::{ContentId, ItemKey};

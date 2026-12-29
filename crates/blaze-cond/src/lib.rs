@@ -66,7 +66,6 @@
 
 #![no_std]
 // blaze's lints (`blaze::sans_io` on the modules) name their tool; inert under rustc.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

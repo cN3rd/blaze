@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "state enum and self.state match spellings checked by manual-state-machine"]
 //! `manual-state-machine` (`blaze::manual_state_machine`, deny-by-default): denies hand-rolled
 //! `enum *State` protocol enums and `match (self.state, ...)` / `match self.state` loops inside
 //! `#![blaze::sans_io]` crates, pointing to Blaze's verified `machine` + `terminal state` syntax.

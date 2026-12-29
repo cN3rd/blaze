@@ -1,5 +1,4 @@
 //! Sparse multiplication over packed Boolean relations and distributive gen/kill transfers.
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 use crate::Bound;

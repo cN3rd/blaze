@@ -39,7 +39,6 @@
 //! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, no production
 //! formatting or stored allocators (`cap::Vec` + `BrandedAlloc` + `DropWith`).
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

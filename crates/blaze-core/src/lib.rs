@@ -1619,7 +1619,6 @@ impl EffectKind {
 
 /// Chunks needed to hold `len`, including a final partial chunk. Zero width yields zero for empty
 /// input and saturates for nonempty input, which no finite number of chunks can hold.
-// #[blaze::pure]
 #[inline]
 pub(crate) const fn chunks_for(len: usize, chunk: usize) -> usize {
     if len == 0 {
@@ -1632,7 +1631,6 @@ pub(crate) const fn chunks_for(len: usize, chunk: usize) -> usize {
 }
 
 /// Widen a native byte count or address into a driver word.
-// #[blaze::pure]
 #[inline]
 const fn wide_len(n: usize) -> u64 {
     n as u64

@@ -24,7 +24,6 @@
 //!   that deserializes with serde stops on a missing field it does not default, so a field
 //!   cbindgen reads is never left out of any package.
 
-// #![blaze::sans_io]
 
 
 

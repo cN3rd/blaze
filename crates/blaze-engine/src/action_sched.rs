@@ -31,7 +31,6 @@
 //!   `engine_check.rs` to cut over its 4 legacy phase loops + `CoordinatorOp::Merge` in one
 //!   subtraction port.
 
-// #![blaze::sans_io]
 
 use core::hint;
 use core::sync::atomic::{self, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
@@ -315,7 +314,6 @@ impl ChaseLevDeque {
     }
 
     /// Owner-only LIFO push. Returns `Err(action)` if full or the next cursor would overflow.
-    // #[blaze::max_complexity(O(1))]
     pub fn push(&self, action: ActionId) -> Result<(), ActionId> {
         // MEMORY ORDERING (Lê et al. 2013, Fig. 4 / push):
         // - `bottom` is written exclusively by the owner, so `Relaxed` load sees our latest write.
@@ -338,7 +336,6 @@ impl ChaseLevDeque {
     }
 
     /// Owner-only LIFO pop from the `bottom` end.
-    // #[blaze::max_complexity(O(1))]
     pub fn pop(&self) -> Option<ActionId> {
         // MEMORY ORDERING (Lê et al. 2013, Fig. 4 / pop):
         // 1. A thief can acquire the decrement instead of the preceding push. Publish the
@@ -384,7 +381,6 @@ impl ChaseLevDeque {
     }
 
     /// Multi-thief FIFO steal from the `top` end.
-    // #[blaze::max_complexity(O(1))]
     pub fn steal(&self) -> Steal {
         // MEMORY ORDERING (Lê et al. 2013, Fig. 4 / steal):
         // 1. `top.load(Acquire)` orders with previous successful CAS increments of `top`.
@@ -423,7 +419,6 @@ impl ChaseLevDeque {
 
     /// Best-effort lock-free peek at the FIFO top item's LPT weight for heaviest-first stealing.
     #[inline]
-    // #[blaze::max_complexity(O(1))]
     pub fn peek_top_weight(&self, nodes: &[ActionNode]) -> Option<u32> {
         let t = self.top.value.load(Ordering::Acquire);
         let b = self.bottom.value.load(Ordering::Acquire);
@@ -437,7 +432,6 @@ impl ChaseLevDeque {
 
     /// Best-effort emptiness check used only by bounded stall detection.
     #[inline]
-    // #[blaze::max_complexity(O(1))]
     pub fn is_approx_empty(&self) -> bool {
         let t = self.top.value.load(Ordering::Acquire);
         let b = self.bottom.value.load(Ordering::Acquire);
@@ -873,7 +867,6 @@ pub struct FinalizedDeltas {
 
 impl FinalizedDeltas {
     /// Concatenates `slabs` in **O(p)** by computing only prefix-sum offsets (zero entry copying).
-    // #[blaze::max_complexity(O(N))]
     pub fn finalize(slabs: Vec<WorkerDeltaSlab>) -> Result<Self, SchedError> {
         let p = slabs.len();
         let Some(capacity) = p.checked_add(1) else {
@@ -1989,7 +1982,6 @@ where
 /// O(1) read-only work probe used by idle workers while peers are active, avoiding O(P^2)
 /// full-deque polling storms across P idle workers.
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn has_work_o1_probe(
     worker_id: usize,
     p: usize,
@@ -2018,7 +2010,6 @@ fn has_work_o1_probe(
     false
 }
 
-// #[blaze::max_complexity(O(N))]
 fn all_queues_approx_empty(state: &SharedState) -> bool {
     if !state.global.is_approx_empty() {
         return false;

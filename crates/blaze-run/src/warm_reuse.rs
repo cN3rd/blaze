@@ -20,7 +20,6 @@
 //! `as` casts, zero stored allocators. Sorting uses local scratch, and the returned plan
 //! owns its sorted slot vectors.
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec as CapVec;

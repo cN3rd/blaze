@@ -32,7 +32,6 @@
 //! Every method takes `&self` and is called from worker threads at once, for different units
 //! and items: a `Front` is `Sync`, and keeps nothing mutable it does not lock itself.
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 

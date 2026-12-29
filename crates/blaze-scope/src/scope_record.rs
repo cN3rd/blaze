@@ -45,7 +45,6 @@
 //! module's names, never its `macro_rules!` order: crate_scope.rs `write_records_in`), and the check
 //! refuses one that does, so [`ExportsScope`] answers those reads empty exactly as the scope does.
 
-// #![blaze::sans_io]
 
 use core::marker::PhantomData;
 use core::sync::atomic::AtomicU64;

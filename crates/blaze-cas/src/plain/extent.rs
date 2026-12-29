@@ -2,7 +2,6 @@
 //! so family, schema, logical identity and extent all participate in lookup.
 //! Placement and tail padding are physical and do not change that key.
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::fmt;
@@ -431,7 +430,6 @@ impl<'a> ExtentLend<'a> {
 }
 
 #[derive(Clone, Debug)]
-// #[blaze::must_handle]
 pub enum ExtentError {
     Misaligned,
     InvalidSpec,

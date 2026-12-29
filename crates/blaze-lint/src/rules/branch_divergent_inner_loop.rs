@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "GPU shader attribute and RayQuery method spellings checked by the token-level branch-divergent-inner-loop lint"]
 //! `branch-divergent-inner-loop` (`blaze::branch_divergent_inner_loop`): inside functions
 //! annotated with `#[gpu::kernel]` or `#[gpu::fragment]`, warns on unbounded or data-dependent
 //! `while` and `loop` constructs that cause warp/wavefront divergence across GPU lanes.

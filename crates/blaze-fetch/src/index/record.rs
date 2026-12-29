@@ -21,7 +21,6 @@
 //!
 //! A span is an offset and a length into the strings; `u32::MAX` as the offset is "none".
 
-// #![blaze::sans_io]
 
 use alloc::collections::TryReserveError;
 use alloc::string::String;

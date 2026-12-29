@@ -1,6 +1,5 @@
 //! Verified integer rewrites with edge-scoped facts and bounded shared-DAG extraction.
 //! General value numbering and reassociation belong to the canonical aegraph.
-// #![blaze::sans_io]
 
 use core::fmt;
 

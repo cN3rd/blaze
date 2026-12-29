@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "keyword spellings checked by temp-vec-between-loops"]
 //! `temp-vec-between-loops` (`blaze::temp_vec_between_loops`): warns when a fresh temporary
 //! `Vec`/`SVec` is populated in one `for` loop, immediately
 //! consumed linearly by the next `for` loop in the same block, and never returned or referenced

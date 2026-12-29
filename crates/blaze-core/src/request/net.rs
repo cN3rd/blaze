@@ -67,25 +67,21 @@ impl fmt::Display for NetError {
 // ---------------------------------------------------------------------------
 
 /// Options for binding a stream listener (`Effect::Listen`).
-// #[blaze::args]
 pub struct ListenOpts {
     pub(crate) addr: Address,
 }
 
 /// Options for connecting a stream socket (`Effect::Connect`).
-// #[blaze::args]
 pub struct ConnectOpts {
     pub(crate) addr: Address,
 }
 
 /// Options for sending caller-owned DMA bytes over a connection (`Effect::Send`).
-// #[blaze::args]
 pub struct SendFromOpts<'a> {
     pub(crate) buf: DmaBuf<'a>,
 }
 
 /// Options for receiving bytes into a caller-owned DMA buffer (`Effect::Recv`).
-// #[blaze::args]
 pub struct RecvIntoOpts<'a> {
     pub(crate) buf: DmaBuf<'a>,
 }

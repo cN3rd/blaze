@@ -17,7 +17,6 @@
 //! 3. **Convergent reduction uniformity**: rejects workgroup- or subgroup-convergent reductions
 //!    invoked under divergent control flow ([`Uniformity`]).
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;

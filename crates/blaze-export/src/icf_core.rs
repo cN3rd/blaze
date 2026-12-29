@@ -1,7 +1,6 @@
 //! Deterministic read-only data deduplication and relocation-normalized function folding.
 
 extern crate alloc;
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]

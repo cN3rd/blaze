@@ -122,7 +122,6 @@
 //! A failed task fails what depends on it and nothing else: a unit's dependents are never
 //! keyed, a program fails alone, and the request ends with every failure.
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 mod program;

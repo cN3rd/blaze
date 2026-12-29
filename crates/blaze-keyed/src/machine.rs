@@ -1,6 +1,5 @@
 //! The machine descriptor: one code path, sized by what the machine is (no "Mac mode").
 
-// #![blaze::sans_io]
 
 /// What the machine is, read once at start by the driver's host.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

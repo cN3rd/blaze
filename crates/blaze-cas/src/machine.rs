@@ -15,7 +15,6 @@
 //! - Bounded cancellation cleanup: `on_cancel` returns [`CancelAction::Cleanup`] closing any open
 //!   [`File`] and removing the temporary file within [`blaze_machine::GraceBudget`].
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;
@@ -47,7 +46,6 @@ pub enum CasPublishPlant {
 }
 
 /// Options for constructing [`CasRecordPublishMachine`] (`#[blaze::args]`, rule 83).
-// #[blaze::args]
 pub struct CasPublishOpts<'io, 'a> {
     /// Directory scope holding both `tmp` and `final_name`.
     pub dir: Dir<'io, ReadWrite>,

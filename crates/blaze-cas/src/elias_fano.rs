@@ -14,7 +14,6 @@
 //! ((value[i] - base) >> width) + i. At most 3*n high bits are needed, so
 //! select examines at most six words, regardless of the integer universe.
 //! Offsets should be supplied in alignment units to omit known zero bits.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::alloc::Allocator;

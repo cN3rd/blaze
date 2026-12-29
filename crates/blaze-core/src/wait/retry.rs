@@ -5,7 +5,6 @@
 //! ([`drive`]) against every run of answers the blocking call's world allows
 //! ([`a_wait_ends_by_its_deadline`]).
 
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use core::{fmt, time::Duration};
@@ -334,7 +333,6 @@ fn ends(mut retry: Retry, now: Duration) -> bool {
 /// `wait/tests.rs` follows drawn runs of the loop. Its control is
 /// `the_oracle_catches_a_retry_given_its_first_timeout_again`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-// #[blaze::theorem]
 pub(crate) fn a_retry_waits_what_is_left(
     deadline: Option<Deadline>,
     at: Duration,
@@ -355,7 +353,6 @@ pub(crate) fn a_retry_waits_what_is_left(
 /// wait's last reading do not all say "again": the deadline passes or the wait fails, naming
 /// the clock ([`ends`]). Its control is `the_oracle_catches_a_wait_that_never_gives_up`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-// #[blaze::theorem]
 pub(crate) fn a_stopped_clock_ends_the_wait(
     deadline: Option<Deadline>,
     at: Duration,
@@ -469,7 +466,6 @@ fn waits(
 /// Proved of every run, where the simulation test this replaced followed drawn ones. Its
 /// control is `the_oracle_catches_a_wait_given_its_first_timeout_again`.
 #[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
-// #[blaze::theorem]
 pub(crate) fn a_wait_ends_by_its_deadline(
     start: Duration,
     wait: Option<Duration>,

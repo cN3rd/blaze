@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "builtin attribute names read directly from tokens"]
 
 use crate::syntax::wide;
 use alloc::vec::Vec;
@@ -678,7 +677,6 @@ pub(crate) fn token_text(file: &ZirFile, token: u32) -> &str {
     }
 }
 
-// #[blaze::max_complexity(O(1))]
 fn push_inst(file: &mut ZirFile, spans: &mut Vec<ItemSpan>, tag: ZirTag, flag: u8,
     data: u64, tokens: RangeU32, item: u32) -> Result<u32, ParseError> {
     let inst = offset(file.tags.len())?;
@@ -711,7 +709,6 @@ fn reserve_items(file: &mut ZirFile, count: usize) -> Result<(), ParseError> {
     file.extra.try_reserve(words).map_err(ParseError::allocation)
 }
 
-// #[blaze::max_complexity(O(1))]
 fn add_item(file: &mut ZirFile, kind: ItemKind, parent: u32, token: u32) -> Result<u32, ParseError> {
     let item = offset(file.item_kind.len())?;
     if item == NONE { return Err(ParseError::TooLarge); }
@@ -863,7 +860,6 @@ fn finish_node(file: &mut ZirFile, spans: &mut [ItemSpan], frame: &Frame,
     Ok(())
 }
 
-// #[blaze::max_complexity(O(N))]
 fn finish_spans(file: &mut ZirFile, spans: &[ItemSpan]) -> Result<(), ParseError> {
     let words = spans.len().checked_mul(2).ok_or(ParseError::TooLarge)?;
     file.inst_span_delta.try_reserve(words).map_err(ParseError::allocation)?;
@@ -1031,7 +1027,6 @@ fn attribute(file: &ZirFile, at: u32) -> (ZirTag, u16) {
     }
 }
 
-// #[blaze::max_complexity(O(1))]
 fn qualified_attribute(file: &ZirFile, name: u32) -> bool {
     name.checked_add(1).is_some_and(|at| path_separator(file, at))
 }

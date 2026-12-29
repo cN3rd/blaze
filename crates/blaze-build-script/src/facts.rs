@@ -16,7 +16,6 @@
 //! A form not handled here is refused by name ([`FactRefused`]), never guessed. A fact reads no
 //! file: its record subject ([`subject`]) is its whole question.
 
-// #![blaze::sans_io]
 
 
 

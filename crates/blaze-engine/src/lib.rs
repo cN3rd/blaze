@@ -20,7 +20,6 @@
 //! Nothing here touches the system, keeps a clock or picks an allocator (rule 75).
 
 #![no_std]
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

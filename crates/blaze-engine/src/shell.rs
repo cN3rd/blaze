@@ -90,7 +90,6 @@
 //!   dispatch, its `failed` on a panic and engine_check.rs's `pool.run(&entered, ..)` loop for
 //!   the outline phase go.
 
-// #![blaze::sans_io]
 
 use blaze_drive::key::{self, Name};
 use blaze_ids::id::ContentId;

@@ -1,5 +1,4 @@
 //! Minimal perfect hashing with skewed buckets, byte pilots and an overflow remap.
-// #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
 use crate::splitmix64 as mix;

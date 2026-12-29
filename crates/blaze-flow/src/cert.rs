@@ -12,7 +12,6 @@
 //!   from the CFG using [`OutTargets`], which needs scratch space. It mints a [`FlowSafetyProof`] token
 //!   (rule 74) if and only if every entry invariant, statement safety obligation, and CFG edge
 //!   preservation inequality holds.
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 use core::fmt;

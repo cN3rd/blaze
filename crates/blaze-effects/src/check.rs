@@ -7,7 +7,6 @@
 //! (`fn bump(x: &mut u32)` is pure). A `&RefCell` parameter's interior is shared: mutating it is
 //! `state`. A closure's environment is its parameter 0 (`&Self` for `Fn`, by value for
 //! `FnOnce`): what it captures by shared reference and mutates is `state` the same way.
-// #![blaze::sans_io]
 
 use alloc::{collections::{BTreeMap, BTreeSet}, vec::Vec};
 use alloc::collections::TryReserveError;

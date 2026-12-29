@@ -1,6 +1,5 @@
 //! Deterministic reference execution of verified LIR.
 #![forbid(unsafe_code)]
-// #![blaze::sans_io]
 
 use core::num::NonZeroU8;
 use core::ops::Range;

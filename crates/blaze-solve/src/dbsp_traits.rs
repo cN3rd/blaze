@@ -21,7 +21,6 @@
 //!   must represent a valid `i32` net delta per distinct key before integration; overflowing or
 //!   negative-weight batches are rejected atomically without mutating state.
 
-// #![blaze::sans_io]
 
 use core::cmp::Ordering;
 use core::fmt;

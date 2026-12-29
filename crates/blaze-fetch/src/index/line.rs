@@ -19,7 +19,6 @@
 //! - keys the format gains later are let be: the registry's format grows, and a reader must
 //!   tolerate it.
 
-// #![blaze::sans_io]
 
 use alloc::collections::TryReserveError;
 use alloc::string::ToString;

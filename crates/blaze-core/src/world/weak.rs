@@ -77,7 +77,6 @@
 //!
 //! Values are `u64` (a `bool` is 0 or 1), message ids `u64`, threads `u8`.
 
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 

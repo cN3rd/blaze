@@ -11,7 +11,6 @@
 //! [`Rel::between`] is a plain value, which encodes an invalid forward edge past its range.
 //!
 //! [`Text`]: crate::Text
-// #![blaze::sans_io]
 
 use core::fmt;
 

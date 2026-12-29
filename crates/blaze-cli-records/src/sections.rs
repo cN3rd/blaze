@@ -57,7 +57,6 @@ pub const HEAD: usize = PLACES + SECTIONS * 16;
 pub const ALIGN: usize = 16;
 
 /// A resident byte slice is bounded by isize::MAX, leaving room for 15 padding bytes.
-// #[blaze::pure]
 pub fn next_section(payload: &[u8]) -> usize {
     (payload.len() + (ALIGN - 1)) & !(ALIGN - 1)
 }

@@ -1005,7 +1005,6 @@ impl core::error::Error for FormatError {}
 /// A walk shares proofs only while a guard keeps the same bytes borrowed. Recursive
 /// Record::check calls carry just the buffer, so locate its active walk by address and length.
 mod check_ctx {
-    // #![blaze::sans_io]
 
     use core::{
         any::TypeId,

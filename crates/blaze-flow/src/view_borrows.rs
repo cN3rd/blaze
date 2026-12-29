@@ -3,7 +3,6 @@
 //!
 //! Tracks active partial-borrow view loans per CFG point/scope using a 256-bit zero-alloc
 //! [`FieldMask`]. The checker is sans-IO and uses standard collection storage.
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 use core::cell::Cell;

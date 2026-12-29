@@ -7,7 +7,6 @@
 //! [`OwnNames`] alone answers them: the two worlds answer one question about one block, so a
 //! differential compares them (super::impl_table).
 
-// #![blaze::sans_io]
 
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{CrateRootBuilder, ItemKind, ModuleInfo, Namespace, ScopeBuilder};

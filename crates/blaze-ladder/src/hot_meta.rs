@@ -5,7 +5,6 @@
 //! (`MAGIC = *b"bzhot01\0"`) so the incremental builder and slot launcher can compare
 //! `old.sig_hash == new.sig_hash` in `O(1)` without re-parsing LIR or machine code.
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;

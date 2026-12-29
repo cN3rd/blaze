@@ -86,7 +86,6 @@ fn extensions_of(word: u32) -> Option<Extensions> {
 
 /// Validate the fields of every word while collecting extension marks in one pass.
 #[inline]
-// #[blaze::max_complexity(O(N))]
 fn validate_words(words: &[u32]) -> Result<Extensions, WordRefused> {
     let (kinds, editions, all) = words.iter().fold(
         (true, true, 0u32),

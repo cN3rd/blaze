@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "standard heap-allocating container names checked by the token-level alloc-in-loop lint"]
 //! `alloc-in-loop` (`blaze::alloc_in_loop`): warns by default on non-escaping fresh heap
 //! allocations inside `for`/`while`/`loop` bodies (`Vec::new`, `String::new`, `HashMap::new`,
 //! `BTreeMap::new`, `HashSet::new`, `BTreeSet::new`, `VecDeque::new`, `::with_capacity`,

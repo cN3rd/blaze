@@ -866,7 +866,6 @@ fn ix(len: usize) -> Result<u32, BuildError> {
 }
 
 #[inline]
-// #[blaze::max_complexity(O(1))]
 fn hash_proj_key(parent: PlaceId, projection: Proj) -> u64 {
     let p_hash = match projection {
         Proj::Field(index) => 1u64 ^ (u64::from(index) << 8),
@@ -1529,7 +1528,6 @@ let builder = self.air;        Ok(DirectAirLowering {
     }
 
     #[inline]
-    // #[blaze::max_complexity(O(1))]
     fn has_field_child(&self, base: PlaceId) -> bool {
         let idx = base.index();
         let word = idx / 64;

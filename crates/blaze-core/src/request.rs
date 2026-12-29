@@ -265,7 +265,6 @@ pub enum LockOutcome<'io> {
 // ---------------------------------------------------------------------------
 
 /// Options for opening a file under a directory handle.
-// #[blaze::args]
 pub struct OpenOpts {
     pub path: FileName,
     pub create: bool,
@@ -273,28 +272,24 @@ pub struct OpenOpts {
 }
 
 /// Options for a capped lent-slice read.
-// #[blaze::args]
 pub(crate) struct ReadOpts {
     pub(crate) at: ByteOffset,
     pub(crate) len: ByteLen,
 }
 
 /// Options for an owned-buffer positional read.
-// #[blaze::args]
 pub(crate) struct ReadIntoOpts<'a> {
     pub(crate) at: ByteOffset,
     pub(crate) buf: DmaBuf<'a>,
 }
 
 /// Options for an owned-buffer positional write.
-// #[blaze::args]
 pub struct WriteFromOpts<'a> {
     pub at: ByteOffset,
     pub buf: DmaBuf<'a>,
 }
 
 /// Options for reading a whole file into a caller buffer with an explicit byte cap.
-// #[blaze::args]
 pub(crate) struct ReadAllOpts<'a> {
     pub(crate) path: FileName,
     pub(crate) max: MaxBytes,
@@ -302,60 +297,51 @@ pub(crate) struct ReadAllOpts<'a> {
 }
 
 /// Options for renaming a file whose bytes have already been durably flushed.
-// #[blaze::args]
 pub struct RenameFlushedOpts {
     pub flushed: FlushedProof,
     pub to: FileName,
 }
 
 /// Options for an explicitly unsynced rename (named for its risk, rule 73 & 92).
-// #[blaze::args]
 pub struct RenameUnsyncedOpts {
     pub from: FileName,
     pub to: FileName,
 }
 
 /// Options for listing direct entries of a directory (`Effect::Entries`).
-// #[blaze::args]
 pub(crate) struct ListOpts {
     pub(crate) dir: DirName,
 }
 
 /// Options for truncating an open writable file to `len` bytes.
-// #[blaze::args]
 pub(crate) struct TruncateOpts {
     pub(crate) len: ByteOffset,
 }
 
 /// Options for acquiring a non-blocking advisory file lock (`Effect::Lock`).
-// #[blaze::args]
 pub(crate) struct LockOpts {
     pub(crate) path: FileName,
     pub(crate) mode: LockMode,
 }
 
 /// Options for kernel-level sparse data copy (`Effect::CopyData`).
-// #[blaze::args]
 pub(crate) struct CopyDataOpts {
     pub(crate) from: FileName,
     pub(crate) to: FileName,
 }
 
 /// Options for a durable atomic whole-file write (`Effect::Write`).
-// #[blaze::args]
 pub struct WriteDurableOpts<'a> {
     pub path: FileName,
     pub buf: DmaBuf<'a>,
 }
 
 /// Options for sleeping on the driver's monotonic/virtual clock (`Effect::Timer`).
-// #[blaze::args]
 pub(crate) struct SleepOpts {
     pub(crate) after: Duration,
 }
 
 /// Options for filling a caller-owned DMA buffer with secure random bytes (`Effect::Random`).
-// #[blaze::args]
 pub(crate) struct FillRandomOpts<'a> {
     pub(crate) buf: DmaBuf<'a>,
 }

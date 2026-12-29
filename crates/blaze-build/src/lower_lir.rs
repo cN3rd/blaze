@@ -1,5 +1,4 @@
 //! Lower checked Rust AIR to verified, target-layout LIR.
-// #![blaze::sans_io]
 
 
 use crate::layout::{PtrBytes, TargetLayout};

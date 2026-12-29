@@ -1,4 +1,3 @@
-// #![blaze::host_glue]
 //! Runs a native build script with an explicit environment (cargo's, with the
 //! real folders in place of the key's, and the pinned C toolchain's from
 //! [`blaze_build_script::toolchain::c_env`]), bounded output and a deadline.

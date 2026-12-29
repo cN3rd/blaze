@@ -1,4 +1,3 @@
-// #![blaze::spelling_table = "Option, Result, and control-flow spellings checked by manual-option-result-combinator"]
 //! `manual-option-result-combinator` (`blaze::manual_option_result_combinator`): warns on trivial
 //! 2-arm `match` expressions that simply re-wrap `Option` or `Result`
 //! (`match expr { Some(v) => Some(...), None => None }`,

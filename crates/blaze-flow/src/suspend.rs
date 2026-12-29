@@ -31,7 +31,6 @@
 //!
 //! Each fixed point counts its passes against `blocks * locals + 1` (rule 18): every pass but the
 //! last adds at least one bit to some block's row, and there are `blocks * locals` bits.
-// #![blaze::sans_io]
 
 use std::vec::Vec;
 

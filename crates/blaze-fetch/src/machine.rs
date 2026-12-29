@@ -14,7 +14,6 @@
 //! 4. [`FetchUnitReq::StorePut`] — stores the verified archive under `key` and completes with
 //!    [`FetchUnitOutcome::Fetched`].
 
-// #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
 use core::fmt;
@@ -166,7 +165,6 @@ impl fmt::Display for FetchUnitError {
 }
 
 /// Pinned crate specification given to [`FetchUnitMachine`].
-// #[blaze::args]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FetchUnitSpec {
     pub key: [u8; 32],

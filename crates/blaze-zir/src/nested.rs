@@ -25,7 +25,6 @@
 //! no statement with an item keyword (a field or a pattern is never one; `const { .. }` is told
 //! apart by its `{`), so every brace group is scanned alike.
 
-// #![blaze::spelling_table = "syntax and builtin spellings needed to summarize nested items before name resolution"]
 
 use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use alloc::vec::Vec;

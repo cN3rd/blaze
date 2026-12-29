@@ -11,7 +11,6 @@
 //!   reports malformed attributes without silent fallback (rule 3), and otherwise scans, solves
 //!   SCCs bottom-up, judges declared rows and bounded call arguments, and formats crisp findings
 //!   with full witness chains down to the primitive effect site.
-// #![blaze::sans_io]
 
 use core::fmt::{self, Write};
 

@@ -30,7 +30,6 @@
 //! The [`Effects`] kept while one record is made are that record's own, so every read that
 //! decided an answer is in its list (rule 21).
 
-// #![blaze::sans_io]
 
 use core::cell::{Cell, RefCell};
 

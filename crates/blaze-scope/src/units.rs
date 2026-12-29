@@ -32,7 +32,6 @@
 //! [`UnitCrates::join_scripts`] is given the script's outputs record; a unit with a build
 //! script and no record joined is counted apart ([`UnitCrates::build_scripts`]).
 
-// #![blaze::sans_io]
 
 use core::fmt;
 use core::fmt::Write as _;

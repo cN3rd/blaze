@@ -22,7 +22,6 @@
 //! field of a type that outlives one request may hold a `Kind::Root` or bytes read from the
 //! store, outside a `Memo` implementation.
 
-// #![blaze::sans_io]
 
 use alloc::vec::Vec;
 use alloc::collections::BTreeMap;

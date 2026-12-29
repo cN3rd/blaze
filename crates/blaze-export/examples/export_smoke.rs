@@ -18,7 +18,6 @@
 //! sans-IO.
 
 #![forbid(unsafe_code)]
-// #![blaze::host_glue]
 
 use core::fmt;
 use std::process::ExitCode;

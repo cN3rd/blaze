@@ -30,7 +30,6 @@
 //! vouches for one ([`Statement`]) live here once; the plain store's reader and writer and the
 //! remote's objects use these, and declare none of their own (rule 30).
 
-// #![blaze::sans_io]
 
 use alloc::string::String;
 use core::{alloc::Allocator, fmt, ops::{Deref, Range}};

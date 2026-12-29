@@ -11,7 +11,6 @@
 //! under [`LOCAL_TASKS`], run locally, because a round trip costs more than the task; a cold
 //! fan-out goes remote in batches.
 
-// #![blaze::sans_io]
 
 use core::{fmt, ops::Deref};
 

@@ -12,7 +12,6 @@
 //! `.gitmodules` does not name, and an entry with no gitlink, are not fetched (the former stays
 //! unpopulated in the served tree, and a read of it is refused by name there).
 
-// #![blaze::sans_io]
 
 use crate::Oid;
 use alloc::vec::Vec as CapVec;

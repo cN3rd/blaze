@@ -12,7 +12,6 @@
 #![cfg_attr(test, feature(default_field_values))]
 #![feature(allocator_ext, try_reserve_kind)]
 extern crate alloc;
-// #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 
 #[cfg(test)]

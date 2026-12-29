@@ -28,7 +28,6 @@
 //! - Idle expiry (rule 70): exits cleanly once both `active_viewers == 0` and `active_runs == 0`
 //!   continuously for `idle_expiry`.
 
-// #![blaze::driver]
 
 use base64::Engine as _;
 mod procfd;

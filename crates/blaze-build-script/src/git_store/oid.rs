@@ -1,7 +1,6 @@
 //! Git's object id: the SHA-1 of an object's kind, length and bytes. A name, never a proof
 //! (computed with the `sha1` crate).
 
-// #![blaze::sans_io]
 
 pub use blaze_ids::git_oid::Oid;
 

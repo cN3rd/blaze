@@ -26,7 +26,6 @@
 //! [`MemberRefusal::NoRecord`] and so demanded like a scope read; one whose record does not
 //! give the sequence the walk needs stays [`MemberRefusal::Textual`].
 
-// #![blaze::sans_io]
 
 use hashbrown::HashMap;
 use blaze_ids::id::ItemKey;

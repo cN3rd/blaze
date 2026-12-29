@@ -36,7 +36,6 @@
 //! `accept` (`fd`, `port`), `child` (`pid`, `name`), `lock` (`name`), `futex` (`address`),
 //! `file` (`fd`, `path`), `fd` (`fd`), `sleep`.
 
-// #![blaze::sans_io]
 
 use core::fmt::{self, Write};
 

@@ -17,7 +17,6 @@
 //! reading. The model makes a call at the reading itself, so a real call that starts later is
 //! one read later past its limit.
 
-// #![blaze::sans_io]
 
 use core::time::Duration;
 

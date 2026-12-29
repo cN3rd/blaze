@@ -9,7 +9,6 @@ pub(crate) use blaze_cfg_layout::scalar::{
 
 /// Round to any nonzero multiple, rejecting zero alignment and overflow.
 #[inline]
-// #[blaze::pure]
 pub(crate) const fn align_u64(n: u64, align: u64) -> Option<u64> {
     match n.checked_rem(align) {
         None => None,
@@ -19,7 +18,6 @@ pub(crate) const fn align_u64(n: u64, align: u64) -> Option<u64> {
 }
 
 #[inline]
-// #[blaze::pure]
 pub(crate) const fn align_u32(n: u32, align: u32) -> Option<u32> {
     match n.checked_rem(align) {
         None => None,

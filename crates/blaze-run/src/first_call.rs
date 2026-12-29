@@ -29,7 +29,6 @@
 //! Sans-IO: time is an event's field, every table is in the allocator its maker passes, and the
 //! effects go, in the order the driver must carry them, into the caller's buffer.
 
-// #![blaze::sans_io]
 
 use core::fmt;
 
