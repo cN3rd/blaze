@@ -19,6 +19,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
+use super::def_block_of;
 use core::cmp::Reverse;
 
 
@@ -124,19 +125,6 @@ fn spill_size_align(ty: Ty, ptr_bits: u32) -> Option<(u32, u32)> {
             Some((size, align))
         }
         Form::Scalable | Form::Compound => None,
-    }
-}
-
-/// Block where SSA value `v` is defined (`Invoke`/`InvokeIndirect`/`AsmBr` define at their normal
-/// target block's head).
-#[inline]
-fn def_block_of(view: &View<'_>, block_of: &[u32], v: usize) -> u32 {
-    let op = view.op(v);
-    if matches!(op, Op::Invoke | Op::InvokeIndirect | Op::AsmBr) {
-        let at = to_idx(at_u32(view.data, v));
-        if op == Op::AsmBr { at_u32(view.extra, at + 1) } else { at_u32(view.extra, at + 2) }
-    } else {
-        at_u32(block_of, v)
     }
 }
 

@@ -516,3 +516,18 @@ impl core::error::Error for SimplifyError {
         }
     }
 }
+
+/// Returns the block where value `v` is defined (handling `Invoke`/`InvokeIndirect`/`AsmBr`
+/// whose result is defined at the head of their normal target block).
+#[inline]
+pub(super) fn def_block_of(view: &View<'_>, block_of: &[u32], v: usize) -> u32 {
+    let op = view.op(v);
+    if matches!(op, Op::Invoke | Op::InvokeIndirect | Op::AsmBr) {
+        let at = to_idx(at_u32(view.data, v));
+        // Invoke/InvokeIndirect: [Ref/Value, Sig, NormalBlock, UnwindBlock, Values]
+        // AsmBr: [Asm, FallthroughBlock, Blocks, Values]
+        if op == Op::AsmBr { at_u32(view.extra, at + 1) } else { at_u32(view.extra, at + 2) }
+    } else {
+        at_u32(block_of, v)
+    }
+}

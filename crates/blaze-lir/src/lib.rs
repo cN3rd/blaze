@@ -285,7 +285,7 @@ pub use flags::{
     AlgebraicLaws, AtomicRmw, FlagClass, FlagKind, Flags, FloatCond, IntCond, Ordering,
 };
 pub use func::PositionField;
-pub use func::{Block, BlockKind, Func, Head, LirTables, LirTablesView, Value, View};
+pub use func::{Block, BlockKind, Func, Head, LirTables, LirTablesView, Value, View, views_equal};
 pub use op::{
     ALL_OPS, ConversionOp, End, Field, GpuBuiltinKind, GpuDerivKind, Info, Layout, LegalOp,
     NonCpuOp, Op, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, gpu_barrier,

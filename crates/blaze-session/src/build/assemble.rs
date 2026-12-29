@@ -726,7 +726,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
 
 /// Checks whether a `bzcode10` [`RecordView`] references any Rust thread-local symbol
 /// (`Space::Tls`, `tls_getter_symbol`, or `tls_desc_symbol`).
-pub(super) fn code_touches_tls(
+pub(crate) fn code_touches_tls(
     view: &RecordView<'_>,
     getter: CodeSymbol,
     descriptor: CodeSymbol,

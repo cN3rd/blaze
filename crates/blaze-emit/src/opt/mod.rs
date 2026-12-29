@@ -33,6 +33,7 @@
 //!    runs. The chosen selector's refusal is [`crate::EmitError::Selector`] (a bug of its subset
 //!    check), never a second selector or the Reference tier.
 
+use blaze_lir::views_equal;
 use blaze_abi::plans;
 pub use blaze_abi::{abi, soft_fp_abi};
 pub use blaze_enc_a64::sme2;
@@ -549,17 +550,6 @@ fn block0_has_cfg_branch(view: blaze_lir::View<'_>) -> bool {
     }
     let term = view.terminator(Block(0));
     matches!(view.op(term), Op::Br | Op::Switch | Op::Jump)
-}
-
-#[inline]
-fn views_equal(a: blaze_lir::View<'_>, b: blaze_lir::View<'_>) -> bool {
-    a.ops == b.ops
-        && a.flags == b.flags
-        && a.tys == b.tys
-        && a.data == b.data
-        && a.extra == b.extra
-        && a.block_starts == b.block_starts
-        && a.block_kinds == b.block_kinds
 }
 
 /// Tiny loop-free scalar bodies qualify for abbreviated mid-end processing.

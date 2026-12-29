@@ -2124,3 +2124,15 @@ impl<'a> View<'a> {
         self.try_asm_operands_of(id).unwrap_or(&[])
     }
 }
+
+/// Two bodies hold the same code: every column of their operations and blocks is equal.
+#[inline]
+pub fn views_equal(a: View<'_>, b: View<'_>) -> bool {
+    a.ops == b.ops
+        && a.flags == b.flags
+        && a.tys == b.tys
+        && a.data == b.data
+        && a.extra == b.extra
+        && a.block_starts == b.block_starts
+        && a.block_kinds == b.block_kinds
+}

@@ -10,6 +10,7 @@
 //! the current command's wave 1 `Script`/`CrateScope` tasks and every subsequent command reuse
 //! them directly.
 
+use crate::build::assemble::code_touches_tls;
 use core::cell::RefCell;
 use core::fmt::Write as _;
 use std::collections::HashMap;
@@ -6385,19 +6386,6 @@ fn encode_bare_instance<'a>(
             .map_err(|e| SelfCompileError::Failed(std::format!("encode instance name: {e}")))?;
         Ok((fn_symbol_of_name(name.as_slice()), name))
     }
-}
-
-fn code_touches_tls(view: &RecordView<'_>, getter: CodeSymbol, descriptor: CodeSymbol) -> bool {
-    for i in 0..view.targets() {
-        let t = view.target(i);
-        match t.space {
-            Space::Tls => return true,
-            Space::Func if t.symbol == getter => return true,
-            Space::Static if t.symbol == descriptor => return true,
-            Space::Func | Space::Static | Space::Vtable | Space::Outside | Space::WeakOutside => {}
-        }
-    }
-    false
 }
 
 /// Position-bearing rows come first in dispatch order. Claim them individually so a short

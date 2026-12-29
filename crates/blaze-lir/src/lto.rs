@@ -18,6 +18,7 @@
 use alloc::vec::Vec;
 
 use crate::{GuardedVec, guard_filled, guard_vec, scratch_vec};
+use crate::func::views_equal;
 use alloc::vec::Vec as OwnVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -399,17 +400,6 @@ impl Bodies for ModuleBodies<'_> {
     fn position(&self, item: u128, site: u32) -> Option<(u32, u32)> {
         self.external.position(item, site)
     }
-}
-
-#[inline]
-fn views_equal(a: View<'_>, b: View<'_>) -> bool {
-    a.ops == b.ops
-        && a.flags == b.flags
-        && a.tys == b.tys
-        && a.data == b.data
-        && a.extra == b.extra
-        && a.block_starts == b.block_starts
-        && a.block_kinds == b.block_kinds
 }
 
 #[inline]

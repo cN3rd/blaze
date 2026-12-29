@@ -22,7 +22,7 @@
 //!         -> assemble_export_rows [assemble.rs] (fused parallel TLS detection) -> link_export_program [link.rs] -> atomic publish
 //! ```
 
-mod assemble;
+pub(crate) mod assemble;
 mod bundle;
 mod completeness;
 mod error;

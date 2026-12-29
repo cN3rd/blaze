@@ -31,6 +31,7 @@
 //! allocator only.
 
 
+use super::dce::clear_code_columns;
 use super::{
     SimplifyError,
     alias::provably_noalias_bases,
@@ -193,18 +194,6 @@ fn push_target_intrinsic(
         func.extra.push(arg);
     }
     push_inst(func, Op::TargetIntrinsic, Flags::NONE, ret_ty, idx, 0)
-}
-
-fn clear_func_code(func: &mut Func) {
-    func.ops.clear();
-    func.flags.clear();
-    func.tys.clear();
-    func.data.clear();
-    func.extra.clear();
-    func.attrs.clear();
-    func.locs.clear();
-    func.block_starts.clear();
-    func.block_kinds.clear();
 }
 
 /// Ensures target intrinsic `name` with signature `(params...) -> ret` exists in `func.intrinsics`,
@@ -1338,7 +1327,7 @@ fn apply_lut_plan(
     let orig_exit_new = if is_single { at(&blk_map, to_idx(single_exit_old)) } else { NONE };
 
     let mut func = view.to_func_in();
-    clear_func_code(&mut func);
+    clear_code_columns(&mut func);
 
     // Register the needed NEON intrinsic(s) in canonical table order.
     let tbl_id = if plan.mode.is_64() {
@@ -2081,7 +2070,7 @@ fn apply_dotprod_plan(
     let orig_exit_new = if is_single { at(&blk_map, to_idx(single_exit_old)) } else { NONE };
 
     let mut func = view.to_func_in();
-    clear_func_code(&mut func);
+    clear_code_columns(&mut func);
 
     let dot_name = match plan.signedness {
         DotSignedness::Signed => NEON_SDOT_INTRINSIC,
@@ -2727,7 +2716,7 @@ pub fn lower_sorting_networks(
     }
 
     let mut func = view.to_func_in();
-    clear_func_code(&mut func);
+    clear_code_columns(&mut func);
 
     let mut val_map = super::scratch_filled(len, NONE);
     let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
@@ -3201,7 +3190,7 @@ pub fn lower_crc_unrolled(func: &mut Func) -> bool {
     }
     let mapped = |v: Value| at(&map, v.index());
     let mut out = view.to_func_in();
-    clear_func_code(&mut out);
+    clear_code_columns(&mut out);
     let mut plans = plans.iter().copied().peekable();
     for b in 0..view.blocks() {
         out.block_starts.push(to_u32(out.ops.len()));
@@ -4158,7 +4147,7 @@ fn apply_crc32_plan(
         if single_exit_old != NONE { at(&blk_map, to_idx(single_exit_old)) } else { NONE };
 
     let mut func = view.to_func_in();
-    clear_func_code(&mut func);
+    clear_code_columns(&mut func);
 
     let crc32b_id = ensure_intrinsic(&mut func, A64_CRC32B_INTRINSIC, &[Ty::I32, Ty::I32], Ty::I32);
     let crc32x_id = ensure_intrinsic(&mut func, A64_CRC32X_INTRINSIC, &[Ty::I32, Ty::I64], Ty::I32);
