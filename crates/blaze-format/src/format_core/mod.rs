@@ -1,7 +1,6 @@
 //! blaze v2's data format (docs/plan/design/bottom.md section 13): **the bytes in memory are the
-//! bytes on disk**. This crate is the part that defines and reads records, the checked
-//! little-endian [`cursor`] and the [`leb`] codec. Their writers and [`derive_record`] encoders
-//! append to `alloc::vec::Vec<u8>`.
+//! bytes on disk**. This module is the part that defines and reads records. Its writers and
+//! [`derive_record`] encoders append to `alloc::vec::Vec<u8>`.
 //!
 //! A long-lived structure (a query's result, a pack of the store, the daemon's image) is a
 //! tree of [`Record`]s in one byte buffer: no pointer, no `Arc`, aligned, little-endian, and
@@ -70,10 +69,8 @@ pub(crate) fn must_some<T>(value: Option<T>, msg: &str) -> T {
     }
 }
 
-pub mod cursor;
 pub mod declared;
 pub mod derive_record;
-pub mod leb;
 mod offset;
 mod placed;
 mod planted;
