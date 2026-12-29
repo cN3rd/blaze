@@ -201,64 +201,7 @@ fn u32_of(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// Plan for replacing 64-bit unsigned division `n / d` (`d >= 3`, non-power-of-2) with `umulh`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum MagicUdiv64 {
-    /// `d > u64::MAX / 2`: `n / d == u64::from(n >= d)` (single `cmp + cset hs`!).
-    CompareGe(u64),
-    /// Direct multiply-high: `umulh(n, magic) >> shift`.
-    MulShift { magic: u64, shift: u32 },
-    /// Overflowing-magic form: `q = umulh(n, magic); (((n - q) >> 1) + q) >> post_shift`.
-    MulAddShift { magic: u64, post_shift: u32 },
-}
-
-/// Computes the exact Granlund–Montgomery magic multiplier for 64-bit unsigned division by `d`.
-///
-/// Returns `None` for `d == 0`, `d == 1`, or powers of 2 (which strength-reduce to `lsr`).
-/// Exact for every `n` in `0..=u64::MAX`.
-pub(crate) fn compute_magic_udiv64(d: u64) -> Option<MagicUdiv64> {
-    if d <= 2 || d.is_power_of_two() {
-        return None;
-    }
-    if d > (u64::MAX / 2) {
-        return Some(MagicUdiv64::CompareGe(d));
-    }
-    let d128 = u128::from(d);
-    let max_n = u128::from(u64::MAX);
-    // Largest n <= 2^64 - 1 with n ≡ -1 (mod d): nc = floor(2^64 / d) * d - 1.
-    let two64 = 1u128 << 64;
-    let nc = two64 - (two64 % d128) - 1;
-
-    // 1. Try direct `umulh(n, m) >> shift` (`m < 2^64`).
-    for shift in 0..63u32 {
-        let two_p = 1u128 << (64 + shift);
-        let rem = two_p % d128;
-        let delta = d128 - rem;
-        let m = (two_p + delta) / d128;
-        if m <= max_n && nc.checked_mul(delta).is_some_and(|p| p < two_p) {
-            if let Ok(magic) = u64::try_from(m) {
-                return Some(MagicUdiv64::MulShift { magic, shift });
-            }
-        }
-    }
-
-    // 2. Overflowing-magic form (`2^64 <= m < 2^65`, `shift >= 1`).
-    for shift in 1..64u32 {
-        let two_p = 1u128 << (64 + shift);
-        let rem = two_p % d128;
-        let delta = d128 - rem;
-        let m = (two_p + delta) / d128;
-        if m > max_n && m < (two64 << 1) && nc.checked_mul(delta).is_some_and(|p| p < two_p) {
-            if let Ok(magic) = u64::try_from(m - two64) {
-                return Some(MagicUdiv64::MulAddShift {
-                    magic,
-                    post_shift: shift - 1,
-                });
-            }
-        }
-    }
-    None
-}
+pub(crate) use blaze_lir::simplify::aegraph::{MagicUdiv64, compute_magic_udiv64};
 
 /// Marks AArch64 tail calls (`b` / `br` after the epilogue). Direct calls require Branch26 mode.
 pub(crate) fn detect_tail_calls(

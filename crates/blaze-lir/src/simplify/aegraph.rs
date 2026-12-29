@@ -43,7 +43,7 @@ use crate::{
 
 /// Plan for replacing 64-bit unsigned division `n / d` (`d >= 3`, non-power-of-2) with `umulh`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum MagicUdiv64 {
+pub enum MagicUdiv64 {
     /// `d > u64::MAX / 2`: `n / d == u64::from(n >= d)` (single `cmp + cset hs`!).
     CompareGe(u64),
     /// Direct multiply-high: `umulh(n, magic) >> shift`.
@@ -56,7 +56,7 @@ enum MagicUdiv64 {
 ///
 /// Returns `None` for `d == 0`, `d == 1`, or powers of 2 (which strength-reduce to `lsr`).
 /// Exact for every `n` in `0..=u64::MAX`.
-fn compute_magic_udiv64(d: u64) -> Option<MagicUdiv64> {
+pub fn compute_magic_udiv64(d: u64) -> Option<MagicUdiv64> {
     if d <= 2 || d.is_power_of_two() {
         return None;
     }
