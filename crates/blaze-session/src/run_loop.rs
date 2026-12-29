@@ -625,6 +625,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[expect(unsafe_code, reason = "test resets inherited SIGINT and raises it on the test thread")]
     fn foreground_guard_coexists_with_command_interrupt_and_relays_sigterm() {
         if std::env::var_os("BLAZE_SIGNAL_TEST_CHILD").is_none() {
             let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
@@ -651,14 +652,19 @@ mod tests {
             }
             true
         }
+        // Background shells can pass SIG_IGN to Cargo and its test children. The command
+        // deliberately preserves ignored dispositions; this test must actually install a handler.
+        // SAFETY: reset only in the isolated child before installing its signal guard.
+        unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL); }
         let command = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) })
             .expect("install command signals");
         let token = command.token();
         {
             let mut foreground = ForegroundGuard::enter().expect("foreground command");
-            signal("INT");
-            // Foreground SIGINT is ignored and produces no observable event; let delivery run.
-            std::thread::sleep(Duration::from_millis(20));
+            // This ignored signal has no observable event. Deliver it on this thread before
+            // changing modes so a later command SIGINT cannot coalesce with it while pending.
+            // SAFETY: the foreground guard handles SIGINT in the current thread.
+            assert_eq!(unsafe { libc::raise(libc::SIGINT) }, 0);
             assert!(!token.is_cancelled(), "foreground SIGINT belongs to the program");
             assert!(!foreground.take_terminate(Duration::ZERO));
             signal("TERM");
