@@ -641,19 +641,32 @@ mod tests {
             assert!(std::process::Command::new("/bin/kill").args(["-s", name,
                 &std::process::id().to_string()]).status().expect("send signal").success());
         };
+        fn wait_for(mut ready: impl FnMut() -> bool) -> bool {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while !ready() {
+                if std::time::Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            true
+        }
         let command = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) })
             .expect("install command signals");
         let token = command.token();
         {
             let mut foreground = ForegroundGuard::enter().expect("foreground command");
             signal("INT");
+            // Foreground SIGINT is ignored and produces no observable event; let delivery run.
+            std::thread::sleep(Duration::from_millis(20));
             assert!(!token.is_cancelled(), "foreground SIGINT belongs to the program");
             assert!(!foreground.take_terminate(Duration::ZERO));
             signal("TERM");
-            assert!(foreground.take_terminate(Duration::ZERO), "SIGTERM reaches run-loop relay");
+            assert!(wait_for(|| foreground.take_terminate(Duration::from_millis(1))), "SIGTERM reaches run-loop relay");
             assert!(!foreground.take_terminate(Duration::ZERO), "taken only once");
         }
         signal("INT");
+        assert!(wait_for(|| token.is_cancelled()), "command SIGINT reaches the token");
         assert!(token.is_cancelled());
         assert_eq!(token.reason(), Some(By::Interrupt));
         assert_eq!(token.exit_code(), Some(130));
