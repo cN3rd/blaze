@@ -1,6 +1,6 @@
 [package]
 name = "blaze-ladder"
-description = "The `blaze run` walking skeleton (crates/blaze-cli/tests/ladder/README.md): a program's source files to running code in this process, through ZIR lowering, scoped names and type checking; the README lists its remaining shortcuts"
+description = "The front end (front2: names, heads, impl buckets and per-body checking), the JIT back half (instances, code records, placement, native links, shims) and the AOT/LTO export driver"
 publish = false
 
 version.workspace = true

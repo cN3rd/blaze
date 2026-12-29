@@ -1,6 +1,6 @@
 [package]
 name = "blaze-core"
-description = "blaze's effect and completion types and their deterministic simulation and threads drivers"
+description = "blaze's I/O driver layer (effects, completions, the threads driver and the deterministic simulation) and its operating-system helpers"
 publish = false
 
 version.workspace = true

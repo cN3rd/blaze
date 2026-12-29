@@ -1,6 +1,6 @@
 [package]
 name = "blaze-emit"
-description = "The baseline tier: one LIR function to AArch64 machine code in one pass, no optimization, every value in a stack slot, the platform's C convention, calls through slot words; the first backend that runs `blaze run` (crates/blaze-cli/tests/ladder/README.md)"
+description = "LIR to machine code: the fast AArch64 and x86-64 emitters and the MidOpt/Opt machine tiers (instruction selection, machine optimization, x86-64 backend)"
 publish = false
 
 version.workspace = true
