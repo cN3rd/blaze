@@ -124,8 +124,6 @@ pub(crate) type ConnId<'io> = Handle<'io, ConnKind>;
 pub(crate) type ListenerId<'io> = Handle<'io, ListenerKind>;
 pub(crate) type SocketId<'io> = Handle<'io, SocketKind>;
 pub(crate) type ChildId<'io> = Handle<'io, ChildKind>;
-pub(crate) type WatchId<'io> = Handle<'io, WatchKind>;
-pub(crate) type MapId<'io> = Handle<'io, MapKind>;
 pub(crate) type LockId<'io> = Handle<'io, LockKind>;
 
 // ---------------------------------------------------------------------------

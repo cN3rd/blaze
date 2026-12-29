@@ -503,14 +503,6 @@ impl DirName {
             }
         }
     }
-
-    /// The directory as a path under `root`: `root` itself for [`DirName::Root`].
-    pub(crate) fn path_under(&self, root: &std::path::Path) -> std::path::PathBuf {
-        match self {
-            DirName::Root => root.to_path_buf(),
-            DirName::Named(dir) => root.join(dir.as_str()),
-        }
-    }
 }
 
 impl From<FileName> for DirName {
@@ -1459,83 +1451,6 @@ impl Effect {
 
     pub fn tag(&self) -> Tag {
         self.meta().tag
-    }
-
-    /// A lent driver (bstd `io::LentDriver`) uses this to assign the backend's tag
-    /// to each effect and map its completion back to the original tag.
-    pub(crate) fn tag_mut(&mut self) -> &mut Tag {
-        match self {
-            Self::ReadAll { tag, .. } => tag,
-            Self::Read { tag, .. } => tag,
-            Self::ReadInto { tag, .. } => tag,
-            Self::ReadMany { tag, .. } => tag,
-            Self::WriteFrom { tag, .. } => tag,
-            Self::ReadLink { tag, .. } => tag,
-            Self::Append { tag, .. } => tag,
-            Self::Sync { tag, .. } => tag,
-            Self::Barrier { tag, .. } => tag,
-            Self::WriteBack { tag, .. } => tag,
-            Self::SyncDir { tag, .. } => tag,
-            Self::Truncate { tag, .. } => tag,
-            Self::Write { tag, .. } => tag,
-            Self::WriteUnsynced { tag, .. } => tag,
-            Self::List { tag, .. } => tag,
-            Self::WriteAt { tag, .. } => tag,
-            Self::Rename { tag, .. } => tag,
-            Self::RenameUnsynced { tag, .. } => tag,
-            Self::Mode { tag, .. } => tag,
-            Self::Seal { tag, .. } => tag,
-            Self::Private { tag, .. } => tag,
-            Self::Times { tag, .. } => tag,
-            Self::Clone { tag, .. } => tag,
-            Self::CopyData { tag, .. } => tag,
-            Self::Prewarm { tag, .. } => tag,
-            Self::Link { tag, .. } => tag,
-            Self::Stat { tag, .. } => tag,
-            Self::Lstat { tag, .. } => tag,
-            Self::Remove { tag, .. } => tag,
-            Self::Lock { tag, .. } => tag,
-            Self::Unlock { tag, .. } => tag,
-            Self::Watch { tag, .. } => tag,
-            Self::Journal { tag, .. } => tag,
-            Self::Unwatch { tag, .. } => tag,
-            Self::Stamp { tag, .. } => tag,
-            Self::Entries { tag, .. } => tag,
-            Self::Flush { tag, .. } => tag,
-            Self::Timer { tag, .. } => tag,
-            Self::Map { tag, .. } => tag,
-            Self::MapWrite { tag, .. } => tag,
-            Self::Spawn { tag, .. } => tag,
-            Self::Kill { tag, .. } => tag,
-            Self::Listen { tag, .. } => tag,
-            Self::Unlisten { tag, .. } => tag,
-            Self::Connect { tag, .. } => tag,
-            Self::Recv { tag, .. } => tag,
-            Self::Send { tag, .. } => tag,
-            Self::Hangup { tag, .. } => tag,
-            Self::Pressure { tag, .. } => tag,
-            Self::Bind { tag, .. } => tag,
-            Self::SendTo { tag, .. } => tag,
-            Self::RecvFrom { tag, .. } => tag,
-            Self::Unbind { tag, .. } => tag,
-            Self::Resolve { tag, .. } => tag,
-            Self::ReadStdin { tag, .. } => tag,
-            Self::WriteOut { tag, .. } => tag,
-            Self::Now { tag, .. } => tag,
-            Self::Random { tag, .. } => tag,
-            Self::Roots { tag, .. } => tag,
-            Self::MakeDir { tag, .. } => tag,
-            Self::RemoveDir { tag, .. } => tag,
-            Self::Ancestors { tag, .. } => tag,
-            Self::Above { tag, .. } => tag,
-            Self::Allocate { tag, .. } => tag,
-            Self::Discard { tag, .. } => tag,
-            Self::ReadAdvise { tag, .. } => tag,
-            Self::Swap { tag, .. } => tag,
-            Self::WriteMany { tag, .. } => tag,
-            Self::TruncateExisting { tag, .. } => tag,
-            Self::SyncExisting { tag, .. } => tag,
-        }
     }
 }
 

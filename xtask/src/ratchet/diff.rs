@@ -8,12 +8,6 @@ use std::{
 use super::{BaseError, commit_id};
 use crate::util::checkout::git;
 
-/// The lines each file has that a base did not, from `git diff --unified=0`'s hunks: by path
-/// from the root, the line numbers in the tree.
-pub(crate) fn added_lines(diff: &str) -> Result<BTreeMap<String, BTreeSet<usize>>, BaseError> {
-    since_of(diff).map(|it| it.added)
-}
-
 /// What the tree says of itself against a base, from one `git diff --break-rewrites --find-renames
 /// --unified=0`: the lines each file has that the base did not (a renamed file's against the
 /// file it was renamed from, so a file moved unchanged adds none), and each file git finds
@@ -23,13 +17,6 @@ pub(crate) fn added_lines(diff: &str) -> Result<BTreeMap<String, BTreeSet<usize>
 pub(crate) struct Since {
     pub added: BTreeMap<String, BTreeSet<usize>>,
     pub renamed: Vec<(String, String)>,
-}
-
-impl Since {
-    /// Whether the line `line` (from 1) of the file `path` was added since the base.
-    pub(crate) fn is_added(&self, path: &str, line: usize) -> bool {
-        self.added.get(path).is_some_and(|lines| lines.contains(&line))
-    }
 }
 
 /// [`Since`] from the text of `git diff --find-renames --unified=0`.

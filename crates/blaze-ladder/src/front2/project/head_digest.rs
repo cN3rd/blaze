@@ -71,34 +71,6 @@ impl core::fmt::Display for HeadDigestError {
     }
 }
 
-/// Whether a fact of a body's read list is about a head: a fn's signature, an item's
-/// predicates, an ADT's definition, a trait's definition, an impl's header, a container's
-/// member by name, an associated item's parent, an item's attributes or const parameters, an
-/// associated type's generics. The rest are names, buckets, lang items or body records.
-pub(crate) const fn reads_a_head(kind: FactKind) -> bool {
-    matches!(
-        kind,
-        FactKind::Head
-            | FactKind::BorrowHead
-            | FactKind::Predicates
-            | FactKind::Adt
-            | FactKind::BorrowAdt
-            | FactKind::TraitDef
-            | FactKind::ImplHeader
-            | FactKind::AssocItem
-            | FactKind::AssocParent
-            | FactKind::Attrs
-            | FactKind::ConstParams
-            | FactKind::AssocGenerics
-            | FactKind::TypeAlias
-            | FactKind::MemberVisible
-            | FactKind::MemberUnstable
-            | FactKind::AdtHeader
-            | FactKind::ConstCall
-            | FactKind::SameCrate
-    )
-}
-
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// The written types of `want`'s fn signature that name nothing (E0412, front2

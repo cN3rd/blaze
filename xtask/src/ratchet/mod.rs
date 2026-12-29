@@ -899,58 +899,5 @@ pub(crate) struct Run<'a> {
     pub summary: &'a str,
 }
 
-/// `write` and `check` of a ratchet over `counts`, as every one of them runs them: `write`
-/// writes [`render`] to the list; `check` compares the list (and the base's, when `base` is
-/// given, with the files moved between crates since it, `count` the ratchet's count of a
-/// checkout run on the base's) and ends the process with status 1, every problem printed, when
-/// one is found.
-pub(crate) fn write_or_check<T>(
-    run: &Run<'_>,
-    counts: &BTreeMap<String, Vec<Hit<T>>>,
-    named: impl Fn(&Hit<T>) -> String,
-    count: impl FnOnce(&Path) -> Counts<T>,
-) {
-    let Run { script, policy, header, root, write, base, summary } = *run;
-    let list = policy.list;
-    let text = render(header, counts, policy.at_zero);
-    if write {
-        if let Err(e) = std::fs::write(root.join(list), &text) {
-            fail(script, &format!("{list} is not written: {e}"));
-        }
-        println!("{script}: wrote {list}: {summary}");
-        return;
-    }
-    let Some(listed) = read_text(&root.join(list)) else {
-        fail(script, &format!("{list} could not be read: every crate is held to its row there (command `write` makes it)"))
-    };
-    let rows = parse_rows(list, &listed).unwrap_or_else(|e| fail(script, &e.to_string()));
-    let (base_rows, since, moves) = match base {
-        Some(base) => {
-            let (rows, since) = at_base(root, base, list).unwrap_or_else(|e| fail(script, &e.to_string()));
-            let moves = match rows {
-                Some(_) => moves_since(root, base, &since, &by_file(counts, |_| 0), |at| by_file(&count(at), |_| 0))
-                    .unwrap_or_else(|e| fail(script, &e.to_string())),
-                None => {
-                    println!("{script}: {base} has no {list}: the list begins with this change, so no row is compared with the base");
-                    Moves::none()
-                }
-            };
-            (rows, Some(since), moves)
-        }
-        None => (None, None, Moves::none()),
-    };
-    let added = since.as_ref().map(|it| &it.added);
-    let mut wrong = problems(policy, counts, &rows, base_rows.as_ref(), added, &moves, named);
-    if wrong.is_empty() && listed != text {
-        wrong.push(format!("{list} is not as command `write` writes it (its header, then a sorted `<crate><TAB><count>` row per crate with a site): run it"));
-    }
-    if !wrong.is_empty() {
-        let lines: Vec<String> = wrong.iter().map(|w| format!("{script}: {w}")).collect();
-        eprintln!("{}", lines.join("\n"));
-        std::process::exit(1);
-    }
-    println!("{script}: {summary}, each crate at its row in {list}");
-}
-
 #[cfg(test)]
 mod tests;

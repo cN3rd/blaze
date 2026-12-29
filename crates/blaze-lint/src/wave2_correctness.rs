@@ -188,7 +188,6 @@ const ORD: u16 = 1 << 0;
 const PARTIAL_ORD: u16 = 1 << 1;
 const HASH_DERIVE: u16 = 1 << 2;
 const PARTIAL_EQ: u16 = 1 << 3;
-const HASH_IMPL: u16 = 1 << 4;
 const BORROW_STR: u16 = 1 << 5;
 const BORROW_BYTES: u16 = 1 << 6;
 const DISPLAY: u16 = 1 << 7;

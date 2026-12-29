@@ -1551,41 +1551,6 @@ impl<'l> Passing<'l> {
         }))
     }
 
-    /// Whether a target directory (`src/bin`, `tests`, `examples`, `benches`) contains any
-    /// non-hidden `*.bl` file or `*/main.bl` entry; `None` while any listing is still pending.
-    fn dir_has_bl(&mut self, base: &str, infer: impl Fn(&str) -> bool) -> Option<bool> {
-        let entries = match self.list(base)? {
-            None => return Some(false),
-            Some(entries) => entries,
-        };
-        let mut pending = false;
-        for (name, is_dir) in entries {
-            if name.starts_with('.') {
-                continue;
-            }
-            if !*is_dir {
-                if name.strip_suffix(".bl").is_some_and(&infer) {
-                    return Some(true);
-                }
-                continue;
-            }
-            if !infer(name) {
-                continue;
-            }
-            let sub = file(base, name);
-            match self.list(&sub) {
-                None => pending = true,
-                Some(Some(sub_entries)) => {
-                    if sub_entries.iter().any(|(n, d)| !*d && n.as_str() == "main.bl") {
-                        return Some(true);
-                    }
-                }
-                Some(None) => {}
-            }
-        }
-        if pending { None } else { Some(false) }
-    }
-
     /// The library and the binaries; `None` while a listing is still to come.
     fn targets(
         &mut self,
