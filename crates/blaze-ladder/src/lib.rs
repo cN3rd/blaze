@@ -24,8 +24,6 @@ mod clone_shim;
 pub mod code_records;
 pub mod crates;
 pub(crate) mod declared_names;
-#[cfg(test)]
-pub(crate) mod direct_comptime;
 mod emit_class;
 mod fn_item_resolve;
 mod fn_shim;
@@ -48,8 +46,6 @@ pub mod seam;
 pub(crate) mod stub;
 pub mod symbols;
 pub mod tls_index;
-#[cfg(test)]
-pub(crate) mod toolchain_image;
 pub mod trap;
 
 #[cfg(test)]

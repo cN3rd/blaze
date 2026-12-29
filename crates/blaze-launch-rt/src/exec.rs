@@ -1,8 +1,8 @@
 //! One-shot private executable memory (`Executable`): code written once then sealed read+execute,
 //! with adjacent zeroed writable data within PC-relative reach.
 //!
-//! Used by in-process JIT tests (`blaze-emit`, `blaze-build`) and direct native LIR comptime
-//! (`blaze-ladder::direct_comptime`) without duplicating OS mapping FFI outside `blaze-launch-rt`.
+//! Used by in-process JIT tests (`blaze-emit`, `blaze-build`) without duplicating OS mapping FFI
+//! outside `blaze-launch-rt`.
 
 use core::ptr::NonNull;
 
